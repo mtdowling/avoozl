@@ -1158,6 +1158,8 @@ interface DeliveryRow {
   taskId: string;
   commit?: string;
   state?: string;
+  cause?: string;
+  decisionNotifiedAt?: string;
   decisionStage?: string;
   updatedAt?: unknown;
   verifications?: Verification[];
@@ -1254,7 +1256,13 @@ export function conflictsView(
 } {
   const live = liveSessions(store),
     claimed = claimedLeaves(store),
-    archivedOf = archivedPlanOf(store);
+    archivedOf = archivedPlanOf(store),
+    deliveries = new Map(
+      optionalList<DeliveryRow>(store, "task_deliveries").map((delivery) => [
+        delivery.taskId,
+        delivery,
+      ]),
+    );
   const complete = (status: string | undefined) => statusComplete(data, status),
     byId = new Map(data.tasks.map((task) => [task.id, task])),
     items: NeedsYouItem[] = [];
@@ -1286,6 +1294,22 @@ export function conflictsView(
         title: task.title ?? task.id,
         reason: "blocked",
         detail: "Task is blocked.",
+      });
+    const delivery = deliveries.get(task.id);
+    if (!complete(task.status) && delivery?.state === "decision")
+      items.push({
+        kind: "needs-human",
+        taskId: task.id,
+        ...ownership(task),
+        title: task.title ?? task.id,
+        reason: "delivery-decision",
+        deliveryState: delivery.state,
+        detail:
+          delivery.cause ??
+          "This delivery stopped and waits for a person to retry it.",
+        openedAt:
+          delivery.decisionNotifiedAt ??
+          (typeof delivery.updatedAt === "string" ? delivery.updatedAt : null),
       });
     // A decision on the task already asks the owner; one item is enough.
     const orphan = task.decision
@@ -1329,11 +1353,11 @@ export function conflictsView(
     // A landed task's ended session needs no one (P60: every finished
     // `process` worker closes its binding, and a spec task's own status is
     // not moved when it lands).
-    const delivery =
-      task && optionalGet<DeliveryRow>(store, "task_deliveries", task.id);
+    const delivery = task ? deliveries.get(task.id) : null;
     if (
       !task ||
       taskDone(task, complete) ||
+      delivery?.state === "decision" ||
       delivery?.state === "integrated" ||
       !(
         FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone"

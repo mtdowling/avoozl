@@ -62,6 +62,9 @@ interface Conflicts {
     kind: string;
     reason?: string;
     taskId?: string;
+    detail?: string;
+    deliveryState?: string;
+    openedAt?: string | null;
     authority?: string;
     issue?: { number: number } | null;
     context: {
@@ -375,6 +378,46 @@ test("conflicts view lists decisions, blocked tasks and ended sessions", async (
       ["needs-human", "e"],
       ["stale-session", "c"],
     ],
+  );
+});
+
+test("conflicts view lists one delivery decision despite an ended session", async (t) => {
+  const { store, ops } = graphFixture(t);
+  await ops.execute("session.bind", { taskId: "b", slot: "slot-b-1" });
+  await ops.execute("session.status", { slot: "slot-b-1", status: "lost" });
+  store.put("task_deliveries", {
+    id: "b",
+    taskId: "b",
+    state: "decision",
+    attempts: [],
+    cause:
+      "review requested changes in 3 rounds; open findings: 3:correctness:F1",
+    decisionNotifiedAt: "2026-11-29T12:00:00.000Z",
+  });
+  const { items } = await ops.execute<Conflicts>("conflicts.view", {});
+  const decisions = items.filter(
+      (item) => item.taskId === "b" && item.reason === "delivery-decision",
+    ),
+    decision = found(decisions[0]);
+  assert.equal(decisions.length, 1);
+  assert.equal(
+    items.some((item) => item.taskId === "b" && item.kind === "stale-session"),
+    false,
+  );
+  assert.deepEqual(
+    {
+      kind: decision.kind,
+      detail: decision.detail,
+      deliveryState: decision.deliveryState,
+      openedAt: decision.openedAt,
+    },
+    {
+      kind: "needs-human",
+      detail:
+        "review requested changes in 3 rounds; open findings: 3:correctness:F1",
+      deliveryState: "decision",
+      openedAt: "2026-11-29T12:00:00.000Z",
+    },
   );
 });
 

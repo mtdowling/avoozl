@@ -25,6 +25,7 @@ import {
   noActionReason,
   resultMessage,
   conflictTaskId,
+  canRetryDelivery,
   settleActionOf,
   settleCount,
   settleTargets,
@@ -230,7 +231,7 @@ export function ConflictActions(props: {
             {ACTION_LABELS.keep}
           </IconLabel>
         )}
-        {item.kind === 'stale-session' && item.deliveryState === 'decision' && (
+        {canRetryDelivery(item) && (
           <IconLabel
             icon={RotateCcw}
             tooltip="Starts a new attempt for this task's delivery."
@@ -245,7 +246,7 @@ export function ConflictActions(props: {
             Retry delivery
           </IconLabel>
         )}
-        {item.kind === 'stale-session' && item.deliveryState !== 'decision' && <Hint size="xs">Avoozl starts a new attempt on its own; dismiss this once you have read it.</Hint>}
+        {item.kind === 'stale-session' && !canRetryDelivery(item) && <Hint size="xs">Avoozl starts a new attempt on its own; dismiss this once you have read it.</Hint>}
         {issue && (
           <PlainLink href={linkHref(issue)} target="_blank" rel="noreferrer" size="sm" underline>
             Open the issue
