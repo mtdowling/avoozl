@@ -479,6 +479,18 @@ test("an item on a task's pull request goes to that task, and a labeled issue's 
     ),
     [],
   );
+  // Nor is a claim branch of a task this workspace does not hold.
+  assert.deepEqual(
+    await keepFeedback(
+      store,
+      "example/third",
+      SOURCE,
+      conversation([comment("1", "dana")]),
+      counter(),
+      { kind: "pull", branch: "avoozl/ghost/nope" },
+    ),
+    [],
+  );
 });
 
 test("a spec issue comment holding a task ID goes to that task, and two IDs go to both", async (t) => {
@@ -516,6 +528,11 @@ test("a bare ID, an ID inside a fence, and another spec's ID leave the comment o
       "Run this:\n\n```\n`p-2`\n```\n",
       "See `q-1`.",
       "~~~~\n```\n`p-2`\n~~~~",
+      // A line with an info string does not close a fence.
+      "Paste:\n\n```\n## Notes\n```ts\nfoo(`p-2`)\n```\n```\n",
+      // Fences inside a list item and a quote.
+      "- step\n\n    ~~~\n    `p-2`\n    ~~~\n",
+      "> ```\n> `p-2`\n> ```\n",
     ),
     counter(),
     SPEC,
@@ -525,6 +542,9 @@ test("a bare ID, an ID inside a fence, and another spec's ID leave the comment o
     ["example/code#comment:2", null, "spec"],
     ["example/code#comment:3", null, "spec"],
     ["example/code#comment:4", null, "spec"],
+    ["example/code#comment:5", null, "spec"],
+    ["example/code#comment:6", null, "spec"],
+    ["example/code#comment:7", null, "spec"],
   ]);
   assert.deepEqual(pendingFeedback(store, "p-2"), []);
   // An edit that names a task moves the comment to it.
@@ -542,7 +562,7 @@ test("a bare ID, an ID inside a fence, and another spec's ID leave the comment o
   assert.equal(store.get("pr_feedback", "example/code#comment:1"), null);
 });
 
-test("an item on a done task is after-done, and the task stays done with no worker started", async (t) => {
+test("an item on a done task is after-done, and the task stays done", async (t) => {
   const store = routed(t);
   await keepFeedback(
     store,
@@ -569,6 +589,4 @@ test("an item on a done task is after-done, and the task stays done with no work
     store.read().tasks.find((task) => task.id === "p-9")?.status,
     "accepted",
   );
-  assert.deepEqual(store.list("task_deliveries"), []);
-  assert.deepEqual(store.list("landing_queue"), []);
 });

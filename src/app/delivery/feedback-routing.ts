@@ -213,20 +213,28 @@ export function feedbackItems(feedback: PullFeedback | IssueFeedback): Read[] {
   );
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// A fence line once its indent and any blockquote and list markers are
+// dropped, so a fence inside a list item or a quote counts too. A closing
+// fence has only spaces after it (CommonMark 4.5).
+const CONTAINER = /^[ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]+|>)*/;
+const FENCE = /^(`{3,}|~{3,})/;
+const CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
 const SPAN = /(?<!`)(`+)(?!`)([^`][\s\S]*?)(?<!`)\1(?!`)/g;
 // The task IDs `body` names: each code span outside a fence whose whole
 // text is one of `ids`. A numbered ID may be written without its spec
 // prefix, as a claim branch writes it. A bare ID is no ID.
+// shortcut: fences are found line by line, not by a Markdown parser, and an
+// indented code block is read as prose; parse the body if that misroutes.
 export function namedTasks(body: string, spec: string, ids: Set<string>) {
   let fence: string | null = null;
   const prose = body.split("\n").filter((line) => {
-      const mark = FENCE.exec(line)?.[1];
+      const text = line.replace(CONTAINER, "");
       if (fence) {
+        const mark = CLOSE.exec(text)?.[1];
         if (mark?.[0] === fence[0] && mark.length >= fence.length) fence = null;
         return false;
       }
-      fence = mark ?? null;
+      fence = FENCE.exec(text)?.[1] ?? null;
       return !fence;
     }),
     named = [...prose.join("\n").matchAll(SPAN)]
@@ -241,31 +249,38 @@ export function namedTasks(body: string, spec: string, ids: Set<string>) {
 function routeOf(store: Store, source: FeedbackSource, route: FeedbackRoute) {
   const data = store.read(),
     tasks = new Map(data.tasks.map((task) => [task.id, task])),
-    owner = (taskId: string) => ({
-      taskId,
-      spec: tasks.get(taskId)?.planId ?? null,
-      done: taskDone(tasks.get(taskId), (status) =>
-        statusComplete(data, status),
-      ),
-    });
+    // A task this workspace does not hold gets no row.
+    owner = (taskId: string) => {
+      const task = tasks.get(taskId);
+      return task
+        ? [
+            {
+              taskId,
+              spec: task.planId ?? null,
+              done: taskDone(task, (status) => statusComplete(data, status)),
+            },
+          ]
+        : [];
+    };
   if (route.kind === "pull") {
     const claim = claimOfBranch(route.branch);
-    return () => (claim ? [owner(claim.task)] : []);
+    return () => (claim ? owner(claim.task) : []);
   }
-  if (route.kind === "labeled") return () => [owner(`issue-${source.number}`)];
+  if (route.kind === "labeled") return () => owner(`issue-${source.number}`);
   const ids = new Set(
     data.tasks
       .filter((task) => task.planId === route.spec)
       .map((task) => task.id),
   );
-  return (body: string) => namedTasks(body, route.spec, ids).map(owner);
+  return (body: string) => namedTasks(body, route.spec, ids).flatMap(owner);
 }
 
 // Keeps a source's items in `pr_feedback`, one row for each task an item
 // goes to (`routeOf`). A spec issue comment's row for a task is keyed
 // `<item>@<task>`, because one comment may name several tasks; one that
 // names none keeps the item's own key with state `spec` until an edit names
-// a task. A pull request whose head is no claim branch keeps nothing. An
+// a task. A pull request whose head is no claim branch, or an item for a task
+// this workspace does not hold, keeps nothing. An
 // item is `pending` when `count` counts its author, `after-done` when its
 // task is done, and `shown` with the reason when it is hidden or its author
 // does not count. A known item is refreshed in place; a delivered,
