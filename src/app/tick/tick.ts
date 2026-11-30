@@ -142,7 +142,7 @@ interface Run {
   observer?: string;
   error?: string;
   held?: { reason: string; slots?: string[] };
-  stalled?: { sessions?: string[]; claims?: string[] };
+  stalled?: { sessions?: string[]; claims?: string[]; starts?: string[] };
 }
 // What one tick is given: its workspace, the policy memory, the script's
 // roster and folders, the GitHub client, and the epic context brief.
@@ -188,6 +188,8 @@ import {
   splitUnread,
   stalledText,
   unreadNotice,
+  untakenNotice,
+  untakenStarts,
 } from "./stalled-work.ts";
 import { withJob } from "../github/github-jobs.ts";
 
@@ -1017,12 +1019,14 @@ async function runTick(
             .filter((b) => !observed(b)),
           Date.parse(at),
         ),
-        idle = script ? idleClaims(store, Date.parse(at)) : [];
+        idle = script ? idleClaims(store, Date.parse(at)) : [],
+        untaken = script ? untakenStarts(store, Date.parse(at)) : [];
       if (script) {
         recordUnread(store, unread);
         planned.notify.push(
           ...unread.map(unreadNotice),
           ...idle.map(idleNotice),
+          ...untaken.map(untakenNotice),
         );
       }
       // Discussions answering (R27.13): one responder per discussion
@@ -1222,13 +1226,16 @@ async function runTick(
         ...(unobserved.length
           ? { held: { reason: "unobserved", slots: unobserved } }
           : {}),
-        ...(unread.length || idle.length
+        ...(unread.length || idle.length || untaken.length
           ? {
               stalled: {
                 ...(unread.length
                   ? { sessions: unread.map((s) => s.slot) }
                   : {}),
                 ...(idle.length ? { claims: idle.map((c) => c.task) } : {}),
+                ...(untaken.length
+                  ? { starts: untaken.map((s) => s.task) }
+                  : {}),
               },
             }
           : {}),
