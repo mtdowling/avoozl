@@ -17,7 +17,8 @@ import PlansView, { type PlanTarget } from './PlansView'
 import GraphPage from './FocusTree.tsx'
 import { parseGraphLink } from './focus-tree.ts'
 import WaitingView from './WaitingView.tsx'
-import { TABS, WAITING_SECTIONS, tabLabel, type Tab, type WaitingSection } from './nav-api.ts'
+import { FLIGHT_KEYS, FLIGHT_SECTIONS, TABS, WAITING_SECTIONS, tabLabel, type FlightSection, type Tab, type WaitingSection } from './nav-api.ts'
+import { useTabParam } from './ui/Tabs.tsx'
 import { WorkspacePill } from './WorkspacePill.tsx'
 import { NavSlotProvider } from './nav-slot.tsx'
 import DeliveryView from './DeliveryView.tsx'
@@ -91,6 +92,9 @@ function AvoozlPage() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(SETTINGS_HOME)
   // The sub-page the nav shows for Needs you.
   const [waitingSection, setWaitingSection] = useState<WaitingSection>('decisions')
+  // In flight's sub-page lives in the address (?flight=), and each pick is a
+  // Back step of its own.
+  const [flightSection, pickFlight] = useTabParam<FlightSection>('flight', FLIGHT_KEYS, 'sessions', 'Back to the last In flight tab')
   const [focus, setFocus] = useState<string | null>(null)
   // The Graph's drill-in: one epic's sub-graph or one task's chain.
   const [drill, setDrill] = useState<Drill | null>(null)
@@ -259,15 +263,16 @@ function AvoozlPage() {
   )
   // A stopped line shows its banner on every page.
   const stops = useOpenStops(active)
-  // Radar's nav model: Needs you and Settings open in the nav to their
-  // sub-pages; Insights, Plans, Graph, In flight and Activity open to their
-  // filters (a slot the page fills).
+  // Radar's nav model: Needs you, In flight and Settings open in the nav to
+  // their sub-pages; Insights, Plans, Graph, In flight and Activity open to
+  // their filters (a slot the page fills, below In flight's sub-pages).
   const kids: Partial<Record<Tab, { key: string; label: string }[]>> = {
     waiting: WAITING_SECTIONS.map((x) => ({
       key: x.key,
       label: x.title,
       count: conflicts,
     })),
+    delivery: FLIGHT_SECTIONS.map((x) => ({ key: x.key, label: x.title })),
     settings: SETTINGS_TABS.map((x) => ({ key: x.key, label: x.label })),
   }
   const groups: NavGroup[] = TABS.map((t) => ({
@@ -278,12 +283,15 @@ function AvoozlPage() {
     aria: t.key === 'waiting' && waitingCount > 0 ? `Needs you, ${waitingCount} items` : undefined,
     label: <NavLabel view={t.key} text={t.label} count={t.key === 'waiting' ? waitingCount : 0} />,
   }))
-  const child = tab === 'settings' ? settingsTab : tab === 'waiting' ? waitingSection : null
+  const child = tab === 'settings' ? settingsTab : tab === 'waiting' ? waitingSection : tab === 'delivery' ? flightSection : null
   // A header or sub-page pick: the page, and its sub-page when it has one.
   const pickNav = (key: string, sub?: string) => {
     if (sub === undefined) return chooseTab(key as Tab)
     if (key === 'settings') go({ tab: 'settings', settingsTab: sub as SettingsTab, focus: null, drill: null })
-    else go({ tab: 'waiting', waitingSection: sub as WaitingSection, focus: null, drill: null })
+    else if (key === 'delivery') {
+      if (tab !== 'delivery') chooseTab('delivery')
+      pickFlight(sub as FlightSection)
+    } else go({ tab: 'waiting', waitingSection: sub as WaitingSection, focus: null, drill: null })
   }
   // The workspace pill, first in the nav and in the phone's menu.
   const pill = <WorkspacePill list={list} value={workspaceId} onChange={setWorkspaceId} onManage={openWorkspaces} />
@@ -403,7 +411,7 @@ function AvoozlPage() {
                         }}
                       />
                     ) : tab === 'delivery' ? (
-                      <DeliveryView workspaceId={active} />
+                      <DeliveryView workspaceId={active} section={flightSection} />
                     ) : tab === 'activity' ? (
                       <ActivityView workspaceId={active} />
                     ) : (
