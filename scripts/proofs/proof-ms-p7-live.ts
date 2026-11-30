@@ -179,8 +179,8 @@ async function setup() {
     // A quiet chat is nudged a minute after its turn ends without a report:
     // the gateway restart cuts the worker's turn, and the nudge is the
     // message the cron must send. The default reviewer stays on.
-    checkInMinutes: 1,
-    missedCheckIns: 3,
+    continueMinutes: 1,
+    continueAttempts: 3,
   };
   config.lanes = { local: 1, reviewers: 1 };
   config.roles = { worker: { harness: "kirocrew", agent: AGENT } };

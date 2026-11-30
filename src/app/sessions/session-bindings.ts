@@ -718,7 +718,7 @@ export function unansweredCheckIns(
 export function checkInStep(
   binding: Partial<SessionBinding>,
   checkIn: { at?: string; count?: number } | null | undefined,
-  policy: { checkInMinutes: number; missedCheckIns: number },
+  policy: { continueMinutes: number; continueAttempts: number },
   now: number,
 ) {
   if (binding.status !== "idle" || binding.source !== "tick") return "wait";
@@ -727,8 +727,8 @@ export function checkInStep(
       .filter((value): value is string => Boolean(value))
       .map((value) => Date.parse(value)),
   );
-  if (now - since < policy.checkInMinutes * 60_000) return "wait";
-  return unansweredCheckIns(binding, checkIn) < policy.missedCheckIns
+  if (now - since < policy.continueMinutes * 60_000) return "wait";
+  return unansweredCheckIns(binding, checkIn) < policy.continueAttempts
     ? "request"
     : "exhausted";
 }

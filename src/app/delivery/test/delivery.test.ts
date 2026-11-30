@@ -166,8 +166,8 @@ async function dueCheckIn(t: TestContext) {
     tasks: [leaf("a")],
     delivery: {
       timeboxMinutes: 10080,
-      checkInMinutes: 10,
-      missedCheckIns: 0,
+      continueMinutes: 10,
+      continueAttempts: 0,
     },
   });
   await bindTick(ops, "a", "slot-1");
@@ -674,11 +674,11 @@ test("a failed attempt retries on the same worktree, up to the bound, then opens
 });
 
 test("a recorded failure stays failed when its closed session reads live again", async (t) => {
-  // Nearby inputs: the reopened session idle past checkInMinutes (no request), and
+  // Nearby inputs: the reopened session idle past continueMinutes (no request), and
   // a later working status (still failed, attempt kept once).
   const { store, ops } = setup(t, {
     tasks: [leaf("a")],
-    delivery: { checkInMinutes: 1 },
+    delivery: { continueMinutes: 1 },
   });
   await bindTick(ops, "a", "slot-1");
   await ops.execute<Tick>("workspace.tick", {
@@ -727,15 +727,15 @@ test("a missed check-in notice without a refused report names no identity cause"
 });
 
 test("a session is prompted for check-ins and never replaced", async (t) => {
-  // Nearby inputs: idle for less than checkInMinutes, working for hours, a
+  // Nearby inputs: idle for less than continueMinutes, working for hours, a
   // session waiting on its question, and ticks without a roster (the page).
   const { store, ops } = setup(t, {
     tasks: [leaf("a"), leaf("q")],
     lanes: { local: 1 },
     delivery: {
       timeboxMinutes: 10080,
-      checkInMinutes: 10,
-      missedCheckIns: 2,
+      continueMinutes: 10,
+      continueAttempts: 2,
     },
   });
   await bindTick(ops, "a", "slot-1");
@@ -797,7 +797,7 @@ test("a session is prompted for check-ins and never replaced", async (t) => {
 
   const asking = setup(t, {
     tasks: [leaf("q")],
-    delivery: { checkInMinutes: 1 },
+    delivery: { continueMinutes: 1 },
   });
   await bindTick(asking.ops, "q", "slot-q");
   await asking.ops.execute(
@@ -836,7 +836,11 @@ test("a progress report resets the missed check-in count", () => {
 test("a worker time box pauses automatic handling without replacing it", async (t) => {
   const { store, ops } = setup(t, {
     tasks: [leaf("a")],
-    delivery: { timeboxMinutes: 30, checkInMinutes: 60 },
+    delivery: {
+      timeboxMinutes: 30,
+      continueMinutes: 60,
+      continueMaxMinutes: 60,
+    },
   });
   await bindTick(ops, "a", "slot-1");
   age(store, "slot-1", 31);

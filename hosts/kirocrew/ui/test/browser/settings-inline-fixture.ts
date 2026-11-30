@@ -25,15 +25,17 @@ export function installInlineFixture() {
   let landingPr: string | null = null
   let on = new URLSearchParams(location.search).get('autopilot') !== 'off'
   let loop: Record<string, unknown> | null = on ? { run: ['specs'] } : null
-  answer('delivery.settings.get', () => ({ hash: hash(), on, landingPr, loop }))
+  let delivery: Record<string, unknown> = {}
+  answer('delivery.settings.get', () => ({ hash: hash(), on, landingPr, loop, delivery }))
   answer('delivery.settings.update', (body) => {
     stale(body)
-    const input = body.input as { landingPr?: string | null; turnOn?: boolean; loop?: Record<string, unknown> | null }
+    const input = body.input as { landingPr?: string | null; turnOn?: boolean; loop?: Record<string, unknown> | null; delivery?: Record<string, unknown> }
     if (input.turnOn) on = true
     if (input.landingPr !== undefined) landingPr = input.landingPr
     if (input.loop !== undefined) loop = input.loop
+    if (input.delivery !== undefined) delivery = { ...delivery, ...input.delivery }
     write(body)
-    return { hash: hash(), on, landingPr, loop }
+    return { hash: hash(), on, landingPr, loop, delivery }
   })
   answer('GET /api/models', () => ({ models: [] }))
 

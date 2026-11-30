@@ -245,8 +245,12 @@ export interface DeliverySettings {
   landingPr: 'draft' | 'ready' | 'auto' | null
   delivery?: {
     timeboxMinutes?: number
-    checkInMinutes?: number
-    missedCheckIns?: number
+    continueMinutes?: number
+    continueMaxMinutes?: number
+    continueAttempts?: number
+    stallMinutes?: number
+    waitMaxHours?: number
+    quotaRetryMinutes?: number
   }
   // This machine's `loop`; null when it sets none. Autopilot runs here
   // only with both.
