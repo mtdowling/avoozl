@@ -40,7 +40,7 @@ import { NO_GROUP, NO_REPOSITORY, filterActive, filterChoices, planKey, type Tas
 import { STATES } from './graph-layout.ts'
 import { DISCLOSURE, DisclosureMark } from './ui/Disclosure.tsx'
 import { IconLabel, SectionHeading, ShowMore, TaskTitleLink, ViewHeading, usePages } from './ui/controls.tsx'
-import { Tabs, TabPanel, useTabParam } from './ui/Tabs.tsx'
+import { FLIGHT_SECTIONS, type FlightSection } from './nav-api.ts'
 import InFlightSessions from './InFlight.tsx'
 import { InFlightClaims, InFlightLanes } from './InFlightClaims.tsx'
 import IntegrationBranches from './IntegrationBranches.tsx'
@@ -479,7 +479,8 @@ function DeliveryFilters(props: { filter: TaskFilter; onChange: (filter: TaskFil
   )
 }
 
-export default function DeliveryView({ workspaceId }: { workspaceId: string | null }) {
+// One of In flight's sub-pages, picked in the left nav (FLIGHT_SECTIONS).
+export default function DeliveryView({ workspaceId, section }: { workspaceId: string | null; section: FlightSection }) {
   const api = useAppApi()
   const client = useMemo(() => viewsClient(api), [api])
   const chats = useMemo(() => chatClient(api), [api])
@@ -539,7 +540,6 @@ export default function DeliveryView({ workspaceId }: { workspaceId: string | nu
   const canDefer = Boolean(value?.graph?.statuses.some((s) => s.id === 'deferred'))
   const resume = resumeStatus(value?.graph ?? null)
   const revision = value?.graph?.revision ?? 0
-  const [tab, pick] = useTabParam<FlightTab>('flight', FLIGHT_TABS, 'sessions', 'Back to the last In flight tab')
 
   return (
     <Box aria-labelledby="avoozl-delivery-title" as="section" flex flexCol gap="3.5">
@@ -587,20 +587,10 @@ export default function DeliveryView({ workspaceId }: { workspaceId: string | nu
           )
         }
       >
-        In flight
+        {FLIGHT_SECTIONS.find((x) => x.key === section)?.title}
       </ViewHeading>
-      <Tabs
-        id="avoozl-flight-tab"
-        label="In flight views"
-        tabs={[
-          { key: 'sessions', label: 'Sessions' },
-          { key: 'lanes', label: 'Lanes' },
-        ]}
-        current={tab}
-        onPick={pick}
-      />
-      <TabPanel id="avoozl-flight-tab" current={tab}>
-        {tab === 'sessions' ? (
+      <Box flex flexCol gap="3.5" data-flight-section={section}>
+        {section === 'sessions' ? (
           <>
             <InFlightSessions workspaceId={workspaceId} />
             <InFlightClaims workspaceId={workspaceId} />
@@ -659,15 +649,10 @@ export default function DeliveryView({ workspaceId }: { workspaceId: string | nu
             )}
           </>
         )}
-      </TabPanel>
+      </Box>
     </Box>
   )
 }
-
-// In flight's two tabs: the live sessions (with claims and integration
-// branches), and the lanes (this machine's lanes and the task board).
-type FlightTab = 'sessions' | 'lanes'
-const FLIGHT_TABS: readonly FlightTab[] = ['sessions', 'lanes']
 
 // `report` content rules (design §4.9): matches in content that was written.
 // Each names the rule set, rule and place, never the matched text.

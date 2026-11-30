@@ -24,5 +24,14 @@ export type WaitingSection = 'decisions'
 export const WAITING_SECTIONS: { key: WaitingSection; title: string; line: string }[] = [
   { key: 'decisions', title: 'Decisions', line: 'A worker handed work back, a spec or issue was edited by hand, or a task needs your choice.' },
 ]
+// In flight's sub-pages: the live sessions (with claims and integration
+// branches), and the lanes (this machine's lanes and the task board). The
+// address keeps the pick as ?flight=.
+export type FlightSection = 'sessions' | 'lanes'
+export const FLIGHT_SECTIONS: { key: FlightSection; title: string }[] = [
+  { key: 'sessions', title: 'Sessions' },
+  { key: 'lanes', title: 'Lanes' },
+]
+export const FLIGHT_KEYS: readonly FlightSection[] = FLIGHT_SECTIONS.map((x) => x.key)
 
 export const tabLabel = (key: Tab) => TABS.find((t) => t.key === key)?.label ?? key

@@ -295,7 +295,7 @@ function SpecDetailsBox({ children }: { children: ReactNode }) {
   return (
     <SpecCard title="Spec details" id="avoozl-spec-details">
       <DetailsStyle />
-      <Box data-spec-details-box tabIndex={0} css-max-height="260" css-overflow-y="auto" css-overscroll-behavior="contain" css-font-size="12.5">
+      <Box data-spec-details-box css-font-size="12.5">
         {children}
       </Box>
     </SpecCard>

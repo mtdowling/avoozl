@@ -66,7 +66,7 @@ export const CSS_RailCss = `[data-rail-head]{display:flex;align-items:center;gap
 [data-rail-text]{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`
 
 // The spec's details in one compact bordered box on the Overview: the rail's
-// small labeled sections as a label/value grid, scrolling inside the box.
+// small labeled sections as a label/value grid, as tall as they need.
 // The Overview's Spec details, read like GitHub's About box: one tight row
 // per section, a small muted label in a column as wide as the longest label,
 // the value beside it, and the Edit pencil at the row's end. A section's
