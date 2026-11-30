@@ -205,29 +205,29 @@ GitHub API. Task IDs start with `lpr-`.
 
 ### Phase 3: Reading and claiming
 
-- [ ] `lpr-3.1` Read labeled pull requests [LP2, LP3] (§D1)
+- [x] `lpr-3.1` Read labeled pull requests [LP2, LP3] (§D1)
   - Each refusal of the §D1 table has its own test
   - A qualifying pull request becomes the LP3 task and links the pull request in the drawer
-- [ ] `lpr-3.2` Claim at the authorized head [LP4.1, LP4.2]
+- [x] `lpr-3.2` Claim at the authorized head [LP4.1, LP4.2]
   - A fork pull request's claim starts at the authorized head
   - `avoozl rebuild` restores the task from the lease line
 
 ### Phase 4: Running untrusted code
 
-- [ ] `lpr-4.1` Gate every run [LP6] (§D2)
+- [x] `lpr-4.1` Gate every run [LP6] (§D2)
   - Each gate condition holds with its Needs you row, and no process starts on a held head
   - **Run anyway** passes one head only
-- [ ] `lpr-4.2` Approve fork CI only for gated heads [LP7] (§D2)
+- [x] `lpr-4.2` Approve fork CI only for gated heads [LP7] (§D2)
   - The approve job is low-risk, and a test finds no dispatch or re-run call
-- [ ] `lpr-4.3` Review the author's commits [LP6.3, LP8]
+- [x] `lpr-4.3` Review the author's commits [LP6.3, LP8]
   - A test finds the review range starts at the merge base and holds the author's commit
 
 ### Phase 5: Pushing, landing and release
 
-- [ ] `lpr-5.1` Push to the pull request's branch and land it [LP4.3, LP4.4, LP5, LP9] (§D3)
+- [x] `lpr-5.1` Push to the pull request's branch and land it [LP4.3, LP4.4, LP5, LP9] (§D3)
   - Tests cover a fast-forward, a refused push, a head that needs no push, a conflict, a failed re-check, a draft and `direct` mode
   - The squash message matches §D3
-- [ ] `lpr-5.2` Release the claim and turn it on here [LP1.4, LP10]
+- [x] `lpr-5.2` Release the claim and turn it on here [LP1.4, LP10]
   - Each LP10 case has a test, and the fake GitHub records no write to the pull request on release
   - The avoozl repository's `.avoozl.json` meets LP1.4
 
