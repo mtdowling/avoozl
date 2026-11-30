@@ -727,7 +727,7 @@ specs.
   - `previousAttemptEnded` in `src/app/delivery/delivery.ts` returns true only for `closed`, `lost`, a settled `gone`, or `idle` after a final report
   - The planner's retry start and the vanished resume call it before they open an attempt
   - A table test drives each path with a fake executor that reads `working`, then `idle` with no report, then a failed read, and no path opens an attempt in any of the three
-- [ ] `stall-1.2` Derive each worker's state and its words [SW1.1, SW1.2, SW1.3, SW1.4] (§D3)
+- [x] `stall-1.2` Derive each worker's state and its words [SW1.1, SW1.2, SW1.3, SW1.4] (§D3)
   - `workerState` in `src/app/delivery/worker-state.ts` returns the state, `since` and `nextAt` for every row of the §D3 table
   - `workerStateText` in `src/app/delivery/worker-state-text.ts` returns each row's label, cause and next action exactly as §D3 writes them, with `{time}` and `{age}` formatted as §D3 says
   - A test fails when any two states share a label, cause and next action, and when "Session gone" and "No recent progress" share any of the three
