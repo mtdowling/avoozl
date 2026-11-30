@@ -113,11 +113,14 @@ export function loopDue(store: Store, loop: Loop, now = Date.now()) {
 // that links it, outermost last.
 export function loopAllows(
   loop: Loop | null,
-  task: { labeledIssue?: unknown; planId?: string } | null | undefined,
+  task:
+    | { labeledIssue?: unknown; labeledPull?: unknown; planId?: string }
+    | null
+    | undefined,
   chain: (spec: string) => string[] = (spec) => [spec],
 ) {
   if (!loop) return false;
-  if (task?.labeledIssue) return loop.run.has("issues");
+  if (task?.labeledIssue || task?.labeledPull) return loop.run.has("issues");
   // Every other task, a fix's too, runs with the specs.
   if (loop.run.has("specs")) return true;
   return (

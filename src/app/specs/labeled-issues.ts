@@ -21,6 +21,7 @@ import type {
   LabelReader,
   Permission,
 } from "./label-filters.ts";
+import { readLabeledPulls, type PullReads } from "./labeled-pulls.ts";
 import type { Store } from "../store/store.ts";
 import type { Task } from "../../types.ts";
 
@@ -84,10 +85,15 @@ const MAX_BODY = 4000;
 // landing entry names is the task's plan, or the task itself.
 export const landingSpecOf = (
   task:
-    | { id: string; planId?: unknown; labeledIssue?: unknown }
+    | {
+        id: string;
+        planId?: unknown;
+        labeledIssue?: unknown;
+        labeledPull?: unknown;
+      }
     | null
     | undefined,
-) => task?.planId ?? (task?.labeledIssue ? task.id : null);
+) => task?.planId ?? (task?.labeledIssue || task?.labeledPull ? task.id : null);
 
 // The text a task pins from its issue, and its hash.
 function pinned(issue: Issue) {
@@ -245,8 +251,18 @@ function permissionOf(github: LabelReader, repository: string): Permission {
 // Read each repository's open issues once and keep one task per qualifying
 // issue. A task whose issue closed is done; one whose issue no longer
 // qualifies goes unless its work has started, and one labeled again since
-// is read again on the same terms. Returns the read errors.
+// is read again on the same terms. Labeled pull requests are read after
+// (labeled-pulls.ts). Returns the read errors.
 export async function readLabeledIssues(
+  store: Store,
+  github: (IssueGitHub & PullReads) | null | undefined,
+) {
+  return [
+    ...(await readIssues(store, github)),
+    ...(await readLabeledPulls(store, github)),
+  ];
+}
+async function readIssues(
   store: Store,
   github: IssueGitHub | null | undefined,
 ) {

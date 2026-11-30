@@ -2554,7 +2554,9 @@ export class GitHubClient {
   // Merges one pull request only while its head is still `sha`: GitHub
   // refuses (409) when the head moved, so a landing never takes a commit
   // nobody checked (R102.8). No admin bypass.
-  // `title` and `message`, when given, are the merge or squash commit's.
+  // `title` and `message`, when given, are the merge or squash commit's. An
+  // empty `message` is sent as it is: GitHub then writes no body and no
+  // Co-authored-by lines (checked live 2026-11-30).
   mergePullRequest<T = GitHubData>(
     value: RepoRef,
     number: number | string,
@@ -2572,7 +2574,7 @@ export class GitHubClient {
           sha,
           merge_method: method,
           ...(title ? { commit_title: title } : {}),
-          ...(message ? { commit_message: message } : {}),
+          ...(typeof message === "string" ? { commit_message: message } : {}),
         },
       },
     );
@@ -2633,6 +2635,39 @@ export class GitHubClient {
       if (statusOf(error)) throw error;
       return fail("GitHub is unreachable: " + (error as Error).message, 503);
     }
+  }
+
+  // The workflow runs on `sha` that wait for a maintainer's approval
+  // (a fork's pull request, rule 11.11).
+  async heldWorkflowRuns(value: RepoRef, sha: string) {
+    const { owner, repo } =
+        typeof value === "string" ? parseRepository(value) : value,
+      data = await this.request<{
+        workflow_runs?: { id?: number; html_url?: string }[];
+      }>("GET", `/repos/${owner}/${repo}/actions/runs`, {
+        query: { head_sha: sha, status: "action_required", per_page: 100 },
+      });
+    return data?.workflow_runs ?? [];
+  }
+
+  // Approves one held workflow run of a fork's pull request.
+  approveWorkflowRun(value: RepoRef, id: number) {
+    const { owner, repo } =
+      typeof value === "string" ? parseRepository(value) : value;
+    return this.request(
+      "POST",
+      `/repos/${owner}/${repo}/actions/runs/${id}/approve`,
+    );
+  }
+
+  // The newest 100 pushes, creations and deletions of one branch, newest
+  // first: a labeled pull request's push history (workflow v1 rule 11.6).
+  repositoryActivity<T = GitHubData>(value: RepoRef, branch: string) {
+    const { owner, repo } =
+      typeof value === "string" ? parseRepository(value) : value;
+    return this.request<T[]>("GET", `/repos/${owner}/${repo}/activity`, {
+      query: { ref: `refs/heads/${branch}`, per_page: 100 },
+    });
   }
 
   listPullRequests<T = GitHubData>(

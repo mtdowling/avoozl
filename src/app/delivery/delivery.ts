@@ -1902,6 +1902,10 @@ export function processSteps(
 // issue's author (R10.6) or an intake source (R50.2). It names no
 // repository, so a plans-repo brief cannot leak the planning one (R28.7).
 function outsideSource(task: BriefTask | null | undefined) {
+  // A labeled pull request's head holds its author's commits from before
+  // the claim (rule 11.12): they are part of the change.
+  if (task?.labeledPull)
+    return `pull request #${task.labeledPull.number}, opened by an outside author. Its head, which this branch starts from, holds that author's commits: review them as part of the change`;
   if (task?.github?.origin === "issue") return "a GitHub issue";
   if (task?.intake) return "an incoming item";
   return null;
