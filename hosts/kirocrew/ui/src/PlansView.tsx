@@ -73,6 +73,7 @@ import {
   planEventLine,
   type PlansClient,
   progressPercent,
+  progressText,
   specChip,
   SPEC_CHIP_LABEL,
   type SpecChip,
@@ -958,15 +959,34 @@ export function SpecList(props: { rows: PlanRow[]; order?: SpecOrder; selected: 
                 )}
               </Box>
               <Hint as="span" flex minW0 flexWrap items="center" gapX="2" gapY="0.5" size="xs">
-                <Box as="span" tabularNums>
-                  {row.tasks.total} {row.tasks.total === 1 ? 'task' : 'tasks'}
+                <Box as="span" tabularNums data-spec-progress="">
+                  {progressText(row.tasks)}
                 </Box>
-                <span>·</span>
-                <Box as="span" truncate>
-                  {row.kind === 'epic' ? 'Epic' : (row.epicTitle ?? 'No epic')}
-                </Box>
+                {(row.kind === 'epic' || row.epicTitle) && (
+                  <>
+                    <span>·</span>
+                    <Box as="span" truncate>
+                      {row.kind === 'epic' ? 'Epic' : row.epicTitle}
+                    </Box>
+                  </>
+                )}
                 {row.archived && <Badge>Archived</Badge>}
               </Hint>
+              {row.tasks.total > 0 && (
+                <Box
+                  as="span"
+                  aria-hidden="true"
+                  block
+                  css-height={4}
+                  css-max-width={240}
+                  css-border-radius="999"
+                  css-overflow="hidden"
+                  css-background="mix-border-75%-transparent"
+                  data-spec-bar=""
+                >
+                  <Box as="span" block hFull css-width={`${progressPercent(row.tasks)}%`} css-background={TONE.okBar} />
+                </Box>
+              )}
             </PlainButton>
           )
           return (

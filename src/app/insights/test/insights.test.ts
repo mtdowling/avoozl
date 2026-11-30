@@ -1,8 +1,6 @@
 // The Insights operations: telemetry numbers from a fixture
-// store, burndown from a fixture git repository, saved retros, and the
-// `avoozl insights` text.
+// store, saved retros, and the `avoozl insights` text.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -12,8 +10,11 @@ import { insightsText } from "../../commands/insights.ts";
 import { GROUPED_TOOLS } from "../../mcp/mcp-tools.ts";
 import { finishTask, span } from "../../telemetry/record.ts";
 import { fixture } from "../../test/fixtures.ts";
-import { writeSpec } from "../../test/spec-fixture.ts";
 import { telemetryInsights } from "../insights.ts";
+import {
+  deliverNotifications,
+  queueNotifications,
+} from "../../tick/notifications.ts";
 import { retrosFolder, saveRetro } from "../retros.ts";
 import type { Store } from "../../store/store.ts";
 import { found } from "../../test/view-shapes.ts";
@@ -23,7 +24,7 @@ import { found } from "../../test/view-shapes.ts";
 interface Insights {
   finished: { day: string; count: number }[];
   leadTime: {
-    tasks: { taskId: string; seconds: number }[];
+    tasks: { taskId: string; title: string | null; seconds: number }[];
     median: number | null;
     p85: number | null;
   };
@@ -51,7 +52,7 @@ const insights = (
 ): Insights => telemetryInsights(store.db, filter);
 // insights.view, for the fields these tests read.
 interface InsightsView {
-  burndown: { spec: string; points: { open: number; done: number }[] }[];
+  leadTime: Insights["leadTime"];
   filters: { specs: string[] };
   range: { days: number };
   strip: {
@@ -59,6 +60,11 @@ interface InsightsView {
     inFlight: number;
     loop: boolean;
     main: { state: string };
+    unsent: {
+      count: number;
+      oldestAt: string | null;
+      oldestAgeSeconds: number;
+    };
   };
   rework: { finished: number };
 }
@@ -205,102 +211,26 @@ test("telemetry insights narrow by spec, repository and range", (t) => {
   assert.equal(week.review.average, null);
 });
 
-const TASKS = (marks: Record<string, string>) =>
-  [
-    "## Phase 1: Tokens",
-    "",
-    `- [${marks["p-1"] ?? " "}] \`p-1\` Read the token table`,
-    "  - Done",
-    "- [ ] `p-2` Report and recover (**PARALLEL**)",
-    `  - [${marks["p-2.1"] ?? " "}] \`p-2.1\` Report unknown tokens`,
-    "    - Done",
-    "  - [ ] `p-2.2` Recover after an unknown token",
-    "    - Done",
-    `- [${marks["p-3"] ?? " "}] \`p-3\` Report the recovery count`,
-    "  - Done",
-    "",
-  ].join("\n");
-
-// A git repository at `root` whose spec task lists change at given times.
-function history(root: string) {
-  const run = (args: string[], at = Date.now()) =>
-    execFileSync("git", args, {
-      cwd: root,
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "Owner",
-        GIT_AUTHOR_EMAIL: "owner@example.test",
-        GIT_COMMITTER_NAME: "Owner",
-        GIT_COMMITTER_EMAIL: "owner@example.test",
-        GIT_AUTHOR_DATE: iso(at),
-        GIT_COMMITTER_DATE: iso(at),
-      },
-      stdio: "pipe",
-    });
-  run(["init", "-q", "-b", "main"]);
-  const commit = (name: string, marks: Record<string, string>, ago: number) => {
-    writeSpec(root, name, { "tasks.md": TASKS(marks) });
-    run(["add", ".kiro"]);
-    run(["commit", "-q", "-m", `${name} ${ago}`], Date.now() - ago * DAY);
-  };
-  commit("parser", {}, 20);
-  commit("quiet", {}, 20);
-  commit("parser", { "p-2.1": "x" }, 10);
-  commit("parser", { "p-2.1": "x", "p-1": "x", "p-3": "x" }, 2);
-}
-
-test("insights.view draws each spec's burndown from its tick commits", async (t) => {
+test("insights.view names each lead time bar's task, and has no burndown", async (t) => {
   const { root, store } = fixture(t),
     ops = new Operations(store, {
       workspaceRoot: root,
       configDirectory: path.join(root, "machine"),
-    });
-  history(root);
-  const month = await ops.execute<InsightsView>("insights.view", { days: 30 });
+    }),
+    [known] = store.read().tasks,
+    now = Date.now();
+  // One finished task the store holds, and one it no longer has.
+  for (const id of [known.id, "deleted-task"])
+    task(store, id, now - 2 * HOUR, [["coding", 0, 1, 1]], {});
+  const view = await ops.execute<InsightsView>("insights.view", {});
   assert.deepEqual(
-    month.burndown.map((b) => b.spec),
-    ["parser", "quiet"],
-  );
-  const parser = found(month.burndown[0]).points.map((p) => [p.open, p.done]);
-  assert.deepEqual(parser, [
-    [4, 0],
-    [3, 1],
-    [1, 3],
-    [1, 3],
-  ]);
-  // A week starts from the list as it stood a week ago, and leaves out a
-  // spec whose list did not change.
-  const week = await ops.execute<InsightsView>("insights.view", { days: 7 });
-  assert.deepEqual(
-    week.burndown.map((b) => [b.spec, b.points.map((p) => [p.open, p.done])]),
+    view.leadTime.tasks.map((x) => [x.taskId, x.title]).sort(),
     [
-      [
-        "parser",
-        [
-          [3, 1],
-          [1, 3],
-          [1, 3],
-        ],
-      ],
-    ],
+      [known.id, known.title],
+      ["deleted-task", null],
+    ].sort(),
   );
-  const quiet = await ops.execute<InsightsView>("insights.view", {
-    days: 7,
-    spec: "quiet",
-  });
-  assert.deepEqual(
-    quiet.burndown.map((b) => [b.spec, b.points.map((p) => [p.open, p.done])]),
-    [
-      [
-        "quiet",
-        [
-          [4, 0],
-          [4, 0],
-        ],
-      ],
-    ],
-  );
-  assert.ok(month.filters.specs.includes("parser"));
+  assert.equal("burndown" in view, false);
 });
 
 test("insights.view has the top strip, and refuses another range", async (t) => {
@@ -316,12 +246,55 @@ test("insights.view has the top strip, and refuses another range", async (t) => 
     [view.strip.inFlight, view.strip.loop, view.strip.main.state],
     [0, false, "unknown"],
   );
-  assert.deepEqual(view.burndown, []);
   assert.equal(view.rework.finished, 0);
   await assert.rejects(
     ops.execute<InsightsView>("insights.view", { days: 14 }),
     /7, 30 or 90/,
   );
+});
+
+test("unsent notices show in the strip, and past an hour as a Needs you row", async (t) => {
+  const { root, store } = fixture(t),
+    ops = new Operations(store, {
+      workspaceRoot: root,
+      configDirectory: path.join(root, "machine"),
+    }),
+    now = Date.now(),
+    notice = (n: number) => ({
+      channel: "failure",
+      task: `t-${n}`,
+      title: `Failed ${n}`,
+    }),
+    view = async () => ({
+      unsent: (await ops.execute<InsightsView>("insights.view", {})).strip
+        .unsent,
+      rows: (
+        await ops.execute<{ items: { id: string; title: string }[] }>(
+          "conflicts.view",
+          {},
+        )
+      ).items.filter((item) => item.id === "notifications-unsent"),
+    });
+  assert.deepEqual(await view(), {
+    unsent: { count: 0, oldestAt: null, oldestAgeSeconds: null },
+    rows: [],
+  });
+  queueNotifications(store, [notice(1)], now - 30 * 60_000);
+  const fresh = await view();
+  assert.equal(fresh.unsent.count, 1);
+  assert.ok(fresh.unsent.oldestAgeSeconds >= 1800);
+  assert.deepEqual(fresh.rows, [], "under an hour is no Needs you row");
+  queueNotifications(store, [notice(2)], now - 2 * HOUR);
+  const old = await view();
+  assert.equal(old.unsent.count, 2);
+  assert.equal(old.rows.length, 1);
+  assert.equal(old.rows[0].title, "2 Avoozl notices were never sent");
+  // Once a sink takes them, both clear.
+  await deliverNotifications(store, [{ id: "hook", push: async () => {} }]);
+  assert.deepEqual(await view(), {
+    unsent: { count: 0, oldestAt: null, oldestAgeSeconds: null },
+    rows: [],
+  });
 });
 
 test("the main check state reads the line watch: passing, stopped or unknown", async (t) => {
@@ -437,7 +410,7 @@ test("the insights and retro operations are on MCP, and retro.save is the only w
     assert.ok(routes.includes(name), name);
 });
 
-test("avoozl insights prints the strip, the charts' numbers and each burndown", (t) => {
+test("avoozl insights prints the strip and the charts' numbers", (t) => {
   const store = timed(t),
     lines = insightsText({
       range: { days: 30, spec: null, repo: null },
@@ -448,15 +421,6 @@ test("avoozl insights prints the strip, the charts' numbers and each burndown", 
         main: { state: "passing" },
         loop: true,
       },
-      burndown: [
-        {
-          spec: "parser",
-          points: [
-            { open: 4, done: 0 },
-            { open: 1, done: 3 },
-          ],
-        },
-      ],
       ...insights(store, { days: 30, now: NOW }),
     });
   assert.equal(
@@ -472,7 +436,7 @@ test("avoozl insights prints the strip, the charts' numbers and each burndown", 
       "Review rounds: 1.5 on average over 2 tasks (1: 1, 2: 1, 3+: 0)",
     ),
   );
-  assert.ok(lines.includes("  parser: 4 / 0 → 1 / 3"));
+  assert.ok(!lines.some((line) => /burndown/i.test(line)));
   const empty = insightsText({
     range: { days: 7, spec: "x", repo: null },
     strip: {
@@ -482,9 +446,27 @@ test("avoozl insights prints the strip, the charts' numbers and each burndown", 
       main: { state: "unknown" },
       loop: false,
     },
-    burndown: [],
     ...insights(fixture(t).store, { days: 7, now: NOW }),
   });
+  assert.equal(
+    empty[0],
+    "Needs you 0 · In flight 0 · Ready 0 · Main not read yet · Autopilot off",
+  );
   assert.ok(empty.includes("Rework: no finished tasks"));
-  assert.ok(empty.includes("  No task list changed in this range."));
+  const unsent = insightsText({
+    range: { days: 7, spec: null, repo: null },
+    strip: {
+      needsYou: 1,
+      inFlight: 0,
+      ready: 0,
+      main: { state: "unknown" },
+      loop: false,
+      unsent: { count: 3, oldestAgeSeconds: 7200 },
+    },
+    ...insights(fixture(t).store, { days: 7, now: NOW }),
+  });
+  assert.equal(
+    unsent[0],
+    "Needs you 1 · In flight 0 · Ready 0 · Main not read yet · Autopilot off · Unsent notices 3, oldest 2 h",
+  );
 });

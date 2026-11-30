@@ -448,7 +448,7 @@ function labeled(
 }
 const filtered = (
   s: Setup,
-  labels: { require?: string[]; exclude?: string[] },
+  labels: { require?: string[]; exclude?: string[]; execute?: string[] },
 ) =>
   s.store.put("repositories", {
     ...found(s.store.get<StoredRecord>("repositories", "app")),
@@ -703,9 +703,9 @@ function issues(
   });
 }
 
-test("an open issue with a writer's require label becomes task issue-<n> and claims avoozl/issue-<n>/issue-<n>", async (t) => {
+test("an open issue with a writer's execution label becomes task issue-<n> and claims avoozl/issue-<n>/issue-<n>", async (t) => {
   const s = setup(t, { tasks: [] });
-  filtered(s, { require: ["agent-ok"] });
+  filtered(s, { execute: ["agent-ok"] });
   issues(s, [
     {
       number: 12,

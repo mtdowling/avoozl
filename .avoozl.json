@@ -44,6 +44,9 @@
       },
       "planning": false,
       "editable": true,
+      "labels": {
+        "execute": ["avoozl:fix"]
+      },
       "isolation": {
         "prepare": ["npm", "ci", "--ignore-scripts"]
       }

@@ -1,5 +1,6 @@
 // Settings > Repository setup > GitHub: the Spec issues panel. Which spec
-// issues this machine works (labels.require, labels.exclude) and when a
+// issues this machine works (labels.require, labels.exclude), which labels
+// hand it an issue or pull request (labels.execute), and when a
 // claim branch with no new commit shows as stale (claims.staleHours). It
 // saves on its own with repository.configure, which only a person may call.
 import { FieldGroup } from './ui/FieldGroup.tsx'
@@ -40,7 +41,7 @@ export default function SpecIssuesPanel(props: { workspaceId: string; repository
   return (
     <FieldGroup
       title="Spec issues"
-      blurb="Which spec issues this machine works, and when a claim branch with no new commit needs you."
+      blurb="Which spec issues this machine works, which labels hand it an issue or pull request, and when a claim branch with no new commit needs you."
       actions={
         <Btn size="sm" disabled={!dirty || saving} onClick={() => void save()} data-spec-issues-save>
           {saving ? 'Saving…' : 'Save spec issues'}
@@ -63,6 +64,14 @@ export default function SpecIssuesPanel(props: { workspaceId: string; repository
           value={form.exclude}
           onChange={(exclude) => set({ exclude })}
           mark="exclude"
+        />
+        <Line
+          id={`${id}-execute`}
+          label="Hand an issue or pull request to this machine with these labels"
+          placeholder="blank: none"
+          value={form.execute}
+          onChange={(execute) => set({ execute })}
+          mark="execute"
         />
         <Line
           id={`${id}-stale`}

@@ -13,6 +13,7 @@ import { initializeWorkspace } from "../../workspace/workspace.ts";
 import { tickWorkspace } from "../tick-pass.ts";
 import {
   BACKLOG,
+  STALE_MS,
   deliverNotifications,
   queueNotifications,
   waitingNotifications,
@@ -179,6 +180,44 @@ test("a sink that throws does not stop another, and is tried again later", async
     assert.equal(
       store.getMeta<{ failures: number }>("notifications.sink.down")?.failures,
       0,
+    );
+  });
+});
+
+test("the Kiro Crew push counts a backlog and stale notices in one notice", async () => {
+  // Nearby inputs: a fresh notice beside stale ones, which still goes alone,
+  // and a burst of fresh ones past the backlog bound (COE 2026-11-30: a
+  // backend that drained a workspace for the first time replayed 22 old
+  // notices, line stops long closed among them).
+  const { db } = scratch();
+  await withStore(db, async (store) => {
+    const now = Date.now();
+    queueNotifications(store, [notice(1), notice(2)], now - STALE_MS - MINUTE);
+    queueNotifications(store, [notice(3)], now);
+    const pushed: NotificationPayload[] = [];
+    const push = async (payload: NotificationPayload) => {
+      pushed.push(payload);
+    };
+    await deliverNotifications(store, push, now);
+    assert.deepEqual(
+      pushed.map((p) => p.title),
+      ["2 Avoozl notifications waited", "Decide 3"],
+    );
+    pushed.length = 0;
+    queueNotifications(
+      store,
+      Array.from({ length: BACKLOG + 1 }, (_, i) => notice(10 + i)),
+      now,
+    );
+    await deliverNotifications(store, push, now);
+    assert.deepEqual(
+      pushed.map((p) => p.title),
+      [`${BACKLOG + 1} Avoozl notifications waited`],
+    );
+    assert.ok(
+      store
+        .list<NotificationRow>("app_notifications")
+        .every((row) => row.sentAt),
     );
   });
 });

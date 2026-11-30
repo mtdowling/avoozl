@@ -323,6 +323,28 @@ export const commands: Command[] = [
     },
   },
   {
+    command: "run-anyway",
+    help: [
+      help(
+        "deliver",
+        "run-anyway TASK_ID --head SHA",
+        "Run a labeled pull request's held head anyway, after reading what it changes",
+      ),
+    ],
+    async run({ options, positionals, localOrRequest }) {
+      console.log(
+        JSON.stringify(
+          await localOrRequest("pull.runAnyway", {
+            taskId: positionals[0],
+            head: options.head,
+          }),
+          null,
+          2,
+        ),
+      );
+    },
+  },
+  {
     command: "retry",
     help: [
       help(

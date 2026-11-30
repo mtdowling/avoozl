@@ -44,8 +44,13 @@ interface Delivery {
   commit?: string;
   integratedCommit?: string;
   attempts: { cause: string; review?: string }[];
-  verifications: { role?: string; outcome: string; model?: string }[];
-  rebases: { from: string; to: string }[];
+  verifications: {
+    role?: string;
+    outcome: string;
+    model?: string;
+    commit?: string;
+  }[];
+  rebases: { from: string; to: string; sameChange?: boolean }[];
   dismissals: { finding: string; reason: string; by: string }[];
 }
 // One review round on delivery.view.
@@ -516,8 +521,10 @@ test("review gates: every role per commit, rework, closure, and a rebase re-revi
   });
   await report(ops, "rc-2", { taskId: "w1", commit: c2, verdict: "approved" });
 
-  // (4) The base moved: the rebase makes C3, nothing merges, all roles re-review.
-  const moved = await commitIn(checkout, "README.md", "moved\n", "Move base");
+  // (4) The base moved and took the task's own line, so the task's change
+  // is no longer what was reviewed: the rebase makes C3, nothing merges,
+  // all roles re-review.
+  const moved = await commitIn(checkout, "src/a.txt", "a2\n", "Move base");
   const round3 = await env.tick();
   delivery = deliveryOf(store);
   const c3 = delivery.commit;
@@ -592,6 +599,47 @@ test("review gates: every role per commit, rework, closure, and a rebase re-revi
     ),
   );
   assert.deepEqual([session.model, session.commit], ["fake-b", c1]);
+});
+
+test("a clean merge of the base that leaves the task's change as it was keeps its reviews", async (t) => {
+  // Nearby inputs: the checks role, which judges the new commit again, and
+  // the base taking the task's own line (the test above), which re-reviews.
+  const env = setup(t),
+    { store, ops, checkout } = env;
+  await env.tick();
+  const c1 = await writer(env, "w1", "w-1", 1, "src/a.txt", "a1\n");
+  await env.tick();
+  await env.bind("w1", "rc-1", "review:conventions", 1, {
+    model: "fake-b",
+    commit: c1,
+  });
+  await env.bind("w1", "rr-1", "review:correctness", 1, {
+    model: "fake-c",
+    commit: c1,
+  });
+  await report(ops, "rc-1", { taskId: "w1", commit: c1, verdict: "approved" });
+  await report(ops, "rr-1", { taskId: "w1", commit: c1, verdict: "approved" });
+  const moved = await commitIn(checkout, "README.md", "moved\n", "Move base");
+  const merged = await env.tick();
+  let delivery = deliveryOf(store);
+  const c2 = delivery.commit;
+  assert.notEqual(c2, c1);
+  assert.deepEqual(
+    delivery.rebases.map((r) => [r.from, r.to, r.sameChange]),
+    [[c1, c2, true]],
+  );
+  assert.equal(git(checkout, "rev-parse", "main"), moved, "nothing merged");
+  assert.deepEqual(roles(merged, "w1"), [], "no review opens again");
+  await env.tick();
+  delivery = deliveryOf(store);
+  assert.ok(
+    delivery.verifications.some(
+      (v) => !v.role && v.commit === c2 && v.outcome === "accepted",
+    ),
+    "the checks ran on the merged commit",
+  );
+  assert.equal(delivery.state, "integrated");
+  assert.equal(delivery.integratedCommit, c2);
 });
 
 test("a writer whose model is unknown opens a decision instead of a review", async (t) => {

@@ -730,8 +730,19 @@ export function machineCredentials({
 // ---- Needs you and Activity (PC7.3, PC9.6) ------------------------------
 
 const META = "githubCredentials";
-// The credentials meta: each open failure by its key.
-type CredentialsMeta = { failures?: Record<string, Failure> };
+// The token a host, scope and job last had: who made it, for which owner.
+interface Held {
+  source: string;
+  host: string;
+  owner: string;
+  job: string;
+}
+// The credentials meta: each open failure by its key, and each scope's
+// held token source.
+type CredentialsMeta = {
+  failures?: Record<string, Failure>;
+  tokens?: Record<string, Held>;
+};
 const readMeta = (store: Pick<Store, "getMeta">): CredentialsMeta => {
   try {
     return store.getMeta<CredentialsMeta>(META) || {};
@@ -739,23 +750,44 @@ const readMeta = (store: Pick<Store, "getMeta">): CredentialsMeta => {
     return {};
   }
 };
-const writeFailures = (
+// Edit one record of the meta; `edit` returns false to write nothing.
+const writeMeta = <K extends keyof CredentialsMeta>(
   store: Pick<Store, "getMeta" | "setMeta">,
-  edit: (failures: Record<string, Failure>) => false | undefined,
+  field: K,
+  edit: (record: NonNullable<CredentialsMeta[K]>) => false | undefined | void,
 ) => {
   try {
     const meta = readMeta(store),
-      failures = { ...(meta.failures || {}) };
-    if (edit(failures) === false) return;
-    store.setMeta(META, { ...meta, failures });
+      record = { ...(meta[field] || {}) } as NonNullable<CredentialsMeta[K]>;
+    if (edit(record) === false) return;
+    store.setMeta(META, { ...meta, [field]: record });
   } catch {
-    // A read-only or busy store only loses the Needs you row.
+    // A read-only or busy store only loses the Needs you or Activity row.
+  }
+};
+const writeFailures = (
+  store: Pick<Store, "getMeta" | "setMeta">,
+  edit: (failures: Record<string, Failure>) => false | undefined,
+) => writeMeta(store, "failures", edit);
+
+const activity = (store: Store, actor: string | null, summary: string) => {
+  try {
+    recordActivity(store, {
+      source: "github",
+      actor,
+      kind: "github.token",
+      summary: redact(summary, 400),
+    });
+  } catch {
+    // Activity is a record, never a reason to fail the call.
   }
 };
 
 // One Needs you row per provider, host, owner and job; it clears itself on
-// the next token call that works for that key. Activity gets one row per
-// new token: never the token.
+// the next token call that works for that key. Activity gets one row when a
+// host, scope and job gains a token, its source (provider, login or grant)
+// changes, or it loses its token: never the token, and nothing for a fresh
+// token from the same source, so each tick adds no row.
 export type MachineCredentials = ReturnType<typeof machineCredentials>;
 
 export function recordCredentialEvents(
@@ -763,13 +795,28 @@ export function recordCredentialEvents(
   credentials: Partial<Pick<MachineCredentials, "on">> | null | undefined,
 ) {
   if (!credentials?.on) return;
-  credentials.on("failure", (failure) =>
+  credentials.on("failure", (failure) => {
     writeFailures(store, (failures) => {
       const same = failures[failure.key];
       if (same?.reason === failure.reason) return false;
       failures[failure.key] = { ...failure, at: new Date().toISOString() };
-    }),
-  );
+    });
+    writeMeta(store, "tokens", (tokens) => {
+      const lost = Object.entries(tokens).filter(
+        ([, held]) =>
+          held.host === failure.host &&
+          held.job === failure.job &&
+          held.owner === lower(failure.owner),
+      );
+      if (!lost.length) return false;
+      for (const [scope] of lost) delete tokens[scope];
+      activity(
+        store,
+        failure.provider,
+        `Lost the GitHub token on ${failure.host} for ${failure.job} on ${failure.owner || "this machine"}: ${failure.reason}`,
+      );
+    });
+  });
   credentials.on("success", ({ key }) =>
     writeFailures(store, (failures) => {
       if (!failures[key]) return false;
@@ -777,19 +824,29 @@ export function recordCredentialEvents(
     }),
   );
   credentials.on("token", (made) => {
-    try {
-      recordActivity(store, {
-        source: "github",
-        actor: made.login || made.provider,
-        kind: "github.token",
-        summary: redact(
-          `New GitHub token from ${made.provider} on ${made.host} for ${made.job} on ${made.repository || made.owner || "this machine"}: signed in as ${made.login || "unknown"}, ${made.granted === "all" ? "full access" : `granted ${permissionText(made.granted ?? {})}`}, ${made.expiresAt ? `expires ${made.expiresAt}` : "no expiry"}.`,
-          400,
-        ),
-      });
-    } catch {
-      // Activity is a record, never a reason to fail the call.
-    }
+    const granted =
+        made.granted === "all"
+          ? "full access"
+          : `granted ${permissionText(made.granted ?? {})}`,
+      source = [made.provider, made.login || "", granted].join("|"),
+      scope = [made.host, lower(made.repository || made.owner), made.job].join(
+        "|",
+      );
+    writeMeta(store, "tokens", (tokens) => {
+      const before = tokens[scope];
+      if (before?.source === source) return false;
+      tokens[scope] = {
+        source,
+        host: made.host,
+        owner: lower(made.owner),
+        job: made.job,
+      };
+      activity(
+        store,
+        made.login || made.provider,
+        `${before ? "GitHub token changed: now" : "New GitHub token"} from ${made.provider} on ${made.host} for ${made.job} on ${made.repository || made.owner || "this machine"}: signed in as ${made.login || "unknown"}, ${granted}, ${made.expiresAt ? `expires ${made.expiresAt}` : "no expiry"}.`,
+      );
+    });
   });
 }
 

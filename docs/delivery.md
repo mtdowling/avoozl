@@ -112,8 +112,8 @@ block in `.avoozl.json` counts only when the machine file sets none:
 ```
 
 A task starts only on a free lane of its role. Each lane session carries a
-fixed header, such as `Avoozl · my-workspace · worker 2` or
-`Avoozl · my-workspace · reviewer`. In Kiro Crew every lane chat of a
+fixed header, such as `avoozl lane · my-workspace · worker 2` or
+`avoozl lane · my-workspace · reviewer`. In Kiro Crew every lane chat of a
 workspace sits in the sidebar folder **Avoozl › my-workspace**, with no
 project directory: each brief names its worktree. Each tick keeps a lane
 chat's title and trust mode, so a lane never waits on a tool approval.
@@ -228,6 +228,35 @@ reviewer reaches it without a progress or final report, Avoozl asks the same
 session to check in. A progress report resets this interval. After
 `missedCheckIns` requests, Avoozl asks you to inspect the session. It never
 replaces a session merely because it missed a check-in.
+
+A review session gets the same time box. When it expires with no verdict,
+Avoozl ends that review and opens a new one, whether or not it can read the
+session, since a review changes no code. A worker is never replaced this way.
+
+### Stalled work
+
+Work can stop moving while nothing fails. Avoozl shows two such stalls in
+**Needs you**, sends a notice for each, and writes `"outcome": "stalled"` in
+the tick's receipt instead of `"ok"`:
+
+- **A session Avoozl cannot read.** After a restart the tick starts nothing
+  new until it has read every live session it opened. That hold lasts at most
+  10 minutes per session. After it, the unread session keeps its own lane and
+  task, other work starts, and the row names the session.
+- **A claim that has not moved.** Avoozl renews its own claims' leases on a
+  timer, so another runner never takes them. When a claimed task has had no
+  session, report or delivery change for the repository's
+  `claims.staleHours` (24 by default), the row names the task and its
+  delivery state.
+- **A start Kiro Crew has not opened.** Kiro Crew's `avoozl-tick` cron opens
+  each chat the tick asks for. When a start still waits 20 minutes after it
+  was asked for, the row names the task and role. The usual cause is an
+  installed Avoozl app older than the repository's `.avoozl.json`; press Sync
+  on the Avoozl app page.
+
+The tick's receipts stay in `tick-log.jsonl` beside the workspace database.
+The file rotates at 2,000 lines to `tick-log.1.jsonl`, `.2` and `.3`, which
+keeps about four days of one-minute ticks.
 
 ### Review
 
@@ -369,7 +398,9 @@ next time. With `landing.mergeBatch` at `auto`, the default, the batch size
 starts at 1, grows by one while batches land with more tasks waiting, halves
 after a failure, and stays under a ceiling set by the recent failure rate. A
 number from 1 to 16 fixes the size instead. Avoozl adds no trailer or
-attribution to a landing commit; its subject is `Land <task>`.
+attribution to a landing commit; its subject is `Land <task>`. A landing
+pull request for one task is titled `Land <task>: <title>`, and its merge
+commit takes that title.
 
 A repository whose checks enforce a commit-message format can set
 `landing.commitPrefix`, such as `"chore: "`. Every subject Avoozl writes there

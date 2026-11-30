@@ -22,7 +22,7 @@ import { recordActivity, recordTickActivity } from "../store/activity-log.ts";
 import fs from "node:fs";
 import { crewSnapshot, machineFile } from "./crews.ts";
 import { validateLanes } from "./lanes.ts";
-import { observeLanes } from "../sessions/lane-sessions.ts";
+import { holdsLane, observeLanes } from "../sessions/lane-sessions.ts";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { git, type Repository, withWorkLock } from "../git/git.ts";
@@ -62,6 +62,7 @@ import type { Message as WorkerMessage } from "../landing/pr-landing.ts";
 import type { Notice } from "./notifications.ts";
 import {
   FINAL_STATUSES,
+  closeStaleBindings,
   listSessionBindings,
   listSessionRequests,
   recordSessionStatus,
@@ -141,6 +142,7 @@ interface Run {
   observer?: string;
   error?: string;
   held?: { reason: string; slots?: string[] };
+  stalled?: { sessions?: string[]; claims?: string[]; starts?: string[] };
 }
 // What one tick is given: its workspace, the policy memory, the script's
 // roster and folders, the GitHub client, and the epic context brief.
@@ -179,6 +181,16 @@ const attemptsFor =
     landingSettings(config || {}, repository.github ?? "", repository)
       .maxAttempts;
 import { noteTickRun } from "./tick-activity.ts";
+import {
+  idleClaims,
+  idleNotice,
+  recordUnread,
+  splitUnread,
+  stalledText,
+  unreadNotice,
+  untakenNotice,
+  untakenStarts,
+} from "./stalled-work.ts";
 import { withJob } from "../github/github-jobs.ts";
 
 // The colon keeps this lock out of every configured repository's namespace.
@@ -413,32 +425,43 @@ function recordRun(store: Store, run: Run) {
   appendTickLog(filename, run);
 }
 
-// Every tick's receipt also goes on one line of tick-log.jsonl beside it,
-// for the page's Tick health card. The file keeps the newest TICK_LOG_KEEP
-// lines. shortcut: the trim rewrites the whole file each tick, which is fine
-// at this size; switch to rotation if TICK_LOG_KEEP grows large.
+// Every tick's receipt also goes on one line of tick-log.jsonl beside it.
+// The page's Tick health card reads the newest TICK_LOG_KEEP. The file
+// rotates at TICK_LOG_LINES lines to tick-log.1.jsonl, .2 and .3, so about
+// four days of one-minute ticks stay for diagnosis and the total stays near
+// 1.5 MB.
 const TICK_LOG_KEEP = 200;
+export const TICK_LOG_LINES = 2000;
+const TICK_LOG_FILES = 3;
 
-const tickLogPath = (healthFile: string) =>
-  path.join(path.dirname(healthFile), "tick-log.jsonl");
+const tickLogPath = (healthFile: string, generation = 0) =>
+  path.join(
+    path.dirname(healthFile),
+    generation ? `tick-log.${generation}.jsonl` : "tick-log.jsonl",
+  );
+
+const lineCount = (filename: string) => {
+  try {
+    return fs.readFileSync(filename, "utf8").split("\n").filter(Boolean).length;
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return 0;
+    throw error;
+  }
+};
 
 function appendTickLog(healthFile: string, run: Run) {
-  const filename = tickLogPath(healthFile),
-    temporary = `${filename}.${process.pid}.tmp`;
+  const filename = tickLogPath(healthFile);
   try {
-    let lines: string[] = [];
-    try {
-      lines = fs.readFileSync(filename, "utf8").split("\n").filter(Boolean);
-    } catch (error) {
-      if (codeOf(error) !== "ENOENT") throw error;
+    if (lineCount(filename) >= TICK_LOG_LINES) {
+      for (let n = TICK_LOG_FILES; n > 0; n--) {
+        const from = tickLogPath(healthFile, n - 1);
+        if (fs.existsSync(from))
+          fs.renameSync(from, tickLogPath(healthFile, n));
+      }
     }
-    lines.push(JSON.stringify(run));
-    fs.writeFileSync(temporary, lines.slice(-TICK_LOG_KEEP).join("\n") + "\n", {
-      mode: 0o600,
-    });
-    fs.renameSync(temporary, filename);
+    fs.appendFileSync(filename, JSON.stringify(run) + "\n", { mode: 0o600 });
   } catch {
-    fs.rmSync(temporary, { force: true });
+    // The log is advisory; a failed line must not fail the tick.
   }
 }
 
@@ -449,7 +472,10 @@ export function tickLogEntry(run: Run) {
     run.outcome === "unreadable" ||
     run.policy === "invalid"
       ? "error"
-      : run.outcome === "locked" || run.outcome === "held" || run.held
+      : run.outcome === "locked" ||
+          run.outcome === "held" ||
+          run.outcome === "stalled" ||
+          run.held
         ? "warn"
         : "info";
   const text =
@@ -461,6 +487,7 @@ export function tickLogEntry(run: Run) {
             "Ran",
             run.policy ? `policy ${run.policy}` : null,
             run.held ? `held: ${run.held.reason}` : null,
+            run.stalled ? stalledText(run.stalled) : null,
             run.error ? run.error : null,
           ]
             .filter(Boolean)
@@ -477,14 +504,19 @@ export function tickLog(
     max = Math.max(1, Math.min(Number(limit) || 20, TICK_LOG_KEEP));
   if (!health) return { items: [] };
   let lines: string[] = [];
-  try {
-    lines = fs
-      .readFileSync(tickLogPath(health), "utf8")
-      .split("\n")
-      .filter(Boolean);
-  } catch (error) {
-    if (codeOf(error) !== "ENOENT") throw error;
-  }
+  // The newest file, then the rotated one when it holds too few lines.
+  for (let n = 0; n <= 1 && lines.length < max; n++)
+    try {
+      lines = [
+        ...fs
+          .readFileSync(tickLogPath(health, n), "utf8")
+          .split("\n")
+          .filter(Boolean),
+        ...lines,
+      ];
+    } catch (error) {
+      if (codeOf(error) !== "ENOENT") throw error;
+    }
   const items: ReturnType<typeof tickLogEntry>[] = [];
   for (const line of lines.slice(-max).reverse()) {
     try {
@@ -702,6 +734,8 @@ async function runTick(
       settleUnavailable(store);
       // Observe first: statuses the script read land before any planning.
       if (roster) recordRoster(store, roster);
+      // A session whose task is gone or whose slot moved on is over.
+      if (script) closeStaleBindings(store, store.read());
       // This machine's server loop: with none, or between
       // passes, the tick starts and lands nothing. `outOfLoop` holds the
       // tasks of every kind the loop does not run.
@@ -961,6 +995,8 @@ async function runTick(
       // Without a roster (a stock Kiro Crew), a session counts as observed
       // once the app backend has recorded any status for it; a stale reading
       // only keeps its task claimed, so it never causes a second dispatch.
+      // An unread session holds new starts for UNREAD_HOLD_MS only; past it
+      // the session keeps its own lane and task, and shows in Needs you.
       const listed = new Set((roster || []).map((row) => row.target)),
         observed = (b: SessionBinding) =>
           roster || !script ? listed.has(b.slot) : Boolean(b.status),
@@ -973,12 +1009,26 @@ async function runTick(
             .filter((i) => fieldOf(i, "reachable") === false)
             .map((i) => fieldOf(i, "id")),
         ),
-        unobserved = bindings
-          // Historical relay bindings live on another crew; leave them alone.
-          .filter((b) => b.source === "tick" && !b.relay && liveAttempt(b))
-          .filter((b) => !(b.crew && unreachable.has(b.crew)))
-          .filter((b) => !observed(b))
-          .map((b) => b.slot);
+        { holding: unobserved, stalled: unread } = splitUnread(
+          bindings
+            // Historical relay bindings live on another crew; leave them alone.
+            .filter((b) => b.source === "tick" && !b.relay && liveAttempt(b))
+            // A session whose attempt the delivery recorded has ended here.
+            .filter((b) => holdsLane(store, b))
+            .filter((b) => !(b.crew && unreachable.has(b.crew)))
+            .filter((b) => !observed(b)),
+          Date.parse(at),
+        ),
+        idle = script ? idleClaims(store, Date.parse(at)) : [],
+        untaken = script ? untakenStarts(store, Date.parse(at)) : [];
+      if (script) {
+        recordUnread(store, unread);
+        planned.notify.push(
+          ...unread.map(unreadNotice),
+          ...idle.map(idleNotice),
+          ...untaken.map(untakenNotice),
+        );
+      }
       // Discussions answering (R27.13): one responder per discussion
       // snapshot. Cleanup runs even while new dispatch is held.
       let responders: SessionRequest[] = [];
@@ -1176,15 +1226,30 @@ async function runTick(
         ...(unobserved.length
           ? { held: { reason: "unobserved", slots: unobserved } }
           : {}),
+        ...(unread.length || idle.length || untaken.length
+          ? {
+              stalled: {
+                ...(unread.length
+                  ? { sessions: unread.map((s) => s.slot) }
+                  : {}),
+                ...(idle.length ? { claims: idle.map((c) => c.task) } : {}),
+                ...(untaken.length
+                  ? { starts: untaken.map((s) => s.task) }
+                  : {}),
+              },
+            }
+          : {}),
       };
     });
     recordRun(store, {
       at,
-      outcome: "ok",
+      // The tick ran, but work it holds has stopped moving.
+      outcome: result.stalled ? "stalled" : "ok",
       policy: result.policy.status,
       ...observerOf(store, script, roster),
       ...(result.policy.error ? { error: result.policy.error } : {}),
       ...(result.held ? { held: result.held } : {}),
+      ...(result.stalled ? { stalled: result.stalled } : {}),
     });
     return result;
   } catch (error) {

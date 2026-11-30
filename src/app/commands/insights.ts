@@ -17,7 +17,7 @@ export function insightsText(view: any): string[] {
       .filter(Boolean)
       .join(", "),
     lines = [
-      `Needs you ${strip.needsYou} · In flight ${strip.inFlight} · Ready ${strip.ready} · Main ${MAIN_WORDS[strip.main.state] ?? strip.main.state} · Autopilot ${strip.loop ? "on" : "off"}`,
+      `Needs you ${strip.needsYou} · In flight ${strip.inFlight} · Ready ${strip.ready} · Main ${MAIN_WORDS[strip.main.state] ?? strip.main.state} · Autopilot ${strip.loop ? "on" : "off"}${strip.unsent?.count ? ` · Unsent notices ${strip.unsent.count}, oldest ${duration(strip.unsent.oldestAgeSeconds)}` : ""}`,
       "",
       `Last ${range.days} days${scope ? ` (${scope})` : ""}`,
       `Finished tasks: ${finished}`,
@@ -39,16 +39,6 @@ export function insightsText(view: any): string[] {
       ? `Rework: ${rework.reworked} of ${rework.finished} finished tasks took more than one attempt${rework.judged ? `; ${rework.firstPass} of ${rework.judged} passed first time` : ""}`
       : "Rework: no finished tasks",
   );
-  lines.push("", "Burndown (open / ticked, start → now):");
-  if (!view.burndown.length)
-    lines.push("  No task list changed in this range.");
-  for (const { spec, points } of view.burndown) {
-    const first = points[0],
-      last = points.at(-1);
-    lines.push(
-      `  ${spec}: ${first.open} / ${first.done} → ${last.open} / ${last.done}`,
-    );
-  }
   return lines;
 }
 
@@ -59,7 +49,7 @@ export const commands: Command[] = [
       help(
         "inspect",
         "insights [--days 7|30|90] [--spec NAME] [--repo ID]",
-        "The Insights numbers: what waits, burndown, finished tasks, lead time, stage time, review rounds and rework",
+        "The Insights numbers: what waits, finished tasks, lead time, stage time, review rounds and rework",
       ),
     ],
     async run({ options, localOrRequest }) {

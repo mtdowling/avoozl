@@ -58,7 +58,7 @@ class Ctx:
         if mode=="open-error": raise RuntimeError("the open response was lost")
         return "slot-native"
     def send_to_session(self,slot,text): emit({"event":"send","slot":slot,"text":text}); return {"ok":True}
-try: tick.run(Ctx()); emit({"event":"finished"})
+try: emit({"event":"finished","text":tick.run(Ctx())})
 except tick.Skip: emit({"event":"skipped"})
 except Exception as error: emit({"event":"error","text":str(error)})
 `,
@@ -179,6 +179,18 @@ test("the production cron consumes only native starts/messages and stale replay 
     replay.events.every(
       (event) => event.event !== "open" && event.event !== "send",
     ),
+  );
+  // A refused take is named in the run's summary and in Activity.
+  assert.match(
+    String(replay.events.at(-1)?.text),
+    /start\(s\) not taken: sample-task: it is already bound/,
+  );
+  const why = store.db
+    .prepare("SELECT summary FROM activity_log WHERE kind = ?")
+    .all("session.take.refused") as { summary: string }[];
+  assert.ok(
+    why.some((row) => /it is already bound/.test(row.summary)),
+    JSON.stringify(why),
   );
   assert.ok(processStart && processSend);
   assert.deepEqual(

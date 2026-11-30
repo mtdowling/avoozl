@@ -1262,22 +1262,7 @@ export function conflictsView(
         delivery.taskId,
         delivery,
       ]),
-    ),
-    // Each task's newest ended session, so a stopped delivery still links
-    // to the chat that shows why it stopped.
-    lastEnded = new Map<string, SessionBinding>();
-  for (const binding of optionalList<SessionBinding>(
-    store,
-    "session_bindings",
-  )) {
-    if (
-      !(FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone")
-    )
-      continue;
-    const seen = lastEnded.get(binding.taskId);
-    if (!seen || String(binding.boundAt) >= String(seen.boundAt))
-      lastEnded.set(binding.taskId, binding);
-  }
+    );
   const complete = (status: string | undefined) => statusComplete(data, status),
     byId = new Map(data.tasks.map((task) => [task.id, task])),
     items: NeedsYouItem[] = [];
@@ -1309,24 +1294,6 @@ export function conflictsView(
         title: task.title ?? task.id,
         reason: "blocked",
         detail: "Task is blocked.",
-      });
-    const delivery = deliveries.get(task.id),
-      ended = lastEnded.get(task.id);
-    if (!complete(task.status) && delivery?.state === "decision")
-      items.push({
-        kind: "needs-human",
-        taskId: task.id,
-        ...ownership(task),
-        title: task.title ?? task.id,
-        reason: "delivery-decision",
-        deliveryState: delivery.state,
-        detail:
-          delivery.cause ??
-          "This delivery stopped and waits for a person to retry it.",
-        openedAt:
-          delivery.decisionNotifiedAt ??
-          (typeof delivery.updatedAt === "string" ? delivery.updatedAt : null),
-        ...(ended ? { slot: ended.slot, link: sessionUrl(ended.slot) } : {}),
       });
     // A decision on the task already asks the owner; one item is enough.
     const orphan = task.decision
@@ -1362,24 +1329,36 @@ export function conflictsView(
     });
   }
   items.push(...reviewGroups(store, data));
-  for (const binding of optionalList<SessionBinding>(
-    store,
-    "session_bindings",
-  )) {
+  const bindings = optionalList<SessionBinding>(store, "session_bindings"),
+    starting = new Set(
+      optionalList<StartRequest>(store, "session_requests")
+        .filter((row) => ["pending", "claimed"].includes(row.state ?? ""))
+        .map((row) => row.request?.task),
+    );
+  for (const binding of bindings) {
     const task = byId.get(binding.taskId);
-    // A landed task's ended session needs no one (P60: every finished
-    // `process` worker closes its binding, and a spec task's own status is
-    // not moved when it lands).
+    // Workers and reviewers close their chats after every attempt and
+    // round, and the tick retries an ended attempt on its own. An ended
+    // session needs a person only when its delivery stopped for a decision
+    // (retries used up, a second vanish) and nothing newer runs or waits
+    // to start: then the task's newest session is the row (stalled-workers
+    // SW3.4, SW4.4).
     const delivery = task ? deliveries.get(task.id) : null;
     if (
       !task ||
       taskDone(task, complete) ||
-      delivery?.state === "decision" ||
-      delivery?.state === "integrated" ||
+      delivery?.state !== "decision" ||
       !(
         FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone"
       ) ||
-      binding.dismissedAt
+      binding.dismissedAt ||
+      live.has(task.id) ||
+      starting.has(task.id) ||
+      bindings.some(
+        (other) =>
+          other.taskId === task.id &&
+          String(other.boundAt) > String(binding.boundAt),
+      )
     )
       continue;
     items.push({
@@ -1387,12 +1366,52 @@ export function conflictsView(
       taskId: task.id,
       ...ownership(task),
       title: task.title ?? task.id,
-      detail: `${binding.role} session ${binding.slot} is ${binding.status}.`,
+      detail: `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
       slot: binding.slot,
       link: sessionUrl(binding.slot),
-      // Retry applies only to a delivery stopped for a decision; any other
-      // ended attempt is retried by the tick on its own.
-      deliveryState: delivery?.state ?? null,
+      deliveryState: delivery.state,
+    });
+  }
+  // A stopped delivery with no ended-session row (it never had a session,
+  // or its row was dismissed) still asks a person, once.
+  const sessionRows = new Set(
+    items
+      .filter((item) => item.kind === "stale-session")
+      .map((item) => item.taskId),
+  );
+  for (const task of data.tasks) {
+    const delivery = deliveries.get(task.id);
+    if (
+      complete(task.status) ||
+      delivery?.state !== "decision" ||
+      sessionRows.has(task.id) ||
+      live.has(task.id) ||
+      starting.has(task.id)
+    )
+      continue;
+    // The newest ended session still shows why it stopped.
+    const ended = bindings
+      .filter(
+        (binding) =>
+          binding.taskId === task.id &&
+          (FINAL_STATUSES.has(binding.status ?? "") ||
+            binding.status === "gone"),
+      )
+      .sort((a, b) => String(b.boundAt).localeCompare(String(a.boundAt)))[0];
+    items.push({
+      kind: "needs-human",
+      taskId: task.id,
+      ...ownership(task),
+      title: task.title ?? task.id,
+      reason: "delivery-decision",
+      deliveryState: delivery.state,
+      detail:
+        delivery.cause ??
+        "This delivery stopped and waits for a person to retry it.",
+      openedAt:
+        delivery.decisionNotifiedAt ??
+        (typeof delivery.updatedAt === "string" ? delivery.updatedAt : null),
+      ...(ended ? { slot: ended.slot, link: sessionUrl(ended.slot) } : {}),
     });
   }
   // Content rules (§4.9): a blocked write or an unavailable rule set. The

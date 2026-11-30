@@ -1,13 +1,6 @@
 // The Insights view's numbers: what Avoozl already keeps.
 // Task timing comes from the local telemetry store (telemetry_spans and
-// telemetry_points); each spec's burndown comes from the commits that changed
-// its task list on the specs branch. Reads only, and calls no GitHub API.
-import { branchTip, git } from "../git/git.ts";
-import { catFiles } from "../git/git-approvals.ts";
-import { specItems } from "../specs/spec-plans.ts";
-import { ticksOf } from "../specs/spec-ticks.ts";
-import { taskFile, taskText } from "../specs/spec-tasks.ts";
-import { flatSpecPath, specFilePaths } from "../specs/specs-path.ts";
+// telemetry_points). Reads only, and calls no GitHub API.
 import { STAGES } from "../telemetry/stages.ts";
 import { fail } from "../store/store.ts";
 
@@ -59,8 +52,13 @@ function dayKeys({ days, now = Date.now() }: InsightsFilter) {
 }
 
 // Finished tasks per day, lead time per task, time per stage, review rounds
-// and rework, from the telemetry tables of `db`.
-export function telemetryInsights(db: any, filter: InsightsFilter) {
+// and rework, from the telemetry tables of `db`. `titleOf` names a task for
+// its lead time bar; a task the store no longer has gets no title.
+export function telemetryInsights(
+  db: any,
+  filter: InsightsFilter,
+  titleOf: (taskId: string) => string | null | undefined = () => null,
+) {
   const points = (name: string) => {
     const { where, args } = scope(filter, "at", ["name = ?"]);
     return db
@@ -76,6 +74,7 @@ export function telemetryInsights(db: any, filter: InsightsFilter) {
   }
   const lead = points("avoozl.task.lead_time").map((row: any) => ({
       taskId: row.taskId,
+      title: titleOf(row.taskId) || null,
       spec: row.spec ?? null,
       at: row.at,
       seconds: row.value,
@@ -166,176 +165,4 @@ export function telemetryNames(db: any) {
       .all()
       .map((row: any) => row.name);
   return { specs: names("spec"), repos: names("repo") };
-}
-
-// Leaf tasks open and ticked in one version of a task list.
-function taskCounts(name: string, file: string, text: string, flat: boolean) {
-  const list = taskText(file, text, flat) ?? "",
-    items = specItems(name, list).filter((item: any) => item.key),
-    parents = new Set(
-      items.map((item: any) => item.parent?.key).filter(Boolean),
-    ),
-    leaves = items.filter((item: any) => !parents.has(item.key)),
-    { ticked } = ticksOf(name, list),
-    done = leaves.filter((item: any) => ticked.has(item.id)).length;
-  return { open: leaves.length - done, done };
-}
-
-// Counts by `root\0commit:path`. A commit's file never changes.
-// shortcut: cleared whole past 5000 entries; upgrade to an LRU when a
-// workspace reads more history than that in one view.
-const counted = new Map<string, { open: number; done: number }>();
-
-// Spec name -> every commit on first-parent history from `head` that changed
-// its task list, oldest first, with its commit time in UTC. One git log per
-// head; null when git cannot read it.
-// shortcut: the last 20 heads are kept; upgrade when one page reads more
-// checkouts than that.
-const logs = new Map<string, Map<string, { commit: string; at: string }[]>>();
-async function taskListChanges(
-  root: string,
-  head: string,
-  files: [string, string][],
-) {
-  const key = [root, head, ...files.map(([file]) => file)].join("\0");
-  if (logs.has(key)) return logs.get(key)!;
-  let log = "";
-  try {
-    log = await git(root, [
-      "log",
-      "--first-parent",
-      "--no-renames",
-      "--reverse",
-      "--format=%x1e%H%x1f%cI",
-      "--name-only",
-      head,
-      "--",
-      ...files.map(([file]) => file),
-    ]);
-  } catch {
-    return null;
-  }
-  const specOf = new Map(files),
-    changes = new Map<string, { commit: string; at: string }[]>();
-  for (const block of log.split("\x1e").filter((b) => b.trim())) {
-    const [line, ...names] = block.trim().split("\n"),
-      [commit, time] = line.split("\x1f"),
-      at = new Date(time).toISOString();
-    const touched = new Set(names.map((file) => specOf.get(file.trim())));
-    for (const name of touched) {
-      if (!name) continue;
-      if (!changes.has(name)) changes.set(name, []);
-      changes.get(name)!.push({ commit, at });
-    }
-  }
-  if (logs.size >= 20) logs.delete(logs.keys().next().value!);
-  logs.set(key, changes);
-  return changes;
-}
-
-interface BurndownSpec {
-  name: string;
-  flat?: boolean;
-  root: string;
-  files: Record<string, string>;
-}
-
-// Open and ticked tasks over time for each spec, from the commits on the
-// specs branch that changed its task list. With no spec named, only specs
-// whose list changed in range are drawn. `branchOf(root)` names the specs
-// branch of a checkout; a checkout without it reads HEAD. No fetch.
-export async function burndown(
-  specs: BurndownSpec[],
-  filter: InsightsFilter,
-  branchOf: (root: string) => string,
-) {
-  const from = since(filter),
-    now = new Date(filter.now ?? Date.now()).toISOString(),
-    out: {
-      spec: string;
-      points: { at: string; open: number; done: number }[];
-    }[] = [];
-  const byRoot = new Map<string, BurndownSpec[]>();
-  for (const spec of specs) {
-    if (!byRoot.has(spec.root)) byRoot.set(spec.root, []);
-    byRoot.get(spec.root)!.push(spec);
-  }
-  for (const [root, list] of byRoot) {
-    const tip = await branchTip(root, branchOf(root)),
-      pathsOf = new Map(
-        list.map((spec) => [
-          spec.name,
-          specFilePaths(root, spec.name, taskFile(spec.files, spec.flat)),
-        ]),
-      );
-    const changes = await taskListChanges(
-      root,
-      tip?.commit ?? "HEAD",
-      [...pathsOf].flatMap(([name, files]) =>
-        files.map((file) => [file, name]),
-      ),
-    );
-    if (!changes) continue;
-    // Each spec's versions in range, oldest first, after the one that stood
-    // when the range began.
-    const versions = new Map<string, { commit: string; at: string }[]>();
-    for (const spec of list) {
-      const all = changes.get(spec.name) ?? [],
-        inRange = all.filter(({ at }) => at >= from);
-      if (!inRange.length && filter.spec !== spec.name) continue;
-      const before = all.filter(({ at }) => at < from).at(-1);
-      versions.set(spec.name, [
-        ...(before ? [{ commit: before.commit, at: from }] : []),
-        ...inRange,
-      ]);
-    }
-    const shown = list.filter((spec) => versions.has(spec.name));
-    const keys = (commit: string, name: string) =>
-      (pathsOf.get(name) ?? []).map((file) => `${commit}:${file}`);
-    const missing = [
-      ...new Set(
-        shown.flatMap((spec) =>
-          versions
-            .get(spec.name)!
-            .flatMap(({ commit }) => keys(commit, spec.name))
-            .filter((object) => !counted.has(`${root}\0${object}`)),
-        ),
-      ),
-    ];
-    const texts: Map<string, string> = missing.length
-      ? await catFiles(root, missing)
-      : new Map();
-    if (counted.size > 5000) counted.clear();
-    for (const spec of shown) {
-      const file = taskFile(spec.files, spec.flat),
-        points: { at: string; open: number; done: number }[] = [];
-      for (const { commit, at } of versions.get(spec.name)!) {
-        let counts: { open: number; done: number } | undefined;
-        for (const object of keys(commit, spec.name)) {
-          const cacheKey = `${root}\0${object}`,
-            text = texts.get(object);
-          counts = counted.get(cacheKey);
-          if (counts) break;
-          if (text === undefined) continue;
-          counts = taskCounts(
-            spec.name,
-            file,
-            text,
-            object === `${commit}:${flatSpecPath(root, spec.name)}`,
-          );
-          counted.set(cacheKey, counts);
-          break;
-        }
-        counts ??= { open: 0, done: 0 };
-        const last = points.at(-1);
-        if (last && last.open === counts.open && last.done === counts.done)
-          continue;
-        points.push({ at, ...counts });
-      }
-      if (!points.length) continue;
-      points.push({ ...points.at(-1)!, at: now });
-      out.push({ spec: spec.name, points });
-    }
-  }
-  return out.sort((a, b) => a.spec.localeCompare(b.spec));
 }

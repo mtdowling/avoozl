@@ -35,6 +35,16 @@ export interface SpecDependency {
   [key: string]: unknown;
 }
 
+// A labeled pull request, as its task keeps it.
+export interface LabeledPull {
+  repository: string;
+  number: number;
+  author: string;
+  head: { repository: string; ref: string; sha: string };
+  event: { id: string; createdAt: string };
+  pushed?: string[];
+  runAnyway?: string;
+}
 export interface Task {
   id: string;
   title: string;
@@ -102,6 +112,11 @@ export interface Task {
     number?: number;
     event?: { id: string; createdAt: string };
   } | null;
+  // A labeled pull request's task (workflow v1 rules 11.5 to 11.14): its
+  // pull request, the head branch it lands through, the authorized head,
+  // the label event that authorized it, the heads Avoozl pushed there, and
+  // the head a person ran anyway past the run gate.
+  labeledPull?: LabeledPull | null;
   labelRank?: number;
   // The intake item a task came from (src/app/intake/intake.ts).
   intake?: {

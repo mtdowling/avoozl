@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import {
-  GONE_GRACE_MS,
   busyTaskIds,
   deliveryPolicy,
   planReadyDispatches,
@@ -14,6 +13,7 @@ import {
   reconcileDeliveries,
 } from "../delivery.ts";
 import { observeSessions } from "../../executors/kirocrew/session-observer.ts";
+import { GONE_GRACE_MS } from "../../sessions/session-bindings.ts";
 import { Operations } from "../../api/operations.ts";
 import { Store } from "../../store/store.ts";
 import { snapshot } from "../../test/fixtures.ts";

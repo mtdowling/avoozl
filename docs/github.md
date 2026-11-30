@@ -128,8 +128,25 @@ publishing an issue that exists writes nothing.
 ## Labeled issues
 
 A label alone is no order. An open issue becomes one task, `issue-<n>`, when a
-writer adds every label in the repository's `labels.require` and the issue is
-assigned to this runner's login; that label is the approval. The issue's title
+writer adds every label in the repository's `labels.execute` and the issue is
+assigned to this runner's login alone; that label is the approval.
+`labels.execute` has no default, and `labels.require` filters spec issues
+only.
+
+```json
+{
+  "repositories": {
+    "app": {
+      "labels": {
+        "execute": [
+          "avoozl:fix"
+        ]
+      }
+    }
+  }
+}
+```
+ The issue's title
 is the task's title and its body is its done bullet. The task lands like any
 other and closes the issue: `pr` landing writes `Closes #<n>` in the pull
 request, and `direct` landing closes the issue with a comment naming the

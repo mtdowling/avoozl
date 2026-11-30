@@ -101,6 +101,8 @@ test('In flight has one row per live agent chat, by role, newest activity first'
         title: 'Write it',
         sessions: [
           session('w1', 'worker', 1, '2026-11-12T10:00:00Z', { status: 'closed' }),
+          // Kiro Crew no longer holds it: over, so not in flight.
+          session('w0', 'worker', 1, '2026-11-12T09:00:00Z', { status: 'gone' }),
           session('w2', 'worker', 2, '2026-11-12T11:00:00Z'),
           session('r1', 'security', 2, '2026-11-12T11:30:00Z', { title: 'Security review: auth paths' }),
           session('c1', 'checks', 2, '2026-11-12T11:10:00Z'),

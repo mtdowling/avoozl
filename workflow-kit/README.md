@@ -73,6 +73,8 @@ workflow-kit/cases/serial-list-next/
 | `symlinks` | Symlinks in `repo/`, as path to target, made when the case is read |
 | `labeledIssues` | Present on labeled issue cases: each issue's `number`, `title`, `body`, `state`, `assignees`, `editedAt` and `events` as `{event, name, by, at}`, where `at` and `editedAt` are hours into the day |
 | `issueLanding` | The labeled issue whose task lands, by `number`, and `after`, the fields of the issue that change before it lands |
+| `labeledPulls` | Present on labeled pull request cases: each pull request's `number`, `title`, `body`, `state`, `base`, `headRef`, `head`, `author`, `assignees`, `editedAt`, `files`, `events` as `{event, name, by, at}`, and its head branch's `pushes` as `{after, by, at, type}` |
+| `pullLanding` | The labeled pull request checked again right before a merge, by `number`, and `after`, the fields that change before that check |
 | `publish` | Present on publishing cases: the approved `spec`, its approving `commit`, who merged its pull request (`mergedBy`), that pull request's `assignees`, and `existing`, a writer's open spec issue |
 | `autoMerge` | Present on auto-merge cases: what the pull request `waiting` for (`checks` or `review`), and how many commits its head is `behind` the base |
 | `review` | Present on review output cases: the `task`, the reviewed `commit` and the spec issue's number, `issue` |
@@ -125,6 +127,8 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 | `groupTicks` | For each spec name, the IDs of the groups the runner ticks in their own commit, open groups whose children are all ticked |
 | `issueTasks` | The labeled issues that are tasks, each `{task, branch}` with its claim branch |
 | `issueClose` | `closed` when landing the `issueLanding` task closes its issue, else `open` |
+| `pullTasks` | The labeled pull requests that are tasks, each `{task, branch, head, held}` with its claim branch, its authorized head, and whether the run gate holds it |
+| `pullMerge` | `merge` when the `pullLanding` pull request still authorizes its head right before a merge, else `hold` |
 | `published` | The spec issue the runner creates for `publish`, as `{assignees}`, or `null` |
 | `autoMerge` | `armed` when the runner arms GitHub auto-merge on the pull request, else `not-armed` |
 | `reviewOutput` | Each write the runner makes to GitHub for the `review` round, as `{kind, number, namesTask, namesCommit}`, where `kind` is `comment` or `review` |

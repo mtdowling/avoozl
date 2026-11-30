@@ -205,6 +205,12 @@ test('tooltip: above by default, flips below at the top edge, shifts inside the 
   assert.equal(right.left + tip.width, view.width - TOOLTIP_MARGIN)
   // The arrow still points at the anchor after a shift.
   assert.ok(right.arrow > tip.width / 2)
+  // Preferring the bottom puts it below the anchor, so the line above shows,
+  // unless it would run off the bottom.
+  const below = placeTooltip({ top: 300, left: 400, width: 40, height: 20 }, tip, view, 'bottom')
+  assert.equal(below.side, 'bottom')
+  assert.ok(below.top >= 320)
+  assert.equal(placeTooltip({ top: view.height - 22, left: 400, width: 40, height: 20 }, tip, view, 'bottom').side, 'top')
 })
 
 test('tooltip renders in a fixed layer, is described, honors reduced motion, and replaces title=', () => {

@@ -1,0 +1,335 @@
+{
+  "title": "A labeled pull request is a task at its authorized head only while a writer's label authorizes its text and head and the runner is its only assignee",
+  "rules": ["11.5", "11.6", "11.7"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main",
+    "labels": {
+      "execute": ["avoozl:fix"]
+    }
+  },
+  "origin": {
+    "branches": ["main"],
+    "behind": []
+  },
+  "writers": ["acme-alice", "acme-bob"],
+  "labeledPulls": [
+    {
+      "number": 41,
+      "title": "Report unknown tokens",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ]
+    },
+    {
+      "number": 42,
+      "title": "Labeled by a triager",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-triager",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ]
+    },
+    {
+      "number": 43,
+      "title": "Two assignees",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice", "acme-dave"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ]
+    },
+    {
+      "number": 44,
+      "title": "Edited after the label",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ],
+      "editedAt": 3
+    },
+    {
+      "number": 45,
+      "title": "Renamed after the label",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        },
+        {
+          "event": "renamed",
+          "by": "acme-carol",
+          "at": 3
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ]
+    },
+    {
+      "number": 46,
+      "title": "Pushed by its author after the label",
+      "body": "An unknown token is reported with its line.",
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        },
+        {
+          "after": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "by": "acme-carol",
+          "at": 3
+        }
+      ]
+    },
+    {
+      "number": 47,
+      "title": "Force pushed after the label",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        },
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 3,
+          "type": "force_push"
+        }
+      ]
+    },
+    {
+      "number": 48,
+      "title": "Pushed, then labeled again",
+      "body": "An unknown token is reported with its line.",
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        },
+        {
+          "event": "unlabeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 4
+        },
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 5
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        },
+        {
+          "after": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "by": "acme-carol",
+          "at": 3
+        }
+      ]
+    },
+    {
+      "number": 49,
+      "title": "Another base",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ],
+      "base": "release"
+    },
+    {
+      "number": 50,
+      "title": "A claim branch's pull request",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ],
+      "headRef": "avoozl/parser/p-2"
+    },
+    {
+      "number": 51,
+      "title": "Closed",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ],
+      "state": "closed"
+    }
+  ],
+  "expect": {
+    "pullTasks": [
+      {
+        "task": "pr-41",
+        "branch": "avoozl/pr-41/pr-41",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "held": false
+      },
+      {
+        "task": "pr-48",
+        "branch": "avoozl/pr-48/pr-48",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "held": false
+      }
+    ]
+  }
+}

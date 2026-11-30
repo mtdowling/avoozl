@@ -318,7 +318,11 @@ function taskSet(rows: Rows, links: Links, task: Task, now: number) {
         ? links.commit((repository || pull?.repository)!, landedSha)
         : null,
     issue: issueLink(links, task.github, rows.resolve) ?? null,
-    source: issueLink(links, task.labeledIssue, rows.resolve) ?? null,
+    source:
+      issueLink(links, task.labeledIssue, rows.resolve) ??
+      (task.labeledPull
+        ? links.pull(task.labeledPull.repository, task.labeledPull.number)
+        : null),
   };
 }
 

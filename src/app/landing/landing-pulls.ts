@@ -55,6 +55,7 @@ import {
   type CheckResult,
   type LandingSteps,
   landingQueue,
+  taskIds,
   type QueueEntry,
 } from "./landing-queue.ts";
 import type { Store } from "../store/store.ts";
@@ -63,6 +64,8 @@ import {
   type IssueReads,
   labeledIssueRefusal,
 } from "../specs/labeled-issues.ts";
+import { labeledPullRefusal, type PullReads } from "../specs/labeled-pulls.ts";
+import { claimBranch } from "../workers/claims.ts";
 
 const lower = (value: unknown) => String(value).toLowerCase();
 // Whether a client has the reads a labeled issue's check makes.
@@ -306,9 +309,42 @@ export function pullSteps({
           : [],
     };
   };
-  // Whether a labeled issue the portion closes is held (its decision).
+  // The labeled pull request task a portion lands in its own pull
+  // request, if it is one (rule 11.13).
+  const labeledPullOf = (entry: QueueEntry) => {
+    const ids = new Set(taskIds(entry));
+    return (
+      store
+        ?.read()
+        .tasks.find((task) => ids.has(task.id) && task.labeledPull) ?? null
+    );
+  };
+  // Whether a labeled issue the portion closes, or its labeled pull
+  // request, is held (its decision).
   const heldIssues = (entry: QueueEntry) =>
-    closing(entry).tasks.some((task) => task.decision);
+    closing(entry).tasks.some((task) => task.decision) ||
+    Boolean(labeledPullOf(entry)?.decision);
+  // Checks a labeled pull request again right before Avoozl merges it; a
+  // refusal holds its task with one Needs you row (rule 11.13).
+  const pullRefused = async (entry: QueueEntry, candidate: string) => {
+    const task = labeledPullOf(entry);
+    if (!task) return false;
+    if (!store) return true;
+    const reason = await labeledPullRefusal(
+      store,
+      github as unknown as PullReads,
+      task,
+      candidate,
+      login,
+    );
+    if (!reason) return false;
+    holdLabeledIssue(
+      store,
+      task.id,
+      `Avoozl did not merge pull request #${task.labeledPull?.number}: ${reason}. Merge it yourself if the work is what you want.`,
+    );
+    return true;
+  };
   // Checks each labeled issue the portion closes again; the first refusal
   // holds its task with one Needs you row. A task it cannot find refuses.
   // Returns whether one refused.
@@ -452,10 +488,7 @@ export function pullSteps({
           sameOwner =
             fork && lower(sourceOwner) === lower(target.split("/")[0]);
         pull = await asJob("land", github).createPullRequest(target, {
-          title: commitSubject(
-            commitPrefix,
-            `Land ${publicName(entry) ?? entry.key}`,
-          ),
+          title: commitSubject(commitPrefix, landingTitle(entry, store)),
           head:
             fork && !sameOwner
               ? `${sourceOwner}:${ref.source.branch}`
@@ -562,9 +595,15 @@ export function pullSteps({
       if (
         pr === "auto" &&
         entry.mergeApproved?.commit !== candidate &&
-        (await issueRefused(entry))
+        ((await issueRefused(entry)) || (await pullRefused(entry, candidate)))
       )
         return false;
+      // Every squash carries Avoozl's own empty body, so GitHub adds no
+      // Co-authored-by line and a labeled pull request's author stays the
+      // commit's author (rule 11.13). Its lease is on its claim branch.
+      // shortcut: other authors of its commits get no Co-authored-by line;
+      // add them from the pull request's commits when one has several.
+      const labeled = labeledPullOf(entry);
       // Avoozl adds no trailer or attribution to the merge commit. The
       // claim branch's lease is read just before the merge (rule 15.9).
       return headGuardedMerge(
@@ -577,7 +616,10 @@ export function pullSteps({
           title: `${pull.title ?? commitSubject(commitPrefix, `Land ${entry.key}`)} (#${pull.number})`,
           message: "",
         },
-        { root, branch: ref.source.branch },
+        {
+          root,
+          branch: labeled ? claimBranch(labeled) : ref.source.branch,
+        },
       );
     },
   };
@@ -620,13 +662,22 @@ export interface PortionRef {
   key?: unknown;
 }
 
-// The public name a lone task lands under, if it has one.
-const publicName = (entry: QueueEntry) => {
+// A landing pull request's title: a lone task's ID and title, or the
+// opaque name a private plan's task goes by, or the portion's key.
+export function landingTitle(
+  entry: Pick<QueueEntry, "key" | "tasks">,
+  store?: Pick<Store, "read"> | null,
+) {
   const [only] = entry.tasks;
-  return entry.tasks.length === 1 && typeof only === "object" && only.public
-    ? only.public
-    : null;
-};
+  if (entry.tasks.length !== 1) return `Land ${entry.key}`;
+  if (typeof only === "object" && only.public) return `Land ${only.public}`;
+  const id = typeof only === "object" ? only.task : only,
+    title = store
+      ?.read()
+      .tasks.find((task) => task.id === id)
+      ?.title?.trim();
+  return title ? `Land ${id}: ${title}` : `Land ${id}`;
+}
 
 function queuedPull(store: Store, { repositoryId, base, key }: PortionRef) {
   if (typeof repositoryId !== "string" || !repositoryId)

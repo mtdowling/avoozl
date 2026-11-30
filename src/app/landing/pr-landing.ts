@@ -55,7 +55,11 @@ import {
 import { asJob } from "../github/github-jobs.ts";
 import { listSessionBindings } from "../sessions/session-bindings.ts";
 import { publicTaskName } from "../specs/spec-scheduler.ts";
-import { landingSpecOf } from "../specs/labeled-issues.ts";
+import {
+  holdLabeledIssue as holdPull,
+  landingSpecOf,
+} from "../specs/labeled-issues.ts";
+import { recordPushed } from "../specs/labeled-pulls.ts";
 import { pushHead, sourceRegistry } from "./push-head.ts";
 import { fail, type Store } from "../store/store.ts";
 import type { Notice } from "../tick/notifications.ts";
@@ -133,14 +137,82 @@ async function isAncestor(root: string, older: string, newer: string) {
   }
 }
 
-async function registryOf(repository: Repository) {
+// The trusted fetch locations: origin, and a labeled pull request's head
+// repository, a fork of origin on the same host (rule 11.8).
+async function registryOf(repository: Repository, fork?: string | null) {
   if (!repository.github)
     return fail(
       `Repository ${repository.id} has no GitHub origin to open pull requests on.`,
       409,
     );
-  const url = await git(repository.root, ["remote", "get-url", "origin"]);
-  return sourceRegistry({ [repository.github]: { url } });
+  const url = await git(repository.root, ["remote", "get-url", "origin"]),
+    at = url.toLowerCase().lastIndexOf(repository.github.toLowerCase());
+  return sourceRegistry({
+    [repository.github]: { url },
+    ...(fork &&
+    at >= 0 &&
+    fork.toLowerCase() !== repository.github.toLowerCase()
+      ? {
+          [fork]: {
+            url:
+              url.slice(0, at) +
+              fork +
+              url.slice(at + repository.github.length),
+            parent: repository.github,
+          },
+        }
+      : {}),
+  });
+}
+
+// A labeled pull request's own head branch takes the work that is already
+// on its claim branch, by a plain fast-forward push (rule 11.8). A head that
+// already holds it is not pushed. A refused push holds the task with one
+// Needs you row and opens no other pull request (rule 11.9). Returns the
+// source the landing queue reads.
+async function pushPullHead(
+  store: Store,
+  {
+    repository,
+    task,
+    head,
+    since,
+    registry,
+    env,
+    machine,
+    configFile,
+  }: {
+    repository: Repository;
+    task: Task;
+    head: string;
+    since: string;
+    registry: ReturnType<typeof sourceRegistry>;
+    env?: NodeJS.ProcessEnv;
+    machine?: { hostname?: string; username?: string } | null;
+    configFile?: string;
+  },
+) {
+  const pull = task.labeledPull ?? fail("Not a labeled pull request.", 500),
+    source = { repository: pull.head.repository, branch: pull.head.ref };
+  if (head === pull.head.sha) return source;
+  try {
+    await pushHead(repository.root, { ...source, commit: head }, registry, {
+      since,
+      env,
+      machine,
+      configFile,
+      store,
+    });
+  } catch (error) {
+    holdPull(
+      store,
+      task.id,
+      `Avoozl could not push ${task.id}'s work to pull request #${pull.number}'s branch ${pull.head.repository}:${pull.head.ref}: ${(error as Error).message} The work is on its claim branch. Ask the author to allow edits by maintainers, or land the pull request as it is yourself.`,
+    );
+    throw error;
+  }
+  recordPushed(store, task.id, head);
+  return source;
 }
 
 // Brings origin's base into the local base branch by fast-forward only.
@@ -291,7 +363,10 @@ export async function queuePullRequest(
   const planId = landingSpecOf(task);
   if (!planId) return fail("Only a spec's task lands.", 409);
   const spec = String(planId);
-  const registry = await registryOf(repository),
+  const registry = await registryOf(
+      repository,
+      task.labeledPull?.head.repository,
+    ),
     // registryOf refused a repository with no GitHub origin.
     target = String(repository.github),
     base = repository.baseBranch || "main",
@@ -341,6 +416,20 @@ export async function queuePullRequest(
     configFile,
     store,
   });
+  // A labeled pull request lands in its own pull request: the work goes on
+  // from the claim branch to the pull request's head branch.
+  const landed = task.labeledPull
+    ? await pushPullHead(store, {
+        repository,
+        task,
+        head: pushed,
+        since,
+        registry,
+        env,
+        machine,
+        configFile,
+      })
+    : source;
   enqueueLanding(store, {
     repositoryId: repository.id,
     base,
@@ -355,7 +444,8 @@ export async function queuePullRequest(
         ...(task.labeledIssue ? { closes: task.labeledIssue.number } : {}),
       },
     ],
-    source,
+    source: landed,
+    ...(task.labeledPull ? { pr: task.labeledPull.number } : {}),
   });
   return { ...delivery, landing: { commit: delivery.commit, queuedAt: at } };
 }
@@ -685,7 +775,15 @@ export async function landPullRequests(
               rounds: tries,
               now,
               mode: landing.conflictMode,
-              person: await personOpened(github, target, entry.pr, githubLogin),
+              // A labeled pull request was handed to Avoozl by its label,
+              // so its conflict goes to its worker (rule 11.8).
+              person: taskIds(entry).some(
+                (id) =>
+                  store.read().tasks.find((task) => task.id === id)
+                    ?.labeledPull,
+              )
+                ? null
+                : await personOpened(github, target, entry.pr, githubLogin),
             },
           );
         messages.push(...sent.messages);

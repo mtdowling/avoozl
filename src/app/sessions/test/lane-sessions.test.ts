@@ -2,6 +2,7 @@
 // review start a free lane, a lane's chat moves on to its next task, and a
 // lane a person closed waits for Resume.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../../test/delivery-fixture.ts";
 import {
   laneHeader,
+  laneView,
   laneTable,
   observeLanes,
   type lanesView,
@@ -77,19 +79,88 @@ const tick = (ops: Operations, sessions: Record<string, string> = {}) =>
 const workers = (result: { dispatch: Start[] }) =>
   result.dispatch.filter((d) => d.role === "worker");
 
+// Kiro Crew's slot key for a session name (dashboard/state_parts/
+// slot_directory.py _normalize_slot_key): each non-ASCII character becomes
+// "-", then anything but a word character, "-" or "." becomes "_".
+const crewSlotKey = (name: string) =>
+  name.replace(/[^\x20-\x7e]/g, "-").replace(/[^A-Za-z0-9_\-.]/g, "_");
+
+test("a lane chat's slot key is one app.json lets the backend read", () => {
+  // The backend reads each lane chat's status through
+  // GET /api/chat/slots/<slot>, and Kiro Crew refuses an app token any slot
+  // outside its granted prefixes, matched case-sensitively (403).
+  const manifest = JSON.parse(
+    fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../../hosts/kirocrew/app.json"),
+      "utf8",
+    ),
+  );
+  const prefixes = (manifest.permissions.api as string[])
+    .filter(
+      (grant) => grant.startsWith("/api/chat/slots/") && grant.endsWith("*"),
+    )
+    .map((grant) => grant.slice("/api/chat/slots/".length, -1));
+  for (const header of [
+    laneHeader("my-workspace", "worker", 1, 2),
+    laneHeader("my-workspace", "reviewer", 1, 1),
+  ]) {
+    const slot = crewSlotKey(header);
+    assert.ok(
+      prefixes.some((prefix) => slot.startsWith(prefix)),
+      `${slot} is outside ${prefixes.join(", ")}`,
+    );
+  }
+});
+
 test("one worker lane runs one task at a time, and its chat takes the next task", async (t) => {
   // Nearby inputs: a second ready task while the lane is busy, a reported
   // but unrecorded attempt, and the lane's binding for the next task.
   const { root, store, ops } = setup(t);
   const workspace = path.basename(root),
     header = laneHeader(workspace, "worker", 1, 1);
-  assert.equal(header, `Avoozl · ${workspace} · worker 1`);
+  assert.equal(header, `avoozl lane · ${workspace} · worker 1`);
+  // Kiro Crew keys the chat by its title, case kept; the app reads only
+  // the slots its app.json grant names.
+  const grant = JSON.parse(
+    fs.readFileSync(
+      new URL("../../../../hosts/kirocrew/app.json", import.meta.url),
+      "utf8",
+    ),
+  ).permissions.api.find((entry: string) =>
+    entry.startsWith("/api/chat/slots/"),
+  );
+  assert.ok(
+    header.startsWith(grant.slice("/api/chat/slots/".length, -2)),
+    `${header} falls under ${grant}`,
+  );
   const first = workers(await tick(ops));
   assert.deepEqual(
     first.map((d) => [d.task, d.lane]),
     [["a", { id: "worker-1", header, workspace }]],
     "one lane, one start, with no chat yet",
   );
+  // A Kiro Crew chat opened under another header is not the lane's chat.
+  const slotOf = () => laneView(store, { concurrency: 1 }, workspace)[0].slot;
+  store.put("session_bindings", {
+    id: "old-w1",
+    slot: "old-w1",
+    taskId: "z",
+    role: "worker",
+    attempt: 1,
+    source: "tick",
+    executor: "kirocrew",
+    title: `Avoozl · ${workspace} · worker 1`,
+    lane: "worker-1",
+    boundAt: "2026-01-01T00:00:00.000Z",
+    report: { kind: "done", at: "2026-01-01T00:01:00.000Z" },
+  });
+  assert.equal(slotOf(), null, "an old header's chat is not reused");
+  store.put("session_bindings", {
+    ...found(store.get<SessionBinding>("session_bindings", "old-w1"), "old"),
+    title: header,
+  });
+  assert.equal(slotOf(), "old-w1", "the lane's own chat is");
+  store.remove("session_bindings", "old-w1");
   await ops.execute("session.bind", {
     taskId: "a",
     slot: "lane-w1",
