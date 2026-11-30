@@ -137,8 +137,10 @@ unseen.
 5. A notification's link SHALL NOT be a Kiro Crew path unless the sink is
    Kiro Crew. For the other sinks it SHALL be the standalone page's address
    when that page is on, and otherwise the command that shows the item.
-6. With no sink set, `avoozl status` SHALL show how many notifications
-   wait and the oldest one's age.
+6. `avoozl status`, `insights.view` and the Insights strip SHALL show
+   how many notifications were sent nowhere and the oldest one's age. Once
+   the oldest has waited more than an hour, Needs you SHALL show one row
+   that says nothing is delivering them.
 7. When a sink first appears, or comes back after an outage, with more
    than five notifications waiting, Avoozl SHALL send one notification that
    counts what waited, not one for each.
@@ -338,7 +340,7 @@ specs.
 ### Phase 4: Notifications
 
 - [x] `nk-6.1` Send notifications from the tick pass [NK7.1, NK7.6, NK7.7, NK7.8] (§D6)
-  - Tests: a tick with a fake sink sends a queued decision once; with no sink, `status` shows the count and the oldest age; forty waiting items and a new sink give one notification; a sink that throws does not stop the tick or a second sink, and is tried again later; the Kiro Crew push marks each row sent, one push per row.
+  - Tests: a tick with a fake sink sends a queued decision once; with no sink, `status` shows the count and the oldest age; `insights.view` and the strip show the count, and Needs you has one row only past an hour, which clears once a sink takes them; forty waiting items and a new sink give one notification; a sink that throws does not stop the tick or a second sink, and is tried again later; the Kiro Crew push marks each row sent, one push per row.
   - The tick pass calls `notifications.deliver`; a per-sink record of what was sent; `avoozl status` shows what waits; a backlog becomes one notification; a failing sink backs off.
 - [x] `nk-6.2` Command and webhook sinks, after nk-6.1 [NK7.2, NK7.3, NK7.4, NK7.5] (§D6)
   - Tests: `notifications.sinks` in `.avoozl.json` is refused naming the machine file; a title with shell characters reaches the command as one argument; a webhook to plain `http` on another host is refused when the configuration loads; the payload holds only channel, title, ID, time and link; a title that matches a content rule is held; the link is the page's address with the page on and the show command with it off; the schema parity test passes.

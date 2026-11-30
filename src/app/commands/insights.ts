@@ -17,7 +17,7 @@ export function insightsText(view: any): string[] {
       .filter(Boolean)
       .join(", "),
     lines = [
-      `Needs you ${strip.needsYou} · In flight ${strip.inFlight} · Ready ${strip.ready} · Main ${MAIN_WORDS[strip.main.state] ?? strip.main.state} · Autopilot ${strip.loop ? "on" : "off"}`,
+      `Needs you ${strip.needsYou} · In flight ${strip.inFlight} · Ready ${strip.ready} · Main ${MAIN_WORDS[strip.main.state] ?? strip.main.state} · Autopilot ${strip.loop ? "on" : "off"}${strip.unsent?.count ? ` · Unsent notices ${strip.unsent.count}, oldest ${duration(strip.unsent.oldestAgeSeconds)}` : ""}`,
       "",
       `Last ${range.days} days${scope ? ` (${scope})` : ""}`,
       `Finished tasks: ${finished}`,

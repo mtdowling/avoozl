@@ -32,6 +32,15 @@ test('the strip links each number to its view', () => {
   assert.equal(items[4].settingsTab, 'delivery')
 })
 
+test('the strip shows unsent notices only while some wait, and warns past an hour', () => {
+  const strip = (unsent: { count: number; oldestAt: string | null; oldestAgeSeconds: number | null }) =>
+    stripItems({ needsYou: 0, inFlight: 0, ready: 0, main: { state: 'unknown', repositories: [] }, loop: false, unsent }).find((i) => i.key === 'unsent')
+  assert.equal(strip({ count: 0, oldestAt: null, oldestAgeSeconds: null }), undefined)
+  const fresh = strip({ count: 2, oldestAt: '2026-11-30T00:00:00Z', oldestAgeSeconds: 600 })
+  assert.deepEqual([fresh?.label, fresh?.value, fresh?.tab, fresh?.tone], ['Unsent notices', '2 · 10 min', 'waiting', 'muted'])
+  assert.equal(strip({ count: 3, oldestAt: '2026-11-30T00:00:00Z', oldestAgeSeconds: 7200 })?.tone, 'warn')
+})
+
 test('charts scale to a round maximum, and a burndown steps between commits', () => {
   assert.deepEqual([0, 1, 3, 7, 12, 60].map(niceMax), [1, 1, 5, 10, 20, 100])
   const { max, bars } = barRects([0, 5, 10])
@@ -58,8 +67,9 @@ const shell = harnessPage('Insights view')
 test('the page opens on Insights with every chart, and a retro opens in the reader', { skip: shell.skip }, async () => {
   const { page, harness } = shell
   await page.open(harness.url({ page: 'app', insights: 'full' }), { width: 1280, height: 900 })
-  await page.until(`document.querySelectorAll('[data-strip-item]').length === 5`, 30000)
+  await page.until(`document.querySelectorAll('[data-strip-item]').length === 6`, 30000)
   assert.match(await page.evaluate(`document.querySelector('[data-strip-item="needs-you"]').textContent`), /Needs you3/)
+  assert.match(await page.evaluate(`document.querySelector('[data-strip-item="unsent"]').textContent`), /Unsent notices3 · 2\.2 h/)
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-insights-chart]')].map((c) => c.dataset.insightsChart)`), [
     'burndown',
     'finished',

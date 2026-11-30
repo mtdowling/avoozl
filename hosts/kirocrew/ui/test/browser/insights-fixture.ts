@@ -10,7 +10,7 @@ const days = (n: number) => Array.from({ length: n }, (_, i) => new Date(NOW - (
 
 const EMPTY = (range: number) => ({
   range: { days: range, spec: null, repo: null },
-  strip: { needsYou: 0, inFlight: 0, ready: 0, main: { state: 'unknown', repositories: [] }, loop: false },
+  strip: { needsYou: 0, inFlight: 0, ready: 0, main: { state: 'unknown', repositories: [] }, loop: false, unsent: { count: 0, oldestAt: null, oldestAgeSeconds: null } },
   burndown: [],
   finished: days(range).map((day) => ({ day, count: 0 })),
   leadTime: { tasks: [], median: null, p85: null },
@@ -62,7 +62,14 @@ function full(range: number, spec: string | null) {
   return {
     ...EMPTY(range),
     range: { days: range, spec, repo: null },
-    strip: { needsYou: 3, inFlight: 2, ready: 5, main: { state: 'passing', repositories: [{ repository: 'acme/recipe-box', state: 'passing' }] }, loop: true },
+    strip: {
+      needsYou: 3,
+      inFlight: 2,
+      ready: 5,
+      main: { state: 'passing', repositories: [{ repository: 'acme/recipe-box', state: 'passing' }] },
+      loop: true,
+      unsent: { count: 3, oldestAt: at(0.09), oldestAgeSeconds: 7776 },
+    },
     burndown,
     finished,
     leadTime: { tasks: lead, median: 12600, p85: 43200 },

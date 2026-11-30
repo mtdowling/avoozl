@@ -15,6 +15,7 @@ import { listRetros, readRetro, saveRetro } from "../insights/retros.ts";
 import { specsBranch } from "../specs/specs-branch.ts";
 import { fail } from "../store/store.ts";
 import { loopFile, machineLoop } from "../tick/loop.ts";
+import { waitingNotifications } from "../tick/notifications.ts";
 import { readDeliveryPolicy } from "../tick/tick.ts";
 import { claimsView } from "../workers/claims.ts";
 import { nextView } from "../workers/runner.ts";
@@ -107,6 +108,8 @@ export const entries = [
           ready: next.ready.length,
           main: mainChecks(store),
           loop: Boolean(machineLoop(loopFile(this.configDirectory))),
+          // Notices queued and sent nowhere, and the oldest one's age.
+          unsent: waitingNotifications(store, filter.now),
         },
         burndown: await burndown(specs, filter, (root) =>
           specsBranch(store, this.workspaceRoot, root),
