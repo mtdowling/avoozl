@@ -446,7 +446,7 @@ test("the tick dispatches ready local leaves by rank, then graph order, within l
       //.
       lane: {
         id: "worker-1",
-        header: "Avoozl · registered-workspace · worker 1",
+        header: "avoozl lane · registered-workspace · worker 1",
         workspace: "registered-workspace",
       },
       folder: "Avoozl/registered-workspace",
