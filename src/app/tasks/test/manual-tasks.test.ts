@@ -3,6 +3,8 @@
 // person marks them done or reopens them, and Flow counts their wait as a
 // person's.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { Operations } from "../../api/operations.ts";
 import { fixture } from "../../test/fixtures.ts";
@@ -236,6 +238,115 @@ test("a manual leaf is marked done or reopened, by an agent tool too; either cho
     choice: "done",
   });
   assert.deepEqual(ready(), ["sdk.3"]);
+});
+
+test("a beforeDone command holds dependents until it succeeds", async (t) => {
+  const { root, store, ops } = workspace(t),
+    output = path.join(root, "manual-command.jsonl"),
+    allowed = path.join(root, "approval-recorded"),
+    script = path.join(root, "record-approval.ts");
+  fs.writeFileSync(
+    script,
+    [
+      'import fs from "node:fs";',
+      `fs.appendFileSync(${JSON.stringify(output)}, JSON.stringify({`,
+      "  argv: process.argv.slice(2),",
+      "  task: process.env.AVOOZL_TASK,",
+      "  workspace: process.env.AVOOZL_WORKSPACE,",
+      '}) + "\\n");',
+      `if (!fs.existsSync(${JSON.stringify(allowed)})) process.exit(17);`,
+      "",
+    ].join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify(
+      {
+        version: 1,
+        manualTasks: {
+          beforeDone: {
+            run: [process.execPath, script],
+            timeoutSeconds: 10,
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  await approve(ops);
+  store.mutate("finish 1", (data) => {
+    found(data.tasks.find((task: Task) => task.id === "sdk.1")).status =
+      "accepted";
+  });
+  const ready = () => ours(readyCandidates(store));
+  await assert.rejects(
+    ops.execute("task.manual.complete", {
+      taskId: "sdk.2",
+      choice: "done",
+    }),
+    /manualTasks\.beforeDone failed.*exit 17/,
+  );
+  assert.equal(
+    found(store.read().tasks.find((task: Task) => task.id === "sdk.2"))
+      .manualDone,
+    undefined,
+  );
+  assert.deepEqual(ready(), []);
+  fs.writeFileSync(allowed, "yes\n");
+  await ops.execute("task.manual.complete", {
+    taskId: "sdk.2",
+    choice: "done",
+  });
+  assert.deepEqual(ready(), ["sdk.3"]);
+  const calls = fs
+    .readFileSync(output, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(calls, [
+    {
+      argv: ["sdk.2"],
+      task: "sdk.2",
+      workspace: root,
+    },
+    {
+      argv: ["sdk.2"],
+      task: "sdk.2",
+      workspace: root,
+    },
+  ]);
+});
+
+test("Skipped does not run a beforeDone command", async (t) => {
+  const { root, store, ops } = workspace(t),
+    marker = path.join(root, "manual-command-ran"),
+    script = path.join(root, "record-skipped.ts");
+  fs.writeFileSync(
+    script,
+    `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(marker)}, "ran\\n");\n`,
+  );
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({
+      version: 1,
+      manualTasks: {
+        beforeDone: {
+          run: [process.execPath, script],
+        },
+      },
+    }),
+  );
+  await approve(ops);
+  store.mutate("finish 1", (data) => {
+    found(data.tasks.find((task: Task) => task.id === "sdk.1")).status =
+      "accepted";
+  });
+  await ops.execute("task.manual.complete", {
+    taskId: "sdk.2",
+    choice: "skipped",
+  });
+  assert.equal(fs.existsSync(marker), false);
 });
 
 test("a refused manual leaf holds its dependents until it is reopened", async (t) => {
