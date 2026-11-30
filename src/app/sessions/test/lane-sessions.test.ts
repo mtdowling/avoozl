@@ -96,7 +96,9 @@ test("a lane chat's slot key is one app.json lets the backend read", () => {
     ),
   );
   const prefixes = (manifest.permissions.api as string[])
-    .filter((grant) => grant.startsWith("/api/chat/slots/") && grant.endsWith("*"))
+    .filter(
+      (grant) => grant.startsWith("/api/chat/slots/") && grant.endsWith("*"),
+    )
     .map((grant) => grant.slice("/api/chat/slots/".length, -1));
   for (const header of [
     laneHeader("my-workspace", "worker", 1, 2),
