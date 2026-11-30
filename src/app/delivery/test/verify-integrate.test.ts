@@ -208,6 +208,7 @@ test("a review with no verdict within the time box ends and opens again, even un
     retried.dispatch.map((d) => [d.role, d.attempt]),
     [["review:review", 2]],
   );
+  assert.equal(retried.stalled, undefined, "the ended review is not waited on");
   const delivery = deliveryOf(store, "a");
   assert.equal(delivery.state, "done", "the worker's commit still waits");
   assert.match(
