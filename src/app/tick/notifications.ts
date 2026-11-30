@@ -143,7 +143,8 @@ export function queueNotifications(
 }
 
 // notifications.deliver: push every queued notice with `push(payload)` and
-// mark each one sent. A failed push leaves its row queued for the next drain.
+// mark each one sent. Stale notices, and a burst past BACKLOG, go as one
+// counting notice. A failed push leaves its rows queued for the next drain.
 // `push` may instead be a list of sinks, [{id, push}], as the headless tick
 // gives (deliverToSinks); the app backend's one Kiro Crew push is unchanged.
 export async function deliverNotifications(
@@ -154,8 +155,35 @@ export async function deliverNotifications(
   if (Array.isArray(push)) return deliverToSinks(store, push, now);
   if (!push) return { sent: 0, queued: queued(store).length, dormant: true };
   let sent = 0;
-  const failures = [];
-  for (const row of queued(store)) {
+  const failures = [],
+    pending = queued(store),
+    // A notice that waited past STALE_MS says something that may no longer
+    // hold, such as a line stop since closed, so it is never sent alone.
+    stale = pending.filter(
+      (row) => now - Date.parse(row.queuedAt ?? "") > STALE_MS,
+    ),
+    fresh = pending.filter((row) => !stale.includes(row)),
+    // Stale rows, and a burst of more than BACKLOG fresh ones, go as one
+    // notice that counts them.
+    counted = fresh.length > BACKLOG ? pending : stale;
+  if (counted.length) {
+    try {
+      await push(backlogPayload(counted));
+      const at = new Date(now).toISOString();
+      store.transaction(() => {
+        for (const row of counted)
+          store.put("app_notifications", { ...row, sentAt: at });
+      });
+      sent += 1;
+    } catch (error) {
+      return {
+        sent,
+        queued: pending.length,
+        failures: [{ id: "backlog", error: (error as Error).message }],
+      };
+    }
+  }
+  for (const row of counted === pending ? [] : fresh) {
     try {
       await push(row.payload);
     } catch (error) {
@@ -186,6 +214,8 @@ const unsent = (row: NotificationRow) =>
 // More than this many waiting at a sink's first send, or after an outage,
 // go as one notice that counts them (NK7.7).
 export const BACKLOG = 5;
+// A notice queued longer ago than this goes only into a backlog count.
+export const STALE_MS = 60 * 60_000;
 // A failing sink waits 1, 2, 4 ... minutes before its next try, at most an
 // hour (NK7.8).
 const RETRY_BASE = 60_000;

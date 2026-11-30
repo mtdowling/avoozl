@@ -270,7 +270,10 @@ a neutral one.
 
 The backlog rule (NK7.7) is per sink: when a new or recovered sink has more
 than five waiting, it sends one notification, "N Avoozl notifications
-waited", and marks the rest sent.
+waited", and marks the rest sent. The app backend's Kiro Crew push counts
+the same way: notices queued more than an hour ago, and more than five fresh
+ones at once, go as one "N Avoozl notifications waited" notice, so a notice
+about a line stop that has since closed never fires on its own.
 
 ### D7. The Kiro Crew table (NK8)
 
