@@ -355,6 +355,10 @@ export function ReviewButton({ item, busy, onConfirm }: { item: ConflictItem; bu
   )
 }
 
+// A Needs you row's first line, in px: the toggle's box and the pill and
+// title's line, so all three share one center.
+const LINE = 22
+
 // A blocked write (design §4.9): read the matched line again from its
 // source, or allow this exact content once with a reason. Only a person can.
 function ContentActions(props: { id: string; readable: boolean; workspaceId: string; busy: boolean; run: (call: () => Promise<{ ok: boolean; text: string }>) => void }) {
@@ -478,7 +482,11 @@ function ConflictListRow(props: { item: ConflictItem; focused: boolean; selectab
   return (
     <Box as="li" css-border-color="border" border="t" firstBorderT0 data-conflict-row>
       <Box css-background={props.focused ? 'accent-subtle-bg-elevated' : undefined} css-border-radius="6" flex items="start" gap="2" px="1" py="1.5">
-        <Switch label={`Select ${item.title}`} checked={props.selected} disabled={!props.selectable} onChange={props.onSelect} />
+        {/* The toggle and the first line share one LINE-tall box, each
+            centered in it, so toggle, pill and title sit on one line. */}
+        <Box flex items="center" shrink0 css-height={LINE}>
+          <Switch label={`Select ${item.title}`} checked={props.selected} disabled={!props.selectable} onChange={props.onSelect} />
+        </Box>
         <Box flex minW0 flex1 flexCol items="stretch" gap="0.5">
           <PlainButton
             type="button"
@@ -497,7 +505,7 @@ function ConflictListRow(props: { item: ConflictItem; focused: boolean; selectab
             gap="0.5"
             align="left"
           >
-            <Box as="span" flex minW0 items="center" gap="2">
+            <Box as="span" flex minW0 items="center" gap="2" css-height={LINE}>
               <Badge variant={['decision', 'needs-human', 'review', 'content-match', 'content-unavailable'].includes(item.kind) ? 'warning' : 'danger'}>
                 {LABELS[item.kind] ?? item.kind}
               </Badge>
@@ -842,7 +850,7 @@ export default function ConflictsView({
                   {workspaceId && <RefreshButton workspaceId={workspaceId} onRefresh={() => void reload()} busy={busy || acting} />}
                 </Box>
               </FilterPanel>
-              <Box flex flexWrap items="center" gap="2" size="sm" data-bulk-bar>
+              <Box flex flexWrap items="center" gap="2" size="sm" px="1" data-bulk-bar>
                 <Switch
                   label={`Select the ${shown.length} shown`}
                   size="xs"

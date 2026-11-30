@@ -49,7 +49,7 @@ Workflow v1 defines the spec format and the rules runners follow.
 These pages describe GitHub-backed delivery and handoffs from other tools.
 
 - Configure [GitHub modes and repository roles](github.md).
-- Hand a scoped issue to a runner through [a label and assignment](github-workflow.md#11-labeled-issues).
+- Hand a scoped issue to a runner through [a label and assignment](github-workflow.md#11-labeled-issues-and-pull-requests).
 - Bring in work from scripts through [intake sources](intake.md).
 - Give external agents [skills for issues and pull requests](agent-skills.md).
 - See [GitHub rate limits](rate-limit.md) for the cache and write pacing.

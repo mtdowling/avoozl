@@ -1465,14 +1465,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11}`.
@@ -1487,14 +1487,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: edited after the label
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/edited`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/edited`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11,"after":{"editedAt":3}}`.
@@ -1509,14 +1509,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: assigned to someone else
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/reassigned`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/reassigned`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11,"after":{"assignees":["acme-carol"]}}`.
@@ -1531,14 +1531,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: labeled again after its work started
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/relabeled`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/relabeled`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11,"after":{"events":[{"event":"unlabeled","name":"avoozl:ready","by":"acme-bob","at":3},{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":4}]}}`.
@@ -1553,14 +1553,14 @@ Then
 
 ### A labeled issue is a task only while a writer's label authorizes its text and the runner is its only assignee
 
-Rules: [9.1](github-workflow.md#9-labels), [11.1](github-workflow.md#11-labeled-issues), [11.2](github-workflow.md#11-labeled-issues). Case: `labeled-issues`.
+Rules: [9.1](github-workflow.md#9-labels), [11.1](github-workflow.md#11-labeled-issues-and-pull-requests), [11.2](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-issues`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]},{"number":12,"title":"Labeled by a triager","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-triager","at":1}]},{"number":13,"title":"Two assignees","assignees":["acme-alice","acme-carol"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]},{"number":14,"title":"Edited after the label","assignees":["acme-alice"],"editedAt":2,"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]},{"number":15,"title":"Renamed after the label","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1},{"event":"renamed","by":"acme-carol","at":2}]},{"number":16,"title":"Edited, then labeled again","assignees":["acme-alice"],"editedAt":2,"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1},{"event":"unlabeled","name":"avoozl:ready","by":"acme-bob","at":3},{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":4}]},{"number":17,"title":"Closed","state":"closed","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 
@@ -1571,6 +1571,158 @@ When
 Then
 
 - The labeled issues that are tasks are `issue-11` on `avoozl/issue-11/issue-11`, `issue-16` on `avoozl/issue-16/issue-16`.
+
+### The run gate holds a labeled pull request that changes what runs until a person runs that exact head
+
+Rules: [11.10](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-gate`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `labels setting` is `{"execute":["avoozl:fix"]}`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `labeledPulls` is `[{"number":41,"title":"Changes source only","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]},{"number":42,"title":"Changes the package manifest","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts","package.json"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]},{"number":43,"title":"Changes a CI workflow","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":[".github/workflows/ci.yml"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]}]`.
+
+When
+
+- The runner answers `pullTasks`.
+
+Then
+
+- The labeled pull requests that are tasks are `pr-41` on `avoozl/pr-41/pr-41` at `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, `pr-42` on `avoozl/pr-42/pr-42` at `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, held for a person, `pr-43` on `avoozl/pr-43/pr-43` at `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, held for a person.
+
+### Right before merging, the runner checks a labeled pull request again
+
+Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `labels setting` is `{"execute":["avoozl:fix"]}`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `labeledPulls` is `[{"number":41,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]}]`.
+- `pullLanding` is `{"number":41}`.
+
+When
+
+- The runner answers `pullMerge`.
+
+Then
+
+- Right before merging, the runner may merge the pull request.
+
+### Right before merging, the runner checks a labeled pull request again: after its own push
+
+Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/own-push`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `labels setting` is `{"execute":["avoozl:fix"]}`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `labeledPulls` is `[{"number":41,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]}]`.
+- `pullLanding` is `{"number":41,"after":{"head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","pushes":[{"after":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","by":"acme-alice","at":3}]}}`.
+
+When
+
+- The runner answers `pullMerge`.
+
+Then
+
+- Right before merging, the runner may merge the pull request.
+
+### Right before merging, the runner checks a labeled pull request again: after its author pushed
+
+Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/author-push`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `labels setting` is `{"execute":["avoozl:fix"]}`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `labeledPulls` is `[{"number":41,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]}]`.
+- `pullLanding` is `{"number":41,"after":{"head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","pushes":[{"after":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","by":"acme-carol","at":3}]}}`.
+
+When
+
+- The runner answers `pullMerge`.
+
+Then
+
+- Right before merging, the runner holds the pull request for a person.
+
+### Right before merging, the runner checks a labeled pull request again: after an edit
+
+Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/edited`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `labels setting` is `{"execute":["avoozl:fix"]}`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `labeledPulls` is `[{"number":41,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]}]`.
+- `pullLanding` is `{"number":41,"after":{"editedAt":3}}`.
+
+When
+
+- The runner answers `pullMerge`.
+
+Then
+
+- Right before merging, the runner holds the pull request for a person.
+
+### Right before merging, the runner checks a labeled pull request again: after a new label
+
+Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/relabeled`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `labels setting` is `{"execute":["avoozl:fix"]}`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `labeledPulls` is `[{"number":41,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]}]`.
+- `pullLanding` is `{"number":41,"after":{"events":[{"event":"unlabeled","name":"avoozl:fix","by":"acme-bob","at":3},{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":4}]}}`.
+
+When
+
+- The runner answers `pullMerge`.
+
+Then
+
+- Right before merging, the runner holds the pull request for a person.
+
+### A labeled pull request is a task at its authorized head only while a writer's label authorizes its text and head and the runner is its only assignee
+
+Rules: [11.5](github-workflow.md#11-labeled-issues-and-pull-requests), [11.6](github-workflow.md#11-labeled-issues-and-pull-requests), [11.7](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pulls`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `labels setting` is `{"execute":["avoozl:fix"]}`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `labeledPulls` is `[{"number":41,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]},{"number":42,"title":"Labeled by a triager","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-triager","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]},{"number":43,"title":"Two assignees","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice","acme-dave"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]},{"number":44,"title":"Edited after the label","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}],"editedAt":3},{"number":45,"title":"Renamed after the label","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2},{"event":"renamed","by":"acme-carol","at":3}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}]},{"number":46,"title":"Pushed by its author after the label","body":"An unknown token is reported with its line.","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1},{"after":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","by":"acme-carol","at":3}]},{"number":47,"title":"Force pushed after the label","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1},{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":3,"type":"force_push"}]},{"number":48,"title":"Pushed, then labeled again","body":"An unknown token is reported with its line.","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2},{"event":"unlabeled","name":"avoozl:fix","by":"acme-bob","at":4},{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":5}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1},{"after":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","by":"acme-carol","at":3}]},{"number":49,"title":"Another base","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}],"base":"release"},{"number":50,"title":"A claim branch's pull request","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}],"headRef":"avoozl/parser/p-2"},{"number":51,"title":"Closed","body":"An unknown token is reported with its line.","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","author":"acme-carol","assignees":["acme-alice"],"files":["src/lexer.ts"],"events":[{"event":"labeled","name":"avoozl:fix","by":"acme-bob","at":2}],"pushes":[{"after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","by":"acme-carol","at":1}],"state":"closed"}]`.
+
+When
+
+- The runner answers `pullTasks`.
+
+Then
+
+- The labeled pull requests that are tasks are `pr-41` on `avoozl/pr-41/pr-41` at `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, `pr-48` on `avoozl/pr-48/pr-48` at `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`.
 
 ### A merged pull request whose head is not the checked commit is not landed work
 
@@ -3806,6 +3958,30 @@ Then
 - [Landing closes a labeled issue only after the issue is checked again: edited after the label](#landing-closes-a-labeled-issue-only-after-the-issue-is-checked-again-edited-after-the-label)
 - [Landing closes a labeled issue only after the issue is checked again: assigned to someone else](#landing-closes-a-labeled-issue-only-after-the-issue-is-checked-again-assigned-to-someone-else)
 - [Landing closes a labeled issue only after the issue is checked again: labeled again after its work started](#landing-closes-a-labeled-issue-only-after-the-issue-is-checked-again-labeled-again-after-its-work-started)
+
+### Rule 11.5
+
+- [A labeled pull request is a task at its authorized head only while a writer's label authorizes its text and head and the runner is its only assignee](#a-labeled-pull-request-is-a-task-at-its-authorized-head-only-while-a-writers-label-authorizes-its-text-and-head-and-the-runner-is-its-only-assignee)
+
+### Rule 11.6
+
+- [A labeled pull request is a task at its authorized head only while a writer's label authorizes its text and head and the runner is its only assignee](#a-labeled-pull-request-is-a-task-at-its-authorized-head-only-while-a-writers-label-authorizes-its-text-and-head-and-the-runner-is-its-only-assignee)
+
+### Rule 11.7
+
+- [A labeled pull request is a task at its authorized head only while a writer's label authorizes its text and head and the runner is its only assignee](#a-labeled-pull-request-is-a-task-at-its-authorized-head-only-while-a-writers-label-authorizes-its-text-and-head-and-the-runner-is-its-only-assignee)
+
+### Rule 11.10
+
+- [The run gate holds a labeled pull request that changes what runs until a person runs that exact head](#the-run-gate-holds-a-labeled-pull-request-that-changes-what-runs-until-a-person-runs-that-exact-head)
+
+### Rule 11.13
+
+- [Right before merging, the runner checks a labeled pull request again](#right-before-merging-the-runner-checks-a-labeled-pull-request-again)
+- [Right before merging, the runner checks a labeled pull request again: after its own push](#right-before-merging-the-runner-checks-a-labeled-pull-request-again-after-its-own-push)
+- [Right before merging, the runner checks a labeled pull request again: after its author pushed](#right-before-merging-the-runner-checks-a-labeled-pull-request-again-after-its-author-pushed)
+- [Right before merging, the runner checks a labeled pull request again: after an edit](#right-before-merging-the-runner-checks-a-labeled-pull-request-again-after-an-edit)
+- [Right before merging, the runner checks a labeled pull request again: after a new label](#right-before-merging-the-runner-checks-a-labeled-pull-request-again-after-a-new-label)
 
 ### Rule 12.1
 

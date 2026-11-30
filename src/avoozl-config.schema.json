@@ -961,6 +961,17 @@
               },
               "description": "Labels that keep a spec from starting here. A task already claimed keeps running."
             },
+            "execute": {
+              "type": "array",
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50
+              },
+              "description": "Labels that hand an issue or pull request to this runner: it becomes one task when it carries every one, each added by someone with write access, and is assigned to this runner's login alone. None by default."
+            },
             "stop": {
               "type": "string",
               "minLength": 1,
