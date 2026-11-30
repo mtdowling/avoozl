@@ -28,6 +28,7 @@ import {
   DELIVERY_REPOSITORY_KEYS,
   REVIEWER_KEYS,
 } from "../../delivery/delivery.ts";
+import { FEEDBACK_KEYS } from "../../delivery/feedback-routing.ts";
 import { FLOW_PATHS } from "../../flow/flow.ts";
 import { GITHUB_BLOCK_KEYS, POLICY_KEYS } from "../../github/github-policy.ts";
 import { SOURCE_KEYS } from "../../intake/intake.ts";
@@ -125,6 +126,7 @@ const PAIRS: [string, readonly string[]][] = [
   // validateLandingConfig in landing-config.mjs.
   ["#/properties/landing", ["pr", "unionPaths"]],
   ["#/properties/machine", ["alias"]],
+  ["#/properties/feedback", FEEDBACK_KEYS],
 ];
 
 // Closed schema objects whose validator keeps its few keys inline, so there
@@ -172,6 +174,7 @@ const OPEN = new Map([
       "serve",
       "telemetry",
       "loop",
+      "feedback",
       "specs",
     ],
   ],

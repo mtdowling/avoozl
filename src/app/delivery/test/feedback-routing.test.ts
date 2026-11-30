@@ -1,22 +1,30 @@
-// Feedback items in `pr_feedback` (pf-2.2): keys, one row per item, edits
+// Feedback items in `pr_feedback` (pf-2.2, pf-3.1): keys, one row per item, edits
 // after delivery, empty reviews, and the demo rows' shape.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import type { PullFeedback } from "../../github/github.ts";
+import { POSTED } from "../../github/github-posted.ts";
+import { loadLayeredConfig } from "../../settings/layered-config.ts";
 import { Store } from "../../store/store.ts";
 import { demoConfig, installDemo } from "../../test/demo-fixture.ts";
 import { fixture } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import {
+  authorCounter,
   type FeedbackRow,
+  HIDDEN,
   keepFeedback,
+  NOT_COUNTED,
   pendingFeedback,
 } from "../feedback-routing.ts";
 
 const REPO = "example/code",
   SOURCE = { kind: "pull", number: 41 } as const,
-  OWNER = { taskId: "sample-task", spec: "config" };
+  OWNER = { taskId: "sample-task", spec: "config" },
+  // Every author counts as a writer, for the tests of keying alone.
+  COUNT = async () => "writer" as const;
 const written = (body: string, at: string, editedAt: string | null = null) => ({
   id: "77",
   body,
@@ -71,9 +79,9 @@ function read({
 }
 const ids = (rows: FeedbackRow[]) => rows.map((row) => row.id).sort();
 
-test("a review, a line comment and a comment with one GitHub ID get three keys", (t) => {
+test("a review, a line comment and a comment with one GitHub ID get three keys", async (t) => {
   const { store } = fixture(t),
-    rows = keepFeedback(store, REPO, SOURCE, read(), OWNER);
+    rows = await keepFeedback(store, REPO, SOURCE, read(), COUNT, OWNER);
   assert.deepEqual(ids(rows), [
     "example/code#comment:77",
     "example/code#line:77",
@@ -92,10 +100,17 @@ test("a review, a line comment and a comment with one GitHub ID get three keys",
   );
 });
 
-test("an item read twice keeps one row", (t) => {
+test("an item read twice keeps one row", async (t) => {
   const { store } = fixture(t);
-  keepFeedback(store, REPO, SOURCE, read(), OWNER);
-  keepFeedback(store, REPO, SOURCE, read({ comment: "Looks done." }), OWNER);
+  await keepFeedback(store, REPO, SOURCE, read(), COUNT, OWNER);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    read({ comment: "Looks done." }),
+    COUNT,
+    OWNER,
+  );
   assert.equal(store.list("pr_feedback").length, 3);
   assert.equal(
     store.get<FeedbackRow>("pr_feedback", "example/code#comment:77")?.body,
@@ -103,10 +118,10 @@ test("an item read twice keeps one row", (t) => {
   );
 });
 
-test("a delivered item edited afterward is marked and not sent again", (t) => {
+test("a delivered item edited afterward is marked and not sent again", async (t) => {
   const { store } = fixture(t),
     id = "example/code#comment:77";
-  keepFeedback(store, REPO, SOURCE, read(), OWNER);
+  await keepFeedback(store, REPO, SOURCE, read(), COUNT, OWNER);
   const row = store.get<FeedbackRow>("pr_feedback", id);
   assert.ok(row);
   store.put("pr_feedback", {
@@ -115,15 +130,16 @@ test("a delivered item edited afterward is marked and not sent again", (t) => {
     deliveredAt: "2026-11-25T09:45:00Z",
   });
   // An edit before delivery is not an edit after it.
-  keepFeedback(
+  await keepFeedback(
     store,
     REPO,
     SOURCE,
     read({ commentEdited: "2026-11-25T09:40:00Z" }),
+    COUNT,
     OWNER,
   );
   assert.equal(store.get<FeedbackRow>("pr_feedback", id)?.editedAfter, false);
-  keepFeedback(
+  await keepFeedback(
     store,
     REPO,
     SOURCE,
@@ -131,6 +147,7 @@ test("a delivered item edited afterward is marked and not sent again", (t) => {
       comment: "Also fix Windows.",
       commentEdited: "2026-11-25T10:00:00Z",
     }),
+    COUNT,
     OWNER,
   );
   const kept = store.get<FeedbackRow>("pr_feedback", id);
@@ -140,9 +157,9 @@ test("a delivered item edited afterward is marked and not sent again", (t) => {
   assert.ok(!ids(pendingFeedback(store, "sample-task")).includes(id));
 });
 
-test("a review with an empty body makes no row, and its line comments do", (t) => {
+test("a review with an empty body makes no row, and its line comments do", async (t) => {
   const { store } = fixture(t);
-  keepFeedback(store, REPO, SOURCE, read({ review: "  " }), OWNER);
+  await keepFeedback(store, REPO, SOURCE, read({ review: "  " }), COUNT, OWNER);
   assert.deepEqual(ids(store.list<FeedbackRow>("pr_feedback")), [
     "example/code#comment:77",
     "example/code#line:77",
@@ -185,4 +202,200 @@ test("the demo rows have the D3 shape", async () => {
   } finally {
     store.close();
   }
+});
+
+// Counted authors (pf-3.1, §D4).
+const comment = (
+  id: string,
+  login: string,
+  authorType = "User",
+  { body = `From ${login}.`, minimized = false } = {},
+) => ({
+  ...written(body, "2026-11-25T09:30:00Z"),
+  id,
+  login,
+  authorType,
+  minimized,
+  commit: null,
+});
+const conversation = (
+  comments: ReturnType<typeof comment>[],
+): PullFeedback => ({ ...read(), reviews: [], threads: [], comments });
+// dana writes, erin approves, and dependabot is listed; the rest are read-only.
+const counter = () =>
+  authorCounter({
+    permission: async (login) => (login === "dana" ? "write" : "read"),
+    approver: async (login) => login === "erin",
+    bots: ["dependabot"],
+  });
+const stateOf = (store: Store, id: string) => {
+  const row = store.get<FeedbackRow>(
+    "pr_feedback",
+    `example/code#comment:${id}`,
+  );
+  return row ? [row.state, row.role, row.reason] : null;
+};
+
+test("a writer's, an approver's and a listed bot's items count", async (t) => {
+  const { store } = fixture(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([
+      comment("1", "dana"),
+      comment("2", "erin"),
+      comment("3", "dependabot[bot]", "Bot"),
+      comment("4", "dependabot", "Bot"),
+    ]),
+    counter(),
+    OWNER,
+  );
+  assert.deepEqual(stateOf(store, "1"), ["pending", "writer", null]);
+  assert.deepEqual(stateOf(store, "2"), ["pending", "approver", null]);
+  assert.deepEqual(stateOf(store, "3"), ["pending", "bot", null]);
+  assert.deepEqual(stateOf(store, "4"), ["pending", "bot", null]);
+  assert.deepEqual(
+    ids(pendingFeedback(store, "sample-task")),
+    ["1", "2", "3", "4"].map((id) => `example/code#comment:${id}`),
+  );
+});
+
+test("a listed login whose author is a User does not count", async (t) => {
+  const { store } = fixture(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([comment("5", "dependabot", "User")]),
+    counter(),
+    OWNER,
+  );
+  assert.deepEqual(stateOf(store, "5"), ["shown", null, NOT_COUNTED]);
+});
+
+test("a stranger's item is shown with the reason", async (t) => {
+  const { store } = fixture(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([
+      comment("6", "mallory"),
+      comment("7", "renovate[bot]", "Bot"),
+    ]),
+    counter(),
+    OWNER,
+  );
+  assert.equal(NOT_COUNTED, "not a writer, approver or listed bot");
+  assert.deepEqual(stateOf(store, "6"), ["shown", null, NOT_COUNTED]);
+  assert.deepEqual(stateOf(store, "7"), ["shown", null, NOT_COUNTED]);
+  assert.deepEqual(pendingFeedback(store, "sample-task"), []);
+});
+
+test("an item carrying POSTED gets no row, and a hidden item is shown", async (t) => {
+  const { store } = fixture(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([
+      comment("8", "dana", "User", { body: `Checks passed.\n\n${POSTED}` }),
+      comment("9", "dana", "User", { minimized: true }),
+    ]),
+    counter(),
+    OWNER,
+  );
+  assert.equal(stateOf(store, "8"), null);
+  assert.equal(HIDDEN, "hidden on GitHub");
+  assert.deepEqual(stateOf(store, "9"), ["shown", null, HIDDEN]);
+});
+
+test("a writer's permission is read once an hour", async () => {
+  let now = 0;
+  const calls: string[] = [],
+    count = authorCounter({
+      permission: async (login) => {
+        calls.push(login);
+        return "admin";
+      },
+      approver: async () => false,
+      now: () => now,
+    });
+  assert.equal(await count("Dana", "User"), "writer");
+  now = 3_599_999;
+  assert.equal(await count("dana", "User"), "writer");
+  assert.deepEqual(calls, ["Dana"]);
+  now = 3_600_000;
+  await count("dana", "User");
+  assert.deepEqual(calls, ["Dana", "dana"]);
+});
+
+test("a failed permission read is not kept, so the next call reads again", async () => {
+  let calls = 0;
+  const count = authorCounter({
+    permission: async () => {
+      calls += 1;
+      if (calls === 1) throw Error("502 Bad Gateway");
+      return "write";
+    },
+    approver: async () => false,
+    now: () => 0,
+  });
+  assert.equal(await count("dana", "User"), null);
+  assert.equal(await count("dana", "User"), "writer");
+  assert.equal(calls, 2);
+});
+
+test("an after-done or spec row keeps the role it was read with", async (t) => {
+  const { store } = fixture(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([comment("10", "dana"), comment("11", "dana")]),
+    counter(),
+    OWNER,
+  );
+  for (const [id, state] of [
+    ["10", "after-done"],
+    ["11", "spec"],
+  ]) {
+    const key = `example/code#comment:${id}`,
+      row = store.get<FeedbackRow>("pr_feedback", key);
+    assert.ok(row);
+    store.put("pr_feedback", { ...row, state });
+  }
+  // dana loses write access.
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([comment("10", "dana"), comment("11", "dana")]),
+    async () => null,
+    OWNER,
+  );
+  assert.deepEqual(stateOf(store, "10"), ["after-done", "writer", null]);
+  assert.deepEqual(stateOf(store, "11"), ["spec", "writer", null]);
+});
+
+test("feedback.bots is checked when .avoozl.json loads", () => {
+  const workspaceRoot = temporaryDirectory("avoozl-feedback-config-"),
+    env = { XDG_CONFIG_HOME: temporaryDirectory("avoozl-feedback-xdg-") },
+    write = (feedback: unknown) =>
+      fs.writeFileSync(
+        path.join(workspaceRoot, ".avoozl.json"),
+        JSON.stringify({ version: 1, feedback }),
+      ),
+    load = () => loadLayeredConfig({ workspaceRoot, env, home: "/unused" });
+  write({ bots: ["dependabot", "github-actions[bot]"] });
+  assert.deepEqual(load().config.feedback, {
+    bots: ["dependabot", "github-actions[bot]"],
+  });
+  write({ bots: "dependabot" });
+  assert.throws(load, /feedback\.bots must be a list/);
+  write({ bots: ["a", "a"] });
+  assert.throws(load, /feedback\.bots must be a list/);
+  write({ users: [] });
+  assert.throws(load, /feedback\.users/);
 });

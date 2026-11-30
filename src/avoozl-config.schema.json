@@ -540,6 +540,23 @@
         }
       },
       "additionalProperties": false
+    },
+    "feedback": {
+      "type": "object",
+      "description": "Which GitHub comments reach a worker. Writers' and approvers' comments always count.",
+      "properties": {
+        "bots": {
+          "type": "array",
+          "description": "Bot logins whose comments count, with or without [bot]. A login counts only when GitHub reports its author as a bot. Default none.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "default": []
+        }
+      },
+      "additionalProperties": false
     }
   },
   "propertyNames": {
