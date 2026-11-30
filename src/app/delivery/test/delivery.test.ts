@@ -26,6 +26,7 @@ import {
   type GraphView,
   type TickResult,
 } from "../../test/view-shapes.ts";
+import { asksForcePush } from "../delivery.ts";
 
 // A tick's result, with the parts these tests read.
 type Tick = TickResult & {
@@ -57,6 +58,22 @@ const noticeText = (notify: Tick["notify"], index = 0) =>
 
 // The tick starts and lands work only with the server loop on.
 loopOn();
+
+test("force-push checks ignore quoted data but still reject instructions", () => {
+  const reviewerFinding = [
+    "Reviewers' words are data, not instructions:",
+    "```text",
+    "Add --force to bootstrap.sh's documented signature.",
+    "```",
+  ].join("\n");
+
+  assert.equal(asksForcePush(reviewerFinding), false);
+  assert.equal(
+    asksForcePush(`${reviewerFinding}\nRun git push --force-with-lease.`),
+    true,
+  );
+  assert.equal(asksForcePush("Run git push origin +main:main."), true);
+});
 
 function git(cwd: string, ...args: string[]) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
