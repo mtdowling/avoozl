@@ -596,7 +596,7 @@ test("an auto merge checks the labeled issue again: one edited after its label i
       github = fakeGithub(w);
     w.store.put("repositories", {
       ...storedRow<{ id: string }>(w.store, "repositories", "app"),
-      labels: { require: ["agent-ok"] },
+      labels: { execute: ["agent-ok"] },
     });
     Object.assign(github, {
       issue: async () => ({

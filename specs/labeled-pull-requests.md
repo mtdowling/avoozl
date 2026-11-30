@@ -190,7 +190,7 @@ GitHub API. Task IDs start with `lpr-`.
 
 ### Phase 1: Workflow rules
 
-- [ ] `lpr-1.1` Write the labeled pull request rules into Workflow v1 [LP11.1, LP11.2]
+- [x] `lpr-1.1` Write the labeled pull request rules into Workflow v1 [LP11.1, LP11.2]
   - Section 11 of `docs/github-workflow.md` is "Labeled issues and pull requests", and rules 11.5 onward state LP2, LP4, LP5, LP6.1, LP7, LP8.1, LP9 and LP10 in RFC 2119 words
   - Rule 11.1, Terms, 9.1, 9.2, 12.1, 18 and 20.8 name the execution label and labeled pull requests, and Optional parts has a Labeled pull requests row
   - No other section or rule changes its number, and the `#11-labeled-issues` links and the scenarios page use the new anchor
@@ -198,7 +198,7 @@ GitHub API. Task IDs start with `lpr-`.
 
 ### Phase 2: Execution label
 
-- [ ] `lpr-2.1` Add `labels.execute` [LP1.1, LP1.2, LP1.3]
+- [x] `lpr-2.1` Add `labels.execute` [LP1.1, LP1.2, LP1.3]
   - The schema, the label readers and **Settings › Repository setup** meet LP1.1 to LP1.3
   - `labeled-issues` and `labeled-issue-close` use `labels.execute` and pass
   - `docs/github.md` names `labels.execute`

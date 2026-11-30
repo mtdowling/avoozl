@@ -88,7 +88,7 @@ Your existing tools can handle triage, review, and routine maintenance. To
 hand a scoped fix to Avoozl, assign the issue to the runner and have a
 repository writer apply the configured label. When the issue loop is enabled,
 Avoozl treats the issue as one task and applies the repository's landing mode.
-See [Labeled issues](github-workflow.md#11-labeled-issues) for the handoff.
+See [Labeled issues](github-workflow.md#11-labeled-issues-and-pull-requests) for the handoff.
 
 ## Labels
 

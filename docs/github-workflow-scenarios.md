@@ -1465,14 +1465,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11}`.
@@ -1487,14 +1487,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: edited after the label
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/edited`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/edited`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11,"after":{"editedAt":3}}`.
@@ -1509,14 +1509,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: assigned to someone else
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/reassigned`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/reassigned`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11,"after":{"assignees":["acme-carol"]}}`.
@@ -1531,14 +1531,14 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: labeled again after its work started
 
-Rules: [11.3](github-workflow.md#11-labeled-issues), [11.4](github-workflow.md#11-labeled-issues), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/relabeled`.
+Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/relabeled`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 - `issueLanding` is `{"number":11,"after":{"events":[{"event":"unlabeled","name":"avoozl:ready","by":"acme-bob","at":3},{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":4}]}}`.
@@ -1553,14 +1553,14 @@ Then
 
 ### A labeled issue is a task only while a writer's label authorizes its text and the runner is its only assignee
 
-Rules: [9.1](github-workflow.md#9-labels), [11.1](github-workflow.md#11-labeled-issues), [11.2](github-workflow.md#11-labeled-issues). Case: `labeled-issues`.
+Rules: [9.1](github-workflow.md#9-labels), [11.1](github-workflow.md#11-labeled-issues-and-pull-requests), [11.2](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-issues`.
 
 Given
 
 - The runner acts as `acme-alice`.
 - The default branch is `main`.
 - Origin holds the branches `main`.
-- `labels setting` is `{"require":["avoozl:ready"]}`.
+- `labels setting` is `{"execute":["avoozl:ready"]}`.
 - `writers` is `["acme-alice","acme-bob"]`.
 - `labeledIssues` is `[{"number":11,"title":"Report unknown tokens","body":"An unknown token is reported with its line.","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]},{"number":12,"title":"Labeled by a triager","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-triager","at":1}]},{"number":13,"title":"Two assignees","assignees":["acme-alice","acme-carol"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]},{"number":14,"title":"Edited after the label","assignees":["acme-alice"],"editedAt":2,"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]},{"number":15,"title":"Renamed after the label","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1},{"event":"renamed","by":"acme-carol","at":2}]},{"number":16,"title":"Edited, then labeled again","assignees":["acme-alice"],"editedAt":2,"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1},{"event":"unlabeled","name":"avoozl:ready","by":"acme-bob","at":3},{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":4}]},{"number":17,"title":"Closed","state":"closed","assignees":["acme-alice"],"events":[{"event":"labeled","name":"avoozl:ready","by":"acme-bob","at":1}]}]`.
 

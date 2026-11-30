@@ -1,6 +1,6 @@
 // Labeled issues as one-task specs (workflow v1 rule 11). An
-// open issue in a repository whose `labels.require` it passes, each label
-// added by a writer, assigned to this runner's login alone, not edited since
+// open issue that carries every `labels.execute` label and no
+// `labels.exclude` label, each execution label added by a writer, assigned to this runner's login alone, not edited since
 // the label, and not a spec issue, is task `issue-<n>`: the issue's title,
 // and its body as its one done bullet. The task keeps the label event that
 // authorized it. It is kept in the workspace cache only, claims
@@ -152,10 +152,15 @@ async function authorization(
   if (issue.state !== "open") return { reason: "it is closed" };
   if (!soleAssignee(issue, login))
     return { reason: `it is not assigned to ${login} alone` };
-  const passes = await issuePasses(issue, events, filters, permission);
+  const passes = await issuePasses(
+    issue,
+    events,
+    { require: filters.execute, exclude: filters.exclude },
+    permission,
+  );
   if (!passes.pass) return { reason: String(passes.reason) };
-  // The require label that went on last made the issue qualify.
-  const event = filters.require
+  // The execution label that went on last made the issue qualify.
+  const event = filters.execute
       .map((name) => newestLabeled(events, name))
       .sort(
         (a, b) =>
@@ -258,7 +263,7 @@ export async function readLabeledIssues(
   for (const repository of store.list<Repository>("repositories")) {
     const filters = labelFilters(repository);
     const name = repository.github;
-    if (!name || !filters.require.length) continue;
+    if (!name || !filters.execute.length) continue;
     try {
       const login = lower(await personOf(github, name)),
         permission = permissionOf(github, name),

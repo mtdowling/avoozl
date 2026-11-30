@@ -18,6 +18,7 @@ import type { Store } from "../store/store.ts";
 interface Filters {
   require: string[];
   exclude: string[];
+  execute: string[];
   stop: string;
 }
 export type Label = string | { name?: string } | null;
@@ -60,7 +61,12 @@ export interface LabelReader {
 type Repository = {
   id: string;
   github?: string | null;
-  labels?: { require?: string[]; exclude?: string[]; stop?: string };
+  labels?: {
+    require?: string[];
+    exclude?: string[];
+    execute?: string[];
+    stop?: string;
+  };
 };
 type Plan = {
   id: string;
@@ -86,18 +92,21 @@ export const labelFilters = (
 ): Filters => ({
   require: repository?.labels?.require ?? [],
   exclude: repository?.labels?.exclude ?? [],
+  execute: repository?.labels?.execute ?? [],
   stop: repository?.labels?.stop ?? STOP_LABEL,
 });
 const filtering = (filters: Filters) =>
   filters.require.length > 0 || filters.exclude.length > 0;
 
 // Whether one issue passes `filters`: its labels, its issue `events`
-// (oldest first), and `permission(login)` the actor's role. Returns {pass}
-// or {pass: false, reason}.
+// (oldest first), and `permission(login)` the actor's role. A spec issue
+// needs every `require` label; a labeled issue or pull request passes
+// `require: filters.execute` (rule 11.1). Returns {pass} or {pass: false,
+// reason}.
 export async function issuePasses(
   issue: { labels?: Label[] } | null | undefined,
   events: IssueEvent[] | null | undefined,
-  filters: Filters,
+  filters: Pick<Filters, "require" | "exclude">,
   permission: Permission,
 ): Promise<Result> {
   const names = new Set(

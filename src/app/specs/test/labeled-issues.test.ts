@@ -108,7 +108,7 @@ function workspace(t: TestContext, exclude: string[] = []) {
   store.put("repositories", {
     id: "app",
     github: "o/app",
-    labels: { require: ["agent-ok"], exclude },
+    labels: { execute: ["agent-ok"], exclude },
   });
   return store;
 }
