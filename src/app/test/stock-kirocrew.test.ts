@@ -22,6 +22,7 @@ import { GONE_GRACE_MS, servedModel } from "../delivery/delivery.ts";
 import type { SessionBinding } from "../sessions/session-bindings.ts";
 import { Store } from "../store/store.ts";
 import { tickHealth } from "../tick/tick.ts";
+import { UNREAD_HOLD_MS } from "../tick/stalled-work.ts";
 import { snapshot } from "./fixtures.ts";
 import { temporaryDirectory } from "./temporary.ts";
 import { gitCheckout } from "./delivery-fixture.ts";
@@ -123,6 +124,48 @@ test("a cron tick without a roster dispatches, then holds until the backend obse
   assert.equal(tickHealth(store).lastRun?.observer, "app");
   await ops.execute("workspace.tick", { cron: true, sessions: [] });
   assert.equal(tickHealth(store).lastRun?.observer, "roster");
+});
+
+test("an unread session holds new starts for a bounded time, then shows in Needs you", async (t) => {
+  // Nearby inputs: a session still inside the hold, and one the backend read.
+  const { store, ops } = setup(t, [leaf("a"), leaf("b"), leaf("c")]);
+  await cronTick(ops);
+  await bind(ops, "a", "avoozl_a");
+  assert.deepEqual((await cronTick(ops)).held, {
+    reason: "unobserved",
+    slots: ["avoozl_a"],
+  });
+  assert.equal(tickHealth(store).lastRun?.outcome, "ok");
+  const old = new Date(Date.now() - UNREAD_HOLD_MS - 1000).toISOString();
+  store.put("session_bindings", {
+    ...binding(store, "avoozl_a"),
+    boundAt: old,
+  });
+  const past = await cronTick(ops);
+  assert.equal(past.held, undefined, "past the hold, other work starts");
+  assert.ok(past.dispatch.length > 0);
+  assert.ok(
+    past.dispatch.every((d) => d.task !== "a"),
+    "the unread session keeps its task",
+  );
+  assert.deepEqual(past.stalled, { sessions: ["avoozl_a"] });
+  assert.equal(tickHealth(store).lastRun?.outcome, "stalled");
+  assert.ok(
+    past.notify.some((n) => n.title === "Avoozl cannot read avoozl:a worker"),
+  );
+  const view = await ops.execute<{ items: { id: string; taskId: string }[] }>(
+    "conflicts.view",
+    {},
+  );
+  assert.ok(
+    view.items.some(
+      (item) => item.id === "unread-session:avoozl_a" && item.taskId === "a",
+    ),
+  );
+  await status(ops, "avoozl_a", "working");
+  const read = await cronTick(ops);
+  assert.equal(read.stalled, undefined, "a read session is no stall");
+  assert.equal(tickHealth(store).lastRun?.outcome, "ok");
 });
 
 // Gone for longer than the grace a restart needs to restore its chats.
@@ -388,25 +431,35 @@ test("the backend keeps the served model a slot read names", async (t) => {
   assert.equal(b.served, undefined, "a read without a model reports none");
 });
 
-test("a backend that started before any workspace reads sessions once one is added", async (t) => {
-  // Nearby inputs: a receipt from a roster tick, which the backend leaves alone.
-  const root = temporaryDirectory("avoozl-stock-backend-"),
-    workspace = path.join(root, "workspace"),
-    secret = SECRET;
-  const target = workspaceConfig({ workspace, env: {} });
+// A workspace under `root` with one task bound to `slot`, as the backend
+// tests read it.
+async function boundWorkspace(
+  t: TestContext,
+  root: string,
+  name: string,
+  slot: string,
+) {
+  const workspace = path.join(root, name),
+    target = workspaceConfig({ workspace, env: {} });
   fs.mkdirSync(path.dirname(target.dbPath), { recursive: true });
   const store = new Store(target.dbPath);
   t.after(() => store.close());
   store.initialize({ ...snapshot(), tasks: [leaf("a")], edges: [] });
-  await bind(
-    new Operations(store, { workspaceRoot: workspace }),
-    "a",
-    "avoozl_a",
-  );
+  await bind(new Operations(store, { workspaceRoot: workspace }), "a", slot);
+  return {
+    workspace,
+    store,
+    health: path.join(path.dirname(target.dbPath), "tick-health.json"),
+  };
+}
+
+// A backend that serves no workspace, with its own machine catalog, and the
+// slots its reader read.
+async function catalogBackend(t: TestContext, root: string) {
   const reads: string[] = [];
   const server = startAppBackend({
     config: workspaceConfig({ workspace: path.join(root, "none"), env: {} }),
-    secret,
+    secret: SECRET,
     notifier: null,
     slotReader: async (slot: string) => (reads.push(slot), "working"),
     registryOptions: {
@@ -418,24 +471,45 @@ test("a backend that started before any workspace reads sessions once one is add
   await new Promise((resolve) => server.once("listening", resolve));
   const address = server.address();
   assert.ok(address && typeof address === "object");
-  const body = JSON.stringify({
-    operation: "workspaces.add",
-    input: { id: "w", root: workspace },
-  });
-  const added = await fetch(`http://127.0.0.1:${address.port}/api/command`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-KiroCrew-Principal": sign(body),
-    },
-    body,
-  });
-  assert.equal(added.status, 200);
-  const health = path.join(path.dirname(target.dbPath), "tick-health.json"),
-    settle = async () => {
-      for (let i = 0; i < 50 && !reads.length; i++)
-        await new Promise((resolve) => setTimeout(resolve, 40));
-    };
+  const add = async (id: string, root: string) => {
+    const body = JSON.stringify({
+      operation: "workspaces.add",
+      input: { id, root },
+    });
+    const added = await fetch(`http://127.0.0.1:${address.port}/api/command`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-KiroCrew-Principal": sign(body),
+      },
+      body,
+    });
+    assert.equal(added.status, 200);
+  };
+  const settle = async () => {
+    for (let i = 0; i < 50 && !reads.length; i++)
+      await new Promise((resolve) => setTimeout(resolve, 40));
+  };
+  return { reads, add, settle };
+}
+
+const settleStatus = async (store: Store, slot: string) => {
+  for (let i = 0; i < 50 && !binding(store, slot).status; i++)
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  return binding(store, slot).status;
+};
+
+test("a backend that started before any workspace reads sessions once one is added", async (t) => {
+  // Nearby inputs: a receipt from a roster tick, which the backend leaves alone.
+  const root = temporaryDirectory("avoozl-stock-backend-"),
+    { workspace, store, health } = await boundWorkspace(
+      t,
+      root,
+      "workspace",
+      "avoozl_a",
+    ),
+    { reads, add, settle } = await catalogBackend(t, root);
+  await add("w", workspace);
   fs.writeFileSync(
     health,
     JSON.stringify({ outcome: "ok", observer: "roster" }),
@@ -446,7 +520,26 @@ test("a backend that started before any workspace reads sessions once one is add
   await settle();
   // Windows can report one write as two watch events; each reads the slot.
   assert.deepEqual([...new Set(reads)], ["avoozl_a"]);
-  for (let i = 0; i < 50 && !binding(store, "avoozl_a").status; i++)
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  assert.equal(binding(store, "avoozl_a").status, "working");
+  assert.equal(await settleStatus(store, "avoozl_a"), "working");
+});
+
+test("the backend reads the sessions of a workspace that is not the default", async (t) => {
+  // Nearby inputs: the default workspace, whose receipt says a roster tick.
+  const root = temporaryDirectory("avoozl-stock-backends-"),
+    first = await boundWorkspace(t, root, "first", "avoozl_first"),
+    second = await boundWorkspace(t, root, "second", "avoozl_second"),
+    { reads, add, settle } = await catalogBackend(t, root);
+  await add("first", first.workspace);
+  await add("second", second.workspace);
+  fs.writeFileSync(
+    first.health,
+    JSON.stringify({ outcome: "ok", observer: "roster" }),
+  );
+  fs.writeFileSync(
+    second.health,
+    JSON.stringify({ outcome: "ok", observer: "app" }),
+  );
+  await settle();
+  assert.deepEqual([...new Set(reads)], ["avoozl_second"]);
+  assert.equal(await settleStatus(second.store, "avoozl_second"), "working");
 });

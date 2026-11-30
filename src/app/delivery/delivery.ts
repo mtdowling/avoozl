@@ -2745,10 +2745,21 @@ export function reconcileVerifications(
             updatedAt: at,
           };
         }
-        if (step !== "exhausted") continue;
+        // A review with no verdict within the time box ends, whether Avoozl
+        // can read its session or not, and a new one opens: unlike a worker
+        // it changes no code, and a session Avoozl cannot read never reaches
+        // a check-in.
+        const timedOut =
+          script &&
+          now - Date.parse(binding.boundAt ?? "") >=
+            policy.timeboxMinutes * 60_000;
+        if (step !== "exhausted" && !timedOut) continue;
         record = {
           outcome: "failed",
-          cause: `review ${roleId} missed ${unanswered} check-ins without a verdict`,
+          cause:
+            step === "exhausted"
+              ? `review ${roleId} missed ${unanswered} check-ins without a verdict`
+              : `review ${roleId} sent no verdict within its ${policy.timeboxMinutes}-minute time box`,
         };
       }
       const entry = {
