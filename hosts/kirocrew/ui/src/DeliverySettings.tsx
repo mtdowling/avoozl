@@ -24,6 +24,7 @@ import { Hint } from './ui/Hint'
 import { Stack } from './ui/Stack'
 import { RadioFold } from './ui/RadioFold.tsx'
 import { PR_MODES, PR_MODE_TEXT } from './settings-api.ts'
+import { LIMITS, type LimitKey } from './run-limits.ts'
 
 type PrMode = (typeof PR_MODES)[number]
 type Mode = 'off' | 'autopilot'
@@ -44,74 +45,6 @@ interface LoopForm {
   every: string
   epics: string
 }
-// The Run limits fields: the `delivery` key, its default and bounds
-// (DELIVERY_DEFAULTS and DELIVERY_LIMITS in delivery.ts), and its words.
-const LIMITS = [
-  {
-    key: 'timeboxMinutes',
-    label: 'Time box',
-    unit: 'minutes',
-    fallback: 240,
-    min: 1,
-    max: 10080,
-    help: 'Wall-clock minutes from the start of a worker attempt. At the limit, Avoozl pauses automatic handling and asks you to inspect the intact session and worktree.',
-  },
-  {
-    key: 'continueMinutes',
-    label: 'Continue after',
-    unit: 'minutes',
-    fallback: 2,
-    min: 1,
-    max: 1440,
-    help: "Minutes after a worker's turn ends with no final report before Avoozl asks the same session to continue. The delay doubles after each continue.",
-  },
-  {
-    key: 'continueMaxMinutes',
-    label: 'Longest continue delay',
-    unit: 'minutes',
-    fallback: 30,
-    min: 1,
-    max: 1440,
-    help: 'The doubling delay stops here. Must be at least Continue after.',
-  },
-  {
-    key: 'continueAttempts',
-    label: 'Continues',
-    unit: '',
-    fallback: 3,
-    min: 0,
-    max: 10,
-    help: 'Continues sent with no progress before Avoozl asks you to decide.',
-  },
-  {
-    key: 'stallMinutes',
-    label: 'No progress after',
-    unit: 'minutes',
-    fallback: 30,
-    min: 5,
-    max: 1440,
-    help: 'Minutes a running worker may go with no new report or commit before In flight shows No recent progress.',
-  },
-  {
-    key: 'waitMaxHours',
-    label: 'Longest timed wait',
-    unit: 'hours',
-    fallback: 72,
-    min: 1,
-    max: 720,
-    help: 'The furthest ahead a worker may set a timed wait.',
-  },
-  {
-    key: 'quotaRetryMinutes',
-    label: 'Quota retry after',
-    unit: 'minutes',
-    fallback: 60,
-    min: 5,
-    max: 1440,
-    help: 'Minutes to wait after a worker hits its usage quota, when the harness gives no reset time.',
-  },
-] as const
-type LimitKey = (typeof LIMITS)[number]['key']
 type LimitForm = Record<LimitKey, string>
 const limitForm = (delivery: Settings['delivery']): LimitForm => Object.fromEntries(LIMITS.map(({ key, fallback }) => [key, String(delivery?.[key] ?? fallback)])) as LimitForm
 const limitsOf = (form: LimitForm) => Object.fromEntries(LIMITS.map(({ key }) => [key, Number(form[key])])) as Record<LimitKey, number>

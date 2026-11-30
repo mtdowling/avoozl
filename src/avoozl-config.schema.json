@@ -349,7 +349,7 @@
           "default": 72
         },
         "quotaRetryMinutes": {
-          "description": "Minutes to wait before retrying a worker that hit its plan quota, when the harness names no reset time.",
+          "description": "Minutes to wait before retrying a worker that hit its usage quota, when the harness names no reset time.",
           "type": "integer",
           "minimum": 5,
           "maximum": 1440,

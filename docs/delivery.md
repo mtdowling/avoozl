@@ -239,8 +239,8 @@ furthest ahead a worker may set a timed wait. `quotaRetryMinutes` is how long
 Avoozl waits after a worker hits its usage quota when the harness gives no
 reset time.
 
-A file that sets `checkInMinutes` or `missedCheckIns` is refused, and the
-is refused.
+A file that sets `checkInMinutes` or `missedCheckIns` is refused with a
+message that names `continueMinutes` and `continueAttempts`.
 
 A review session gets the same time box. When it expires with no verdict,
 Avoozl ends that review and opens a new one, whether or not it can read the

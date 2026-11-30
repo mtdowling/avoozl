@@ -12,6 +12,8 @@ import {
   readyCandidates,
 } from "../../delivery/delivery.ts";
 import { Store } from "../../store/store.ts";
+import { loadLayeredConfig } from "../layered-config.ts";
+import { readDeliveryPolicy } from "../../tick/tick.ts";
 import { fixture } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { withStatus } from "../../test/refusal.ts";
@@ -159,13 +161,28 @@ test("the recovery settings have SW8.1's defaults and bounds", () => {
 });
 
 test("a file with checkInMinutes or missedCheckIns is refused with its replacement", () => {
-  for (const key of ["checkInMinutes", "missedCheckIns"])
-    assert.throws(
-      () => deliveryPolicy({ delivery: { [key]: 3 } }),
-      new RegExp(
-        `delivery\\.${key} was removed\\. Use continueMinutes and continueAttempts\\.`,
-      ),
+  for (const key of ["checkInMinutes", "missedCheckIns"]) {
+    const root = temporaryDirectory("avoozl-removed-"),
+      file = path.join(root, ".avoozl.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: 1, delivery: { [key]: 15 } }),
     );
+    const named = new RegExp(
+      `delivery\\.${key} in .*\\.avoozl\\.json was removed\\. Use continueMinutes and continueAttempts\\.`,
+    );
+    assert.throws(
+      () =>
+        loadLayeredConfig({
+          workspaceRoot: root,
+          env: { XDG_CONFIG_HOME: path.join(root, "xdg") },
+        }),
+      named,
+    );
+    const read = readDeliveryPolicy(root);
+    assert.equal(read.status, "invalid");
+    assert.match(String(read.error), named);
+  }
 });
 
 test("a bad loop writes nothing, and an agent tool may change it", async (t) => {

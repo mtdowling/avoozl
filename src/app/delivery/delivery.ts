@@ -381,11 +381,6 @@ const DELIVERY_LIMITS = Object.freeze({
   quotaRetryMinutes: [5, 1440],
   reviewRounds: [1, 10],
 });
-// Removed settings and what replaced them (stalled-workers SW8.2).
-const REMOVED_DELIVERY_KEYS: Record<string, string> = {
-  checkInMinutes: "continueMinutes and continueAttempts",
-  missedCheckIns: "continueMinutes and continueAttempts",
-};
 export const DELIVERY_KEYS = Object.freeze([
   ...Object.keys(DELIVERY_LIMITS),
   "repositories",
@@ -426,11 +421,7 @@ export function deliveryPolicy(
   if (!value || delivery === undefined) return null;
   if (!isRecord(delivery)) throw Error("delivery must be an object.");
   for (const key of Object.keys(delivery))
-    if (REMOVED_DELIVERY_KEYS[key])
-      throw Error(
-        `delivery.${key} was removed. Use ${REMOVED_DELIVERY_KEYS[key]}.`,
-      );
-    else if (!DELIVERY_KEYS.includes(key))
+    if (!DELIVERY_KEYS.includes(key))
       throw Error(`delivery.${key} is not a delivery setting.`);
   for (const [key, [min, max]] of Object.entries(DELIVERY_LIMITS))
     if (delivery[key] !== undefined && !bounded(delivery[key], min, max))

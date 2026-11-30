@@ -126,12 +126,30 @@ function unknownKey(
   return null;
 }
 
+// Settings that were removed, and what replaced them (stalled-workers SW8.2).
+const REMOVED_SETTINGS: Record<string, Record<string, string>> = {
+  delivery: {
+    checkInMinutes: "continueMinutes and continueAttempts",
+    missedCheckIns: "continueMinutes and continueAttempts",
+  },
+};
+
 // Refuse a key the schema does not list, naming the file and the key path.
+// A removed setting is refused with the setting that replaced it.
 export function assertKnownKeys(
   value: Json,
   source: string,
   { machine = false } = {},
 ) {
+  for (const [block, removed] of Object.entries(REMOVED_SETTINGS)) {
+    const section = value[block];
+    if (!isRecord(section)) continue;
+    for (const key of Object.keys(section))
+      if (own(removed, key))
+        throw Error(
+          `${block}.${key} in ${source} was removed. Use ${removed[key]}.`,
+        );
+  }
   const allowed = machine ? MACHINE_ONLY : new Set<string>();
   const found = unknownKey(
     Object.fromEntries(
