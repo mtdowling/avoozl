@@ -1049,7 +1049,7 @@ specs.
   - A review thread comment published before `since` is dropped, and `isOutdated`, `line`, `originalLine` and `originalCommit` reach the record
   - A source whose `updatedAt` did not move since the last read is not in the query
   - `pullRequestFeedback` is renamed `feedbackRead`, and the demo fixture's stub follows
-- [ ] `pf-2.2` Keep feedback items in `pr_feedback` [PF3.1, PF6.3] (§D3)
+- [x] `pf-2.2` Keep feedback items in `pr_feedback` [PF3.1, PF6.3] (§D3)
   - Tests: a review, a line comment and a conversation comment with the same GitHub ID get three keys
   - An item read twice keeps one row
   - A delivered item edited on GitHub afterward has `editedAfter` set and is not sent again
