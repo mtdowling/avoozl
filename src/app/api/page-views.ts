@@ -1321,24 +1321,37 @@ export function conflictsView(
     });
   }
   items.push(...reviewGroups(store, data));
-  for (const binding of optionalList<SessionBinding>(
-    store,
-    "session_bindings",
-  )) {
+  const bindings = optionalList<SessionBinding>(store, "session_bindings"),
+    starting = new Set(
+      optionalList<StartRequest>(store, "session_requests")
+        .filter((row) => ["pending", "claimed"].includes(row.state ?? ""))
+        .map((row) => row.request?.task),
+    );
+  for (const binding of bindings) {
     const task = byId.get(binding.taskId);
-    // A landed task's ended session needs no one (P60: every finished
-    // `process` worker closes its binding, and a spec task's own status is
-    // not moved when it lands).
+    // Workers and reviewers close their chats after every attempt and
+    // round, and the tick retries an ended attempt on its own. An ended
+    // session needs a person only when its delivery stopped for a decision
+    // (retries used up, a second vanish) and nothing newer runs or waits
+    // to start: then the task's newest session is the row (stalled-workers
+    // SW3.4, SW4.4).
     const delivery =
       task && optionalGet<DeliveryRow>(store, "task_deliveries", task.id);
     if (
       !task ||
       taskDone(task, complete) ||
-      delivery?.state === "integrated" ||
+      delivery?.state !== "decision" ||
       !(
         FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone"
       ) ||
-      binding.dismissedAt
+      binding.dismissedAt ||
+      live.has(task.id) ||
+      starting.has(task.id) ||
+      bindings.some(
+        (other) =>
+          other.taskId === task.id &&
+          String(other.boundAt) > String(binding.boundAt),
+      )
     )
       continue;
     items.push({
@@ -1346,12 +1359,10 @@ export function conflictsView(
       taskId: task.id,
       ...ownership(task),
       title: task.title ?? task.id,
-      detail: `${binding.role} session ${binding.slot} is ${binding.status}.`,
+      detail: `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
       slot: binding.slot,
       link: sessionUrl(binding.slot),
-      // Retry applies only to a delivery stopped for a decision; any other
-      // ended attempt is retried by the tick on its own.
-      deliveryState: delivery?.state ?? null,
+      deliveryState: delivery.state,
     });
   }
   // Content rules (§4.9): a blocked write or an unavailable rule set. The
