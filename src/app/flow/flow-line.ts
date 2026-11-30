@@ -735,6 +735,7 @@ async function releaseHeld(store: Store, repository: Repository) {
                   from: delivery.commit,
                   to: rebased.head,
                   onto: rebased.onto,
+                  sameChange: rebased.sameChange,
                   at,
                 },
               ],
