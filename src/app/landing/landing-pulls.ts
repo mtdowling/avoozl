@@ -452,10 +452,7 @@ export function pullSteps({
           sameOwner =
             fork && lower(sourceOwner) === lower(target.split("/")[0]);
         pull = await asJob("land", github).createPullRequest(target, {
-          title: commitSubject(
-            commitPrefix,
-            `Land ${publicName(entry) ?? entry.key}`,
-          ),
+          title: commitSubject(commitPrefix, landingTitle(entry, store)),
           head:
             fork && !sameOwner
               ? `${sourceOwner}:${ref.source.branch}`
@@ -620,13 +617,22 @@ export interface PortionRef {
   key?: unknown;
 }
 
-// The public name a lone task lands under, if it has one.
-const publicName = (entry: QueueEntry) => {
+// A landing pull request's title: a lone task's ID and title, or the
+// opaque name a private plan's task goes by, or the portion's key.
+export function landingTitle(
+  entry: Pick<QueueEntry, "key" | "tasks">,
+  store?: Pick<Store, "read"> | null,
+) {
   const [only] = entry.tasks;
-  return entry.tasks.length === 1 && typeof only === "object" && only.public
-    ? only.public
-    : null;
-};
+  if (entry.tasks.length !== 1) return `Land ${entry.key}`;
+  if (typeof only === "object" && only.public) return `Land ${only.public}`;
+  const id = typeof only === "object" ? only.task : only,
+    title = store
+      ?.read()
+      .tasks.find((task) => task.id === id)
+      ?.title?.trim();
+  return title ? `Land ${id}: ${title}` : `Land ${id}`;
+}
 
 function queuedPull(store: Store, { repositoryId, base, key }: PortionRef) {
   if (typeof repositoryId !== "string" || !repositoryId)
