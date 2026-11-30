@@ -18,7 +18,7 @@ Avoozl runs on its own or inside Kiro Crew 0.12.2 or later. GitHub features
 need `gh` signed in or a token.
 
 `npm ci` also links a global `avoozl` command to the checkout, as `npm link`
-does. It skips the link under CI, a global install, or
+does. It skips the link under CI, a global install, a linked git worktree, or
 `AVOOZL_NO_GLOBAL_LINK=1`, and a failed link only prints how to run `npm link`
 yourself.
 
@@ -40,8 +40,10 @@ Open Kiro Crew's App Store, review Avoozl's trust request, and enable it. The
 grants:
 
 - `/apps/avoozl/api/*` reaches the app's own backend.
-- `/api/chat/slots/avoozl_*` reads the status of the sessions the tick opened,
-  and no others.
+- `/api/chat/slots/avoozl_*` and `/api/chat/slots/Avoozl_*` read the status
+  of the sessions the tick opened, and no others. Kiro Crew keeps a session
+  name's case in its slot key, so the lane chats (`Avoozl · <workspace> · …`)
+  need the second.
 - `/api/usage/turns` reads the model each of those sessions last ran on.
 - `/api/models` fills the model lists in Settings.
 - `/api/reveal` opens a repository's folder in Finder.

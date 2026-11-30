@@ -391,9 +391,10 @@ export function listSessionBindings(store: Store) {
 }
 
 // Close each binding whose session is over though no status said so: its
-// task is gone from the snapshot, or a newer binding holds its slot (a lane's
-// chat moved on to the next task or round). In flight then drops it and the
-// tick stops reading it. Its report, if any, stays its outcome. Returns the
+// task is gone from the snapshot, a newer binding holds its slot (a lane's
+// chat moved on to the next task or round), or its session has read gone past
+// the grace and nothing will resume it. In flight then drops it and the tick
+// stops reading it. Its report, if any, stays its outcome. Returns the
 // closed bindings' IDs.
 export function closeStaleBindings(
   store: Store,
@@ -404,10 +405,12 @@ export function closeStaleBindings(
     rows = store.list<SessionBinding>("session_bindings"),
     // Only a task's work has a delivery; a responder's binding names its
     // discussion, which is never a task.
-    delivered = new Set(
+    deliveries = new Map(
       store
-        .list<{ taskId?: string }>("task_deliveries")
-        .map((row) => row.taskId),
+        .list<{ taskId?: string; attempts?: { attempt?: number }[] }>(
+          "task_deliveries",
+        )
+        .map((row) => [row.taskId, row]),
     ),
     newest = new Map<string, string>(),
     closed: string[] = [];
@@ -416,12 +419,15 @@ export function closeStaleBindings(
       newest.set(row.slot, row.boundAt ?? "");
   for (const row of rows) {
     if (FINAL_STATUSES.has(row.status ?? "")) continue;
-    const why =
-      !tasks.has(row.taskId) && delivered.has(row.taskId)
-        ? "task-gone"
-        : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
-          ? "superseded"
-          : null;
+    const delivery = deliveries.get(row.taskId),
+      why =
+        !tasks.has(row.taskId) && delivery
+          ? "task-gone"
+          : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
+            ? "superseded"
+            : goneSettled(row, now) && settled(row, delivery)
+              ? "gone"
+              : null;
     if (!why) continue;
     store.put("session_bindings", {
       ...row,
@@ -433,6 +439,18 @@ export function closeStaleBindings(
   }
   return closed;
 }
+
+// Nothing resumes a gone session whose end is already counted: a worker
+// attempt with an outcome on the task's delivery, or a review session, which
+// a new one replaces. A worker's gone with no outcome still waits for the
+// vanished resume (R88.4), which marks it lost.
+const settled = (
+  row: SessionBinding,
+  delivery: { attempts?: { attempt?: number }[] } | undefined,
+) =>
+  row.role.startsWith("review:") ||
+  (row.role === "worker" &&
+    Boolean(delivery?.attempts?.some((a) => a.attempt === row.attempt)));
 
 const AGENT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const LANE = /^(?:worker|reviewer)-[0-9]{1,2}$/;
@@ -576,6 +594,18 @@ const STATUSES = new Set([
   "gone",
 ]);
 export const FINAL_STATUSES = new Set(["closed", "lost"]);
+
+// A gateway restart lists no chats until it restores them, so a slot read
+// says "gone" for a while (found by P50). Gone counts only once it has held
+// this long. shortcut: a fixed grace; upgrade when Kiro Crew reports that
+// its sessions are restored.
+export const GONE_GRACE_MS = 5 * 60_000;
+export const goneSettled = (
+  binding: Pick<SessionBinding, "status" | "statusAt" | "boundAt">,
+  now: number,
+) =>
+  binding.status === "gone" &&
+  now - Date.parse(binding.statusAt || binding.boundAt || "0") >= GONE_GRACE_MS;
 
 // When Avoozl's full stop of a session took effect, or 0.
 export const stoppedAt = (binding: Pick<SessionBinding, "interrupted">) =>
