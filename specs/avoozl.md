@@ -2673,7 +2673,9 @@ Order of one tick, per workspace (`src/app/tick/tick.ts`):
 8. **Read GitHub**: the open items read (§4.12), claim branches, and the
    label filters and assignees of the spec issues.
 9. **Hold** new dispatch until every live session this cron opened has been
-   observed.
+   observed, for at most 10 minutes per session. A session still unread
+   after that keeps its own lane and task, shows in Needs you, and makes the
+   tick's receipt `stalled`.
 10. **Respond** to discussions the policy names.
 11. **Dispatch.** Claim each ready leaf on origin, then return its start.
     Queue Avoozl's own check runs and plugin checks.
@@ -4985,7 +4987,7 @@ repository: its local checkout, base branch and worktree root.
 
 **Creating sessions.** Only the tick opens worker and reviewer sessions, on
 this machine's lanes, each with a fixed header such as
-`Avoozl · <workspace> · worker 2`.
+`avoozl lane · <workspace> · worker 2`.
 
 **Linking tasks to sessions.** Each task stores its session bindings with role
 (`worker`, `review:<role id>`, `responder`, `assist` or `check-decide`) and

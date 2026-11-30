@@ -52,14 +52,16 @@ const laneRole = (role: string | undefined) =>
       ? "reviewer"
       : null;
 
-// The fixed header of a lane's session.
+// The fixed header of a lane's session. Kiro Crew keys a chat by its title,
+// keeping its case, and the app may read only slots that start `avoozl_`
+// (app.json), so the header starts with a lowercase `avoozl lane`.
 export function laneHeader(
   workspace: string,
   role: string,
   n: number,
   count: number,
 ) {
-  return `Avoozl · ${workspace} · ${role}${role === "reviewer" && count === 1 ? "" : ` ${n}`}`;
+  return `avoozl lane · ${workspace} · ${role}${role === "reviewer" && count === 1 ? "" : ` ${n}`}`;
 }
 
 // Every lane of this machine for one workspace, worker lanes first.
@@ -166,9 +168,15 @@ export function laneView(
           )
         : [],
       task: request?.task ?? (state === "busy" ? binding?.taskId : null),
-      // The open session a new task reuses; a closed one is never reused.
+      // The open session a new task reuses; a closed one is never reused,
+      // nor a Kiro Crew chat opened under another header, whose slot the
+      // app may not be able to read.
       slot:
-        binding && !CLOSED.has(String(binding.status)) ? binding.slot : null,
+        binding &&
+        !CLOSED.has(String(binding.status)) &&
+        (binding.executor !== "kirocrew" || binding.title === lane.header)
+          ? binding.slot
+          : null,
       executor: binding?.executor ?? request?.executor ?? null,
       binding,
       request,

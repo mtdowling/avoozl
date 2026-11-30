@@ -293,28 +293,29 @@ export function startAppBackend({
     }
   });
   // Queued notices go out when the backend starts and whenever the tick
-  // writes its health receipt beside the drained database: an event from the
+  // writes its health receipt beside a drained database: an event from the
   // tick the cron runs, not a schedule of the backend's own. Only outbound
-  // loopback calls to the gateway; no listener is added. The drained
-  // workspace is the served one, or, when the backend started before any
-  // workspace existed, the catalog default the Workspace view adds; the
-  // cron's MCP server follows that default too.
-  // shortcut: one workspace drains; drain each opened one once ticks run there.
-  let draining: Promise<void> | null = null,
-    again = false,
-    watcher: fs.FSWatcher | null = null,
-    drained: Drainable | null = null;
-  const drain = () => {
-    if (!drained) return null;
-    if (draining) {
-      again = true;
-      return draining;
+  // loopback calls to the gateway; no listener is added. Every workspace
+  // drains: the served one and each enabled catalog workspace, so a
+  // workspace that is not the default still has its sessions read and its
+  // notices sent.
+  type Drained = {
+    target: Drainable;
+    watcher: fs.FSWatcher | null;
+    draining: Promise<void> | null;
+    again: boolean;
+  };
+  const drained = new Map<string, Drained>();
+  const drainOne = (entry: Drained) => {
+    if (entry.draining) {
+      entry.again = true;
+      return entry.draining;
     }
-    draining = (async () => {
+    entry.draining = (async () => {
       do {
-        again = false;
+        entry.again = false;
         try {
-          const { ops, store } = operations(drained);
+          const { ops, store } = operations(entry.target);
           await ops.execute("notifications.deliver", {});
           // A stock Kiro Crew hands the cron no roster; the tick's receipt
           // says so, and the backend reads the sessions for the next tick.
@@ -348,11 +349,13 @@ export function startAppBackend({
           if ((error as { status?: number }).status !== 503)
             console.error(error);
         }
-      } while (again);
-      draining = null;
+      } while (entry.again);
+      entry.draining = null;
     })();
-    return draining;
+    return entry.draining;
   };
+  const drain = () =>
+    Promise.all([...drained.values()].map((entry) => drainOne(entry)));
   const drainable = (target: unknown): target is Drainable => {
     const dbPath = (target as { dbPath?: unknown } | null | undefined)?.dbPath;
     return Boolean(
@@ -362,39 +365,56 @@ export function startAppBackend({
         fs.existsSync(dbPath),
     );
   };
+  // The served workspace and every enabled catalog workspace.
+  const targets = () => {
+    const found: unknown[] = [config];
+    try {
+      machine().reload();
+      for (const [id, workspace] of Object.entries(machine().config.workspaces))
+        if (workspace.enabled !== false)
+          try {
+            found.push(workspaceFor(id));
+          } catch {
+            // A workspace whose root is gone drains nothing.
+          }
+    } catch {
+      // No machine catalog: the served workspace alone.
+    }
+    return found.filter(drainable);
+  };
   const follow = () => {
     if (!(notifier || slotReader || rowReader)) return;
-    let target: unknown = drainable(config) ? config : null;
-    if (!target)
+    for (const target of targets()) {
+      const key = path.resolve(target.dbPath);
+      if (drained.has(key)) continue;
+      const entry: Drained = {
+        target,
+        watcher: null,
+        draining: null,
+        again: false,
+      };
+      drained.set(key, entry);
       try {
-        machine().reload();
-        const id = machine().config.defaultWorkspace;
-        target = id ? workspaceFor(id) : null;
+        const watcher = fs.watch(path.dirname(key), (_, name) => {
+          if (name !== "tick-health.json") return;
+          // A workspace added from the CLI drains from the next tick on.
+          follow();
+          drainOne(entry);
+        });
+        watcher.on("error", () => watcher.close());
+        entry.watcher = watcher;
       } catch {
-        target = null;
+        // No watch support: notices still go out when the backend restarts.
       }
-    if (!drainable(target) || target.dbPath === drained?.dbPath) return;
-    drained = target;
-    watcher?.close();
-    try {
-      watcher = fs.watch(
-        path.dirname(path.resolve(target.dbPath)),
-        (_, name) => {
-          if (name === "tick-health.json") drain();
-        },
-      );
-      watcher.on("error", () => watcher?.close());
-    } catch {
-      // No watch support: notices still go out when the backend restarts.
+      drainOne(entry);
     }
-    drain();
   };
   const backend = Object.assign(server, {
     drainNotifications: () => drain(),
   });
   server.once("listening", follow);
   server.on("close", () => {
-    watcher?.close();
+    for (const entry of drained.values()) entry.watcher?.close();
     context.close();
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
