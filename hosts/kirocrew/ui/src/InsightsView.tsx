@@ -7,19 +7,16 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useAppApi } from './host.ts'
 import { NavSlotFor } from './nav-slot.tsx'
 import { RailBlock, RailChips, RailRow, RailStyle } from './NavRail.tsx'
-import { IconLabel, ShowMore, ViewHeading, useRunInChat } from './ui/controls.tsx'
+import { IconLabel, ViewHeading, useRunInChat } from './ui/controls.tsx'
 import { useRefreshCountdown } from './RefreshButton.tsx'
 import { usePublishRefresh } from './page-refresh.tsx'
 import { Clock, Layers, MessageSquare, Package, X } from './icons.ts'
 import { errorMessage } from './workspace-api.ts'
 import { DocumentReader } from './DocumentReader.tsx'
 import {
-  CHART,
   EMPTY,
   RANGES,
-  barRects,
-  burndownLine,
-  burndownPaths,
+  barColumns,
   duration,
   insightsClient,
   retroScope,
@@ -35,11 +32,14 @@ import { Box } from './ui/Box'
 import { Card } from './ui/Card'
 import { ErrorText } from './ui/ErrorText'
 import { Hint } from './ui/Hint'
-import { PlainButton, SvgPath, SvgRect, SvgRoot } from './ui/Plain'
+import { PlainButton } from './ui/Plain'
+import { Tooltip } from './ui/Tooltip'
 
 const STRIP_TONE = { warn: TONE.warn, ok: TONE.ok, danger: TONE.danger, muted: TONE.muted } as const
-// Burndown cards shown before Show more.
-const FIRST_SPECS = 6
+// The tallest bar, in px, under its value's line.
+const BAR = 96
+// Labels this long or shorter (a day of the month) run across; longer ones up.
+const SHORT_LABEL = 5
 
 function Strip(props: { items: StripItem[]; onOpen: (item: StripItem) => void }) {
   return (
@@ -99,23 +99,68 @@ function ChartCard(props: { id: string; title: string; meta?: ReactNode; empty?:
   )
 }
 
-function Chart(props: { label: string; children: ReactNode }) {
-  return (
-    <SvgRoot role="img" aria-label={props.label} viewBox={`0 0 ${CHART.width} ${CHART.height}`} width="100%" css-max-width="100%">
-      <SvgRect x={0} y={CHART.height - CHART.pad} width={CHART.width} height={0.5} css-fill={TONE.border} />
-      {props.children}
-    </SvgRoot>
-  )
+// One bar of a chart: its value, its value's words on top, its label under
+// it, and the tooltip a hover or tap shows.
+interface Column {
+  key: string
+  value: number
+  top: string
+  label: string
+  tip: string
 }
 
-function Bars(props: { values: number[]; label: string; tone?: string }) {
-  const { bars } = barRects(props.values)
+// A bar chart in plain boxes: each bar's value above it and its label under
+// it (every k-th past LABELED), its tooltip on hover, and the median as a
+// dashed line. The screen reader reads `label` alone.
+function Bars(props: { columns: Column[]; label: string; tone?: string; median?: number | null }) {
+  const upright = props.columns.every((c) => c.label.length <= SHORT_LABEL)
+  const { bars, median } = barColumns(
+    props.columns.map((c) => c.value),
+    props.median ?? null,
+  )
   return (
-    <Chart label={props.label}>
-      {bars.map((bar, i) => (
-        <SvgRect key={i} x={bar.x} y={bar.y} width={bar.width} height={bar.height} rx={1} css-fill={props.tone ?? TONE.accent} />
-      ))}
-    </Chart>
+    <Box flex flexCol gap="1" minW0 role="img" aria-label={props.label} data-bars>
+      <Box relative flex items="stretch" gap="0.5" css-height={BAR + 16} css-border-bottom={TONE.hairline} aria-hidden="true">
+        {props.columns.map((column, i) => (
+          <Box key={column.key} flex flexCol items="stretch" justify="end" gap="0.5" hFull minW0 css-flex="1-1-0%" data-bar={column.key}>
+            {bars[i].labeled && (
+              <Box as="span" flex justify="center" css-font-size={10} tabularNums whitespace="nowrap" css-color={TONE.mutedStrongMuted} data-bar-top>
+                {column.top}
+              </Box>
+            )}
+            <Tooltip text={column.tip} display="block">
+              <Box wFull css-height={Math.max(bars[i].share * BAR, column.value > 0 ? 2 : 0)} css-border-radius="2" css-background={props.tone ?? TONE.accent} />
+            </Tooltip>
+          </Box>
+        ))}
+        {median !== null && <Box css-position="absolute" css-left="0" css-right="0" css-bottom={median * BAR} css-border-top="1px-dashed-muted" data-bars-median />}
+      </Box>
+      <Box flex gap="0.5" aria-hidden="true">
+        {props.columns.map((column, i) => (
+          <Box key={column.key} flex justify="center" minW0 css-flex="1-1-0%">
+            {bars[i].labeled &&
+              (upright ? (
+                <Box as="span" css-font-size="11" tabularNums whitespace="nowrap" css-color={TONE.mutedStrongMuted} data-bar-label>
+                  {column.label}
+                </Box>
+              ) : (
+                <Box
+                  as="span"
+                  truncate
+                  css-font-size="11"
+                  css-color={TONE.mutedStrongMuted}
+                  css-writing-mode="vertical-rl"
+                  css-transform="rotate-180deg"
+                  css-max-height={100}
+                  data-bar-label
+                >
+                  {column.label}
+                </Box>
+              ))}
+          </Box>
+        ))}
+      </Box>
+    </Box>
   )
 }
 
@@ -132,40 +177,6 @@ function BarRow(props: { label: string; value: string; share: number; tone?: str
       <Box h2 rounded="full" overflow="hidden" css-background={'mix-muted-12%-transparent'}>
         <Box hFull rounded="full" css-width={`${Math.round(Math.max(0.02, props.share) * 100)}%`} css-background-color={props.tone ?? TONE.accent} />
       </Box>
-    </Box>
-  )
-}
-
-function Legend(props: { items: [string, string][] }) {
-  return (
-    <Hint as="div" flex flexWrap gap="3" size="xs">
-      {props.items.map(([label, color]) => (
-        <Box as="span" key={label} inlineFlex items="center" gap="1">
-          <Box as="span" aria-hidden="true" w2 h2 rounded="full" css-background-color={color} />
-          {label}
-        </Box>
-      ))}
-    </Hint>
-  )
-}
-
-function Burndown(props: { spec: string; points: View['burndown'][number]['points'] }) {
-  const { open, done, max } = burndownPaths(props.points)
-  return (
-    <Box as="li" flex flexCol gap="1" minW0 data-burndown={props.spec}>
-      <Box flex justify="between" gap="2" size="xs">
-        <Box as="span" weight="medium" truncate>
-          {props.spec}
-        </Box>
-        <Hint tabularNums>max {max}</Hint>
-      </Box>
-      <Chart label={`${props.spec}: ${burndownLine(props.points)}`}>
-        <SvgPath d={open} fill="none" strokeWidth={1.5} strokeDasharray="4 2" css-stroke={TONE.purpleOrAccent} />
-        <SvgPath d={done} fill="none" strokeWidth={1.5} css-stroke={TONE.ok} />
-      </Chart>
-      <Hint as="p" m0 size="xs">
-        {burndownLine(props.points)}
-      </Hint>
     </Box>
   )
 }
@@ -222,7 +233,6 @@ export default function InsightsView(props: { workspaceId: string | null; onOpen
   const [reading, setReading] = useState<(RetroItem & { text: string }) | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [allSpecs, setAllSpecs] = useState(false)
   const key = JSON.stringify(filter)
 
   const load = useCallback(async () => {
@@ -259,8 +269,6 @@ export default function InsightsView(props: { workspaceId: string | null; onOpen
   const finishedCount = finished.reduce((n, d) => n + d.count, 0)
   const stageMax = Math.max(1, ...(view?.stages ?? []).map((s) => s.seconds))
   const reviewMax = Math.max(1, ...(view?.review.rounds ?? []).map((r) => r.tasks))
-  const specs = view?.burndown ?? []
-  const shownSpecs = allSpecs ? specs : specs.slice(0, FIRST_SPECS)
   const rework = view?.rework
 
   return (
@@ -269,7 +277,7 @@ export default function InsightsView(props: { workspaceId: string | null; onOpen
         Insights
       </ViewHeading>
       <Hint as="p" size="sm">
-        What waits, how each spec burns down and where task time goes, from this workspace's own records. Nothing here changes anything.
+        What waits, how fast tasks finish and where task time goes, from this workspace's own records. Nothing here changes anything.
       </Hint>
       {error && (
         <ErrorText role="alert" size="sm">
@@ -309,47 +317,44 @@ export default function InsightsView(props: { workspaceId: string | null; onOpen
       {view && (
         <Box grid gap="3" css-grid-template-columns="repeat(auto-fill, minmax(min(100%, 18rem), 1fr))" data-insights-charts>
           <ChartCard
-            id="burndown"
-            title="Burndown"
-            meta={
-              specs.length ? (
-                <Legend
-                  items={[
-                    ['open (dashed)', TONE.purpleOrAccent],
-                    ['ticked', TONE.ok],
-                  ]}
-                />
-              ) : null
-            }
-            empty={specs.length ? null : EMPTY.burndown}
-          >
-            <Box as="ul" listNone m0 css-padding="0" flex flexCol gap="3">
-              {shownSpecs.map((b) => (
-                <Burndown key={b.spec} spec={b.spec} points={b.points} />
-              ))}
-            </Box>
-            {!allSpecs && <ShowMore left={specs.length - shownSpecs.length} onMore={() => setAllSpecs(true)} />}
-          </ChartCard>
-          <ChartCard
             id="finished"
             title="Tasks finished per day"
             meta={finishedCount ? `${finishedCount} in the last ${days} days` : null}
             empty={finishedCount ? null : EMPTY.finished}
           >
-            <Bars values={finished.map((d) => d.count)} label={`${finishedCount} tasks finished in the last ${days} days`} />
+            <Bars
+              columns={finished.map((d) => ({
+                key: d.day,
+                value: d.count,
+                top: String(d.count),
+                label: String(Number(d.day.slice(8))),
+                tip: `${d.day}: ${d.count} ${d.count === 1 ? 'task' : 'tasks'} finished`,
+              }))}
+              label={`${finishedCount} tasks finished in the last ${days} days`}
+            />
           </ChartCard>
           <ChartCard
             id="lead-time"
             title="Lead time per task"
             meta={
-              view.leadTime.tasks.length ? `Median ${duration(view.leadTime.median)} · 85th percentile ${duration(view.leadTime.p85)} · ${view.leadTime.tasks.length} tasks` : null
+              view.leadTime.tasks.length
+                ? `Median ${duration(view.leadTime.median)} (dashed line) · 85th percentile ${duration(view.leadTime.p85)} · ${view.leadTime.tasks.length} tasks`
+                : null
             }
             empty={view.leadTime.tasks.length ? null : EMPTY.leadTime}
           >
             <Bars
-              values={view.leadTime.tasks.map((t) => t.seconds)}
+              columns={view.leadTime.tasks.map((t) => ({
+                key: `${t.taskId}:${t.at}`,
+                value: t.seconds,
+                // No space, so a value fits over its bar: "3.5h".
+                top: duration(t.seconds).replace(' ', ''),
+                label: t.taskId,
+                tip: `${t.title ? `${t.title} (${t.taskId})` : t.taskId}: ${duration(t.seconds)}`,
+              }))}
               label={`Lead time of ${view.leadTime.tasks.length} tasks, median ${duration(view.leadTime.median)}`}
               tone={TONE.purpleOrAccent}
+              median={view.leadTime.median}
             />
           </ChartCard>
           <ChartCard id="stages" title="Time per stage" empty={view.stages.length ? null : EMPTY.stages}>

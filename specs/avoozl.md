@@ -4979,7 +4979,7 @@ calls the same operations as the CLI and MCP (Requirement 20.4).
 
 | View | Shows |
 | --- | --- |
-| **Insights** | Read only: the Needs you count, claims in flight, ready tasks and whether Autopilot is on; each spec's burndown; task time and review rounds; saved retros |
+| **Insights** | Read only: the Needs you count, claims in flight, ready tasks and whether Autopilot is on; tasks finished per day and lead time per task, each bar labeled; task time and review rounds; saved retros |
 | **Specs** | Spec folders by category, each with its graph, tasks and files; Import, Approve, Edit spec and Review spec |
 | **Graph** | The task graph of a spec, an epic or all specs, with state colors and drill-in |
 | **In flight** | Live sessions, claim branches, this machine's lanes, integration branches, Stop the line and Start now |

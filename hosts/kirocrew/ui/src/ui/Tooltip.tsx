@@ -38,6 +38,8 @@ export function Tooltip(props: {
   children: ReactNode | ((describedBy: string | undefined) => ReactNode)
   // 'block' for an anchor that fills its row (a full-width button).
   display?: 'inline-flex' | 'block' | 'inline'
+  // 'bottom' when the line above the anchor must stay readable.
+  side?: 'top' | 'bottom'
 }) {
   const id = useId()
   const portal = usePortalTarget()
@@ -69,7 +71,7 @@ export function Tooltip(props: {
     if (!open || !anchor.current || !tip.current) return setPlace(null)
     const a = anchor.current.getBoundingClientRect()
     const t = tip.current.getBoundingClientRect()
-    setPlace(placeTooltip(a, t, { width: window.innerWidth, height: window.innerHeight }))
+    setPlace(placeTooltip(a, t, { width: window.innerWidth, height: window.innerHeight }, props.side))
   }, [open, props.text])
   const text = props.text?.trim()
   // A plain anchor (nothing focusable inside) is itself the focus stop.

@@ -62,6 +62,7 @@ import type { Message as WorkerMessage } from "../landing/pr-landing.ts";
 import type { Notice } from "./notifications.ts";
 import {
   FINAL_STATUSES,
+  closeStaleBindings,
   listSessionBindings,
   listSessionRequests,
   recordSessionStatus,
@@ -731,6 +732,8 @@ async function runTick(
       settleUnavailable(store);
       // Observe first: statuses the script read land before any planning.
       if (roster) recordRoster(store, roster);
+      // A session whose task is gone or whose slot moved on is over.
+      if (script) closeStaleBindings(store, store.read());
       // This machine's server loop: with none, or between
       // passes, the tick starts and lands nothing. `outOfLoop` holds the
       // tasks of every kind the loop does not run.
