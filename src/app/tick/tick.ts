@@ -22,7 +22,7 @@ import { recordActivity, recordTickActivity } from "../store/activity-log.ts";
 import fs from "node:fs";
 import { crewSnapshot, machineFile } from "./crews.ts";
 import { validateLanes } from "./lanes.ts";
-import { observeLanes } from "../sessions/lane-sessions.ts";
+import { holdsLane, observeLanes } from "../sessions/lane-sessions.ts";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { git, type Repository, withWorkLock } from "../git/git.ts";
@@ -1008,6 +1008,8 @@ async function runTick(
           bindings
             // Historical relay bindings live on another crew; leave them alone.
             .filter((b) => b.source === "tick" && !b.relay && liveAttempt(b))
+            // A session whose attempt the delivery recorded has ended here.
+            .filter((b) => holdsLane(store, b))
             .filter((b) => !(b.crew && unreachable.has(b.crew)))
             .filter((b) => !observed(b)),
           Date.parse(at),
