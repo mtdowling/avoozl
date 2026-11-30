@@ -49,7 +49,12 @@ import { graphMermaid, graphText, storeGraph } from "../specs/graph.ts";
 import { integrationNeedsYou } from "../specs/integration-base.ts";
 import { claimsNeedsYou, closedPullNeedsYou } from "../workers/claims.ts";
 import { lanesNeedsYou } from "../sessions/lane-sessions.ts";
-import { completeManual, reopenManual } from "../tasks/manual-tasks.ts";
+import {
+  completeManual,
+  reopenManual,
+  validateManualCompletion,
+} from "../tasks/manual-tasks.ts";
+import { runBeforeManualDone } from "../tasks/manual-task-command.ts";
 import { needsKirocrewItems } from "../tick/needs-kirocrew.ts";
 import { droppedBriefNeedsYou } from "../delivery/dropped-briefs.ts";
 import { scopeNeedsYou } from "../delivery/feedback-answers.ts";
@@ -82,6 +87,7 @@ import {
 import { conversationSettings } from "../settings/repository-settings.ts";
 import { fail } from "../store/store.ts";
 import { WORKSPACE_LOCK, readDeliveryPolicy } from "../tick/tick.ts";
+import { loadLayeredConfig } from "../settings/layered-config.ts";
 import { workspaceRepositories } from "../workspace/workspace-repositories.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -97,7 +103,7 @@ import type { SpecFolder } from "../specs/spec-plans.ts";
 import type { McpMessage } from "../../mcp.ts";
 
 // Manual tasks (§4.16).
-function taskManualCompleteHandler(
+async function taskManualCompleteHandler(
   this: Operations,
   { name, input, context }: OperationCall,
 ) {
@@ -105,9 +111,21 @@ function taskManualCompleteHandler(
 
   const taskId = resolveTaskId(this.read(), String(input.taskId ?? "")),
     by = callerName(context, this.operator || "person");
-  return name === "task.manual.complete"
-    ? completeManual(store, { ...input, taskId }, { by })
-    : reopenManual(store, { taskId }, { by });
+  if (name !== "task.manual.complete")
+    return reopenManual(store, { taskId }, { by });
+  return withWorkLock(store, WORKSPACE_LOCK, async () => {
+    const completion = validateManualCompletion(store, { ...input, taskId });
+    if (completion.choice === "done" && this.workspaceRoot) {
+      const config = loadLayeredConfig({
+        workspaceRoot: this.workspaceRoot,
+      }).config;
+      await runBeforeManualDone(config.manualTasks, {
+        workspaceRoot: this.workspaceRoot,
+        taskId,
+      });
+    }
+    return completeManual(store, { ...input, taskId }, { by });
+  });
 }
 
 function taskArchiveHandler(

@@ -34,5 +34,35 @@ avoozl task done TASK --skipped
 avoozl task reopen TASK
 ```
 
+## Recording approval before Done
+
+A workspace can run a command before Avoozl records **Done**. This lets an
+external workflow materialize the approval state that dependent tasks need.
+
+```json
+{
+  "manualTasks": {
+    "beforeDone": {
+      "run": [
+        "./tools/record-approval"
+      ],
+      "timeoutSeconds": 120
+    }
+  }
+}
+```
+
+Avoozl runs the command from the workspace root without a shell and appends
+the task ID as its last argument. It also sets `AVOOZL_TASK` and
+`AVOOZL_WORKSPACE`. The workspace tick stays locked until the command exits,
+so dependent tasks remain held.
+
+An exit code of zero records **Done** and releases the dependents. A nonzero
+exit leaves the manual task open and shows the failure. **Skipped** and
+**Refused** do not run the command.
+
+The command must be safe to retry because it can finish before Avoozl records
+the task outcome.
+
 Flow counts a manual task's time from its last blocker's finish to **Mark
 done** as waiting on a person, and leaves it out of the first-pass rate.

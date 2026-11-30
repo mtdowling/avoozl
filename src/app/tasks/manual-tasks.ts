@@ -46,10 +46,9 @@ function waitingSince(data: Snapshot, task: Task) {
 
 // task.manual.complete: {taskId, choice}. A `note` or `links` is refused
 // rather than dropped. `by` is the person's name for the record.
-export function completeManual(
+export function validateManualCompletion(
   store: Store,
   input: ManualInput = {},
-  { by = "person" } = {},
 ) {
   const data = store.read(),
     task = manualTask(data, input.taskId);
@@ -63,6 +62,16 @@ export function completeManual(
     );
   if (input.note != null && input.note !== "") fail("Tasks keep no notes.");
   if (input.links !== undefined) fail("Tasks keep no links.");
+  return { task, choice };
+}
+
+export function completeManual(
+  store: Store,
+  input: ManualInput = {},
+  { by = "person" } = {},
+) {
+  const data = store.read(),
+    { task, choice } = validateManualCompletion(store, input);
   const at = new Date().toISOString(),
     refused = choice === "refused",
     // A refusal is not complete: it sits as Blocked, which holds its
