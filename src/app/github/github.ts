@@ -280,26 +280,70 @@ function headOf(node: PullNode) {
   };
 }
 
-function feedbackOf(node: FeedbackNode | null | undefined) {
+// A feedback entry's author and edit fields, as plain values.
+function writtenBy(entry: Written) {
+  return {
+    body: String(entry.body || ""),
+    url: entry.url || null,
+    login: entry.author?.login || null,
+    authorType: entry.author?.__typename || null,
+    editedAt: entry.lastEditedAt || null,
+    minimized: entry.isMinimized === true,
+  };
+}
+
+// A source's conversation comments and reviews, from its timeline items.
+function timelineOf(node: {
+  timelineItems?: { nodes?: (Timeline | null)[] } | null;
+}) {
+  const items = (node.timelineItems?.nodes || []).filter(
+    (item): item is Timeline => item != null,
+  );
+  return {
+    reviews: items
+      .filter((item) => item.__typename === "PullRequestReview")
+      .map((review) => ({
+        id: review.fullDatabaseId ?? null,
+        state: review.state ?? null,
+        ...writtenBy(review),
+        commit: review.commit?.oid || null,
+        at: review.submittedAt || null,
+      })),
+    comments: items
+      .filter((item) => item.__typename === "IssueComment")
+      .map((comment) => ({
+        id: comment.fullDatabaseId ?? null,
+        ...writtenBy(comment),
+        commit: null,
+        at: comment.createdAt || null,
+      })),
+  };
+}
+
+// An issue's feedback node as plain records (pf-2.1).
+function issueFeedbackOf(node: IssueFeedbackNode | null | undefined) {
   if (!node) return null;
-  const who = (entry: { author?: { login?: string } | null } | null) =>
-      entry?.author?.login || null,
+  return {
+    number: node.number,
+    updatedAt: node.updatedAt ?? null,
+    comments: timelineOf(node).comments,
+  };
+}
+
+// A pull request's feedback node as plain records (task 15.1, pf-2.1).
+// Review threads have no `since` in GraphQL, so a thread comment published
+// before `since` is dropped here.
+function feedbackOf(
+  node: FeedbackNode | null | undefined,
+  since: string | null = null,
+) {
+  if (!node) return null;
+  const after = since ? Date.parse(since) : Number.NEGATIVE_INFINITY,
     contexts =
       node.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ||
       [];
   return {
-    number: node.number,
-    url: node.url,
-    updatedAt: node.updatedAt,
-    head: node.headRefOid,
-    base: node.baseRefName,
-    mergeable: node.mergeable,
-    autoMerge: Boolean(node.autoMergeRequest),
-    // Up to date and review state (§4.23, §4.25); GitHub says BEHIND only
-    // when the base branch requires branches to be up to date.
-    mergeState: node.mergeStateStatus ?? null,
-    reviewDecision: node.reviewDecision ?? null,
-    baseHead: node.baseRef?.target?.oid ?? null,
+    ...headOf(node),
     checks: contexts
       .filter((entry) => entry != null)
       .map((entry) =>
@@ -321,43 +365,27 @@ function feedbackOf(node: FeedbackNode | null | undefined) {
               runId: entry.checkSuite?.workflowRun?.databaseId ?? null,
             },
       ),
-    reviews: (node.reviews?.nodes || [])
-      .filter((review) => review != null)
-      .map((review) => ({
-        id: review.databaseId,
-        state: review.state,
-        body: String(review.body || ""),
-        url: review.url || null,
-        login: who(review),
-        commit: review.commit?.oid || null,
-        at: review.submittedAt || null,
-      })),
+    ...timelineOf(node),
     threads: (node.reviewThreads?.nodes || [])
       .filter((thread) => thread != null)
       .map((thread) => ({
         id: thread.id,
         resolved: thread.isResolved === true,
+        outdated: thread.isOutdated === true,
         path: thread.path || null,
+        line: thread.line ?? null,
+        originalLine: thread.originalLine ?? null,
         comments: (thread.comments?.nodes || [])
-          .filter((c) => c != null)
+          .filter(
+            (c): c is ThreadComment =>
+              c != null && !(Date.parse(c.publishedAt || "") < after),
+          )
           .map((c) => ({
-            id: c.databaseId,
-            body: String(c.body || ""),
-            url: c.url || null,
-            login: who(c),
+            id: c.fullDatabaseId ?? null,
+            ...writtenBy(c),
             commit: c.originalCommit?.oid || null,
-            at: c.createdAt || null,
+            at: c.publishedAt || null,
           })),
-      })),
-    comments: (node.comments?.nodes || [])
-      .filter((c) => c != null)
-      .map((c) => ({
-        id: c.databaseId,
-        body: String(c.body || ""),
-        url: c.url || null,
-        login: who(c),
-        commit: null,
-        at: c.createdAt || null,
       })),
   };
 }
@@ -481,9 +509,29 @@ interface PullNode {
   labels?: { nodes: { name: string }[] } | null;
   [key: string]: unknown;
 }
-// One author, as GraphQL names it.
-type Actor = { author?: { login?: string } | null };
-// A pull request node with its checks, reviews, threads and comments.
+// A feedback entry's author and edit fields, as GraphQL names them.
+interface Written {
+  fullDatabaseId?: string;
+  body?: string;
+  url?: string;
+  lastEditedAt?: string | null;
+  isMinimized?: boolean;
+  author?: { __typename?: string; login?: string } | null;
+}
+// A timeline item: a conversation comment or a review.
+interface Timeline extends Written {
+  __typename?: string;
+  createdAt?: string;
+  state?: string;
+  submittedAt?: string;
+  commit?: { oid?: string } | null;
+}
+// A review thread comment.
+interface ThreadComment extends Written {
+  publishedAt?: string;
+  originalCommit?: { oid?: string } | null;
+}
+// A pull request node with its checks, timeline and review threads.
 interface FeedbackNode extends PullNode {
   commits?: {
     nodes?: ({
@@ -494,41 +542,34 @@ interface FeedbackNode extends PullNode {
       } | null;
     } | null)[];
   } | null;
-  reviews?: {
-    nodes?: (
-      | (Actor & {
-          databaseId?: number;
-          state?: string;
-          body?: string;
-          url?: string;
-          submittedAt?: string;
-          commit?: { oid?: string } | null;
-        })
-      | null
-    )[];
-  } | null;
+  timelineItems?: { nodes?: (Timeline | null)[] } | null;
   reviewThreads?: {
     nodes?: ({
       id?: string;
       isResolved?: boolean;
+      isOutdated?: boolean;
       path?: string;
-      comments?: {
-        nodes?: (
-          | (Comment & { originalCommit?: { oid?: string } | null })
-          | null
-        )[];
-      } | null;
+      line?: number | null;
+      originalLine?: number | null;
+      comments?: { nodes?: (ThreadComment | null)[] } | null;
     } | null)[];
   } | null;
-  comments?: { nodes?: (Comment | null)[] } | null;
 }
-// A comment node.
-type Comment = Actor & {
-  databaseId?: number;
-  body?: string;
-  url?: string;
-  createdAt?: string;
-};
+// An issue node with its timeline.
+interface IssueFeedbackNode {
+  number: number;
+  updatedAt?: string;
+  timelineItems?: { nodes?: (Timeline | null)[] } | null;
+}
+// One source to read: its number, the time to read from, and its
+// `updatedAt` now and at the last read. A source whose `updatedAt` did not
+// move is not read.
+interface FeedbackSource {
+  number: number;
+  since?: string | null;
+  updatedAt?: string | null;
+  lastRead?: string | null;
+}
 // A check run or a commit status on a pull request's head.
 interface CheckContext {
   __typename?: string;
@@ -1979,7 +2020,7 @@ export class GitHubClient {
   // Pull request feedback, first read (task 15.1, R54.2): for each branch,
   // its open pull request's cheap fields. {branch: {number, url, updatedAt,
   // head, base, mergeable, autoMerge, ...} | null}. Read from the one
-  // open-pull-request query; pullRequestFeedback reads the rest only for
+  // open-pull-request query; feedbackRead reads the rest only for
   // changed ones.
   async pullRequestHeads(
     value: RepoRef,
@@ -2039,44 +2080,84 @@ export class GitHubClient {
     );
   }
 
-  // Pull request feedback, second read (task 15.1): checks and statuses on
-  // the head commit, reviews, review threads and conversation comments, for
-  // the pull requests numbered, in one query. {number: feedback}.
-  // shortcut: the newest 100 checks, 50 reviews, 50 threads of 20 comments
-  // and 50 comments; a busier pull request needs paging.
-  async pullRequestFeedback(
+  // Feedback, second read (pf-2.1, PF7): for the pull requests and issues
+  // named, checks and statuses on a pull request's head, its review threads,
+  // and each source's reviews and conversation comments since its `since`,
+  // in one query. A source whose `updatedAt` equals its `lastRead` is left
+  // out. {pulls: {number: feedback}, issues: {number: feedback}}.
+  // shortcut: the newest 100 checks, 50 threads of 20 comments and 100
+  // timeline items per source; a busier source needs paging.
+  async feedbackRead(
     value: RepoRef,
-    numbers: Iterable<number | string>,
+    sources: { pulls?: FeedbackSource[]; issues?: FeedbackSource[] },
   ) {
     const { owner, repo } =
         typeof value === "string" ? parseRepository(value) : value,
-      list = [...numbers];
-    if (!list.length) return {};
-    const actor = "author{login}",
-      fields = list
-        .map(
+      changed = (list: FeedbackSource[] = []) =>
+        list.filter(
+          (entry) => !entry.lastRead || entry.updatedAt !== entry.lastRead,
+        ),
+      pulls = changed(sources.pulls),
+      issues = changed(sources.issues);
+    if (!pulls.length && !issues.length) return { pulls: {}, issues: {} };
+    const written =
+        "fullDatabaseId body url lastEditedAt isMinimized author{__typename login}",
+      comment = `... on IssueComment{createdAt ${written}}`,
+      fields = [
+        ...pulls.map(
           (_, i) =>
-            `p${i}:pullRequest(number:$p${i}){number url updatedAt headRefOid baseRefName baseRef{target{oid}} mergeable mergeStateStatus reviewDecision autoMergeRequest{enabledAt} commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{workflowRun{databaseId}}} ... on StatusContext{id context state targetUrl}}}}}}} reviews(last:50){nodes{databaseId state body url submittedAt ${actor} commit{oid}}} reviewThreads(last:50){nodes{id isResolved path comments(last:20){nodes{databaseId body url createdAt ${actor} originalCommit{oid}}}}} comments(last:50){nodes{databaseId body url createdAt ${actor}}}}`,
-        )
-        .join(" "),
-      args = list.map((_, i) => `,$p${i}:Int!`).join(""),
+            `p${i}:pullRequest(number:$p${i}){number url updatedAt headRefOid baseRefName baseRef{target{oid}} mergeable mergeStateStatus reviewDecision autoMergeRequest{enabledAt} commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{workflowRun{databaseId}}} ... on StatusContext{id context state targetUrl}}}}}}} timelineItems(since:$s${i},itemTypes:[ISSUE_COMMENT,PULL_REQUEST_REVIEW],first:100){nodes{__typename ${comment} ... on PullRequestReview{state submittedAt commit{oid} ${written}}}} reviewThreads(last:50){nodes{id isResolved isOutdated path line originalLine comments(last:20){nodes{publishedAt originalCommit{oid} ${written}}}}}}`,
+        ),
+        ...issues.map(
+          (_, i) =>
+            `i${i}:issue(number:$i${i}){number updatedAt timelineItems(since:$t${i},itemTypes:[ISSUE_COMMENT],first:100){nodes{__typename ${comment}}}}`,
+        ),
+      ].join(" "),
+      args = [
+        ...pulls.map((_, i) => `,$p${i}:Int!,$s${i}:DateTime`),
+        ...issues.map((_, i) => `,$i${i}:Int!,$t${i}:DateTime`),
+      ].join(""),
       data = await this.graphql<{
-        repository?: Record<string, FeedbackNode | null> | null;
+        repository?: Record<
+          string,
+          (FeedbackNode & IssueFeedbackNode) | null
+        > | null;
       }>(
         `query($owner:String!,$repo:String!${args}){repository(owner:$owner,name:$repo){${fields}}}`,
         {
           owner,
           repo,
-          ...Object.fromEntries(list.map((number, i) => [`p${i}`, number])),
+          ...Object.fromEntries(
+            pulls.flatMap((entry, i) => [
+              [`p${i}`, entry.number],
+              [`s${i}`, entry.since ?? null],
+            ]),
+          ),
+          ...Object.fromEntries(
+            issues.flatMap((entry, i) => [
+              [`i${i}`, entry.number],
+              [`t${i}`, entry.since ?? null],
+            ]),
+          ),
         },
-        "read pull request feedback",
+        "read feedback",
       ),
       repository = data?.repository;
-    if (!repository)
-      return fail("GitHub returned invalid pull-request data.", 502);
-    return Object.fromEntries(
-      list.map((number, i) => [number, feedbackOf(repository[`p${i}`])]),
-    );
+    if (!repository) return fail("GitHub returned invalid feedback data.", 502);
+    return {
+      pulls: Object.fromEntries(
+        pulls.map((entry, i) => [
+          entry.number,
+          feedbackOf(repository[`p${i}`], entry.since ?? null),
+        ]),
+      ),
+      issues: Object.fromEntries(
+        issues.map((entry, i) => [
+          entry.number,
+          issueFeedbackOf(repository[`i${i}`]),
+        ]),
+      ),
+    };
   }
 
   // An issue's linked branches (emptied by GitHub on close, F52) and its
