@@ -98,28 +98,39 @@ read them without Avoozl's page.
 ##### Acceptance criteria
 
 1. Each review round's verdict and findings, and each run of Avoozl's own
-   checks with a failing check, SHALL be posted as one comment on the
-   task's pull request, or on its spec issue when the task has none
-   (workflow v1 rule 19.1). Output for a task with neither SHALL wait.
+   checks with a failing check that Avoozl judged the task's own failure,
+   SHALL be posted on the task's pull request, or on its spec issue when
+   the task has none (workflow v1 rule 19.1), in one comment per task that
+   Avoozl edits each round. The comment SHALL show the newest round in full
+   and at most ten earlier rounds as one line each, newest first. A check
+   run held as not judged (a stopped line, or a check that also fails on
+   the base) or whose checks did not run SHALL NOT be posted. Output for a
+   task with neither target SHALL wait.
 2. The comment SHALL name the task and the reviewed commit, and SHALL start
    with the hidden marker `<!-- avoozl:review task=<id> round=<n>
-   kind=<role or checks> -->`, which carries IDs only.
+   kind=<role or checks> -->` of its newest round, which carries IDs only
+   and is how Avoozl finds the comment again.
 3. A failing check's part SHALL hold its command, its exit code or why it
-   did not run, and its output tail as Avoozl's check run keeps it.
+   did not run, and its output tail as Avoozl's check run keeps it, with
+   terminal escape codes removed.
 4. Review output SHALL be advisory: Avoozl SHALL NOT submit a GitHub
    approval or change request, and a posted finding SHALL approve nothing
    (rule 19.2).
 5. Every text SHALL pass the content rules at the `github` boundary first.
    A refused text SHALL open the content rules' decision and SHALL NOT be
    posted.
-6. Avoozl SHALL post each round once, through the `review-output` GitHub
-   job, a low-risk job. A failed post SHALL be tried again on the next
+6. Avoozl SHALL post each round once, with at most one write per task per
+   tick, through the `review-output` GitHub job, a low-risk job, and the
+   GitHub write pacer. A failed post SHALL be tried again on the next
    tick. Output that already exists when Avoozl first finds any SHALL NOT be
    posted, and a pass with no output SHALL write nothing.
 7. Tests with a fake GitHub SHALL show: a review round is one spec issue
-   comment, once; a task with a pull request gets it there; a failing check
-   run is posted with its command and tail; refused text is held; and a
-   failed post is tried again.
+   comment, once; a later round edits that comment with the earlier rounds
+   listed and bounded; after a rebuild the comment is found by its marker;
+   a task with a pull request gets it there; a judged failing check run is
+   posted with its command and tail without escape codes, and a held or
+   unjudged one is not; refused text is held; a failed post is tried
+   again; and the writes go through the pacer.
 
 ## Design
 
@@ -175,14 +186,22 @@ with GitHub, under the `review-output` job:
 | Source | Due when | Comment |
 | --- | --- | --- |
 | A review role's `done` report (`session_bindings.report.review`) | reported after the first pass | verdict, the reviewer's text, one line per finding |
-| A finished `check-run` flow record with a failing check | ended after the first pass | each failing check's command, exit code or not-run reason, and output tail |
+| A finished `check-run` flow record with a failing check | ended after the first pass, and its `task_deliveries` verification for that round is `rejected` with `baseChecked` | each failing check's command, exit code or not-run reason, and output tail (`stripVTControlCharacters`) |
 
 The target is the task's pull request (`taskLinks(...).pr`), else its spec
 issue (`github-parent:plan:<plan>` receipt). With neither, the item waits.
-Each comment starts with `<!-- avoozl:review task=<id> round=<n>
-kind=<role or checks> -->`. A `review-output:<task>:<round>:<kind>` receipt
-records it as `posted`, or `held` when the content rules refuse it; either
-way it is not posted again.
+Each task has one comment there. It starts with `<!-- avoozl:review
+task=<id> round=<n> kind=<role or checks> -->` for its newest round, then
+that round in full, then "Earlier rounds, newest first:" with one summary
+line per earlier round, at most ten. A pass gathers a task's due rounds and
+makes one write: a new comment the first time, an edit after. The
+`review-output:comment:<task>` receipt keeps the comment's ID and its
+summary lines; without it (after a rebuild, or on a new target) Avoozl lists
+the target's comments and edits the newest whose marker names the task,
+reading its summary lines back from the body. A
+`review-output:<task>:<round>:<kind>` receipt records each round as
+`posted`, or `held` when the content rules refuse it; either way it is not
+posted again.
 
 The first pass that finds any output stores `review-output.since` and posts
 nothing, so turning this on does not post every review a workspace already
@@ -219,9 +238,9 @@ repository's checks (AGENTS.md).
 ### Phase 4: Review output on GitHub
 
 - [x] `gn-4.1` Post each review round on the pull request or the spec issue [GN5.1, GN5.2, GN5.4, GN5.5, GN5.6, GN5.7] (§D4)
-  - With a fake GitHub: a review round is one marked spec issue comment naming the task and commit, once; a task with a pull request gets it there; text the content rules refuse is held; a failed post is tried again; output that exists before the first pass is not posted
+  - With a fake GitHub: a review round is one marked spec issue comment naming the task and commit, once; a later round edits it, newest first, with ten earlier rounds at most; after a rebuild the marker finds it; the edits go through the pacer; a task with a pull request gets it there; text the content rules refuse is held; a failed post is tried again; output that exists before the first pass is not posted
 - [x] `gn-4.2` Post failing checks the same way [GN5.3] (§D4)
-  - A failing check run is one comment with each failing check's command, exit code and output tail, and no passing check
+  - A judged failing check run is one round with each failing check's command, exit code and output tail without escape codes, and no passing check; a run held as not judged, or not judged yet, is not posted
 
 ### Phase 5: Proof
 
@@ -235,7 +254,7 @@ repository's checks (AGENTS.md).
     approver. The approver merges it. The tick runs both tasks and the
     direct task fails its checks once.
   - Expected: the approver's runner publishes one issue per spec and
-    copies the PR assignee. Review rounds appear once on the task PR or
-    spec issue. The failed check appears once on the direct task's spec
-    issue. Both tasks land and their commits carry no trailers.
+    copies the PR assignee. Each task has one review comment, on its PR or
+    spec issue, that lists every round. The failed check is a round of the
+    direct task's comment on its spec issue. Both tasks land and their commits carry no trailers.
   - Record the observed result in a receipt under `docs/evidence/`.
