@@ -1058,7 +1058,7 @@ specs.
 
 ### Phase 3: Authors, routing and delivery
 
-- [ ] `pf-3.1` Count writers, approvers and listed bots [PF2] (§D4)
+- [x] `pf-3.1` Count writers, approvers and listed bots [PF2] (§D4)
   - Tests: a writer's, an approver's and a listed bot's items count
   - A listed login whose GraphQL author is a `User` does not count
   - A stranger's item is `shown` with the reason `not a writer, approver or listed bot`

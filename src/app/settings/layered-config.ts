@@ -1,5 +1,6 @@
 import { validateTelemetry } from "./telemetry-config.ts";
 import { validateLoop } from "../tick/loop.ts";
+import { validateFeedback } from "../delivery/feedback-routing.ts";
 import { validateNotifications } from "../tick/notification-sinks.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -494,6 +495,7 @@ export function loadLayeredConfig({
   validateNotifications(config.notifications);
   validateTelemetry(config.telemetry);
   validateLoop(config.loop);
+  validateFeedback(config.feedback);
   for (const layer of fileLayers)
     if (layer.filename === files.repository)
       assertNoMachineKeys(layer.value, layer.filename, files.global);
