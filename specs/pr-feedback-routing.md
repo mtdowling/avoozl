@@ -1044,7 +1044,7 @@ specs.
 
 ### Phase 2: Reading and keying
 
-- [ ] `pf-2.1` Read feedback in one batched query [PF7, PF1.5] (§D2)
+- [x] `pf-2.1` Read feedback in one batched query [PF7, PF1.5] (§D2)
   - Tests with a fake GraphQL: two pull requests and one issue come back from one query, each with its own `since`
   - A review thread comment published before `since` is dropped, and `isOutdated`, `line`, `originalLine` and `originalCommit` reach the record
   - A source whose `updatedAt` did not move since the last read is not in the query
