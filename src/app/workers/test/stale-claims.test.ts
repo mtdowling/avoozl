@@ -480,6 +480,50 @@ test("a claim's lease commit sits on the claim head and records the start, the t
   );
 });
 
+test("a labeled pull request's claim starts at its authorized head, and its lease records the label event and that head", async (t) => {
+  const { checkout } = await leaseWorkspace(t),
+    github = leaseGitHub(),
+    head = "f".repeat(40);
+  // The pull request's head, which GitHub holds under its pull ref.
+  github.commits.set(head, {
+    tree: "t1",
+    parents: [github.base],
+    message: "Fix the crash",
+    date: hoursAgo(2),
+  });
+  const claimed = await claimFirst(
+    github,
+    [
+      {
+        task: {
+          id: "pr-41",
+          title: "Fix the crash",
+          acceptance: ["Empty input no longer crashes."],
+          labeledPull: {
+            repository: "o/app",
+            number: 41,
+            author: "fork-owner",
+            head: { repository: "fork-owner/app", ref: "fix", sha: head },
+            event: { id: "501", createdAt: hoursAgo(1) },
+          },
+        },
+        repository: { github: "o/app", root: checkout },
+      },
+    ],
+    { baseOf: () => "main" },
+  );
+  assert.equal(claimed?.head, head);
+  assert.equal(github.refs.get("avoozl/pr-41/pr-41"), head);
+  const lease = found(
+    github.commits.get(found(github.refs.get("avoozl-lease/pr-41/pr-41/1"))),
+  );
+  assert.match(lease.message, new RegExp(`^Start: ${head}$`, "m"));
+  assert.match(
+    lease.message,
+    new RegExp(`^Pull #41 label event 501 head ${head}$`, "m"),
+  );
+});
+
 test("a rebuilt cache knows this runner's claims by their leases, and a fresh lease on a quiet base is not stale", async (t) => {
   const { store, runner } = await leaseWorkspace(t),
     github = leaseGitHub();

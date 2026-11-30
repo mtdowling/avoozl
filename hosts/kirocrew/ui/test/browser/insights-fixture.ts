@@ -11,7 +11,6 @@ const days = (n: number) => Array.from({ length: n }, (_, i) => new Date(NOW - (
 const EMPTY = (range: number) => ({
   range: { days: range, spec: null, repo: null },
   strip: { needsYou: 0, inFlight: 0, ready: 0, main: { state: 'unknown', repositories: [] }, loop: false, unsent: { count: 0, oldestAt: null, oldestAgeSeconds: null } },
-  burndown: [],
   finished: days(range).map((day) => ({ day, count: 0 })),
   leadTime: { tasks: [], median: null, p85: null },
   stages: [],
@@ -28,37 +27,31 @@ const EMPTY = (range: number) => ({
   filters: { specs: [], repos: [] },
 })
 
+const TITLES = [
+  'Plan the week',
+  'Scale servings',
+  'Shopping list export',
+  'Pantry sync',
+  'Unit conversion',
+  'Recipe import',
+  'Search by ingredient',
+  'Meal history',
+  'Share a plan',
+  'Offline mode',
+  'Print view',
+  'Nutrition totals',
+]
 const COUNTS = [0, 1, 0, 2, 3, 1, 0, 0, 4, 2, 1, 3, 0, 2, 5, 1, 0, 2, 3, 1, 0, 1, 2, 4, 3, 0, 1, 2, 1, 3]
 
 function full(range: number, spec: string | null) {
   const finished = days(range).map((day, i) => ({ day, count: COUNTS[(COUNTS.length - range + i + 90) % COUNTS.length] }))
   const lead = [5400, 14400, 7200, 28800, 3600, 86400, 10800, 18000, 9000, 43200, 6300, 21600].map((seconds, i) => ({
     taskId: `meal-planner.${i + 1}`,
+    title: TITLES[i],
     spec: 'meal-planner',
     at: at(12 - i),
     seconds,
   }))
-  const burndown = [
-    {
-      spec: 'meal-planner',
-      points: [
-        { at: at(range), open: 12, done: 2 },
-        { at: at(Math.round(range * 0.7)), open: 10, done: 4 },
-        { at: at(Math.round(range * 0.5)), open: 11, done: 5 },
-        { at: at(Math.round(range * 0.3)), open: 7, done: 9 },
-        { at: at(2), open: 4, done: 12 },
-        { at: at(0), open: 4, done: 12 },
-      ],
-    },
-    {
-      spec: 'shopping-list',
-      points: [
-        { at: at(range), open: 6, done: 0 },
-        { at: at(Math.round(range * 0.4)), open: 3, done: 3 },
-        { at: at(0), open: 3, done: 3 },
-      ],
-    },
-  ].filter((b) => !spec || b.spec === spec)
   return {
     ...EMPTY(range),
     range: { days: range, spec, repo: null },
@@ -70,7 +63,6 @@ function full(range: number, spec: string | null) {
       loop: true,
       unsent: { count: 3, oldestAt: at(0.09), oldestAgeSeconds: 7776 },
     },
-    burndown,
     finished,
     leadTime: { tasks: lead, median: 12600, p85: 43200 },
     stages: [

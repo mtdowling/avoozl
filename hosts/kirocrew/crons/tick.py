@@ -116,10 +116,19 @@ def run(ctx):
             % (len(dispatch_failed), "; ".join(dispatch_failed))
         )
     pass_error = intents.get("passError")
-    if not (opened or messages or pass_error):
+    unread = intents.get("workspaceErrors") or []
+    if not (opened or messages or pass_error or executor.refused or unread):
         raise Skip()
     # The run's summary (cron history) names what did not get through.
     failures = []
+    if unread:
+        failures.append(
+            "%d workspace(s) skipped: %s" % (len(unread), "; ".join(str(u)[:200] for u in unread))
+        )
+    if executor.refused:
+        failures.append(
+            "%d start(s) not taken: %s" % (len(executor.refused), "; ".join(executor.refused))
+        )
     if pass_error:
         failures.append("the machine tick did not start: %s" % str(pass_error)[:200])
     if refused:

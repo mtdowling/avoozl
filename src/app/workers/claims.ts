@@ -104,7 +104,9 @@ type ClaimCache = Record<string, Claim[]>;
 // records.
 type ClaimTask = { id: string; planId?: string };
 type LeaseTask = ClaimTask &
-  Partial<Pick<Task, "title" | "labeledIssue">> & { acceptance?: unknown };
+  Partial<Pick<Task, "title" | "labeledIssue" | "labeledPull">> & {
+    acceptance?: unknown;
+  };
 // A repository, as far as claims read it.
 type ClaimRepository = Pick<Repository, "id"> & {
   github?: string | null;
@@ -654,7 +656,11 @@ export async function claimFirst<
       held += 1;
       continue;
     }
-    const head = shaOf(await github.branch(repository.github, base));
+    // A labeled pull request's claim starts at its authorized head (rule
+    // 11.7); GitHub holds that commit under the pull request's own ref.
+    const head =
+      task.labeledPull?.head.sha ??
+      shaOf(await github.branch(repository.github, base));
     if (!head) fail(`Cannot read the head of ${repository.github} ${base}.`);
     try {
       await github.createBranch(repository.github, branch, head);
@@ -760,13 +766,15 @@ const oneLine = (text: unknown) =>
 
 // A lease commit's message (15.1): the start commit and the task text as
 // approved, then lines another runner ignores: the runner that holds it, and
-// a labeled issue's authorizing event (11.2).
+// a labeled issue's authorizing event (11.2) or a labeled pull request's
+// event and authorized head (11.7).
 export function leaseMessage(
   task: LeaseTask,
   generation: number,
   { start, runner }: { start: string; runner?: string | null },
 ) {
-  const issue = task.labeledIssue;
+  const issue = task.labeledIssue,
+    pull = task.labeledPull;
   return [
     `Lease ${taskSpec(task)}/${refTask(task)} generation ${generation}`,
     "",
@@ -778,6 +786,11 @@ export function leaseMessage(
     ...(runner ? [`Runner: ${runner}`] : []),
     ...(issue?.number && issue.event?.id
       ? [`Issue #${issue.number} label event ${issue.event.id}`]
+      : []),
+    ...(pull?.number && pull.event?.id
+      ? [
+          `Pull #${pull.number} label event ${pull.event.id} head ${pull.head.sha}`,
+        ]
       : []),
   ].join("\n");
 }

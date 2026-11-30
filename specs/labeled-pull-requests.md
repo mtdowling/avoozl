@@ -190,7 +190,7 @@ GitHub API. Task IDs start with `lpr-`.
 
 ### Phase 1: Workflow rules
 
-- [ ] `lpr-1.1` Write the labeled pull request rules into Workflow v1 [LP11.1, LP11.2]
+- [x] `lpr-1.1` Write the labeled pull request rules into Workflow v1 [LP11.1, LP11.2]
   - Section 11 of `docs/github-workflow.md` is "Labeled issues and pull requests", and rules 11.5 onward state LP2, LP4, LP5, LP6.1, LP7, LP8.1, LP9 and LP10 in RFC 2119 words
   - Rule 11.1, Terms, 9.1, 9.2, 12.1, 18 and 20.8 name the execution label and labeled pull requests, and Optional parts has a Labeled pull requests row
   - No other section or rule changes its number, and the `#11-labeled-issues` links and the scenarios page use the new anchor
@@ -198,42 +198,42 @@ GitHub API. Task IDs start with `lpr-`.
 
 ### Phase 2: Execution label
 
-- [ ] `lpr-2.1` Add `labels.execute` [LP1.1, LP1.2, LP1.3]
+- [x] `lpr-2.1` Add `labels.execute` [LP1.1, LP1.2, LP1.3]
   - The schema, the label readers and **Settings › Repository setup** meet LP1.1 to LP1.3
   - `labeled-issues` and `labeled-issue-close` use `labels.execute` and pass
   - `docs/github.md` names `labels.execute`
 
 ### Phase 3: Reading and claiming
 
-- [ ] `lpr-3.1` Read labeled pull requests [LP2, LP3] (§D1)
+- [x] `lpr-3.1` Read labeled pull requests [LP2, LP3] (§D1)
   - Each refusal of the §D1 table has its own test
   - A qualifying pull request becomes the LP3 task and links the pull request in the drawer
-- [ ] `lpr-3.2` Claim at the authorized head [LP4.1, LP4.2]
+- [x] `lpr-3.2` Claim at the authorized head [LP4.1, LP4.2]
   - A fork pull request's claim starts at the authorized head
   - `avoozl rebuild` restores the task from the lease line
 
 ### Phase 4: Running untrusted code
 
-- [ ] `lpr-4.1` Gate every run [LP6] (§D2)
+- [x] `lpr-4.1` Gate every run [LP6] (§D2)
   - Each gate condition holds with its Needs you row, and no process starts on a held head
   - **Run anyway** passes one head only
-- [ ] `lpr-4.2` Approve fork CI only for gated heads [LP7] (§D2)
+- [x] `lpr-4.2` Approve fork CI only for gated heads [LP7] (§D2)
   - The approve job is low-risk, and a test finds no dispatch or re-run call
-- [ ] `lpr-4.3` Review the author's commits [LP6.3, LP8]
+- [x] `lpr-4.3` Review the author's commits [LP6.3, LP8]
   - A test finds the review range starts at the merge base and holds the author's commit
 
 ### Phase 5: Pushing, landing and release
 
-- [ ] `lpr-5.1` Push to the pull request's branch and land it [LP4.3, LP4.4, LP5, LP9] (§D3)
+- [x] `lpr-5.1` Push to the pull request's branch and land it [LP4.3, LP4.4, LP5, LP9] (§D3)
   - Tests cover a fast-forward, a refused push, a head that needs no push, a conflict, a failed re-check, a draft and `direct` mode
   - The squash message matches §D3
-- [ ] `lpr-5.2` Release the claim and turn it on here [LP1.4, LP10]
+- [x] `lpr-5.2` Release the claim and turn it on here [LP1.4, LP10]
   - Each LP10 case has a test, and the fake GitHub records no write to the pull request on release
   - The avoozl repository's `.avoozl.json` meets LP1.4
 
 ### Phase 6: Workflow kit
 
-- [ ] `lpr-6.1` Add the labeled pull request cases [LP11.3]
+- [x] `lpr-6.1` Add the labeled pull request cases [LP11.3]
   - Kit cases cover authorization, head pushes, the run gate, review range, landing and release, and pass through Avoozl's adapter
   - `workflow-kit/README.md` names the new case fields, the new rules link their scenarios, and `npm run kit:docs` regenerates the scenarios page
 

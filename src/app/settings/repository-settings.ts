@@ -188,17 +188,25 @@ export function claimsOf(value: unknown, id: string) {
 }
 
 // `labels.require` and `labels.exclude`: label names on a
-// spec issue, read by label-filters.mjs.
+// spec issue, read by label-filters.mjs. `labels.execute` (rule 11): the
+// labels that hand an issue or pull request to this runner.
 // `labels.stop` (rule 10) names the stop label, default `avoozl:stopped`.
-export const LABELS_KEYS = Object.freeze(["require", "exclude", "stop"]);
+export const LABELS_KEYS = Object.freeze([
+  "require",
+  "exclude",
+  "execute",
+  "stop",
+]);
 export function labelsOf(value: unknown, id: string) {
   if (
     !record(value) ||
     Object.keys(value).some((key) => !LABELS_KEYS.includes(key))
   )
-    fail(`Repository ${id} labels may set only require, exclude and stop.`);
+    fail(
+      `Repository ${id} labels may set only require, exclude, execute and stop.`,
+    );
   const out: Partial<
-    Record<"stop", string> & Record<"require" | "exclude", string[]>
+    Record<"stop", string> & Record<"require" | "exclude" | "execute", string[]>
   > = {};
   if (value.stop !== undefined) {
     if (typeof value.stop !== "string" || !value.stop || value.stop.length > 50)
@@ -207,7 +215,7 @@ export function labelsOf(value: unknown, id: string) {
       );
     out.stop = value.stop;
   }
-  for (const key of ["require", "exclude"] as const) {
+  for (const key of ["require", "exclude", "execute"] as const) {
     const names = value[key];
     if (names === undefined) continue;
     if (

@@ -21,8 +21,9 @@ import { Box } from './ui/Box'
 import { PlainLink, PlainTextarea } from './ui/Plain'
 import { Glyph } from './ui/Glyph'
 
+// One word per role, so every badge fits the one fixed role column.
 const ROLE_LABEL: Record<string, string> = { worker: 'Worker', checks: 'Checks' }
-const roleLabel = (row: InFlight) => ROLE_LABEL[row.role] ?? (row.role === 'worker' ? 'Worker' : `Reviewer · ${row.role}`)
+export const roleLabel = (role: string) => ROLE_LABEL[role] ?? 'Reviewer'
 
 // Copy a `process` session's attach command (R98.1). The command shows in
 // the tooltip, so a person reads what they copy.
@@ -110,7 +111,7 @@ export function FlightChips({ links, title }: { links: TaskLinks; title: string 
         </Box>
       )}
       {branch && links.branch && (
-        <Tooltip text={links.branch.ref}>
+        <Tooltip text={links.branch.ref} side="bottom">
           <PlainLink
             data-branch-chip
             href={linkHref(links.branch.url)}
@@ -216,8 +217,8 @@ export function InFlightRow({
   return (
     <Box data-in-flight-row as="li" css-border-color="border" flex flexWrap items="start" gap="2" border="t" py="2" firstBorderT0>
       {/* Fixed columns, so every row's title and actions start at the same x. */}
-      <Box data-in-flight-role as="span" css-flex="0-0-7.5rem">
-        <Badge>{roleLabel(row)}</Badge>
+      <Box data-in-flight-role as="span" css-flex="0-0-5.5rem">
+        <Badge>{roleLabel(row.role)}</Badge>
       </Box>
       <Box as="span" css-flex-basis="12rem" minW0 flex1>
         <TaskTitleLink id={row.taskId} title={row.title} weight="medium" />{' '}

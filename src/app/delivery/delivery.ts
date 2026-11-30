@@ -76,6 +76,7 @@ import { revisionFiles } from "../specs/spec-plans.ts";
 import { specFolderPath } from "../specs/specs-path.ts";
 import {
   FINAL_STATUSES,
+  goneSettled,
   listSessionBindings,
   endingAt,
   checkInStep,
@@ -1238,17 +1239,6 @@ function runnerAttempts(bindings: SessionBinding[]) {
 // Still working on its attempt as far as Avoozl knows: not closed or lost,
 // not stopped by a full stop, and no done or blocked report. Elapsed time
 // never changes this.
-// A gateway restart lists no chats until it restores them, so a slot read
-// says "gone" for a while (found by P50). Gone counts only once it has held
-// this long. shortcut: a fixed grace; upgrade when Kiro Crew reports that
-// its sessions are restored.
-export const GONE_GRACE_MS = 5 * 60_000;
-const goneSettled = (
-  binding: Pick<SessionBinding, "status" | "statusAt" | "boundAt">,
-  now: number,
-) =>
-  binding.status === "gone" &&
-  now - Date.parse(binding.statusAt || binding.boundAt || "0") >= GONE_GRACE_MS;
 
 // The only test of whether a task may get a new worker attempt (SW2, §D2):
 // its executor confirmed the previous one ended. A refused or failed status
@@ -1924,6 +1914,10 @@ export function processSteps(
 // issue's author (R10.6) or an intake source (R50.2). It names no
 // repository, so a plans-repo brief cannot leak the planning one (R28.7).
 function outsideSource(task: BriefTask | null | undefined) {
+  // A labeled pull request's head holds its author's commits from before
+  // the claim (rule 11.12): they are part of the change.
+  if (task?.labeledPull)
+    return `pull request #${task.labeledPull.number}, opened by an outside author. Its head, which this branch starts from, holds that author's commits: review them as part of the change`;
   if (task?.github?.origin === "issue") return "a GitHub issue";
   if (task?.intake) return "an incoming item";
   return null;
@@ -2466,17 +2460,30 @@ const roleBindings = (
     (b) => b.taskId === taskId && b.role === role && b.source === "tick",
   );
 
+// A review role's approval stands across Avoozl's own clean merges of the
+// base that left the task's change as it was (`sameChange`); the checks
+// role judges every commit again.
 const approvedOn = (
   delivery: Delivery,
   roleId: string,
   commit: string | undefined,
-) =>
+): boolean =>
   (delivery.verifications || []).some(
     (v) =>
       entryRole(v) === roleId &&
       v.commit === commit &&
       v.outcome === "accepted",
-  );
+  ) ||
+  (roleId !== "checks" &&
+    (delivery.rebases || []).some(
+      (r) =>
+        isRecord(r) &&
+        r.sameChange === true &&
+        r.to === commit &&
+        typeof r.from === "string" &&
+        r.from !== commit &&
+        approvedOn(delivery, roleId, r.from),
+    ));
 
 const roleFailures = (
   delivery: Delivery,
@@ -3317,7 +3324,39 @@ export async function rebaseForIntegration(
     );
   }
   const head = await inTask(["rev-parse", "HEAD"]);
-  return head === commit ? null : { head, onto: target, how: "merge" };
+  if (head === commit) return null;
+  return {
+    head,
+    onto: target,
+    how: "merge",
+    sameChange: await sameChange(repository.root, target, commit, head),
+  };
+}
+
+// Whether a clean merge of `target` into `commit` left the task's own change
+// as it was: its diff from where it forked equals the new head's diff from
+// `target`, hunk positions aside. Any doubt reads as changed.
+async function sameChange(
+  root: string,
+  target: string,
+  commit: string,
+  head: string,
+) {
+  // Hunk headers and index lines move with the base; the lines do not.
+  const change = (from: string, to: string) =>
+    git(root, ["diff", "--no-color", "--no-ext-diff", from, to]).then((text) =>
+      text
+        .split("\n")
+        .filter((line) => !/^(@@|index )/.test(line))
+        .join("\n"),
+    );
+  try {
+    const fork = await git(root, ["merge-base", target, commit]),
+      before = await change(fork, commit);
+    return before !== "" && before === (await change(target, head));
+  } catch {
+    return false;
+  }
 }
 
 // Integrate each verified commit into the repository's integration branch (its
@@ -3381,7 +3420,13 @@ export async function integrateVerified(
           commit: rebased.head,
           rebases: [
             ...(delivery.rebases || []),
-            { from: delivery.commit, to: rebased.head, onto: rebased.onto, at },
+            {
+              from: delivery.commit,
+              to: rebased.head,
+              onto: rebased.onto,
+              sameChange: rebased.sameChange,
+              at,
+            },
           ],
           updatedAt: at,
         };

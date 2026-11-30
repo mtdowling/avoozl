@@ -1,6 +1,6 @@
 // Labeled issues as one-task specs (workflow v1 rule 11). An
-// open issue in a repository whose `labels.require` it passes, each label
-// added by a writer, assigned to this runner's login alone, not edited since
+// open issue that carries every `labels.execute` label and no
+// `labels.exclude` label, each execution label added by a writer, assigned to this runner's login alone, not edited since
 // the label, and not a spec issue, is task `issue-<n>`: the issue's title,
 // and its body as its one done bullet. The task keeps the label event that
 // authorized it. It is kept in the workspace cache only, claims
@@ -21,6 +21,7 @@ import type {
   LabelReader,
   Permission,
 } from "./label-filters.ts";
+import { readLabeledPulls, type PullReads } from "./labeled-pulls.ts";
 import type { Store } from "../store/store.ts";
 import type { Task } from "../../types.ts";
 
@@ -84,10 +85,15 @@ const MAX_BODY = 4000;
 // landing entry names is the task's plan, or the task itself.
 export const landingSpecOf = (
   task:
-    | { id: string; planId?: unknown; labeledIssue?: unknown }
+    | {
+        id: string;
+        planId?: unknown;
+        labeledIssue?: unknown;
+        labeledPull?: unknown;
+      }
     | null
     | undefined,
-) => task?.planId ?? (task?.labeledIssue ? task.id : null);
+) => task?.planId ?? (task?.labeledIssue || task?.labeledPull ? task.id : null);
 
 // The text a task pins from its issue, and its hash.
 function pinned(issue: Issue) {
@@ -152,10 +158,15 @@ async function authorization(
   if (issue.state !== "open") return { reason: "it is closed" };
   if (!soleAssignee(issue, login))
     return { reason: `it is not assigned to ${login} alone` };
-  const passes = await issuePasses(issue, events, filters, permission);
+  const passes = await issuePasses(
+    issue,
+    events,
+    { require: filters.execute, exclude: filters.exclude },
+    permission,
+  );
   if (!passes.pass) return { reason: String(passes.reason) };
-  // The require label that went on last made the issue qualify.
-  const event = filters.require
+  // The execution label that went on last made the issue qualify.
+  const event = filters.execute
       .map((name) => newestLabeled(events, name))
       .sort(
         (a, b) =>
@@ -240,8 +251,18 @@ function permissionOf(github: LabelReader, repository: string): Permission {
 // Read each repository's open issues once and keep one task per qualifying
 // issue. A task whose issue closed is done; one whose issue no longer
 // qualifies goes unless its work has started, and one labeled again since
-// is read again on the same terms. Returns the read errors.
+// is read again on the same terms. Labeled pull requests are read after
+// (labeled-pulls.ts). Returns the read errors.
 export async function readLabeledIssues(
+  store: Store,
+  github: (IssueGitHub & PullReads) | null | undefined,
+) {
+  return [
+    ...(await readIssues(store, github)),
+    ...(await readLabeledPulls(store, github)),
+  ];
+}
+async function readIssues(
   store: Store,
   github: IssueGitHub | null | undefined,
 ) {
@@ -258,7 +279,7 @@ export async function readLabeledIssues(
   for (const repository of store.list<Repository>("repositories")) {
     const filters = labelFilters(repository);
     const name = repository.github;
-    if (!name || !filters.require.length) continue;
+    if (!name || !filters.execute.length) continue;
     try {
       const login = lower(await personOf(github, name)),
         permission = permissionOf(github, name),

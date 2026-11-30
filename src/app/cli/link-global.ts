@@ -2,10 +2,12 @@
 // Links the `avoozl` command globally after `npm install` or `npm ci` in a
 // checkout (the `postinstall` script), as `npm link` does: the global
 // `avoozl` then runs this checkout's cli.ts from any folder. It skips CI, a
-// global install, an install as another package's dependency, and
-// AVOOZL_NO_GLOBAL_LINK=1. A failed link prints how to link by hand and never
-// fails the install.
+// global install, an install as another package's dependency, a linked git
+// worktree (a task's worktree would take the command from the main checkout,
+// then go stale or vanish), and AVOOZL_NO_GLOBAL_LINK=1. A failed link
+// prints how to link by hand and never fails the install.
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +23,9 @@ export function skipReason(env: NodeJS.ProcessEnv, dir: string) {
   if (env.npm_config_global === "true") return "this is a global install";
   if (dir.split(/[\\/]/).includes("node_modules"))
     return "Avoozl is installed as a dependency";
+  // A linked worktree's `.git` is a file naming the main repository's.
+  if (fs.statSync(path.join(dir, ".git"), { throwIfNoEntry: false })?.isFile())
+    return "this is a git worktree; install in the main checkout to link it";
   return "";
 }
 

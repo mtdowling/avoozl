@@ -349,9 +349,10 @@ test("P27 actions 1-5 and 7: review gates on one delivery with fake sessions", {
   ]);
   await play();
 
-  // (4) The base moves by hand before integration: the rebase makes C3,
-  // nothing merges, and all three roles review C3 with F1 still closed.
-  const moved = commitIn(checkout, "README.md", "moved\n", "Move base");
+  // (4) The base moves by hand before integration and takes the task's own
+  // line, so its change differs: the rebase makes C3, nothing merges, and
+  // all three roles review C3 with F1 still closed.
+  const moved = commitIn(checkout, "src/a.txt", "a2\n", "Move base");
   const round3 = await crew.tick();
   delivery = deliveryOf(store, W1);
   const c3 = delivery.commit;

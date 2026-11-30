@@ -579,13 +579,17 @@ unreviewed change reaches the base branch or a dependent task.
    as approval.
 7. A verdict SHALL be stale once the delivery's commit moves (a new writer
    attempt, or a merge of the base). A stale verdict SHALL count for
-   nothing, and every role SHALL review the new commit.
+   nothing, and every role SHALL review the new commit. One exception: a
+   review role's approval SHALL stand across Avoozl's own clean merge of the
+   base when the task's change is unchanged, that is, its diff from where it
+   forked equals the new commit's diff from the base, hunk positions aside.
+   The checks role SHALL judge the new commit in every case.
 8. Avoozl SHALL land a commit only when its checks passed and every required
    review role has approved that same commit. Dependents SHALL start only
    after landing (Requirement 7.3).
 9. WHEN landing would change the reviewed commit (the base moved and a
    merge is needed) THEN Avoozl SHALL NOT land it; it SHALL record the new
-   commit as the delivery's commit and review it again.
+   commit as the delivery's commit and judge it again, as 7 says.
 10. WHEN any review returns `changes-requested` THEN that writer attempt
     SHALL end as one review round and a new writer attempt SHALL start on
     the same worktree, whose brief quotes the open findings as data and asks
@@ -2516,6 +2520,7 @@ The backend's gateway grants are listed under `permissions.api`:
     "api": [
       "/apps/avoozl/api/*",
       "/api/chat/slots/avoozl_*",
+      "/api/chat/slots/Avoozl_*",
       "/api/reveal",
       "/api/usage/turns",
       "/api/models"
@@ -3102,7 +3107,7 @@ line opens no runs and pauses only dispatch.
 | # | Fact | Evidence |
 | --- | --- | --- |
 | F90 | Kiro Crew stores each tool call as a transcript row with role `tool`, the row's `ts`, and `meta` holding `tool_call_id`, the ACP `kind` (read, edit, execute, and so on), the redacted `input`, and the MCP server and tool name when the backend sends them. | Kiro Crew `dashboard/chat_turn/tool_rows.py` |
-| F91 | An app token may read `GET /api/chat/slots/<slot>` only for a slot the app owns; the answer holds the messages with their `meta`, with `limit` and an incremental `cursor=1` read. Avoozl's backend reads its tick-opened sessions this way, under the `/api/chat/slots/avoozl_*` grant in `app.json`. | Kiro Crew `dashboard/slot_ownership.py`, `dashboard/chat_api/slot_detail.py`; `src/app/executors/kirocrew/session-observer.ts` |
+| F91 | An app token may read `GET /api/chat/slots/<slot>` only for a slot the app owns; the answer holds the messages with their `meta`, with `limit` and an incremental `cursor=1` read. Avoozl's backend reads its tick-opened sessions this way, under the `/api/chat/slots/avoozl_*` and `/api/chat/slots/Avoozl_*` grants in `app.json`: Kiro Crew folds a session's name into its slot key case for case and matches a grant's prefix case-sensitively, and lane chats are named `Avoozl · <workspace> · …`. | Kiro Crew `dashboard/slot_ownership.py`, `dashboard/chat_api/slot_detail.py`; `src/app/executors/kirocrew/session-observer.ts` |
 | F92 | No end time, duration, or exit code is stored with a tool row; only its start `ts`. A call's length is estimated as the gap to the next row. | F90 |
 | F94 | A slot the app does not own answers 404 to the app token, so the owner's own chats give the app no tool rows. | Kiro Crew `slot_ownership.py` |
 | F95 | GitHub check runs carry `started_at` and `completed_at`; pull request reviews carry `submitted_at`. | REST `commits/{sha}/check-runs`, `pulls/{n}/reviews` |
@@ -4720,6 +4725,9 @@ listed. `verify.checkTimeouts` is keyed by check name, with
    delivery is `verified`. Before landing, when the landing branch moved
    past C's base, Avoozl merges it into the task's worktree (never a
    rebase); a new head opens round C' instead of landing (Requirement 36.9).
+   When that merge left the task's change unchanged, the review roles'
+   approvals of C stand for C' (`rebases[].sameChange`), and only the checks
+   role runs again.
 7. Any `changes-requested` fails the writer attempt whose commit is C, with
    the findings as its cause, and the retry path starts a new attempt whose
    brief quotes every open finding. Roles still running on C finish, and
@@ -4972,7 +4980,7 @@ calls the same operations as the CLI and MCP (Requirement 20.4).
 
 | View | Shows |
 | --- | --- |
-| **Insights** | Read only: the Needs you count, claims in flight, ready tasks and whether Autopilot is on; each spec's burndown; task time and review rounds; saved retros |
+| **Insights** | Read only: the Needs you count, claims in flight, ready tasks and whether Autopilot is on; tasks finished per day and lead time per task, each bar labeled; task time and review rounds; saved retros |
 | **Specs** | Spec folders by category, each with its graph, tasks and files; Import, Approve, Edit spec and Review spec |
 | **Graph** | The task graph of a spec, an epic or all specs, with state colors and drill-in |
 | **In flight** | Live sessions, claim branches, this machine's lanes, integration branches, Stop the line and Start now |

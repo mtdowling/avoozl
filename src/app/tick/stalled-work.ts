@@ -80,12 +80,80 @@ export function unreadNeedsYou(store: Store, now = Date.now()) {
   }));
 }
 
+// A start for Kiro Crew that no executor took this long after it was
+// requested. A tick can run for minutes, so the bound is two of those.
+export const UNTAKEN_MS = 20 * 60_000;
+
+// A Kiro Crew start that waits past UNTAKEN_MS, as Needs you names it.
+export interface UntakenStart {
+  id: string;
+  task: string;
+  role: string;
+  requestedAt: string;
+}
+
+export function untakenStarts(store: Store, now = Date.now()) {
+  return store
+    .list<{
+      id: string;
+      kind?: string;
+      executor?: string;
+      state?: string;
+      requestedAt?: string;
+      request?: { task?: string; role?: string };
+    }>("session_requests")
+    .filter(
+      (row) =>
+        row.kind === "start" &&
+        row.executor === "kirocrew" &&
+        row.state === "pending" &&
+        now - Date.parse(row.requestedAt ?? "") > UNTAKEN_MS,
+    )
+    .map(
+      (row): UntakenStart => ({
+        id: row.id,
+        task: row.request?.task ?? "",
+        role: row.request?.role ?? "worker",
+        requestedAt: row.requestedAt ?? "",
+      }),
+    );
+}
+
+const UNTAKEN_RESUME =
+  "Avoozl released it, but Kiro Crew's avoozl-tick cron has not taken it. The installed Avoozl app may be older than this repository's .avoozl.json: press Sync on the Avoozl app page, then check that the cron runs.";
+
+// One notice per waiting start; its text names the request time, so the
+// same start queues one notice.
+export const untakenNotice = (s: UntakenStart) => ({
+  channel: "failure",
+  task: s.task,
+  title: `Kiro Crew has not opened the ${s.role} session for ${s.task}`,
+  text: `Avoozl asked for it at ${s.requestedAt}.`,
+  resume: UNTAKEN_RESUME,
+});
+
+// One Needs you row per waiting start.
+export const untakenNeedsYou = (store: Store, now = Date.now()) =>
+  untakenStarts(store, now).map((s) => ({
+    kind: "needs-human",
+    reason: "untaken-start",
+    id: `untaken-start:${s.id}`,
+    taskId: s.task,
+    title: `Kiro Crew has not opened the ${s.role} session for ${s.task}`,
+    detail: `Avoozl asked for it ${Math.floor((now - Date.parse(s.requestedAt)) / 60_000)} minutes ago. ${UNTAKEN_RESUME}`,
+    openedAt: s.requestedAt,
+  }));
+
 // The receipt's words for a stall.
 export const stalledText = (stalled: {
   sessions?: string[];
   claims?: string[];
+  starts?: string[];
 }) =>
   [
+    stalled.starts?.length
+      ? `stalled: Kiro Crew has not opened ${stalled.starts.join(", ")}`
+      : null,
     stalled.sessions?.length
       ? `stalled: cannot read ${stalled.sessions.join(", ")}`
       : null,

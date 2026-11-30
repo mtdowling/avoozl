@@ -65,3 +65,13 @@ meaning. Words that look alike are set apart below.
 - **host package**: the files one front end installs, generated from
   `prompts/` and `roles.json`: the Kiro Crew app (`hosts/kirocrew/`) and the
   Claude Code plugin (`hosts/claude-code/`).
+- **execution label**: a label in a repository's `labels.execute` that a
+  writer adds to an issue or a pull request to hand it to this runner
+  ([Workflow 11](github-workflow.md#11-labeled-issues-and-pull-requests)).
+- **labeled pull request**: an open pull request that the execution labels
+  and the runner's sole assignment make one task, `pr-<number>`.
+- **authorized head**: the commit a labeled pull request's head branch held
+  at the `labeled` event that authorized it.
+- **run surface**: the files that decide what runs on this machine or in CI,
+  such as CI workflows, `.avoozl.json`, git hooks and package manifests. A
+  labeled pull request that changes one holds until a person runs it anyway.

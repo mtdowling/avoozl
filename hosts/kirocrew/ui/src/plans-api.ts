@@ -214,6 +214,12 @@ export function progressPercent(tasks: { total: number; done: number }): number 
   return Math.round((tasks.done / tasks.total) * 100)
 }
 
+// A spec row's progress words: "3 of 7 done · 43%", or "No tasks".
+export function progressText(tasks: { total: number; done: number }): string {
+  const percent = progressPercent(tasks)
+  return percent === null ? 'No tasks' : `${tasks.done} of ${tasks.total} done · ${percent}%`
+}
+
 // Which row buttons apply. Review opens the plan to store or approve it.
 export function rowActions(row: PlanRow) {
   return {

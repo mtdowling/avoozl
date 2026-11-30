@@ -76,6 +76,13 @@ export const JOBS: Readonly<Record<string, Job>> = Object.freeze({
       pull_requests: r,
     }),
   },
+  // A labeled pull request's held fork run, once its head passed the run
+  // gate and changes no workflow (rule 11.11).
+  "ci-approve": {
+    description: "Approve a gated fork pull request's workflow run",
+    risk: "low",
+    permissions: repo({ actions: w }),
+  },
   "rules-read": {
     description: "Read branch rules and repository settings",
     risk: "low",
@@ -226,6 +233,8 @@ export function restNeeds(method: string, pathname: string): Permissions {
   const rules: [RegExp, Permissions | null][] = [
     [/^$/, level === r ? { metadata: r } : { administration: w }],
     [/^\/collaborators/, { metadata: r }],
+    // A branch's push history (a labeled pull request's head, rule 11.6).
+    [/^\/activity$/, level === r ? { metadata: r } : null],
     [/^\/(rulesets|rules)\b/, level === r ? { metadata: r } : null],
     [/^\/branches\/.+\/protection/, null],
     [/^\/actions\/variables/, { variables: level }],
