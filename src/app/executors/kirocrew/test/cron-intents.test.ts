@@ -229,8 +229,9 @@ test("a claimed start is never offered again, even to the cron that took it", as
       }),
     );
     assert.equal(
-      JSON.parse(found((retaken as ToolReply | null)?.result.content[0]).text),
-      null,
+      JSON.parse(found((retaken as ToolReply | null)?.result.content[0]).text)
+        .refused.reason,
+      "it is already claimed",
     );
     assert.equal(
       w.store.get<RequestRow>("session_requests", request.id)?.state,
@@ -440,5 +441,43 @@ test("the cron returns and routes intents for every enabled workspace", async ()
   } finally {
     mcp?.close();
     for (const store of stores.values()) store.close();
+  }
+});
+
+test("the cron names a catalog workspace it cannot open instead of skipping it", async () => {
+  // Nearby input: the workspace beside it, whose intents still go out.
+  const dir = temporaryDirectory("avoozl-cron-skipped-"),
+    env = ownMachineEnv(path.join(dir, "machine"));
+  const registry = new WorkspaceRegistry({ env });
+  try {
+    for (const id of ["good", "newer"]) {
+      const root = path.join(dir, id);
+      initializeWorkspace(root, { name: id });
+      registry.add(id, { root });
+    }
+  } finally {
+    registry.close();
+  }
+  // A setting a newer Avoozl knows and this one refuses.
+  const file = path.join(dir, "newer", ".avoozl.json"),
+    settings = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...settings, notASetting: true }, null, 2) + "\n",
+  );
+  const mcp = createAppMcp({
+    fallback: null,
+    env,
+    startPass: () => 1,
+  });
+  try {
+    const tick = await mcp.handle(tickCall({}));
+    const intents = JSON.parse(
+      found((tick as ToolReply | null)?.result.content[0]).text,
+    ) as { workspaceErrors?: string[] };
+    assert.equal(intents.workspaceErrors?.length, 1);
+    assert.match(String(intents.workspaceErrors?.[0]), /^newer: .*notASetting/);
+  } finally {
+    mcp.close();
   }
 });

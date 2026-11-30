@@ -58,6 +58,9 @@ interface PlanRow {
   id: string;
   [key: string]: unknown;
 }
+// A take that found nothing to open names why.
+const refusal = (taken: unknown) =>
+  String((taken as { refused?: { reason?: string } } | null)?.refused?.reason);
 const row = (store: Store, id: string) =>
   found(store.get<RequestRow>("session_requests", id), id);
 
@@ -74,12 +77,14 @@ test("native consumers cannot take process requests or complete another consumer
     foreign = queued.starts[1],
     before = store.get("session_requests", foreign.id);
   assert.equal(
-    await call(ops, "take", {
-      ...input(foreign),
-      executor: "process",
-      consumer: "process-owner",
-    }),
-    null,
+    refusal(
+      await call(ops, "take", {
+        ...input(foreign),
+        executor: "process",
+        consumer: "process-owner",
+      }),
+    ),
+    "it is for the process executor",
   );
   assert.deepEqual(store.get("session_requests", foreign.id), before);
   await assert.rejects(
@@ -91,7 +96,10 @@ test("native consumers cannot take process requests or complete another consumer
   );
   const claim = found(await call(ops, "take", input(native)));
   assert.ok(claim.claimToken);
-  assert.equal(await call(ops, "take", input(native)), null);
+  assert.equal(
+    refusal(await call(ops, "take", input(native))),
+    "it is already claimed",
+  );
   await assert.rejects(
     ops.execute(
       "session.bind",
@@ -159,14 +167,20 @@ test("a version change fences stale starts, and a claim never expires from age",
     }).starts[0];
   assert.equal(first.id, latest.id);
   assert.notEqual(first.version, latest.version);
-  assert.equal(await call(ops, "take", input(first)), null);
+  assert.equal(
+    refusal(await call(ops, "take", input(first))),
+    "it changed after the tick released it",
+  );
   const taken = found(await call(ops, "take", input(latest)));
   const claimed = row(store, latest.id);
   store.put("session_requests", {
     ...claimed,
     claim: { ...found(claimed.claim), claimedAt: "1970-01-01T00:00:00Z" },
   });
-  assert.equal(await call(ops, "take", input(latest), "two"), null);
+  assert.equal(
+    refusal(await call(ops, "take", input(latest), "two")),
+    "it is already claimed",
+  );
   await assert.rejects(
     call(ops, "release", {
       id: latest.id,
@@ -219,10 +233,13 @@ test("a successful binding accepts reordered context and replay cannot start it 
     context("one"),
   );
   assert.equal(row(store, request.id).state, "bound");
-  assert.equal(await call(ops, "take", input(request)), null);
+  assert.equal(
+    refusal(await call(ops, "take", input(request))),
+    "it is already bound",
+  );
   const again = enqueueSessionRequests(store, { starts: [start()] }).starts[0];
   assert.equal(again.id, request.id);
-  assert.equal(await call(ops, "take", input(again)), null);
+  assert.match(refusal(await call(ops, "take", input(again))), /^it /);
 });
 
 test("worker consumption rechecks prerequisites, owner approval and the approved hash", async (t) => {
@@ -255,7 +272,10 @@ test("worker consumption rechecks prerequisites, owner approval and the approved
     const request = enqueueSessionRequests(store, { starts: [start()] })
       .starts[0];
     mutate(store);
-    assert.equal(await call(ops, "take", input(request)), null);
+    assert.match(
+      refusal(await call(ops, "take", input(request))),
+      /^canceled: ./,
+    );
     assert.equal(row(store, request.id).state, "canceled");
   }
   const { store, ops } = env(t),
