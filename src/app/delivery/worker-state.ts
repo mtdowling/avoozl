@@ -3,10 +3,10 @@
 // delivery row (stalled-workers SW1.3, §D3). The page, `avoozl lanes` and
 // Needs you read it; workerStateText turns it into words.
 import type { WorkerStateName } from "./worker-state-text.ts";
-import { GONE_GRACE_MS } from "./delivery.ts";
+import { GONE_GRACE_MS, previousAttemptEnded } from "./delivery.ts";
 import {
   ENDING_REPORTS,
-  FINAL_STATUSES,
+  type SessionBinding,
 } from "../sessions/session-bindings.ts";
 
 // A Needs you row's checkpoint (§D9.4): the worktree's head and last report.
@@ -25,7 +25,11 @@ export interface WorkerFacts {
   status?: string;
   statusAt?: string;
   boundAt?: string;
-  report?: { kind?: string; at?: string; text?: string } | null;
+  report?: SessionBinding["report"];
+  // Avoozl's stop of the session (SW2.2), as the binding stores it.
+  interrupted?: unknown;
+  // The worktree's head commit, for a checkpoint derived here (§D9.4).
+  head?: string;
   // Continues sent since the last progress, and when the last one went.
   continues?: { count?: number; at?: string };
   // The delivery's decision, when a person must act (§D4, §D5).
@@ -153,27 +157,34 @@ export function workerState(
   if (facts.wait) return done(waitState(facts.wait, facts.hold, now));
   if (facts.quota) return done(quotaState(facts.quota, limits, now));
   const status = facts.status ?? "";
-  if (FINAL_STATUSES.has(status)) return null;
+  // Null only when the one guard (§D2) says the attempt ended. A settled
+  // gone is shown until the vanished resume marks the binding lost.
+  if (
+    status !== "gone" &&
+    previousAttemptEnded({ ...facts, boundAt: facts.boundAt ?? "" }, now)
+  )
+    return null;
   const reportAt = facts.report?.at,
     ending = ENDING_REPORTS.has(facts.report?.kind ?? "");
   if (status === "gone") {
-    const missing = ms(facts.statusAt || facts.boundAt);
+    const missing = ms(facts.statusAt || facts.boundAt),
+      settles = missing + GONE_GRACE_MS;
+    if (now >= settles)
+      return done({
+        state: "gone",
+        since: iso(settles),
+        nextAt: nextTick(now),
+      });
+    // The supervisor's gone is itself the confirmation (Words: Gone); the
+    // guard still waits out the grace, so the retry is due when it ends.
     return done(
-      now - missing < GONE_GRACE_MS
-        ? {
-            state: "not-listed",
-            since: iso(missing),
-            nextAt: iso(missing + GONE_GRACE_MS),
-          }
-        : {
-            state: "gone",
-            since: iso(missing + GONE_GRACE_MS),
-            nextAt: nextTick(now),
-          },
+      facts.executor === "process"
+        ? { state: "gone", since: iso(missing), nextAt: iso(settles) }
+        : { state: "not-listed", since: iso(missing), nextAt: iso(settles) },
     );
   }
-  if (status === "idle" || status === "turn-ended") {
-    if (ending) return null;
+  // An ending report the executor has not confirmed yet: still working.
+  if ((status === "idle" || status === "turn-ended") && !ending) {
     // Progress (a report newer than the last continue) resets the count.
     const sent = facts.continues,
       k = reportAt && ms(reportAt) > ms(sent?.at) ? 0 : (sent?.count ?? 0),
@@ -188,7 +199,11 @@ export function workerState(
         since: iso(from),
         stage: "turns",
         n: k,
-        checkpoint: {},
+        checkpoint: {
+          ...(facts.head ? { commit: facts.head } : {}),
+          ...(facts.report?.text ? { report: facts.report.text } : {}),
+          ...(reportAt ? { at: reportAt } : {}),
+        },
       });
     return done({
       state: "turn-ended",
@@ -198,7 +213,6 @@ export function workerState(
       tries: limits.continueAttempts,
     });
   }
-  if (ending) return null;
   // Working: no progress for stallMinutes, from the later of the start and
   // the last report, reads as stalled (§D6).
   const progress = Math.max(ms(facts.boundAt), ms(reportAt)),

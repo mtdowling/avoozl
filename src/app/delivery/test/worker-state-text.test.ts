@@ -3,6 +3,7 @@
 // (stalled-workers SW1.1-SW1.4).
 import assert from "node:assert/strict";
 import test from "node:test";
+import { previousAttemptEnded } from "../delivery.ts";
 import { workerState, type WorkerFacts } from "../worker-state.ts";
 import { age, clock, workerStateText } from "../worker-state-text.ts";
 
@@ -305,19 +306,45 @@ test('"Session gone" and "No recent progress" share none of the three', () => {
       for (const i of [0, 1, 2]) assert.notEqual(a[i], b[i]);
 });
 
+test("a gone process child inside the grace reads as gone, retried when the grace ends", () => {
+  const state = workerState(
+    {
+      executor: "process",
+      harness: "claude-code",
+      status: "gone",
+      boundAt: at("16:00"),
+      statusAt: at("16:38"),
+    },
+    LIMITS,
+    NOW,
+  );
+  assert.deepEqual(
+    [state?.state, state?.since, state?.nextAt],
+    ["gone", at("16:38"), at("16:43")],
+  );
+  assert.deepEqual(Object.values(workerStateText(state!, OPTIONS)), [
+    "Session gone",
+    "The supervisor confirmed the claude-code process is gone.",
+    "Retrying in the same worktree at 16:43.",
+  ]);
+});
+
 test("a turn ended past continueAttempts needs you, and progress resets it", () => {
   const idle = {
     status: "idle",
     boundAt: at("15:00"),
     statusAt: at("15:10"),
+    head: "0a1b2c3d4e5f6071",
+    report: { kind: "progress", at: at("15:05"), text: "Parser done" },
     continues: { count: 3, at: at("16:00") },
   };
   const spent = workerState(idle, LIMITS, NOW);
   assert.equal(spent?.state, "needs-you");
-  assert.equal(
-    workerStateText(spent!, OPTIONS).cause,
+  assert.deepEqual(Object.values(workerStateText(spent!, OPTIONS)), [
+    "Needs you",
     "The worker's turn ended 3 times without progress.",
-  );
+    'Last checkpoint: commit 0a1b2c3, report "Parser done" at 15:05. Open the session or retry the task.',
+  ]);
   // A report newer than the last continue is progress: the count starts over.
   const reset = workerState(
     { ...idle, report: { kind: "progress", at: at("16:20") } },
@@ -334,10 +361,39 @@ test("an attempt that ended has no state; a due unheld wait wakes next tick", ()
   for (const facts of [
     { status: "closed" },
     { status: "lost" },
-    { status: "idle", report: { kind: "done", at: at("16:00") } },
-    { status: "idle", report: { kind: "blocked", at: at("16:00") } },
+    {
+      status: "idle",
+      statusAt: at("16:01"),
+      report: { kind: "done", at: at("16:00") },
+    },
+    {
+      status: "idle",
+      statusAt: at("16:00"),
+      report: { kind: "blocked", at: at("16:00") },
+    },
   ])
     assert.equal(workerState(facts, LIMITS, NOW), null);
+  // The guard still counts these live (§D2), so they stay in flight.
+  for (const facts of [
+    {
+      status: "working",
+      boundAt: at("16:00"),
+      report: { kind: "done", at: at("16:39") },
+    },
+    {
+      status: "idle",
+      boundAt: at("16:00"),
+      statusAt: at("16:10"),
+      report: { kind: "done", at: at("16:39") },
+    },
+  ])
+    assert.deepEqual(
+      [
+        workerState(facts, LIMITS, NOW)?.state,
+        previousAttemptEnded(facts, NOW),
+      ],
+      ["working", false],
+    );
   const due = workerState(
     { wait: { until: at("16:00"), reason: "Rig", at: at("12:00") } },
     LIMITS,
