@@ -71,7 +71,12 @@ export interface KitCase extends Case, GitHubCase {
     specsBranch?: string;
     staleHours?: number;
     localOnly?: boolean;
-    labels?: { require?: string[]; exclude?: string[]; stop?: string };
+    labels?: {
+      require?: string[];
+      exclude?: string[];
+      execute?: string[];
+      stop?: string;
+    };
   };
   runners: Record<string, string>;
   origin: {

@@ -10,13 +10,18 @@ import { withChrome } from './browser/harness-page.ts'
 import { inFlight } from './browser/in-flight-nav.ts'
 
 test('the Spec issues panel sends labels and stale hours, and blank fields clear them', () => {
-  assert.deepEqual(specIssuesInput({ require: 'avoozl, ready', exclude: '', staleHours: '6' }), {
+  assert.deepEqual(specIssuesInput({ require: 'avoozl, ready', exclude: '', execute: '', staleHours: '6' }), {
     labels: { require: ['avoozl', 'ready'] },
     claims: { staleHours: 6 },
   })
-  assert.deepEqual(specIssuesInput({ require: '', exclude: '', staleHours: '' }), { labels: null, claims: null })
+  assert.deepEqual(specIssuesInput({ require: '', exclude: '', execute: '', staleHours: '' }), { labels: null, claims: null })
   // Not a whole number: sent as typed, so the backend names the setting.
-  assert.deepEqual(specIssuesInput({ require: '', exclude: 'wip', staleHours: '1.5' }).claims, { staleHours: '1.5' })
+  assert.deepEqual(specIssuesInput({ require: '', exclude: 'wip', execute: '', staleHours: '1.5' }).claims, { staleHours: '1.5' })
+  // The execution labels are their own list, and the stop label is kept.
+  assert.deepEqual(specIssuesInput({ require: '', exclude: '', execute: 'avoozl:fix', staleHours: '', stop: 'halt' }).labels, {
+    execute: ['avoozl:fix'],
+    stop: 'halt',
+  })
 })
 
 const chrome = findChrome()

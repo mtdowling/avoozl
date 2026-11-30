@@ -25,7 +25,12 @@ export const STOPPER = "acme-maintainer";
 export interface GitHubCase {
   runner: {
     login: string;
-    labels?: { require?: string[]; exclude?: string[]; stop?: string };
+    labels?: {
+      require?: string[];
+      exclude?: string[];
+      execute?: string[];
+      stop?: string;
+    };
   };
   writers?: string[];
   readers?: string[];

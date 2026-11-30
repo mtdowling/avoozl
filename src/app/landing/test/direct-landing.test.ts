@@ -368,7 +368,7 @@ test("a labeled issue landed directly is checked again and closed with a comment
   w.store.put("repositories", {
     ...storedRow(w.store, "repositories", "app"),
     github: "acme/app",
-    labels: { require: ["agent-ok"] },
+    labels: { execute: ["agent-ok"] },
   });
   w.store.mutate("Issue task", (data) => {
     data.tasks.push({

@@ -687,15 +687,24 @@ export function settingsTitle(tab: string, label: string, workspaceName?: string
 export interface SpecIssuesForm {
   require: string
   exclude: string
+  execute: string
   staleHours: string
+  // labels.stop, kept as it is: this panel does not edit it.
+  stop?: string
 }
 
 // A repository's Spec issues panel (Settings > Repository setup > GitHub):
-// labels.require, labels.exclude and claims.staleHours as typed text.
-export const specIssuesForm = (repository: { labels?: { require?: string[]; exclude?: string[] } | null; claims?: { staleHours?: number } | null }): SpecIssuesForm => ({
+// labels.require, labels.exclude, labels.execute and claims.staleHours as
+// typed text.
+export const specIssuesForm = (repository: {
+  labels?: { require?: string[]; exclude?: string[]; execute?: string[]; stop?: string } | null
+  claims?: { staleHours?: number } | null
+}): SpecIssuesForm => ({
   require: (repository.labels?.require ?? []).join(', '),
   exclude: (repository.labels?.exclude ?? []).join(', '),
+  execute: (repository.labels?.execute ?? []).join(', '),
   staleHours: repository.claims?.staleHours === undefined ? '' : String(repository.claims.staleHours),
+  ...(repository.labels?.stop ? { stop: repository.labels.stop } : {}),
 })
 
 // Blank fields clear their key; a typed stale hours that is not a whole
@@ -703,9 +712,14 @@ export const specIssuesForm = (repository: { labels?: { require?: string[]; excl
 export function specIssuesInput(form: SpecIssuesForm) {
   const require = splitList(form.require),
     exclude = splitList(form.exclude),
+    execute = splitList(form.execute),
+    stop = form.stop,
     hours = count(form.staleHours)
   return {
-    labels: require || exclude ? { ...(require ? { require } : {}), ...(exclude ? { exclude } : {}) } : null,
+    labels:
+      require || exclude || execute || stop
+        ? { ...(require ? { require } : {}), ...(exclude ? { exclude } : {}), ...(execute ? { execute } : {}), ...(stop ? { stop } : {}) }
+        : null,
     claims: hours === undefined ? null : { staleHours: hours },
   }
 }
