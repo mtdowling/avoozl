@@ -108,7 +108,7 @@ const LIMITS = [
     fallback: 60,
     min: 5,
     max: 1440,
-    help: 'Minutes to wait after a worker hits its plan quota, when the harness gives no reset time.',
+    help: 'Minutes to wait after a worker hits its usage quota, when the harness gives no reset time.',
   },
 ] as const
 type LimitKey = (typeof LIMITS)[number]['key']
