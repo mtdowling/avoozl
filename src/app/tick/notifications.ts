@@ -331,6 +331,26 @@ export function waitingNotifications(store: Store, now = Date.now()) {
   };
 }
 
+// A Needs you row once a notice has waited, sent nowhere, past STALE_MS:
+// nothing is delivering them (no app backend running and no sink).
+export function notificationsNeedsYou(store: Store, now = Date.now()) {
+  const waiting = waitingNotifications(store, now);
+  if (!waiting.oldestAt || now - Date.parse(waiting.oldestAt) <= STALE_MS)
+    return [];
+  return [
+    {
+      kind: "needs-human",
+      reason: "crew",
+      id: "notifications-unsent",
+      taskId: null,
+      title: `${waiting.count} Avoozl ${waiting.count === 1 ? "notice was" : "notices were"} never sent`,
+      detail:
+        "Nothing is delivering Avoozl's notices: the Kiro Crew app backend is not running and no sink in the machine file took them. Start the app, or set notifications.sinks in the machine file. This row clears once they are sent.",
+      openedAt: waiting.oldestAt,
+    },
+  ];
+}
+
 // A push function for the app backend, or null when the gateway gave it no
 // trusted callback origin (gateway-client.mjs).
 export function gatewayPusher(env = process.env, request = fetch) {

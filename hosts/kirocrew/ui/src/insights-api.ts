@@ -30,6 +30,7 @@ export interface InsightsView {
     ready: number
     main: { state: 'passing' | 'stopped' | 'unknown'; repositories: { repository: string; state: string }[] }
     loop: boolean
+    unsent?: { count: number; oldestAt: string | null; oldestAgeSeconds: number | null }
   }
   burndown: { spec: string; points: BurndownPoint[] }[]
   finished: { day: string; count: number }[]
@@ -58,7 +59,8 @@ export function insightsClient(api: AppApi) {
   }
 }
 
-// The strip's five items, each with the view it opens: [tab, settings tab].
+// The strip's five items, each with the view it opens: [tab, settings tab],
+// and Unsent notices while any notice waits sent nowhere (warn past an hour).
 export interface StripItem {
   key: string
   label: string
@@ -69,13 +71,25 @@ export interface StripItem {
 }
 
 export function stripItems(strip: InsightsView['strip']): StripItem[] {
-  const main = strip.main.state
+  const main = strip.main.state,
+    unsent = strip.unsent
   return [
     { key: 'needs-you', label: 'Needs you', value: String(strip.needsYou), tab: 'waiting', tone: strip.needsYou ? 'warn' : 'muted' },
     { key: 'in-flight', label: 'In flight', value: String(strip.inFlight), tab: 'delivery', tone: 'muted' },
     { key: 'ready', label: 'Ready', value: String(strip.ready), tab: 'graph', tone: 'muted' },
     { key: 'main', label: 'Main', value: MAIN_WORDS[main] ?? main, tab: 'delivery', tone: main === 'passing' ? 'ok' : main === 'stopped' ? 'danger' : 'muted' },
     { key: 'autopilot', label: 'Autopilot', value: strip.loop ? 'on' : 'off', tab: 'settings', settingsTab: 'delivery', tone: strip.loop ? 'ok' : 'muted' },
+    ...(unsent?.count
+      ? [
+          {
+            key: 'unsent',
+            label: 'Unsent notices',
+            value: `${unsent.count} · ${duration(unsent.oldestAgeSeconds)}`,
+            tab: 'waiting' as const,
+            tone: (unsent.oldestAgeSeconds ?? 0) > 3600 ? ('warn' as const) : ('muted' as const),
+          },
+        ]
+      : []),
   ]
 }
 
