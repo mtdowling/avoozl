@@ -148,8 +148,11 @@ export function createAppMcp({
   };
   // Every initialized workspace this process may serve: the catalog's enabled
   // workspaces and the launch workspace. Read again on each call.
+  // Catalog workspaces the last candidates() read could not open, with why.
+  let skipped: string[] = [];
   const candidates = () => {
     const configs: Ready[] = [];
+    skipped = [];
     let workspaces: Record<string, { root?: string; enabled?: boolean }> = {};
     try {
       workspaces = loadHostConfig({ env }).config.workspaces || {};
@@ -163,8 +166,10 @@ export function createAppMcp({
             workspaceConfig({ workspace: entry.root, env }),
           );
           if (config) configs.push({ ...config, workspaceId });
-        } catch {
-          // An unreadable catalog entry is not a workspace this call can use.
+        } catch (error) {
+          // An unreadable entry is not a workspace this call can use; the
+          // cron's run names it so the skip is never silent.
+          skipped.push(`${workspaceId}: ${(error as Error).message}`);
         }
     const launched = existing(fallback);
     if (launched) configs.push(launched);
@@ -333,6 +338,7 @@ export function createAppMcp({
         entries,
         input,
       );
+      if (skipped.length) intents.workspaceErrors = skipped;
       // A pass that cannot start is named in the cron's summary; throwing
       // here would count toward the cron's auto-pause.
       try {
