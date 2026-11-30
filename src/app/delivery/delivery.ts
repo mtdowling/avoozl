@@ -76,6 +76,7 @@ import { revisionFiles } from "../specs/spec-plans.ts";
 import { specFolderPath } from "../specs/specs-path.ts";
 import {
   FINAL_STATUSES,
+  goneSettled,
   listSessionBindings,
   endingAt,
   checkInStep,
@@ -1216,17 +1217,6 @@ function runnerAttempts(bindings: SessionBinding[]) {
 // Still working on its attempt as far as Avoozl knows: not closed or lost,
 // not stopped by a full stop, and no done or blocked report. Elapsed time
 // never changes this.
-// A gateway restart lists no chats until it restores them, so a slot read
-// says "gone" for a while (found by P50). Gone counts only once it has held
-// this long. shortcut: a fixed grace; upgrade when Kiro Crew reports that
-// its sessions are restored.
-export const GONE_GRACE_MS = 5 * 60_000;
-const goneSettled = (
-  binding: Pick<SessionBinding, "status" | "statusAt" | "boundAt">,
-  now: number,
-) =>
-  binding.status === "gone" &&
-  now - Date.parse(binding.statusAt || binding.boundAt || "0") >= GONE_GRACE_MS;
 
 // The only test of whether a task may get a new worker attempt (SW2, §D2):
 // its executor confirmed the previous one ended. A refused or failed status

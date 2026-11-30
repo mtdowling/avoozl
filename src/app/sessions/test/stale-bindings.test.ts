@@ -1,10 +1,12 @@
-// A binding whose task is gone, or whose slot a newer binding holds, is
-// closed once with why, so In flight drops it and the tick stops reading it.
+// A binding whose task is gone, whose slot a newer binding holds, or whose
+// gone session nothing will resume, is closed once with why, so In flight
+// drops it and the tick stops reading it.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fixture } from "../../test/fixtures.ts";
 import {
   closeStaleBindings,
+  GONE_GRACE_MS,
   type SessionBinding,
 } from "../session-bindings.ts";
 
@@ -74,4 +76,50 @@ test("bindings of a gone task, and older bindings of a reused slot, are closed o
   assert.equal(get("respond-1")?.status, undefined);
   // A second pass closes nothing more.
   assert.deepEqual(closeStaleBindings(store, store.read(), NOW), []);
+});
+
+test("a settled gone binding is closed only when nothing will resume it", (t) => {
+  const { store } = fixture(t),
+    [task] = store.read().tasks,
+    settled = new Date(NOW - GONE_GRACE_MS).toISOString(),
+    fresh = new Date(NOW - GONE_GRACE_MS + 1000).toISOString();
+  const bind = (id: string, extra: Record<string, unknown>) =>
+    store.put("session_bindings", {
+      id,
+      slot: `slot-${id}`,
+      taskId: task.id,
+      role: "worker",
+      attempt: 1,
+      source: "tick",
+      boundAt: "2026-11-30T00:00:00.000Z",
+      status: "gone",
+      statusAt: settled,
+      ...extra,
+    });
+  // Attempt 1 has its outcome; attempt 2 never reported.
+  store.put("task_deliveries", {
+    id: task.id,
+    taskId: task.id,
+    state: "failed",
+    attempts: [{ attempt: 1, outcome: "done" }],
+  });
+  bind("recorded", {});
+  bind("vanished", { attempt: 2 });
+  bind("fresh", { attempt: 1, statusAt: fresh });
+  bind("review", { role: "review:review" });
+  bind("responder", { role: "responder", taskId: "discussion-3" });
+  assert.deepEqual(closeStaleBindings(store, store.read(), NOW).sort(), [
+    "recorded",
+    "review",
+  ]);
+  const get = (id: string) =>
+    store.get<SessionBinding & { closedFor?: string }>("session_bindings", id);
+  assert.deepEqual(
+    [get("recorded")?.status, get("recorded")?.closedFor],
+    ["closed", "gone"],
+  );
+  // The vanished resume still owns attempt 2, and a gone inside the grace
+  // may be a gateway restart.
+  for (const id of ["vanished", "fresh", "responder"])
+    assert.equal(get(id)?.status, "gone", id);
 });

@@ -18,8 +18,11 @@ import {
   slotStatus,
 } from "../executors/kirocrew/session-observer.ts";
 import { slotServed } from "../executors/kirocrew.ts";
-import { GONE_GRACE_MS, servedModel } from "../delivery/delivery.ts";
-import type { SessionBinding } from "../sessions/session-bindings.ts";
+import { servedModel } from "../delivery/delivery.ts";
+import {
+  GONE_GRACE_MS,
+  type SessionBinding,
+} from "../sessions/session-bindings.ts";
 import { Store } from "../store/store.ts";
 import { tickHealth } from "../tick/tick.ts";
 import { UNREAD_HOLD_MS } from "../tick/stalled-work.ts";

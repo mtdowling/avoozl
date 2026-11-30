@@ -114,9 +114,8 @@ Finished tasks: 12
 Lead time: median 3.5 h, 85th percentile 12 h over 12 tasks
 ```
 
-It goes on with time per stage, review rounds, rework and each spec's
-burndown. Only the command shows the burndown; on the page, the spec list
-shows each spec's progress.
+It goes on with time per stage, review rounds and rework. On the page, the
+spec list shows each spec's progress.
 
 Each bar chart shows a bar's value above it and its label (the day, or the
 task ID) under it; past 12 bars every k-th one is labeled. Hover or tap a
