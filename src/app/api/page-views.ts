@@ -1262,7 +1262,22 @@ export function conflictsView(
         delivery.taskId,
         delivery,
       ]),
-    );
+    ),
+    // Each task's newest ended session, so a stopped delivery still links
+    // to the chat that shows why it stopped.
+    lastEnded = new Map<string, SessionBinding>();
+  for (const binding of optionalList<SessionBinding>(
+    store,
+    "session_bindings",
+  )) {
+    if (
+      !(FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone")
+    )
+      continue;
+    const seen = lastEnded.get(binding.taskId);
+    if (!seen || String(binding.boundAt) >= String(seen.boundAt))
+      lastEnded.set(binding.taskId, binding);
+  }
   const complete = (status: string | undefined) => statusComplete(data, status),
     byId = new Map(data.tasks.map((task) => [task.id, task])),
     items: NeedsYouItem[] = [];
@@ -1295,7 +1310,8 @@ export function conflictsView(
         reason: "blocked",
         detail: "Task is blocked.",
       });
-    const delivery = deliveries.get(task.id);
+    const delivery = deliveries.get(task.id),
+      ended = lastEnded.get(task.id);
     if (!complete(task.status) && delivery?.state === "decision")
       items.push({
         kind: "needs-human",
@@ -1310,6 +1326,7 @@ export function conflictsView(
         openedAt:
           delivery.decisionNotifiedAt ??
           (typeof delivery.updatedAt === "string" ? delivery.updatedAt : null),
+        ...(ended ? { slot: ended.slot, link: sessionUrl(ended.slot) } : {}),
       });
     // A decision on the task already asks the owner; one item is enough.
     const orphan = task.decision

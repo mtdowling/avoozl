@@ -65,6 +65,8 @@ interface Conflicts {
     detail?: string;
     deliveryState?: string;
     openedAt?: string | null;
+    slot?: string;
+    link?: string | null;
     authority?: string;
     issue?: { number: number } | null;
     context: {
@@ -410,6 +412,7 @@ test("conflicts view lists one delivery decision despite an ended session", asyn
       detail: decision.detail,
       deliveryState: decision.deliveryState,
       openedAt: decision.openedAt,
+      slot: decision.slot,
     },
     {
       kind: "needs-human",
@@ -417,8 +420,11 @@ test("conflicts view lists one delivery decision despite an ended session", asyn
         "review requested changes in 3 rounds; open findings: 3:correctness:F1",
       deliveryState: "decision",
       openedAt: "2026-11-29T12:00:00.000Z",
+      // The ended chat that shows why it stopped stays reachable.
+      slot: "slot-b-1",
     },
   );
+  assert.match(String(decision.link), /slot-b-1/);
 });
 
 // P60: a process worker's binding closes when its task lands; that ended

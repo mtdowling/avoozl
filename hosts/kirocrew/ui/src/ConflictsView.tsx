@@ -937,7 +937,7 @@ export default function ConflictsView({
                 item={current}
                 plan={current.taskId ? (plans.get(current.taskId) ?? null) : null}
                 onReviewed={() => void reload()}
-                attach={(current.kind === 'stale-session' ? current.link : null) ?? (current.taskId ? (attach.get(current.taskId) ?? null) : null)}
+                attach={(current.kind === 'stale-session' || canRetryDelivery(current) ? current.link : null) ?? (current.taskId ? (attach.get(current.taskId) ?? null) : null)}
                 workspaceId={workspaceId}
                 revision={revision}
                 busy={acting}
