@@ -30,7 +30,12 @@ test("bindings of a gone task, and older bindings of a reused slot, are closed o
       boundAt,
       ...extra,
     });
-  // A deleted task's session, still unread.
+  // A deleted task's session, still unread; its delivery outlived it.
+  store.put("task_deliveries", {
+    id: "deleted-task",
+    taskId: "deleted-task",
+    state: "decision",
+  });
   bind("gone-1", "deleted-task", "lane-a", "2026-11-24T22:22:03.000Z");
   // The lane's chat moved on: the older binding reported, the newer runs.
   bind("old-1", task.id, "lane-b", "2026-11-24T22:00:00.000Z", {
@@ -43,6 +48,10 @@ test("bindings of a gone task, and older bindings of a reused slot, are closed o
   });
   bind("live-1", task.id, "lane-d", "2026-11-25T11:00:00.000Z", {
     status: "working",
+  });
+  // A responder names its discussion, never a task: it stays open.
+  bind("respond-1", "discussion-12", "lane-e", "2026-11-25T12:00:00.000Z", {
+    role: "responder",
   });
   assert.deepEqual(closeStaleBindings(store, store.read(), NOW).sort(), [
     "gone-1",
@@ -62,6 +71,7 @@ test("bindings of a gone task, and older bindings of a reused slot, are closed o
   assert.equal(get("new-1")?.status, undefined);
   assert.equal(get("final-1")?.status, "lost");
   assert.equal(get("live-1")?.status, "working");
+  assert.equal(get("respond-1")?.status, undefined);
   // A second pass closes nothing more.
   assert.deepEqual(closeStaleBindings(store, store.read(), NOW), []);
 });

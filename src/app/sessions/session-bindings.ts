@@ -402,6 +402,13 @@ export function closeStaleBindings(
 ) {
   const tasks = new Set(data.tasks.map((task) => task.id)),
     rows = store.list<SessionBinding>("session_bindings"),
+    // Only a task's work has a delivery; a responder's binding names its
+    // discussion, which is never a task.
+    delivered = new Set(
+      store
+        .list<{ taskId?: string }>("task_deliveries")
+        .map((row) => row.taskId),
+    ),
     newest = new Map<string, string>(),
     closed: string[] = [];
   for (const row of rows)
@@ -409,11 +416,12 @@ export function closeStaleBindings(
       newest.set(row.slot, row.boundAt ?? "");
   for (const row of rows) {
     if (FINAL_STATUSES.has(row.status ?? "")) continue;
-    const why = !tasks.has(row.taskId)
-      ? "task-gone"
-      : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
-        ? "superseded"
-        : null;
+    const why =
+      !tasks.has(row.taskId) && delivered.has(row.taskId)
+        ? "task-gone"
+        : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
+          ? "superseded"
+          : null;
     if (!why) continue;
     store.put("session_bindings", {
       ...row,
