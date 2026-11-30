@@ -37,14 +37,20 @@ for (const [width, height] of [
     assert.deepEqual(state.page.errors, [])
   })
 
-test('the Overview holds the Summary, a scrolling details box and the Frontier, and the list column has no panel', { skip }, async () => {
+test('the Overview holds the Summary, a details box that does not scroll and the Frontier, and the list column has no panel', { skip }, async () => {
   await openSpec()
   assert.deepEqual(await state.page.evaluate(`[...document.querySelectorAll('[data-spec-card]')].map((c) => c.dataset.specCard).slice(0, 3)`), [
     'Summary',
     'Spec details',
     'Task graph',
   ])
-  assert.equal(await state.page.evaluate(`getComputedStyle(document.querySelector('[data-spec-details-box]')).overflowY`), 'auto')
+  // The details box takes the height it needs: no cap, no scroll of its own.
+  assert.deepEqual(
+    await state.page.evaluate(
+      `(() => { const box = document.querySelector('[data-spec-details-box]'), s = getComputedStyle(box); return [s.maxHeight, s.overflowY, box.scrollHeight <= box.clientHeight + 1, box.tabIndex] })()`,
+    ),
+    ['none', 'visible', true, -1],
+  )
   assert.equal(await exists('[data-spec-details-box] [data-spec-rail]'), true)
   assert.equal(await exists('[data-spec-panel]'), false)
   // The list column is the whole list: nothing docked under it.
