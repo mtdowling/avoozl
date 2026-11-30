@@ -382,6 +382,59 @@ test("the token reaches no store row, Activity row, error or child environment",
   );
 });
 
+test("Activity gets a github.token row only when a token is gained, changes source or is lost", (t) => {
+  const root = temporaryDirectory("avoozl-cred-activity-"),
+    store = new Store(path.join(root, "w.sqlite"));
+  t.after(() => store.close());
+  store.initialize({ ...snapshot(), tasks: [], edges: [] });
+  // Each tick is a new process: new credentials, the same store.
+  const tick = () => {
+    const listeners: Record<string, ((event: any) => void)[]> = {};
+    recordCredentialEvents(store, {
+      on: ((event: string, fn: (event: any) => void) => {
+        (listeners[event] ??= []).push(fn);
+      }) as any,
+    });
+    return (event: string, body: object) =>
+      listeners[event]?.forEach((fn) => fn(body));
+  };
+  const made = {
+      provider: "acme-github",
+      host: "github.com",
+      job: "check-in",
+      repository: "acme/api",
+      owner: "acme",
+      login: "acme-bot[bot]",
+      granted: "all",
+    },
+    rows = () =>
+      listActivity(store, {}).items.filter(
+        (row: any) => row.kind === "github.token",
+      ).length;
+  tick()("token", { ...made, expiresAt: "2026-12-01T00:00:00Z" });
+  assert.equal(rows(), 1, "the first token is one row");
+  for (let n = 0; n < 5; n++)
+    tick()("token", { ...made, expiresAt: `2026-12-0${n + 2}T00:00:00Z` });
+  assert.equal(rows(), 1, "five ticks with an unchanged token add no row");
+  tick()("token", { ...made, login: "octo-dev" });
+  assert.equal(rows(), 2, "a new login is one row");
+  const failure = {
+    key: "k",
+    provider: "acme-github",
+    host: "github.com",
+    owner: "acme",
+    job: "check-in",
+    reason: "refused",
+  };
+  tick()("failure", failure);
+  tick()("failure", failure);
+  assert.equal(rows(), 3, "a lost token is one row");
+  assert.match(
+    JSON.stringify(listActivity(store, {})),
+    /Lost the GitHub token on github\.com for check-in on acme/,
+  );
+});
+
 test("http is refused for a host that is not loopback", async () => {
   const github = new GitHubClient({
     credentials: fixedCredentials("t"),
