@@ -916,8 +916,8 @@ taking a checkpoint adds no read.
 
 The pull request opens as a draft from `avoozl/<spec>/<task>` to the task's
 base, `specBase` in `src/app/specs/spec-base.ts` (rule 14.1). Its title is
-the landing title, `Land <task>` after `landing.commitPrefix`, so it does not
-change when the task lands. The body is written in place:
+the landing title, `Land <task>: <title>` after `landing.commitPrefix`, so it
+does not change when the task lands. The body is written in place:
 
 ```markdown
 Early review of `parser/p-2`: Report unknown tokens.

@@ -393,7 +393,9 @@ next time. With `landing.mergeBatch` at `auto`, the default, the batch size
 starts at 1, grows by one while batches land with more tasks waiting, halves
 after a failure, and stays under a ceiling set by the recent failure rate. A
 number from 1 to 16 fixes the size instead. Avoozl adds no trailer or
-attribution to a landing commit; its subject is `Land <task>`.
+attribution to a landing commit; its subject is `Land <task>`. A landing
+pull request for one task is titled `Land <task>: <title>`, and its merge
+commit takes that title.
 
 A repository whose checks enforce a commit-message format can set
 `landing.commitPrefix`, such as `"chore: "`. Every subject Avoozl writes there
