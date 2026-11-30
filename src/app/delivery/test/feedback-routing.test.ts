@@ -331,6 +331,54 @@ test("a writer's permission is read once an hour", async () => {
   assert.deepEqual(calls, ["Dana", "dana"]);
 });
 
+test("a failed permission read is not kept, so the next call reads again", async () => {
+  let calls = 0;
+  const count = authorCounter({
+    permission: async () => {
+      calls += 1;
+      if (calls === 1) throw Error("502 Bad Gateway");
+      return "write";
+    },
+    approver: async () => false,
+    now: () => 0,
+  });
+  assert.equal(await count("dana", "User"), null);
+  assert.equal(await count("dana", "User"), "writer");
+  assert.equal(calls, 2);
+});
+
+test("an after-done or spec row keeps the role it was read with", async (t) => {
+  const { store } = fixture(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([comment("10", "dana"), comment("11", "dana")]),
+    counter(),
+    OWNER,
+  );
+  for (const [id, state] of [
+    ["10", "after-done"],
+    ["11", "spec"],
+  ]) {
+    const key = `example/code#comment:${id}`,
+      row = store.get<FeedbackRow>("pr_feedback", key);
+    assert.ok(row);
+    store.put("pr_feedback", { ...row, state });
+  }
+  // dana loses write access.
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([comment("10", "dana"), comment("11", "dana")]),
+    async () => null,
+    OWNER,
+  );
+  assert.deepEqual(stateOf(store, "10"), ["after-done", "writer", null]);
+  assert.deepEqual(stateOf(store, "11"), ["spec", "writer", null]);
+});
+
 test("feedback.bots is checked when .avoozl.json loads", () => {
   const workspaceRoot = temporaryDirectory("avoozl-feedback-config-"),
     env = { XDG_CONFIG_HOME: temporaryDirectory("avoozl-feedback-xdg-") },

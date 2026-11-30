@@ -107,7 +107,14 @@ export function authorCounter({
     const key = login.toLowerCase(),
       kept = held.get(key);
     if (kept && now() - kept.at < HOUR) return kept.permission;
-    const answer = (await permission(login).catch(() => undefined)) ?? null;
+    // A failed read is not an answer: it counts no one now and is read
+    // again next time.
+    let answer: string | null;
+    try {
+      answer = (await permission(login)) ?? null;
+    } catch {
+      return null;
+    }
     held.set(key, { permission: answer, at: now() });
     return answer;
   };
@@ -222,7 +229,7 @@ export async function keepFeedback(
         reason = minimized ? HIDDEN : role ? null : NOT_COUNTED,
         counted =
           known && !["pending", "shown"].includes(known.state)
-            ? { role, state: known.state, reason: known.reason }
+            ? { role: known.role, state: known.state, reason: known.reason }
             : { role, state: reason ? "shown" : "pending", reason },
         base = known || {
           id,
