@@ -44,21 +44,77 @@ interface LoopForm {
   every: string
   epics: string
 }
-interface LimitForm {
-  timeboxMinutes: string
-  checkInMinutes: string
-  missedCheckIns: string
-}
-const limitForm = (delivery: Settings['delivery']): LimitForm => ({
-  timeboxMinutes: String(delivery?.timeboxMinutes ?? 240),
-  checkInMinutes: String(delivery?.checkInMinutes ?? 15),
-  missedCheckIns: String(delivery?.missedCheckIns ?? 3),
-})
-const limitsOf = (form: LimitForm) => ({
-  timeboxMinutes: Number(form.timeboxMinutes),
-  checkInMinutes: Number(form.checkInMinutes),
-  missedCheckIns: Number(form.missedCheckIns),
-})
+// The Run limits fields: the `delivery` key, its default and bounds
+// (DELIVERY_DEFAULTS and DELIVERY_LIMITS in delivery.ts), and its words.
+const LIMITS = [
+  {
+    key: 'timeboxMinutes',
+    label: 'Time box',
+    unit: 'minutes',
+    fallback: 240,
+    min: 1,
+    max: 10080,
+    help: 'Wall-clock minutes from the start of a worker attempt. At the limit, Avoozl pauses automatic handling and asks you to inspect the intact session and worktree.',
+  },
+  {
+    key: 'continueMinutes',
+    label: 'Continue after',
+    unit: 'minutes',
+    fallback: 2,
+    min: 1,
+    max: 1440,
+    help: "Minutes after a worker's turn ends with no final report before Avoozl asks the same session to continue. The delay doubles after each continue.",
+  },
+  {
+    key: 'continueMaxMinutes',
+    label: 'Longest continue delay',
+    unit: 'minutes',
+    fallback: 30,
+    min: 1,
+    max: 1440,
+    help: 'The doubling delay stops here. Must be at least Continue after.',
+  },
+  {
+    key: 'continueAttempts',
+    label: 'Continues',
+    unit: '',
+    fallback: 3,
+    min: 0,
+    max: 10,
+    help: 'Continues sent with no progress before Avoozl asks you to decide.',
+  },
+  {
+    key: 'stallMinutes',
+    label: 'No progress after',
+    unit: 'minutes',
+    fallback: 30,
+    min: 5,
+    max: 1440,
+    help: 'Minutes a running worker may go with no new report or commit before In flight shows No recent progress.',
+  },
+  {
+    key: 'waitMaxHours',
+    label: 'Longest timed wait',
+    unit: 'hours',
+    fallback: 72,
+    min: 1,
+    max: 720,
+    help: 'The furthest ahead a worker may set a timed wait.',
+  },
+  {
+    key: 'quotaRetryMinutes',
+    label: 'Quota retry after',
+    unit: 'minutes',
+    fallback: 60,
+    min: 5,
+    max: 1440,
+    help: 'Minutes to wait after a worker hits its plan quota, when the harness gives no reset time.',
+  },
+] as const
+type LimitKey = (typeof LIMITS)[number]['key']
+type LimitForm = Record<LimitKey, string>
+const limitForm = (delivery: Settings['delivery']): LimitForm => Object.fromEntries(LIMITS.map(({ key, fallback }) => [key, String(delivery?.[key] ?? fallback)])) as LimitForm
+const limitsOf = (form: LimitForm) => Object.fromEntries(LIMITS.map(({ key }) => [key, Number(form[key])])) as Record<LimitKey, number>
 const sameLimits = (delivery: Settings['delivery'], form: LimitForm) => JSON.stringify(limitsOf(limitForm(delivery))) === JSON.stringify(limitsOf(form))
 const loopForm = (loop: Loop | null | undefined): LoopForm => {
   const from = loop ?? DEFAULT_LOOP
@@ -330,68 +386,25 @@ export default function DeliverySettings({ workspaceId }: { workspaceId: string 
             </Stack>
           </Section>
         )}
-        <Section
-          level="sub"
-          title="Run limits"
-          blurb="Wall-clock limits for unattended sessions. Progress check-ins show that work is still active; they do not spend credits or extend the time box."
-        >
+        <Section level="sub" title="Run limits" blurb="Wall-clock limits for unattended sessions, and how fast and how often Avoozl continues a worker whose turn ended.">
           {mode === 'off' && (
             <Hint as="p" size="sm">
               Written when you pick Autopilot.
             </Hint>
           )}
           <Stack gap={3} data-autopilot-limits>
-            <Field
-              id="avoozl-timebox-minutes"
-              label="Time box"
-              raw="delivery.timeboxMinutes"
-              width="sm"
-              help="Wall-clock minutes from the start of a worker attempt. At the limit, Avoozl pauses automatic handling and asks you to inspect the intact session and worktree."
-              note="Default: 240 minutes."
-            >
-              <Input
-                id="avoozl-timebox-minutes"
-                type="number"
-                min="1"
-                max="10080"
-                value={limits.timeboxMinutes}
-                onChange={(e: { target: { value: string } }) => setLimits({ ...limits, timeboxMinutes: e.target.value })}
-              />
-            </Field>
-            <Field
-              id="avoozl-check-in-minutes"
-              label="Check in every"
-              raw="delivery.checkInMinutes"
-              width="sm"
-              help="Minutes an idle worker or reviewer may go without a progress or final report before Avoozl asks it to check in."
-              note="Default: 15 minutes."
-            >
-              <Input
-                id="avoozl-check-in-minutes"
-                type="number"
-                min="1"
-                max="1440"
-                value={limits.checkInMinutes}
-                onChange={(e: { target: { value: string } }) => setLimits({ ...limits, checkInMinutes: e.target.value })}
-              />
-            </Field>
-            <Field
-              id="avoozl-missed-check-ins"
-              label="Missed check-ins"
-              raw="delivery.missedCheckIns"
-              width="sm"
-              help="Requests a session may miss before Avoozl asks you to inspect it. Missing one never replaces the session."
-              note="Default: 3."
-            >
-              <Input
-                id="avoozl-missed-check-ins"
-                type="number"
-                min="0"
-                max="10"
-                value={limits.missedCheckIns}
-                onChange={(e: { target: { value: string } }) => setLimits({ ...limits, missedCheckIns: e.target.value })}
-              />
-            </Field>
+            {LIMITS.map(({ key, label, unit, fallback, min, max, help }) => (
+              <Field key={key} id={`avoozl-limit-${key}`} label={label} raw={`delivery.${key}`} width="sm" help={help} note={`Default: ${fallback}${unit ? ` ${unit}` : ''}.`}>
+                <Input
+                  id={`avoozl-limit-${key}`}
+                  type="number"
+                  min={String(min)}
+                  max={String(max)}
+                  value={limits[key]}
+                  onChange={(e: { target: { value: string } }) => setLimits({ ...limits, [key]: e.target.value })}
+                />
+              </Field>
+            ))}
           </Stack>
         </Section>
         <Section level="sub" title="Who merges" blurb="How Avoozl opens pull requests for pr landing, and who merges them. A repository's Landing tab can override this.">

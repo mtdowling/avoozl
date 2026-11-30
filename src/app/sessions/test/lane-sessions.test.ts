@@ -347,8 +347,8 @@ test("a quiet review recorded as failed frees its reviewer lane for the next rev
     tasks: [leaf("a")],
     delivery: {
       reviewers: undefined,
-      missedCheckIns: 0,
-      checkInMinutes: 1,
+      continueAttempts: 0,
+      continueMinutes: 1,
     },
   });
   await tick(ops);

@@ -6,7 +6,11 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { Operations, type OperationContext } from "../../api/operations.ts";
-import { readyCandidates } from "../../delivery/delivery.ts";
+import {
+  DELIVERY_DEFAULTS,
+  deliveryPolicy,
+  readyCandidates,
+} from "../../delivery/delivery.ts";
 import { Store } from "../../store/store.ts";
 import { fixture } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
@@ -18,8 +22,12 @@ interface Settings {
   on: boolean;
   delivery: {
     timeboxMinutes?: number;
-    checkInMinutes?: number;
-    missedCheckIns?: number;
+    continueMinutes?: number;
+    continueMaxMinutes?: number;
+    continueAttempts?: number;
+    stallMinutes?: number;
+    waitMaxHours?: number;
+    quotaRetryMinutes?: number;
   };
   loop: { run: string[]; every?: string } | null;
   hash: string;
@@ -85,29 +93,79 @@ test("picking Autopilot writes delivery and this machine's loop; Off removes onl
   assert.deepEqual(machineValue().lanes, { local: 2 });
 });
 
-test("Autopilot saves wall-clock limits and check-ins", async (t) => {
+test("Autopilot saves the time box and the recovery settings", async (t) => {
   const { workspace, get, update } = setup(t, {
     delivery: { reviewRounds: 2 },
   });
+  const limits = {
+    timeboxMinutes: 180,
+    continueMinutes: 3,
+    continueMaxMinutes: 20,
+    continueAttempts: 2,
+    stallMinutes: 45,
+    waitMaxHours: 24,
+    quotaRetryMinutes: 90,
+  };
   const saved = await update({
     expectedHash: (await get()).hash,
-    delivery: {
-      timeboxMinutes: 180,
-      checkInMinutes: 20,
-      missedCheckIns: 2,
-    },
+    delivery: limits,
   });
-  assert.deepEqual(saved.delivery, {
-    timeboxMinutes: 180,
-    checkInMinutes: 20,
-    missedCheckIns: 2,
-  });
-  assert.deepEqual(workspace().delivery, {
-    reviewRounds: 2,
-    timeboxMinutes: 180,
-    checkInMinutes: 20,
-    missedCheckIns: 2,
-  });
+  assert.deepEqual(saved.delivery, limits);
+  assert.deepEqual(workspace().delivery, { reviewRounds: 2, ...limits });
+  // Nearby input: a longest delay below the first is refused by name, and
+  // nothing is written.
+  await assert.rejects(
+    update({
+      expectedHash: saved.hash,
+      delivery: { ...limits, continueMinutes: 25 },
+    }),
+    /delivery\.continueMaxMinutes \(20\) must be at least delivery\.continueMinutes \(25\)/,
+  );
+  assert.deepEqual(workspace().delivery, { reviewRounds: 2, ...limits });
+});
+
+test("the recovery settings have SW8.1's defaults and bounds", () => {
+  const policy = deliveryPolicy({ delivery: {} });
+  const bounds = {
+    continueMinutes: [2, 1, 1440],
+    continueMaxMinutes: [30, 1, 1440],
+    continueAttempts: [3, 0, 10],
+    stallMinutes: [30, 5, 1440],
+    waitMaxHours: [72, 1, 720],
+    quotaRetryMinutes: [60, 5, 1440],
+  } as const;
+  for (const [key, [fallback, min, max]] of Object.entries(bounds)) {
+    assert.equal(DELIVERY_DEFAULTS[key as keyof typeof bounds], fallback);
+    assert.equal(policy[key], fallback);
+    // The longest delay is held to the first, so each edge is tried with
+    // the other at a value that passes.
+    const pair =
+      key === "continueMinutes"
+        ? { continueMaxMinutes: 1440 }
+        : key === "continueMaxMinutes"
+          ? { continueMinutes: 1 }
+          : {};
+    for (const edge of [min, max])
+      assert.equal(
+        deliveryPolicy({ delivery: { ...pair, [key]: edge } })[key],
+        edge,
+      );
+    for (const out of [min - 1, max + 1, 1.5])
+      assert.throws(
+        () => deliveryPolicy({ delivery: { ...pair, [key]: out } }),
+        new RegExp(`delivery\\.${key} must be a whole number ${min}–${max}`),
+      );
+  }
+});
+
+test("a file with checkInMinutes or missedCheckIns is refused with its replacement", () => {
+  for (const key of ["checkInMinutes", "missedCheckIns"])
+    assert.throws(
+      () => deliveryPolicy({ delivery: { [key]: 3 } }),
+      new RegExp(
+        `delivery\\.${key} was removed\\. Use continueMinutes and continueAttempts\\.`,
+      ),
+    );
 });
 
 test("a bad loop writes nothing, and an agent tool may change it", async (t) => {
