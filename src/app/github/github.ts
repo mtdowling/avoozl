@@ -330,6 +330,8 @@ function issueFeedbackOf(node: IssueFeedbackNode | null | undefined) {
   };
 }
 
+export type IssueFeedback = NonNullable<ReturnType<typeof issueFeedbackOf>>;
+
 // A pull request's feedback node as plain records (task 15.1, pf-2.1).
 // Review threads have no `since` in GraphQL, so a thread comment published
 // before `since` is dropped here.
@@ -389,6 +391,8 @@ function feedbackOf(
       })),
   };
 }
+
+export type PullFeedback = NonNullable<ReturnType<typeof feedbackOf>>;
 
 export async function requirePrivateRepository(
   github: { repository(value: RepoRef): Promise<{ private?: boolean }> },
