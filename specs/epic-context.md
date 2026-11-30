@@ -193,9 +193,8 @@ is never a shared hosted service.
 
 1. The design SHALL state each threat and what stops it (D8).
 2. Each stop SHALL have a test.
-3. A session without epic context SHALL have the same sandbox, brief and
-   harness argv, byte for byte, as one with no context source, checked by a
-   test.
+3. A test SHALL check that a session without epic context has the sandbox,
+   brief and harness argv of one with no context source, byte for byte.
 
 #### Requirement EC11: Tests, the live proof and the docs
 
@@ -212,6 +211,8 @@ is never a shared hosted service.
 4. Examples SHALL use only `acme/*`, `research` and `team-context`.
 
 ## Design
+
+### D1. Shape
 
 `epicContextGate` decides, `sessionContext` gathers and `processContext`
 adds the result to the start, all in `src/app/workers/epic-context.ts`.
@@ -349,8 +350,7 @@ read-only; plugin parts and recent sessions come from `context.get`.
 
 ### D12. Risks
 
-- A skill the worker writes to its own task folder is not context and
-  reaches nothing.
+- A skill the worker writes to its task folder is not context.
 - A read folder holding a git checkout can hold hooks; it is read-only, and
   nothing Avoozl runs uses it as a work tree.
 
