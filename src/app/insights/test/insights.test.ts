@@ -14,6 +14,10 @@ import { finishTask, span } from "../../telemetry/record.ts";
 import { fixture } from "../../test/fixtures.ts";
 import { writeSpec } from "../../test/spec-fixture.ts";
 import { telemetryInsights } from "../insights.ts";
+import {
+  deliverNotifications,
+  queueNotifications,
+} from "../../tick/notifications.ts";
 import { retrosFolder, saveRetro } from "../retros.ts";
 import type { Store } from "../../store/store.ts";
 import { found } from "../../test/view-shapes.ts";
@@ -59,6 +63,11 @@ interface InsightsView {
     inFlight: number;
     loop: boolean;
     main: { state: string };
+    unsent: {
+      count: number;
+      oldestAt: string | null;
+      oldestAgeSeconds: number;
+    };
   };
   rework: { finished: number };
 }
@@ -324,6 +333,50 @@ test("insights.view has the top strip, and refuses another range", async (t) => 
   );
 });
 
+test("unsent notices show in the strip, and past an hour as a Needs you row", async (t) => {
+  const { root, store } = fixture(t),
+    ops = new Operations(store, {
+      workspaceRoot: root,
+      configDirectory: path.join(root, "machine"),
+    }),
+    now = Date.now(),
+    notice = (n: number) => ({
+      channel: "failure",
+      task: `t-${n}`,
+      title: `Failed ${n}`,
+    }),
+    view = async () => ({
+      unsent: (await ops.execute<InsightsView>("insights.view", {})).strip
+        .unsent,
+      rows: (
+        await ops.execute<{ items: { id: string; title: string }[] }>(
+          "conflicts.view",
+          {},
+        )
+      ).items.filter((item) => item.id === "notifications-unsent"),
+    });
+  assert.deepEqual(await view(), {
+    unsent: { count: 0, oldestAt: null, oldestAgeSeconds: null },
+    rows: [],
+  });
+  queueNotifications(store, [notice(1)], now - 30 * 60_000);
+  const fresh = await view();
+  assert.equal(fresh.unsent.count, 1);
+  assert.ok(fresh.unsent.oldestAgeSeconds >= 1800);
+  assert.deepEqual(fresh.rows, [], "under an hour is no Needs you row");
+  queueNotifications(store, [notice(2)], now - 2 * HOUR);
+  const old = await view();
+  assert.equal(old.unsent.count, 2);
+  assert.equal(old.rows.length, 1);
+  assert.equal(old.rows[0].title, "2 Avoozl notices were never sent");
+  // Once a sink takes them, both clear.
+  await deliverNotifications(store, [{ id: "hook", push: async () => {} }]);
+  assert.deepEqual(await view(), {
+    unsent: { count: 0, oldestAt: null, oldestAgeSeconds: null },
+    rows: [],
+  });
+});
+
 test("the main check state reads the line watch: passing, stopped or unknown", async (t) => {
   const { root, store } = fixture(t),
     ops = new Operations(store, {
@@ -485,6 +538,27 @@ test("avoozl insights prints the strip, the charts' numbers and each burndown", 
     burndown: [],
     ...insights(fixture(t).store, { days: 7, now: NOW }),
   });
+  assert.equal(
+    empty[0],
+    "Needs you 0 · In flight 0 · Ready 0 · Main not read yet · Autopilot off",
+  );
   assert.ok(empty.includes("Rework: no finished tasks"));
+  const unsent = insightsText({
+    range: { days: 7, spec: null, repo: null },
+    strip: {
+      needsYou: 1,
+      inFlight: 0,
+      ready: 0,
+      main: { state: "unknown" },
+      loop: false,
+      unsent: { count: 3, oldestAgeSeconds: 7200 },
+    },
+    burndown: [],
+    ...insights(fixture(t).store, { days: 7, now: NOW }),
+  });
+  assert.equal(
+    unsent[0],
+    "Needs you 1 · In flight 0 · Ready 0 · Main not read yet · Autopilot off · Unsent notices 3, oldest 2 h",
+  );
   assert.ok(empty.includes("  No task list changed in this range."));
 });

@@ -1902,6 +1902,10 @@ export function processSteps(
 // issue's author (R10.6) or an intake source (R50.2). It names no
 // repository, so a plans-repo brief cannot leak the planning one (R28.7).
 function outsideSource(task: BriefTask | null | undefined) {
+  // A labeled pull request's head holds its author's commits from before
+  // the claim (rule 11.12): they are part of the change.
+  if (task?.labeledPull)
+    return `pull request #${task.labeledPull.number}, opened by an outside author. Its head, which this branch starts from, holds that author's commits: review them as part of the change`;
   if (task?.github?.origin === "issue") return "a GitHub issue";
   if (task?.intake) return "an incoming item";
   return null;
@@ -2444,17 +2448,30 @@ const roleBindings = (
     (b) => b.taskId === taskId && b.role === role && b.source === "tick",
   );
 
+// A review role's approval stands across Avoozl's own clean merges of the
+// base that left the task's change as it was (`sameChange`); the checks
+// role judges every commit again.
 const approvedOn = (
   delivery: Delivery,
   roleId: string,
   commit: string | undefined,
-) =>
+): boolean =>
   (delivery.verifications || []).some(
     (v) =>
       entryRole(v) === roleId &&
       v.commit === commit &&
       v.outcome === "accepted",
-  );
+  ) ||
+  (roleId !== "checks" &&
+    (delivery.rebases || []).some(
+      (r) =>
+        isRecord(r) &&
+        r.sameChange === true &&
+        r.to === commit &&
+        typeof r.from === "string" &&
+        r.from !== commit &&
+        approvedOn(delivery, roleId, r.from),
+    ));
 
 const roleFailures = (
   delivery: Delivery,
@@ -2745,10 +2762,21 @@ export function reconcileVerifications(
             updatedAt: at,
           };
         }
-        if (step !== "exhausted") continue;
+        // A review with no verdict within the time box ends, whether Avoozl
+        // can read its session or not, and a new one opens: unlike a worker
+        // it changes no code, and a session Avoozl cannot read never reaches
+        // a check-in.
+        const timedOut =
+          script &&
+          now - Date.parse(binding.boundAt ?? "") >=
+            policy.timeboxMinutes * 60_000;
+        if (step !== "exhausted" && !timedOut) continue;
         record = {
           outcome: "failed",
-          cause: `review ${roleId} missed ${unanswered} check-ins without a verdict`,
+          cause:
+            step === "exhausted"
+              ? `review ${roleId} missed ${unanswered} check-ins without a verdict`
+              : `review ${roleId} sent no verdict within its ${policy.timeboxMinutes}-minute time box`,
         };
       }
       const entry = {
@@ -3284,7 +3312,39 @@ export async function rebaseForIntegration(
     );
   }
   const head = await inTask(["rev-parse", "HEAD"]);
-  return head === commit ? null : { head, onto: target, how: "merge" };
+  if (head === commit) return null;
+  return {
+    head,
+    onto: target,
+    how: "merge",
+    sameChange: await sameChange(repository.root, target, commit, head),
+  };
+}
+
+// Whether a clean merge of `target` into `commit` left the task's own change
+// as it was: its diff from where it forked equals the new head's diff from
+// `target`, hunk positions aside. Any doubt reads as changed.
+async function sameChange(
+  root: string,
+  target: string,
+  commit: string,
+  head: string,
+) {
+  // Hunk headers and index lines move with the base; the lines do not.
+  const change = (from: string, to: string) =>
+    git(root, ["diff", "--no-color", "--no-ext-diff", from, to]).then((text) =>
+      text
+        .split("\n")
+        .filter((line) => !/^(@@|index )/.test(line))
+        .join("\n"),
+    );
+  try {
+    const fork = await git(root, ["merge-base", target, commit]),
+      before = await change(fork, commit);
+    return before !== "" && before === (await change(target, head));
+  } catch {
+    return false;
+  }
 }
 
 // Integrate each verified commit into the repository's integration branch (its
@@ -3348,7 +3408,13 @@ export async function integrateVerified(
           commit: rebased.head,
           rebases: [
             ...(delivery.rebases || []),
-            { from: delivery.commit, to: rebased.head, onto: rebased.onto, at },
+            {
+              from: delivery.commit,
+              to: rebased.head,
+              onto: rebased.onto,
+              sameChange: rebased.sameChange,
+              at,
+            },
           ],
           updatedAt: at,
         };

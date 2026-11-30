@@ -141,6 +141,7 @@ export const APP_OPERATIONS = new Set([
   "conflicts.settle",
   "delivery.retry",
   "verify.allow",
+  "pull.runAnyway",
   "task.start",
   "flow.runAnyway",
   "flow.stop",

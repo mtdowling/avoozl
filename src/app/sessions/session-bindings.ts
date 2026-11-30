@@ -390,6 +390,50 @@ export function listSessionBindings(store: Store) {
   return store.list<SessionBinding>("session_bindings").reverse();
 }
 
+// Close each binding whose session is over though no status said so: its
+// task is gone from the snapshot, or a newer binding holds its slot (a lane's
+// chat moved on to the next task or round). In flight then drops it and the
+// tick stops reading it. Its report, if any, stays its outcome. Returns the
+// closed bindings' IDs.
+export function closeStaleBindings(
+  store: Store,
+  data: Pick<Snapshot, "tasks">,
+  now = Date.now(),
+) {
+  const tasks = new Set(data.tasks.map((task) => task.id)),
+    rows = store.list<SessionBinding>("session_bindings"),
+    // Only a task's work has a delivery; a responder's binding names its
+    // discussion, which is never a task.
+    delivered = new Set(
+      store
+        .list<{ taskId?: string }>("task_deliveries")
+        .map((row) => row.taskId),
+    ),
+    newest = new Map<string, string>(),
+    closed: string[] = [];
+  for (const row of rows)
+    if ((row.boundAt ?? "") > (newest.get(row.slot) ?? ""))
+      newest.set(row.slot, row.boundAt ?? "");
+  for (const row of rows) {
+    if (FINAL_STATUSES.has(row.status ?? "")) continue;
+    const why =
+      !tasks.has(row.taskId) && delivered.has(row.taskId)
+        ? "task-gone"
+        : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
+          ? "superseded"
+          : null;
+    if (!why) continue;
+    store.put("session_bindings", {
+      ...row,
+      status: "closed",
+      statusAt: new Date(now).toISOString(),
+      closedFor: why,
+    });
+    closed.push(row.id);
+  }
+  return closed;
+}
+
 const AGENT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const LANE = /^(?:worker|reviewer)-[0-9]{1,2}$/;
 

@@ -183,7 +183,13 @@ export function publicTaskName(
     ),
     planPrivate =
       Boolean(issue?.repository) && stored(issue?.repository) !== false;
-  if (!planId || !planPrivate || stored(repository) === true) return null;
+  // A spec issue in the target repository shows wherever the pull request
+  // does, so the readable ID may show there too.
+  const sameRepository =
+    String(issue?.repository ?? "").toLowerCase() ===
+    String(repository).toLowerCase();
+  if (!planId || !planPrivate || sameRepository || stored(repository) === true)
+    return null;
   const salt =
     (workspaceRoot && planningIdentity(workspaceRoot).namespace) ||
     `${issue?.repository}#${issue?.number}`;

@@ -36,6 +36,26 @@ whose unchanged behavior must become acceptance criteria on every leaf.
 Keep approval in Git on the specs branch. Write the spec as Markdown with
 `repo` and optional `category` front matter.
 
+## Say each thing once
+
+A spec is as short as the change allows. Each fact lives in one part of the
+spec, and the other parts point to it by its ref.
+
+| Part | Holds | Leaves out |
+| --- | --- | --- |
+| Requirements | What must be true, one line per criterion. | User stories, function names. |
+| Design | Choices the code does not make obvious: a data shape, a trust rule, a hard edge case. | A restated requirement, a list of files to touch. |
+| Tasks | Where the work goes, and bullets a check can test. | Requirement text; point to `[R1.2]` instead. |
+
+- Write a rule that belongs in another doc, such as
+  `docs/github-workflow.md`, into that doc from a task. Link the rule from
+  the spec, and never paste its text.
+- Skip a design section when its requirement says it all.
+- Leave out Words, Scope and Out of scope sections unless one line keeps a
+  builder from going wrong.
+- Aim for 150 to 300 lines. Over 400, cut the repeats or split the spec.
+- Before you push, read each section and delete any fact stated elsewhere.
+
 ### Single file
 
 The one file starts with the front matter:
@@ -57,12 +77,13 @@ repo: app
 
 ### 1. Configuration loader
 
-Validate keys before applying the settings.
+An unknown key warns and the load goes on, so an older build still reads a
+newer file.
 
 ## Tasks
 
-- [ ] `cfg-1` Read the config file [R1.1] (§1)
-  - A missing file yields defaults.
+- [ ] `cfg-1` Read the config file in `src/config.ts` [R1.1] (§1)
+  - A loader test covers R1.1.
 ```
 
 ### Kiro folder
@@ -78,8 +99,8 @@ repo: app
 
 ## Phase 1: Configuration
 
-- [ ] `cfg-1` Read the config file [R1.1] (§1)
-  - A missing file yields defaults.
+- [ ] `cfg-1` Read the config file in `src/config.ts` [R1.1] (§1)
+  - A loader test covers R1.1.
 ```
 
 ## Task list
@@ -94,9 +115,9 @@ in `tasks.md` the `###` phases are `##`:
 
 - [ ] `cfg-1` Load and validate configuration [R1] (§1)
   - [ ] `cfg-1.1` Read the config file [R1.1] (§1)
-    - A missing file yields defaults.
+    - A loader test covers R1.1.
   - [ ] `cfg-1.2` Report unknown keys [R1.2] (§1)
-    - An unknown key is reported with its path.
+    - A loader test covers R1.2.
 - [ ] `cfg-2` Check the loader on every platform (**PARALLEL**)
   - [ ] `cfg-2.1` Linux
     - The loader test passes on Linux.

@@ -69,6 +69,8 @@ test("a reviewer is asked to check in, then retried, so the graph never hangs", 
       version: 1,
       delivery: {
         retries: 1,
+        // Long, so the check-ins below decide alone.
+        timeboxMinutes: 10080,
         checkInMinutes: 10,
         missedCheckIns: 1,
         reviewers: [
@@ -170,6 +172,49 @@ test("a reviewer is asked to check in, then retried, so the graph never hangs", 
   const decided = await run(both);
   assert.equal(deliveryOf(store, "a").state, "decision");
   assert.deepEqual(decided.dispatch, []);
+});
+
+test("a review with no verdict within the time box ends and opens again, even unread", async (t) => {
+  // Nearby inputs: an unread reviewer inside the time box, and a tick
+  // without a roster, which judges nothing.
+  const { store, ops, root } = setup(t, {
+    tasks: [leaf("a")],
+    repository: { checks: [] },
+  });
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({
+      version: 1,
+      delivery: { retries: 1, timeboxMinutes: 30 },
+    }),
+  );
+  await workerDone(ops, "a", "w-1");
+  await tick(ops);
+  await bind(ops, "a", "v-1", "review:review", 1);
+  // The roster lists the worker only: Avoozl cannot read the reviewer.
+  const unread = () =>
+    ops.execute<Tick>("workspace.tick", {
+      sessions: [{ target: "w-1", status: "idle" }],
+    });
+  age(store, "v-1", 29);
+  assert.deepEqual((await unread()).dispatch, [], "inside the time box");
+  age(store, "v-1", 31);
+  assert.deepEqual(
+    (await ops.execute<Tick>("workspace.tick", {})).dispatch,
+    [],
+  );
+  const retried = await unread();
+  assert.deepEqual(
+    retried.dispatch.map((d) => [d.role, d.attempt]),
+    [["review:review", 2]],
+  );
+  assert.equal(retried.stalled, undefined, "the ended review is not waited on");
+  const delivery = deliveryOf(store, "a");
+  assert.equal(delivery.state, "done", "the worker's commit still waits");
+  assert.match(
+    delivery.verifications.at(-1)?.cause ?? "",
+    /review review sent no verdict within its 30-minute time box/,
+  );
 });
 
 // The worker's done report, then Avoozl's own check run on its commit.

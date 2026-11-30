@@ -11,7 +11,7 @@ import { principalAllows } from "../executors/kirocrew/app-backend.ts";
 import { classifyOperation } from "../api/operation-table.ts";
 import { readyLeaves } from "../delivery/delivery.ts";
 import { specOf } from "../api/page-views.ts";
-import { tickLogEntry } from "../tick/tick.ts";
+import { TICK_LOG_LINES, tickLogEntry } from "../tick/tick.ts";
 import { fixture, snapshot } from "./fixtures.ts";
 import type { GraphView } from "./view-shapes.ts";
 
@@ -174,6 +174,42 @@ test("tick log lines carry a time and a level, newest first", async (t) => {
     tickLogEntry({ outcome: "error", error: "boom" }).text,
     "Failed: boom",
   );
+  const stalled = tickLogEntry({
+    outcome: "stalled",
+    stalled: { sessions: ["avoozl_a"], claims: ["b"] },
+  });
+  assert.equal(stalled.level, "warn");
+  assert.match(stalled.text, /cannot read avoozl_a.*no progress on b/);
+});
+
+test("the tick log rotates at its line bound and keeps three older files", async (t) => {
+  // Nearby inputs: a log under the bound, which only grows.
+  const { store, ops } = workspace(t);
+  const dir = path.dirname(path.resolve(store.filename)),
+    file = (n = 0) =>
+      path.join(dir, n ? `tick-log.${n}.jsonl` : "tick-log.jsonl"),
+    lines = (n = 0) =>
+      fs.readFileSync(file(n), "utf8").split("\n").filter(Boolean).length;
+  await ops.execute("workspace.tick", {});
+  assert.equal(lines(), 1, "under the bound the log only grows");
+  for (let n = 1; n <= 4; n++) {
+    fs.writeFileSync(
+      file(),
+      `${JSON.stringify({ at: `2026-01-0${n}T00:00:00.000Z`, outcome: "ok" })}\n`.repeat(
+        TICK_LOG_LINES,
+      ),
+    );
+    await ops.execute("workspace.tick", {});
+  }
+  assert.equal(lines(), 1);
+  assert.equal(lines(1), TICK_LOG_LINES);
+  assert.equal(lines(3), TICK_LOG_LINES);
+  assert.equal(fs.existsSync(file(4)), false, "the oldest file goes");
+  const log = await ops.execute<Items<Line>>("workspace.tick.log", {
+    limit: 3,
+  });
+  assert.equal(log.items.length, 3, "the card reads past the newest file");
+  assert.equal(log.items[1].at, "2026-01-04T00:00:00.000Z");
 });
 
 test("activity.recent lists task events newest first", async (t) => {

@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { harnessPage } from './browser/harness-page.ts'
+import { flightTab } from './browser/in-flight-nav.ts'
 
 const state = harnessPage('Delivery lane', { hostCss: process.env.AVOOZL_HOST_CSS })
 const { skip } = state
@@ -27,6 +28,7 @@ async function openDelivery(width: number) {
   // On a phone the menu stays open on In flight's filters; shut it to see the state.page.
   if (width <= PHONE)
     await state.page.evaluate(`(() => { if (document.querySelector('[data-top-rail-list]')) document.querySelector('[data-top-rail-bar]').click(); return true })()`)
+  await flightTab(state.page, 'lanes')
   await state.page.until(`document.querySelectorAll('[data-lane-columns] > section').length > 0`, 30000)
   await state.page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))')
   return state.page.evaluate<{ board: number; columns: number; lanes: number; rows: number; outside: string[]; sideways: boolean }>(`(() => {

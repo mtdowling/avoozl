@@ -5,7 +5,7 @@
     "login": "acme-alice",
     "defaultBranch": "main",
     "labels": {
-      "require": ["avoozl:ready"]
+      "execute": ["avoozl:ready"]
     }
   },
   "origin": {

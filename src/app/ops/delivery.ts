@@ -1,5 +1,6 @@
 // Operations of one feature: name, class, MCP policy and handler.
 import { retryDelivery } from "../delivery/delivery.ts";
+import { runAnyway } from "../specs/labeled-pulls.ts";
 import { type IntegrateInput, integrateRun } from "../git/git.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
 import {
@@ -262,6 +263,19 @@ export const entries = [
     },
   },
 
+  // A person's Run anyway for a labeled pull request the run gate holds:
+  // that exact head runs (workflow v1 rule 11.10).
+  {
+    name: "pull.runAnyway",
+    class: "protect",
+    github: "check-in",
+    policy: notOnMcp("Running an outside author's code is a person's call."),
+    handler(this: Operations, { input }: OperationCall) {
+      const result = runAnyway(this.store, input ?? {});
+      if (!result.ok) fail(String(result.error), 409);
+      return result;
+    },
+  },
   {
     name: "delivery.retry",
     class: "protect",
