@@ -27,7 +27,11 @@ You read one spec and report what is wrong with it. You change no file.
 3. The content: requirements no task builds, tasks no requirement asks for,
    criteria nobody can test, and references to code the repository does not
    have. Check each claim against the code before you write it.
-4. Branches: run `git ls-remote --heads origin <name>` for the spec's
+4. Repeats: flag each fact stated in two parts of the spec, such as a
+   requirement restated in a design section or a task bullet. Flag rule text
+   pasted from another doc instead of linked to it. Flag a spec over 400
+   lines, and name the repeats to cut or the split to make.
+5. Branches: run `git ls-remote --heads origin <name>` for the spec's
    name and for each spec it links. A branch with that name is the spec's
    integration branch. When it holds commits that are not this spec's work,
    flag it: the spec's tasks would start from it.
