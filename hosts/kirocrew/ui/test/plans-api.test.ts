@@ -10,6 +10,7 @@ import {
   approveBlocker,
   groupByCategory,
   progressPercent,
+  progressText,
   rowActions,
   location,
   plansClient,
@@ -159,6 +160,8 @@ test('progress is done over total, and no tasks is not 0%', () => {
   assert.equal(progressPercent({ total: 0, done: 0 }), null)
   assert.equal(progressPercent({ total: 3, done: 1 }), 33)
   assert.equal(progressPercent({ total: 4, done: 4 }), 100)
+  assert.equal(progressText({ total: 7, done: 3 }), '3 of 7 done · 43%')
+  assert.equal(progressText({ total: 0, done: 0 }), 'No tasks')
 })
 
 test('row buttons follow the row', () => {

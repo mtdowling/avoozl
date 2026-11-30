@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { specIssuesInput } from '../src/settings-api.ts'
 import { findChrome, type Harness, type Page } from './browser/chrome.ts'
 import { withChrome } from './browser/harness-page.ts'
-import { inFlight } from './browser/in-flight-nav.ts'
+import { flightTab, inFlight } from './browser/in-flight-nav.ts'
 
 test('the Spec issues panel sends labels and stale hours, and blank fields clear them', () => {
   assert.deepEqual(specIssuesInput({ require: 'avoozl, ready', exclude: '', execute: '', staleHours: '6' }), {
@@ -32,10 +32,13 @@ withChrome(chrome, (got) => ({ harness, page } = got))
 test('In flight lists each claim branch and each lane', { skip }, async () => {
   await page.open(harness.url({ page: 'app', claims: '1' }), { width: 1280, height: 900 })
   await inFlight(page)
-  await page.until(`document.querySelectorAll('[data-claim-row]').length === 2 && document.querySelectorAll('[data-lane-row]').length === 3`, 30000)
+  // Claims are on the Sessions tab, lanes on the Lanes tab.
+  await page.until(`document.querySelectorAll('[data-claim-row]').length === 2`, 30000)
   const claims = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-claim-row]')].map((row) => row.textContent)`)
   assert.match(claims[0], /Claimed.*Task a1.*this runner · acme\/recipe-box · head a1b2c3d · 2 h old/)
   assert.match(claims[1], /Stale.*Task a2.*another runner.*30 h old/)
+  await flightTab(page, 'lanes')
+  await page.until(`document.querySelectorAll('[data-lane-row]').length === 3`, 30000)
   const lanes = await page.evaluate<{ text: string; open: boolean; copy: boolean }[]>(
     `[...document.querySelectorAll('[data-lane-row]')].map((row) => ({ text: row.textContent, open: Boolean(row.querySelector('[data-lane-open]')), copy: Boolean(row.querySelector('[data-copy-attach]')) }))`,
   )

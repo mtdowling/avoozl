@@ -8,6 +8,7 @@
   --muted: #666;
   --border: #ddd;
   --accent: #2563eb;
+  --accent-fg: #fff;
   --danger: #c62828;
   --warn: #b7791f;
   --aim: #7c3aed;
@@ -25,6 +26,7 @@
   --muted: #9aa0aa;
   --border: #333844;
   --accent: #60a5fa;
+  --accent-fg: #000;
   --danger: #ef5350;
   --warn: #e0a73a;
   --aim: #a78bfa;
