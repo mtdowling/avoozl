@@ -35,14 +35,18 @@ export async function finishLanded(
   }: Where & { repository: Repository; entry: Entry; candidate: string },
 ) {
   const tasks = new Map(store.read().tasks.map((task) => [task.id, task])),
-    issues = taskIds(entry)
-      .map((id) => tasks.get(id))
-      .filter((task) => task?.labeledIssue);
+    landed = taskIds(entry).map((id) => tasks.get(id)),
+    issues = landed.filter((task) => task?.labeledIssue);
   // A labeled issue's landing record is the issue closing (rule 11.3): its
   // pull request's `Closes #<n>` closes it in `pr` mode, and in `direct`
   // mode Avoozl checks the issue again and closes it with a comment naming
   // the commit (rule 11.4).
-  if (issues.length) {
+  // A labeled pull request's landing record is its pull request merged
+  // (rule 11.14): there is no box to tick.
+  const pull = landed.some((task) => task?.labeledPull);
+  if (pull) {
+    // Nothing to record beyond the merge.
+  } else if (issues.length) {
     if (repository.landing === "direct")
       for (const task of issues)
         if (

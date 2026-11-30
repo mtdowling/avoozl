@@ -443,6 +443,15 @@ export async function claimDispatches<
       sha: claim.head,
       own: true,
     });
+    // A labeled pull request's worktree starts on its claim branch at the
+    // pull request's head, which the base does not hold (rule 11.7).
+    if (task.labeledPull && repository.root)
+      try {
+        await syncClaimBranch(repository.root, claim.branch);
+      } catch (error) {
+        failed(repository.github, error);
+        continue;
+      }
     kept.push(dispatch);
   }
   return { dispatches: kept, errors };
