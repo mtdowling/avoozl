@@ -334,8 +334,12 @@ how much of that login's limit it used.
    provider).
 5. The GitHub calls table SHALL show calls per token login beside the
    per-source rows.
-6. Activity SHALL record each new token: provider, host, job, repository,
-   token login, `granted` and `expiresAt`, and never the token.
+6. Activity SHALL record a change in a token's state for one host,
+   repository or owner, and job: its first token, a new provider, login or
+   `granted`, and its loss when a call is refused. The row SHALL hold the
+   provider, host, job, repository, token login, `granted` and
+   `expiresAt`, and never the token. A new token from the same source SHALL
+   add no row.
 
 #### Requirement PC10: Who GitHub shows
 
@@ -839,8 +843,9 @@ github.com · acme, acme-labs: signed in through acme-github as acme-bot[bot] (p
 github.com · everything else: signed in with gh as octo-dev (full access) · no expiry
 ```
 
-and its usage table has a login column (PC9.5). Activity gets one row per
-new token (PC9.6).
+and its usage table has a login column (PC9.5). Activity gets one row when a
+token's state changes (PC9.6): the `githubCredentials` meta keeps each host,
+scope and job's last source, so a fresh token on each tick adds nothing.
 
 ### D12. Who GitHub shows
 
@@ -976,7 +981,7 @@ they never collide with the IDs of the other specs.
   - Tests: with a plugin, `currentUser()` returns the reply's `login` with no `GET /user`; `personLogin()` returns `person`; each place in D12's table uses `personOf` and, with no `person`, waits with one Needs you item; the spec issue's assignee uses `person`; with `gh`, both are the `GET /user` login; a `login` equal to the person's own login changes no approval or grant decision; a commit Avoozl makes and pushes with a plugin token has the author and committer of the person's git config, whatever `login` and `person` say, and an approval commit counts by its author email.
   - `personLogin()` on `GitHubClient` and `personOf` in `src/app/github/github.ts`; the callers in D12's table.
 - [x] `pc-4.2` Counting and pacing per login, after pc-1.4 [PC9.1 to PC9.3, PC9.6] (§D11)
-  - Tests: a primary limit seen on `acme-bot[bot]` holds its calls and not `octo-dev`'s; pacer windows count one login's writes; a new token for the same login hits the response cache; the `githubRate` meta keeps per-login entries, merged across processes; each new token writes one Activity row with provider, host, job, repository, login, `granted` and `expiresAt` and no token.
+  - Tests: a primary limit seen on `acme-bot[bot]` holds its calls and not `octo-dev`'s; pacer windows count one login's writes; a new token for the same login hits the response cache; the `githubRate` meta keeps per-login entries, merged across processes; a first token writes one Activity row with provider, host, job, repository, login, `granted` and `expiresAt` and no token; five more ticks with the same source write none; a new login writes one, and a refusal writes one for the lost token.
   - `RateState`, `WritePacer` and the response cache keyed by login.
 - [x] `pc-4.3` Settings and the pick, after pc-1.2, pc-2.1, pc-4.2 [PC2.3, PC2.5, PC2.6, PC8.1 to PC8.3, PC9.4, PC9.5] (§D3, §D11)
   - UI tests from fixtures: Settings > Plugins, the approval view and Add plugin show "acme-github will sign Avoozl in to github.com for acme, acme-labs" and that every GitHub call there uses its tokens; the clash item shows **Use this one** per plugin and `plugin.credentials.pick` is refused over MCP and for an app token; Settings > GitHub shows D11's two sign-in lines, one per owner group, the token's remaining life, **broader than asked** jobs, and a login column in the calls table.
