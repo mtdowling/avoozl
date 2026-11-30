@@ -1,10 +1,10 @@
-// Feedback items in `pr_feedback` (pf-2.2, pf-3.1): keys, one row per item, edits
-// after delivery, empty reviews, and the demo rows' shape.
+// Feedback items in `pr_feedback` (pf-2.2, pf-3.1, pf-3.2): keys, one row per
+// item, edits after delivery, empty reviews, the demo rows' shape, and routing.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
-import type { PullFeedback } from "../../github/github.ts";
+import test, { type TestContext } from "node:test";
+import type { IssueFeedback, PullFeedback } from "../../github/github.ts";
 import { POSTED } from "../../github/github-posted.ts";
 import { loadLayeredConfig } from "../../settings/layered-config.ts";
 import { Store } from "../../store/store.ts";
@@ -22,7 +22,7 @@ import {
 
 const REPO = "example/code",
   SOURCE = { kind: "pull", number: 41 } as const,
-  OWNER = { taskId: "sample-task", spec: "config" },
+  OWNER = { kind: "pull", branch: "avoozl/config/sample-task" } as const,
   // Every author counts as a writer, for the tests of keying alone.
   COUNT = async () => "writer" as const;
 const written = (body: string, at: string, editedAt: string | null = null) => ({
@@ -398,4 +398,177 @@ test("feedback.bots is checked when .avoozl.json loads", () => {
   assert.throws(load, /feedback\.bots must be a list/);
   write({ users: [] });
   assert.throws(load, /feedback\.users/);
+});
+
+// Routing (pf-3.2, §D5). Spec `parser` has p-1, p-2, p-3 and the done p-9;
+// spec `other` has q-1; issue-7 is a labeled issue's task.
+function routed(t: TestContext) {
+  const { store } = fixture(t),
+    data = store.read(),
+    task = (id: string, planId?: string, status = "planned") => ({
+      ...data.tasks[0],
+      id,
+      ...(planId ? { planId } : {}),
+      status,
+    });
+  store.write({
+    ...data,
+    revision: data.revision + 1,
+    tasks: [
+      ...data.tasks,
+      task("p-1", "parser"),
+      task("p-2", "parser"),
+      task("p-3", "parser"),
+      task("p-9", "parser", "accepted"),
+      task("q-1", "other"),
+      task("issue-7"),
+    ],
+  });
+  return store;
+}
+const ISSUE = { kind: "issue", number: 7 } as const,
+  SPEC = { kind: "spec", spec: "parser" } as const;
+const onIssue = (...bodies: string[]): IssueFeedback => ({
+  number: 7,
+  updatedAt: "2026-11-25T10:00:00Z",
+  comments: bodies.map((body, index) =>
+    comment(String(index + 1), "dana", "User", { body }),
+  ),
+});
+const where = (store: Store) =>
+  store
+    .list<FeedbackRow>("pr_feedback")
+    .map((row) => [row.id, row.taskId, row.state])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+test("an item on a task's pull request goes to that task, and a labeled issue's comment goes to issue-<n>", async (t) => {
+  const store = routed(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([comment("1", "dana")]),
+    counter(),
+    { kind: "pull", branch: "avoozl/parser/p-1" },
+  );
+  assert.equal(
+    store.get<FeedbackRow>("pr_feedback", "example/code#comment:1")?.spec,
+    "parser",
+  );
+  await keepFeedback(
+    store,
+    "example/other",
+    ISSUE,
+    onIssue("Fix it."),
+    counter(),
+    { kind: "labeled" },
+  );
+  assert.deepEqual(where(store), [
+    ["example/code#comment:1", "p-1", "pending"],
+    ["example/other#comment:1", "issue-7", "pending"],
+  ]);
+  // A pull request whose head is no claim branch is not a task's.
+  assert.deepEqual(
+    await keepFeedback(
+      store,
+      "example/third",
+      SOURCE,
+      conversation([comment("1", "dana")]),
+      counter(),
+      { kind: "pull", branch: "feature/parser" },
+    ),
+    [],
+  );
+});
+
+test("a spec issue comment holding a task ID goes to that task, and two IDs go to both", async (t) => {
+  const store = routed(t);
+  await keepFeedback(
+    store,
+    REPO,
+    ISSUE,
+    onIssue("In `p-2`, accept `colour`.", "Both `p-1` and `` p-3 `` need it."),
+    counter(),
+    SPEC,
+  );
+  assert.deepEqual(where(store), [
+    ["example/code#comment:1@p-2", "p-2", "pending"],
+    ["example/code#comment:2@p-1", "p-1", "pending"],
+    ["example/code#comment:2@p-3", "p-3", "pending"],
+  ]);
+  assert.deepEqual(
+    store
+      .list<FeedbackRow>("pr_feedback")
+      .map((row) => row.spec)
+      .sort(),
+    ["parser", "parser", "parser"],
+  );
+});
+
+test("a bare ID, an ID inside a fence, and another spec's ID leave the comment on the spec", async (t) => {
+  const store = routed(t);
+  await keepFeedback(
+    store,
+    REPO,
+    ISSUE,
+    onIssue(
+      "p-2 is wrong.",
+      "Run this:\n\n```\n`p-2`\n```\n",
+      "See `q-1`.",
+      "~~~~\n```\n`p-2`\n~~~~",
+    ),
+    counter(),
+    SPEC,
+  );
+  assert.deepEqual(where(store), [
+    ["example/code#comment:1", null, "spec"],
+    ["example/code#comment:2", null, "spec"],
+    ["example/code#comment:3", null, "spec"],
+    ["example/code#comment:4", null, "spec"],
+  ]);
+  assert.deepEqual(pendingFeedback(store, "p-2"), []);
+  // An edit that names a task moves the comment to it.
+  await keepFeedback(
+    store,
+    REPO,
+    ISSUE,
+    onIssue("`p-2` is wrong."),
+    counter(),
+    SPEC,
+  );
+  assert.deepEqual(where(store).slice(0, 1), [
+    ["example/code#comment:1@p-2", "p-2", "pending"],
+  ]);
+  assert.equal(store.get("pr_feedback", "example/code#comment:1"), null);
+});
+
+test("an item on a done task is after-done, and the task stays done with no worker started", async (t) => {
+  const store = routed(t);
+  await keepFeedback(
+    store,
+    REPO,
+    SOURCE,
+    conversation([comment("1", "dana")]),
+    counter(),
+    { kind: "pull", branch: "avoozl/parser/p-9" },
+  );
+  await keepFeedback(
+    store,
+    REPO,
+    ISSUE,
+    onIssue("`p-9` too."),
+    counter(),
+    SPEC,
+  );
+  assert.deepEqual(where(store), [
+    ["example/code#comment:1", "p-9", "after-done"],
+    ["example/code#comment:1@p-9", "p-9", "after-done"],
+  ]);
+  assert.deepEqual(pendingFeedback(store, "p-9"), []);
+  assert.equal(
+    store.read().tasks.find((task) => task.id === "p-9")?.status,
+    "accepted",
+  );
+  assert.deepEqual(store.list("task_deliveries"), []);
+  assert.deepEqual(store.list("landing_queue"), []);
 });

@@ -162,6 +162,10 @@ function parseClaimRef(ref: Ref | null | undefined): Claim | null {
     : null;
 }
 
+// The claim a branch name such as a pull request's head is, or null.
+export const claimOfBranch = (branch: string) =>
+  parseClaimRef({ ref: `refs/heads/${branch}` });
+
 // Every claim branch of one GitHub repository, from one matching-refs read.
 async function readClaims(github: ClaimGitHub, repository: string) {
   const refs = await github.branchesUnder?.(repository, PREFIX);
