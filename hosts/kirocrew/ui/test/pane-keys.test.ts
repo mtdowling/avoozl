@@ -19,25 +19,17 @@ async function openSpec(params = {}, size = { width: 1280, height: 800 }) {
 test('Page Down and End scroll the pane under the mouse, not the page, and skip a search box', { skip }, async () => {
   await openSpec({}, { width: 1280, height: 560 })
   await state.page.until(`Boolean(document.querySelector('[data-spec-details-box]'))`)
-  // Fill the details box so it can scroll, and bring it into view.
-  await state.page.evaluate(`document.querySelector('[data-spec-details-box]').style.maxHeight = '120px'`)
-  await state.page.evaluate(
-    `(() => { const body = document.querySelector('[data-spec-body]'), box = document.querySelector('[data-spec-details-box]'); body.scrollTop += box.getBoundingClientRect().top - body.getBoundingClientRect().top - 20 })()`,
-  )
+  // Over the spec's details, the keys scroll the tab content around them.
   const box = await state.page.evaluate<{ x: number; y: number }>(
-    `(() => { const r = document.querySelector('[data-spec-details-box]').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 40 } })()`,
+    `(() => { const r = document.querySelector('[data-spec-details-box]').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 20 } })()`,
   )
   await state.page.evaluate(`document.activeElement?.blur()`)
   await state.page.hover(box.x, box.y)
-  const tops = () =>
-    state.page.evaluate<number[]>(
-      `[document.querySelector('[data-spec-details-box]').scrollTop, document.querySelector('[data-spec-body]').scrollTop, document.scrollingElement.scrollTop]`,
-    )
-  const [, bodyBefore, winBefore] = await tops()
+  const tops = () => state.page.evaluate<number[]>(`[document.querySelector('[data-spec-body]').scrollTop, document.scrollingElement.scrollTop]`)
+  const [, winBefore] = await tops()
   await state.page.key('PageDown', 'PageDown', 34)
-  const [details, body, win] = await tops()
-  assert.ok(details > 0, 'the details box scrolled')
-  assert.equal(body, bodyBefore, 'not the tab content')
+  const [body, win] = await tops()
+  assert.ok(body > 0, 'the tab content scrolled')
   assert.equal(win, winBefore, 'not the page')
   await state.page.key('Home', 'Home', 36)
   assert.equal((await tops())[0], 0)

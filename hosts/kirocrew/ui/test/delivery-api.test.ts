@@ -283,7 +283,7 @@ test('In flight is a nav entry with nav rail filters', async () => {
   assert.match(view, /<RailChips\s+id="epics"/)
   assert.doesNotMatch(view, /<select|FilterBar id=|Radar|driver/i)
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /tab === 'delivery' \? \(\s*<DeliveryView workspaceId=\{active\} \/>/)
+  assert.match(app, /tab === 'delivery' \? \(\s*<DeliveryView workspaceId=\{active\} section=\{flightSection\} \/>/)
   assert.match(app, /t\.key === 'delivery'/)
 })
 
