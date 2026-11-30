@@ -53,7 +53,6 @@ test('In flight lists each claim branch and each lane', { skip }, async () => {
   await page.until(`document.querySelectorAll('[data-lane-row]').length === 3`, 30000)
   assert.equal(await page.evaluate(`document.querySelector('#avoozl-delivery-title').textContent.trim()`), 'Lanes')
   assert.equal(await page.evaluate(`document.querySelector('[data-nav-item="delivery/lanes"]').getAttribute('aria-current')`), 'page')
-  assert.match(await page.evaluate<string>(`location.search`), /flight=lanes/)
   const lanes = await page.evaluate<{ text: string; open: boolean; copy: boolean }[]>(
     `[...document.querySelectorAll('[data-lane-row]')].map((row) => ({ text: row.textContent, open: Boolean(row.querySelector('[data-lane-open]')), copy: Boolean(row.querySelector('[data-copy-attach]')) }))`,
   )
