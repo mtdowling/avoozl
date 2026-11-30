@@ -128,10 +128,10 @@ Any other gateway route: `live-harness.sh api GET /api/...`.
 
 ## Limits
 
-- The app backend picks the workspace whose sessions it reads when it starts or
-  when the Avoozl page calls it. A workspace made later from the CLI is not read
-  until then, so the tick holds with `"held":{"reason":"unobserved"}`. Run
-  `live-harness.sh restart` after `avoozl init` and `workspace add`.
+- The app backend reads the sessions of every enabled workspace in the machine
+  catalog. It finds a workspace added from the CLI on the next tick of any
+  workspace it reads, or when the Avoozl page calls it. Until then the tick
+  holds with `"held":{"reason":"unobserved"}`, for at most 10 minutes.
 - Chats and `gh` use the machine's existing `gh` and Kiro sign-ins. The harness
   has its own dashboard token only.
 - A chat the tick opens in a folder (`Avoozl/<repository>`) gets no checkout

@@ -1516,7 +1516,10 @@ second system deciding what to claim, push or merge.
    check's name in `verify.checkTimeouts`. A check SHALL see only the
    environment a process needs to start and the names the repository lists
    in `checksEnv`, and never the push or GitHub credentials, even when
-   listed. Checks are the repository's; a task never names them.
+   listed. A task's check run SHALL also get `AVOOZL_TASK`, `AVOOZL_SPEC`
+   and `AVOOZL_START`, set by Avoozl; a run with no task SHALL get none of
+   them, even when listed. Checks are the repository's; a task never names
+   them.
 8. Approval SHALL be an approver's commit on the specs branch (Requirement
    114).
 
@@ -2670,7 +2673,9 @@ Order of one tick, per workspace (`src/app/tick/tick.ts`):
 8. **Read GitHub**: the open items read (§4.12), claim branches, and the
    label filters and assignees of the spec issues.
 9. **Hold** new dispatch until every live session this cron opened has been
-   observed.
+   observed, for at most 10 minutes per session. A session still unread
+   after that keeps its own lane and task, shows in Needs you, and makes the
+   tick's receipt `stalled`.
 10. **Respond** to discussions the policy names.
 11. **Dispatch.** Claim each ready leaf on origin, then return its start.
     Queue Avoozl's own check runs and plugin checks.
@@ -4912,7 +4917,11 @@ changed after approval.
 **S8, checks env.** Repository settings take `checksEnv`, and every check's
 environment is `checkEnvironment(env, allow)` in `src/app/git/git.ts`: the
 start-up names plus `checksEnv`, even when `checksEnv` is absent, and never
-the push or GitHub credentials.
+the push or GitHub credentials or `AVOOZL_TASK`, `AVOOZL_SPEC` and
+`AVOOZL_START`. A task's check run sets those three over it with `taskEnv`
+in `src/app/delivery/check-runs.ts`: the task's ID, its spec's path, and
+the start commit its claim's newest lease names, else the merge base the
+path check diffs from.
 
 | Choice | Why |
 | --- | --- |
@@ -4978,7 +4987,7 @@ repository: its local checkout, base branch and worktree root.
 
 **Creating sessions.** Only the tick opens worker and reviewer sessions, on
 this machine's lanes, each with a fixed header such as
-`Avoozl · <workspace> · worker 2`.
+`avoozl lane · <workspace> · worker 2`.
 
 **Linking tasks to sessions.** Each task stores its session bindings with role
 (`worker`, `review:<role id>`, `responder`, `assist` or `check-decide`) and
