@@ -17,6 +17,7 @@ import { emptySnapshot } from "../workspace/workspace.ts";
 import { sampleSpecs } from "./sample-specs.ts";
 import { specsDirectory } from "../specs/specs-path.ts";
 import { found } from "./view-shapes.ts";
+import type { FeedbackRow } from "../delivery/feedback-routing.ts";
 
 // One fake issue or pull request check, as the demo's GitHub holds them.
 interface DemoIssue {
@@ -78,7 +79,7 @@ function demoPaths(root: string) {
 
 // The sample's workspace configuration. Its home is the sample folder, so
 // no machine-wide Avoozl settings are read into it.
-function demoConfig(root: string) {
+export function demoConfig(root: string) {
   return workspaceConfig({
     workspace: root,
     home: root,
@@ -413,7 +414,7 @@ export function demoGitHub(sample = demoGitHubData()) {
     closingPullRequests: async () => [],
     pullRequest: async (_repo, n) => pull(n),
     pullRequestHeads: async () => [],
-    pullRequestFeedback: async () => null,
+    feedbackRead: async () => ({ pulls: {}, issues: {} }),
     pullRequestReviews: async () => [],
     listPullRequestReviewComments: async () => [],
     listPullRequestFiles: async () => [],
@@ -739,16 +740,46 @@ function seedState(store: Store, now: number) {
       exitCode: 1,
       startedAt: at(2),
     });
-    store.put("pr_feedback", {
-      id: review,
-      taskId: review,
-      repository: "app",
-      rounds: 1,
-      roundsFrom: 0,
-      strangers: {},
-      pull: { url: `https://github.com/${DEMO_REPOSITORY}/pull/22` },
-      last: { kinds: ["check"], at: at(1.5), to: "worker" },
-    });
+    const pull = `https://github.com/${DEMO_REPOSITORY}/pull/22`,
+      item = {
+        taskId: review,
+        spec: "recipe-import",
+        source: { kind: "pull", number: 22 },
+        author: "demo-owner",
+        role: "writer",
+        reason: null,
+        editedAfter: false,
+        answer: null,
+      } as const,
+      feedback: FeedbackRow[] = [
+        {
+          ...item,
+          id: `${DEMO_REPOSITORY}#line:2219`,
+          kind: "line",
+          at: at(1.6),
+          url: `${pull}#discussion_r2219`,
+          body: "Keep the old `colour` key working.",
+          path: "src/import.ts",
+          line: 88,
+          originalLine: 88,
+          commit: "3f2a1c9d0e7b5a6c4d3e2f1a0b9c8d7e6f5a4b3c",
+          outdated: false,
+          state: "delivered",
+          deliveredAt: at(1.5),
+        },
+        {
+          ...item,
+          id: `${DEMO_REPOSITORY}#comment:3104`,
+          kind: "comment",
+          at: at(0.5),
+          url: `${pull}#issuecomment-3104`,
+          body: "The import test still fails on Windows.",
+          commit: null,
+          state: "pending",
+          deliveredAt: null,
+        },
+      ];
+    for (const row of feedback) store.put("pr_feedback", row);
     const intake: [number, string, string][] = [
       [30, "Pantry photos crash the importer", "bug"],
       [31, "Dark mode for the meal grid", "idea"],

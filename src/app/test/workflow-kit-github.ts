@@ -8,6 +8,10 @@ import {
   landingSpecOf,
   readLabeledIssues,
 } from "../specs/labeled-issues.ts";
+import {
+  labeledPullRefusal,
+  readLabeledPulls,
+} from "../specs/labeled-pulls.ts";
 import { publishApproved, queuePublish } from "../specs/spec-publication.ts";
 import { armAutoMerge } from "../landing/pr-landing.ts";
 import { postReviewOutput } from "../delivery/review-output.ts";
@@ -25,7 +29,12 @@ export const STOPPER = "acme-maintainer";
 export interface GitHubCase {
   runner: {
     login: string;
-    labels?: { require?: string[]; exclude?: string[]; stop?: string };
+    labels?: {
+      require?: string[];
+      exclude?: string[];
+      execute?: string[];
+      stop?: string;
+    };
   };
   writers?: string[];
   readers?: string[];
@@ -40,6 +49,11 @@ export interface GitHubCase {
     mergedBy: string;
     assignees: string[];
     existing?: number;
+  };
+  labeledPulls?: KitPull[];
+  pullLanding?: {
+    number: number;
+    after?: Partial<Pick<KitPull, "head" | "editedAt" | "events" | "pushes">>;
   };
   autoMerge?: { waiting: string; behind: number };
   review?: { task: string; commit: string; issue: number };
@@ -56,6 +70,24 @@ export interface KitIssue {
   assignees: string[];
   events?: { event: string; name?: string; by: string; at: number }[];
   editedAt?: number | null;
+}
+
+// One labeled pull request of a case (rules 11.5 to 11.14): its events
+// and the head repository's pushes, oldest first, with `at` in hours.
+export interface KitPull {
+  number: number;
+  title: string;
+  body?: string;
+  state?: string;
+  base?: string;
+  headRef?: string;
+  head: string;
+  author: string;
+  assignees: string[];
+  editedAt?: number | null;
+  files?: string[];
+  events?: { event: string; name?: string; by: string; at: number }[];
+  pushes: { after: string; by: string; at: number; type?: string }[];
 }
 
 // Each login's permission on the repository: `writers` write, `readers`
@@ -362,6 +394,120 @@ export async function reviewOutput(testCase: GitHubCase) {
       ),
     );
     return writes;
+  } finally {
+    store.close();
+  }
+}
+
+// Rules 11.5 to 11.14: Avoozl's labeled pull request reader over the
+// case's `labeledPulls`, on a machine with a sandbox. `pullTasks` are the
+// tasks it keeps, each with its claim branch, its authorized head and
+// whether the run gate holds it. `pullMerge` checks the `pullLanding`
+// pull request again, after `after` changes it, at its head then, as
+// Avoozl does right before it merges: `merge` or `hold`.
+export async function labeledPulls(testCase: GitHubCase) {
+  const pulls = (testCase.labeledPulls ?? []).map((pull) => ({ ...pull })),
+    byNumber = (number: number) =>
+      found(
+        pulls.find((pull) => pull.number === number),
+        `pull request #${number}`,
+      ),
+    asPull = (pull: KitPull) => ({
+      number: pull.number,
+      title: pull.title,
+      body: pull.body ?? "",
+      state: pull.state ?? "open",
+      user: { login: pull.author },
+      base: { ref: pull.base ?? "main" },
+      head: {
+        ref: pull.headRef ?? `fix-${pull.number}`,
+        sha: pull.head,
+        repo: { full_name: `${pull.author}/widget` },
+      },
+      assignees: pull.assignees.map((login) => ({ login })),
+      labels: labelsAfter(pull.events),
+    }),
+    github = {
+      personLogin: async () => testCase.runner.login,
+      listPullRequests: async () =>
+        pulls.filter((pull) => (pull.state ?? "open") === "open").map(asPull),
+      pullRequest: async (_repository: string, number: number) =>
+        asPull(byNumber(number)),
+      issue: async (_repository: string, number: number) =>
+        asPull(byNumber(number)),
+      issueEvents: async (_repository: string, number: number) =>
+        eventsOf(number, byNumber(number).events),
+      repositoryActivity: async (_repository: string, branch: string) =>
+        [
+          ...found(
+            pulls.find((pull) => asPull(pull).head.ref === branch),
+            branch,
+          ).pushes,
+        ]
+          .reverse()
+          .map((push) => ({
+            after: push.after,
+            activity_type: push.type ?? "push",
+            timestamp: hour(push.at),
+            actor: { login: push.by },
+          })),
+      graphql: async () => ({
+        repository: Object.fromEntries(
+          pulls.map((pull) => [
+            `p${pull.number}`,
+            {
+              lastEditedAt:
+                typeof pull.editedAt === "number" ? hour(pull.editedAt) : null,
+              files: {
+                totalCount: (pull.files ?? []).length,
+                nodes: (pull.files ?? []).map((path) => ({ path })),
+              },
+            },
+          ]),
+        ),
+      }),
+      permission: async (_repository: string, login: string | undefined) => ({
+        permission: roleOf(testCase, login),
+      }),
+    },
+    store = kitWorkspace({
+      github: GITHUB,
+      baseBranch: "main",
+      labels: testCase.runner.labels,
+    });
+  try {
+    await readLabeledPulls(store, github, { kind: "kit" });
+    const tasks = store.read().tasks.filter((task) => task.labeledPull),
+      out: Record<string, unknown> = {
+        pullTasks: tasks.map((task) => ({
+          task: task.id,
+          branch: claimBranch({ id: task.id, planId: task.id }),
+          head: task.labeledPull?.head.sha,
+          held: Boolean(task.decision),
+        })),
+      },
+      landing = testCase.pullLanding;
+    if (landing) {
+      const pull = byNumber(landing.number);
+      Object.assign(pull, {
+        ...landing.after,
+        events: [...(pull.events ?? []), ...(landing.after?.events ?? [])],
+        pushes: [...pull.pushes, ...(landing.after?.pushes ?? [])],
+      });
+      const task = tasks.find(
+        (item) => item.labeledPull?.number === landing.number,
+      );
+      out.pullMerge = (await labeledPullRefusal(
+        store,
+        github,
+        task,
+        pull.head,
+        testCase.runner.login,
+      ))
+        ? "hold"
+        : "merge";
+    }
+    return out;
   } finally {
     store.close();
   }

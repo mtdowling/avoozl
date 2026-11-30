@@ -916,8 +916,8 @@ taking a checkpoint adds no read.
 
 The pull request opens as a draft from `avoozl/<spec>/<task>` to the task's
 base, `specBase` in `src/app/specs/spec-base.ts` (rule 14.1). Its title is
-the landing title, `Land <task>` after `landing.commitPrefix`, so it does not
-change when the task lands. The body is written in place:
+the landing title, `Land <task>: <title>` after `landing.commitPrefix`, so it
+does not change when the task lands. The body is written in place:
 
 ```markdown
 Early review of `parser/p-2`: Report unknown tokens.
@@ -1044,12 +1044,12 @@ specs.
 
 ### Phase 2: Reading and keying
 
-- [ ] `pf-2.1` Read feedback in one batched query [PF7, PF1.5] (§D2)
+- [x] `pf-2.1` Read feedback in one batched query [PF7, PF1.5] (§D2)
   - Tests with a fake GraphQL: two pull requests and one issue come back from one query, each with its own `since`
   - A review thread comment published before `since` is dropped, and `isOutdated`, `line`, `originalLine` and `originalCommit` reach the record
   - A source whose `updatedAt` did not move since the last read is not in the query
   - `pullRequestFeedback` is renamed `feedbackRead`, and the demo fixture's stub follows
-- [ ] `pf-2.2` Keep feedback items in `pr_feedback` [PF3.1, PF6.3] (§D3)
+- [x] `pf-2.2` Keep feedback items in `pr_feedback` [PF3.1, PF6.3] (§D3)
   - Tests: a review, a line comment and a conversation comment with the same GitHub ID get three keys
   - An item read twice keeps one row
   - A delivered item edited on GitHub afterward has `editedAfter` set and is not sent again

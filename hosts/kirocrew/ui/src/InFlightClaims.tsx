@@ -5,7 +5,7 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
 import { useAppApi } from './host.ts'
 import Badge from './ui/Badge.tsx'
-import { CopyAttach, FlightChips } from './InFlight.tsx'
+import { CopyAttach, FlightChips, roleLabel } from './InFlight.tsx'
 import { sessionHref } from './task-api.ts'
 import { linkHref, viewsClient, type ClaimRow, type LaneRow, type TaskLinks } from './views-api.ts'
 import { useRead } from './useRead.ts'
@@ -67,7 +67,7 @@ function ClaimItem({ claim, links }: { claim: ClaimRow; links: TaskLinks | null 
   const title = claim.title ?? claim.task
   return (
     <Row mark="claim">
-      <Box as="span" css-flex="0-0-7.5rem">
+      <Box as="span" css-flex="0-0-5.5rem">
         <Badge variant={claim.stale ? 'warning' : undefined}>{claim.stale ? 'Stale' : 'Claimed'}</Badge>
       </Box>
       <Box as="span" css-flex-basis="12rem" minW0 flex1>
@@ -88,8 +88,8 @@ function LaneItem({ lane }: { lane: LaneRow }) {
   const chat = lane.harness === 'kirocrew' && lane.slot && lane.state !== 'paused'
   return (
     <Row mark="lane">
-      <Box as="span" css-flex="0-0-7.5rem">
-        <Badge>{lane.role === 'worker' ? 'Worker' : lane.role === 'reviewer' ? 'Reviewer' : `Reviewer · ${lane.role}`}</Badge>
+      <Box as="span" css-flex="0-0-5.5rem">
+        <Badge>{roleLabel(lane.role)}</Badge>
       </Box>
       <Box as="span" css-flex-basis="12rem" minW0 flex1>
         <Box as="span" weight="medium">

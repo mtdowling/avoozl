@@ -15,12 +15,15 @@ interface Rect {
 // Above the anchor, centered, by default. Below when there is no room above.
 // Shifted sideways (and up or down as a last resort) to stay inside the
 // viewport. Never wider than the viewport allows.
-export function placeTooltip(anchor: Rect, tip: { width: number; height: number }, viewport: { width: number; height: number }) {
+// `prefer` 'bottom' puts it below when it fits there, for an anchor whose
+// row above holds text it must not cover.
+export function placeTooltip(anchor: Rect, tip: { width: number; height: number }, viewport: { width: number; height: number }, prefer: 'top' | 'bottom' = 'top') {
   const gap = TOOLTIP_GAP
   const margin = TOOLTIP_MARGIN
   const above = anchor.top - gap - tip.height
   const below = anchor.top + anchor.height + gap
-  const side: 'top' | 'bottom' = above >= margin || below + tip.height > viewport.height - margin ? 'top' : 'bottom'
+  const fitsBelow = below + tip.height <= viewport.height - margin
+  const side: 'top' | 'bottom' = prefer === 'bottom' ? (fitsBelow || above < margin ? 'bottom' : 'top') : above >= margin || !fitsBelow ? 'top' : 'bottom'
   const clamp = (value: number, size: number, limit: number) => Math.max(margin, Math.min(value, limit - margin - size))
   const top = clamp(side === 'top' ? above : below, tip.height, viewport.height)
   const left = clamp(anchor.left + anchor.width / 2 - tip.width / 2, tip.width, viewport.width)

@@ -15,4 +15,9 @@ export async function openView(page: Page, key: string) {
 }
 
 export const inFlight = (page: Page) => openView(page, 'delivery')
+// Open one of In flight's tabs: Sessions (the default) or Lanes.
+export async function flightTab(page: Page, key: 'sessions' | 'lanes') {
+  await page.until(`Boolean(document.querySelector('[data-tabs="avoozl-flight-tab"] [data-tab="${key}"]'))`)
+  await page.evaluate(`document.querySelector('[data-tabs="avoozl-flight-tab"] [data-tab="${key}"]').click()`)
+}
 export const specs = (page: Page) => openView(page, 'plans')

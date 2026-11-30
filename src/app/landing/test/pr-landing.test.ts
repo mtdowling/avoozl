@@ -15,7 +15,7 @@ import {
 import { landingQueue } from "../landing-queue.ts";
 import { landPullRequests } from "../pr-landing.ts";
 import type { LandOptions } from "../direct-landing.ts";
-import { approveMerge } from "../landing-pulls.ts";
+import { approveMerge, landingTitle } from "../landing-pulls.ts";
 import { claimOf, closedPullNeedsYou } from "../../workers/claims.ts";
 import { addItemContext } from "../../api/needs-you-context.ts";
 import { taskLinks } from "../../tasks/scm-links.ts";
@@ -329,6 +329,41 @@ test("a private plan's task goes by an opaque name on a public repository", asyn
   );
 });
 
+test("a task whose spec issue is in the target repository lands under its ID and title", async (t) => {
+  // Nearby inputs: neither repository's privacy is stored, which keeps a
+  // spec issue in another repository private.
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    created: Record<string, unknown>[] = [];
+  const create = github.createPullRequest;
+  github.createPullRequest = async (repo, input) => {
+    created.push(input);
+    return create(repo, input);
+  };
+  w.store.put("receipts", {
+    id: "github-parent:plan:s",
+    kind: "github-parent",
+    level: "plan",
+    parentId: "s",
+    repository: "Acme/App",
+    number: 4,
+  });
+  verified(w, "t1");
+  await integrateVerified(w.store);
+  const [entry] = landingQueue(w.store, { repositoryId: "app", base: "main" });
+  assert.deepEqual(entry.tasks, [{ task: "t1" }]);
+  await step(w, github);
+  const title = found(
+    w.store.read().tasks.find((x: Task) => x.id === "t1"),
+  ).title;
+  assert.equal(created[0].title, `Land t1: ${title}`);
+  assert.equal(
+    landingTitle({ key: "t1+t2", tasks: ["t1", "t2"] }, w.store),
+    "Land t1+t2",
+    "a batch keeps its key",
+  );
+});
+
 test("a failed check sends the task back to its chat", async (t) => {
   const w = await workspace(t),
     github = fakeGithub(w);
@@ -561,7 +596,7 @@ test("an auto merge checks the labeled issue again: one edited after its label i
       github = fakeGithub(w);
     w.store.put("repositories", {
       ...storedRow<{ id: string }>(w.store, "repositories", "app"),
-      labels: { require: ["agent-ok"] },
+      labels: { execute: ["agent-ok"] },
     });
     Object.assign(github, {
       issue: async () => ({

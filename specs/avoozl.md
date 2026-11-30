@@ -579,13 +579,17 @@ unreviewed change reaches the base branch or a dependent task.
    as approval.
 7. A verdict SHALL be stale once the delivery's commit moves (a new writer
    attempt, or a merge of the base). A stale verdict SHALL count for
-   nothing, and every role SHALL review the new commit.
+   nothing, and every role SHALL review the new commit. One exception: a
+   review role's approval SHALL stand across Avoozl's own clean merge of the
+   base when the task's change is unchanged, that is, its diff from where it
+   forked equals the new commit's diff from the base, hunk positions aside.
+   The checks role SHALL judge the new commit in every case.
 8. Avoozl SHALL land a commit only when its checks passed and every required
    review role has approved that same commit. Dependents SHALL start only
    after landing (Requirement 7.3).
 9. WHEN landing would change the reviewed commit (the base moved and a
    merge is needed) THEN Avoozl SHALL NOT land it; it SHALL record the new
-   commit as the delivery's commit and review it again.
+   commit as the delivery's commit and judge it again, as 7 says.
 10. WHEN any review returns `changes-requested` THEN that writer attempt
     SHALL end as one review round and a new writer attempt SHALL start on
     the same worktree, whose brief quotes the open findings as data and asks
@@ -2674,7 +2678,9 @@ Order of one tick, per workspace (`src/app/tick/tick.ts`):
 8. **Read GitHub**: the open items read (§4.12), claim branches, and the
    label filters and assignees of the spec issues.
 9. **Hold** new dispatch until every live session this cron opened has been
-   observed.
+   observed, for at most 10 minutes per session. A session still unread
+   after that keeps its own lane and task, shows in Needs you, and makes the
+   tick's receipt `stalled`.
 10. **Respond** to discussions the policy names.
 11. **Dispatch.** Claim each ready leaf on origin, then return its start.
     Queue Avoozl's own check runs and plugin checks.
@@ -4719,6 +4725,9 @@ listed. `verify.checkTimeouts` is keyed by check name, with
    delivery is `verified`. Before landing, when the landing branch moved
    past C's base, Avoozl merges it into the task's worktree (never a
    rebase); a new head opens round C' instead of landing (Requirement 36.9).
+   When that merge left the task's change unchanged, the review roles'
+   approvals of C stand for C' (`rebases[].sameChange`), and only the checks
+   role runs again.
 7. Any `changes-requested` fails the writer attempt whose commit is C, with
    the findings as its cause, and the retry path starts a new attempt whose
    brief quotes every open finding. Roles still running on C finish, and
@@ -4971,7 +4980,7 @@ calls the same operations as the CLI and MCP (Requirement 20.4).
 
 | View | Shows |
 | --- | --- |
-| **Insights** | Read only: the Needs you count, claims in flight, ready tasks and whether Autopilot is on; each spec's burndown; task time and review rounds; saved retros |
+| **Insights** | Read only: the Needs you count, claims in flight, ready tasks and whether Autopilot is on; tasks finished per day and lead time per task, each bar labeled; task time and review rounds; saved retros |
 | **Specs** | Spec folders by category, each with its graph, tasks and files; Import, Approve, Edit spec and Review spec |
 | **Graph** | The task graph of a spec, an epic or all specs, with state colors and drill-in |
 | **In flight** | Live sessions, claim branches, this machine's lanes, integration branches, Stop the line and Start now |
@@ -4986,7 +4995,7 @@ repository: its local checkout, base branch and worktree root.
 
 **Creating sessions.** Only the tick opens worker and reviewer sessions, on
 this machine's lanes, each with a fixed header such as
-`Avoozl · <workspace> · worker 2`.
+`avoozl lane · <workspace> · worker 2`.
 
 **Linking tasks to sessions.** Each task stores its session bindings with role
 (`worker`, `review:<role id>`, `responder`, `assist` or `check-decide`) and

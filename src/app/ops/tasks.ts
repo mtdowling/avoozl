@@ -32,6 +32,7 @@ import { withWorkLock } from "../git/git.ts";
 import { paceNeedsYou } from "../github/github-pacer.ts";
 import { rateNeedsYou } from "../github/github-rate.ts";
 import { credentialsNeedsYou } from "../github/github-credentials.ts";
+import { notificationsNeedsYou } from "../tick/notifications.ts";
 import { listHarnessDefinitions } from "../executors/harness-definitions.ts";
 import { highlightLanguages } from "../settings/highlight-languages.ts";
 import { landingNeedsYou } from "../epics/integration-head.ts";
@@ -50,6 +51,7 @@ import { claimsNeedsYou, closedPullNeedsYou } from "../workers/claims.ts";
 import { lanesNeedsYou } from "../sessions/lane-sessions.ts";
 import { completeManual, reopenManual } from "../tasks/manual-tasks.ts";
 import { needsKirocrewItems } from "../tick/needs-kirocrew.ts";
+import { idleNeedsYou, unreadNeedsYou } from "../tick/stalled-work.ts";
 import { needsHarnessItems } from "../tick/needs-harness.ts";
 import { engineNeedsYou } from "../tick/engine.ts";
 import { addItemContext } from "../api/needs-you-context.ts";
@@ -363,11 +365,12 @@ export const entries = [
       view.items.push(...syncNeedsYou(store), ...integrationNeedsYou(store));
       view.items.push(...claimsNeedsYou(store), ...closedPullNeedsYou(store));
       view.items.push(...lanesNeedsYou(store));
+      view.items.push(...unreadNeedsYou(store), ...idleNeedsYou(store));
       view.items.push(...diskNeedsYou(store));
       view.items.push(...updateNeedsYou(store, this.pluginOptions));
       view.items.push(...rateNeedsYou(store));
       view.items.push(...credentialsNeedsYou(store));
-      view.items.push(...paceNeedsYou(store));
+      view.items.push(...paceNeedsYou(store), ...notificationsNeedsYou(store));
       // A role waiting on Kiro Crew on a machine with none, with this
       // machine's approved harnesses for Run on (NK8.2).
       view.items.push(

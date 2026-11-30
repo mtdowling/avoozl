@@ -40,6 +40,7 @@ import { NO_GROUP, NO_REPOSITORY, filterActive, filterChoices, planKey, type Tas
 import { STATES } from './graph-layout.ts'
 import { DISCLOSURE, DisclosureMark } from './ui/Disclosure.tsx'
 import { IconLabel, SectionHeading, ShowMore, TaskTitleLink, ViewHeading, usePages } from './ui/controls.tsx'
+import { Tabs, TabPanel, useTabParam } from './ui/Tabs.tsx'
 import InFlightSessions from './InFlight.tsx'
 import { InFlightClaims, InFlightLanes } from './InFlightClaims.tsx'
 import IntegrationBranches from './IntegrationBranches.tsx'
@@ -538,6 +539,7 @@ export default function DeliveryView({ workspaceId }: { workspaceId: string | nu
   const canDefer = Boolean(value?.graph?.statuses.some((s) => s.id === 'deferred'))
   const resume = resumeStatus(value?.graph ?? null)
   const revision = value?.graph?.revision ?? 0
+  const [tab, pick] = useTabParam<FlightTab>('flight', FLIGHT_TABS, 'sessions', 'Back to the last In flight tab')
 
   return (
     <Box aria-labelledby="avoozl-delivery-title" as="section" flex flexCol gap="3.5">
@@ -587,61 +589,85 @@ export default function DeliveryView({ workspaceId }: { workspaceId: string | nu
       >
         In flight
       </ViewHeading>
-      <InFlightSessions workspaceId={workspaceId} />
-      <InFlightClaims workspaceId={workspaceId} />
-      <InFlightLanes workspaceId={workspaceId} />
-      <IntegrationBranches workspaceId={workspaceId} />
-      {(error || message) && (
-        <Box role={error || !message?.ok ? 'alert' : 'status'} as="p" size="sm" tone={error || !message?.ok ? 'danger' : 'muted'}>
-          {error ?? message?.text}
-        </Box>
-      )}
-      {!workspaceId ? (
-        <Hint as="p" size="sm">
-          Choose a workspace in the header.
-        </Hint>
-      ) : !lanes ? (
-        <Hint as="p" size="sm">
-          {busy ? 'Loading…' : 'Not loaded'}
-        </Hint>
-      ) : (
-        <>
-          <DeliveryFilters filter={filter} onChange={setFilter} cards={all ? Object.values(all).flat() : []} choices={choices} />
-          <Hint size="xs" role="status" data-filter-status>
-            {shownCount} of {totalCount} tasks
-          </Hint>
-          <DeliveryBoard
-            lanes={lanes}
-            only={laneForState(filter.state)}
-            narrow={narrow}
-            machines={machines?.loads ?? []}
-            reset={JSON.stringify(filter)}
-            card={(card, phase, compact) => (
-              <LaneCardView
-                key={card.id}
-                card={card}
-                phase={phase}
-                compact={compact}
-                ready={lanes.ready.includes(card)}
-                canDefer={canDefer}
-                resume={resume}
-                busy={acting}
-                act={act}
-                client={client}
-                workspaceId={workspaceId}
-                revision={revision}
-                onStart={start}
-                graph={value?.graph ?? null}
-                machines={machines?.hostsOf.get(card.id) ?? [THIS_MAC]}
-              />
+      <Tabs
+        id="avoozl-flight-tab"
+        label="In flight views"
+        tabs={[
+          { key: 'sessions', label: 'Sessions' },
+          { key: 'lanes', label: 'Lanes' },
+        ]}
+        current={tab}
+        onPick={pick}
+      />
+      <TabPanel id="avoozl-flight-tab" current={tab}>
+        {tab === 'sessions' ? (
+          <>
+            <InFlightSessions workspaceId={workspaceId} />
+            <InFlightClaims workspaceId={workspaceId} />
+            <IntegrationBranches workspaceId={workspaceId} />
+          </>
+        ) : (
+          <>
+            <InFlightLanes workspaceId={workspaceId} />
+            {(error || message) && (
+              <Box role={error || !message?.ok ? 'alert' : 'status'} as="p" size="sm" tone={error || !message?.ok ? 'danger' : 'muted'}>
+                {error ?? message?.text}
+              </Box>
             )}
-          />
-          {reports.length > 0 && <ContentReports reports={reports} />}
-        </>
-      )}
+            {!workspaceId ? (
+              <Hint as="p" size="sm">
+                Choose a workspace in the header.
+              </Hint>
+            ) : !lanes ? (
+              <Hint as="p" size="sm">
+                {busy ? 'Loading…' : 'Not loaded'}
+              </Hint>
+            ) : (
+              <>
+                <DeliveryFilters filter={filter} onChange={setFilter} cards={all ? Object.values(all).flat() : []} choices={choices} />
+                <Hint size="xs" role="status" data-filter-status>
+                  {shownCount} of {totalCount} tasks
+                </Hint>
+                <DeliveryBoard
+                  lanes={lanes}
+                  only={laneForState(filter.state)}
+                  narrow={narrow}
+                  machines={machines?.loads ?? []}
+                  reset={JSON.stringify(filter)}
+                  card={(card, phase, compact) => (
+                    <LaneCardView
+                      key={card.id}
+                      card={card}
+                      phase={phase}
+                      compact={compact}
+                      ready={lanes.ready.includes(card)}
+                      canDefer={canDefer}
+                      resume={resume}
+                      busy={acting}
+                      act={act}
+                      client={client}
+                      workspaceId={workspaceId}
+                      revision={revision}
+                      onStart={start}
+                      graph={value?.graph ?? null}
+                      machines={machines?.hostsOf.get(card.id) ?? [THIS_MAC]}
+                    />
+                  )}
+                />
+                {reports.length > 0 && <ContentReports reports={reports} />}
+              </>
+            )}
+          </>
+        )}
+      </TabPanel>
     </Box>
   )
 }
+
+// In flight's two tabs: the live sessions (with claims and integration
+// branches), and the lanes (this machine's lanes and the task board).
+type FlightTab = 'sessions' | 'lanes'
+const FLIGHT_TABS: readonly FlightTab[] = ['sessions', 'lanes']
 
 // `report` content rules (design §4.9): matches in content that was written.
 // Each names the rule set, rule and place, never the matched text.

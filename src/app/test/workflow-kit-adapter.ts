@@ -53,6 +53,7 @@ import {
   GITHUB,
   kitWorkspace,
   labeledIssues,
+  labeledPulls,
   labelsAfter,
   published,
   reviewOutput,
@@ -71,7 +72,12 @@ export interface KitCase extends Case, GitHubCase {
     specsBranch?: string;
     staleHours?: number;
     localOnly?: boolean;
-    labels?: { require?: string[]; exclude?: string[]; stop?: string };
+    labels?: {
+      require?: string[];
+      exclude?: string[];
+      execute?: string[];
+      stop?: string;
+    };
   };
   runners: Record<string, string>;
   origin: {
@@ -824,6 +830,8 @@ export async function avoozl(read: Case) {
     Object.assign(got, await specIssues(testCase));
   if (testCase.expect.issueTasks || testCase.expect.issueClose)
     Object.assign(got, await labeledIssues(testCase));
+  if (testCase.expect.pullTasks || testCase.expect.pullMerge)
+    Object.assign(got, await labeledPulls(testCase));
   if ("published" in testCase.expect) got.published = await published(testCase);
   if (testCase.expect.autoMerge) got.autoMerge = await autoMerge(testCase);
   if (testCase.expect.reviewOutput)

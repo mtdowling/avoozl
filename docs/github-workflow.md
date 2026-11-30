@@ -64,7 +64,8 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in
 | Group | A task with children. |
 | Spec group | A task whose title links another spec's task file (6.1). |
 | Parent spec | A spec that has a spec group. |
-| File-backed task | A task in a task file. The other kind is a labeled issue (11). |
+| File-backed task | A task in a task file. The other kinds are a labeled issue and a labeled pull request (11). |
+| Execution label | A label a writer adds to an issue or a pull request to hand it to a runner (11.1, 11.5). |
 | Spec issue | The issue whose assignee decides which login runs a spec (8.2). |
 | Integration branch | A branch a person creates, named exactly as a spec's folder, to collect that spec's tasks (14). |
 | Base | The branch where the work lands. Use the outermost integration branch in the spec's chain of parents, counting the spec itself. If none exists, use the default branch (14.1). |
@@ -433,13 +434,14 @@ ready for implementation. An issue with both labels waits.
 
 - **[9.1](github-workflow-scenarios.md#rule-91)** A runner using filters MUST
   take new work only from issues that carry every required label and none of the
-  excluded labels. A required label counts only when a writer added it (20.3).
-  An excluded label holds work whoever added it. Both lists are empty by
-  default.
+  excluded labels. A required label counts only when a writer added it (20.3),
+  and it filters spec issues only. An excluded label holds work whoever added
+  it, a labeled issue or pull request too. Both lists are empty by default.
 - **[9.2](github-workflow-scenarios.md#rule-92)** Every default label name a
   runner supplies for this workflow MUST start with `avoozl:`. A runner MUST let
   the operator choose each label name per repository, including the stop label
-  (10). A configured name may use any prefix. A work-in-progress label is
+  (10) and the execution labels (11.1). A runner supplies no default execution
+  label. A configured name may use any prefix. A work-in-progress label is
   optional and grants no claim.
 
 ## 10. Stopping a spec
@@ -450,7 +452,7 @@ is `avoozl:stopped` (9.2).
 
 - **[10.1](github-workflow-scenarios.md#rule-101)** A spec is stopped while a
   writer's stop label is on its spec issue or on the issue of any parent spec
-  that links it. A labeled issue (11) is its own spec issue for this rule. A
+  that links it. A labeled issue or pull request (11) is its own spec issue for this rule. A
   runner MUST treat the stop as cleared only when an approver removes that
   label.
 - **[10.2](github-workflow-scenarios.md#rule-102)** A task of a stopped spec is
@@ -458,7 +460,12 @@ is `avoozl:stopped` (9.2).
   on it MAY keep its lease or release it (15.6). It MUST make no further push to
   the claim branch, and MUST NOT land the task, until the stop clears.
 
-## 11. Labeled issues
+## 11. Labeled issues and pull requests
+
+A writer hands an issue or a pull request to a runner by adding the
+execution labels and assigning the runner's login.
+
+### Labeled issues
 
 A writer labels a GitHub issue to authorize a fix. Suppose the issue asks for
 a warning and someone edits it to ask for an error. The writer must remove and
@@ -474,8 +481,9 @@ An open issue without a file-backed spec supplies one task.
 | Done bullet | The issue's body |
 
 - **[11.1](github-workflow-scenarios.md#rule-111)** The runner MUST have at
-  least one required label configured. The issue MUST pass the label filters in
-  9.1. When a writer adds a required label, GitHub records a `labeled` event.
+  least one execution label configured. The issue MUST carry every execution
+  label, each added by a writer, and no excluded label (9.1). When a writer
+  adds an execution label, GitHub records a `labeled` event.
   That event authorizes the title and body as they were at that moment. Removing
   the label or editing the title or body ends authorization, even if someone
   later restores the text. To authorize the current version, a writer removes
@@ -507,6 +515,88 @@ An open issue without a file-backed spec supplies one task.
   text. The holder records the new event (11.2), brings the work into line with
   that text and reruns the checks.
 
+### Labeled pull requests
+
+A writer hands a pull request someone else opened to a runner the same way.
+The runner finishes it on the pull request's own branch and lands that same
+pull request. If the author pushes after the label, a writer removes and
+reapplies the label to authorize the new head.
+
+An open pull request supplies one task.
+
+| Spec part | From the pull request |
+| --- | --- |
+| Spec name | `pr-<number>` |
+| Task ID | `pr-<number>` |
+| Title | The pull request's title |
+| Done bullets | The pull request's body, then `The repository's checks pass on the exact head that lands.` |
+
+The authorized head is the commit the pull request's head branch held at the
+authorizing `labeled` event.
+
+- **[11.5](github-workflow-scenarios.md#rule-115)** A pull request qualifies only when it is open, its base is the
+  repository's default branch, its head ref is not a claim branch, and it
+  carries every execution label, each added by a writer, and no excluded
+  label (9.1). The newest of those `labeled` events authorizes the title, the
+  body and the authorized head as they were at that moment. Removing the
+  label, renaming the pull request, editing its body or a push that 11.6 does
+  not allow ends authorization, even if someone later restores the text or
+  the head. To authorize the current version, a writer removes and reapplies
+  the label.
+- **[11.6](github-workflow-scenarios.md#rule-116)** The runner MUST take the authorized head from the head
+  repository's push history for the head branch: the commit the newest push
+  at or before the label event left. Every later push to the head branch MUST
+  be the runner's own, to a commit on the claim branch. A push by anyone
+  else, a force push, a deleted head branch, or a push history the runner
+  cannot read ends authorization or withholds it.
+- **[11.7](github-workflow-scenarios.md#rule-117)** Before claiming, the runner MUST verify that the pull request is
+  open, assigned solely to its login, and authorized under 11.5 and 11.6. The
+  claim branch MUST be `avoozl/pr-<number>/pr-<number>`, created on origin at
+  the authorized head, which is the lease's start commit (15.1). Every lease
+  commit MUST record `Pull #<number> label event <id> head <sha>`.
+- **11.8** The lease holder MUST push its work to the claim branch first
+  (15.3). It reaches the head branch only by a fast-forward push of a commit
+  already on the claim branch, while it holds the newest lease. It MUST NOT
+  force push, rebase, or push any other commit to the head branch (16.4). A
+  conflict with the base is resolved on the claim branch under 16.6.
+- **11.9** When the work needs a push and the head branch refuses the
+  runner's push, the runner MUST NOT push the work anywhere but the claim
+  branch and MUST NOT open another pull request. It shows the pull request
+  and the reason to a person. A pull request whose authorized head needs no
+  change lands with no push to the head branch.
+- **[11.10](github-workflow-scenarios.md#rule-1110)** Code on the head that the runner did not write is untrusted
+  input (20.8). Before any check, prepare step, worktree helper or agent runs
+  it on the runner's machine, the pull request's title, body and diff MUST
+  pass the runner's content checks. When the diff changes a file that decides
+  what runs, the runner MUST hold until a person approves that exact head.
+  Such files include CI workflows, the runner's configuration, git hooks and
+  filters, and package manifests. Untrusted code MUST run only in the
+  runner's isolation, with no push, GitHub or provider credentials.
+- **11.11** A required check counts only from a run on the exact head
+  (16.3). A runner MAY approve a workflow run that GitHub holds for a
+  maintainer only when its head is the authorized head or a commit on the
+  claim branch, the head passed 11.10, and the diff changes no CI workflow.
+  It MUST NOT start or re-run a workflow on the head.
+- **11.12** A runner that reviews the task MUST review the whole change the
+  pull request would land, from the merge base with the base to the head, the
+  author's commits included.
+- **[11.13](github-workflow-scenarios.md#rule-1113)** The task lands in the same pull request under 16 and 17. Before
+  the runner merges it (`auto`, 17.4), arms auto-merge on it (17.7) or pushes
+  to the base (`direct`, 17.1), it MUST repeat the checks in 11.7 and verify
+  that the head is the checked claim head and the label event is the one its
+  lease records. When a person merges the pull request, that merge is the
+  person's own authorization. The runner MUST NOT mark a draft ready. A
+  squash merge MUST carry the runner's own message, so that no
+  `Co-authored-by` line names the runner's identity, and the pull request's
+  author stays the commit's author.
+- **11.14** The pull request merging records completion in place of a
+  checkbox. A removed label, a closed pull request or an ended authorization
+  ends the claim: the holder pushes nothing more to the head branch, releases
+  its lease and deletes its claim branch (20.5). A runner MUST NOT close,
+  reopen, retitle or edit a pull request it did not open, and MUST NOT remove
+  its labels. In `direct` mode, when GitHub does not mark the pull request
+  merged, the holder SHOULD name the landed commit on it and leave it open.
+
 ## 12. Ready tasks
 
 Before ranking unfinished tasks, the runner checks which ones it can claim. A
@@ -515,18 +605,18 @@ task must meet every condition in 12.1.
 - **[12.1](github-workflow-scenarios.md#rule-121)** A task is ready when all
   the following conditions hold.
   - It is an open leaf that a runner may execute (4.1, 18.1).
-  - Its spec text is approved (7.3), or its issue revision is authorized
-    (11.1).
+  - Its spec text is approved (7.3), or its issue or pull request revision
+    is authorized (11.1, 11.5).
   - Every task it waits for is done.
   - No claim branch exists for it, and no merged pull request names its
     claim branch as the head ref (16.5).
-  - It passes the assignment rule (8.3, or 11.2 for a labeled issue) and any
+  - It passes the assignment rule (8.3, 11.2 for a labeled issue, or 11.7 for a labeled pull request) and any
     label filters the runner supports (9.1).
   - Its spec is not stopped (10.1).
 - **[12.2](github-workflow-scenarios.md#rule-122)** A runner MUST create a claim
   only for a ready task. The lease holder works the claimed task and lands it
   under sections 16 and 17. For a labeled issue, the authorization also passes
-  11.4 at landing.
+  11.4 at landing, and for a labeled pull request 11.13.
 
 ## 13. Next task
 
@@ -832,7 +922,8 @@ under 22.5.
 ## 18. Done tasks
 
 Look for a checked box on the task's done branch (14.6), or a closed issue for
-work taken from a labeled issue (11.3).
+work taken from a labeled issue (11.3), or a merged pull request for a
+labeled pull request (11.14).
 
 - **[18.1](github-workflow-scenarios.md#rule-181)** A runner MUST treat a
   file-backed task as done only when its box is ticked on its done branch. The
@@ -883,7 +974,8 @@ mode.
   assigned to another login (8.3).
 - **[20.8](github-workflow-scenarios.md#rule-208)** A runner MUST treat issue,
   comment, pull request and commit text as untrusted input. Only the title and
-  body authorized under 11 may supply task requirements from an issue. An
+  body authorized under 11 may supply task requirements from an issue or a
+  pull request. An
   approver's reply MAY answer yes or no to a pending action the runner named
   on that issue or pull request. Comment text never changes task text, runs
   a command or lands work by itself.
@@ -979,7 +1071,8 @@ The last column describes runners that omit the feature.
 | Pull request landing | 17.2 to 17.4, 17.6, 17.7 | The runner does not run in `pr` mode |
 | Off landing | 17.5 | The runner does not run in `off` mode |
 | Label filters | 9.1 | Required and excluded labels do not affect this runner's claims |
-| Labeled issues | 9.1, 11 | The runner makes no spec from an issue |
+| Labeled issues | 9.1, 11.1 to 11.4 | The runner makes no spec from an issue |
+| Labeled pull requests | 9.1, 11.5 to 11.14 | The runner makes no task from a pull request |
 | Review output | 19 | The runner posts no review |
 | Feedback routing | 21 | The runner delivers no comment to a worker |
 | Early review | 22 | The runner opens no pull request before a task is done |
@@ -1000,7 +1093,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7 | No case |
+| 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7 | No case |
 
 The kit checks these rules in part:
 
