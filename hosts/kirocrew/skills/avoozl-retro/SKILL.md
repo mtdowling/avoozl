@@ -11,8 +11,7 @@ you change nothing. Your one write is saving your report.
 ## Read
 
 Run `avoozl insights` for the numbers the Insights view shows: what waits,
-each spec's burndown, tasks finished, lead time, time per stage, review rounds
-and rework. Narrow it with `--days 7|30|90`, `--spec NAME` or `--repo ID`
+tasks finished, lead time, time per stage, review rounds and rework. Narrow it with `--days 7|30|90`, `--spec NAME` or `--repo ID`
 when the person names one.
 
 Run `avoozl flow` for the last finished tasks with their time per stage, flow

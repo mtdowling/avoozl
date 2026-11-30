@@ -18,7 +18,7 @@ Avoozl runs on its own or inside Kiro Crew 0.12.2 or later. GitHub features
 need `gh` signed in or a token.
 
 `npm ci` also links a global `avoozl` command to the checkout, as `npm link`
-does. It skips the link under CI, a global install, or
+does. It skips the link under CI, a global install, a linked git worktree, or
 `AVOOZL_NO_GLOBAL_LINK=1`, and a failed link only prints how to run `npm link`
 yourself.
 

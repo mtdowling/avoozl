@@ -3,7 +3,8 @@
 // delivery row (stalled-workers SW1.3, §D3). The page, `avoozl lanes` and
 // Needs you read it; workerStateText turns it into words.
 import type { WorkerStateName } from "./worker-state-text.ts";
-import { GONE_GRACE_MS, previousAttemptEnded } from "./delivery.ts";
+import { previousAttemptEnded } from "./delivery.ts";
+import { GONE_GRACE_MS } from "../sessions/session-bindings.ts";
 import {
   ENDING_REPORTS,
   type SessionBinding,
