@@ -360,10 +360,16 @@ test("delivery view lists leaves with sessions and evidence", async (t) => {
   assert.deepEqual(rows(store), before);
 });
 
-test("conflicts view lists decisions, blocked tasks and ended sessions", async (t) => {
-  const { ops } = graphFixture(t);
+test("conflicts view lists decisions, blocked tasks and stopped sessions", async (t) => {
+  const { store, ops } = graphFixture(t);
   await ops.execute("session.bind", { taskId: "c", slot: "slot-c-1" });
   await ops.execute("session.status", { slot: "slot-c-1", status: "lost" });
+  store.put("task_deliveries", {
+    id: "c",
+    taskId: "c",
+    state: "decision",
+    attempts: [],
+  });
   const { items } = await ops.execute<Conflicts>("conflicts.view", {});
   // This machine has no loop here; autopilot-settings.test.mjs covers that row.
   assert.deepEqual(
@@ -378,27 +384,96 @@ test("conflicts view lists decisions, blocked tasks and ended sessions", async (
   );
 });
 
-// P60: a process worker's binding closes when its task lands; that ended
-// session is no item.
-test("conflicts view leaves out the ended session of a landed task", async (t) => {
-  const { store, ops } = graphFixture(t);
-  await ops.execute("session.bind", { taskId: "c", slot: "slot-c-1" });
-  await ops.execute("session.status", { slot: "slot-c-1", status: "closed" });
-  const kinds = async () =>
-    (await ops.execute<Conflicts>("conflicts.view", {})).items
-      .filter((item) => item.kind === "stale-session")
-      .map((item) => item.taskId);
-  assert.deepEqual(await kinds(), ["c"]);
-  store.put("task_deliveries", {
-    id: "c",
+// Workers and reviewers close their chats after each attempt and round, and
+// the tick retries an ended attempt itself. Only a delivery stopped for a
+// decision, with nothing newer live or starting, puts an ended session in
+// Needs you.
+test("conflicts view lists an ended session only when a person must act", async (t) => {
+  const binding = (
+    slot: string,
+    role: string,
+    status: string,
+    boundAt: string,
+  ) => ({
+    id: slot,
+    slot,
     taskId: "c",
-    state: "integrated",
-    attempts: [],
+    role,
+    attempt: 1,
+    title: null,
+    source: "tick",
+    boundAt,
+    status,
   });
-  assert.deepEqual(await kinds(), []);
+  const closedWorker = binding("w1", "worker", "closed", "2026-11-30T10:00Z"),
+    closedReview = binding(
+      "r1",
+      "review:review",
+      "closed",
+      "2026-11-30T11:00Z",
+    ),
+    goneWorker = binding("w2", "worker", "gone", "2026-11-30T12:00Z"),
+    working = binding("w2", "worker", "working", "2026-11-30T12:00Z");
+  const cases = [
+    {
+      name: "closed review round on an open task",
+      delivery: "running",
+      sessions: [closedWorker, closedReview],
+      slots: [],
+    },
+    {
+      name: "old closed attempt with a newer working attempt",
+      delivery: "decision",
+      sessions: [closedWorker, closedReview, working],
+      slots: [],
+    },
+    {
+      name: "task done awaiting landing",
+      delivery: "done",
+      sessions: [closedWorker, closedReview],
+      slots: [],
+    },
+    {
+      name: "landed task",
+      delivery: "integrated",
+      sessions: [closedWorker],
+      slots: [],
+    },
+    {
+      name: "delivery stopped for a decision with its session gone",
+      delivery: "decision",
+      sessions: [closedWorker, closedReview, goneWorker],
+      slots: [goneWorker.slot],
+    },
+  ];
+  for (const entry of cases) {
+    const { store, ops } = graphFixture(t);
+    for (const row of entry.sessions) store.put("session_bindings", row);
+    store.put("task_deliveries", {
+      id: "c",
+      taskId: "c",
+      state: entry.delivery,
+      cause: "the worker failed 3 times",
+      attempts: [],
+    });
+    const stale = (
+      await ops.execute<Conflicts>("conflicts.view", {})
+    ).items.filter((item) => item.kind === "stale-session") as unknown as {
+      slot: string;
+      detail: string;
+    }[];
+    assert.deepEqual(
+      stale.map((item) => item.slot),
+      entry.slots,
+      entry.name,
+    );
+    for (const item of stale) {
+      assert.match(item.detail, /the worker failed 3 times/, entry.name);
+      assert.match(item.detail, /Open the chat.*Retry delivery/, entry.name);
+    }
+  }
 });
 
-// R28.5: every view that lists a task says who owns it.
 test("delivery and conflicts views show local or the issue link", async (t) => {
   const { store, ops } = graphFixture(t);
   store.mutate("Put g in delivery with a decision", (data) => {

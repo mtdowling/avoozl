@@ -241,6 +241,9 @@ class KiroCrewExecutor:
         self._requests = {}
         self._active_claims = {}
         self._trusted = set()  # Chats whose mode this run already set.
+        # Requests Avoozl refused to hand over, with its reason, for the
+        # run's summary: a take is never refused silently.
+        self.refused = []
 
     def _set_mode(self, slot, mode):
         self._trusted.add(slot)
@@ -312,6 +315,13 @@ class KiroCrewExecutor:
             workspace,
         )
         if not isinstance(taken, dict) or not isinstance(taken.get("request"), dict):
+            refusal = taken.get("refused") if isinstance(taken, dict) else None
+            reason = (
+                refusal.get("reason")
+                if isinstance(refusal, dict)
+                else "Avoozl answered %s" % str(taken)[:120]
+            )
+            self.refused.append("%s: %s" % (request.get("task") or request["id"], reason))
             return None
         self._active_claims[(workspace, request["id"])] = taken["claimToken"]
         routed = {

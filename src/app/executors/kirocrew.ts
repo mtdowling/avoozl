@@ -1,3 +1,4 @@
+import { recordActivity } from "../store/activity-log.ts";
 import { fail, type Store } from "../store/store.ts";
 import {
   startRequest,
@@ -182,7 +183,8 @@ async function usageServed(client: Gateway, slot: string) {
 
 // Stop one session's turn for Stop all agents (R64.12): Kiro Crew's own
 // session stop, on the app token. The app manifest grants
-// /api/chat/slots/avoozl_*; any refusal throws, and the caller names it.
+// /api/chat/slots/avoozl_* and Avoozl_*; any refusal throws, and the caller
+// names it.
 export function gatewaySessionStopper(env = process.env, request = fetch) {
   const client = gatewayClient(env, request);
   if (!client) return null;
@@ -362,9 +364,49 @@ export function takeKirocrewRequest(
     consumer: nativeConsumer(context),
     eligible,
   });
-  return taken
-    ? { ...taken, configuration: kirocrewConfiguration(store, taken.request) }
-    : null;
+  if (taken)
+    return {
+      ...taken,
+      configuration: kirocrewConfiguration(store, taken.request),
+    };
+  // A refused take is never silent: the cron names it in its run, and
+  // Activity keeps it with the request.
+  const refused = takeRefusal(store, input);
+  try {
+    recordActivity(store, {
+      source: "tick",
+      actor: "avoozl",
+      kind: "session.take.refused",
+      summary: `Kiro Crew did not open ${refused.id}: ${refused.reason}`,
+      key: `session.take.refused:${refused.id}:${refused.reason}`,
+    });
+  } catch {
+    // Activity is advisory; the refusal still goes back to the cron.
+  }
+  return { refused };
+}
+
+// Why a take of `input` found nothing to open.
+function takeRefusal(store: Store, input: Record<string, unknown>) {
+  const id = String(input.id ?? ""),
+    row = store.get<{
+      executor?: string;
+      state?: string;
+      version?: string;
+      reason?: string;
+    }>("session_requests", id);
+  const reason = !row
+    ? "no such request"
+    : row.executor !== "kirocrew"
+      ? `it is for the ${row.executor} executor`
+      : row.state === "canceled"
+        ? `canceled: ${row.reason ?? "no reason"}`
+        : row.state !== "pending"
+          ? `it is already ${row.state}`
+          : row.version !== input.version
+            ? "it changed after the tick released it"
+            : "unknown";
+  return { id, reason };
 }
 export function releaseKirocrewRequest(
   store: Store,
