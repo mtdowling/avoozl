@@ -1,0 +1,125 @@
+{
+  "title": "Right before merging, the runner checks a labeled pull request again",
+  "rules": ["11.13"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main",
+    "labels": {
+      "execute": ["avoozl:fix"]
+    }
+  },
+  "origin": {
+    "branches": ["main"],
+    "behind": []
+  },
+  "writers": ["acme-alice", "acme-bob"],
+  "labeledPulls": [
+    {
+      "number": 41,
+      "title": "Report unknown tokens",
+      "body": "An unknown token is reported with its line.",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "author": "acme-carol",
+      "assignees": ["acme-alice"],
+      "files": ["src/lexer.ts"],
+      "events": [
+        {
+          "event": "labeled",
+          "name": "avoozl:fix",
+          "by": "acme-bob",
+          "at": 2
+        }
+      ],
+      "pushes": [
+        {
+          "after": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "by": "acme-carol",
+          "at": 1
+        }
+      ]
+    }
+  ],
+  "pullLanding": {
+    "number": 41
+  },
+  "expect": {
+    "pullMerge": "merge"
+  },
+  "variants": {
+    "own-push": {
+      "title": "after its own push",
+      "pullLanding": {
+        "number": 41,
+        "after": {
+          "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "pushes": [
+            {
+              "after": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "by": "acme-alice",
+              "at": 3
+            }
+          ]
+        }
+      },
+      "expect": {
+        "pullMerge": "merge"
+      }
+    },
+    "author-push": {
+      "title": "after its author pushed",
+      "pullLanding": {
+        "number": 41,
+        "after": {
+          "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "pushes": [
+            {
+              "after": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "by": "acme-carol",
+              "at": 3
+            }
+          ]
+        }
+      },
+      "expect": {
+        "pullMerge": "hold"
+      }
+    },
+    "edited": {
+      "title": "after an edit",
+      "pullLanding": {
+        "number": 41,
+        "after": {
+          "editedAt": 3
+        }
+      },
+      "expect": {
+        "pullMerge": "hold"
+      }
+    },
+    "relabeled": {
+      "title": "after a new label",
+      "pullLanding": {
+        "number": 41,
+        "after": {
+          "events": [
+            {
+              "event": "unlabeled",
+              "name": "avoozl:fix",
+              "by": "acme-bob",
+              "at": 3
+            },
+            {
+              "event": "labeled",
+              "name": "avoozl:fix",
+              "by": "acme-bob",
+              "at": 4
+            }
+          ]
+        }
+      },
+      "expect": {
+        "pullMerge": "hold"
+      }
+    }
+  }
+}

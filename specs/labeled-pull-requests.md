@@ -233,7 +233,7 @@ GitHub API. Task IDs start with `lpr-`.
 
 ### Phase 6: Workflow kit
 
-- [ ] `lpr-6.1` Add the labeled pull request cases [LP11.3]
+- [x] `lpr-6.1` Add the labeled pull request cases [LP11.3]
   - Kit cases cover authorization, head pushes, the run gate, review range, landing and release, and pass through Avoozl's adapter
   - `workflow-kit/README.md` names the new case fields, the new rules link their scenarios, and `npm run kit:docs` regenerates the scenarios page
 

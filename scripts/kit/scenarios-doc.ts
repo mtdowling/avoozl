@@ -147,6 +147,26 @@ const THEN: Record<string, (value: unknown) => string[]> = {
       : "No labeled issue is a task.",
   ],
   issueClose: (value) => [`Landing leaves the issue ${value}.`],
+  pullTasks: (value) => [
+    listOf(value).length
+      ? `The labeled pull requests that are tasks are ${listOf(value)
+          .map((item) => {
+            const { task, branch, head, held } = item as {
+              task?: string;
+              branch?: string;
+              head?: string;
+              held?: boolean;
+            };
+            return `${code(task)} on ${code(branch)} at ${code(head)}${held ? ", held for a person" : ""}`;
+          })
+          .join(", ")}.`
+      : "No labeled pull request is a task.",
+  ],
+  pullMerge: (value) => [
+    value === "merge"
+      ? "Right before merging, the runner may merge the pull request."
+      : "Right before merging, the runner holds the pull request for a person.",
+  ],
   published: (value) => [
     value
       ? `The runner creates the spec issue, assigned to ${list((value as { assignees?: unknown }).assignees) || "no one"}.`
@@ -221,6 +241,8 @@ function givenOf(testCase: Case) {
     ["issueList", testCase.issueList],
     ["labeledIssues", testCase.labeledIssues],
     ["issueLanding", testCase.issueLanding],
+    ["labeledPulls", testCase.labeledPulls],
+    ["pullLanding", testCase.pullLanding],
     ["publish", testCase.publish],
     ["autoMerge", testCase.autoMerge],
     ["review", testCase.review],

@@ -534,7 +534,7 @@ An open pull request supplies one task.
 The authorized head is the commit the pull request's head branch held at the
 authorizing `labeled` event.
 
-- **11.5** A pull request qualifies only when it is open, its base is the
+- **[11.5](github-workflow-scenarios.md#rule-115)** A pull request qualifies only when it is open, its base is the
   repository's default branch, its head ref is not a claim branch, and it
   carries every execution label, each added by a writer, and no excluded
   label (9.1). The newest of those `labeled` events authorizes the title, the
@@ -543,13 +543,13 @@ authorizing `labeled` event.
   not allow ends authorization, even if someone later restores the text or
   the head. To authorize the current version, a writer removes and reapplies
   the label.
-- **11.6** The runner MUST take the authorized head from the head
+- **[11.6](github-workflow-scenarios.md#rule-116)** The runner MUST take the authorized head from the head
   repository's push history for the head branch: the commit the newest push
   at or before the label event left. Every later push to the head branch MUST
   be the runner's own, to a commit on the claim branch. A push by anyone
   else, a force push, a deleted head branch, or a push history the runner
   cannot read ends authorization or withholds it.
-- **11.7** Before claiming, the runner MUST verify that the pull request is
+- **[11.7](github-workflow-scenarios.md#rule-117)** Before claiming, the runner MUST verify that the pull request is
   open, assigned solely to its login, and authorized under 11.5 and 11.6. The
   claim branch MUST be `avoozl/pr-<number>/pr-<number>`, created on origin at
   the authorized head, which is the lease's start commit (15.1). Every lease
@@ -564,7 +564,7 @@ authorizing `labeled` event.
   branch and MUST NOT open another pull request. It shows the pull request
   and the reason to a person. A pull request whose authorized head needs no
   change lands with no push to the head branch.
-- **11.10** Code on the head that the runner did not write is untrusted
+- **[11.10](github-workflow-scenarios.md#rule-1110)** Code on the head that the runner did not write is untrusted
   input (20.8). Before any check, prepare step, worktree helper or agent runs
   it on the runner's machine, the pull request's title, body and diff MUST
   pass the runner's content checks. When the diff changes a file that decides
@@ -580,7 +580,7 @@ authorizing `labeled` event.
 - **11.12** A runner that reviews the task MUST review the whole change the
   pull request would land, from the merge base with the base to the head, the
   author's commits included.
-- **11.13** The task lands in the same pull request under 16 and 17. Before
+- **[11.13](github-workflow-scenarios.md#rule-1113)** The task lands in the same pull request under 16 and 17. Before
   the runner merges it (`auto`, 17.4), arms auto-merge on it (17.7) or pushes
   to the base (`direct`, 17.1), it MUST repeat the checks in 11.7 and verify
   that the head is the checked claim head and the label event is the one its
@@ -1093,7 +1093,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 11.5, 11.6, 11.7, 11.8, 11.9, 11.10, 11.11, 11.12, 11.13, 11.14, 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7 | No case |
+| 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7 | No case |
 
 The kit checks these rules in part:
 
