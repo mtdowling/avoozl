@@ -1,6 +1,7 @@
 import { withGitHubReadSnapshots } from "../github/github-read-snapshot.ts";
 import {
   enqueueSessionRequests,
+  expireStuckStarts,
   pendingSessionRequests,
 } from "../sessions/session-requests.ts";
 import {
@@ -1057,8 +1058,10 @@ async function runTick(
             .filter((b) => !observed(b)),
           Date.parse(at),
         ),
-        idle = script ? idleClaims(store, Date.parse(at)) : [],
-        untaken = script ? untakenStarts(store, Date.parse(at)) : [];
+        idle = script ? idleClaims(store, Date.parse(at)) : [];
+      // A start its consumer claimed but never opened goes back to pending.
+      if (script) expireStuckStarts(store, Date.parse(at));
+      const untaken = script ? untakenStarts(store, Date.parse(at)) : [];
       if (script) {
         recordUnread(store, unread);
         planned.notify.push(
