@@ -1,0 +1,393 @@
+// Task stall-2.4 (stalled-workers SW9.1, §D12): each worker state of §D3
+// that a session reaches, on both executors, through the tick. Each test
+// reads the state's words and asserts what the tick did: the continue sent,
+// the one attempt opened, or nothing. One test per rule; each lists the
+// nearby inputs it checks.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+import { Operations } from "../../api/operations.ts";
+import type { RequestRow } from "../../sessions/session-requests.ts";
+import {
+  GONE_GRACE_MS,
+  type Continues,
+  type SessionBinding,
+} from "../../sessions/session-bindings.ts";
+import { Store } from "../../store/store.ts";
+import { git, leaf, originCheckout } from "../../test/delivery-fixture.ts";
+import { loopOn, snapshot } from "../../test/fixtures.ts";
+import { temporaryDirectory } from "../../test/temporary.ts";
+import { found, type TickResult } from "../../test/view-shapes.ts";
+import { workerState, type Checkpoint } from "../worker-state.ts";
+import { clock as clockAt, workerStateText } from "../worker-state-text.ts";
+
+// The tick starts and lands work only with the server loop on.
+loopOn();
+
+type Tick = TickResult & { notify: { title: string; text?: string }[] };
+interface Delivery {
+  id: string;
+  state: string;
+  decisionStage?: string;
+  checkpoint?: Checkpoint;
+  continues?: Continues;
+  updatedAt?: string;
+  attempts?: { vanished?: boolean }[];
+}
+
+const MINUTE = 60_000;
+const LIMITS = {
+  stallMinutes: 30,
+  continueMinutes: 10,
+  continueMaxMinutes: 15,
+  continueAttempts: 2,
+  quotaRetryMinutes: 30,
+};
+const EXECUTORS = ["kirocrew", "process"] as const;
+type Executor = (typeof EXECUTORS)[number];
+
+// An isolated workspace whose repository `app` is a clone of a bare remote.
+function setup(t: TestContext) {
+  const root = temporaryDirectory("avoozl-worker-state-"),
+    { checkout } = originCheckout(root);
+  const store = new Store(path.join(root, "workspace.sqlite"));
+  t.after(() => store.close());
+  store.initialize({ ...snapshot(), tasks: [leaf("a")], edges: [] });
+  store.put("repositories", { id: "app", root: checkout, baseBranch: "main" });
+  const { stallMinutes, continueMinutes, continueMaxMinutes } = LIMITS;
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({
+      version: 1,
+      lanes: { local: 4 },
+      delivery: {
+        retries: 0,
+        timeboxMinutes: 10080,
+        stallMinutes,
+        continueMinutes,
+        continueMaxMinutes,
+        continueAttempts: LIMITS.continueAttempts,
+      },
+    }),
+  );
+  return { store, ops: new Operations(store, { workspaceRoot: root }) };
+}
+
+// One cron tick and what it newly asked the executors for: each continue
+// as [executor, slot, text] and each attempt opened as [task, attempt]. The
+// fake executors then take every send, so a later tick queues only its own.
+async function tick(ops: Operations, store: Store) {
+  const rows = () => store.list<RequestRow>("session_requests"),
+    seen = new Set(rows().map((row) => row.id));
+  const result = await ops.execute<Tick>("workspace.tick", { cron: true }),
+    fresh = rows().filter((row) => !seen.has(row.id));
+  for (const row of fresh)
+    if (row.kind === "send")
+      store.put("session_requests", { ...row, state: "sent" });
+  const of = (kind: string) => fresh.filter((row) => row.kind === kind);
+  return {
+    notify: result.notify,
+    sends: of("send").map((row) => [
+      row.executor,
+      row.request.slot,
+      row.request.text,
+    ]),
+    starts: of("start").map((row) => [
+      row.request.task,
+      row.request.attempt ?? 1,
+    ]),
+  };
+}
+const binding = (store: Store, slot: string) =>
+  found(store.get<SessionBinding>("session_bindings", slot), slot);
+const delivery = (store: Store) =>
+  store.get<Delivery>("task_deliveries", "a") ?? null;
+const attempts = (store: Store) => delivery(store)?.attempts?.length ?? 0;
+const update = (store: Store, slot: string, fields: Partial<SessionBinding>) =>
+  store.put("session_bindings", { ...binding(store, slot), ...fields });
+const ago = (minutes: number) =>
+  new Date(Date.now() - minutes * MINUTE).toISOString();
+
+// The fake executors. A Kiro Crew chat's status arrives as the backend's
+// read (session.status); a `process` child's as the supervisor's, which
+// drainProcessRequests writes on the binding.
+function executor(store: Store, ops: Operations, kind: Executor) {
+  return {
+    async bind(slot: string, attempt = 1) {
+      await ops.execute("session.bind", {
+        taskId: "a",
+        slot,
+        role: "worker",
+        attempt,
+        source: "tick",
+        title: `avoozl:a worker`,
+      });
+      if (kind === "process")
+        update(store, slot, { executor: "process", harness: "fake-cli" });
+      // The executor took the start request.
+      for (const row of store.list<{ id: string }>("session_requests"))
+        store.put("session_requests", { ...row, state: "bound" });
+    },
+    async read(slot: string, status: string) {
+      if (kind === "kirocrew")
+        await ops.execute("session.status", { slot, status });
+      else update(store, slot, { status, statusAt: new Date().toISOString() });
+    },
+    report: (slot: string, text: string) =>
+      ops.execute(
+        "session.report",
+        { taskId: "a", kind: "progress", text },
+        undefined,
+        { caller: { sessionKey: "dashboard:" + slot } },
+      ),
+  };
+}
+
+// The state In flight shows for a binding, from the binding and the task's
+// delivery, and its words.
+function shown(store: Store, slot: string) {
+  const row = delivery(store),
+    decision =
+      row?.state === "decision"
+        ? {
+            decision: {
+              stage: row.decisionStage,
+              at: row.updatedAt,
+              checkpoint: row.checkpoint,
+            },
+          }
+        : {};
+  const state = found(
+    workerState(
+      {
+        ...binding(store, slot),
+        ...(row?.continues ? { continues: row.continues } : {}),
+        ...decision,
+      },
+      LIMITS,
+      Date.now(),
+    ),
+    "a state",
+  );
+  return { state, text: workerStateText(state, { now: Date.now() }) };
+}
+
+const clock = (at: string | undefined) =>
+  clockAt(found(at, "a time"), { now: Date.now() });
+
+// The tick sent nothing and opened no attempt.
+async function quiet(ops: Operations, store: Store, why: string) {
+  const before = attempts(store),
+    acted = await tick(ops, store);
+  assert.deepEqual([acted.sends, acted.starts], [[], []], why);
+  assert.equal(attempts(store), before, why);
+}
+
+// A worker that ran a while: bound at `minutes` ago, read working.
+async function running(t: TestContext, kind: Executor, minutes: number) {
+  const { store, ops } = setup(t),
+    fake = executor(store, ops, kind);
+  assert.deepEqual((await tick(ops, store)).starts, [["a", 1]]);
+  const tree = await ops.execute<{ path: string }>("worktree.prepare", {
+    taskId: "a",
+  });
+  await fake.bind("w1");
+  await fake.read("w1", "working");
+  update(store, "w1", { boundAt: ago(minutes) });
+  return { store, ops, fake, head: git(tree.path, "rev-parse", "HEAD") };
+}
+
+for (const kind of EXECUTORS) {
+  test(`${kind}: a working worker reads Working, and the tick leaves it alone`, async (t) => {
+    // Nearby inputs: no report yet, then a fresh progress report.
+    const { store, ops, fake } = await running(t, kind, 5);
+    assert.deepEqual(shown(store, "w1").text, {
+      label: "Working",
+      cause: "Worker is running. It has not reported yet.",
+      next: "Nothing to do.",
+    });
+    await quiet(ops, store, "working gets nothing");
+    await fake.report("w1", "Halfway.");
+    update(store, "w1", {
+      report: { ...binding(store, "w1").report, at: ago(3) },
+    });
+    assert.equal(
+      shown(store, "w1").text.cause,
+      "Worker is running. Last progress report was 3 minutes ago.",
+    );
+    await quiet(ops, store, "working with a report gets nothing");
+  });
+
+  test(`${kind}: a working worker with no progress reads No recent progress, and is not replaced`, async (t) => {
+    // Nearby inputs: no report in 45 minutes, then a report 31 minutes old.
+    const { store, ops, fake } = await running(t, kind, 45);
+    assert.deepEqual(shown(store, "w1").text, {
+      label: "No recent progress",
+      cause: "Worker is still running. It has not reported in 45 minutes.",
+      next: "Avoozl will not replace it. Open or message the session.",
+    });
+    await fake.report("w1", "Halfway.");
+    update(store, "w1", {
+      report: { ...binding(store, "w1").report, at: ago(31) },
+    });
+    assert.equal(
+      shown(store, "w1").text.cause,
+      "Worker is still running. Last progress report was 31 minutes ago.",
+    );
+    for (let i = 0; i < 3; i++) await quiet(ops, store, `stalled tick ${i}`);
+    assert.equal(binding(store, "w1").interrupted, undefined, "no stop");
+    assert.equal(shown(store, "w1").state.state, "stalled");
+  });
+
+  test(`${kind}: a turn that ended reads Turn ended, gets its continues, then one Needs you row`, async (t) => {
+    // Nearby inputs: inside continueMinutes, past it, the doubled delay
+    // (capped) after the first continue, and past continueAttempts.
+    const { store, ops, fake, head } = await running(t, kind, 30);
+    await fake.read("w1", "idle");
+    const ended = binding(store, "w1"),
+      first = shown(store, "w1");
+    assert.equal(first.state.state, "turn-ended");
+    const due = new Date(
+      Date.parse(found(ended.statusAt, "statusAt")) + 10 * MINUTE,
+    ).toISOString();
+    assert.deepEqual(first.text, {
+      label: "Turn ended",
+      cause: "The worker's turn ended before a done report.",
+      next: `Continuing in the same session at ${clock(due)} (try 1 of 2).`,
+    });
+    await quiet(ops, store, "not due inside continueMinutes");
+
+    update(store, "w1", { statusAt: ago(10) });
+    const sent = await tick(ops, store);
+    assert.deepEqual(
+      sent.sends,
+      [
+        [
+          kind,
+          "w1",
+          kind === "process"
+            ? "Avoozl task a: your run ended before you wrote .avoozl/result.json. Continue in the same folder, then write the result file as your brief says."
+            : "Avoozl task a: your turn ended before a done report. Continue in the same worktree. When you reach a stopping point, report done, blocked, question or wait.",
+        ],
+      ],
+      "the continue",
+    );
+    assert.deepEqual(sent.starts, [], "a continue opens no attempt");
+    assert.match(shown(store, "w1").text.next, /\(try 2 of 2\)\.$/);
+    await quiet(ops, store, "one continue per delay");
+
+    // The turn ended long ago; continue 2 waits min(10 * 2, 15) minutes
+    // after the first.
+    update(store, "w1", { statusAt: ago(600) });
+    const moveContinue = (minutes: number) => {
+      const row = found(delivery(store), "delivery");
+      store.put("task_deliveries", {
+        ...row,
+        continues: { ...row.continues, at: ago(minutes) },
+      });
+    };
+    moveContinue(14);
+    await quiet(ops, store, "the delay doubles");
+    moveContinue(15);
+    assert.equal((await tick(ops, store)).sends.length, 1, "continue 2");
+    moveContinue(15);
+    const spent = await tick(ops, store);
+    assert.deepEqual([spent.sends, spent.starts], [[], []]);
+    const decided = found(delivery(store), "delivery");
+    assert.deepEqual(
+      [decided.state, decided.decisionStage],
+      ["decision", "turns"],
+    );
+    const needsYou = shown(store, "w1");
+    assert.deepEqual(decided.checkpoint, { commit: head });
+    assert.deepEqual(needsYou.text, {
+      label: "Needs you",
+      cause: "The worker's turn ended 2 times without progress.",
+      next: `Last checkpoint: commit ${head.slice(0, 7)}, report none. Open the session or retry the task.`,
+    });
+    assert.equal(spent.notify.length, 1, "one Needs you notice");
+    assert.ok(
+      String(spent.notify[0]?.text).startsWith(
+        `${needsYou.text.cause} Last checkpoint: commit ${head.slice(0, 7)}, report none.`,
+      ),
+    );
+    moveContinue(600);
+    await quiet(ops, store, "nothing past the bound");
+  });
+
+  test(`${kind}: a gone worker is resumed once, and a second vanish opens one Needs you row`, async (t) => {
+    // Nearby inputs: gone inside the grace, the settled gone, the resumed
+    // attempt's own report, and its settled gone.
+    const { store, ops, fake, head } = await running(t, kind, 5);
+    await fake.report("w1", "Halfway through the parser.");
+    await fake.read("w1", "gone");
+    const missing = binding(store, "w1"),
+      settles = new Date(
+        Date.parse(found(missing.statusAt, "statusAt")) + GONE_GRACE_MS,
+      ).toISOString();
+    // Kiro Crew's missing chat may come back after a restart; the
+    // supervisor's gone is itself the confirmation (§D3, Words: Gone).
+    assert.deepEqual(
+      shown(store, "w1").text,
+      kind === "kirocrew"
+        ? {
+            label: "Session not listed",
+            cause: "Kiro Crew does not list the session.",
+            next: `Checking again until ${clock(settles)}.`,
+          }
+        : {
+            label: "Session gone",
+            cause: "The supervisor confirmed the fake-cli process is gone.",
+            next: `Retrying in the same worktree at ${clock(settles)}.`,
+          },
+    );
+    await quiet(ops, store, "nothing starts inside the grace");
+
+    update(store, "w1", { statusAt: ago(GONE_GRACE_MS / MINUTE + 1) });
+    const settled = shown(store, "w1");
+    assert.equal(settled.state.state, "gone");
+    assert.equal(settled.text.label, "Session gone");
+    assert.equal(
+      settled.text.next,
+      `Retrying in the same worktree at ${clock(settled.state.nextAt)}.`,
+    );
+    const opened: unknown[] = [];
+    for (let i = 0; i < 3; i++) {
+      const acted = await tick(ops, store);
+      assert.deepEqual(acted.sends, [], "a resume sends nothing");
+      opened.push(...acted.starts);
+    }
+    assert.deepEqual(opened, [["a", 2]], "one attempt opened");
+    assert.deepEqual(
+      delivery(store)?.attempts?.map((a) => a.vanished),
+      [true],
+    );
+
+    await fake.bind("w2", 2);
+    await fake.read("w2", "working");
+    await fake.report("w2", "Parser done; wiring the page.");
+    await fake.read("w2", "gone");
+    update(store, "w2", { statusAt: ago(GONE_GRACE_MS / MINUTE + 1) });
+    const decided = await tick(ops, store);
+    assert.deepEqual([decided.sends, decided.starts], [[], []]);
+    const row = found(delivery(store), "delivery");
+    assert.deepEqual([row.state, row.decisionStage], ["decision", "vanished"]);
+    const needsYou = shown(store, "w2"),
+      reportAt = found(binding(store, "w2").report?.at, "report at");
+    assert.deepEqual(row.checkpoint, {
+      commit: head,
+      report: "Parser done; wiring the page.",
+      at: reportAt,
+    });
+    assert.deepEqual(needsYou.text, {
+      label: "Needs you",
+      cause: "The session disappeared twice without a report.",
+      next: `Last checkpoint: commit ${head.slice(0, 7)}, report "Parser done; wiring the page." at ${clock(reportAt)}. Open the session or retry the task.`,
+    });
+    assert.ok(
+      decided.notify.some((n) => String(n.text).includes(needsYou.text.next)),
+    );
+    await quiet(ops, store, "no third attempt");
+  });
+}

@@ -753,7 +753,7 @@ specs.
 - [x] `stall-2.3` Show a running worker with no progress [SW5] (§D6)
   - A `working` attempt with no progress for `stallMinutes` reads `stalled`
   - A test runs the tick ten times over a `stalled` attempt and finds no message sent, no stop and no attempt opened
-- [ ] `stall-2.4` Test the turn ended, not listed, gone and no recent progress states [SW9.1] (§D12)
+- [x] `stall-2.4` Test the turn ended, not listed, gone and no recent progress states [SW9.1] (§D12)
   - `src/app/delivery/test/worker-state.test.ts` reaches `working`, `stalled`, `turn-ended`, `not-listed`, `gone` on both executors, and both `needs-you` rows through the tick
   - Each test reads the state's text and asserts the tick's action: the continue sent, the one attempt opened, or nothing
 
