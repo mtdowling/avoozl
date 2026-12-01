@@ -152,7 +152,7 @@ test("a task ID is any code-span token, compared exactly; a bare one is no ID", 
     requirements: ["R1.1"],
     design: ["§4.26"],
   });
-  // Avoozl's writers write every ID as a code span (Workflow v1 2.1).
+  // Avoozl's writers write every ID as a code span (Task format v1 2.1).
   assert.equal(taskToken("load-1"), "`load-1`");
   assert.equal(taskToken("1.2"), "`1.2`");
   const parsed = parseSpec(spec("- [ ] load-2 Load more\n  - It loads\n"));

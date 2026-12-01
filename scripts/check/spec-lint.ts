@@ -80,7 +80,7 @@ const linked = linkedReader(
     text: specTasks(spec.files ?? {}, spec.flat)?.text ?? "",
   })),
 );
-// Workflow v1 rules lintSpec does not check, read across every spec
+// Task format v1 rules lintSpec does not check, read across every spec
 // (shortcut: checked here, not in lintSpec, so specs in other repositories
 // still work; move them into lintSpec when a runner must refuse them).
 // One error of these checks: its file, line and message.

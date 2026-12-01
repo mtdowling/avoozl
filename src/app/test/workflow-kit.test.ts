@@ -10,7 +10,10 @@ import { fileURLToPath } from "node:url";
 import { judge, probesOf, readCases } from "../../../workflow-kit/load.ts";
 import { avoozl } from "./workflow-kit-adapter.ts";
 import { STEPS, scenario } from "./workflow-kit-scenario.ts";
-import { currentPage } from "../../../scripts/kit/scenarios-doc.ts";
+import {
+  currentPage,
+  readRulePages,
+} from "../../../scripts/kit/scenarios-doc.ts";
 import {
   listSpecFolders,
   readSpecFolder,
@@ -30,11 +33,16 @@ const openTasks = new Set(
   }),
 );
 
-const rules = new Set<string>();
-const doc = read("docs/github-workflow.md");
+// Each rule number, and the text of the page that holds it.
+const rulePage = new Map<string, string>();
+const pages = readRulePages(),
+  doc =
+    pages.find((page) => page.file === "docs/github-workflow.md")?.text ?? "";
 if (/^# Workflow v1$/m.test(doc))
-  for (const match of doc.matchAll(/^- \*\*\[?(\d+\.\d+)/gm))
-    rules.add(match[1]);
+  for (const page of pages)
+    for (const match of page.text.matchAll(/^- \*\*\[?(\d+\.\d+)/gm))
+      rulePage.set(match[1], page.text);
+const rules = new Set(rulePage.keys());
 
 for (const testCase of readCases()) {
   test(`workflow kit: ${testCase.name}`, async () => {
@@ -50,7 +58,7 @@ for (const testCase of readCases()) {
     }
     if (rules.size)
       for (const rule of testCase.rules ?? [])
-        assert.ok(rules.has(rule), `rule ${rule} is not in the workflow doc`);
+        assert.ok(rules.has(rule), `rule ${rule} is not in the workflow docs`);
     const verdicts = judge(
       testCase,
       testCase.steps ? await scenario(testCase) : await avoozl(testCase),
@@ -121,7 +129,11 @@ test("workflow kit: a rule links to its scenarios exactly when a case checks it"
       `^- \\*\\*\\[${rule.replace(".", "\\.")}\\]\\(github-workflow-scenarios\\.md#rule-${rule.replace(".", "")}\\)\\*\\*`,
       "m",
     );
-    assert.equal(bullet.test(doc), checked.has(rule), `rule ${rule}`);
+    assert.equal(
+      bullet.test(rulePage.get(rule) ?? ""),
+      checked.has(rule),
+      `rule ${rule}`,
+    );
   }
 });
 

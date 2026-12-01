@@ -17,7 +17,7 @@
 import { TASKS_FILE } from "./spec-tasks.ts";
 
 const FENCE = /^\s*(```|~~~)/;
-// Task IDs (Workflow v1 2.1). An ID is a code span holding TASK_ID:
+// Task IDs (Task format v1 2.1). An ID is a code span holding TASK_ID:
 // `parse`, `P-4`, `1.2` and `cache-invalidation` all are. IDs compare
 // exactly. A bare first word is never an ID.
 export const TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -26,7 +26,7 @@ export const NUMBERED = /^\d+(?:\.\d+)*\.?$/;
 // `P1`, `P2b`: a proof or other lettered item, namespaced like a number.
 export const LETTERED = /^[A-Z]\d+[a-z]?$/;
 
-// How Avoozl writes an item's ID in tasks.md: a code span (Workflow v1 2.1).
+// How Avoozl writes an item's ID in tasks.md: a code span (Task format v1 2.1).
 export const taskToken = (key: string) => `\`${key}\``;
 // The first entry of a trailing [...] or (...) that is read as refs. Any
 // other trailing brackets are title text.
@@ -53,7 +53,7 @@ function trailing(text: string, open: string, close: string) {
   return { before: text.slice(0, at).trimEnd(), entries };
 }
 
-// The `(**MANUAL**)` or `(**PARALLEL**)` tag ending a title (Workflow v1
+// The `(**MANUAL**)` or `(**PARALLEL**)` tag ending a title (Task format v1
 // 3.5, 4.2). Refs are part of the title, so the tag follows them.
 const END_TAG = /\s*(\(\*\*(?:MANUAL|PARALLEL)\*\*\))$/;
 
