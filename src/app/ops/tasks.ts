@@ -692,7 +692,8 @@ export const entries = [
 
       // The source a sync recorded in the snapshot JSON.
       const source = store.read().agentInstructionSource as
-          { path?: string; hash?: string } | undefined,
+          | { path?: string; hash?: string }
+          | undefined,
         snapshot = store.getMeta<{
           path?: string;
           hash?: string;
