@@ -765,7 +765,7 @@ specs.
   - The four shipped definitions under `examples/harnesses/` carry the `quota` values of the §D7 table
   - Synthetic fixtures under `src/app/executors/test/fixtures/quota/` match each definition, and a plain failure fixture for each matches none
   - A definition with no `quota` key, and the `kirocrew` executor, never read a quota state
-- [ ] `stall-3.2` Choose a fallback that keeps the sandbox [SW7.2, SW7.3, SW8.3] (§D8)
+- [x] `stall-3.2` Choose a fallback that keeps the sandbox [SW7.2, SW7.3, SW8.3] (§D8)
   - `roles.worker.fallback` is a field of the worker row only, and **Settings › Models** edits it
   - `fallbackFor` refuses a fallback whose definition is not approved on this machine or changed since approval
   - `fallbackFor` refuses a fallback that differs from the primary in any field of the §D8 table, naming the field
