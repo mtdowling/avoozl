@@ -75,6 +75,8 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in
 | Start commit | The base's head a claim branch was created at. The lease commit records it (15.1). |
 | Lease | Permission to push to a claim branch, recorded in `avoozl-lease/<spec>/<task>/<generation>`. The highest generation identifies the newest lease (15.5). Releasing it ends the holder's permission to push (15.6). |
 | Stale hours | The runner's setting for how long a claim branch and its newest lease may go without a new commit before the claim is stale (15.4, 15.6). |
+| Serial run | A ready leaf and the serial leaves after it, claimed, worked and landed as one (23). |
+| Run member | One task of a serial run. The lease names each later member in a `Member:` block (23.5). |
 | Landed work | Checked work that is on the base, or whose pull request merged (16.5). |
 
 ## 1. Spec folders
@@ -820,6 +822,10 @@ sequenceDiagram
   that records it, or stops and shows the change to the spec's assignee. For a
   labeled issue, the runner verifies the recorded label event under 11.3 and
   11.4.
+- **15.11** Every runner MUST copy the `Member:` blocks (23.4) of the previous
+  lease commit unchanged, on renewal (15.6) and on a new lease (15.7). A runner
+  without serial runs (23) MUST NOT resume a claim whose newest lease has
+  `Member:` lines.
 
 GitHub handles the lease read and the push to the base as separate operations.
 The old holder can read its lease, lose it to a takeover, then push to the
@@ -1048,6 +1054,97 @@ that pull request opens, how it moves with the work, and how it lands.
   head that started after the pull request left draft.
 - **22.7** Comments on the pull request route under 21.
 
+## 23. Serial runs
+
+A runner can claim a ready task together with the serial tasks that follow
+it, give the whole run to one worker, and land it as one pull request with
+every tick. List order alone fixes the run at claim time.
+
+```markdown
+### Phase 1: Parser
+
+- [ ] `p-1` Read the token table
+  - Each row defines one token kind
+- [ ] `p-2` Report unknown tokens
+  - Each unknown token has a line and column
+- [ ] `p-3` Name the token file in each report
+  - Each report names its file
+- [ ] `p-4` Write reports (**PARALLEL**)
+  - [ ] `p-5` Write a text report
+    - Each unknown token is on its own line
+  - [ ] `p-6` Write a JSON report
+    - Each unknown token is an object
+```
+
+A claim of `p-1` takes the run `p-1`, `p-2`, `p-3`. The group `p-4` ends the
+run, and `p-5` and `p-6` each run alone. Each later member waits on the member
+above it (3.1), and that one stays open until the run lands, so other runners
+need no lease read to avoid a member.
+
+The lease keeps the format of 15 for the first member and adds one block per
+later member.
+
+```text
+Lease parser/p-1 generation 1
+
+Start: 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
+Task: Read the token table
+Done: Each row defines one token kind
+Member: p-2
+Task: Report unknown tokens
+Done: Each unknown token has a line and column
+Member: p-3
+Task: Name the token file in each report
+Done: Each report names its file
+```
+
+- **23.1** A run MUST start at the ready leaf the runner selects under 13. The
+  next leaf joins only when it is the next sibling under the same parent and
+  that parent is a phase or a group with no tag. A group, a `(**MANUAL**)`
+  leaf, a ticked leaf, a leaf with a claim branch, or the end of the parent
+  MUST end the run before it.
+- **23.2** Children of a `(**PARALLEL**)` group MUST NOT share a run. A lane
+  inside one MAY be a run of its own leaves.
+- **23.3** A labeled issue or labeled pull request task (11) MUST NOT be in a
+  run.
+- **23.4** A run MUST hold at most the runner's run size, which SHOULD default
+  to 8 and MAY be set per repository. A run size of 1 turns runs off.
+- **23.5** A run MUST take one claim branch and one lease, named for its first
+  member (15.1, 15.5). The lease commit MUST record every later member's ID,
+  task text and done bullets in a `Member:` block. Renewals, resumes and
+  takeovers MUST copy the `Member:` blocks unchanged (15.11).
+- **23.6** Rule 15.10 MUST hold for every member. A member whose text changed
+  MUST stop the run's landing.
+- **23.7** Before landing, a runner that finds a member ticked on the done
+  branch outside the run, or holding its own claim branch, MUST hold the run
+  and show it to the spec's assignee.
+- **23.8** One worker session MUST work the run. A runner MUST apply its
+  worker limits to the run as one task.
+- **23.9** The worker's brief MUST list every member in order with its done
+  bullets. The worker MUST finish each member as one commit that holds the
+  member's tick, and report each member done. A runner that bounds a worker's
+  time MUST start the bound again at each member's done report.
+- **23.10** A `blocked` report on a member whose claim head is the previous
+  member's commit MUST shorten the run to the members before it, which then
+  land. The runner shortens it by renewing the lease with the trailing
+  `Member:` blocks dropped, so the lease ref still moves as a fast-forward.
+  The blocked member becomes ready again once the run lands.
+- **23.11** Any other `blocked` report MUST hold the whole run.
+- **23.12** One review MUST read the run's whole diff after the last member's
+  done report, and its findings MUST name member IDs. A change request MUST
+  send the whole run back to the same worker, and a member MUST NOT split off.
+  Review rounds MUST count rounds of the run, not of each member.
+- **23.13** The run MUST land as one landing under 16 and 17. The checks MUST
+  run on the exact head that lands, and that head MUST hold every member's
+  tick.
+- **23.14** The run's pull request title MUST be
+  `Land <first> to <last>: <spec title>`, with the runner's commit prefix in
+  front when one is set. Its body MUST list each member's ID and title.
+- **23.15** Under early review (22), the run MUST have one pull request, and
+  each member's done report MUST be a checkpoint.
+- **23.16** Feedback (21) on the run's pull request, or on the spec issue
+  naming any member's ID, MUST go to the run's worker.
+
 ## Conformance
 
 A conforming runner follows the required rules and the rules for its optional
@@ -1062,7 +1159,7 @@ features. It passes the workflow kit cases for both.
 | Assignment and finding the spec issue | 8.2, 8.3 |
 | Stopping a spec | 9.2, 10 |
 | Ready tasks and next task ranking | 12, 13.1, 13.2 |
-| Claims and leases | 15.1 to 15.6, 15.9, 15.10 |
+| Claims and leases | 15.1 to 15.6, 15.9 to 15.11 |
 | Landing and landed work | 16.1 to 16.5, and the rules of one landing mode in 17 |
 | Done tasks | 18 |
 | Runner limits | 20 |
@@ -1090,6 +1187,7 @@ The last column describes runners that omit the feature.
 | Review output | 19 | The runner posts no review |
 | Feedback routing | 21 | The runner delivers no comment to a worker |
 | Early review | 22 | The runner opens no pull request before a task is done |
+| Serial runs | 23 | The runner claims one task at a time |
 
 ### Workflow kit
 
@@ -1107,7 +1205,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7 | No case |
+| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 15.11, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.1 to 23.16 | No case |
 
 The kit checks these rules in part:
 
