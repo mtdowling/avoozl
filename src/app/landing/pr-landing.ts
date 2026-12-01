@@ -48,6 +48,7 @@ import { localRequired } from "../plugins/check-stages.ts";
 import {
   bothSides,
   postConflictNotes,
+  fenced,
   reopenAttempt,
   roundFinish,
   sendConflictBack,
@@ -93,13 +94,6 @@ export interface Message {
   task: string;
   text: string;
 }
-// A fenced block longer than any backtick run inside it.
-const fenced = (text: string) => {
-  const ticks = "`".repeat(
-    Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)),
-  );
-  return `${ticks}\n${text}\n${ticks}`;
-};
 const ERRORS = "prLandingErrors";
 // The GitHub calls conflict notes and auto-merge add to pull request landing.
 export interface LandingGitHub {

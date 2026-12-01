@@ -1075,7 +1075,7 @@ specs.
   - A new lease on an existing claim copies the `Feedback:` lines, and the new holder sends only later items
   - After `avoozl rebuild`, `pr_feedback` holds the same states and the next tick sends nothing
   - A failed renewal after a send leaves the items pending, so the next holder sends them again
-- [ ] `pf-3.4` Send each task's round at a safe turn [PF4, PF2.6, PF5.1] (§D7)
+- [x] `pf-3.4` Send each task's round at a safe turn [PF4, PF2.6, PF5.1] (§D7)
   - Tests with fake executors: an `idle` chat gets one message holding every pending item of its task
   - A `working` chat gets nothing until a tick reads it `idle`
   - A `process` child gets a queued `send` request, delivered after its run exits
