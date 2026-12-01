@@ -582,9 +582,13 @@ async function catalogBackend(t: TestContext, root: string) {
     });
     assert.equal(added.status, 200);
   };
-  const settle = async () => {
-    for (let i = 0; i < 50 && !reads.length; i++)
+  // `write`, when given, runs again every 400 ms until a read: macOS can
+  // miss a write made just after the backend starts its watch.
+  const settle = async (write?: () => void) => {
+    for (let i = 0; i < 50 && !reads.length; i++) {
+      if (write && i && i % 10 === 0) write();
       await new Promise((resolve) => setTimeout(resolve, 40));
+    }
   };
   return { reads, add, settle };
 }
@@ -631,11 +635,13 @@ test("the backend reads the sessions of a workspace that is not the default", as
     first.health,
     JSON.stringify({ outcome: "ok", observer: "roster" }),
   );
-  fs.writeFileSync(
-    second.health,
-    JSON.stringify({ outcome: "ok", observer: "app" }),
-  );
-  await settle();
+  const app = () =>
+    fs.writeFileSync(
+      second.health,
+      JSON.stringify({ outcome: "ok", observer: "app" }),
+    );
+  app();
+  await settle(app);
   assert.deepEqual([...new Set(reads)], ["avoozl_second"]);
   assert.equal(await settleStatus(second.store, "avoozl_second"), "working");
 });

@@ -8,6 +8,7 @@ import {
   ROLES,
   approvalLabel,
   approvalTip,
+  fallbackOptions,
   harnessOptions,
   harnessTakesModel,
   provedLine,
@@ -36,6 +37,23 @@ test('every role is one row, and auto or blank fields leave a row out', () => {
   assert.deepEqual(toRoles({ checkDecide: { model: 'm1' }, reviewer: { model: 'auto' }, assist: { model: '', harness: 'auto' } }), { checkDecide: { model: 'm1' } })
   assert.deepEqual(toRoles({ worker: { agent: ' alt ', model: 'm1', harness: 'claude-code' } }), { worker: { agent: 'alt', model: 'm1', harness: 'claude-code' } })
   assert.deepEqual(toRoles({ assist: { model: 'auto' } }), {})
+})
+
+test('only the worker row picks a fallback harness, saved as roles.worker.fallback (stalled-workers SW8.3)', () => {
+  assert.deepEqual(
+    ROLES.filter((r) => r.fallback).map((r) => r.key),
+    ['worker'],
+  )
+  assert.match(source('ModelsSettings.tsx'), /role\.fallback && \([\s\S]*<Picker\s+id=\{`avoozl-fallback-\$\{role\.key\}`\}/)
+  const definitions: HarnessDefinition[] = [{ name: 'claude-code-bedrock', approved: true }]
+  assert.deepEqual(
+    fallbackOptions(definitions, '').map((o) => o.value),
+    ['auto', 'kirocrew', 'claude-code-bedrock'],
+  )
+  assert.equal(fallbackOptions(definitions, '')[0].label, 'none')
+  assert.deepEqual(toRoles({ worker: { fallback: 'claude-code-bedrock' } }), { worker: { fallback: 'claude-code-bedrock' } })
+  assert.deepEqual(toRoles({ worker: { fallback: 'auto' } }), {})
+  assert.equal(roleIsSet('worker', { worker: { fallback: 'claude-code-bedrock' } }), true)
 })
 
 test('Settings has a Models section with a themed picker per role; Flow and Delivery pick no model', () => {

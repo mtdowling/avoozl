@@ -671,6 +671,24 @@ export function loadHarnessDefinition({
   return Object.freeze({ ...definition, hash: seen });
 }
 
+// Whether a definition is approved on this machine at its current bytes:
+// "approved", "changed" (approved once, differs now) or "unapproved" (never
+// approved, or no file). Reads only.
+export function harnessApproval({
+  configDirectory,
+  name,
+}: {
+  configDirectory: string;
+  name: string;
+}): "approved" | "changed" | "unapproved" {
+  const file = harnessFile(configDirectory, name);
+  const approved = readApprovals(configDirectory)[name];
+  if (!approved || !fs.existsSync(file)) return "unapproved";
+  return approved === harnessDefinitionHash(fs.readFileSync(file))
+    ? "approved"
+    : "changed";
+}
+
 // The definitions in this machine's config, for Settings › Models: each
 // file's name, whether its exact bytes are approved, and whether it can take
 // a model (`model` is set). Reads only; a bad file still lists, and is
@@ -873,6 +891,19 @@ function readUnconfined(configDirectory: string): Record<string, unknown> {
   return value;
 }
 
+// Whether this machine lets the definition, at its hash, run a write class
+// with no write roots (harness-unconfined.json).
+export const harnessUnconfined = (
+  configDirectory: string | null | undefined,
+  definition: Partial<Pick<HarnessDefinition, "name" | "hash">>,
+) =>
+  Boolean(
+    configDirectory &&
+      definition.name &&
+      definition.hash &&
+      readUnconfined(configDirectory)[definition.name] === definition.hash,
+  );
+
 // What one session may do (R94.4, R94.5): the definition's value for the
 // permission class, and the folders a write class may write. A read class
 // writes only its temp and result folders. A write class writes the task folder, the temp folder and
@@ -933,11 +964,7 @@ export function harnessPermission(
   if (typeof tmp !== "string" || !path.isAbsolute(tmp))
     fail("A write session needs its own temp folder as an absolute path.");
   if (!definition.writeRoots) {
-    const allowed =
-      configDirectory &&
-      definition.name &&
-      readUnconfined(configDirectory)[definition.name];
-    if (!allowed || allowed !== definition.hash)
+    if (!harnessUnconfined(configDirectory, definition))
       fail(
         `Harness ${definition.name} cannot keep writes in the task folder, so it runs read-only roles only. A person can allow it for write roles on this machine.`,
         409,
