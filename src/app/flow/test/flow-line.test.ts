@@ -223,6 +223,25 @@ test("the tick's line watch asks the check runner for its runs and judges them o
   assert.equal(JSON.stringify(lineRuns(s.store)), before);
 });
 
+test("one line watch asks for every check of a new head at once", async (t) => {
+  const s = setup(t, [leaf("a1"), leaf("c2")]);
+  s.store.put("repositories", {
+    ...storedRow(s.store, "repositories", "app"),
+    checks: [
+      ["node", "check.mjs"],
+      ["node", "check.mjs", "again"],
+    ],
+  });
+  s.integrated(s.land("c2", "c2.txt"));
+  await watchLine(s.store, s.config, { run: deferredLineRun(s.store) });
+  const head = s.land("a1", "a1.txt");
+  await watchLine(s.store, s.config, { run: deferredLineRun(s.store) });
+  assert.deepEqual(
+    lineRuns(s.store).map((r) => [r.commit, r.wants.length]),
+    [[head, 2]],
+  );
+});
+
 test("the runner runs one line check at a time, so a task's checks are not held behind them all", async (t) => {
   // Nearby inputs: a second queued line run, left for the next call, and
   // an empty queue, which runs nothing.
