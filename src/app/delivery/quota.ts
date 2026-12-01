@@ -9,6 +9,7 @@
 // `continueAttempts` when it made no progress (reconcileDeliveries).
 import { fallbackFor, type RolesConfig } from "../agents/role-table.ts";
 import { loadHarnessDefinition } from "../executors/harness-definitions.ts";
+import type { BindingQuota } from "../executors/process.ts";
 import type { Message } from "../landing/pr-landing.ts";
 import type { SessionBinding } from "../sessions/session-bindings.ts";
 import { fail, type Store } from "../store/store.ts";
@@ -28,7 +29,7 @@ const MINUTE = 60_000;
 // quota-refused states show it, or null: none is set, the attempt already
 // ran on the fallback, or this pass has no machine config folder.
 function fallbackOf(
-  quota: DeliveryQuota,
+  quota: Pick<DeliveryQuota, "primary" | "onFallback">,
   config: RolesConfig,
   configDirectory: string | null | undefined,
 ) {
@@ -196,22 +197,55 @@ export async function stopAndFallBack(
   store: Store,
   input: { taskId?: unknown } = {},
   context: { caller?: unknown; mcp?: boolean; person?: boolean } = {},
-  stop: (slot: string) => unknown,
+  {
+    config,
+    configDirectory,
+    stop,
+  }: {
+    config: RolesConfig;
+    configDirectory?: string | null;
+    stop: (slot: string) => unknown;
+  },
 ) {
   if (context.caller || context.mcp || context.person !== true)
     fail("Only a person stops a worker to fall back.", 403);
   const task = findTask(store, input.taskId),
     binding = lastWorker(store, task.id),
-    quota = binding?.quota as { running?: boolean } | undefined;
+    quota = binding?.quota as BindingQuota | undefined;
   if (!binding || binding.executor !== "process" || !quota?.running)
     fail(`${task.id} is not waiting on a usage limit while it runs.`, 409);
+  // With no usable fallback the stop would only end the worker's wait.
+  const on = binding.fallback as { from?: string } | undefined,
+    fallback = fallbackOf(
+      { primary: on?.from ?? quota.harness, onFallback: Boolean(on) },
+      config,
+      configDirectory,
+    );
+  if (!fallback || fallback.refusal)
+    fail(
+      fallback
+        ? `${task.id} has no usable fallback: ${fallback.harness} ${fallback.refusal}.`
+        : `${task.id} has no fallback; set one in Settings › Models.`,
+      409,
+    );
+  // `stopped` is on the binding before the stop, so a drain that reads the
+  // exit keeps it; after the stop it is merged into a fresh read.
+  const stopped = new Date().toISOString(),
+    mark = () => {
+      const current =
+        store.get<SessionBinding>("session_bindings", binding.id) ?? binding;
+      store.transaction(() =>
+        store.put("session_bindings", {
+          ...current,
+          quota: {
+            ...((current.quota as BindingQuota | undefined) ?? quota),
+            stopped,
+          },
+        }),
+      );
+    };
+  mark();
   await stop(binding.slot);
-  const stopped = new Date().toISOString();
-  store.transaction(() =>
-    store.put("session_bindings", {
-      ...binding,
-      quota: { ...quota, stopped },
-    }),
-  );
+  mark();
   return { taskId: task.id, slot: binding.slot, stopped };
 }

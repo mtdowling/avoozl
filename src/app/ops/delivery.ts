@@ -317,9 +317,11 @@ export const entries = [
       const executor = processExecutor({
         stateDirectory: machineAvoozlPaths().stateDirectory,
       });
-      return stopAndFallBack(this.store, input, context, (slot) =>
-        executor.stop?.(slot),
-      );
+      return stopAndFallBack(this.store, input, context, {
+        config: { roles: this.settingsFile().readModelSettings().roles },
+        configDirectory: this.configDirectory,
+        stop: (slot) => executor.stop?.(slot),
+      });
     },
   },
 

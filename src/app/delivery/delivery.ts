@@ -121,12 +121,17 @@ const planLanes = (
       }
     : null;
 // A start's lane fields: its lane, and the lane's Kiro Crew folder.
+// `fresh` starts a new session even on the lane's own task.
 const laneFields = (
   lane: ReturnType<typeof pickLane> | null,
   work: { task: string; role?: string },
+  fresh = false,
 ) =>
   lane
-    ? { lane: laneRequest(lane, work), ...kirocrewLaneSession(lane.workspace) }
+    ? {
+        lane: laneRequest(lane, work, fresh),
+        ...kirocrewLaneSession(lane.workspace),
+      }
     : {};
 
 const REPORT_KINDS = ["progress", "done", "blocked", "question", "wait"];
@@ -2780,7 +2785,15 @@ function leafStarts(
         // brief names the worktree, so the sidebar folder needs no project
         // directory.
         ...kirocrewDetachedSession(leaf.repository.id),
-        ...laneFields(lane, { task: leaf.task.id, role: "worker" }),
+        // A start on another harness than the lane's last session never
+        // resumes that session (§D8): a fallback, or the primary after one.
+        ...laneFields(
+          lane,
+          { task: leaf.task.id, role: "worker" },
+          (fallback?.harness ?? null) !==
+            ((lane?.binding?.fallback as Fallback | undefined)?.harness ??
+              null),
+        ),
         agent,
         ...(model ? { model } : {}),
         checkout: leaf.repository.root,

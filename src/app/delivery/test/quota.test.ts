@@ -18,9 +18,14 @@ import { NOT_ON_MCP } from "../../mcp/mcp-policy.ts";
 import { Operations } from "../../api/operations.ts";
 import { Store } from "../../store/store.ts";
 import type { SessionBinding } from "../../sessions/session-bindings.ts";
-import { snapshot } from "../../test/fixtures.ts";
+import { loopOn, snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { leaf } from "../../test/delivery-fixture.ts";
+import type { RequestRow } from "../../sessions/session-requests.ts";
+import { git, testRepository } from "../../test/git-repository.ts";
+
+// The cron tick starts work only with the server loop on.
+loopOn();
 
 const MINUTE = 60_000;
 // `retries: 0`: one failed attempt would open a decision, so a quota
@@ -69,9 +74,15 @@ async function quotaWorkspace(
     tasks: [leaf("a", { repository: "r1" })],
     edges: [],
   });
+  // The task's worktree is a real one, so the quota step reads its HEAD.
+  const checkout = path.join(root, "r1"),
+    worktree = path.join(root, "wt-a");
+  testRepository(checkout);
+  git(checkout, ["worktree", "add", "-b", "avoozl/a", worktree]);
+  const head = git(worktree, ["rev-parse", "HEAD"]);
   store.put("repositories", {
     id: "r1",
-    root: temporaryDirectory("r1-"),
+    root: checkout,
     executor: "process",
     harness: "fake-cli",
   });
@@ -79,7 +90,7 @@ async function quotaWorkspace(
     id: "a",
     taskId: "a",
     repository: "r1",
-    path: "/work/wt-a",
+    path: worktree,
   });
   hit(store, 1, now, { resetAt, report: now - 30 * MINUTE });
   await reconcileDeliveries(store, policy, { now });
@@ -87,7 +98,7 @@ async function quotaWorkspace(
     workspaceRoot: root,
     sessionStopper: async () => {},
   });
-  return { store, ops, configDirectory, now };
+  return { store, ops, configDirectory, now, worktree, head, root };
 }
 
 // Attempt `attempt`'s session, closed by a quota limit at `at` (as the drain
@@ -169,7 +180,8 @@ test("an attempt a quota limit ended records quota, which failuresSince skips", 
 });
 
 test("with a usable fallback, one fallback attempt opens after the guard with the brief, the last report and HEAD, and its binding carries fallback", async (t) => {
-  const { store, configDirectory, now } = await quotaWorkspace(t);
+  const { store, configDirectory, now, worktree, head } =
+    await quotaWorkspace(t);
   // A status Avoozl could not confirm as an end opens nothing (§D2).
   store.put("session_bindings", {
     ...bindingOf(store, "process-s1"),
@@ -185,6 +197,7 @@ test("with a usable fallback, one fallback attempt opens after the guard with th
   });
   const { started, messages } = await step(store, configDirectory, now);
   assert.deepEqual([started, messages], [["a"], []]);
+  assert.equal(deliveryOf(store).fallbackNext?.head, head);
   const dispatches = planReadyDispatches(store, policy);
   assert.deepEqual(
     dispatches.map((d) => [d.task, d.attempt, d.executor, d.harness]),
@@ -198,10 +211,12 @@ test("with a usable fallback, one fallback attempt opens after the guard with th
   });
   const brief = String(start?.brief);
   assert.match(brief, /^Avoozl task a: Task a$/m);
-  assert.match(brief, /Resume in \/work\/wt-a/);
-  assert.match(
+  assert.ok(brief.includes(`Resume in ${worktree}`), brief);
+  assert.ok(
+    brief.includes(
+      `This attempt runs on fake-two because fake-cli hit its usage limit. Start from the worktree's HEAD, commit ${head}:`,
+    ),
     brief,
-    /This attempt runs on fake-two because fake-cli hit its usage limit\. Start from the worktree's HEAD/,
   );
   assert.ok(
     brief.includes(
@@ -244,6 +259,62 @@ test("a fallback that hits its own limit retries the primary and does not fall b
     [["a", 3, "process", undefined]],
   );
   assert.equal((dispatches[0] as { fallback?: unknown }).fallback, undefined);
+});
+
+// The tick passes this machine's config folder to the quota step, whose
+// fallback the planner then starts in the same tick.
+test("a cron tick falls back with this machine's config folder", async (t) => {
+  const { store, configDirectory, root } = await quotaWorkspace(t);
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({
+      version: 1,
+      lanes: { local: 4 },
+      delivery: { retries: 0, timeboxMinutes: 600, continueAttempts: 2 },
+      roles: { worker: { fallback: "fake-two" } },
+    }),
+  );
+  const ops = new Operations(store, { workspaceRoot: root, configDirectory });
+  await ops.execute("workspace.tick", { cron: true });
+  assert.deepEqual(
+    store
+      .list<RequestRow>("session_requests")
+      .filter((row) => row.kind === "start")
+      .map((row) => [
+        row.request.task,
+        row.request.attempt,
+        row.request.harness,
+        (row.request.fallback as { harness?: string } | undefined)?.harness,
+      ]),
+    [["a", 2, "fake-two", "fake-two"]],
+  );
+});
+
+// On lanes (the tick names a workspace), the lane's last session ran on
+// another harness: neither the fallback nor the primary after it resumes it.
+test("on a lane, the fallback and the primary after it start new sessions", async (t) => {
+  const { store, configDirectory, now } = await quotaWorkspace(t);
+  const onLane = (slot: string) =>
+    store.put("session_bindings", {
+      ...bindingOf(store, slot),
+      lane: "worker-1",
+      harnessSession: `${slot}-session`,
+    });
+  const lanes = () =>
+    planReadyDispatches(store, policy, { workspace: "ws" }).map((d) => {
+      const lane = d.lane as Record<string, unknown>;
+      return [d.attempt, d.harness, lane.id, lane.resume, lane.session];
+    });
+  onLane("process-s1");
+  await step(store, configDirectory, now);
+  assert.deepEqual(lanes(), [
+    [2, "fake-two", "worker-1", undefined, undefined],
+  ]);
+  const later = now + MINUTE;
+  onLane(hit(store, 2, later, { fallback: "fake-two", report: later }));
+  await reconcileDeliveries(store, policy, { now: later });
+  await step(store, configDirectory, later + 61 * MINUTE);
+  assert.deepEqual(lanes(), [[3, undefined, "worker-1", undefined, undefined]]);
 });
 
 test("with no fallback, a resuming primary's session gets a continue at its reset time", async (t) => {
@@ -406,13 +477,33 @@ test("Stop and fall back stops a quota-running child and falls back only after a
       /Only a person stops a worker to fall back\./,
       JSON.stringify(context),
     );
-  const stops: string[] = [];
-  const stopped = await stopAndFallBack(
-    store,
-    { taskId: "a" },
-    { person: true },
-    (slot) => stops.push(slot),
+  const stops: string[] = [],
+    fallBack = (fallback: string | null, stop = (slot: string) => {}) =>
+      stopAndFallBack(
+        store,
+        { taskId: "a" },
+        { person: true },
+        {
+          config: fallback ? { roles: { worker: { fallback } } } : {},
+          configDirectory,
+          stop,
+        },
+      );
+  // With no usable fallback, the stop would only end the worker's wait.
+  await assert.rejects(fallBack(null), /a has no fallback/);
+  await assert.rejects(
+    fallBack("missing"),
+    /a has no usable fallback: missing is not approved on this machine\./,
   );
+  assert.equal(stops.length, 0);
+  const stopped = await fallBack("fake-two", (slot) => {
+    // `stopped` is written before the stop, so a drain in between keeps it.
+    assert.ok(
+      (bindingOf(store, slot).quota as { stopped?: string } | undefined)
+        ?.stopped,
+    );
+    stops.push(slot);
+  });
   assert.deepEqual(stops, ["process-s1"]);
   // The stop alone opens nothing: the session still reads working.
   await reconcileDeliveries(store, policy, { now });
@@ -438,7 +529,7 @@ test("Stop and fall back stops a quota-running child and falls back only after a
   );
   // A worker not waiting through a limit is refused.
   await assert.rejects(
-    stopAndFallBack(store, { taskId: "a" }, { person: true }, () => {}),
+    fallBack("fake-two"),
     /a is not waiting on a usage limit while it runs\./,
   );
 });

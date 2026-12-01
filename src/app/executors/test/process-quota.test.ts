@@ -3,6 +3,8 @@
 // session as `quota`, not as a turn that ended; a child that shows it while
 // it runs stays running until a person's Stop and fall back.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test, { type TestContext } from "node:test";
 import {
   type Delivery,
@@ -11,6 +13,7 @@ import {
 } from "../../delivery/delivery.ts";
 import { stopAndFallBack } from "../../delivery/quota.ts";
 import { processExecutor } from "../process.ts";
+import { approveHarnessByName } from "../harness-definitions.ts";
 import type { SessionBinding } from "../../sessions/session-bindings.ts";
 import { startedWorker, until } from "./process-machine.ts";
 
@@ -28,12 +31,14 @@ const LIMIT = JSON.stringify({
 });
 
 // A worker child on the fake CLI, which has `resume` and a `quota` key,
-// started with `brief` as a fallback for claude-code.
-const started = (t: TestContext, brief: string) =>
+// started with `brief` as a fallback for claude-code unless `primary`.
+const started = (t: TestContext, brief: string, primary = false) =>
   startedWorker(t, {
     extra: QUOTA,
     brief,
-    fields: { fallback: { from: "claude-code", harness: "fake-cli", at: "x" } },
+    fields: primary
+      ? {}
+      : { fallback: { from: "claude-code", harness: "fake-cli", at: "x" } },
   });
 // The binding once `ready` holds of it.
 const once = (
@@ -86,6 +91,7 @@ test("a child that shows its limit while it runs stays running until Stop and fa
   const w = await started(
     t,
     `Wait through the limit. WAIT:never-written\n${LIMIT}`,
+    true,
   );
   const running = await once(w.read, (now) =>
     Boolean((now.quota as { running?: boolean } | undefined)?.running),
@@ -99,12 +105,28 @@ test("a child that shows its limit while it runs stays running until Stop and fa
       0,
     0,
   );
+  // fake-two, a copy of the fake CLI, is the approved fallback.
+  const configDirectory = w.ops.configDirectory,
+    file = (name: string) =>
+      path.join(configDirectory, "harnesses", `${name}.json`);
+  fs.writeFileSync(
+    file("fake-two"),
+    JSON.stringify({
+      ...JSON.parse(fs.readFileSync(file("fake-cli"), "utf8")),
+      name: "fake-two",
+    }),
+  );
+  approveHarnessByName({ configDirectory, name: "fake-two" });
   const executor = processExecutor({ stateDirectory: w.stateDirectory });
   await stopAndFallBack(
     w.store,
     { taskId: "sample-task" },
     { person: true },
-    (slot) => executor.stop?.(slot),
+    {
+      config: { roles: { worker: { fallback: "fake-two" } } },
+      configDirectory,
+      stop: (slot) => executor.stop?.(slot),
+    },
   );
   const ended = await once(w.read, (now) => now.status === "closed");
   const quota = ended.quota as { running?: boolean; stopped?: string };
