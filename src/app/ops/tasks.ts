@@ -51,6 +51,7 @@ import { claimsNeedsYou, closedPullNeedsYou } from "../workers/claims.ts";
 import { lanesNeedsYou } from "../sessions/lane-sessions.ts";
 import { completeManual, reopenManual } from "../tasks/manual-tasks.ts";
 import { needsKirocrewItems } from "../tick/needs-kirocrew.ts";
+import { droppedBriefNeedsYou } from "../delivery/dropped-briefs.ts";
 import {
   idleNeedsYou,
   unreadNeedsYou,
@@ -373,6 +374,7 @@ export const entries = [
         ...unreadNeedsYou(store),
         ...idleNeedsYou(store),
         ...untakenNeedsYou(store),
+        ...droppedBriefNeedsYou(store),
       );
       view.items.push(...diskNeedsYou(store));
       view.items.push(...updateNeedsYou(store, this.pluginOptions));

@@ -1,4 +1,5 @@
 import { kirocrewRequest } from "../executors/kirocrew.ts";
+import { noteDroppedBrief } from "./dropped-briefs.ts";
 import { callerName } from "../store/activity-log.ts";
 import { commitSubject } from "../landing/landing-config.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -763,7 +764,15 @@ export function briefAllowed(
     repository?: string | null;
   },
 ) {
-  if (asksForcePush(brief)) return false;
+  if (asksForcePush(brief)) {
+    noteDroppedBrief(store, {
+      taskId,
+      role,
+      reason: "its brief reads as asking for a force push, so it was not sent",
+    });
+    return false;
+  }
+  noteDroppedBrief(store, { taskId, role, reason: null });
   if (!contentBinding(store)?.workspaceRoot) return true;
   const result = enforceContent(
     store,
