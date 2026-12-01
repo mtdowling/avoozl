@@ -18,11 +18,12 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 
 1. `credentials` SHALL be a part in `PARTS` (`src/app/plugins/plugins.ts`),
    code kind `credentials`, listable in `provides` with any other part.
-2. Its manifest key, `credentials: {entry, hosts, owners?}`, SHALL be refused
-   unless `provides` lists it, and refuse other keys by name. `entry` is a
-   `.mjs` or `.js` plugin file, no `..` or absolute path; `hosts` lists 1 to
-   10 distinct lowercase GitHub hosts with optional `:port`; `owners` lists 1
-   to 100 owners distinct without case, and without it all owners are claimed.
+2. The manifest key `credentials: {entry, hosts, owners?}` SHALL be refused
+   unless `provides` lists `credentials`, and SHALL refuse any other key by
+   name. `entry` is a `.mjs` or `.js` file in the plugin folder, with no `..`
+   or absolute path. `hosts` lists 1 to 10 lowercase GitHub hosts, each once,
+   with an optional `:port`. `owners` lists 1 to 100 owners, each once and
+   matched without case; without it the plugin claims every owner.
 3. The entry SHALL run in its own plugin child
    (`src/app/plugins/plugin-child.ts`, Requirement 34.5), apart from any
    `rules` child, so the token process runs no other part's code.
@@ -31,7 +32,8 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
    owner-wide job (PC4.6), the owner, the permission set and the job's name.
 5. The reply SHALL be `{token, expiresAt, login, granted}`, optionally with
    `person` (PC10.4), validated by `src/app/plugins/plugin-contract.ts`
-   (PC11.3) before use; any other shape SHALL fail the call (PC7).
+   (PC11.3) before use. Any other shape, or an extra key, SHALL fail the
+   call (PC7).
 6. A refusal SHALL be a thrown error, its message shown as the reason,
    redacted (PC11.4) and cut to 500 characters.
 7. A token call SHALL time out after 20 seconds. Any process calling GitHub
@@ -43,9 +45,9 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 1. No setting SHALL turn a plugin on. Once approved here, it SHALL claim its
    `hosts` for its `owners`, or every owner; others use the built-in (PC3.2).
 2. Only this machine's `plugins.json` SHALL declare one. A `.avoozl.json`
-   entry providing `credentials` SHALL make it invalid, never approvable,
-   naming the file and key (such as `.avoozl.json plugins.0`), and Add
-   plugin SHALL refuse the repository scope.
+   entry providing `credentials` SHALL be invalid and never approvable,
+   naming the file and key (such as `.avoozl.json plugins.0`), and Add plugin
+   SHALL refuse the repository scope.
 3. The approval view, Add plugin preview and Settings > Plugins row SHALL
    say "`<plugin>` will sign Avoozl in to `<host>`" (and "for `<owners>`"),
    and that every GitHub call there uses its tokens.
@@ -94,7 +96,8 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 #### Requirement PC5: The token cache
 
 1. Tokens SHALL be cached only in the asking process's memory, keyed by
-   provider, host, repository (or owner) and permission set.
+   provider, host, repository (or owner) and permission set, so jobs with
+   one permission set on one repository share a token.
 2. A token SHALL serve until 5 minutes before `expiresAt`, or one hour when
    `expiresAt` is `null`.
 3. One request per key SHALL be in flight, shared by waiting callers.
@@ -107,10 +110,9 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 #### Requirement PC6: Git uses the same provider
 
 1. Every network git call (`push`, `fetch`, `ls-remote`, `clone`) to GitHub
-   SHALL go through `remoteGit` (`src/app/git/git.ts`), which adds for that
-   command a helper list clearing configured helpers and naming
-   `avoozl credential`, plus `credential.useHttpPath=true`; a test SHALL
-   fail on one elsewhere in `src/app` but `src/app/plugins/plugin-git.ts`.
+   SHALL go through `remoteGit` (`src/app/git/git.ts`), which adds the D9
+   helper settings for that command. A test SHALL fail on such a call
+   elsewhere in `src/app`, except `src/app/plugins/plugin-git.ts`.
 2. It SHALL rewrite the host's SSH remotes (`git@<host>:`,
    `ssh://git@<host>/`) to https for that command.
 3. Job, repository and workspace SHALL reach the helper in that command's
@@ -121,9 +123,10 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 5. The helper SHALL get its token itself, in its own process, by the same
    provider choice and job table (PC2 to PC4).
 6. Workers, checks, plugin checks and their children SHALL never get a token
-   or the helper: `sandboxEnv` empties `credential.helper`, and
-   `withoutPushCredentials` and `checkEnvironment` drop
-   `AVOOZL_CREDENTIAL_` and GitHub token names.
+   or the helper. `sandboxEnv` (`src/app/executors/sandbox.ts`) drops `GH_`,
+   `GITHUB_`, `AVOOZL_` and `GIT_CONFIG_*` and empties `credential.helper`,
+   and `withoutPushCredentials` and `checkEnvironment` drop
+   `AVOOZL_CREDENTIAL_` and the GitHub token names.
 7. The helper SHALL refuse under agent session markers, which the guide
    SHALL call a speed bump on a Kiro Crew chat; the sandbox, hiding plugin
    settings and folders and `gh`'s config, is the barrier.
@@ -131,7 +134,8 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 #### Requirement PC7: Failure never falls back
 
 1. WHEN an owner's provider errors, times out, refuses, replies invalidly,
-   or is a changed, missing or broken claim THEN the call SHALL fail.
+   or is a changed, missing or broken claim THEN the call SHALL fail and the
+   job's step SHALL not run.
 2. A claimed owner SHALL never fall back to `env` or `gh`; only a person's
    remove, disable, approval or pick (PC2.5 to PC2.7) SHALL replace a claim.
 3. A failure SHALL raise one Needs you item per provider, host, owner and
@@ -158,11 +162,12 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
    login, so one login's limit never holds another's calls.
 2. The write pacer SHALL count per token login.
 3. The response cache SHALL key by provider and token login, not the token.
-4. Settings > GitHub SHALL show per host one line per provider in use, such
-   as "acme, acme-labs: signed in through acme-github as acme-bot[bot]
+4. Settings > GitHub SHALL show per host one line per provider in use, with
+   the owners it serves, such as "acme, acme-labs: signed in through acme-github as acme-bot[bot]
    (per-job permissions)" or "Everything else: signed in with gh as
    octo-dev (full access)", and the newest token's life ("no expiry").
-5. The GitHub calls table SHALL show calls per token login.
+5. The GitHub calls table SHALL show calls per token login beside the
+   per-source rows.
 6. Activity SHALL record a token state change per host, scope and job (a
    first token; a new provider, login or `granted`; a loss on refusal) with
    provider, host, job, repository, login, `granted` and `expiresAt`, never
@@ -174,7 +179,8 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
    (Requirement 114), whoever pushed them.
 2. Avoozl's commits SHALL take author and committer from git config, never
    from a provider, token, `login` or `person`.
-3. The guide SHALL say writes with a plugin's token show its login.
+3. The guide SHALL say writes made with a plugin's token show the token's
+   login on GitHub, such as `acme-bot[bot]`.
 4. The person login, apart from the token login, SHALL be only the API-side
    identity (assignee, rights checks, approvals). Each place using it (D12)
    SHALL use `person`, or wait with one Needs you item saying the provider
@@ -185,12 +191,13 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 #### Requirement PC11: Security
 
 1. A credentials plugin SHALL meet every plugin code rule (Requirements
-   34.4, 34.14), with its local folder re-hashed before each start.
+   34.4, 34.14), with no listener and the minimal plugin environment, and
+   its local folder re-hashed before each start.
 2. The design SHALL give a threat model with a tested defense per threat
    (D13).
 3. A reply SHALL be refused unless `token` is 1 to 8,192 characters of
-   `A-Z a-z 0-9 _ . - ~ + / =`; `expiresAt` is `null` or 60 seconds to 24
-   hours ahead; `login` matches GitHub's login rule with optional `[bot]`;
+   `A-Z a-z 0-9 _ . - ~ + / =`; `expiresAt` is `null` or an ISO time 60
+   seconds to 24 hours ahead; `login` matches GitHub's login rule with optional `[bot]`;
    `person` matches it without; and `granted` is `"all"` or a permission set.
 4. Every held token and `SECRET_VALUE` pattern (`plugins.ts`) SHALL become
    `[redacted]` in provider text before it is shown or stored.
@@ -202,11 +209,9 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 
 #### Requirement PC12: Documented
 
-1. `docs/plugins.md` SHALL have a Credentials part section with a manifest,
-   a fake `token.mjs`, the call and reply, the job table, failure, and
-   PC6.7's speed-bump note.
-2. `docs/github.md` SHALL say how Avoozl signs in per owner and that only
-   `plugins.json` declares a credentials plugin.
+1. `docs/plugins.md` SHALL have a Credentials part section: a manifest, a
+   fake `token.mjs`, the call and reply, the job table, failure, and PC6.7.
+2. `docs/github.md` SHALL say how Avoozl signs in per owner (PC2, PC3).
 3. The shipped `avoozl-plugin` skill SHALL know the part.
 4. Examples SHALL use neutral names, such as `acme-github`.
 
@@ -215,15 +220,17 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 1. `claim-delete`, which deletes a stale claim branch another runner may
    hold, SHALL be `high` risk, and every other job `low`.
 2. Before any provider is asked for a `high` job's token, the page SHALL
-   show one confirm in the shared modal naming repository, action and exact
-   permissions, with **Allow** and **Cancel**.
-4. **Allow** SHALL let that step, repository and permission set ask once,
-   within 10 minutes, against a hash of what the page showed that is
-   refused when the job table or target changed.
+   show one confirm in the shared modal naming the repository, the action
+   and the exact permissions, with **Allow** and **Cancel**, for every
+   provider, `gh` and `env` included.
+4. **Allow** SHALL let only that step, on that repository, with that
+   permission set, ask once within 10 minutes. The page SHALL send back a
+   hash of what it showed, and a job table or target that changed since
+   SHALL be refused and asked again.
 5. **Cancel** SHALL skip the step and write nothing.
-6. `avoozl claim delete` SHALL show the same text and ask on a terminal or
-   take `--yes`, refusing with neither; `--yes` SHALL be refused in an agent
-   session.
+6. `avoozl claim delete` SHALL show the same text and ask on a terminal, or
+   take `--yes`, which an agent session SHALL be refused; with neither it
+   SHALL refuse.
 7. A `low` job SHALL run with no confirm.
 9. A test SHALL check every `high` job reaches GitHub only through the
    confirm and no `low` job does.
@@ -232,60 +239,52 @@ fetches (Requirement 34.13) and agents' own sign-in are out of scope.
 
 ### D1. The part in a manifest
 
-The example manifest, `token.mjs` and job table are in
-[docs/plugins.md](../docs/plugins.md#credentials-part). A `rules` part runs
-apart, from the top-level `entry`.
+The example manifest, `plugins.json` entry, `token.mjs` and job table are
+in [docs/plugins.md](../docs/plugins.md#credentials-part).
 
 ### D3. Choosing a provider for an owner
 
-The host is `github.com` unless `AVOOZL_GIT_URL` or `GITHUB_API_URL` names
-another, port included. On a cache miss `chooseProvider` counts a claim while
-`approved`, or once approved and now `changed`, `missing` or broken, and
-`credentialsPick` settles a clash. `gh` runs through `execFile` with a
-5-second limit; built-ins reply with `person` as login.
+`chooseProvider` applies PC2 and PC3 on each cache miss. The host is
+`github.com` unless `AVOOZL_GIT_URL` or `GITHUB_API_URL` names another, port
+included. `gh` runs through `execFile` with a 5-second limit, and the
+built-ins reply with `person` equal to the login.
 
 ### D4. The credentials child
 
 `CredentialChild` (`src/app/github/github-credentials.ts`) holds one child
-per plugin per process through `PluginProcess`, outside any tick's budget. A
-local folder is re-hashed before a cache miss over 10 minutes after the last
-hash, and a crashed child restarts at most once a minute.
+per plugin per process, outside any tick's budget, re-hashes a local folder
+on a cache miss 10 minutes after the last hash, and restarts a crashed child
+at most once a minute.
 
 ### D5. The call and the reply
 
-`credentialsReplies.token(reply, asked)` throws `ContractError` on a bad
-reply; a space or line break in a token could add lines to git's credential
-reply (D9). `granted` values may be `read`, `write` or `admin`.
+`credentialsReplies.token(reply, asked)` throws `ContractError`. PC11.3
+bars spaces and line breaks because they could add lines to git's
+credential reply (D9).
 
 ### D6. Jobs and their permissions
 
 Every repository job holds `metadata: read`, which GitHub gives every
-installation token, and a written permission omits its read. `withJob` keeps
-the job in an `AsyncLocalStorage`; operation entries hold `github: "<job>"`
-or `null` for the dispatcher, tick steps use `under(source, job, step)`, and
-a second job at one site uses `asJob`. `restNeeds` and `graphqlNeeds` map
-requests to permissions (a `POST` to `/repos/{owner}/{repo}/issues` needs
-`issues: write`). The guard runs in production, so a missing binding shows
-instead of falling to full access.
+installation token. `withJob` keeps the job in an `AsyncLocalStorage`:
+operation entries name it in `github`, tick steps in `under(source, job,
+step)`, and a second job at one site uses `asJob`. `restNeeds` and
+`graphqlNeeds` map requests to permissions. The guard runs in production, so
+a missing binding shows instead of falling to full access.
 
 ### D7. High-risk jobs and the confirm
 
-The page reads `confirmStep({job, target, action})`, returning
-`{permissions, permissionsText, permissionsHash}`, the hash a SHA-256 of
-`{job, target, permissions}`. **Allow** calls the person-only
+`confirmStep({job, target, action})` gives the page the permissions and a
+SHA-256 of `{job, target, permissions}`. **Allow** calls the person-only
 `github.job.confirm`, which checks the hash against `JOBS` and returns grant
-ids, `{id, job, target, permissionsHash, at}` held by the stepping process
-(`Grants`). `claim-delete` runs from **Delete claim branch** on a
+ids held in the stepping process (`Grants`). `claim-delete` runs from **Delete claim branch** on a
 closed-unmerged pull request's Needs you row, and the CLI asks
 `Allow? [y/N]` (`src/app/cli/confirm-high-risk.ts`).
 
 ### D8. The client and the token cache
 
-`GitHubClient({credentials})` takes `credentials.token({repository, owner,
-job})`; tests pass `fixedCredentials(token, login)`. The cache key is
-`provider|host|repository-or-owner|sorted permissions`. The provider is
-asked before the response cache, so a refused job reads no cached answers,
-and the token is never a field of the client.
+`GitHubClient({credentials})` asks `credentials.token` before the response
+cache, so a refused job reads no cached answers, and never stores the token
+as a field; tests pass `fixedCredentials(token, login)`.
 
 ### D9. Git
 
@@ -306,27 +305,33 @@ with `AVOOZL_CREDENTIAL_JOB`, `_REPOSITORY`, `_WORKSPACE` and
 `.git`, so a redirect, submodule or second remote fails, and prints
 `username=x-access-token` and `password=<token>`, unseen by hooks and
 process listings. It refuses a high job, since only the parent holds
-grants. A slow provider should cache, since each command calls it.
+grants.
 
 ### D10. Failure
 
-A failed call raises the outage error (503). Needs you reads, for example,
-"acme-github refused `respond` on acme/api: <reason>".
+A failed call raises the error class of a GitHub outage (503). The Needs
+you items read:
+
+- "acme-github refused `respond` on acme/api: <reason>", with the cause for
+  a timeout, crash, listener or bad reply;
+- "Approve acme-github again; GitHub work for acme and acme-labs waits";
+- "Pick one", with **Use this one** per plugin, for a clash;
+- "The token from <provider> was refused by GitHub", after a second 401.
+
+A high job without a grant raises none from the tick; the page step shows
+**Allow**. A test with a refusing fake plugin and a fake `gh` on `PATH`
+checks `gh` never ran for a claimed owner and did for an unclaimed one.
 
 ### D11. Counting and Settings
 
 `RateState` keeps per-login usage in the `githubRate` meta's `logins`, and
-`bin/gh-counted` calls stay under the `gh` login. `github.settings.get`
-returns per host and provider
-`{provider, owners, login, person, granted, broader, expiresAt, error}`.
+`bin/gh-counted` calls stay under the `gh` login, since chats use `gh`.
 
 ### D12. Who GitHub shows
 
-`currentUser()` returns the token login (a plugin's with no call), which
-`github-sync.ts` uses for own writes. `personOf(github)` reads `person`, and
-`recordNoPerson` raises PC10.4's item. `personLogin` in `operations.ts`,
-`pr-landing.ts`, `spec-assignee.ts`, `spec-publication.ts` and
-`labeled-issues.ts` use the person login.
+`personOf(github)` serves `operations.ts`, `pr-landing.ts`,
+`spec-assignee.ts`, `spec-publication.ts` and `labeled-issues.ts`;
+`currentUser()` serves `github-sync.ts` with no call.
 
 ### D13. Security
 
@@ -346,19 +351,17 @@ returns per host and provider
 | A plugin claims more owners than meant | `owners` shows on approval; others use `env` or `gh` | An unlisted owner's call never reaches the plugin |
 
 Nothing guards against an approved provider misusing its tokens outside
-Avoozl. Under `gh`, SSH checkouts push over https and need its `workflow`
-scope to push workflow changes.
+Avoozl. SSH checkouts under `gh` need its `workflow` scope for workflows.
 
 ## Tasks
 
-Tests use real git, a fake GitHub and test-tree plugins (R34.11), with no
-real token. Screenshots go to the owner before merge, never committed.
+Tests use real git, a fake GitHub and test-tree plugins (R34.11).
 
 ### Phase 1: Providers, jobs and the client
 
 - [x] `pc-1.1` The credentials part and its reply [PC1.1 to PC1.6, PC2.2, PC11.3] (§D1, §D3, §D5)
   - Tests: the docs manifest validates and `inspectPlugins` carries `credentials.hosts`; each PC1.2 refusal names its key, including an uppercase host, 11 hosts, an empty `owners`, a duplicate owner in any case and 101 owners; a `.avoozl.json` credentials plugin is `invalid` as PC2.2 says, and `avoozl check` reports it with the file and key.
-  - The child loads the entry for kind `credentials` only, in a child of its own; `credentialsReplies.token` refuses each PC11.3 breach (a token with a space or line break, 8,193 characters, `expiresAt` 30 seconds or 25 hours away, a login with a space, `person` with `[bot]`, an unknown key) and a narrower `granted`, and marks `"all"` and broader replies `broader`.
+  - The entry loads in a child of its own; `credentialsReplies.token` refuses each PC11.3 breach at its edge (8,193 characters, `expiresAt` 30 seconds or 25 hours away) and marks `"all"` and broader replies `broader`.
 - [x] `pc-1.2` Choosing a provider per owner; `gh` and `env` built in, after pc-1.1 [PC1.7, PC2.1, PC2.4 to PC2.7, PC3, PC7.2, PC11.1, PC11.6] (§D3, §D4)
   - Tests with fake plugins and a fake `gh` on `PATH` cover each criterion; `gh` never blocks the event loop; with `owners: ["acme"]` a plugin serves `acme/api` while `octo/tools` uses `gh`; a changed plugin refuses for its owners and `gh` is never run for them; two plugins with disjoint `owners` do not clash.
   - The credentials child outlives a tick session, restarts after a crash at most once a minute, and stops when its local folder's hash changes; `credentialsPick` is read and written in `readPluginSettings` and `writePluginSettings`.
