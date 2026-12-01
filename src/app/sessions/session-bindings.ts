@@ -41,6 +41,7 @@ export interface SessionBinding {
     at?: string;
     commit?: string;
     text?: string;
+    until?: string;
     phase?: string;
     review?: {
       verdict?: string;

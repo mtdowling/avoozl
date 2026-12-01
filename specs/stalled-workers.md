@@ -800,7 +800,7 @@ specs.
 
 - [x] `stall-5.0` Confirm lease commits and lease renewal are on main (**MANUAL**)
   - Main's lease commit records the rule 15.1 lines, and a held lease is renewed at least once per half of the stale hours (rule 15.6)
-- [ ] `stall-5.1` Take a wait report [SW6.1, SW6.2] (§D9.1)
+- [x] `stall-5.1` Take a wait report [SW6.1, SW6.2] (§D9.1)
   - `avoozl runner report TASK wait --until TIME --text REASON` and a `waiting` result file each end the attempt as `waiting`, which counts against no bound
   - A wait with no `until`, no zone, a past time, a time more than `waitMaxHours` ahead, or a reason that is empty or over 300 characters is refused with the reason
   - The worker brief in `src/app/workers/worker-briefs.ts` names the wait report on both executors
