@@ -30,6 +30,8 @@ export type Check =
   | {
       name: string;
       argv: string[];
+      // A task's run uses this instead (repository-checks.ts).
+      changed?: string[];
       source?: string;
       plugin?: { id: string };
       timeoutSeconds?: number;
@@ -451,7 +453,13 @@ export async function runEach(
       );
       continue;
     }
-    const argv = Array.isArray(check) ? check : check.argv,
+    // A task's run tests only what its diff reaches when the check says
+    // how (`changed`); a run with no task runs the whole command.
+    const argv = Array.isArray(check)
+        ? check
+        : taskEnv?.AVOOZL_TASK && check.changed
+          ? check.changed
+          : check.argv,
       command = argv.join(" "),
       name = Array.isArray(check) ? command : check.name,
       timeoutMs = timeoutFor(name, command),

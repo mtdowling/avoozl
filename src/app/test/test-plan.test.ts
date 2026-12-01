@@ -70,12 +70,10 @@ test("--no-chrome keeps every page test but the Chrome ones; only the local chec
   const read = (file: string) =>
     fs.readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8");
   const checks = JSON.parse(read(".avoozl.json")).repositories.avoozl.checks;
-  assert.deepEqual(checks.test, [
-    "npm",
-    "run",
-    "test:changed",
-    "--",
-    "--no-chrome",
-  ]);
+  // A task's run tests what its diff reaches; a run with no task, all.
+  assert.deepEqual(checks.test, {
+    run: ["npm", "run", "test:ci", "--", "--no-chrome"],
+    changed: ["npm", "run", "test:changed", "--", "--no-chrome"],
+  });
   assert.ok(!read(".github/workflows/test-shards.yml").includes("--no-chrome"));
 });

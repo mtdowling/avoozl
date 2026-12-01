@@ -1070,6 +1070,28 @@ export function bottleneck(timings: Timing[]) {
   };
 }
 
+// The slowest stage of any kind (pace alert): the one with the most time
+// over the window's tasks, with its median where it ran and its share of
+// lead time. Unlike the bottleneck it counts active stages too, so a long
+// check or test stage is named.
+export function slowestStage(timings: Timing[]) {
+  const lead = timings.reduce((s, t) => s + t.leadMs, 0);
+  let best: { stage: string; totalMs: number } | null = null;
+  for (const stage of STAGES) {
+    const total = timings.reduce((s, t) => s + (t.stages[stage] ?? 0), 0);
+    if (total > 0 && (!best || total > best.totalMs))
+      best = { stage, totalMs: total };
+  }
+  if (!best || !lead) return null;
+  const { stage } = best;
+  return {
+    ...best,
+    share: best.totalMs / lead,
+    medianMs:
+      median(timings.map((t) => t.stages[stage] ?? 0).filter(Boolean)) ?? 0,
+  };
+}
+
 export const listOr = <T = Record<string, unknown>>(
   store: Pick<Store, "list">,
   table: string,
@@ -1153,6 +1175,7 @@ export function flowView(
     metrics,
     previous: before,
     bottleneck: bottleneck(current),
+    slowest: slowestStage(current),
     tasks: shown.slice(0, 200),
     stops: stops.map((stop) => ({ ...stop, who: stopWho(store, stop) })),
     flaky: records.filter((r) => r.kind === "flaky"),

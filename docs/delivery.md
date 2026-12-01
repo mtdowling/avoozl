@@ -98,7 +98,8 @@ no `loop`, the tick still reads and caches, and `avoozl next`, `avoozl land`,
 
 A lane is one long-lived agent session that takes task after task. A
 machine runs `lanes.local` worker lanes (default 3) and `lanes.reviewers`
-reviewer lanes (default 1), set in `~/.config/avoozl/config.json`. A `lanes`
+reviewer lanes (default: as many as `lanes.local`, at most 8), set in
+`~/.config/avoozl/config.json`. A `lanes`
 block in `.avoozl.json` counts only when the machine file sets none:
 
 ```json
@@ -298,7 +299,12 @@ is `prompts/reviewer.md`.
 }
 ```
 
-On `changes-requested` the worker gets the findings. It fixes each defect or
+The reviewer marks each finding blocking or not by its kind. A `defect` is
+blocking: the change is wrong, insecure, or leaves an acceptance line without
+a test. Anything else is an `observation`, posted on the task's review
+comment as a follow-up; it never sends the task back.
+
+On `changes-requested` the worker gets the blocking findings. It fixes each one or
 answers it in its done report, and the reviewer then judges each finding
 against the new commit: `fixed`, `unchanged`, or `withdrawn` when the answer
 shows it was not a defect. After `reviewRounds` rounds (default 3) with a

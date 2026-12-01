@@ -333,6 +333,18 @@ export function drainCheckRuns(store: Store, options: DrainOptions = {}) {
   return pass;
 }
 
+// A run on the head an approved task's landing merged its base into: only
+// these checks stand between it and landing, so it goes first. Run in
+// arrival order, a landing's run waited behind first checks until the base
+// moved again and the merge had to be checked anew.
+const landing = (store: Store, run: CheckRun) =>
+  Boolean(
+    run.taskId &&
+      store
+        .get<{ rebases?: { to?: unknown }[] }>("task_deliveries", run.taskId)
+        ?.rebases?.some((r) => r?.to === run.commit),
+  );
+
 async function drainRepository(
   store: Store,
   repositoryId: string,
@@ -355,7 +367,11 @@ async function drainRepository(
                 r.repositoryId === repositoryId &&
                 !skip.has(r.id),
             )
-            .sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))[0];
+            .sort(
+              (a, b) =>
+                Number(landing(store, b)) - Number(landing(store, a)) ||
+                (a.queuedAt < b.queuedAt ? -1 : 1),
+            )[0];
           if (!next) {
             // Then one of the line watch's runs, after every task's own
             // checks; a task run queued meanwhile goes before the next.

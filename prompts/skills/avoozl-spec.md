@@ -138,7 +138,9 @@ in `tasks.md` the `###` phases are `##`:
   side. For parallel serial lanes, put untagged groups inside a parallel
   group. Each nested group runs its children in order, and the next task after
   the parallel group waits for every lane. Do not write dependency or edge
-  bullets. A phase waits for the phase above. Use `###` phases under
+  bullets. When tasks share no files and none needs another's result, put
+  them in a group marked `(**PARALLEL**)` so they run side by side. A
+  phase waits for the phase above. Use `###` phases under
   `## Tasks` or `##` phases in `tasks.md`. A group has no bullets.
 - A step only a person does ends its title with `(**MANUAL**)`, after any
   refs.

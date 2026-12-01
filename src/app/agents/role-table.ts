@@ -30,7 +30,7 @@ export interface RoleRow {
     request: Record<string, unknown>,
     options?: { github?: unknown },
   ) => Promise<{ files: Record<string, string>; head?: string | null }>;
-  hands: "report" | "folder" | "post-reply" | "decide";
+  hands: "report" | "folder" | "post-reply" | "decide" | "retro";
   output?: { limit: number; validate: (text: string) => unknown };
   finish?: (allowCommands?: string[][] | null) => string[];
 }
@@ -153,6 +153,31 @@ export const ROLE_TABLE: Readonly<Record<string, RoleRow>> = Object.freeze({
     finish: () => [
       "You run without Avoozl's tools or network. Read README.md and prompt.md in the current folder, then the input file. Do not run any command.",
       'Write your answer to .avoozl/output/decide.json as {"needed": true | false, "reason": "<one line, at most 300 characters>"}, then write .avoozl/result.json as {"state": "done", "output": "decide.json"}.',
+      "Write no other file, then exit.",
+    ],
+  },
+  // An automatic retro (flow/pace.ts): read only and offline, its brief
+  // holds the numbers, and its one output is the report Avoozl saves.
+  retro: {
+    setting: "retro",
+    roles: ["retro"],
+    process: true,
+    access: "read",
+    folder: "snapshot",
+    scratch: "avoozl-retro-",
+    offline: true,
+    snapshot: async () => (await import("../flow/pace.ts")).retroSnapshot(),
+    hands: "retro",
+    output: {
+      limit: 200_000,
+      validate: (text) => {
+        if (!text.trim()) throw Error("The retro report is empty.");
+        return text;
+      },
+    },
+    finish: () => [
+      "You run without Avoozl's tools or network, so these steps replace the save step above. Do not run any command.",
+      'Write your report as Markdown to .avoozl/output/retro.md, then write .avoozl/result.json as {"state": "done", "output": "retro.md"}. Avoozl saves it.',
       "Write no other file, then exit.",
     ],
   },
