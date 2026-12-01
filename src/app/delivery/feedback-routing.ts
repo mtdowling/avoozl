@@ -237,16 +237,25 @@ const untab = (line: string) => {
 };
 const indentOf = (text: string) => /^ */.exec(text)?.[0].length ?? 0;
 
-// The prose of `body`: its lines outside fenced and indented code, with
-// quote and list markers dropped.
-// shortcut: a line parser, not a full CommonMark one; HTML blocks, setext
-// headings and link definitions read as prose. Parse the body if that
-// misroutes.
+// An HTML comment, which GitHub does not show.
+const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+
+// The paragraphs of `body`, each as its lines outside fenced and indented
+// code with quote and list markers dropped. A code span never crosses a
+// paragraph (CommonMark 6.1), so each is read on its own.
+// shortcut: a line parser, not a full CommonMark one; HTML blocks other than
+// comments, setext headings and link definitions read as prose. Parse the
+// body if that misroutes.
 function proseOf(body: string) {
   const open: Container[] = [],
-    prose: string[] = [];
+    prose: string[][] = [];
   let leaf: Leaf = null;
-  for (const raw of body.split("\n")) {
+  // A comment's lines stay as blank lines, so the blocks around it keep
+  // their shape.
+  const shown = body.replace(HTML_COMMENT, (comment) =>
+    comment.replace(/[^\n]/g, ""),
+  );
+  for (const raw of shown.split("\n")) {
     let text = untab(raw.replace(/\r$/, "")),
       matched = 0;
     for (const container of open) {
@@ -261,7 +270,7 @@ function proseOf(body: string) {
     if (matched < open.length) {
       // A paragraph line may leave its containers' markers off.
       if (leaf?.kind === "paragraph" && text.trim() && !STARTS.test(text)) {
-        prose.push(text);
+        prose[prose.length - 1].push(text);
         continue;
       }
       open.length = matched;
@@ -283,7 +292,7 @@ function proseOf(body: string) {
         break;
       }
       if (indentOf(text) >= 4) {
-        if (leaf?.kind === "paragraph") prose.push(text);
+        if (leaf?.kind === "paragraph") prose[prose.length - 1].push(text);
         else leaf = { kind: "indented" };
         break;
       }
@@ -314,8 +323,11 @@ function proseOf(body: string) {
         leaf = { kind: "fence", mark: fence[1] };
         break;
       }
-      leaf = { kind: "paragraph" };
-      prose.push(text);
+      if (leaf?.kind === "paragraph") prose[prose.length - 1].push(text);
+      else {
+        leaf = { kind: "paragraph" };
+        prose.push([text]);
+      }
       break;
     }
   }
@@ -326,7 +338,8 @@ function proseOf(body: string) {
 // is one of `ids`. A numbered ID may be written without its spec prefix, as
 // a claim branch writes it. A bare ID is no ID.
 export function namedTasks(body: string, spec: string, ids: Set<string>) {
-  const named = [...proseOf(body).join("\n").matchAll(SPAN)]
+  const named = proseOf(body)
+    .flatMap((paragraph) => [...paragraph.join("\n").matchAll(SPAN)])
     .map((match) => match[2].trim())
     .map((text) => (ids.has(text) ? text : `${spec}.${text}`))
     .filter((id) => ids.has(id));

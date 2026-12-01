@@ -568,7 +568,21 @@ test("a bare ID, an ID inside a fence, and another spec's ID leave the comment o
     "x\n\n\t`p-2`\n",
   ])
     assert.deepEqual(namedTasks(body, "parser", ids), [], body);
-  // Prose in a list item, a quote, or a quote's lazy line names a task.
+  // A code span never crosses a paragraph break or a fence, and an HTML
+  // comment is not shown.
+  for (const body of [
+    "a `\n\np-2` b",
+    "x `\n```\ncode\n```\np-2` y",
+    "<!-- `p-2` -->",
+    "<!--\n\n`p-2`\n\n-->",
+  ])
+    assert.deepEqual(namedTasks(body, "parser", ids), [], body);
+  // Prose in a list item, a quote, or a quote's lazy line names a task, and
+  // so does a span after a stray backtick in an earlier paragraph.
+  assert.deepEqual(namedTasks("Use the ` key\n\nsee `p-2`", "parser", ids), [
+    "p-2",
+  ]);
+  assert.deepEqual(namedTasks("one\n`p-2`\nline", "parser", ids), ["p-2"]);
   for (const body of [
     "- step\n\n    `p-2` please",
     "> see\n> `p-2`",
