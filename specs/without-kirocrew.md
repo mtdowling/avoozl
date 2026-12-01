@@ -11,8 +11,7 @@ category: Planning
 
 A machine with no Kiro Crew runs every Avoozl role as a `process` child,
 sends notifications to sinks of its own, and says in one place when
-something needs Kiro Crew. machine-server's ms-p3 proves it on Codex
-(machine-server design D12, rule 3).
+something needs Kiro Crew.
 
 A child gets its role's prompt, its brief, and one instruction to write the
 result file, `.avoozl/result.json` (at most 8,192 bytes), instead of
