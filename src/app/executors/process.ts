@@ -692,6 +692,16 @@ export async function finishProcessSession(
   // records nothing: no reply is posted and no summary stored.
   const asSession = () => ({ caller: cliReportCaller(binding) });
   const report = fieldsOf(result.report);
+  // A retro's report, saved as a chat's retro.save would save it.
+  if (hands === "retro")
+    return result.state === "done"
+      ? ops.execute(
+          "retro.save",
+          { scope: "workspace", text: result.outputValue },
+          undefined,
+          asSession(),
+        )
+      : null;
   if (hands === "post-reply")
     return result.state === "done"
       ? ops.execute(

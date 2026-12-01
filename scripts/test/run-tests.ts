@@ -38,16 +38,12 @@ const args = process.argv.slice(2),
 
 // Most tests wait on child processes and the disk, so a few more than one per
 // core keeps small CI runners busy; big machines keep one fewer than their
-// cores. A local run also leaves room for what else the machine is doing:
-// the cores the last minute's load already uses come off (at least 2 stay).
-// Windows reports no load, so it keeps the full count.
+// cores. The machine's load does not lower it: these tests mostly wait, so
+// on a Mac already running agents (load above its core count) a load cut
+// left 2 at a time and Avoozl's local test check took 15-40 minutes.
 const cores = os.availableParallelism(),
-  most = Math.max(cores - 1, 8),
-  load = process.env.CI ? 0 : Math.round(os.loadavg()[0]),
-  concurrency = String(Math.max(2, Math.min(most, cores - load)));
-console.log(
-  `Test concurrency ${concurrency} (${cores} cores, 1-minute load ${process.env.CI ? "not used on CI" : load}).`,
-);
+  concurrency = String(Math.max(cores - 1, 8));
+console.log(`Test concurrency ${concurrency} (${cores} cores).`);
 // A local run keeps the person's own git settings out, as on a CI runner:
 // a global core.fsmonitor alone starts a watcher process for every scratch
 // repository and slows each git call.
@@ -118,7 +114,9 @@ if ((shard || chromeOnly) && !system)
 
 let nodeFiles = ["src/*.test.ts", "src/app/**/test/*.test.ts"],
   uiFiles = ["hosts/kirocrew/ui/test/*.test.ts"];
-if (system && !changed) ({ node: nodeFiles, ui: uiFiles } = allTestFiles());
+// --no-chrome filters a file list, so a full run lists its files too.
+if ((system || args.includes("--no-chrome")) && !changed)
+  ({ node: nodeFiles, ui: uiFiles } = allTestFiles());
 if (changed) {
   const sel = select(changedFiles(base));
   console.log(

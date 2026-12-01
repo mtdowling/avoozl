@@ -126,8 +126,9 @@ function reviewRound(binding: ReviewBinding): Round {
         ? [
             "",
             ...findings.map(
+              // A defect sends the task back; an observation is a follow-up.
               (f) =>
-                `- **${f.kind}** ${f.id} (${f.paths.map((p) => `\`${p}\``).join(", ")}): ${f.text}`,
+                `- **${f.kind === "defect" ? "blocking" : "follow-up"}** ${f.id} (${f.paths.map((p) => `\`${p}\``).join(", ")}): ${f.text}`,
             ),
           ]
         : []),

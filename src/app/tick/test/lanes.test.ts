@@ -7,11 +7,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { temporaryDirectory } from "../../test/temporary.ts";
 
-test("lanes.local defaults to 3", () => {
+test("lanes.local defaults to 3, and reviewer lanes to the worker lanes", () => {
   assert.equal(DEFAULT_LANES.local, 3);
-  assert.deepEqual(validateLanes(undefined), { local: 3, reviewers: 1 });
-  assert.deepEqual(validateLanes({}), { local: 3, reviewers: 1 });
-  assert.deepEqual(validateLanes({ local: 5 }), { local: 5, reviewers: 1 });
+  assert.deepEqual(validateLanes(undefined), { local: 3, reviewers: 3 });
+  assert.deepEqual(validateLanes({}), { local: 3, reviewers: 3 });
+  assert.deepEqual(validateLanes({ local: 5 }), { local: 5, reviewers: 5 });
   assert.deepEqual(validateLanes({ reviewers: 2 }), { local: 3, reviewers: 2 });
   assert.throws(
     () => validateLanes({ reviewers: 9 }),
@@ -53,4 +53,14 @@ test("delivery concurrency defaults to the lanes, and the machine's lanes win", 
       .concurrency,
     1,
   );
+});
+
+test("reviewer lanes follow the worker lanes unless set", () => {
+  assert.equal(validateLanes({ local: 20 }).reviewers, 8, "at most 8");
+  const lanes = (config: object, machine = {}) =>
+    deliveryPolicy({ delivery: {}, ...config }, machine).reviewerLanes;
+  assert.equal(lanes({}), 3);
+  assert.equal(lanes({}, { machineLanes: 5 }), 5, "the machine's worker lanes");
+  assert.equal(lanes({ lanes: { local: 2, reviewers: 1 } }), 1);
+  assert.equal(lanes({}, { machineLanes: 5, machineReviewers: 2 }), 2);
 });
