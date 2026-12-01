@@ -17,6 +17,7 @@ import {
 import { issueReportToken, reportByToken } from "../report-match.ts";
 import { boxStart, runNotes, runProgress } from "../serial-runs.ts";
 import { leaseGitHub } from "../../test/lease-github.ts";
+import { landingQueue } from "../../landing/landing-queue.ts";
 import { Store } from "../../store/store.ts";
 import { snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
@@ -184,6 +185,12 @@ test("the last member's done report is the first member's done report, and a tim
   assert.equal(boxStart(store, binding), Date.parse(binding.boundAt));
   commit(1);
   await report("r-1", "done");
+  // A member's report is a checkpoint, not a pull request: Avoozl opens no
+  // pull request before the run is done (rule 23.15 with no early review).
+  assert.deepEqual(
+    landingQueue(store, { repositoryId: "app", base: "main" }),
+    [],
+  );
   const afterFirst = boxStart(store, binding);
   assert.ok(afterFirst > Date.parse(binding.boundAt));
   commit(2);

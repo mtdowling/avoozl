@@ -30,6 +30,7 @@ import {
 import {
   boxStart,
   reportRun,
+  runHold,
   runMembers,
   runNotes,
 } from "../workers/serial-runs.ts";
@@ -3966,6 +3967,28 @@ export async function integrateVerified(
           );
           continue;
         }
+      }
+      // A run whose member text changed, or whose member was ticked or
+      // claimed outside it, waits for a person (rules 23.6 and 23.7).
+      const hold = runHold(store, repository, task);
+      if (hold) {
+        notify.push({
+          channel: "decision",
+          task: task.id,
+          title: `Avoozl holds the run of ${task.id}`,
+          text: `${hold}. Show it to the spec's assignee.`,
+          resume: `Fix the spec or the claim, then retry ${task.id}.`,
+        });
+        store.transaction(() =>
+          store.put("task_deliveries", {
+            ...delivery,
+            state: "decision",
+            cause: hold,
+            decisionNotifiedAt: at,
+            updatedAt: at,
+          }),
+        );
+        continue;
       }
       // A fix of a landing conflict keeps every line the base added, or
       // says why, before anything is pushed (workflow rule 16.6).

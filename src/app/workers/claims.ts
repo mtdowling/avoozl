@@ -174,7 +174,7 @@ const refTask = (task: ClaimTask) => {
     written = task.id.slice(prefix.length);
   return task.id.startsWith(prefix) && namespaced(written) ? written : task.id;
 };
-const taskOfRef = (spec: string, written: string) =>
+export const taskOfRef = (spec: string, written: string) =>
   namespaced(written) ? `${spec}.${written}` : written;
 
 export const claimBranch = (task: ClaimTask) =>

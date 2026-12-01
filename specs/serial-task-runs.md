@@ -187,7 +187,7 @@ GitHub API. Task IDs start with `str-`.
 
 ### Phase 4: Landing a run
 
-- [ ] `str-4.1` Land a run as one pull request [SR2.4, SR2.5, SR5] (§D4)
+- [x] `str-4.1` Land a run as one pull request [SR2.4, SR2.5, SR5] (§D4)
   - `landingTitle` in `src/app/landing/landing-pulls.ts` returns the SR5.3 title, and the body lists the members
   - Tests cover a changed member, a mid-run tick, early review and feedback naming a later member
 - [ ] `str-4.2` Show a run in In flight [SR6]

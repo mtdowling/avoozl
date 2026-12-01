@@ -5,10 +5,13 @@
 import { git } from "../git/git.ts";
 import { tickedIn } from "../specs/spec-ticks.ts";
 import { fail } from "../store/store.ts";
+import { statusComplete } from "../../query.ts";
 import {
   cachedOwnClaims,
   claimOf,
+  leaseTextChanged,
   renewMembers,
+  taskOfRef,
   type ClaimGitHub,
   type LeaseMember,
 } from "./claims.ts";
@@ -60,6 +63,67 @@ export function runClaim(
           claim.lease.members.some((m) => m.id === id)),
     ) ?? null
   );
+}
+
+// The first member's task and the later ones' IDs as the store holds them,
+// which a landing entry names (rule 23.13).
+export const runTaskIds = (
+  store: Pick<Store, "getMeta">,
+  repository: RepositoryRef | null | undefined,
+  task: RunTask,
+) => [
+  task.id,
+  ...runMembers(store, repository, task).map((member) =>
+    taskOfRef(task.planId ?? task.id, member.id),
+  ),
+];
+
+// The first member of the run that a task belongs to as a later member, or
+// the task itself when it is no later member (rule 23.16).
+export function runLead<T extends RunTask>(
+  store: Pick<Store, "getMeta" | "read">,
+  task: T,
+) {
+  const claim = runClaim(store, written(task));
+  if (
+    !claim ||
+    claim.spec !== (task.planId ?? task.id) ||
+    claim.task === task.id
+  )
+    return task;
+  return store.read().tasks.find((t) => t.id === claim.task) ?? task;
+}
+
+// Why a run may not land, or null (rules 23.6 and 23.7): a member whose text
+// changed since the lease recorded it (15.10), a member ticked on the done
+// branch outside the run, or a member that holds its own claim branch. One
+// reason, for the one Needs you row.
+export function runHold(
+  store: Pick<Store, "getMeta" | "read">,
+  repository: RepositoryRef | null | undefined,
+  task: RunTask & { title?: string; acceptance?: unknown },
+) {
+  const claim = repository?.github
+    ? claimOf(store, repository.github, task.id)
+    : null;
+  const members = claim?.lease?.members;
+  if (!claim || !members?.length) return null;
+  const data = store.read(),
+    spec = task.planId ?? task.id,
+    now = data.tasks.find((t) => t.id === task.id) ?? task;
+  if (leaseTextChanged(claim.lease, now))
+    return `the text of ${written(task)} changed since the run was claimed`;
+  for (const member of members) {
+    const current = data.tasks.find((t) => t.id === taskOfRef(spec, member.id));
+    if (!current) return `${member.id} is no longer in the spec's task list`;
+    if (leaseTextChanged({ task: member.task, done: member.done }, current))
+      return `the text of ${member.id} changed since the run was claimed`;
+    if (statusComplete(data, current.status))
+      return `${member.id} was ticked on the done branch outside the run`;
+    if (repository?.github && claimOf(store, repository.github, current.id))
+      return `${member.id} holds its own claim branch`;
+  }
+  return null;
 }
 
 // What the worker has reported done in one attempt of a run: each member's
