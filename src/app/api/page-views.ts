@@ -40,6 +40,7 @@ import { fail } from "../store/store.ts";
 import { linkSets } from "../tasks/scm-links.ts";
 import { epicRows } from "../epics/epic-rows.ts";
 import { taskLinks } from "../tasks/scm-links.ts";
+import { feedbackShown } from "../delivery/feedback-routing.ts";
 import type { Store } from "../store/store.ts";
 import type { Edge, Snapshot, Task } from "../../types.ts";
 import type { StoredRecord } from "../store/store.ts";
@@ -1638,6 +1639,8 @@ export function taskDetailView(
     // The Links box (R92.5): branch, PR, checks, landed commit and issue,
     // from stored records only. No GitHub call.
     links: taskLinks(store, id),
+    // Each feedback item routed to the task, and what became of it (PF6).
+    feedback: feedbackShown(store, (row) => row.taskId === id),
   };
 }
 

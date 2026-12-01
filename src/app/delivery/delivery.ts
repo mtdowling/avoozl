@@ -77,7 +77,7 @@ import {
   syncBase,
 } from "../landing/pr-landing.ts";
 import { isDirectLanding, queueDirect } from "../landing/direct-landing.ts";
-import { withdrawLanding } from "../landing/landing-queue.ts";
+import { landingQueue, withdrawLanding } from "../landing/landing-queue.ts";
 import { integrationBranchOf } from "../epics/integration-branch.ts";
 import { specBase } from "../specs/spec-base.ts";
 import { labelHolds, stoppedSpecIds } from "../specs/label-filters.ts";
@@ -4006,9 +4006,28 @@ export async function integrateVerified(
       // A `pr` repository lands on GitHub (task 42.6) and a `direct` one on its
       // remote (41.9): bring the remote base here first; a queued task
       // waits unless its base moved.
+      // Only the landing queue's head (or a task that would be it) merges
+      // a moved base and is checked again. A task behind the head keeps
+      // its verified commit: queued, it waits; not yet queued, it joins
+      // the queue as it is. Each base move then costs one recheck, not one
+      // per waiting task.
+      const [queueHead] = viaPullRequest
+          ? landingQueue(store, {
+              repositoryId: repository.id,
+              base: repository.baseBranch || "main",
+            })
+          : [],
+        behindHead = Boolean(queueHead && queueHead.key !== delivery.taskId);
+      if (
+        behindHead &&
+        (delivery.landing as { commit?: string } | undefined)?.commit ===
+          delivery.commit
+      )
+        continue;
       if (viaPullRequest || viaDirect) {
         await syncBase(repository).catch(() => null);
         if (
+          !behindHead &&
           viaPullRequest &&
           (await keepQueuePlace(store, {
             delivery,
@@ -4021,11 +4040,9 @@ export async function integrateVerified(
           continue;
         if (await stillQueued(store, { delivery, repository })) continue;
       }
-      const rebased = await rebaseForIntegration(
-        repository,
-        worktree,
-        delivery.commit,
-      );
+      const rebased = behindHead
+        ? null
+        : await rebaseForIntegration(repository, worktree, delivery.commit);
       if (rebased) {
         const moved = {
           ...delivery,
