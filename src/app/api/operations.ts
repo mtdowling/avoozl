@@ -30,6 +30,7 @@ import {
   publishApproved,
   queuePublish,
   readSpecIssues,
+  refreshSpecIssues,
 } from "../specs/spec-publication.ts";
 import { planningIdentity } from "../github/github-marker.ts";
 import { linkedReader, storedLinks } from "../specs/order.ts";
@@ -1182,7 +1183,19 @@ export class Operations {
   // (workflow v1 rule 8.1), in the GitHub repository that holds the spec.
   // Returns the GitHub errors; a failed spec is tried again next tick.
   async publishApproved() {
-    return publishApproved(this.store, {
+    // The specs branch a spec issue links (rule 8.5): `specs.branch`, else
+    // the repository's base branch, else main.
+    const setting = specsBranchSetting(this.workspaceRoot),
+      branch = (repository: string) =>
+        setting ??
+        (this.store
+          .list<{ github?: string | null; baseBranch?: string }>("repositories")
+          .find(
+            (entry) => entry.github?.toLowerCase() === repository.toLowerCase(),
+          )?.baseBranch ||
+          "main");
+    const errors = await publishApproved(this.store, {
+      branch,
       github: this.github,
       identity: () => planningIdentity(this.workspaceRoot),
       evidence: {
@@ -1196,6 +1209,12 @@ export class Operations {
         return root ? originRepositorySync(root) : null;
       },
     });
+    // Each spec issue's body stays current, and a done spec's issue closes
+    // (rules 8.5 and 8.7).
+    return [
+      ...errors,
+      ...(await refreshSpecIssues(this.store, { github: this.github, branch })),
+    ];
   }
   // The one reader behind `avoozl rebuild`: the same steps over the
   // named specs, with `allowed` (an approverCheck) in place of the
