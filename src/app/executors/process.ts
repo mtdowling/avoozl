@@ -105,6 +105,7 @@ type ProcessRequest = SessionRequest & {
 interface ProcessResult {
   state?: string | null;
   text?: string | null;
+  until?: string;
   problem?: string | null;
   worktree?: string;
   report?: unknown;
@@ -728,6 +729,36 @@ export async function finishProcessSession(
         (error, out) => (error ? reject(error) : resolve(out.trim())),
       ),
     );
+  // A wait (SW6.1): session.report checks the wake time and the reason. A
+  // child that exited cannot be told, so a refused wait is recorded blocked
+  // with the refusal, and the next attempt reads why.
+  if (result.state === "waiting")
+    return ops
+      .execute(
+        "session.report",
+        {
+          taskId: binding.taskId,
+          kind: "wait",
+          until: result.until,
+          text: result.text ?? "",
+        },
+        undefined,
+        asSession(),
+      )
+      .catch((error: unknown) => {
+        // Only a refused field (400); a wrong session or a store error stands.
+        if ((error as { status?: number }).status !== 400) throw error;
+        return ops.execute(
+          "session.report",
+          {
+            taskId: binding.taskId,
+            kind: "blocked",
+            text: `The wait report was refused: ${messageOf(error)}`,
+          },
+          undefined,
+          asSession(),
+        );
+      });
   const commit = result.state === "done" ? await head() : null;
   // A write worker's done with nothing committed since its base is refused,
   // as a runner's is: it is recorded blocked
