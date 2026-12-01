@@ -1003,6 +1003,7 @@ async function runTick(
         for (const failed of (
           await under("tick", "worker-grants", wakeWaiting)(store, github, {
             autopilot: Boolean(delivery) && loop !== null,
+            outOfLoop,
           })
         ).errors)
           planned.notify.push({

@@ -135,8 +135,39 @@ test("a wake opens nothing until the guard confirms the waiting session ended", 
   assert.ok(busyTaskIds(store).has("a"));
 });
 
-// Each hold of §D3, set up on a waiting workspace.
-const HOLDS: [string, (store: Store, ops: Operations) => unknown][] = [
+// A repository on GitHub whose claim of `a` carries `lease`.
+function claimWith(store: Store, lease: Record<string, unknown>) {
+  store.put("repositories", {
+    id: "r1",
+    root: temporaryDirectory("r1-"),
+    github: "o/r1",
+  });
+  store.setMeta("claims.branches", {
+    "o/r1": [
+      {
+        spec: "plan-1",
+        task: "a",
+        branch: "avoozl/plan-1/a",
+        sha: "c1",
+        own: true,
+        lease: {
+          ref: "avoozl-lease/plan-1/a/1",
+          generation: 1,
+          sha: "c2",
+          ...lease,
+        },
+      },
+    ],
+  });
+}
+
+// Each hold of §D3, and the planner's other checks for a claim, set up on a
+// waiting workspace. A set-up may return the wake's own options.
+type WakeOptions = { outOfLoop?: Set<string> };
+const HOLDS: [
+  string,
+  (store: Store, ops: Operations) => unknown | Promise<unknown>,
+][] = [
   [
     "the spec is stopped",
     (store) => store.setMeta("labels.specs", { "plan-1": { stopped: true } }),
@@ -148,31 +179,8 @@ const HOLDS: [string, (store: Store, ops: Operations) => unknown][] = [
   ["Autopilot is off", () => {}],
   [
     "the spec changed since the lease",
-    (store) => {
-      store.put("repositories", {
-        id: "r1",
-        root: temporaryDirectory("r1-"),
-        github: "o/r1",
-      });
-      store.setMeta("claims.branches", {
-        "o/r1": [
-          {
-            spec: "plan-1",
-            task: "a",
-            branch: "avoozl/plan-1/a",
-            sha: "c1",
-            own: true,
-            lease: {
-              ref: "avoozl-lease/plan-1/a/1",
-              generation: 1,
-              sha: "c2",
-              task: "Task a",
-              done: ["Works before the edit."],
-            },
-          },
-        ],
-      });
-    },
+    (store) =>
+      claimWith(store, { task: "Task a", done: ["Works before the edit."] }),
   ],
   [
     "the spec is not approved",
@@ -189,17 +197,48 @@ const HOLDS: [string, (store: Store, ops: Operations) => unknown][] = [
         parser: { pass: false, reason: "assigned to someone else" },
       }),
   ],
+  [
+    "label filter: needs label go",
+    (store) =>
+      store.setMeta("labels.specs", {
+        "plan-1": { pass: false, reason: "needs label go" },
+      }),
+  ],
+  [
+    "the task is deferred",
+    (store) => {
+      const data = structuredClone(store.read());
+      for (const task of data.tasks) task.status = "deferred";
+      store.commit(data, "Defer");
+    },
+  ],
+  [
+    "the server loop does not run it now",
+    (): WakeOptions => ({ outOfLoop: new Set(["a"]) }),
+  ],
+  [
+    // With no GitHub client the lease's wait lines cannot be dropped.
+    "GitHub is not reachable this tick",
+    (store) => {
+      claimWith(store, {
+        wait: { until: "2026-01-01T00:00:00Z", reason: REASON },
+      });
+      // Its spec issue is published, so no assignee hold applies.
+      store.put("receipts", { id: "github-parent:plan:plan-1", number: 7 });
+    },
+  ],
 ];
 
 for (const [hold, setUp] of HOLDS)
   test(`a due wait held by "${hold}" stays waiting and its row names the hold`, async (t) => {
     const { store, ops, now, until } = await waitingWorkspace(t);
-    await setUp(store, ops);
+    const options = ((await setUp(store, ops)) ?? {}) as WakeOptions;
     const later = now + 2 * HOUR,
       autopilot = hold !== "Autopilot is off";
     for (let round = 0; round < 2; round += 1)
       assert.deepEqual(
-        (await wakeWaiting(store, null, { autopilot, now: later })).woken,
+        (await wakeWaiting(store, null, { ...options, autopilot, now: later }))
+          .woken,
         [],
       );
     const delivery = deliveryOf(store);

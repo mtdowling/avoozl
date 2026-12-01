@@ -216,6 +216,31 @@ test("graph view shows delivery stages inside a task node", async (t) => {
   );
 });
 
+test("a task woken from a wait shows its Worker stage waiting until its next attempt opens", async (t) => {
+  const { store, ops } = graphFixture(t);
+  const worker = async () =>
+    found(
+      (await ops.execute<Graph>("graph.view", {})).tasks.find(
+        (item) => item.id === "b",
+      ),
+    ).execution?.[0]?.state;
+  const woken = {
+    id: "b",
+    taskId: "b",
+    state: "failed",
+    attempts: [{ attempt: 1, outcome: "waiting" }],
+    woken: { until: "2026-01-01T00:00:00Z", reason: "Rig", at: "", by: "time" },
+  };
+  store.put("task_deliveries", woken);
+  assert.equal(await worker(), "waiting");
+  // A failed attempt after the wake is failed again.
+  store.put("task_deliveries", {
+    ...woken,
+    attempts: [...woken.attempts, { attempt: 2, outcome: "failed" }],
+  });
+  assert.equal(await worker(), "failed");
+});
+
 test("a leaf merged into its base is done on the Graph, in query and task.get, as next counts it", async (t) => {
   // Nearby inputs: a leaf a person completes (merged, waiting for that
   // person), and a leaf with no integration.
