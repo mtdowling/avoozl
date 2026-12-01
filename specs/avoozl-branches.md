@@ -349,7 +349,7 @@ Requirement 102, design §4.32.
   - Tests insert made-up private names (hostname, username) into branch names, commit messages, PR bodies, check summaries, records and artifacts and expect refusal before the first write. Preserve useful opaque IDs and public commit/check references. Private-plan mappings and sensitive controls remain private; hidden HTML grants no secrecy.
 - [x] `56.3` Qualified working heads, fork checkpoints and verified integration, after 56.2, 56.11, 40.5 [R102.4, R102.5, R102.6] (§4.32)
   - Accept trusted owner-published pre-PR refs. The driver creates one spec working branch per affected repository, integrates checked task refs serially, and keeps unfinished checkpoints separate. Content checks apply to all checkpoints; acceptance gates apply to verified integrations.
-  - Tests cover recovery after database loss, fork deletion and rewrites, two identical branch names and absent upstream push access.
+  - Tests cover recovery after database loss, fork deletion and rewrites, two identical branch names and absent upstream push access; sandboxed agents never receive push credentials.
 - [x] `44.1` One link set per spec and task from stored records, after 40.4, 41.2, 42.6, 56.2, 56.3 [R92.1, R92.2, R92.3] (§4.27)
   - Tests cover each criterion, including intake and escalation issues. A counting-client test asserts the GitHub call count is unchanged with link sets on.
 - [x] `44.4` PR and branch chips on In flight rows, after 44.1 [R92.6, R92.9] (§4.27)
