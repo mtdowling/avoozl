@@ -22,13 +22,17 @@ import { snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { cacheClaim } from "../../workers/claims.ts";
 import { deliveryPolicy, processSteps } from "../delivery.ts";
+import type { PullFeedback } from "../../github/github.ts";
 import {
   CUT,
-  FORCE_PUSH_HELD,
   feedbackMessage,
   planFeedbackRounds,
 } from "../feedback-rounds.ts";
-import type { FeedbackRow } from "../feedback-routing.ts";
+import {
+  FORCE_PUSH_HELD,
+  type FeedbackRow,
+  keepFeedback,
+} from "../feedback-routing.ts";
 
 const REPO = "example/code",
   TASK = {
@@ -507,4 +511,58 @@ test("a process child that exited after reporting done gets the round as a send"
     store.get<{ state: string }>("task_deliveries", "p-2")?.state,
     "running",
   );
+});
+
+// Pull request #41's feedback: one writer comment, ID 8, with `body`.
+const pullRead = (body: string): PullFeedback => ({
+  number: 41,
+  url: "u",
+  updatedAt: "2026-11-25T11:00:00Z",
+  head: "c1",
+  base: "main",
+  mergeable: "MERGEABLE",
+  autoMerge: false,
+  mergeState: null,
+  reviewDecision: null,
+  baseHead: null,
+  checks: [],
+  reviews: [],
+  threads: [],
+  comments: [
+    {
+      id: "8",
+      body,
+      url: "u#8",
+      login: "dana",
+      authorType: "User",
+      editedAt: null,
+      minimized: false,
+      commit: null,
+      at: "2026-11-25T10:00:00Z",
+    },
+  ],
+});
+
+test("a read between ticks keeps a force push hold until the item is edited", async (t) => {
+  const { store } = setup(t),
+    read = (body: string) =>
+      keepFeedback(
+        store,
+        REPO,
+        { kind: "pull", number: 41 },
+        pullRead(body),
+        async () => "writer",
+        { kind: "pull", branch: "avoozl/parser/p-2" },
+      ),
+    row = () => store.get<FeedbackRow>("pr_feedback", `${REPO}#comment:8`);
+  bind(store);
+  await read("This CLI should not accept --force here.");
+  assert.equal(plan(store).notify.length, 1);
+  await read("This CLI should not accept --force here.");
+  assert.deepEqual([row()?.state, row()?.reason], ["shown", FORCE_PUSH_HELD]);
+  assert.deepEqual(plan(store), { ...NOTHING, notify: [] });
+  // An edit makes it a new round.
+  await read("This CLI should not accept that flag here.");
+  assert.deepEqual([row()?.state, row()?.reason], ["pending", null]);
+  assert.equal(plan(store).messages.length, 1);
 });

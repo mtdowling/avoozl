@@ -28,6 +28,8 @@ import {
   roundStarts,
 } from "./delivery.ts";
 import {
+  CONTENT_HELD,
+  FORCE_PUSH_HELD,
   type FeedbackKind,
   type FeedbackRow,
   type FeedbackSource,
@@ -163,9 +165,6 @@ const ended = (binding: Worker | undefined): boolean =>
 // Deliveries a round leaves alone: a person's decision, a failure the retry
 // path owns, or a full stop's interruption.
 const HELD = new Set(["decision", "needs-you", "failed", "interrupted"]);
-// Why a round's text is not sent, as the items' reason.
-export const FORCE_PUSH_HELD = "not sent: it asks for a force push";
-export const CONTENT_HELD = "not sent: a content rule blocks it";
 // A delivery as a round reads it.
 interface RoundDelivery {
   id: string;
@@ -246,8 +245,12 @@ export function planFeedbackRounds(
   const at = new Date(options.now ?? Date.now()).toISOString(),
     tasks = new Map(store.read().tasks.map((task) => [task.id, task])),
     byTask = new Map<string, FeedbackRow[]>(),
-    messages: { slot: string; task: string; text: string; executor: string }[] =
-      [],
+    messages: {
+      slot: string;
+      task: string;
+      text: string;
+      executor?: string;
+    }[] = [],
     rounds: FeedbackRound[] = [],
     notify: Notice[] = [],
     restart: (FeedbackRound & { text: (executor: string) => string })[] = [];
@@ -273,11 +276,12 @@ export function planFeedbackRounds(
           store.get<RoundDelivery>("task_deliveries", taskId),
           !ended(binding),
         ),
-        text = (executor: string) =>
+        text = (executor?: string) =>
           feedbackMessage(taskId, sent, roundFinish({ executor }) ?? "");
       if (action === "hold") continue;
       const live = action === "send" ? (binding as Worker) : null,
-        executor = live?.executor ?? "kirocrew";
+        // A binding with no executor is a chat; the tick names it so.
+        executor = live?.executor;
       if (live && executor !== "process" && live.status !== "idle") continue;
       // The items' own text is checked before anything reopens: a round the
       // tick would drop (R77.3) or a content rule blocks is never sent, so
@@ -315,7 +319,7 @@ export function planFeedbackRounds(
         slot: live.slot,
         task: taskId,
         text: text(executor),
-        executor,
+        ...(executor ? { executor } : {}),
       });
       reopenForRound(store, taskId, live, at);
       rounds.push({ taskId, repository, sent });
