@@ -759,7 +759,7 @@ specs.
 
 ### Phase 3: Quota limits
 
-- [ ] `stall-3.1` Detect a quota limit from the harness's own output [SW7.1] (§D7)
+- [x] `stall-3.1` Detect a quota limit from the harness's own output [SW7.1] (§D7)
   - `parseHarnessDefinition` accepts the `quota` key of §D7 and refuses a pattern over 200 characters, one that does not compile, and any other field, naming the key
   - `quotaOf` reads the bounded log tail when a child exits non-zero or with no result file, and while it reads `working`; an exit 0 with a `done` result is never a quota limit
   - The four shipped definitions under `examples/harnesses/` carry the `quota` values of the §D7 table
