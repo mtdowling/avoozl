@@ -822,10 +822,12 @@ sequenceDiagram
   that records it, or stops and shows the change to the spec's assignee. For a
   labeled issue, the runner verifies the recorded label event under 11.3 and
   11.4.
-- **15.11** Every runner MUST copy the `Member:` blocks (23.4) of the previous
-  lease commit unchanged, on renewal (15.6) and on a new lease (15.7). A runner
-  without serial runs (23) MUST NOT resume a claim whose newest lease has
-  `Member:` lines.
+- **15.11** Every runner MUST copy the `Member:` blocks (23.5) of the previous
+  lease commit unchanged, on renewal (15.6) and on a new lease (15.7). The one
+  exception is a run shortened under 23.10, whose renewal drops only the
+  trailing blocks. A runner without serial runs (23) MUST NOT resume a claim
+  whose newest lease commit has `Member:` lines. For a released lease, that
+  commit is the parent of the release commit.
 
 GitHub handles the lease read and the push to the base as separate operations.
 The old holder can read its lease, lose it to a takeover, then push to the
@@ -1103,8 +1105,8 @@ Done: Each report names its file
   that parent is a phase or a group with no tag. A group, a `(**MANUAL**)`
   leaf, a ticked leaf, a leaf with a claim branch, or the end of the parent
   MUST end the run before it.
-- **23.2** Children of a `(**PARALLEL**)` group MUST NOT share a run. A lane
-  inside one MAY be a run of its own leaves.
+- **23.2** Children of a `(**PARALLEL**)` group MUST NOT share a run. Each
+  lane inside one forms its own runs of its own leaves under 23.1.
 - **23.3** A labeled issue or labeled pull request task (11) MUST NOT be in a
   run.
 - **23.4** A run MUST hold at most the runner's run size, which SHOULD default
@@ -1112,9 +1114,11 @@ Done: Each report names its file
 - **23.5** A run MUST take one claim branch and one lease, named for its first
   member (15.1, 15.5). The lease commit MUST record every later member's ID,
   task text and done bullets in a `Member:` block. Renewals, resumes and
-  takeovers MUST copy the `Member:` blocks unchanged (15.11).
+  takeovers MUST copy the `Member:` blocks unchanged, except a renewal that
+  shortens the run under 23.10 (15.11).
 - **23.6** Rule 15.10 MUST hold for every member. A member whose text changed
-  MUST stop the run's landing.
+  MUST hold the run: the runner MUST NOT tick, land or redo it, and MUST show
+  the change to the spec's assignee.
 - **23.7** Before landing, a runner that finds a member ticked on the done
   branch outside the run, or holding its own claim branch, MUST hold the run
   and show it to the spec's assignee.
