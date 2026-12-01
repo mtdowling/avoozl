@@ -98,11 +98,18 @@ export function settleConflicts(
           continue;
         }
         if (action === "dismiss") {
-          const binding = store.get<{ id: string; taskId?: string }>(
-            "session_bindings",
-            item.slot,
-          );
-          if (!binding || binding.taskId !== task.id) {
+          // By slot and task, not by row id: a lane slot reused by a later
+          // task keeps the ended binding under `<slot>#<boundAt>`.
+          const binding = store
+            .list<{ id: string; slot?: string; taskId?: string }>(
+              "session_bindings",
+            )
+            .find(
+              (row) =>
+                (row.id === item.slot || row.slot === item.slot) &&
+                row.taskId === task.id,
+            );
+          if (!binding) {
             refuse("That session is not bound to this task.");
             continue;
           }
