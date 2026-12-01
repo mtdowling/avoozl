@@ -24,7 +24,11 @@ import { personOf } from "../github/github.ts";
 import { remoteGit, git } from "../git/git.ts";
 import { check, pushLines } from "../content/content-rules.ts";
 import { sandboxKind } from "../executors/sandbox.ts";
-import { deleteOwnClaim, type ClaimGitHub } from "../workers/claims.ts";
+import {
+  claimOf,
+  deleteOwnClaim,
+  type ClaimGitHub,
+} from "../workers/claims.ts";
 import { asJob } from "../github/github-jobs.ts";
 import { issuePasses, labelFilters, newestLabeled } from "./label-filters.ts";
 import type { IssueEvent, Label, LabelReader } from "./label-filters.ts";
@@ -539,9 +543,11 @@ export async function readLabeledPulls(
             );
           continue;
         }
-        // Labeled again after its work started: it holds until a person
-        // decides, so no second worker starts on new terms.
-        if (task && started.has(id)) {
+        // Labeled again after its work started: while its claim is held it
+        // holds until a person decides, so no second worker starts on new
+        // terms. Once a stop has deleted the claim (rule 11.14), the new
+        // label starts the task again (LP2.3).
+        if (task && started.has(id) && claimOf(store, name, id)) {
           held.set(
             id,
             `Pull request #${pull.number} was labeled again after ${id} started. Delete its claim branch to start again on the new label.`,
@@ -633,6 +639,9 @@ export async function readLabeledPulls(
       }
     }
   });
+  // A task started again on a new label begins with no attempts.
+  for (const task of put)
+    if (started.has(task.id)) store.remove("task_deliveries", task.id);
   return errors;
 }
 
