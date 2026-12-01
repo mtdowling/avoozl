@@ -54,7 +54,10 @@ import {
   reopenManual,
   validateManualCompletion,
 } from "../tasks/manual-tasks.ts";
-import { runBeforeManualDone } from "../tasks/manual-task-command.ts";
+import {
+  runBeforeManualDone,
+  validateManualTasks,
+} from "../tasks/manual-task-command.ts";
 import { needsKirocrewItems } from "../tick/needs-kirocrew.ts";
 import { droppedBriefNeedsYou } from "../delivery/dropped-briefs.ts";
 import {
@@ -112,19 +115,29 @@ async function taskManualCompleteHandler(
     by = callerName(context, this.operator || "person");
   if (name !== "task.manual.complete")
     return reopenManual(store, { taskId }, { by });
-  return withWorkLock(store, WORKSPACE_LOCK, async () => {
-    const completion = validateManualCompletion(store, { ...input, taskId });
-    if (completion.choice === "done" && this.workspaceRoot) {
-      const config = loadLayeredConfig({
-        workspaceRoot: this.workspaceRoot,
-      }).config;
-      await runBeforeManualDone(config.manualTasks, {
-        workspaceRoot: this.workspaceRoot,
-        taskId,
-      });
-    }
+  const workspaceRoot = this.workspaceRoot,
+    { choice } = validateManualCompletion(store, { ...input, taskId }),
+    manualTasks =
+      choice === "done" && workspaceRoot
+        ? loadLayeredConfig({ workspaceRoot }).config.manualTasks
+        : undefined;
+  // Without a command, Done is recorded at once, as it was before, even
+  // while a tick holds the workspace lock.
+  if (!workspaceRoot || !validateManualTasks(manualTasks).beforeDone)
     return completeManual(store, { ...input, taskId }, { by });
-  });
+  try {
+    return await withWorkLock(store, WORKSPACE_LOCK, async () => {
+      await runBeforeManualDone(manualTasks, { workspaceRoot, taskId });
+      return completeManual(store, { ...input, taskId }, { by });
+    });
+  } catch (error) {
+    if ((error as { contention?: boolean }).contention)
+      fail(
+        "A tick is running, and manualTasks.beforeDone waits for it. Mark it done again in a moment.",
+        409,
+      );
+    throw error;
+  }
 }
 
 function taskArchiveHandler(
@@ -679,8 +692,7 @@ export const entries = [
 
       // The source a sync recorded in the snapshot JSON.
       const source = store.read().agentInstructionSource as
-          | { path?: string; hash?: string }
-          | undefined,
+          { path?: string; hash?: string } | undefined,
         snapshot = store.getMeta<{
           path?: string;
           hash?: string;

@@ -61,7 +61,7 @@
     },
     "manualTasks": {
       "type": "object",
-      "description": "Workspace behavior for manual tasks.",
+      "description": "Machine-local behavior for manual tasks. Set only in the global config.json; a repository .avoozl.json that sets it is refused.",
       "additionalProperties": false,
       "properties": {
         "beforeDone": {

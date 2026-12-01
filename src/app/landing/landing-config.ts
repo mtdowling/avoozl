@@ -186,4 +186,8 @@ export function assertNoMachineKeys(
   // A sink's URL may hold a secret, so sinks live only on the machine.
   if (value?.notifications !== undefined)
     throw Error(`notifications is set in ${file}. Put it in ${globalFile}.`);
+  // beforeDone runs a command on this machine, outside any sandbox, so only
+  // its owner sets it.
+  if (value?.manualTasks !== undefined)
+    throw Error(`manualTasks is set in ${file}. Put it in ${globalFile}.`);
 }
