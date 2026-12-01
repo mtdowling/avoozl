@@ -1,5 +1,6 @@
 // Settings > Models: the harnesses on this machine once at the top, then one
-// row per role (role | harness | agent | model | source). A role shows
+// row per role (role | harness | agent | model | source); the worker's
+// harness cell also holds its fallback after a usage limit (stalled-workers §D8). A role shows
 // "default" until a harness, agent or model is set here, and Reset puts it back. A model a
 // harness cannot take is dropped on pick and blocks Save if loaded (R98.3).
 // It is the one roles table (R98.6, R98.7): the worker also picks its agent
@@ -33,6 +34,7 @@ import {
   roleIsSet,
   roleProblem,
   harnessOptions,
+  fallbackOptions,
   modelsClient,
   toRoles,
   type ModelSettings,
@@ -219,6 +221,23 @@ export default function ModelsSettings({ workspaceId }: { workspaceId: string })
                     <ErrorText as="span" size="xs" data-role-start-problem>
                       Cannot start on this machine: {picked.startProblem}
                     </ErrorText>
+                  )}
+                  {role.fallback && (
+                    <Field id={`avoozl-fallback-${role.key}`} label="Fallback after a usage limit">
+                      <Picker
+                        id={`avoozl-fallback-${role.key}`}
+                        label={
+                          <Box as="span" css-position="absolute" css-width="1" css-height="1" css-overflow="hidden" css-clip="rect-0-0-0-0">
+                            {role.label} fallback harness
+                          </Box>
+                        }
+                        items={optionItems(fallbackOptions(definitions, row.fallback ?? '', host))}
+                        value={row.fallback || 'auto'}
+                        onPick={(next) => set(role.key, { fallback: next || 'auto' })}
+                        placeholder="Type to find a harness, or none"
+                        plain
+                      />
+                    </Field>
                   )}
                 </Field>
                 {role.agent ? (
