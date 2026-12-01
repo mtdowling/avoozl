@@ -1069,7 +1069,7 @@ specs.
   - A spec issue comment holding `` `p-2` `` goes to `p-2`, and one holding two task IDs goes to both
   - A bare `p-2`, an ID inside a fence, and another spec's ID leave the comment in state `spec`
   - An item on a done task is `after-done`, and the task stays done with no worker started
-- [ ] `pf-3.3` Record delivery in the lease commit [PF3] (§D6)
+- [x] `pf-3.3` Record delivery in the lease commit [PF3] (§D6)
   - Tests with real git and a bare remote: a renewal after a round writes `Feedback:` lines that cover the sent items
   - An item inside the 10-minute window counts as delivered only when its key is listed
   - A new lease on an existing claim copies the `Feedback:` lines, and the new holder sends only later items
