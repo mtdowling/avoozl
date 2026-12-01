@@ -27,6 +27,7 @@ import { runPluginCheck } from "../plugins/plugin-check-run.ts";
 import { decideAnswer, decideNow } from "../plugins/check-decide.ts";
 import { requireDiskSpace } from "../workspace/disk-space.ts";
 import { openStops, recordSpan, readFlowPolicy } from "../flow/flow.ts";
+import { drainLineRuns, lineRuns } from "../flow/line-runs.ts";
 import { contentBinding } from "../content/content-rules.ts";
 import { fail } from "../store/store.ts";
 import { claimOf } from "../workers/claims.ts";
@@ -253,7 +254,7 @@ const alive = (pid: number | undefined) => {
 
 // A run left `running` by a process that is gone goes back in the queue.
 function requeueOrphans(store: Store) {
-  for (const record of checkRuns(store))
+  for (const record of [...checkRuns(store), ...lineRuns(store)])
     if (record.state === "running" && !alive(record.pid))
       store.transaction(() =>
         store.put("flow_records", {
@@ -272,7 +273,11 @@ const inFlight = new WeakMap<Store, Promise<void>>();
 export function runnableCheckRepositories(store: Store) {
   requeueOrphans(store);
   if (openStops(store).some((stop: { full?: boolean }) => stop.full)) return [];
-  const records = checkRuns(store),
+  // The line watch's runs (line-runs.ts) share the repository's runner.
+  const records: { state: string; repositoryId: string; pid?: number }[] = [
+      ...checkRuns(store),
+      ...lineRuns(store),
+    ],
     running = new Set(
       records
         .filter((record) => record.state === "running" && alive(record.pid))
@@ -304,7 +309,7 @@ export function drainCheckRuns(store: Store, options: DrainOptions = {}) {
         ? new Set(options.repositoryIds)
         : null;
       const repositories = new Set(
-        checkRuns(store)
+        [...checkRuns(store), ...lineRuns(store)]
           .filter(
             (record) =>
               record.state === "queued" &&
@@ -350,7 +355,11 @@ async function drainRepository(
                 !skip.has(r.id),
             )
             .sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))[0];
-          if (!next) return;
+          if (!next) {
+            // Then the line watch's runs, after every task's own checks.
+            await drainLineRuns(store, repository);
+            return;
+          }
           const ran = await runOne(store, repository, next, options);
           if (ran?.held) return;
           // A run waiting on its decide answers stays queued; the others

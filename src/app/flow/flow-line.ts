@@ -42,6 +42,7 @@ import { checkTimeout } from "../delivery/verify.ts";
 import { listSessionBindings } from "../sessions/session-bindings.ts";
 import { checkOptions, prepareChecks } from "../workspace/check-isolation.ts";
 import { requireDiskSpace } from "../workspace/disk-space.ts";
+import { isLinePending } from "./line-runs.ts";
 import {
   checkCommand,
   checkKey,
@@ -71,6 +72,8 @@ interface CheckRun {
   tail: string;
   isolation?: unknown;
 }
+export type LineCheckRun = CheckRun;
+export type LineRun = Run;
 type Run = (
   repository: CheckRepository,
   commit: string,
@@ -626,9 +629,69 @@ export async function watchLine(
     // Nothing known green and a head Avoozl did not integrate: nothing to
     // compare against, so nothing is written.
     if (!known && !integratedHead(store, repository, head)) continue;
+    try {
+      await judgeHead(store, repository, {
+        head,
+        state,
+        commands,
+        runs,
+        known,
+        notify,
+        now,
+        scope: policy.for(repository.id).stopTheLine.scope,
+      });
+    } catch (error) {
+      // A run the detached runner has not finished: this head is judged on
+      // a later tick, and nothing is written for it now.
+      if (!isLinePending(error)) throw error;
+    }
+  }
+  for (const repository of store.list<Repository>("repositories"))
+    await releaseHeld(store, repository);
+  // A stop with no check (a worker named the culprit) closes when its fix
+  // task integrates.
+  for (const stop of openStops(store))
+    if (!stop.check && stop.fixTaskId && !fixOpen(store, stop.fixTaskId))
+      closeStop(store, stop, notify, now);
+  return { notify };
+}
+
+// Judge one repository's new landing head and record it. Every run comes
+// first and every write after, so a pending run writes nothing.
+async function judgeHead(
+  store: Store,
+  repository: Repository,
+  {
+    head,
+    state,
+    commands,
+    runs,
+    known,
+    notify,
+    now,
+    scope,
+  }: {
+    head: string;
+    state: LandingRecord;
+    commands: Record<string, string>;
+    runs: Run;
+    known: boolean;
+    notify: LineNotice[];
+    now: number;
+    scope: Parameters<typeof openStop>[2]["scope"];
+  },
+) {
+  {
     const results = await headResults(store, repository, head, runs, known),
-      green = { ...state.green },
-      scope = policy.for(repository.id).stopTheLine.scope;
+      green = { ...state.green };
+    const plan: (
+      | { name: string; close: true }
+      | { name: string; flaky: true }
+      | {
+          name: string;
+          open: { culprit: Culprit; tail: string };
+        }
+    )[] = [];
     for (const { name, argv } of repositoryChecks(repository, [])) {
       const result = results.get(name),
         open = openStops(store).find(
@@ -637,14 +700,14 @@ export async function watchLine(
       if (!result) continue;
       if (result.exitCode === 0) {
         green[name] = head;
-        if (open) closeStop(store, open, notify, now);
+        if (open) plan.push({ name, close: true });
         continue;
       }
       // Never green here before: nothing broke that worked.
       if (!green[name] || open) continue;
       const again = await runs(repository, head, argv);
       if (again.exitCode === 0) {
-        recordFlaky(store, repository, name, head, now);
+        plan.push({ name, flaky: true });
         green[name] = head;
         continue;
       }
@@ -656,14 +719,25 @@ export async function watchLine(
         head,
         { run: runs },
       );
-      openStop(store, repository, {
-        check: name,
-        culprit,
-        notify,
-        now,
-        scope,
-        tail: again.tail || result.tail,
-      });
+      plan.push({ name, open: { culprit, tail: again.tail || result.tail } });
+    }
+    for (const step of plan) {
+      if ("close" in step) {
+        const open = openStops(store).find(
+          (s) => s.repositoryId === repository.id && s.check === step.name,
+        );
+        if (open) closeStop(store, open, notify, now);
+      } else if ("flaky" in step)
+        recordFlaky(store, repository, step.name, head, now);
+      else
+        openStop(store, repository, {
+          check: step.name,
+          culprit: step.open.culprit,
+          notify,
+          now,
+          scope,
+          tail: step.open.tail,
+        });
     }
     store.transaction(() =>
       store.put("flow_records", {
@@ -675,14 +749,6 @@ export async function watchLine(
       }),
     );
   }
-  for (const repository of store.list<Repository>("repositories"))
-    await releaseHeld(store, repository);
-  // A stop with no check (a worker named the culprit) closes when its fix
-  // task integrates.
-  for (const stop of openStops(store))
-    if (!stop.check && stop.fixTaskId && !fixOpen(store, stop.fixTaskId))
-      closeStop(store, stop, notify, now);
-  return { notify };
 }
 
 // Deliveries a stop held are judged again once the line is green: rebased
