@@ -25,6 +25,7 @@ import {
   noActionReason,
   resultMessage,
   conflictTaskId,
+  canRetryDelivery,
   settleActionOf,
   settleCount,
   settleTargets,
@@ -230,7 +231,7 @@ export function ConflictActions(props: {
             {ACTION_LABELS.keep}
           </IconLabel>
         )}
-        {item.kind === 'stale-session' && item.deliveryState === 'decision' && (
+        {canRetryDelivery(item) && (
           <IconLabel
             icon={RotateCcw}
             tooltip="Starts a new attempt for this task's delivery."
@@ -943,7 +944,7 @@ export default function ConflictsView({
                 item={current}
                 plan={current.taskId ? (plans.get(current.taskId) ?? null) : null}
                 onReviewed={() => void reload()}
-                attach={(current.kind === 'stale-session' ? current.link : null) ?? (current.taskId ? (attach.get(current.taskId) ?? null) : null)}
+                attach={(current.kind === 'stale-session' || canRetryDelivery(current) ? current.link : null) ?? (current.taskId ? (attach.get(current.taskId) ?? null) : null)}
                 workspaceId={workspaceId}
                 revision={revision}
                 busy={acting}

@@ -367,6 +367,7 @@ export interface ConflictItem extends TaskOwner {
     | 'autopilot-off'
     | 'blocked'
     | 'crew-mode'
+    | 'delivery-decision'
     | 'hand-set-review'
     | 'manual-ready'
     | 'approval'
