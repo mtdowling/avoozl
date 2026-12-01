@@ -6,6 +6,7 @@ import type { AppApi } from '@kirocrew/app-sdk'
 import { COMMAND_PATH } from './workspace-api.ts'
 import type { ConflictItem, DeliveryItem, DeliverySession } from './views-api.ts'
 import { linkHref } from './views-api.ts'
+import type { FeedbackItem } from './feedback-api.ts'
 
 export interface TaskLink {
   id: string
@@ -70,6 +71,9 @@ export interface TaskDetail {
   // The Links box (R92.5, scm-links.mjs): from stored records only; older
   // backends omit it.
   links?: TaskScmLinks | null
+  // GitHub comments routed to the task and what became of each (PF6);
+  // older backends omit it.
+  feedback?: FeedbackItem[]
 }
 
 // The task details tabs. One rule for all: a tab or section with no data is

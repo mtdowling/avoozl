@@ -640,3 +640,46 @@ export const pendingFeedback = (store: Store, taskId: string) =>
   store
     .list<FeedbackRow>("pr_feedback")
     .filter((row) => row.taskId === taskId && row.state === "pending");
+
+// What the task drawer and the spec view show of an item (PF6): its key,
+// author, link, time, state, why it was not delivered, and the worker's
+// answer. The body is GitHub text, data the page shows as plain text.
+export interface FeedbackShown {
+  key: string;
+  kind: FeedbackKind;
+  source: FeedbackSource;
+  author: string | null;
+  url: string | null;
+  at: string | null;
+  body: string;
+  state: FeedbackState;
+  reason: string | null;
+  editedAfter: boolean;
+  answer: string | null;
+  answerNote: string | null;
+}
+
+// The items `keep` picks, oldest first.
+export function feedbackShown(
+  store: Store,
+  keep: (row: FeedbackRow) => boolean,
+): FeedbackShown[] {
+  return store
+    .list<FeedbackRow>("pr_feedback")
+    .filter(keep)
+    .sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
+    .map((row) => ({
+      key: itemKey(row),
+      kind: row.kind,
+      source: row.source,
+      author: row.author,
+      url: row.url,
+      at: row.at,
+      body: row.body,
+      state: row.state,
+      reason: row.reason,
+      editedAfter: Boolean(row.editedAfter),
+      answer: row.answer,
+      answerNote: typeof row.answerNote === "string" ? row.answerNote : null,
+    }));
+}

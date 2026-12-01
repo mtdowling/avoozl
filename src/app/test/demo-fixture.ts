@@ -17,7 +17,7 @@ import { emptySnapshot } from "../workspace/workspace.ts";
 import { sampleSpecs } from "./sample-specs.ts";
 import { specsDirectory } from "../specs/specs-path.ts";
 import { found } from "./view-shapes.ts";
-import type { FeedbackRow } from "../delivery/feedback-routing.ts";
+import { type FeedbackRow, NOT_COUNTED } from "../delivery/feedback-routing.ts";
 
 // One fake issue or pull request check, as the demo's GitHub holds them.
 interface DemoIssue {
@@ -766,6 +766,35 @@ function seedState(store: Store, now: number) {
           outdated: false,
           state: "delivered",
           deliveredAt: at(1.5),
+          answer: "fixed",
+          answerNote: "The importer reads `colour` as `color`.",
+        },
+        {
+          ...item,
+          id: `${DEMO_REPOSITORY}#comment:3090`,
+          kind: "comment",
+          author: "passer-by",
+          role: null,
+          at: at(1),
+          url: `${pull}#issuecomment-3090`,
+          body: "Could this also import from my blog?",
+          commit: null,
+          state: "shown",
+          reason: NOT_COUNTED,
+          deliveredAt: null,
+        },
+        {
+          ...item,
+          id: `${DEMO_REPOSITORY}#comment:3120`,
+          taskId: null,
+          source: { kind: "issue", number: 1 },
+          kind: "comment",
+          at: at(0.4),
+          url: `https://github.com/${DEMO_REPOSITORY}/issues/1#issuecomment-3120`,
+          body: "Should imports keep the source link on each recipe?",
+          commit: null,
+          state: "spec",
+          deliveredAt: null,
         },
         {
           ...item,
