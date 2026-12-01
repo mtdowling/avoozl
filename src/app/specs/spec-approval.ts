@@ -17,6 +17,7 @@ import {
   specTitle,
 } from "./spec-plans.ts";
 import { refreshEpicMembers } from "../epics/epics.ts";
+import { claimedTaskIds } from "../workers/claims.ts";
 import type { Proposal } from "./plan-quality.ts";
 
 // A stored plan row, as approval reads and writes it.
@@ -158,6 +159,26 @@ function approveEpic(
 // change keeps the one they were projected at, so they need no edit; any
 // other approval clears it (design §4.40).
 
+// Why an approved task cannot be deleted from its spec, or null when nothing
+// ever touched it: no delivery, claim branch (and so no lease), tick or
+// landed commit.
+function untouchedRefusal(
+  store: Store,
+  data: StoredSnapshot,
+  task: Task,
+  claimed: Set<string>,
+) {
+  if (store.get("task_deliveries", task.id)) return "it has a delivery";
+  if (claimed.has(task.id)) return "it has a claim branch";
+  if (
+    data.statuses.some((status) => status.complete && status.id === task.status)
+  )
+    return "it is ticked done";
+  if ((task as { integration?: unknown }).integration || task.built)
+    return "its work landed";
+  return null;
+}
+
 export function approvePlan(
   store: Store,
   {
@@ -240,16 +261,30 @@ export function approvePlan(
       baselined: string[] = [],
       approver = trimmed(approvedBy) || trimmed(operator);
     const oldMapping = plan.mapping || {};
-    // A task with an issue may leave the spec: Spec changed (RC2.8) closes
-    // its issue and archives it.
-    for (const oldId of Object.keys(oldMapping))
-      if (
-        !mapping[oldId] &&
-        !data.tasks.find((t) => t.id === oldMapping[oldId])?.github?.number
-      )
+    // A task that leaves the spec: one with an issue goes through Spec
+    // changed (RC2.8), which closes its issue and archives it. One nothing
+    // ever touched (no delivery, claim, lease or landed work) is deleted
+    // with its edges. Any other one keeps the approval refused.
+    const claimed = claimedTaskIds(store, data.tasks),
+      dropped = new Set<string>();
+    for (const oldId of Object.keys(oldMapping)) {
+      if (mapping[oldId]) continue;
+      const task = data.tasks.find((t) => t.id === oldMapping[oldId]);
+      if (!task || task.github?.number) continue;
+      const touched = untouchedRefusal(store, data, task, claimed);
+      if (touched)
         fail(
-          "Removing an approved task requires explicitly retiring it before this amendment.",
+          `Task ${task.id} cannot leave the spec: ${touched}. Keep it in the spec, or finish or release that work first.`,
+          409,
         );
+      dropped.add(task.id);
+    }
+    if (dropped.size) {
+      data.tasks = data.tasks.filter((t) => !dropped.has(t.id));
+      data.edges = data.edges.filter(
+        (e) => !dropped.has(e.from) && !dropped.has(e.to),
+      );
+    }
     // What review covers for one task: its entry and its incoming plan edges.
     // Line numbers are left out, since editing another entry shifts them.
     const entry = (task: Task) =>

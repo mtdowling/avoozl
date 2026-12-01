@@ -13,6 +13,7 @@ import {
   taskToken,
 } from "../spec-plans.ts";
 import { fixture } from "../../test/fixtures.ts";
+import { cacheClaim, claimBranch } from "../../workers/claims.ts";
 import {
   legacySpecFiles,
   specFiles,
@@ -496,6 +497,88 @@ const approve = async (
     ...input,
   });
 };
+
+test("an approved task nothing touched may leave its spec; one with a claim, a delivery or a tick may not", async (t) => {
+  const drop = (text: string) =>
+    text.replace(
+      "  - [ ] `1.2` Validate loaded config\n    - An unknown key is reported with its path.\n",
+      "",
+    );
+  // Each case: what touched config.1.2 before the amendment, and the
+  // refusal's words, or null when the task is deleted.
+  const cases: [string, (ops: Operations) => void, string | null][] = [
+    ["untouched", () => {}, null],
+    [
+      "a claim",
+      (ops) =>
+        cacheClaim(ops.store, "acme/app", {
+          spec: "config",
+          task: "config.1.2",
+          branch: claimBranch({ id: "config.1.2", planId: "config" }),
+          sha: "a".repeat(40),
+          own: true,
+        }),
+      "it has a claim branch",
+    ],
+    [
+      "a delivery",
+      (ops) =>
+        ops.store.put("task_deliveries", {
+          id: "config.1.2",
+          taskId: "config.1.2",
+          state: "running",
+          attempts: [],
+        }),
+      "it has a delivery",
+    ],
+    [
+      "a tick",
+      (ops) =>
+        ops.store.mutate("Tick", (data) => {
+          const task = found(data.tasks.find((t) => t.id === "config.1.2"));
+          task.status = found(data.statuses.find((s) => s.complete)).id;
+        }),
+      "it is ticked done",
+    ],
+  ];
+  for (const [name, touch, refusal] of cases) {
+    const { root, ops } = workspace(t),
+      directory = writeSpec(root, "config"),
+      plan = await ops.execute<Plan>("plan.create", { spec: "config" }),
+      tasksFile = path.join(directory, "tasks.md");
+    await approve(ops);
+    touch(ops);
+    fs.writeFileSync(tasksFile, drop(fs.readFileSync(tasksFile, "utf8")));
+    await ops.execute<Plan>("plan.save", {
+      id: "config",
+      expectedHash: plan.hash,
+    });
+    const ids = () =>
+      ops
+        .read()
+        .tasks.filter((task) => task.planId === "config")
+        .map((task) => task.id)
+        .sort();
+    if (refusal === null) {
+      await approve(ops, "config", { retitled: ["config.1"] });
+      assert.deepEqual(ids(), ["config.1", "config.1.1"], name);
+      assert.equal(
+        ops
+          .read()
+          .edges.some((e) => e.from === "config.1.2" || e.to === "config.1.2"),
+        false,
+        name,
+      );
+    } else {
+      await assert.rejects(
+        approve(ops, "config", { retitled: ["config.1"] }),
+        (error: Refusal) => error.message.includes(refusal),
+        name,
+      );
+      assert.ok(ids().includes("config.1.2"), name);
+    }
+  }
+});
 
 test("re-approval marks only the changed entry for review", async (t) => {
   const { root, ops } = workspace(t),
