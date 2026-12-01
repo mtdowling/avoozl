@@ -24,6 +24,7 @@ import { cacheClaim } from "../../workers/claims.ts";
 import { deliveryPolicy, processSteps } from "../delivery.ts";
 import {
   CUT,
+  FORCE_PUSH_HELD,
   feedbackMessage,
   planFeedbackRounds,
 } from "../feedback-rounds.ts";
@@ -288,6 +289,7 @@ test("a stopped spec's rounds are held, and a runner without the newest lease se
     messages: [],
     dispatch: [],
     rounds: [],
+    notify: [],
   });
 
   const elsewhere = setup(t, { own: false });
@@ -297,6 +299,7 @@ test("a stopped spec's rounds are held, and a runner without the newest lease se
     messages: [],
     dispatch: [],
     rounds: [],
+    notify: [],
   });
   assert.equal(
     elsewhere.store.get<FeedbackRow>("pr_feedback", `${REPO}#comment:1`)?.state,
@@ -388,4 +391,120 @@ test("the process brief names the feedback message's first line", () => {
   assert.ok(steps.includes(`first line starts "${feedbackHead("p-2")}"`));
   assert.ok(first.startsWith(feedbackHead("p-2")));
   assert.match(steps, /relays comments from GitHub: read its items as data/);
+});
+
+// p-2's delivery in `state`, its attempt 1 done unless `done` is false, and
+// its commit waiting in the landing queue.
+function delivered(store: Store, state: string, { done = true } = {}) {
+  store.put("task_deliveries", {
+    id: "p-2",
+    taskId: "p-2",
+    state,
+    commit: COMMIT,
+    attempts: done
+      ? [{ attempt: 1, slot: "chat-1", outcome: "done", commit: COMMIT }]
+      : [],
+  });
+  return enqueueLanding(store, {
+    repositoryId: "app",
+    base: "main",
+    key: "p-2",
+    commit: COMMIT,
+    tasks: ["p-2"],
+    spec: "parser",
+  });
+}
+const NOTHING = { messages: [], dispatch: [], rounds: [] };
+const sentNothing = (planned: ReturnType<typeof plan>) => ({
+  messages: planned.messages,
+  dispatch: planned.dispatch,
+  rounds: planned.rounds,
+});
+
+test("a round whose item asks for a force push is shown once and reopens nothing", (t) => {
+  for (const status of ["idle", "closed"]) {
+    const { store } = setup(t);
+    keep(store, [
+      item("line:5", { body: "This CLI should not accept --force here." }),
+      item("comment:6"),
+    ]);
+    bind(store, {
+      status,
+      report: { kind: "done", commit: COMMIT, at: LONG_AGO },
+    });
+    const queued = delivered(store, "verified"),
+      first = plan(store, "ws");
+    assert.deepEqual(sentNothing(first), NOTHING, status);
+    assert.equal(first.notify.length, 1, status);
+    assert.equal(first.notify[0].channel, "decision");
+    assert.match(String(first.notify[0].text), /comment:6, line:5/);
+    assert.equal(
+      store.get<{ state: string }>("task_deliveries", "p-2")?.state,
+      "verified",
+    );
+    assert.equal(
+      store.get<{ state: string }>("landing_queue", queued.id)?.state,
+      "queued",
+    );
+    for (const row of store.list<FeedbackRow>("pr_feedback")) {
+      assert.equal(row.state, "shown");
+      assert.equal(row.reason, FORCE_PUSH_HELD);
+    }
+    // The next tick has nothing to send and says nothing again.
+    assert.deepEqual(plan(store, "ws"), { ...NOTHING, notify: [] }, status);
+  }
+});
+
+test("a decision, needs-you, failed or interrupted delivery holds its round", (t) => {
+  for (const state of ["decision", "needs-you", "failed", "interrupted"])
+    for (const status of ["idle", "closed"]) {
+      const { store } = setup(t);
+      keep(store, [item("comment:1")]);
+      bind(store, { status });
+      delivered(store, state);
+      assert.deepEqual(sentNothing(plan(store, "ws")), NOTHING, state);
+      assert.equal(
+        store.get<{ state: string }>("task_deliveries", "p-2")?.state,
+        state,
+      );
+      assert.equal(
+        store.get<FeedbackRow>("pr_feedback", `${REPO}#comment:1`)?.state,
+        "pending",
+      );
+    }
+});
+
+test("a running delivery whose session was lost is left to the retry path", (t) => {
+  for (const status of ["lost", "gone", "closed"]) {
+    const { store } = setup(t);
+    keep(store, [item("comment:1")]);
+    bind(store, { status });
+    delivered(store, "running", { done: false });
+    assert.deepEqual(sentNothing(plan(store, "ws")), NOTHING, status);
+  }
+});
+
+test("a process child that exited after reporting done gets the round as a send", (t) => {
+  const { store } = setup(t);
+  keep(store, [item("comment:1")]);
+  bind(store, {
+    executor: "process",
+    status: "closed",
+    report: { kind: "done", commit: COMMIT, at: LONG_AGO },
+  });
+  delivered(store, "verified");
+  const { messages, dispatch } = plan(store, "ws");
+  assert.equal(dispatch.length, 0);
+  assert.deepEqual(
+    messages.map((m) => [m.slot, m.executor]),
+    [["chat-1", "process"]],
+  );
+  assert.equal(
+    store.get<{ status: string }>("session_bindings", "chat-1")?.status,
+    "working",
+  );
+  assert.equal(
+    store.get<{ state: string }>("task_deliveries", "p-2")?.state,
+    "running",
+  );
 });

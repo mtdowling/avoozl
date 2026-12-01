@@ -19,8 +19,14 @@ import {
 } from "../landing/landing-queue.ts";
 import { feedbackHead, SEND_MAX_CHARS } from "../sessions/session-send.ts";
 import type { Store } from "../store/store.ts";
+import type { Notice } from "../tick/notifications.ts";
 import { claimOf } from "../workers/claims.ts";
-import { type DeliveryPolicy, roundStarts } from "./delivery.ts";
+import {
+  asksForcePush,
+  briefAllowed,
+  type DeliveryPolicy,
+  roundStarts,
+} from "./delivery.ts";
 import {
   type FeedbackKind,
   type FeedbackRow,
@@ -140,11 +146,26 @@ export function feedbackMessage(
 // The repository an item was read from (`<repository>#<key>`).
 const repositoryOf = (row: FeedbackRow) => row.id.slice(0, row.id.indexOf("#"));
 // A worker session that is over: its lane moved on to another task (the
-// binding was kept under a new ID), or Kiro Crew or the child closed it.
+// binding was kept under a new ID), or Kiro Crew or the child closed it. A
+// `process` child that exited after reporting done is not over: the
+// supervisor resumes an exited child that ran, so the round goes to it.
 const ENDED = new Set(["closed", "lost", "gone"]);
 type Worker = NonNullable<ReturnType<typeof workerOf>>;
 const ended = (binding: Worker | undefined): boolean =>
-  !binding || binding.id !== binding.slot || ENDED.has(String(binding.status));
+  !binding ||
+  binding.id !== binding.slot ||
+  (ENDED.has(String(binding.status)) &&
+    !(
+      binding.executor === "process" &&
+      binding.status === "closed" &&
+      binding.report?.kind === "done"
+    ));
+// Deliveries a round leaves alone: a person's decision, a failure the retry
+// path owns, or a full stop's interruption.
+const HELD = new Set(["decision", "needs-you", "failed", "interrupted"]);
+// Why a round's text is not sent, as the items' reason.
+export const FORCE_PUSH_HELD = "not sent: it asks for a force push";
+export const CONTENT_HELD = "not sent: a content rule blocks it";
 // A delivery as a round reads it.
 interface RoundDelivery {
   id: string;
@@ -186,6 +207,20 @@ function reopenForRound(
       withdrawLanding(store, entry, "feedback");
 }
 
+// What a task's round may do now, by its delivery (§D7): `send` to a live
+// worker, `restart` a new worker, or `hold`. A held delivery is a person's
+// or the retry path's. A running one gets a round only at its live worker,
+// as a running delivery with an ended session belongs to the retry path.
+// One past running gets it only on a done report. A task with no delivery
+// yet gets a new worker when it has none (PF4.4).
+function roundAction(delivery: RoundDelivery | null, live: boolean) {
+  if (!delivery) return live ? "send" : "restart";
+  if (HELD.has(String(delivery.state))) return "hold";
+  if (delivery.state === "running") return live ? "send" : "hold";
+  if (!delivery.attempts?.some((a) => a.outcome === "done")) return "hold";
+  return live ? "send" : "restart";
+}
+
 // Each task's pending items as one round at its worker's safe turn (§D7,
 // PF4). Only a task whose newest lease this runner holds, and whose spec,
 // repository or task no stop holds, gets a round. An `idle` chat gets a tick
@@ -193,7 +228,10 @@ function reopenForRound(
 // child gets a `send`, which the supervisor hands it after its run exits. A
 // task with no live worker (none bound, its lane moved on, or its session
 // ended) gets a new worker on a lane with the round after its brief. A round
-// to a worker that reported done reopens its attempt (`reopenForRound`).
+// to a worker that reported done reopens its attempt (`reopenForRound`);
+// `roundAction` says which deliveries get one. A round whose items ask for a
+// force push or that a content rule blocks is never sent: its items are
+// shown with the reason, and a force push one Needs you row in `notify`.
 // The items stay pending: once the sends are queued, `recordDelivery` for
 // each of `rounds` marks them.
 export function planFeedbackRounds(
@@ -211,6 +249,7 @@ export function planFeedbackRounds(
     messages: { slot: string; task: string; text: string; executor: string }[] =
       [],
     rounds: FeedbackRound[] = [],
+    notify: Notice[] = [],
     restart: (FeedbackRound & { text: (executor: string) => string })[] = [];
   for (const row of store.list<FeedbackRow>("pr_feedback"))
     if (row.state === "pending" && row.taskId)
@@ -230,15 +269,48 @@ export function planFeedbackRounds(
       )
         continue;
       const binding = workerOf(store, taskId),
+        action = roundAction(
+          store.get<RoundDelivery>("task_deliveries", taskId),
+          !ended(binding),
+        ),
         text = (executor: string) =>
           feedbackMessage(taskId, sent, roundFinish({ executor }) ?? "");
-      if (ended(binding)) {
+      if (action === "hold") continue;
+      const live = action === "send" ? (binding as Worker) : null,
+        executor = live?.executor ?? "kirocrew";
+      if (live && executor !== "process" && live.status !== "idle") continue;
+      // The items' own text is checked before anything reopens: a round the
+      // tick would drop (R77.3) or a content rule blocks is never sent, so
+      // its items are shown with the reason, once, and the task is left as
+      // it is.
+      const items = feedbackMessage(taskId, sent, "");
+      const reason = asksForcePush(items)
+        ? FORCE_PUSH_HELD
+        : briefAllowed(store, {
+              taskId,
+              role: "worker",
+              brief: items,
+              repository,
+            })
+          ? null
+          : CONTENT_HELD;
+      if (reason) {
+        for (const row of sent)
+          store.put("pr_feedback", { ...row, state: "shown", reason });
+        if (reason === FORCE_PUSH_HELD)
+          notify.push({
+            channel: "decision",
+            task: taskId,
+            title: `${taskId}: feedback asks for a force push`,
+            text: `Avoozl did not send ${sent.map(itemKey).join(", ")} to the worker, because the text asks for a force push. ${sent.map((row) => row.url ?? itemKey(row)).join(" ")}`,
+            resume: `Read the items on GitHub and tell the worker what to change, or dismiss the row.`,
+          });
+        continue;
+      }
+      if (!live) {
         restart.push({ taskId, repository, sent, text });
         continue;
       }
-      const live = binding as Worker,
-        executor = live.executor ?? "kirocrew";
-      if (executor !== "process" && live.status !== "idle") continue;
       messages.push({
         slot: live.slot,
         task: taskId,
@@ -261,5 +333,5 @@ export function planFeedbackRounds(
         rounds.push(round);
       }
   });
-  return { messages, dispatch, rounds };
+  return { messages, dispatch, rounds, notify };
 }
