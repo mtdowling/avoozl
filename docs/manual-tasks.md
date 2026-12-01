@@ -46,7 +46,9 @@ the host, outside any sandbox, so a repository's `.avoozl.json` that sets
 {
   "manualTasks": {
     "beforeDone": {
-      "run": ["./tools/record-approval"],
+      "run": [
+        "./tools/record-approval"
+      ],
       "timeoutSeconds": 120
     }
   }
