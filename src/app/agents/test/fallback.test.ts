@@ -85,6 +85,14 @@ test("a fallback not approved here, or changed since approval, is refused", (t) 
     fallback("claude-code-bedrock")?.refusal,
     "changed since it was approved",
   );
+  // Approval hashes bytes only, so an approved file that does not parse is
+  // refused with why instead of throwing.
+  fs.writeFileSync(path.join(configDirectory, "harnesses", "bad.json"), "{ x");
+  approveHarnessByName({ configDirectory, name: "bad" });
+  assert.match(
+    fallback("bad")?.refusal ?? "",
+    /^does not load: .*bad\.json is not valid JSON/,
+  );
 });
 
 test("each field of the sandbox table that the fallback would loosen is named", (t) => {
@@ -111,6 +119,16 @@ test("each field of the sandbox table that the fallback would loosen is named", 
     "would loosen permissions: write roots",
   );
   assert.equal(refusal("unconfined"), "would loosen permissions: unconfined");
+  // A Kiro Crew primary has no definition to compare, but a fallback that
+  // could run the worker only read-only is still refused.
+  assert.equal(
+    fallback("read-only", "kirocrew")?.refusal,
+    "would loosen permissions: permission class",
+  );
+  assert.deepEqual(fallback("claude-code", "kirocrew"), {
+    harness: "claude-code",
+    refusal: null,
+  });
   // A Kiro Crew chat may fall back to a chat, and a role with none set has
   // no fallback.
   assert.deepEqual(fallback("kirocrew", "kirocrew"), {

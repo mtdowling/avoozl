@@ -294,7 +294,8 @@ export function roleHarness(config: RolesConfig, role: string) {
 // cannot be used, why. A fallback is used only when its definition is
 // approved here at its current hash, and only when it keeps the primary's
 // sandbox: each field of the §D8 table is compared, and the first that would
-// loosen it is named. A primary whose definition does not load throws.
+// loosen it is named. A fallback that does not load is refused with why; a
+// primary whose definition does not load throws.
 export function fallbackFor(
   { config, configDirectory }: { config: RolesConfig; configDirectory: string },
   primary: string,
@@ -311,9 +312,16 @@ export function fallbackFor(
   if (approval === "unapproved")
     return refused("is not approved on this machine");
   if (approval === "changed") return refused("changed since it was approved");
-  const fallback = loadHarnessDefinition({ configDirectory, name: harness });
-  if (!primaryProcess) return { harness, refusal: null };
-  const first = loadHarnessDefinition({ configDirectory, name: primary });
+  let fallback: Loaded;
+  try {
+    fallback = loadHarnessDefinition({ configDirectory, name: harness });
+  } catch (error) {
+    return refused(`does not load: ${(error as Error).message}`);
+  }
+  // A Kiro Crew primary has no definition: only the rows that need none run.
+  const first = primaryProcess
+    ? loadHarnessDefinition({ configDirectory, name: primary })
+    : null;
   const loosened = SANDBOX_FIELDS.find(([, wider]) =>
     wider(fallback, first, configDirectory),
   );
@@ -324,11 +332,17 @@ export function fallbackFor(
 
 type Loaded = ReturnType<typeof loadHarnessDefinition>;
 // The §D8 table after the executor: each field and when the fallback is
-// wider than the primary there. A definition with no write roots runs the
-// worker's write class only with this machine's opt-in, else read only.
+// wider than the primary there; `primary` is null for a Kiro Crew chat, and
+// only the permission class compares nothing of it. A definition with no
+// write roots runs the worker's write class only with this machine's opt-in,
+// else read only.
 const SANDBOX_FIELDS: [
   string,
-  (fallback: Loaded, primary: Loaded, configDirectory: string) => boolean,
+  (
+    fallback: Loaded,
+    primary: Loaded | null,
+    configDirectory: string,
+  ) => boolean,
 ][] = [
   [
     "permission class",
@@ -339,21 +353,22 @@ const SANDBOX_FIELDS: [
     "write roots",
     (fallback, primary) =>
       Boolean(
-        primary.writeRoots &&
+        primary?.writeRoots &&
           fallback.writeRoots?.some(
-            (root) => !primary.writeRoots?.includes(root),
+            (root) => !primary?.writeRoots?.includes(root),
           ),
       ),
   ],
   [
     "allowed commands",
-    (fallback, primary) => !fallback.allow && !!primary.allow,
+    (fallback, primary) => !fallback.allow && Boolean(primary?.allow),
   ],
   [
     "unconfined",
     (fallback, primary, directory) =>
+      Boolean(primary) &&
       harnessUnconfined(directory, fallback) &&
-      !harnessUnconfined(directory, primary),
+      !harnessUnconfined(directory, primary ?? {}),
   ],
 ];
 
