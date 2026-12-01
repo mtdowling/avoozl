@@ -441,6 +441,8 @@ const fixOpen = (store: Store, id: string) => {
   const task = store.read().tasks.find((t) => t.id === id);
   return (
     task !== undefined &&
+    // An archived fix task runs no more, so a new stop makes its own.
+    !task.archivedAt &&
     !task.integration &&
     task.status !== "accepted" &&
     task.status !== "superseded"
