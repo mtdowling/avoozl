@@ -12,6 +12,11 @@ export const SEND_MAX_CHARS = 8000;
 // session.send queues a send, so the line is Avoozl's own.
 export const PERSON_MESSAGE_HEAD =
   "From the person who runs this task, sent with Send message on the Avoozl page:";
+// A feedback round's first line starts with this (feedback routing §D7), so
+// a child tells review comments relayed from GitHub from a person's message;
+// the process brief names it too.
+export const feedbackHead = (taskId: string) =>
+  `Avoozl task ${taskId}: feedback from GitHub`;
 export const personMessage = (text: string) =>
   `${PERSON_MESSAGE_HEAD}\n\n${text}`;
 const FINISHED = new Set(["closed", "lost", "gone"]);
