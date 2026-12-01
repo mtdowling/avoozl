@@ -3,6 +3,7 @@
 // item `fixed`, `no-change` or `scope`. The text is data, kept on the item.
 // Each `scope` answer is one Needs you row for a person, keyed by task and
 // item: feedback never changes what a task must do.
+import { statusComplete } from "../../query.ts";
 import { fail, type Store } from "../store/store.ts";
 import { queueNotifications } from "../tick/notifications.ts";
 import { type FeedbackRow, itemKey } from "./feedback-routing.ts";
@@ -11,6 +12,8 @@ export const ANSWERS = ["fixed", "no-change", "scope"];
 const MAX_ENTRIES = 50,
   MAX_TEXT = 2000;
 const KEYS = new Set(["item", "answer", "note", "suggestion"]);
+// An item key: `<kind>:<id>`, as itemKey gives it.
+const ITEM_KEY = /^[a-z][a-z-]{0,30}:[A-Za-z0-9_.=-]{1,100}$/;
 
 // One checked answer.
 export interface FeedbackAnswer {
@@ -64,8 +67,14 @@ export function checkAnswers(
         'Each feedback answer is {"item", "answer", "note"?, "suggestion"?}.',
       );
     const { item, answer, note, suggestion } = entry as Record<string, unknown>;
-    if (typeof item !== "string" || !delivered.has(item))
-      fail(`Item ${String(item)} was not delivered to ${taskId}.`);
+    // A key not in the item-key form is quoted clipped, so the refusal
+    // stays short and printable (it becomes a blocked report's text).
+    if (typeof item !== "string" || !ITEM_KEY.test(item))
+      fail(
+        `Item ${JSON.stringify(item)?.slice(0, 80) ?? "undefined"} is no item key such as comment:123.`,
+      );
+    if (!delivered.has(item))
+      fail(`Item ${item} was not delivered to ${taskId}.`);
     if (seen.has(item)) fail(`Item ${item} is answered twice.`);
     seen.add(item);
     if (typeof answer !== "string" || !ANSWERS.includes(answer))
@@ -98,8 +107,8 @@ function labeledIssueLink(store: Store, taskId: string) {
 function scopeResume(store: Store, taskId: string) {
   const issue = labeledIssueLink(store, taskId);
   return issue
-    ? `Edit the issue and add its label again to change what ${taskId} must do (rule 11.1): ${issue}`
-    : `Change the spec through a pull request an approver merges (rule 7.5).`;
+    ? `Edit the issue and add its label again to change what ${taskId} must do (rule 11.1), or dismiss the row: ${issue}`
+    : `Change the spec through a pull request an approver merges (rule 7.5), or dismiss the row.`;
 }
 
 const scopeTitle = (taskId: string) =>
@@ -143,18 +152,56 @@ export function recordAnswers(
   );
 }
 
-// One Needs you row per task and item a worker answered `scope`.
-export const scopeNeedsYou = (store: Store) =>
-  store
+// Dismiss the scope row of `taskId`'s item `item` (conflicts.settle):
+// the row stays, marked, and leaves Needs you. False when there is none.
+export function dismissScope(
+  store: Store,
+  taskId: string,
+  item: string,
+  at: string,
+) {
+  const row = store
     .list<FeedbackRow>("pr_feedback")
-    .filter((row) => row.answer === "scope" && row.taskId)
+    .find(
+      (r) => r.taskId === taskId && r.answer === "scope" && itemKey(r) === item,
+    );
+  if (!row) return false;
+  store.put<FeedbackRow>("pr_feedback", { ...row, dismissedAt: at });
+  return true;
+}
+
+// One Needs you row per task and item a worker answered `scope`, while the
+// task is open and the row is not dismissed.
+export function scopeNeedsYou(store: Store) {
+  const data = store.read(),
+    open = new Set(
+      data.tasks
+        .filter(
+          (task) =>
+            !task.archivedAt &&
+            task.status !== "deferred" &&
+            !statusComplete(data, task.status),
+        )
+        .map((task) => task.id),
+    );
+  return store
+    .list<FeedbackRow>("pr_feedback")
+    .filter(
+      (row) =>
+        row.answer === "scope" &&
+        row.taskId &&
+        open.has(row.taskId) &&
+        !row.dismissedAt,
+    )
     .map((row) => ({
       kind: "needs-human",
       reason: "feedback-scope",
       id: `feedback-scope:${row.taskId}:${itemKey(row)}`,
       taskId: row.taskId,
+      feedback: itemKey(row),
       ...(row.url ? { link: row.url } : {}),
       title: scopeTitle(String(row.taskId)),
       detail: `${scopeText(row)}\n\n${scopeResume(store, String(row.taskId))}`,
       openedAt: row.answeredAt,
     }));
+}

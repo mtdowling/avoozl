@@ -743,7 +743,10 @@ export async function finishProcessSession(
           {
             taskId: binding.taskId,
             kind: "blocked",
-            text: `The ${what} was refused: ${messageOf(error)}`,
+            // Clipped and printable, as report text must be.
+            text: `The ${what} was refused: ${messageOf(error)}`
+              .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ")
+              .slice(0, 4000),
           },
           undefined,
           asSession(),
@@ -757,6 +760,8 @@ export async function finishProcessSession(
         kind: "wait",
         until: result.until,
         text: result.text ?? "",
+        // Refused, as a chat's wait with answers is: none is dropped unsaid.
+        ...(result.feedback !== undefined ? { feedback: result.feedback } : {}),
       },
       "wait report",
     );
@@ -798,7 +803,7 @@ export async function finishProcessSession(
         };
   // The answers to the feedback it was sent (feedback routing §D8).
   if (result.feedback !== undefined)
-    return orBlocked({ ...input, feedback: result.feedback }, "feedback list");
+    return orBlocked({ ...input, feedback: result.feedback }, "report");
   return ops.execute("session.report", input, undefined, {
     caller: cliReportCaller(binding),
   });

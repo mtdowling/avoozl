@@ -169,6 +169,9 @@ const declaredPaths = (task: { paths?: string[] }) => task.paths || [];
 // (feedback routing §D8, PF5.4). Read only from the task's repository.
 // shortcut: a spec kept in another repository is not checked; read that
 // repository's diff if its workers can push there.
+// shortcut: the hold runs with the check runs, so a repository that
+// declares no checks has no checks role and is not held; give verify a
+// role of its own if such repositories take feedback rounds.
 async function specTextChanged(
   store: Store,
   task: { id: string; planId?: string | null },
@@ -189,9 +192,15 @@ async function specTextChanged(
     at = (commit: string, file: string) =>
       git(root, ["show", `${commit}:${file}`]).catch(() => "");
   const files: string[] = [];
+  // A Markdown file the worker adds under the spec folder counts too.
+  const folder = normal(plan.specFolder),
+    added = async (file: string) =>
+      normal(file).startsWith(folder) &&
+      file.endsWith(".md") &&
+      !(await at(base, file));
   for (const file of changed)
     if (
-      own.has(normal(file)) &&
+      (own.has(normal(file)) || (await added(file))) &&
       withoutMarks(await at(base, file)) !== withoutMarks(await at(head, file))
     )
       files.push(file);

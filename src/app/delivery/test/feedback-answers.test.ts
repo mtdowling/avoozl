@@ -241,7 +241,7 @@ test("a result file's feedback list records each answer, and a labeled issue's r
   assert.equal(rows.length, 1);
   assert.match(
     rows[0].detail,
-    /Edit the issue and add its label again to change what b must do \(rule 11\.1\): https:\/\/github\.com\/example\/code\/issues\/7/,
+    /Edit the issue and add its label again to change what b must do \(rule 11\.1\), or dismiss the row: https:\/\/github\.com\/example\/code\/issues\/7/,
   );
   assert.equal(scopeNotices(store).length, 1);
   // A feedback list that is not a list is a bad result file.
@@ -269,9 +269,96 @@ test("a child's refused answers are recorded blocked with why", async (t) => {
   assert.equal(reported?.kind, "blocked");
   assert.match(
     String(reported?.text),
-    /^The feedback list was refused: Item comment:1 was not delivered to b\./,
+    /^The report was refused: Item comment:1 was not delivered to b\./,
   );
   assert.equal(item(store, "comment:1").answer, null);
+});
+
+test("a child's item that is no item key, too long or with a control character, is recorded blocked with it quoted short", async (t) => {
+  for (const bad of ["c".repeat(5000), "comment:\u00019"]) {
+    const { store, ops, wt } = await setup(t);
+    await finishProcessSession(
+      ops,
+      { slot: "slot-b", taskId: "b", role: "worker" },
+      {
+        state: "done",
+        text: "Done.",
+        feedback: [{ item: bad, answer: "fixed" }],
+        worktree: wt.b,
+      },
+      store,
+    );
+    const reported = store.get<SessionBinding>(
+      "session_bindings",
+      "slot-b",
+    )?.report;
+    assert.equal(reported?.kind, "blocked");
+    assert.match(String(reported?.text), /is no item key such as comment:123/);
+    assert.ok(String(reported?.text).length < 300);
+  }
+});
+
+test("a child's wait that carries answers is recorded blocked, not dropped", async (t) => {
+  const { store, ops, wt } = await setup(t);
+  await finishProcessSession(
+    ops,
+    { slot: "slot-b", taskId: "b", role: "worker" },
+    {
+      state: "waiting",
+      until: new Date(Date.now() + 3_600_000).toISOString(),
+      text: "Waiting on CI.",
+      feedback: [{ item: "comment:9", answer: "fixed" }],
+      worktree: wt.b,
+    },
+    store,
+  );
+  const reported = store.get<SessionBinding>(
+    "session_bindings",
+    "slot-b",
+  )?.report;
+  assert.equal(reported?.kind, "blocked");
+  assert.match(String(reported?.text), /done or blocked report answers/);
+  assert.equal(item(store, "comment:9").answer, null);
+});
+
+test("a scope row leaves Needs you once dismissed, or once its task is done or deferred", async (t) => {
+  const { store, ops, wt } = await setup(t);
+  const scope = [
+    { item: "comment:1", answer: "scope", suggestion: "Keep the key." },
+    { item: "line:2", answer: "scope", suggestion: "Drop the key later." },
+  ];
+  commit(wt.a, "src/a.ts", "work\n");
+  await report(ops, { kind: "done", feedback: scope });
+  assert.equal(scopeNeedsYou(store).length, 2);
+  const settle = (items: Record<string, unknown>[]) =>
+    ops.execute<{ settled: unknown[]; refused: { reason: string }[] }>(
+      "conflicts.settle",
+      { action: "dismiss", items },
+      store.read().revision,
+    );
+  const wrong = await settle([{ taskId: "b", feedback: "comment:1" }]);
+  assert.match(wrong.refused[0].reason, /No scope answer/);
+  const done = await settle([{ taskId: "a", feedback: "comment:1" }]);
+  assert.equal(done.settled.length, 1);
+  assert.deepEqual(
+    scopeNeedsYou(store).map((r) => r.feedback),
+    ["line:2"],
+  );
+  assert.ok(item(store, "comment:1").dismissedAt);
+  store.mutate("Defer a", (data) => {
+    found(data.tasks.find((x) => x.id === "a")).status = "deferred";
+  });
+  assert.equal(scopeNeedsYou(store).length, 0);
+  store.mutate("Reopen a", (data) => {
+    found(data.tasks.find((x) => x.id === "a")).status = "planned";
+  });
+  assert.equal(scopeNeedsYou(store).length, 1);
+  store.mutate("Finish a", (data) => {
+    found(data.tasks.find((x) => x.id === "a")).status = found(
+      data.statuses.find((s) => s.complete),
+    ).id;
+  });
+  assert.equal(scopeNeedsYou(store).length, 0);
 });
 
 test("a feedback round whose commit changes the task's spec text goes back with the files named", async (t) => {
@@ -296,6 +383,12 @@ test("a feedback round whose commit changes the task's spec text goes back with 
     outcome: "rejected",
     cause: `a feedback round changed the task's spec text, which only a person changes by approval; restore it in: ${SPEC}`,
   });
+  // A Markdown file added under the spec folder is held as well.
+  const added = commit(wt.a, "specs/parser-more.md", "# More\n");
+  assert.deepEqual((await verdict(added)).specText?.toSorted(), [
+    "specs/parser-more.md",
+    SPEC,
+  ]);
   // A task that got no feedback round is not held for it.
   store.transaction(() => {
     for (const r of store.list<FeedbackRow>("pr_feedback"))
