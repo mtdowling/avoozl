@@ -184,6 +184,7 @@ const attemptsFor =
     landingSettings(config || {}, repository.github ?? "", repository)
       .maxAttempts;
 import { noteTickRun } from "./tick-activity.ts";
+import { paceNotices, planRetros } from "../flow/pace.ts";
 import { deferredLineRun } from "../flow/line-runs.ts";
 import {
   heldPullNotices,
@@ -1070,6 +1071,12 @@ async function runTick(
             delivery?.runGateRemindMinutes ??
               DELIVERY_DEFAULTS.runGateRemindMinutes,
           ),
+          // The pace alert (flow/pace.ts), read at most every 10 minutes.
+          ...paceNotices(store, store.read(), {
+            leadMinutes:
+              delivery?.paceLeadMinutes ?? DELIVERY_DEFAULTS.paceLeadMinutes,
+            now: Date.parse(at),
+          }),
         );
       }
       // Discussions answering (R27.13): one responder per discussion
@@ -1159,12 +1166,22 @@ async function runTick(
           script && !unobserved.length
             ? decideStep(store, { config: roleConfig }).dispatch
             : [];
+      // Automatic retros (flow/pace.ts), cron only, one at a time.
+      const retros =
+        script && !unobserved.length && delivery && !delivery.crewModeHeld
+          ? planRetros(store, store.read(), {
+              everyTasks: delivery.retroEveryTasks,
+              config: roleConfig,
+              now: Date.parse(at),
+            })
+          : [];
       let dispatch = [
         ...requested,
         ...ready,
         ...verify,
         ...responders,
         ...reviews,
+        ...retros,
       ];
       if (contextBrief)
         dispatch = await Promise.all(

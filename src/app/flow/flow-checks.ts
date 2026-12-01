@@ -75,7 +75,8 @@ export async function runLocalChecks({
     }[] = [];
   for (const check of checks) {
     const started = Date.now(),
-      result = await commandEvidence(cwd, check.argv, { env });
+      // A task tests only what its diff reaches when the check says how.
+      result = await commandEvidence(cwd, check.changed ?? check.argv, { env });
     entries.push({
       name: check.name,
       command: checkCommand(check),

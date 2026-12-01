@@ -100,7 +100,15 @@ test("the first pass posts nothing; a later review round is one spec issue comme
     [],
   );
   assert.equal(comments.length, 0, "older rounds are not posted");
-  review(store, 2, LATER, [FINDING]);
+  review(store, 2, LATER, [
+    FINDING,
+    {
+      ...FINDING,
+      id: "F2",
+      kind: "observation",
+      text: "A name could be clearer.",
+    },
+  ]);
   await postReviewOutput(store, github, { now: Date.parse(LATER) });
   assert.equal(comments.length, 1);
   const [comment] = comments;
@@ -110,7 +118,8 @@ test("the first pass posts nothing; a later review round is one spec issue comme
     /^<!-- avoozl:review task=sample-task round=2 kind=reviewer -->/,
   );
   assert.match(comment.body, /aaaaaaaaaaaa .*\*\*changes-requested\*\*/);
-  assert.match(comment.body, /- \*\*defect\*\* F1 \(`src\/config\.mjs`\)/);
+  assert.match(comment.body, /- \*\*blocking\*\* F1 \(`src\/config\.mjs`\)/);
+  assert.match(comment.body, /- \*\*follow-up\*\* F2 /, "an observation");
   await postReviewOutput(store, github, { now: Date.parse(LATER) });
   assert.equal(comments.length, 1, "posted once");
 });
