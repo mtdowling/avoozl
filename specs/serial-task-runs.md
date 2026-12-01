@@ -173,7 +173,7 @@ GitHub API. Task IDs start with `str-`.
   - A test per SR1 criterion runs on a tree like §D1's
   - The schema, `DELIVERY_LIMITS` and `DELIVERY_REPOSITORY_KEYS` in `src/app/delivery/delivery.ts` hold `runTasks` from 1 to 20
   - **Settings › Autopilot › Run limits** edits `runTasks`
-- [ ] `str-2.2` Claim a run with one lease [SR2.1, SR2.2, SR2.3] (§D2)
+- [x] `str-2.2` Claim a run with one lease [SR2.1, SR2.2, SR2.3] (§D2)
   - `claimFirst` in `src/app/workers/claims.ts` writes the §D2 message, and `renewLeases` and `resumeClaim` keep its member lines
   - `avoozl rebuild` restores the run from the lease
 
