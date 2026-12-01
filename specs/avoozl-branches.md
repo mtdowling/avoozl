@@ -53,7 +53,10 @@ Design §4.32.
    `avoozl spec publish` SHALL stay the retry. An issue the
    workspace already holds for the spec or epic SHALL be reused.
 3. A successor SHALL start once its prerequisite's tick reaches the base
-   branch. Checkbox marks SHALL stay outside the approved revision hash.
+   branch. Checkbox marks SHALL stay outside the approved revision hash. A
+   revision that leaves out an approved task SHALL delete that task and its
+   edges when nothing touched it (no delivery, claim branch, lease, tick or
+   landed work), and SHALL be refused naming that work otherwise.
 4. Every reference to work SHALL identify the source repository, branch
    and exact commit separately from the target repository and base.
    Sandboxed agents SHALL receive no push credentials.
