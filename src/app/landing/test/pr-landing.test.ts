@@ -13,7 +13,7 @@ import {
   reportSession,
 } from "../../delivery/delivery.ts";
 import { landingQueue } from "../landing-queue.ts";
-import { landPullRequests } from "../pr-landing.ts";
+import { landPullRequests, registryOf } from "../pr-landing.ts";
 import type { LandOptions } from "../direct-landing.ts";
 import { approveMerge, landingTitle } from "../landing-pulls.ts";
 import { claimOf, closedPullNeedsYou } from "../../workers/claims.ts";
@@ -510,6 +510,29 @@ test("a queued task whose base moved merges it in and keeps its place, and lands
   await step(w, github);
   assert.equal(landingQueue(w.store, at)[0].waiting?.reason, "checks");
   assert.deepEqual(github.calls.merged, []);
+});
+
+test("a labeled pull request's fork is a registered source for its landing", async (t) => {
+  const w = await workspace(t);
+  git(
+    w.checkout,
+    "remote",
+    "set-url",
+    "origin",
+    "https://github.com/acme/app.git",
+  );
+  const repository = storedRow<Parameters<typeof registryOf>[0]>(
+      w.store,
+      "repositories",
+      "app",
+    ),
+    registry = await registryOf(repository, "carol/app");
+  assert.equal(
+    registry.get("carol/app").url,
+    "https://github.com/carol/app.git",
+  );
+  assert.equal(registry.get("carol/app").parent, "acme/app");
+  assert.equal((await registryOf(repository)).has("carol/app"), false);
 });
 
 test("a base merge that changes the queued change withdraws it to be judged again", async (t) => {

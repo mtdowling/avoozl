@@ -139,7 +139,7 @@ async function isAncestor(root: string, older: string, newer: string) {
 
 // The trusted fetch locations: origin, and a labeled pull request's head
 // repository, a fork of origin on the same host (rule 11.8).
-async function registryOf(repository: Repository, fork?: string | null) {
+export async function registryOf(repository: Repository, fork?: string | null) {
   if (!repository.github)
     return fail(
       `Repository ${repository.id} has no GitHub origin to open pull requests on.`,
@@ -712,7 +712,8 @@ export async function landPullRequests(
     { only, rounds },
   )) {
     try {
-      const registry = await registryOf(repository),
+      // A labeled pull request's head lives in its fork (rule 11.8).
+      const registry = await registryOf(repository, head.source?.repository),
         // GitHub rights are the signed-in login's.
         target = String(repository.github),
         githubLogin = String((await personOf(github, target)) ?? ""),
