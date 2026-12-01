@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { temporaryDirectory } from "../../test/temporary.ts";
+import { found } from "../../test/view-shapes.ts";
 import {
   approveHarnessDefinition,
   fillHarnessArgv,
@@ -223,7 +224,7 @@ test("loading refuses bad shapes", () => {
   for (const [patch, pattern] of [
     [{ extra: true }, /unknown key extra/],
     [{ name: "Example" }, /name must/],
-    [{ resume: undefined }, /resume/],
+    [{ resume: "claude --resume" }, /resume is a shell string/],
     [{ permission: { write: "workspace-write" } }, /permission\.read/],
     [{ cost: { from: "output", path: "x" } }, /cost must/],
   ])
@@ -231,6 +232,11 @@ test("loading refuses bad shapes", () => {
       () => parseHarnessDefinition({ ...example(), ...patch }),
       pattern,
     );
+  // A definition with no resume loads; its children cannot take a message.
+  assert.equal(
+    parseHarnessDefinition({ ...example(), resume: undefined }).resume,
+    undefined,
+  );
 });
 
 test("the file name must match and be a regular file", () => {
@@ -301,7 +307,10 @@ test("filling argv keeps one argument per value", () => {
     }),
     ["/w", "/t", "/c1", "/c2"],
   );
-  assert.throws(() => fillHarnessArgv(definition.resume, {}), /\{session\}/);
+  assert.throws(
+    () => fillHarnessArgv(found(definition.resume), {}),
+    /\{session\}/,
+  );
 });
 
 test("reads names the harness's own config under home, and nothing else", () => {

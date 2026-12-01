@@ -731,7 +731,7 @@ specs.
   - `workerState` in `src/app/delivery/worker-state.ts` returns the state, `since` and `nextAt` for every row of the §D3 table
   - `workerStateText` in `src/app/delivery/worker-state-text.ts` returns each row's label, cause and next action exactly as §D3 writes them, with `{time}` and `{age}` formatted as §D3 says
   - A test fails when any two states share a label, cause and next action, and when "Session gone" and "No recent progress" share any of the three
-- [ ] `stall-1.3` Add the recovery settings [SW8.1, SW8.2, SW8.4] (§D11)
+- [x] `stall-1.3` Add the recovery settings [SW8.1, SW8.2, SW8.4] (§D11)
   - `DELIVERY_LIMITS`, `DELIVERY_DEFAULTS` and `src/avoozl-config.schema.json` hold `continueMinutes`, `continueMaxMinutes`, `continueAttempts`, `stallMinutes`, `waitMaxHours` and `quotaRetryMinutes` with the defaults and bounds of SW8.1
   - A file with `checkInMinutes` or `missedCheckIns` is refused, naming the key and its replacement
   - A `continueMaxMinutes` below `continueMinutes` is refused by name
@@ -739,33 +739,33 @@ specs.
 
 ### Phase 2: Turns that end, sessions that go, workers that go quiet
 
-- [ ] `stall-2.1` Continue a worker whose turn ended [SW3] (§D4)
+- [x] `stall-2.1` Continue a worker whose turn ended [SW3] (§D4)
   - An `idle` chat with no final report gets the §D4 chat message after `continueMinutes`, then after doubling delays capped at `continueMaxMinutes`
   - A `process` child that exits with no result file under a definition with `resume` is recorded `idle` after `commitChildWork`, and gets the §D4 resume prompt through `executor.send`
   - A new report or a new worktree `HEAD` resets the delay and the count
   - After `continueAttempts` continues with no progress, the delivery goes to `decision` with stage `turns` and a stored checkpoint, and no further continue is sent
   - A child under a definition with no `resume` takes the retry path and counts against `retries`
   - `checkInStep` and `unansweredCheckIns` are gone, replaced by `continueStep` and `unansweredContinues`
-- [ ] `stall-2.2` Show not listed and gone, and name the checkpoint [SW4] (§D5, §D9.4)
+- [x] `stall-2.2` Show not listed and gone, and name the checkpoint [SW4] (§D5, §D9.4)
   - Before `GONE_GRACE_MS` passes the state is `not-listed` with `nextAt` at the end of the grace, and nothing starts
   - The first settled `gone` still records one `vanished` attempt with its last report and opens one attempt in the same worktree, which `failuresSince` and the continue count skip
   - A second settled `gone` opens a decision whose Needs you row shows the checkpoint's commit, report and time
-- [ ] `stall-2.3` Show a running worker with no progress [SW5] (§D6)
+- [x] `stall-2.3` Show a running worker with no progress [SW5] (§D6)
   - A `working` attempt with no progress for `stallMinutes` reads `stalled`
   - A test runs the tick ten times over a `stalled` attempt and finds no message sent, no stop and no attempt opened
-- [ ] `stall-2.4` Test the turn ended, not listed, gone and no recent progress states [SW9.1] (§D12)
+- [x] `stall-2.4` Test the turn ended, not listed, gone and no recent progress states [SW9.1] (§D12)
   - `src/app/delivery/test/worker-state.test.ts` reaches `working`, `stalled`, `turn-ended`, `not-listed`, `gone` on both executors, and both `needs-you` rows through the tick
   - Each test reads the state's text and asserts the tick's action: the continue sent, the one attempt opened, or nothing
 
 ### Phase 3: Quota limits
 
-- [ ] `stall-3.1` Detect a quota limit from the harness's own output [SW7.1] (§D7)
+- [x] `stall-3.1` Detect a quota limit from the harness's own output [SW7.1] (§D7)
   - `parseHarnessDefinition` accepts the `quota` key of §D7 and refuses a pattern over 200 characters, one that does not compile, and any other field, naming the key
   - `quotaOf` reads the bounded log tail when a child exits non-zero or with no result file, and while it reads `working`; an exit 0 with a `done` result is never a quota limit
   - The four shipped definitions under `examples/harnesses/` carry the `quota` values of the §D7 table
   - Synthetic fixtures under `src/app/executors/test/fixtures/quota/` match each definition, and a plain failure fixture for each matches none
   - A definition with no `quota` key, and the `kirocrew` executor, never read a quota state
-- [ ] `stall-3.2` Choose a fallback that keeps the sandbox [SW7.2, SW7.3, SW8.3] (§D8)
+- [x] `stall-3.2` Choose a fallback that keeps the sandbox [SW7.2, SW7.3, SW8.3] (§D8)
   - `roles.worker.fallback` is a field of the worker row only, and **Settings › Models** edits it
   - `fallbackFor` refuses a fallback whose definition is not approved on this machine or changed since approval
   - `fallbackFor` refuses a fallback that differs from the primary in any field of the §D8 table, naming the field
@@ -798,18 +798,18 @@ specs.
 
 ### Phase 5: Timed waits
 
-- [ ] `stall-5.0` Confirm lease commits and lease renewal are on main (**MANUAL**)
+- [x] `stall-5.0` Confirm lease commits and lease renewal are on main (**MANUAL**)
   - Main's lease commit records the rule 15.1 lines, and a held lease is renewed at least once per half of the stale hours (rule 15.6)
-- [ ] `stall-5.1` Take a wait report [SW6.1, SW6.2] (§D9.1)
+- [x] `stall-5.1` Take a wait report [SW6.1, SW6.2] (§D9.1)
   - `avoozl runner report TASK wait --until TIME --text REASON` and a `waiting` result file each end the attempt as `waiting`, which counts against no bound
   - A wait with no `until`, no zone, a past time, a time more than `waitMaxHours` ahead, or a reason that is empty or over 300 characters is refused with the reason
   - The worker brief in `src/app/workers/worker-briefs.ts` names the wait report on both executors
-- [ ] `stall-5.2` Keep the wait in the lease [SW6.3, SW6.4] (§D9.2)
+- [x] `stall-5.2` Keep the wait in the lease [SW6.3, SW6.4] (§D9.2)
   - The lease commit carries `Wait:` in UTC and `Reason:` after the rule 15.1 lines, and every renewal until the wake copies them
   - The pre-push content rule checks the `Reason:` line
   - `avoozl rebuild` restores the delivery's `wait` from the newest lease commit
   - The lane takes another task once the waiting session passes the guard
-- [ ] `stall-5.3` Wake a waiting task [SW6.5, SW6.6, SW6.7] (§D9.3)
+- [x] `stall-5.3` Wake a waiting task [SW6.5, SW6.6, SW6.7] (§D9.3)
   - At the wake time the tick opens one attempt in the same worktree with the approved brief, the wait reason and the last report quoted as data, after the guard
   - Each hold of §D3 keeps the task waiting and the row names it
   - `avoozl wake TASK` and **Wake now** wake the task on the next tick, and the same operation over MCP or from a session caller is refused

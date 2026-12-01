@@ -79,6 +79,39 @@ const tick = (ops: Operations, sessions: Record<string, string> = {}) =>
 const workers = (result: { dispatch: Start[] }) =>
   result.dispatch.filter((d) => d.role === "worker");
 
+// Kiro Crew's slot key for a session name (dashboard/state_parts/
+// slot_directory.py _normalize_slot_key): each non-ASCII character becomes
+// "-", then anything but a word character, "-" or "." becomes "_".
+const crewSlotKey = (name: string) =>
+  name.replace(/[^\x20-\x7e]/g, "-").replace(/[^A-Za-z0-9_\-.]/g, "_");
+
+test("a lane chat's slot key is one app.json lets the backend read", () => {
+  // The backend reads each lane chat's status through
+  // GET /api/chat/slots/<slot>, and Kiro Crew refuses an app token any slot
+  // outside its granted prefixes, matched case-sensitively (403).
+  const manifest = JSON.parse(
+    fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../../hosts/kirocrew/app.json"),
+      "utf8",
+    ),
+  );
+  const prefixes = (manifest.permissions.api as string[])
+    .filter(
+      (grant) => grant.startsWith("/api/chat/slots/") && grant.endsWith("*"),
+    )
+    .map((grant) => grant.slice("/api/chat/slots/".length, -1));
+  for (const header of [
+    laneHeader("my-workspace", "worker", 1, 2),
+    laneHeader("my-workspace", "reviewer", 1, 1),
+  ]) {
+    const slot = crewSlotKey(header);
+    assert.ok(
+      prefixes.some((prefix) => slot.startsWith(prefix)),
+      `${slot} is outside ${prefixes.join(", ")}`,
+    );
+  }
+});
+
 test("one worker lane runs one task at a time, and its chat takes the next task", async (t) => {
   // Nearby inputs: a second ready task while the lane is busy, a reported
   // but unrecorded attempt, and the lane's binding for the next task.
@@ -279,6 +312,28 @@ test("a lane whose chat a person closed pauses, shows in Needs you, and opens ag
   );
 });
 
+test("a lane whose binding Avoozl closed itself stays free", (t) => {
+  // Nearby input: the same closed chat binding without a reason pauses it.
+  const { store } = setup(t, { tasks: [leaf("a")] });
+  const policy = { concurrency: 1, reviewerLanes: 0 },
+    binding = {
+      id: "c-w1",
+      slot: "c-w1",
+      taskId: "a",
+      role: "worker",
+      lane: "worker-1",
+      status: "closed",
+      boundAt: "2026-01-01T00:00:00Z",
+    };
+  store.put("session_bindings", { ...binding, closedFor: "task-gone" });
+  assert.deepEqual(observeLanes(store, policy, "ws"), []);
+  store.put("session_bindings", binding);
+  assert.deepEqual(
+    observeLanes(store, policy, "ws").map((lane) => lane.id),
+    ["worker-1"],
+  );
+});
+
 test("a process lane whose child exited stays free", (t) => {
   // Nearby input: the same closed status on a chat binding pauses the lane.
   const { store } = setup(t, { tasks: [leaf("a")] });
@@ -347,8 +402,8 @@ test("a quiet review recorded as failed frees its reviewer lane for the next rev
     tasks: [leaf("a")],
     delivery: {
       reviewers: undefined,
-      missedCheckIns: 0,
-      checkInMinutes: 1,
+      continueAttempts: 0,
+      continueMinutes: 1,
     },
   });
   await tick(ops);

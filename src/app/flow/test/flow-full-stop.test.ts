@@ -216,9 +216,9 @@ test("a full stop stops each running chat Avoozl opened and marks it interrupted
   // The tick neither requests a check-in nor counts the stopped chat as a failure,
   // and nothing new starts, checks and reviews included.
   const policy = deliveryPolicy({
-    delivery: { retries: 0, checkInMinutes: 1 },
+    delivery: { retries: 0, continueMinutes: 1 },
   });
-  const { messages } = reconcileDeliveries(store, policy, {
+  const { messages } = await reconcileDeliveries(store, policy, {
     script: true,
     now: Date.parse("2026-11-14T00:00:00Z"),
   });

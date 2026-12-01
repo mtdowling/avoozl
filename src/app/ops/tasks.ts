@@ -56,7 +56,12 @@ import {
 } from "../tasks/manual-tasks.ts";
 import { runBeforeManualDone } from "../tasks/manual-task-command.ts";
 import { needsKirocrewItems } from "../tick/needs-kirocrew.ts";
-import { idleNeedsYou, unreadNeedsYou } from "../tick/stalled-work.ts";
+import { droppedBriefNeedsYou } from "../delivery/dropped-briefs.ts";
+import {
+  idleNeedsYou,
+  unreadNeedsYou,
+  untakenNeedsYou,
+} from "../tick/stalled-work.ts";
 import { needsHarnessItems } from "../tick/needs-harness.ts";
 import { engineNeedsYou } from "../tick/engine.ts";
 import { addItemContext } from "../api/needs-you-context.ts";
@@ -383,7 +388,12 @@ export const entries = [
       view.items.push(...syncNeedsYou(store), ...integrationNeedsYou(store));
       view.items.push(...claimsNeedsYou(store), ...closedPullNeedsYou(store));
       view.items.push(...lanesNeedsYou(store));
-      view.items.push(...unreadNeedsYou(store), ...idleNeedsYou(store));
+      view.items.push(
+        ...unreadNeedsYou(store),
+        ...idleNeedsYou(store),
+        ...untakenNeedsYou(store),
+        ...droppedBriefNeedsYou(store),
+      );
       view.items.push(...diskNeedsYou(store));
       view.items.push(...updateNeedsYou(store, this.pluginOptions));
       view.items.push(...rateNeedsYou(store));

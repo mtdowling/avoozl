@@ -1,5 +1,6 @@
 // Operations of one feature: name, class, MCP policy and handler.
 import { retryDelivery } from "../delivery/delivery.ts";
+import { wakeTask } from "../delivery/wake.ts";
 import { runAnyway } from "../specs/labeled-pulls.ts";
 import { type IntegrateInput, integrateRun } from "../git/git.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -288,6 +289,18 @@ export const entries = [
         mcp: context.mcp === true,
         local: context.local === true,
       });
+    },
+  },
+
+  // Wake now and `avoozl wake TASK` (stalled-workers SW6.7): a person's
+  // only; the next tick wakes the task.
+  {
+    name: "delivery.wake",
+    class: "protect",
+    github: "check-in",
+    policy: notOnMcp("Only a person wakes a task."),
+    handler(this: Operations, { input, context }: OperationCall) {
+      return wakeTask(this.store, input, context);
     },
   },
 

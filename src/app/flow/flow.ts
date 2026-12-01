@@ -12,6 +12,7 @@ import {
   contentBinding,
 } from "../content/content-rules.ts";
 import {
+  ENDING_REPORTS,
   FINAL_STATUSES,
   listSessionBindings,
   type SessionBinding,
@@ -510,7 +511,7 @@ export function flowOnReport(
   const at = report.at,
     { taskId, attempt } = binding;
   if (binding.role !== "worker") {
-    if (report.kind === "done" || report.kind === "blocked")
+    if (ENDING_REPORTS.has(report.kind ?? ""))
       closeOpen(store, taskId, attempt, binding.role, at);
     return;
   }
@@ -535,10 +536,11 @@ export function flowOnReport(
         source,
         detail,
       });
-  if (report.kind === "done" || report.kind === "blocked") {
+  if (ENDING_REPORTS.has(report.kind ?? "")) {
     closeOpen(store, taskId, attempt, "worker", at);
-    // Blocked on a person or another task: waiting until the next attempt.
-    if (report.kind === "blocked") put("waiting", "events");
+    // Blocked on a person or another task, or a timed wait (SW6.2):
+    // waiting until the next attempt.
+    if (report.kind !== "done") put("waiting", "events");
     return;
   }
   if (report.kind === "question") {
@@ -671,9 +673,9 @@ export function syncSpans(store: Store, { now = Date.now() } = {}) {
       const report = binding.report;
       if (FINAL_STATUSES.has(binding.status ?? "") && !report?.kind)
         closeOpen(store, taskId, attempt, "worker", binding.statusAt || at);
-      if (report?.at && (report.kind === "done" || report.kind === "blocked"))
+      if (report?.at && ENDING_REPORTS.has(report.kind ?? ""))
         closeOpen(store, taskId, attempt, "worker", report.at, {
-          except: (s) => s.stage === "waiting" && report.kind === "blocked",
+          except: (s) => s.stage === "waiting" && report.kind !== "done",
         });
       continue;
     }
@@ -688,8 +690,7 @@ export function syncSpans(store: Store, { now = Date.now() } = {}) {
         binding.boundAt,
       ),
       end =
-        binding.report &&
-        ["done", "blocked"].includes(binding.report.kind ?? "")
+        binding.report && ENDING_REPORTS.has(binding.report.kind ?? "")
           ? (binding.report.at ?? null)
           : FINAL_STATUSES.has(binding.status ?? "") ||
               binding.status === "gone"
@@ -867,7 +868,7 @@ export function ingestToolRows(
     // Rows read after the attempt ended close at its report.
     const report = binding.report,
       ended = report?.at;
-    if (ended && (report.kind === "done" || report.kind === "blocked"))
+    if (ended && ENDING_REPORTS.has(report.kind ?? ""))
       for (const span of mine())
         if (span.source === "tool-calls" && !span.endedAt)
           recordSpan(store, {

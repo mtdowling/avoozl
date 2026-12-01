@@ -217,9 +217,12 @@ test("a server that opens a listener is stopped and reported", {
   assert.equal(violations.length, 1);
   assert.equal(violations[0].plugin, "team-context");
   assert.match(violations[0].reason, /opened a network listener/);
-  assert.ok(
-    gone(
-      JSON.parse(fs.readFileSync(path.join(folder, "server.json"), "utf8")).pid,
-    ),
-  );
+  // The relay can exit before the killed server is reaped, so wait for it
+  // as the tests above do.
+  const pid = JSON.parse(
+    fs.readFileSync(path.join(folder, "server.json"), "utf8"),
+  ).pid;
+  for (let i = 0; i < 100 && !gone(pid); i++)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(gone(pid));
 });

@@ -233,13 +233,14 @@ GitHub API. Task IDs start with `lpr-`.
 
 ### Phase 6: Workflow kit
 
-- [ ] `lpr-6.1` Add the labeled pull request cases [LP11.3]
+- [x] `lpr-6.1` Add the labeled pull request cases [LP11.3]
   - Kit cases cover authorization, head pushes, the run gate, review range, landing and release, and pass through Avoozl's adapter
   - `workflow-kit/README.md` names the new case fields, the new rules link their scenarios, and `npm run kit:docs` regenerates the scenarios page
 
 ### Phase 7: Proof
 
-- [ ] `lpr-p1` Proof: an outside pull request lands through its label [LP12] (**MANUAL**)
+- [x] `lpr-p1` Proof: an outside pull request lands through its label [LP12] (**MANUAL**)
+  - Built: #1038 (23035749d) landed through its label, merged by Avoozl after 3-OS CI with its author as commit author and no co-author line; #1036 (19463c512) landed the same way by hand with its author kept
   - Setup: a scratch repository in `pr` landing with `auto` and `squash`, required CI and `labels.execute`; a second login forks it and opens three pull requests: one with a failing test, one changing `package.json`, one with maintainer edits off that needs a fix
   - Action: a writer labels and assigns all three; the author pushes to the first after the claim; the writer relabels it; the writer unlabels the third
   - Expected: the first lands in the same pull request with the author as commit author and no co-author line for the writer, after stopping on the late push; the second holds on `package.json` with no check run; the third holds, opens no pull request, and its unlabel deletes the claim and writes nothing to it

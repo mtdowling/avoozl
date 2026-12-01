@@ -202,7 +202,7 @@ Use the worker's session to clarify the current task. To change the scope,
 order, or acceptance criteria for later work, revise the spec and get the new
 revision approved. See [Approval](github-workflow.md#7-approval).
 
-### Time boxes and check-ins
+### Time boxes and continues
 
 Autopilot bounds unattended work by wall-clock time, not by model credits.
 **Settings › Autopilot › Run limits** writes these settings:
@@ -211,8 +211,12 @@ Autopilot bounds unattended work by wall-clock time, not by model credits.
 {
   "delivery": {
     "timeboxMinutes": 240,
-    "checkInMinutes": 15,
-    "missedCheckIns": 3
+    "continueMinutes": 2,
+    "continueMaxMinutes": 30,
+    "continueAttempts": 3,
+    "stallMinutes": 30,
+    "waitMaxHours": 72,
+    "quotaRetryMinutes": 60
   }
 }
 ```
@@ -223,11 +227,20 @@ session and worktree intact, so you can inspect the work, let the session
 finish, or close it and retry. A progress report does not extend this absolute
 time box.
 
-`checkInMinutes` is the interval for progress reports. When an idle worker or
-reviewer reaches it without a progress or final report, Avoozl asks the same
-session to check in. A progress report resets this interval. After
-`missedCheckIns` requests, Avoozl asks you to inspect the session. It never
-replaces a session merely because it missed a check-in.
+`continueMinutes` is how long Avoozl waits after a worker's turn ends with no
+final report before it asks the same session to continue. The delay doubles
+after each continue, up to `continueMaxMinutes`, which must be at least
+`continueMinutes`. A new report resets the delay. After `continueAttempts`
+continues with no progress, Avoozl asks you to decide.
+
+`stallMinutes` is how long a running worker may go with no new report or
+commit before In flight shows No recent progress. `waitMaxHours` is the
+furthest ahead a worker may set a timed wait. `quotaRetryMinutes` is how long
+Avoozl waits after a worker hits its usage quota when the harness gives no
+reset time.
+
+A file that sets `checkInMinutes` or `missedCheckIns` is refused with a
+message that names `continueMinutes` and `continueAttempts`.
 
 A review session gets the same time box. When it expires with no verdict,
 Avoozl ends that review and opens a new one, whether or not it can read the
@@ -248,6 +261,14 @@ the tick's receipt instead of `"ok"`:
   session, report or delivery change for the repository's
   `claims.staleHours` (24 by default), the row names the task and its
   delivery state.
+- **A start whose brief may not be sent.** A brief that reads as asking for a
+  force push is never sent. The task stays ready, and the row says why until
+  a brief for it passes.
+- **A start Kiro Crew has not opened.** Kiro Crew's `avoozl-tick` cron opens
+  each chat the tick asks for. When a start still waits 20 minutes after it
+  was asked for, the row names the task and role. The usual cause is an
+  installed Avoozl app older than the repository's `.avoozl.json`; press Sync
+  on the Avoozl app page.
 
 The tick's receipts stay in `tick-log.jsonl` beside the workspace database.
 The file rotates at 2,000 lines to `tick-log.1.jsonl`, `.2` and `.3`, which

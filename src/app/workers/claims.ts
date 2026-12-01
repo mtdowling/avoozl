@@ -86,6 +86,27 @@ export interface Lease {
   released?: boolean;
   runner?: string | null;
   start?: string | null;
+  feedback?: FeedbackMark[];
+  wait?: LeaseWait;
+  // The task text the lease records (rule 15.10): its `Task:` and `Done:`
+  // lines, or null when the message names none.
+  task?: string | null;
+  done?: string[];
+}
+// The `Wait:` and `Reason:` lines of a lease commit (stalled-workers
+// §D9.2): a timed wait's wake time in UTC and what it waits for.
+export interface LeaseWait {
+  until: string;
+  reason: string;
+}
+// One `Feedback:` line of a lease commit (feedback routing §D6): a source,
+// the time of the newest item delivered from it, and the keys delivered in
+// the 10 minutes before that time.
+export interface FeedbackMark {
+  source: "pull" | "issue";
+  number: number;
+  through: string;
+  keys: string[];
 }
 // A claim branch, as the cache holds it. `own`: this runner holds its
 // newest lease.
@@ -161,6 +182,10 @@ function parseClaimRef(ref: Ref | null | undefined): Claim | null {
       }
     : null;
 }
+
+// The claim a branch name such as a pull request's head is, or null.
+export const claimOfBranch = (branch: string) =>
+  parseClaimRef({ ref: `refs/heads/${branch}` });
 
 // Every claim branch of one GitHub repository, from one matching-refs read.
 async function readClaims(github: ClaimGitHub, repository: string) {
@@ -759,6 +784,71 @@ export async function leaseSigner(root: string | null | undefined) {
   return { runner, ...(author ? { author } : {}) } satisfies Signer;
 }
 
+const FEEDBACK = /^Feedback: (pull|issue) (\d+) through (\S+)((?: \S+)*)$/;
+const feedbackLine = ({ source, number, through, keys }: FeedbackMark) =>
+  [`Feedback: ${source} ${number} through ${through}`, ...keys].join(" ");
+function feedbackOf(lines: string[]) {
+  return lines.flatMap((line) => {
+    const match = FEEDBACK.exec(line);
+    return match
+      ? [
+          {
+            source: match[1] as FeedbackMark["source"],
+            number: Number(match[2]),
+            through: match[3],
+            keys: match[4].split(" ").filter(Boolean),
+          },
+        ]
+      : [];
+  });
+}
+// `message` with its lines that `kind` matches replaced by `added`, where
+// the old ones stood, or after the rule 15.1 lines (start and task text),
+// or after the line `after` matches when there is one.
+function withLines(
+  message: string,
+  kind: RegExp,
+  added: string[],
+  after = /^(Start|Task|Done): /,
+) {
+  const lines = message.trimEnd().split("\n"),
+    first = lines.findIndex((line) => kind.test(line)),
+    kept = lines.filter((line) => !kind.test(line)),
+    at =
+      first >= 0
+        ? first
+        : kept.findLastIndex((line) => after.test(line)) + 1 || kept.length;
+  kept.splice(at, 0, ...added);
+  return kept.join("\n");
+}
+const FEEDBACK_LINE = /^Feedback: /;
+const WAIT_LINE = /^(Wait|Reason): /;
+// `message` with its `Feedback:` lines replaced by `marks`, after a wait's
+// lines when it has them.
+const withFeedback = (message: string, marks: FeedbackMark[]) =>
+  withLines(
+    message,
+    FEEDBACK_LINE,
+    marks.map(feedbackLine),
+    /^(Start|Task|Done|Wait|Reason): /,
+  );
+// A wait as its lease lines write it: the wake time in UTC to the second,
+// and the reason on one line.
+export const leaseWait = ({ until, reason }: LeaseWait): LeaseWait => ({
+  until: new Date(until).toISOString().replace(/\.\d{3}Z$/, "Z"),
+  reason: oneLine(reason),
+});
+// The lease lines of a timed wait, or none.
+export function waitLines(wait: LeaseWait | null) {
+  if (!wait) return [];
+  const written = leaseWait(wait);
+  return [`Wait: ${written.until}`, `Reason: ${written.reason}`];
+}
+// `message` with `Wait:` and `Reason:` lines for `wait` right after the rule
+// 15.1 lines, or with none when `wait` is null.
+const withWait = (message: string, wait: LeaseWait | null) =>
+  withLines(message, WAIT_LINE, waitLines(wait));
+
 const oneLine = (text: unknown) =>
   String(text ?? "")
     .replace(/\s+/g, " ")
@@ -767,11 +857,16 @@ const oneLine = (text: unknown) =>
 // A lease commit's message (15.1): the start commit and the task text as
 // approved, then lines another runner ignores: the runner that holds it, and
 // a labeled issue's authorizing event (11.2) or a labeled pull request's
-// event and authorized head (11.7).
+// event and authorized head (11.7). `feedback` are the `Feedback:` lines a
+// new lease copies from the one before it (15.7).
 export function leaseMessage(
   task: LeaseTask,
   generation: number,
-  { start, runner }: { start: string; runner?: string | null },
+  {
+    start,
+    runner,
+    feedback = [],
+  }: { start: string; runner?: string | null; feedback?: FeedbackMark[] },
 ) {
   const issue = task.labeledIssue,
     pull = task.labeledPull;
@@ -779,10 +874,9 @@ export function leaseMessage(
     `Lease ${taskSpec(task)}/${refTask(task)} generation ${generation}`,
     "",
     `Start: ${start}`,
-    `Task: ${oneLine(task.title || task.id)}`,
-    ...(Array.isArray(task.acceptance) ? task.acceptance : []).map(
-      (done) => `Done: ${oneLine(done)}`,
-    ),
+    `Task: ${leaseTitle(task)}`,
+    ...leaseDone(task).map((done) => `Done: ${done}`),
+    ...feedback.map(feedbackLine),
     ...(runner ? [`Runner: ${runner}`] : []),
     ...(issue?.number && issue.event?.id
       ? [`Issue #${issue.number} label event ${issue.event.id}`]
@@ -795,6 +889,21 @@ export function leaseMessage(
   ].join("\n");
 }
 
+// The task text a lease records (rule 15.10): its title and acceptance
+// bullets, each on one line.
+const leaseTitle = (task: LeaseTask) => oneLine(task.title || task.id);
+const leaseDone = (task: LeaseTask) =>
+  (Array.isArray(task.acceptance) ? task.acceptance : []).map(oneLine);
+// True when the task text a lease recorded differs from `task`'s text now
+// (rule 15.10); false when the lease names no text.
+export const leaseTextChanged = (
+  lease: Pick<Lease, "task" | "done"> | null | undefined,
+  task: LeaseTask,
+) =>
+  typeof lease?.task === "string" &&
+  JSON.stringify([lease.task, lease.done ?? []]) !==
+    JSON.stringify([leaseTitle(task), leaseDone(task)]);
+
 // What a lease or release commit's message names.
 export function parseLease(message: string | null | undefined) {
   const lines = String(message ?? "").split("\n"),
@@ -803,10 +912,21 @@ export function parseLease(message: string | null | undefined) {
         .find((line) => line.startsWith(`${key}: `))
         ?.slice(key.length + 2)
         .trim() || null;
+  const feedback = feedbackOf(lines),
+    until = value("Wait"),
+    reason = value("Reason");
   return {
     released: /^Release /.test(lines[0] ?? ""),
     start: value("Start"),
     runner: value("Runner"),
+    task: value("Task"),
+    done: lines
+      .filter((line) => line.startsWith("Done: "))
+      .map((line) => line.slice(6).trim()),
+    ...(feedback.length ? { feedback } : {}),
+    ...(until && reason && Number.isFinite(Date.parse(until))
+      ? { wait: { until, reason } }
+      : {}),
   };
 }
 
@@ -841,7 +961,17 @@ export async function takeLease(
   repository: string,
   task: LeaseTask,
   generation: number,
-  { head, start, signer }: { head: string; start: string; signer?: Signer },
+  {
+    head,
+    start,
+    signer,
+    feedback,
+  }: {
+    head: string;
+    start: string;
+    signer?: Signer;
+    feedback?: FeedbackMark[];
+  },
 ) {
   const ref = leaseRef(task, generation),
     sha = canCommit(github)
@@ -850,7 +980,11 @@ export async function takeLease(
           repository,
           head,
           () =>
-            leaseMessage(task, generation, { start, runner: signer?.runner }),
+            leaseMessage(task, generation, {
+              start,
+              runner: signer?.runner,
+              feedback,
+            }),
           signer?.author,
         )
       : head;
@@ -910,6 +1044,122 @@ export async function renewLeases(
   return errors;
 }
 
+// Renew this runner's lease on `taskId` (15.6) with the `Feedback:` lines
+// `marks` makes from the newest lease's lines, after a round of feedback was
+// sent (feedback routing §D6). Refuses (409) unless this runner holds that
+// lease and has not released it. A failed renewal throws and the cache keeps
+// the old lines, so the items stay pending. Returns the new lines.
+export async function renewFeedback(
+  store: ReadStore,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  marks: (old: FeedbackMark[]) => FeedbackMark[],
+  now = Date.now(),
+) {
+  let feedback: FeedbackMark[] = [];
+  await renewOwnLease(
+    store,
+    github,
+    repository,
+    taskId,
+    (message, lease) => {
+      feedback = marks(lease.feedback ?? []);
+      return {
+        message: withFeedback(message, feedback),
+        cached: { feedback },
+      };
+    },
+    now,
+  );
+  return feedback;
+}
+
+// Renew this runner's lease on `taskId` (15.6) with `Wait:` and `Reason:`
+// lines for `wait` after the rule 15.1 lines, or with none when `wait` is
+// null (stalled-workers SW6.3, §D9.2). Every later renewal copies the
+// message, so the lines stay until a renewal drops them. Refuses as
+// renewFeedback does.
+export async function renewWait(
+  store: ReadStore,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  wait: LeaseWait | null,
+  now = Date.now(),
+) {
+  const lease = wait && leaseWait(wait);
+  await renewOwnLease(
+    store,
+    github,
+    repository,
+    taskId,
+    (message) => ({
+      message: withWait(message, lease),
+      cached: { wait: lease ?? undefined },
+    }),
+    now,
+  );
+  return lease;
+}
+
+// Renew this runner's newest lease on `taskId` with the message `edit`
+// makes from the old one, and cache the lease with `edit`'s fields.
+async function renewOwnLease(
+  store: ReadStore,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  edit: (
+    message: string,
+    lease: ReturnType<typeof parseLease>,
+  ) => { message: string; cached: Partial<Lease> },
+  now: number,
+) {
+  const claim = claimOf(store, repository, taskId);
+  if (!claim?.own || !claim.lease || claim.lease.released)
+    return fail(`This runner holds no lease on ${taskId}.`, 409);
+  const { branchesUnder } = github;
+  if (!canCommit(github) || !branchesUnder)
+    return fail("Renewing a lease needs GitHub's commit calls.", 500);
+  const [newest] = await leaseRefs(
+    { branchesUnder: branchesUnder.bind(github) },
+    repository,
+    { id: claim.task, planId: claim.spec },
+  );
+  if (!newest?.sha || newest.generation !== claim.lease.generation)
+    return fail(`The lease on ${taskId} moved to another runner.`, 409);
+  const root = store
+      .list<ClaimRepository>("repositories")
+      .find((r) => r.github === repository)?.root,
+    signer = await leaseSigner(root);
+  let cached: Partial<Lease> = {};
+  const sha = await childCommit(
+    github,
+    repository,
+    newest.sha,
+    (message) => {
+      const lease = parseLease(message);
+      if (lease.released || (lease.runner && lease.runner !== signer.runner))
+        fail(`The lease on ${taskId} is not this runner's.`, 409);
+      const edited = edit(message, lease);
+      cached = edited.cached;
+      return edited.message;
+    },
+    signer.author,
+  );
+  await github.moveBranch(repository, claim.lease.ref, sha);
+  cacheClaim(store, repository, {
+    ...claim,
+    lease: {
+      ...claim.lease,
+      sha,
+      at: new Date(now).toISOString(),
+      ...cached,
+    },
+  });
+}
+
 // Resume a claim this runner may resume (15.7, `resumable`): take the next
 // generation, with the start commit its newest lease named, then push the
 // takeover commit (15.8). Null when the newest lease moved since the claims
@@ -930,10 +1180,12 @@ export async function resumeClaim(
   if (!head) return null;
   const generation = (newest?.generation ?? 0) + 1,
     start = claim.lease?.start ?? head,
+    feedback = claim.lease?.feedback ?? [],
     ref = await takeLease(github, repository, task, generation, {
       head,
       start,
       signer,
+      feedback,
     });
   if (!ref) return null;
   return {
@@ -944,6 +1196,7 @@ export async function resumeClaim(
       at: new Date().toISOString(),
       runner: signer.runner,
       start,
+      ...(feedback.length ? { feedback } : {}),
     },
     head: await pushTakeover(github, repository, claim.branch, signer.author),
   };

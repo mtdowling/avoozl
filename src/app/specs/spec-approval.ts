@@ -6,7 +6,12 @@ import { approvedSpecDependency } from "../../spec-dependencies.ts";
 import { resolveTaskId } from "../../task-identity.ts";
 import { randomUUID } from "node:crypto";
 import { digest } from "../../model.ts";
-import { fail, type Store, type StoredSnapshot } from "../store/store.ts";
+import {
+  fail,
+  replaceValue,
+  type Store,
+  type StoredSnapshot,
+} from "../store/store.ts";
 import type { Edge, Task } from "../../types.ts";
 import { frontMatterCategory } from "../../front-matter.ts";
 import {
@@ -14,9 +19,11 @@ import {
   epicMembers,
   isEpicFolder,
   specEpic,
+  specItems,
   specTitle,
 } from "./spec-plans.ts";
 import { refreshEpicMembers } from "../epics/epics.ts";
+import { claimedTaskIds } from "../workers/claims.ts";
 import type { Proposal } from "./plan-quality.ts";
 
 // A stored plan row, as approval reads and writes it.
@@ -158,6 +165,103 @@ function approveEpic(
 // change keeps the one they were projected at, so they need no edit; any
 // other approval clears it (design §4.40).
 
+// Why an approved task cannot be deleted from its spec, or null when nothing
+// ever touched it: no delivery, claim branch (and so no lease), tick or
+// landed commit.
+function untouchedRefusal(
+  store: Store,
+  data: StoredSnapshot,
+  task: Task,
+  claimed: Set<string>,
+) {
+  if (store.get("task_deliveries", task.id)) return "it has a delivery";
+  if (claimed.has(task.id)) return "it has a claim branch";
+  if (
+    data.statuses.some((status) => status.complete && status.id === task.status)
+  )
+    return "it is ticked done";
+  if ((task as { integration?: unknown }).integration || task.built)
+    return "its work landed";
+  return null;
+}
+
+// A spec split (design §4.42): each item of `plan` that another spec's
+// stored revision no longer lists, and whose task there has the same key
+// and title, moves here with its state and history. A numbered task takes
+// this spec's ID, its old ID gone, and its records follow
+// (Store.renameTask). The other spec's edges into it go; this approval
+// adds its own. Returns the moved task IDs.
+function moveInto(
+  store: Store,
+  data: StoredSnapshot,
+  plan: PlanRow,
+  items: Proposal[],
+  mapping: Record<string, string>,
+  claimed: Set<string>,
+) {
+  const owners = new Map(
+      store
+        .list<PlanRow>("plans")
+        .filter(
+          (entry) => entry.spec && !entry.deletedAt && entry.id !== plan.id,
+        )
+        .map((entry) => [entry.id, entry]),
+    ),
+    listed = new Map<string, Set<string>>(),
+    keysOf = (owner: PlanRow) => {
+      if (!listed.has(owner.id))
+        listed.set(
+          owner.id,
+          new Set(
+            specItems(owner.spec ?? "", owner.text ?? "").flatMap((item) =>
+              item.key ? [item.key] : [],
+            ),
+          ),
+        );
+      return listed.get(owner.id) as Set<string>;
+    },
+    moved = new Set<string>();
+  for (const item of items) {
+    const id = mapping[item.id],
+      key = String(item.specKey ?? item.id);
+    if (data.tasks.some((task) => task.id === id && task.planId === plan.id))
+      continue;
+    const found = data.tasks.filter((task) => {
+      const owner = task.planId ? owners.get(task.planId) : undefined;
+      return (
+        owner &&
+        (task.id === id || task.id === `${owner.spec}.${key}`) &&
+        task.title === item.title &&
+        !keysOf(owner).has(key)
+      );
+    });
+    const task = found.length === 1 ? found[0] : null;
+    if (!task) continue;
+    if (claimed.has(task.id))
+      fail(
+        `Task ${task.id} cannot move to ${plan.spec} while it has a claim branch. Land or release it first.`,
+        409,
+      );
+    const from = task.id;
+    if (from !== id) {
+      if (data.tasks.some((other) => other.id === id)) continue;
+      for (const edge of data.edges)
+        if (edge.id === `${edge.from}:${edge.kind}:${edge.to}`)
+          edge.id = [edge.from, edge.kind, edge.to]
+            .map((end) => (end === from ? id : end))
+            .join(":");
+      replaceValue(data, from, id);
+      store.renameTask(from, id);
+    }
+    data.edges = data.edges.filter(
+      (edge) => !(edge.to === id && edge.planId === task.planId),
+    );
+    task.planId = plan.id;
+    moved.add(id);
+  }
+  return moved;
+}
+
 export function approvePlan(
   store: Store,
   {
@@ -240,16 +344,32 @@ export function approvePlan(
       baselined: string[] = [],
       approver = trimmed(approvedBy) || trimmed(operator);
     const oldMapping = plan.mapping || {};
-    // A task with an issue may leave the spec: Spec changed (RC2.8) closes
-    // its issue and archives it.
-    for (const oldId of Object.keys(oldMapping))
-      if (
-        !mapping[oldId] &&
-        !data.tasks.find((t) => t.id === oldMapping[oldId])?.github?.number
-      )
+    // A task that leaves the spec: one with an issue goes through Spec
+    // changed (RC2.8), which closes its issue and archives it. One nothing
+    // ever touched (no delivery, claim, lease or landed work) is deleted
+    // with its edges. Any other one keeps the approval refused.
+    const claimed = claimedTaskIds(store, data.tasks),
+      moved = moveInto(store, data, plan, items, mapping, claimed),
+      dropped = new Set<string>();
+    for (const oldId of Object.keys(oldMapping)) {
+      if (mapping[oldId]) continue;
+      const task = data.tasks.find((t) => t.id === oldMapping[oldId]);
+      // A task another spec took in a split is that spec's now.
+      if (!task || task.github?.number || task.planId !== id) continue;
+      const touched = untouchedRefusal(store, data, task, claimed);
+      if (touched)
         fail(
-          "Removing an approved task requires explicitly retiring it before this amendment.",
+          `Task ${task.id} cannot leave the spec: ${touched}. Keep it in the spec, or finish or release that work first.`,
+          409,
         );
+      dropped.add(task.id);
+    }
+    if (dropped.size) {
+      data.tasks = data.tasks.filter((t) => !dropped.has(t.id));
+      data.edges = data.edges.filter(
+        (e) => !dropped.has(e.from) && !dropped.has(e.to),
+      );
+    }
     // What review covers for one task: its entry and its incoming plan edges.
     // Line numbers are left out, since editing another entry shifts them.
     const entry = (task: Task) =>
@@ -536,9 +656,16 @@ export function approvePlan(
     for (const task of data.tasks) {
       const prior = before.get(task.id);
       if (!prior || task.planId !== id) continue;
-      task.needsReview =
-        entry(task) !== prior.entry ||
-        Boolean(prior.needsReview && !held.has(task.id));
+      // A moved task changed spec, not text: only its words need review,
+      // and its old spec's draft marking it is that spec's, not this one's.
+      task.needsReview = moved.has(task.id)
+        ? JSON.stringify([
+            task.title ?? null,
+            task.summary ?? null,
+            task.acceptance ?? null,
+          ]) !== JSON.stringify(Object.values(prior.prior))
+        : entry(task) !== prior.entry ||
+          Boolean(prior.needsReview && !held.has(task.id));
       // Keep the text as last reviewed, so Needs you can show what changed.
       if (!task.needsReview) delete task.reviewPrior;
       else if (entry(task) !== prior.entry && !task.reviewPrior)

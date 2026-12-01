@@ -1058,24 +1058,24 @@ specs.
 
 ### Phase 3: Authors, routing and delivery
 
-- [ ] `pf-3.1` Count writers, approvers and listed bots [PF2] (§D4)
+- [x] `pf-3.1` Count writers, approvers and listed bots [PF2] (§D4)
   - Tests: a writer's, an approver's and a listed bot's items count
   - A listed login whose GraphQL author is a `User` does not count
   - A stranger's item is `shown` with the reason `not a writer, approver or listed bot`
   - An item carrying `POSTED` gets no row, and a hidden item is `shown` with the reason `hidden on GitHub`
   - `feedback.bots` is in the `.avoozl.json` validator and schema, and the schema parity test passes
-- [ ] `pf-3.2` Route items to tasks [PF1, PF6.2, PF6.4] (§D5)
+- [x] `pf-3.2` Route items to tasks [PF1, PF6.2, PF6.4] (§D5)
   - Tests: an item on a task's pull request goes to that task, and a labeled issue's comment goes to `issue-<n>`
   - A spec issue comment holding `` `p-2` `` goes to `p-2`, and one holding two task IDs goes to both
   - A bare `p-2`, an ID inside a fence, and another spec's ID leave the comment in state `spec`
   - An item on a done task is `after-done`, and the task stays done with no worker started
-- [ ] `pf-3.3` Record delivery in the lease commit [PF3] (§D6)
+- [x] `pf-3.3` Record delivery in the lease commit [PF3] (§D6)
   - Tests with real git and a bare remote: a renewal after a round writes `Feedback:` lines that cover the sent items
   - An item inside the 10-minute window counts as delivered only when its key is listed
   - A new lease on an existing claim copies the `Feedback:` lines, and the new holder sends only later items
   - After `avoozl rebuild`, `pr_feedback` holds the same states and the next tick sends nothing
   - A failed renewal after a send leaves the items pending, so the next holder sends them again
-- [ ] `pf-3.4` Send each task's round at a safe turn [PF4, PF2.6, PF5.1] (§D7)
+- [x] `pf-3.4` Send each task's round at a safe turn [PF4, PF2.6, PF5.1] (§D7)
   - Tests with fake executors: an `idle` chat gets one message holding every pending item of its task
   - A `working` chat gets nothing until a tick reads it `idle`
   - A `process` child gets a queued `send` request, delivered after its run exits

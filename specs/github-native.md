@@ -244,7 +244,8 @@ repository's checks (AGENTS.md).
 
 ### Phase 5: Proof
 
-- [ ] `gn-p1` Proof: a merged spec PR publishes its issue, and review output reaches GitHub [GN3, GN5] (§D3, §D4) (**MANUAL**)
+- [x] `gn-p1` Proof: a merged spec PR publishes its issue, and review output reaches GitHub [GN3, GN5] (§D3, §D4) (**MANUAL**)
+  - Built: the spec issues #1013-#1018 published from merged specs (#1012, 72ec7775e), and `avoozl:review` comments on #1013 and #1014
   - Setup: use an isolated workspace, a scratch plans repository and two
     scratch code repositories. Set one code repository to `landing: pr`
     and the other to `landing: direct`. Use a second login that can write

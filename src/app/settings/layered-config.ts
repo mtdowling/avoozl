@@ -1,5 +1,6 @@
 import { validateTelemetry } from "./telemetry-config.ts";
 import { validateLoop } from "../tick/loop.ts";
+import { validateFeedback } from "../delivery/feedback-routing.ts";
 import { validateNotifications } from "../tick/notification-sinks.ts";
 import { validateManualTasks } from "../tasks/manual-task-command.ts";
 import fs from "node:fs";
@@ -127,12 +128,30 @@ function unknownKey(
   return null;
 }
 
+// Settings that were removed, and what replaced them (stalled-workers SW8.2).
+const REMOVED_SETTINGS: Record<string, Record<string, string>> = {
+  delivery: {
+    checkInMinutes: "continueMinutes and continueAttempts",
+    missedCheckIns: "continueMinutes and continueAttempts",
+  },
+};
+
 // Refuse a key the schema does not list, naming the file and the key path.
+// A removed setting is refused with the setting that replaced it.
 export function assertKnownKeys(
   value: Json,
   source: string,
   { machine = false } = {},
 ) {
+  for (const [block, removed] of Object.entries(REMOVED_SETTINGS)) {
+    const section = value[block];
+    if (!isRecord(section)) continue;
+    for (const key of Object.keys(section))
+      if (own(removed, key))
+        throw Error(
+          `${block}.${key} in ${source} was removed. Use ${removed[key]}.`,
+        );
+  }
   const allowed = machine ? MACHINE_ONLY : new Set<string>();
   const found = unknownKey(
     Object.fromEntries(
@@ -478,6 +497,7 @@ export function loadLayeredConfig({
   validateNotifications(config.notifications);
   validateTelemetry(config.telemetry);
   validateLoop(config.loop);
+  validateFeedback(config.feedback);
   for (const layer of fileLayers)
     if (layer.filename === files.repository)
       assertNoMachineKeys(layer.value, layer.filename, files.global);

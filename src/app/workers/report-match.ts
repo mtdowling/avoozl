@@ -136,8 +136,8 @@ export const cliReportCaller = (binding: { slot: string }) => ({
   sessionKey: `dashboard:${slotKey(binding.slot)}`,
 });
 
-// `avoozl runner report TASK done|blocked [--token T]`, run from the
-// worktree; with no token it speaks for a command-line take. A review runs
+// `avoozl runner report TASK done|blocked [--token T]`, or `wait --until
+// TIME --text REASON`, run from the worktree; with no token it speaks for a command-line take. A review runs
 // it from its detached worktree with `--role review:<id>`, and a done one
 // names its verdict file with `--review FILE`. `ops` is an
 // Operations on this workspace's store. The commit of a done report is read
@@ -151,6 +151,7 @@ export async function reportByToken(
     token,
     cwd,
     text,
+    until,
     role = "worker",
     review = null,
   }: {
@@ -159,6 +160,7 @@ export async function reportByToken(
     token?: unknown;
     cwd: string;
     text?: string;
+    until?: unknown;
     role?: string;
     review?: {
       verdict?: unknown;
@@ -168,8 +170,8 @@ export async function reportByToken(
     } | null;
   },
 ) {
-  if (typeof state !== "string" || !["done", "blocked"].includes(state))
-    fail("State is done or blocked.");
+  if (typeof state !== "string" || !["done", "blocked", "wait"].includes(state))
+    fail("State is done, blocked or wait.");
   if (role !== "worker" && !/^review:[A-Za-z0-9._-]+$/.test(role))
     fail("--role is worker or review:<id>.");
   if (role !== "worker" && token === undefined)
@@ -201,11 +203,14 @@ export async function reportByToken(
               ),
             ),
           }
-        : {
-            taskId,
-            kind: "blocked",
-            text: text || "The worker reported blocked.",
-          };
+        : state === "wait"
+          ? // session.report checks the wake time and the reason (SW6.1).
+            { taskId, kind: "wait", until, text }
+          : {
+              taskId,
+              kind: "blocked",
+              text: text || "The worker reported blocked.",
+            };
   return ops.execute("session.report", input, undefined, {
     caller: cliReportCaller(binding),
   });

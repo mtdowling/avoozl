@@ -48,6 +48,7 @@ import { localRequired } from "../plugins/check-stages.ts";
 import {
   bothSides,
   postConflictNotes,
+  fenced,
   reopenAttempt,
   roundFinish,
   sendConflictBack,
@@ -93,13 +94,6 @@ export interface Message {
   task: string;
   text: string;
 }
-// A fenced block longer than any backtick run inside it.
-const fenced = (text: string) => {
-  const ticks = "`".repeat(
-    Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)),
-  );
-  return `${ticks}\n${text}\n${ticks}`;
-};
 const ERRORS = "prLandingErrors";
 // The GitHub calls conflict notes and auto-merge add to pull request landing.
 export interface LandingGitHub {
@@ -139,7 +133,7 @@ async function isAncestor(root: string, older: string, newer: string) {
 
 // The trusted fetch locations: origin, and a labeled pull request's head
 // repository, a fork of origin on the same host (rule 11.8).
-async function registryOf(repository: Repository, fork?: string | null) {
+export async function registryOf(repository: Repository, fork?: string | null) {
   if (!repository.github)
     return fail(
       `Repository ${repository.id} has no GitHub origin to open pull requests on.`,
@@ -446,6 +440,8 @@ export async function queuePullRequest(
     ],
     source: landed,
     ...(task.labeledPull ? { pr: task.labeledPull.number } : {}),
+    // A queued pull request takes its new head in place (§4.23).
+    keepPlace: true,
   });
   return { ...delivery, landing: { commit: delivery.commit, queuedAt: at } };
 }
@@ -710,7 +706,8 @@ export async function landPullRequests(
     { only, rounds },
   )) {
     try {
-      const registry = await registryOf(repository),
+      // A labeled pull request's head lives in its fork (rule 11.8).
+      const registry = await registryOf(repository, head.source?.repository),
         // GitHub rights are the signed-in login's.
         target = String(repository.github),
         githubLogin = String((await personOf(github, target)) ?? ""),
@@ -744,6 +741,7 @@ export async function landPullRequests(
         store,
         { repositoryId: repository.id, base },
         steps,
+        { lockKind: "landing" },
       );
       if (result.state === "landed" && result.entry) {
         const pull = await github.pullRequest(target, Number(result.entry.pr));

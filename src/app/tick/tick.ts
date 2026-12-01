@@ -62,6 +62,7 @@ import type { Message as WorkerMessage } from "../landing/pr-landing.ts";
 import type { Notice } from "./notifications.ts";
 import {
   FINAL_STATUSES,
+  closeStaleBindings,
   listSessionBindings,
   listSessionRequests,
   recordSessionStatus,
@@ -77,6 +78,8 @@ import { planningIdentity } from "../github/github-marker.ts";
 import { respondStep } from "../github/github-respond.ts";
 import { refreshOpenItems } from "../github/github-open-read.ts";
 import { claimsDue, refreshClaims, renewLeases } from "../workers/claims.ts";
+import { renewWaits } from "../delivery/lease-waits.ts";
+import { wakeWaiting } from "../delivery/wake.ts";
 import { claimDispatches } from "../workers/runner.ts";
 import { readLabelFilters } from "../specs/label-filters.ts";
 import { readSpecAssignees } from "../specs/spec-assignee.ts";
@@ -141,7 +144,7 @@ interface Run {
   observer?: string;
   error?: string;
   held?: { reason: string; slots?: string[] };
-  stalled?: { sessions?: string[]; claims?: string[] };
+  stalled?: { sessions?: string[]; claims?: string[]; starts?: string[] };
 }
 // What one tick is given: its workspace, the policy memory, the script's
 // roster and folders, the GitHub client, and the epic context brief.
@@ -180,6 +183,7 @@ const attemptsFor =
     landingSettings(config || {}, repository.github ?? "", repository)
       .maxAttempts;
 import { noteTickRun } from "./tick-activity.ts";
+import { deferredLineRun } from "../flow/line-runs.ts";
 import {
   idleClaims,
   idleNotice,
@@ -187,6 +191,8 @@ import {
   splitUnread,
   stalledText,
   unreadNotice,
+  untakenNotice,
+  untakenStarts,
 } from "./stalled-work.ts";
 import { withJob } from "../github/github-jobs.ts";
 
@@ -731,6 +737,8 @@ async function runTick(
       settleUnavailable(store);
       // Observe first: statuses the script read land before any planning.
       if (roster) recordRoster(store, roster);
+      // A session whose task is gone or whose slot moved on is over.
+      if (script) closeStaleBindings(store, store.read());
       // This machine's server loop: with none, or between
       // passes, the tick starts and lands nothing. `outOfLoop` holds the
       // tasks of every kind the loop does not run.
@@ -782,7 +790,7 @@ async function runTick(
         });
         Object.assign(
           planned,
-          reconcileDeliveries(store, delivery, { script }),
+          await reconcileDeliveries(store, delivery, { script }),
         );
         planned.messages.unshift(...verifying.messages);
         planned.notify.push(...verifying.notify);
@@ -844,7 +852,12 @@ async function runTick(
           planned.notify.push(
             ...(await judgeBaseFailures(store, config)).notify,
             ...blockedNaming(store, config).notify,
-            ...(await watchLine(store, config)).notify,
+            // The line's suites run in the detached check runner.
+            ...(
+              await watchLine(store, config, {
+                run: deferredLineRun(store),
+              })
+            ).notify,
           );
         }
         // Dependents are released by readiness below, in this same tick.
@@ -950,6 +963,18 @@ async function runTick(
             text: failed.error,
           });
       }
+      // A waiting task's wait goes into its lease (stalled-workers SW6.3).
+      if (script && github)
+        for (const failed of await under(
+          "tick",
+          "worker-grants",
+          renewWaits,
+        )(store, github))
+          planned.notify.push({
+            channel: "failure",
+            title: `Avoozl could not record a wait in its lease in ${failed.repository}`,
+            text: failed.error,
+          });
       // The label filters and assignees (workflow v1 rule
       // 8.3) of the spec issues, once per pass.
       if (script && github)
@@ -969,6 +994,21 @@ async function runTick(
           planned.notify.push({
             channel: "failure",
             title: `Avoozl could not read the spec issues in ${failed.repository}`,
+            text: failed.error,
+          });
+      // A waiting task wakes at its wake time, or once a person woke it,
+      // unless a hold applies (stalled-workers SW6.5, SW6.6). It reads the
+      // holds above, so it runs after them and before the planner.
+      if (script)
+        for (const failed of (
+          await under("tick", "worker-grants", wakeWaiting)(store, github, {
+            autopilot: Boolean(delivery) && loop !== null,
+            outOfLoop,
+          })
+        ).errors)
+          planned.notify.push({
+            channel: "failure",
+            title: `Avoozl could not end a wait in its lease in ${failed.repository}`,
             text: failed.error,
           });
       // Review rounds and failing checks as comments (workflow v1 rule 19).
@@ -1014,12 +1054,14 @@ async function runTick(
             .filter((b) => !observed(b)),
           Date.parse(at),
         ),
-        idle = script ? idleClaims(store, Date.parse(at)) : [];
+        idle = script ? idleClaims(store, Date.parse(at)) : [],
+        untaken = script ? untakenStarts(store, Date.parse(at)) : [];
       if (script) {
         recordUnread(store, unread);
         planned.notify.push(
           ...unread.map(unreadNotice),
           ...idle.map(idleNotice),
+          ...untaken.map(untakenNotice),
         );
       }
       // Discussions answering (R27.13): one responder per discussion
@@ -1219,13 +1261,16 @@ async function runTick(
         ...(unobserved.length
           ? { held: { reason: "unobserved", slots: unobserved } }
           : {}),
-        ...(unread.length || idle.length
+        ...(unread.length || idle.length || untaken.length
           ? {
               stalled: {
                 ...(unread.length
                   ? { sessions: unread.map((s) => s.slot) }
                   : {}),
                 ...(idle.length ? { claims: idle.map((c) => c.task) } : {}),
+                ...(untaken.length
+                  ? { starts: untaken.map((s) => s.task) }
+                  : {}),
               },
             }
           : {}),

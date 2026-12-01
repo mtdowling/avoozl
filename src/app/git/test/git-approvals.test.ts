@@ -14,7 +14,7 @@ import {
   commitApproval,
 } from "../git-approvals.ts";
 import { listSpans } from "../../flow/flow.ts";
-import { listActivity } from "../../store/activity-log.ts";
+import { listActivity, recordActivity } from "../../store/activity-log.ts";
 import { Operations } from "../../api/operations.ts";
 import { Store } from "../../store/store.ts";
 import { snapshot } from "../../test/fixtures.ts";
@@ -450,6 +450,97 @@ test("the tick adopts an approver's spec commit on main, and nothing else", asyn
   assert.match(
     found(tickApprovals(store)[0]).summary,
     new RegExp(pushed.slice(0, 12)),
+  );
+});
+
+test("the next tick takes in a spec split on main, with the same task states and history", async (t) => {
+  const r = workspace(),
+    { store, ops } = open(r.root, "workspace.sqlite"),
+    tick = () => ops.execute("workspace.tick", {}),
+    dir = path.join(r.root, ".kiro/specs"),
+    spec = (title: string, tasks: string) =>
+      `---\nrepo: app\n---\n\n# ${title}\n\n## Tasks\n\n${tasks}`,
+    load = "- [x] `1.1` Read the config file\n  - The loader reads it\n",
+    check =
+      "- [ ] `2.1` Check the config\n  - Bad input is refused\n" +
+      "- [ ] `big-p1` Prove the loader\n  - Expected: it reads the file\n",
+    push = (files: Record<string, string>) => {
+      fs.mkdirSync(dir, { recursive: true });
+      for (const [name, text] of Object.entries(files))
+        fs.writeFileSync(path.join(dir, name), text);
+      r.run(["add", "-A", ".kiro"]);
+      r.run(["commit", "-qm", "Specs"]);
+    };
+  t.after(() => store.close());
+  push({ "big.md": spec("Big", load + check) });
+  await ops.execute("plan.create", { spec: "big" });
+  await tick();
+  assert.equal(planOf(store, "big").state, "approved");
+  const before = new Map(store.read().tasks.map((task) => [task.id, task]));
+  assert.equal(before.get("big.1.1")?.status, "accepted");
+  // History a split must keep: a note and an Activity row on an open task.
+  store.put("task_notes", { id: "note-1", taskId: "big.2.1", text: "Seen" });
+  recordActivity(store, {
+    source: "tick",
+    kind: "task.noted",
+    summary: "Noted",
+    targetId: "big.2.1",
+  });
+
+  // One approver's commit splits big into two specs and keeps big as an
+  // index with no tasks.
+  push({
+    "big.md": spec("Big", "See big-a and big-b.\n"),
+    "big-a.md": spec("Big A", load),
+    "big-b.md": spec("Big B", check),
+  });
+  await tick();
+  for (const id of ["big", "big-a", "big-b"])
+    assert.equal(planOf(store, id).state, "approved", id);
+  const after = store.read();
+  assert.deepEqual(
+    after.tasks
+      .filter((task) => task.planId?.startsWith("big"))
+      .map((task) => [task.id, task.planId, task.status, task.needsReview])
+      .sort(),
+    [
+      ["big-a.1.1", "big-a", "accepted", false],
+      ["big-b.2.1", "big-b", "planned", false],
+      ["big-p1", "big-b", "planned", false],
+    ],
+  );
+  for (const [from, to] of [
+    ["big.1.1", "big-a.1.1"],
+    ["big.2.1", "big-b.2.1"],
+    ["big-p1", "big-p1"],
+  ]) {
+    const was = before.get(from),
+      now = after.tasks.find((task) => task.id === to);
+    assert.equal(now?.createdAt, was?.createdAt, to);
+    assert.deepEqual(now?.acceptanceEvidence, was?.acceptanceEvidence, to);
+  }
+  // The old IDs are gone, with no alias left to read them by.
+  assert.deepEqual(after.taskAliases ?? {}, {});
+  assert.ok(
+    after.tasks.every((task) => !task.id.startsWith("big.")),
+    "no task keeps an old ID",
+  );
+  assert.ok(
+    !JSON.stringify(store.list("task_notes")).includes('"big.2.1"'),
+    "no note names the old ID",
+  );
+  assert.equal(
+    storedRow<{ taskId: string }>(store, "task_notes", "note-1").taskId,
+    "big-b.2.1",
+  );
+  assert.equal(
+    found(listActivity(store, { kind: "task.noted" }).items[0]).targetId,
+    "big-b.2.1",
+  );
+  assert.ok(
+    after.edges.every(
+      (edge) => !edge.from.startsWith("big.") && !edge.to.startsWith("big."),
+    ),
   );
 });
 

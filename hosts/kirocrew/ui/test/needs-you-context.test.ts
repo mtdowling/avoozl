@@ -50,6 +50,16 @@ test('every item kind says what is asked, and a task item says what it unblocks'
   const manual = item((i) => i.reason === 'manual-ready')
   assert.deepEqual(evidenceOf(manual), ['text', 'references'])
   assert.match(askLine(manual), /Mark done only if you approve/)
+  assert.match(
+    askLine({
+      kind: 'needs-human',
+      reason: 'delivery-decision',
+      taskId: 'delivery',
+      title: 'Stopped delivery',
+      detail: 'Review cap reached.',
+    }),
+    /retry it/,
+  )
 })
 
 test('Resolve comes after the context block, and the review drawer lists text before Mark reviewed', () => {

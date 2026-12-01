@@ -13,7 +13,7 @@ import {
   reportSession,
 } from "../../delivery/delivery.ts";
 import { landingQueue } from "../landing-queue.ts";
-import { landPullRequests } from "../pr-landing.ts";
+import { landPullRequests, registryOf } from "../pr-landing.ts";
 import type { LandOptions } from "../direct-landing.ts";
 import { approveMerge, landingTitle } from "../landing-pulls.ts";
 import { claimOf, closedPullNeedsYou } from "../../workers/claims.ts";
@@ -407,7 +407,7 @@ test("a failed check sends the task back to its chat", async (t) => {
     { taskId: "t1", kind: "done", commit: fixed },
     { sessionKey: "dashboard:slot-t1" },
   );
-  reconcileDeliveries(w.store, deliveryPolicy({ delivery: {} }), {});
+  await reconcileDeliveries(w.store, deliveryPolicy({ delivery: {} }), {});
   const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
   assert.equal(delivery.state, "done");
   assert.equal(delivery.commit, fixed);
@@ -467,14 +467,90 @@ function landOtherWork(w: World) {
   git(other, "push", "-q", "origin", "main");
 }
 
-test("a queued task whose base moved is withdrawn, merged with the base and verified again", async (t) => {
-  const w = await workspace(t);
-  const first = verified(w, "t1");
+test("a queued task whose base moved merges it in and keeps its place, and lands only once checked on the new head", async (t) => {
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    first = verified(w, "t1");
+  verified(w, "t2");
   await integrateVerified(w.store);
+  const at = { repositoryId: "app", base: "main" },
+    before = landingQueue(w.store, at);
+  assert.equal(before.length, 2);
   landOtherWork(w);
   await integrateVerified(w.store);
   const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
-  assert.equal(delivery.state, "done", "back to verification");
+  assert.equal(delivery.state, "done", "Avoozl's checks run on the new head");
+  assert.notEqual(delivery.commit, first);
+  const rebases = delivery.rebases as { sameChange?: boolean }[];
+  assert.equal(rebases.at(-1)?.sameChange, true);
+  // Same place, same entry, the merged head pushed to the same branch.
+  const after = landingQueue(w.store, at);
+  assert.deepEqual(
+    after.map((e) => [e.key, e.seq]),
+    before.map((e) => [e.key, e.seq]),
+  );
+  assert.equal(
+    found(after.find((e) => e.key === "t1")).commit,
+    delivery.commit,
+  );
+  assert.equal(git(w.origin, "rev-parse", "avoozl/t1"), delivery.commit);
+  git(w.checkout, "fetch", "-q", "origin");
+  git(
+    w.checkout,
+    "merge-base",
+    "--is-ancestor",
+    "origin/main",
+    "origin/avoozl/t1",
+  );
+  // GitHub's check passes, but the head waits for Avoozl's own checks.
+  github.setChecks("success");
+  github.pulls.length = 0;
+  await step(w, github);
+  github.pulls[0].draft = false;
+  await step(w, github);
+  assert.equal(landingQueue(w.store, at)[0].waiting?.reason, "checks");
+  assert.deepEqual(github.calls.merged, []);
+});
+
+test("a labeled pull request's fork is a registered source for its landing", async (t) => {
+  const w = await workspace(t);
+  git(
+    w.checkout,
+    "remote",
+    "set-url",
+    "origin",
+    "https://github.com/acme/app.git",
+  );
+  const repository = storedRow<Parameters<typeof registryOf>[0]>(
+      w.store,
+      "repositories",
+      "app",
+    ),
+    registry = await registryOf(repository, "carol/app");
+  assert.equal(
+    registry.get("carol/app").url,
+    "https://github.com/carol/app.git",
+  );
+  assert.equal(registry.get("carol/app").parent, "acme/app");
+  assert.equal((await registryOf(repository)).has("carol/app"), false);
+});
+
+test("a base merge that changes the queued change withdraws it to be judged again", async (t) => {
+  const w = await workspace(t),
+    first = verified(w, "t1");
+  await integrateVerified(w.store);
+  // Main gains the same file: the merge is clean, but the change is gone.
+  const other = path.join(w.root, "other");
+  git(w.root, "clone", "-q", w.origin, other);
+  git(other, "config", "user.name", "Test");
+  git(other, "config", "user.email", "test@example.com");
+  fs.writeFileSync(path.join(other, "t1.txt"), "t1\n");
+  git(other, "add", ".");
+  git(other, "commit", "-qm", "Same file");
+  git(other, "push", "-q", "origin", "main");
+  await integrateVerified(w.store);
+  const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
+  assert.equal(delivery.state, "done");
   assert.notEqual(delivery.commit, first);
   assert.equal(
     landingQueue(w.store, { repositoryId: "app", base: "main" }).length,
@@ -566,15 +642,20 @@ test("a pull request closed unmerged leaves the queue and gives a Needs you row 
   assert.deepEqual(github.calls.merged, []);
 });
 
-test("a labeled issue's pull request says Closes #<n>", async (t) => {
-  const w = await workspace(t),
-    github = fakeGithub(w),
-    bodies: unknown[] = [],
+function recordBodies(github: ReturnType<typeof fakeGithub>) {
+  const bodies: unknown[] = [],
     create = github.createPullRequest;
   github.createPullRequest = async (repo, input) => {
     bodies.push(input.body);
     return create(repo, input);
   };
+  return bodies;
+}
+
+test("a labeled issue's pull request says Closes #<n>", async (t) => {
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    bodies = recordBodies(github);
   w.store.mutate("Issue task", (data) => {
     data.tasks.push({
       ...leaf("issue-12"),
@@ -698,4 +779,25 @@ test("a moved main and a pushed tick end in a fast-forward of the same branch an
   await step(w, github);
   assert.equal(github.calls.created, 1, "the same pull request");
   assert.equal(github.pulls[0].head.sha, head);
+});
+
+test("a spec task's pull request says Part of #<n> for its spec issue", async (t) => {
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    bodies = recordBodies(github);
+  w.store.put("receipts", {
+    id: "github-parent:plan:s",
+    kind: "github-parent",
+    level: "plan",
+    parentId: "s",
+    planId: "s",
+    repository: "acme/app",
+    number: 40,
+  });
+  verified(w, "t1");
+  await integrateVerified(w.store);
+  await step(w, github);
+  // t2 and t3 are still open, so this pull request must not close #40.
+  assert.match(String(bodies[0]), /^Part of #40$/m);
+  assert.doesNotMatch(String(bodies[0]), /Closes/);
 });

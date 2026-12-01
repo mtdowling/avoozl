@@ -7,6 +7,11 @@
 // the task's `session.harness` pin, then the role's saved harness, then the
 // repository's executor.
 import { decideOutput } from "../plugins/decide-output.ts";
+import {
+  harnessApproval,
+  harnessUnconfined,
+  loadHarnessDefinition,
+} from "../executors/harness-definitions.ts";
 import { fail, type Store } from "../store/store.ts";
 
 // The field comments above ROLE_TABLE describe each one.
@@ -228,7 +233,14 @@ const isHarnessName = (value: unknown): value is string =>
   typeof value === "string" && HARNESS.test(value);
 // The fields a row may set, by role.
 export const ROLE_FIELDS = Object.freeze(["harness", "model"]);
-export const AGENT_ROLE_FIELDS = Object.freeze(["harness", "agent", "model"]);
+// The worker's row alone also names its fallback harness (stalled-workers
+// §D8).
+export const AGENT_ROLE_FIELDS = Object.freeze([
+  "harness",
+  "agent",
+  "model",
+  "fallback",
+]);
 export const HARNESS_ROLE_FIELDS = Object.freeze(["harness"]);
 const FIELDS: Record<string, readonly string[]> = {
   worker: AGENT_ROLE_FIELDS,
@@ -277,6 +289,95 @@ export function roleHarness(config: RolesConfig, role: string) {
   return isHarnessName(harness) && harness !== "auto" ? harness : null;
 }
 
+// The worker's fallback after a quota limit (stalled-workers §D8, SW7.2,
+// SW7.3): null when none is set, else the fallback harness and, when it
+// cannot be used, why. A fallback is used only when its definition is
+// approved here at its current hash, and only when it keeps the primary's
+// sandbox: each field of the §D8 table is compared, and the first that would
+// loosen it is named. A fallback that does not load is refused with why; a
+// primary whose definition does not load throws.
+export function fallbackFor(
+  { config, configDirectory }: { config: RolesConfig; configDirectory: string },
+  primary: string,
+): { harness: string; refusal: string | null } | null {
+  const harness = roleFallback(config);
+  if (!harness) return null;
+  const refused = (refusal: string) => ({ harness, refusal });
+  const primaryProcess = primary !== KIROCREW_HARNESS;
+  if (harness === KIROCREW_HARNESS)
+    return primaryProcess
+      ? refused("would loosen permissions: executor")
+      : { harness, refusal: null };
+  const approval = harnessApproval({ configDirectory, name: harness });
+  if (approval === "unapproved")
+    return refused("is not approved on this machine");
+  if (approval === "changed") return refused("changed since it was approved");
+  let fallback: Loaded;
+  try {
+    fallback = loadHarnessDefinition({ configDirectory, name: harness });
+  } catch (error) {
+    return refused(`does not load: ${(error as Error).message}`);
+  }
+  // A Kiro Crew primary has no definition: only the rows that need none run.
+  const first = primaryProcess
+    ? loadHarnessDefinition({ configDirectory, name: primary })
+    : null;
+  const loosened = SANDBOX_FIELDS.find(([, wider]) =>
+    wider(fallback, first, configDirectory),
+  );
+  return loosened
+    ? refused(`would loosen permissions: ${loosened[0]}`)
+    : { harness, refusal: null };
+}
+
+type Loaded = ReturnType<typeof loadHarnessDefinition>;
+// The §D8 table after the executor: each field and when the fallback is
+// wider than the primary there; `primary` is null for a Kiro Crew chat, and
+// only the permission class compares nothing of it. A definition with no
+// write roots runs the worker's write class only with this machine's opt-in,
+// else read only.
+const SANDBOX_FIELDS: [
+  string,
+  (
+    fallback: Loaded,
+    primary: Loaded | null,
+    configDirectory: string,
+  ) => boolean,
+][] = [
+  [
+    "permission class",
+    (fallback, _, directory) =>
+      !fallback.writeRoots && !harnessUnconfined(directory, fallback),
+  ],
+  [
+    "write roots",
+    (fallback, primary) =>
+      Boolean(
+        primary?.writeRoots &&
+          fallback.writeRoots?.some(
+            (root) => !primary?.writeRoots?.includes(root),
+          ),
+      ),
+  ],
+  [
+    "allowed commands",
+    (fallback, primary) => !fallback.allow && Boolean(primary?.allow),
+  ],
+  [
+    "unconfined",
+    (fallback, primary, directory) =>
+      Boolean(primary) &&
+      harnessUnconfined(directory, fallback) &&
+      !harnessUnconfined(directory, primary ?? {}),
+  ],
+];
+
+// The worker's saved fallback harness, or null.
+function roleFallback(config: RolesConfig) {
+  const harness = resolveRoles(config).worker?.fallback;
+  return isHarnessName(harness) && harness !== "auto" ? harness : null;
+}
+
 // The executor a named harness runs on.
 export function harnessExecutor(harness: string) {
   return harness === KIROCREW_HARNESS
@@ -299,9 +400,9 @@ export function validateRoles(config: RolesConfig, where = "roles") {
     for (const [field, v] of Object.entries(row)) {
       if (!fields.includes(field))
         fail(`${at}.${field} is not a role setting; use ${fields.join(", ")}.`);
-      if (field === "harness" && !isHarnessName(v))
+      if ((field === "harness" || field === "fallback") && !isHarnessName(v))
         fail(
-          `${at}.harness must be ${KIROCREW_HARNESS}, a harness name or "auto".`,
+          `${at}.${field} must be ${KIROCREW_HARNESS}, a harness name or "auto".`,
         );
       if (field === "model" && (typeof v !== "string" || !MODEL.test(v)))
         fail(`${at}.model must be a model name or "auto".`);

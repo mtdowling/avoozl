@@ -56,7 +56,7 @@ const tick = (ops: Operations, slots: string[] = []) =>
   });
 
 test("a reviewer is asked to check in, then retried, so the graph never hangs", async (t) => {
-  // Nearby inputs: idle for less than checkInMinutes, a tick without a roster,
+  // Nearby inputs: idle for less than continueMinutes, a tick without a roster,
   // a reviewer the roster does not list, a working reviewer, one request per
   // interval, and the retry bound (a decision, not a hang).
   const { store, ops, root } = setup(t, {
@@ -71,8 +71,8 @@ test("a reviewer is asked to check in, then retried, so the graph never hangs", 
         retries: 1,
         // Long, so the check-ins below decide alone.
         timeboxMinutes: 10080,
-        checkInMinutes: 10,
-        missedCheckIns: 1,
+        continueMinutes: 10,
+        continueAttempts: 1,
         reviewers: [
           {
             id: "c",
@@ -309,7 +309,9 @@ test("an integration retry goes back to a writer when the worktree is gone or a 
     await verified(held.ops, taskId);
     fs.writeFileSync(path.join(held.checkout, "README.md"), "edited\n");
     await tick(held.ops);
-    assert.equal(deliveryOf(held.store, taskId).state, "decision");
+    // The cause in the message names a rare CI-only miss (PR #1097).
+    const decided = deliveryOf(held.store, taskId);
+    assert.equal(decided.state, "decision", JSON.stringify(decided));
     git(held.checkout, "checkout", "--", "README.md");
     if (lose)
       fs.rmSync(worktreeOf(held.store, taskId).path, {

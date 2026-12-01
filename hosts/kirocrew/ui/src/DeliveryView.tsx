@@ -40,6 +40,7 @@ import { NO_GROUP, NO_REPOSITORY, filterActive, filterChoices, planKey, type Tas
 import { STATES } from './graph-layout.ts'
 import { DISCLOSURE, DisclosureMark } from './ui/Disclosure.tsx'
 import { IconLabel, SectionHeading, ShowMore, TaskTitleLink, ViewHeading, usePages } from './ui/controls.tsx'
+import { FLIGHT_SECTIONS, type FlightSection } from './nav-api.ts'
 import InFlightSessions from './InFlight.tsx'
 import { InFlightClaims, InFlightLanes } from './InFlightClaims.tsx'
 import IntegrationBranches from './IntegrationBranches.tsx'
@@ -478,7 +479,8 @@ function DeliveryFilters(props: { filter: TaskFilter; onChange: (filter: TaskFil
   )
 }
 
-export default function DeliveryView({ workspaceId }: { workspaceId: string | null }) {
+// One of In flight's sub-pages, picked in the left nav (FLIGHT_SECTIONS).
+export default function DeliveryView({ workspaceId, section }: { workspaceId: string | null; section: FlightSection }) {
   const api = useAppApi()
   const client = useMemo(() => viewsClient(api), [api])
   const chats = useMemo(() => chatClient(api), [api])
@@ -585,60 +587,69 @@ export default function DeliveryView({ workspaceId }: { workspaceId: string | nu
           )
         }
       >
-        In flight
+        {FLIGHT_SECTIONS.find((x) => x.key === section)?.title}
       </ViewHeading>
-      <InFlightSessions workspaceId={workspaceId} />
-      <InFlightClaims workspaceId={workspaceId} />
-      <InFlightLanes workspaceId={workspaceId} />
-      <IntegrationBranches workspaceId={workspaceId} />
-      {(error || message) && (
-        <Box role={error || !message?.ok ? 'alert' : 'status'} as="p" size="sm" tone={error || !message?.ok ? 'danger' : 'muted'}>
-          {error ?? message?.text}
-        </Box>
-      )}
-      {!workspaceId ? (
-        <Hint as="p" size="sm">
-          Choose a workspace in the header.
-        </Hint>
-      ) : !lanes ? (
-        <Hint as="p" size="sm">
-          {busy ? 'Loading…' : 'Not loaded'}
-        </Hint>
-      ) : (
-        <>
-          <DeliveryFilters filter={filter} onChange={setFilter} cards={all ? Object.values(all).flat() : []} choices={choices} />
-          <Hint size="xs" role="status" data-filter-status>
-            {shownCount} of {totalCount} tasks
-          </Hint>
-          <DeliveryBoard
-            lanes={lanes}
-            only={laneForState(filter.state)}
-            narrow={narrow}
-            machines={machines?.loads ?? []}
-            reset={JSON.stringify(filter)}
-            card={(card, phase, compact) => (
-              <LaneCardView
-                key={card.id}
-                card={card}
-                phase={phase}
-                compact={compact}
-                ready={lanes.ready.includes(card)}
-                canDefer={canDefer}
-                resume={resume}
-                busy={acting}
-                act={act}
-                client={client}
-                workspaceId={workspaceId}
-                revision={revision}
-                onStart={start}
-                graph={value?.graph ?? null}
-                machines={machines?.hostsOf.get(card.id) ?? [THIS_MAC]}
-              />
+      <Box flex flexCol gap="3.5" data-flight-section={section}>
+        {section === 'sessions' ? (
+          <>
+            <InFlightSessions workspaceId={workspaceId} />
+            <InFlightClaims workspaceId={workspaceId} />
+            <IntegrationBranches workspaceId={workspaceId} />
+          </>
+        ) : (
+          <>
+            <InFlightLanes workspaceId={workspaceId} />
+            {(error || message) && (
+              <Box role={error || !message?.ok ? 'alert' : 'status'} as="p" size="sm" tone={error || !message?.ok ? 'danger' : 'muted'}>
+                {error ?? message?.text}
+              </Box>
             )}
-          />
-          {reports.length > 0 && <ContentReports reports={reports} />}
-        </>
-      )}
+            {!workspaceId ? (
+              <Hint as="p" size="sm">
+                Choose a workspace in the header.
+              </Hint>
+            ) : !lanes ? (
+              <Hint as="p" size="sm">
+                {busy ? 'Loading…' : 'Not loaded'}
+              </Hint>
+            ) : (
+              <>
+                <DeliveryFilters filter={filter} onChange={setFilter} cards={all ? Object.values(all).flat() : []} choices={choices} />
+                <Hint size="xs" role="status" data-filter-status>
+                  {shownCount} of {totalCount} tasks
+                </Hint>
+                <DeliveryBoard
+                  lanes={lanes}
+                  only={laneForState(filter.state)}
+                  narrow={narrow}
+                  machines={machines?.loads ?? []}
+                  reset={JSON.stringify(filter)}
+                  card={(card, phase, compact) => (
+                    <LaneCardView
+                      key={card.id}
+                      card={card}
+                      phase={phase}
+                      compact={compact}
+                      ready={lanes.ready.includes(card)}
+                      canDefer={canDefer}
+                      resume={resume}
+                      busy={acting}
+                      act={act}
+                      client={client}
+                      workspaceId={workspaceId}
+                      revision={revision}
+                      onStart={start}
+                      graph={value?.graph ?? null}
+                      machines={machines?.hostsOf.get(card.id) ?? [THIS_MAC]}
+                    />
+                  )}
+                />
+                {reports.length > 0 && <ContentReports reports={reports} />}
+              </>
+            )}
+          </>
+        )}
+      </Box>
     </Box>
   )
 }

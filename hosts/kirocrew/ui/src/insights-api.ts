@@ -16,12 +16,6 @@ export interface InsightsFilter {
   repo?: string
 }
 
-export interface BurndownPoint {
-  at: string
-  open: number
-  done: number
-}
-
 export interface InsightsView {
   range: { days: Range; spec: string | null; repo: string | null }
   strip: {
@@ -32,9 +26,8 @@ export interface InsightsView {
     loop: boolean
     unsent?: { count: number; oldestAt: string | null; oldestAgeSeconds: number | null }
   }
-  burndown: { spec: string; points: BurndownPoint[] }[]
   finished: { day: string; count: number }[]
-  leadTime: { tasks: { taskId: string; spec: string | null; at: string; seconds: number }[]; median: number | null; p85: number | null }
+  leadTime: { tasks: { taskId: string; title?: string | null; spec: string | null; at: string; seconds: number }[]; median: number | null; p85: number | null }
   stages: { stage: string; seconds: number; spans: number; tasks: number }[]
   review: { tasks: number; average: number | null; rounds: { label: string; tasks: number }[] }
   rework: { finished: number; reworked: number; firstPass: number; judged: number }
@@ -95,7 +88,6 @@ export function stripItems(strip: InsightsView['strip']): StripItem[] {
 
 // What each chart says when its range holds nothing.
 export const EMPTY = {
-  burndown: 'No task list changed in this range yet. A spec shows here once a commit ticks or adds one of its tasks.',
   finished: 'No finished tasks in this range yet.',
   leadTime: 'No lead times in this range yet. A task records one when it finishes.',
   stages: 'No stage time recorded in this range yet.',
@@ -104,8 +96,6 @@ export const EMPTY = {
   retros: 'No saved retros yet. Run a retro and its report is saved here.',
 } as const
 
-export const CHART = { width: 320, height: 120, pad: 4 } as const
-
 // A rounded maximum for an axis: 1, 2, 5, 10, 20, 50, …
 export function niceMax(value: number): number {
   if (!(value > 0)) return 1
@@ -113,45 +103,23 @@ export function niceMax(value: number): number {
   return [1, 2, 5, 10].map((n) => n * step).find((n) => n >= value) ?? 10 * step
 }
 
-// Bars across the chart, one per value, with a 2-unit gap.
-export function barRects(values: number[], { width, height, pad } = CHART) {
-  const max = niceMax(Math.max(0, ...values)),
-    slot = (width - pad * 2) / Math.max(1, values.length),
-    gap = Math.min(2, slot / 4)
+// At most this many bars show their label and value; past it every k-th
+// does, counted back from the newest, which always does.
+export const LABELED = 12
+
+// A bar chart's columns: each value's height as a share of the axis
+// maximum and whether its label shows, and the median's height, if any.
+export function barColumns(values: number[], median: number | null = null) {
+  const max = niceMax(Math.max(0, ...values, median ?? 0)),
+    stride = Math.ceil(values.length / LABELED)
   return {
     max,
-    bars: values.map((value, index) => {
-      const h = (Math.max(0, value) / max) * (height - pad * 2)
-      return { x: pad + index * slot + gap / 2, y: height - pad - h, width: Math.max(0.5, slot - gap), height: h }
-    }),
+    bars: values.map((value, index) => ({
+      share: Math.max(0, value) / max,
+      labeled: (values.length - 1 - index) % stride === 0,
+    })),
+    median: median === null ? null : Math.max(0, median) / max,
   }
-}
-
-// The burndown's two lines, open and ticked, as SVG paths over time. Steps:
-// a count holds until the next commit changes it.
-export function burndownPaths(points: BurndownPoint[], { width, height, pad } = CHART) {
-  const times = points.map((p) => Date.parse(p.at)),
-    first = Math.min(...times),
-    span = Math.max(1, Math.max(...times) - first),
-    max = niceMax(Math.max(1, ...points.map((p) => Math.max(p.open, p.done)))),
-    x = (t: number) => pad + ((t - first) / span) * (width - pad * 2),
-    y = (n: number) => height - pad - (n / max) * (height - pad * 2)
-  const path = (pick: (p: BurndownPoint) => number) =>
-    points
-      .map((p, i) => {
-        const at = x(times[i]).toFixed(1),
-          to = y(pick(p)).toFixed(1)
-        return i === 0 ? `M${at},${to}` : `H${at}V${to}`
-      })
-      .join('')
-  return { max, open: path((p) => p.open), done: path((p) => p.done) }
-}
-
-// One line about a burndown: where it started and where it is now.
-export function burndownLine(points: BurndownPoint[]): string {
-  const first = points[0],
-    last = points.at(-1)!
-  return `${last.open} open, ${last.done} ticked (from ${first.open} open, ${first.done} ticked)`
 }
 
 // "2026-11-21 09:30" from an ISO time, in UTC as the retro's file name.

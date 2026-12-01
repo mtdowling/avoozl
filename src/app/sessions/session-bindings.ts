@@ -41,6 +41,7 @@ export interface SessionBinding {
     at?: string;
     commit?: string;
     text?: string;
+    until?: string;
     phase?: string;
     review?: {
       verdict?: string;
@@ -390,6 +391,68 @@ export function listSessionBindings(store: Store) {
   return store.list<SessionBinding>("session_bindings").reverse();
 }
 
+// Close each binding whose session is over though no status said so: its
+// task is gone from the snapshot, a newer binding holds its slot (a lane's
+// chat moved on to the next task or round), or its session has read gone past
+// the grace and nothing will resume it. In flight then drops it and the tick
+// stops reading it. Its report, if any, stays its outcome. Returns the
+// closed bindings' IDs.
+export function closeStaleBindings(
+  store: Store,
+  data: Pick<Snapshot, "tasks">,
+  now = Date.now(),
+) {
+  const tasks = new Set(data.tasks.map((task) => task.id)),
+    rows = store.list<SessionBinding>("session_bindings"),
+    // Only a task's work has a delivery; a responder's binding names its
+    // discussion, which is never a task.
+    deliveries = new Map(
+      store
+        .list<{ taskId?: string; attempts?: { attempt?: number }[] }>(
+          "task_deliveries",
+        )
+        .map((row) => [row.taskId, row]),
+    ),
+    newest = new Map<string, string>(),
+    closed: string[] = [];
+  for (const row of rows)
+    if ((row.boundAt ?? "") > (newest.get(row.slot) ?? ""))
+      newest.set(row.slot, row.boundAt ?? "");
+  for (const row of rows) {
+    if (FINAL_STATUSES.has(row.status ?? "")) continue;
+    const delivery = deliveries.get(row.taskId),
+      why =
+        !tasks.has(row.taskId) && delivery
+          ? "task-gone"
+          : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
+            ? "superseded"
+            : goneSettled(row, now) && settled(row, delivery)
+              ? "gone"
+              : null;
+    if (!why) continue;
+    store.put("session_bindings", {
+      ...row,
+      status: "closed",
+      statusAt: new Date(now).toISOString(),
+      closedFor: why,
+    });
+    closed.push(row.id);
+  }
+  return closed;
+}
+
+// Nothing resumes a gone session whose end is already counted: a worker
+// attempt with an outcome on the task's delivery, or a review session, which
+// a new one replaces. A worker's gone with no outcome still waits for the
+// vanished resume (R88.4), which marks it lost.
+const settled = (
+  row: SessionBinding,
+  delivery: { attempts?: { attempt?: number }[] } | undefined,
+) =>
+  row.role.startsWith("review:") ||
+  (row.role === "worker" &&
+    Boolean(delivery?.attempts?.some((a) => a.attempt === row.attempt)));
+
 const AGENT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const LANE = /^(?:worker|reviewer)-[0-9]{1,2}$/;
 
@@ -533,6 +596,18 @@ const STATUSES = new Set([
 ]);
 export const FINAL_STATUSES = new Set(["closed", "lost"]);
 
+// A gateway restart lists no chats until it restores them, so a slot read
+// says "gone" for a while (found by P50). Gone counts only once it has held
+// this long. shortcut: a fixed grace; upgrade when Kiro Crew reports that
+// its sessions are restored.
+export const GONE_GRACE_MS = 5 * 60_000;
+export const goneSettled = (
+  binding: Pick<SessionBinding, "status" | "statusAt" | "boundAt">,
+  now: number,
+) =>
+  binding.status === "gone" &&
+  now - Date.parse(binding.statusAt || binding.boundAt || "0") >= GONE_GRACE_MS;
+
 // When Avoozl's full stop of a session took effect, or 0.
 export const stoppedAt = (binding: Pick<SessionBinding, "interrupted">) =>
   Date.parse(String((binding.interrupted as { at?: unknown })?.at ?? "")) || 0;
@@ -624,37 +699,72 @@ export function recordSessionStatus(
   });
 }
 
-// What to do about a session the cron opened that ended its turn without a
-// progress or final report: "wait", "request", or "exhausted" once the missed
-// check-in bound is spent. Only an observed idle status counts, so a session
-// Avoozl cannot see (disconnected, or a lapsed lease) is never treated as
-// missing a check-in.
-export function unansweredCheckIns(
-  binding: Partial<SessionBinding>,
-  checkIn: { at?: string; count?: number } | null | undefined,
-) {
-  if (
-    binding.report?.at &&
-    (!checkIn?.at || Date.parse(binding.report.at) > Date.parse(checkIn.at))
-  )
-    return 0;
-  return checkIn?.count || 0;
+// The continues a session got since its last progress (stalled-workers
+// §D4): how many, when the last one went, and the worktree head it saw.
+export interface Continues {
+  slot?: string;
+  count?: number;
+  at?: string;
+  head?: string;
+  notifiedAt?: string;
 }
 
-export function checkInStep(
+// The continue settings (SW8.1).
+export interface ContinuePolicy {
+  continueMinutes: number;
+  continueMaxMinutes: number;
+  continueAttempts: number;
+}
+
+// The delay before continue `k`, counting from 0 since the last progress:
+// continueMinutes, doubling, capped at continueMaxMinutes (§D4).
+export const continueDelayMs = (k: number, policy: ContinuePolicy) =>
+  Math.min(policy.continueMinutes * 2 ** k, policy.continueMaxMinutes) * 60_000;
+
+// Progress since the last continue record: a report newer than it, or a
+// worktree `head` other than the one recorded with it (§D4).
+export function progressSince(
   binding: Partial<SessionBinding>,
-  checkIn: { at?: string; count?: number } | null | undefined,
-  policy: { checkInMinutes: number; missedCheckIns: number },
+  continues: Continues,
+  head?: string | null,
+) {
+  return Boolean(
+    (binding.report?.at &&
+      Date.parse(binding.report.at) > Date.parse(continues.at ?? "")) ||
+      (head && continues.head && head !== continues.head),
+  );
+}
+
+// Continues sent since the last progress; progress resets the count to 0.
+export function unansweredContinues(
+  binding: Partial<SessionBinding>,
+  continues: Continues | null | undefined,
+  head?: string | null,
+) {
+  if (!continues?.at || progressSince(binding, continues, head)) return 0;
+  return continues.count || 0;
+}
+
+// What to do about a session the cron opened whose turn ended without a
+// final report: "wait", "request" a continue, or "exhausted" once
+// continueAttempts continues brought no progress. The delay counts from the
+// later of the turn's end and the last continue. Only an observed idle
+// status counts, so a session Avoozl cannot see (disconnected, or a lapsed
+// lease) never gets a continue.
+export function continueStep(
+  binding: Partial<SessionBinding>,
+  continues: Continues | null | undefined,
+  policy: ContinuePolicy,
   now: number,
+  head?: string | null,
 ) {
   if (binding.status !== "idle" || binding.source !== "tick") return "wait";
-  const since = Math.max(
-    ...[binding.boundAt, binding.statusAt, binding.report?.at, checkIn?.at]
-      .filter((value): value is string => Boolean(value))
-      .map((value) => Date.parse(value)),
-  );
-  if (now - since < policy.checkInMinutes * 60_000) return "wait";
-  return unansweredCheckIns(binding, checkIn) < policy.missedCheckIns
-    ? "request"
-    : "exhausted";
+  const k = unansweredContinues(binding, continues, head),
+    since = Math.max(
+      ...[binding.boundAt, binding.statusAt, binding.report?.at, continues?.at]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => Date.parse(value)),
+    );
+  if (now - since < continueDelayMs(k, policy)) return "wait";
+  return k < policy.continueAttempts ? "request" : "exhausted";
 }

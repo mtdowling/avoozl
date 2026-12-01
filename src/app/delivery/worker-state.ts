@@ -3,9 +3,11 @@
 // delivery row (stalled-workers SW1.3, §D3). The page, `avoozl lanes` and
 // Needs you read it; workerStateText turns it into words.
 import type { WorkerStateName } from "./worker-state-text.ts";
-import { GONE_GRACE_MS, previousAttemptEnded } from "./delivery.ts";
+import { previousAttemptEnded } from "./delivery.ts";
 import {
+  continueDelayMs,
   ENDING_REPORTS,
+  GONE_GRACE_MS,
   type SessionBinding,
 } from "../sessions/session-bindings.ts";
 
@@ -87,10 +89,6 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const ms = (value: string | undefined) => Date.parse(value ?? "") || 0;
 // The tick runs every minute, so its next run is the next whole minute.
 const nextTick = (now: number) => iso((Math.floor(now / MINUTE) + 1) * MINUTE);
-
-// The delay before continue `k`, counting from 0 since the last progress (§D4).
-const continueDelayMs = (k: number, limits: WorkerLimits) =>
-  Math.min(limits.continueMinutes * 2 ** k, limits.continueMaxMinutes) * MINUTE;
 
 function quotaState(
   quota: NonNullable<WorkerFacts["quota"]>,

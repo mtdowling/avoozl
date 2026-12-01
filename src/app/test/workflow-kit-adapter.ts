@@ -53,6 +53,7 @@ import {
   GITHUB,
   kitWorkspace,
   labeledIssues,
+  labeledPulls,
   labelsAfter,
   published,
   reviewOutput,
@@ -829,6 +830,8 @@ export async function avoozl(read: Case) {
     Object.assign(got, await specIssues(testCase));
   if (testCase.expect.issueTasks || testCase.expect.issueClose)
     Object.assign(got, await labeledIssues(testCase));
+  if (testCase.expect.pullTasks || testCase.expect.pullMerge)
+    Object.assign(got, await labeledPulls(testCase));
   if ("published" in testCase.expect) got.published = await published(testCase);
   if (testCase.expect.autoMerge) got.autoMerge = await autoMerge(testCase);
   if (testCase.expect.reviewOutput)

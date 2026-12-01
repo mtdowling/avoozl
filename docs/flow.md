@@ -38,6 +38,11 @@ commit, and again on one rerun, new work in scope waits and a fix task goes
 first. Running sessions keep going. Work resumes when the check passes on the
 branch head, or when a person presses **Run anyway**.
 
+The branch's checks run in the repository's detached check runner, after any
+task's own check runs, so the tick never waits on a suite. The tick asks for
+each run it needs and judges the branch head on the first tick after the runs
+finish.
+
 `stopTheLine.scope` sets what waits: `dependents` (the default), `repo`, or
 `all`. **Settings › Flow** shows it as **Pause on a broken check**.
 
@@ -99,7 +104,7 @@ way, as [Repository checks and isolation](checks.md) describes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/mtdowling/avoozl/releases/download/docs-screenshots/insights-desktop-dark.png">
-  <img alt="The Insights view: the waiting strip and each spec burndown" src="https://github.com/mtdowling/avoozl/releases/download/docs-screenshots/insights-desktop-light.png" width="800">
+  <img alt="The Insights view: the waiting strip, tasks finished per day and lead time per task" src="https://github.com/mtdowling/avoozl/releases/download/docs-screenshots/insights-desktop-light.png" width="800">
 </picture>
 
 Insights is the page's home and reads only what Avoozl already keeps. It
@@ -114,12 +119,16 @@ Finished tasks: 12
 Lead time: median 3.5 h, 85th percentile 12 h over 12 tasks
 ```
 
-It goes on with time per stage, review rounds, rework and each spec's
-burndown.
+It goes on with time per stage, review rounds and rework. On the page, the
+spec list shows each spec's progress.
+
+Each bar chart shows a bar's value above it and its label (the day, or the
+task ID) under it; past 12 bars every k-th one is labeled. Hover or tap a
+bar for its day or its task's title. Lead time draws the median as a dashed
+line.
 
 | Chart | Source |
 | --- | --- |
-| Burndown | the commits that changed each spec's task list on the specs branch, open and ticked tasks at each |
 | Tasks finished per day | `avoozl.tasks.finished` points |
 | Lead time per task | `avoozl.task.lead_time` points |
 | Time per stage | finished `avoozl.stage.*` spans |

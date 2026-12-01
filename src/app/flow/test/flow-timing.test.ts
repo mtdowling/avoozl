@@ -9,6 +9,7 @@ import {
   flowPolicy,
   ingestToolRows,
   listSpans,
+  syncSpans,
   toolStage,
 } from "../flow.ts";
 import { Operations } from "../../api/operations.ts";
@@ -78,6 +79,21 @@ const report = (
   slot: string,
   input: Record<string, unknown>,
 ) => ops.execute("session.report", input, undefined, as(slot));
+
+// Task a's worker attempt 1, bound as slot w1 at 10:00 on a mocked clock.
+async function bindAtTen(t: TestContext, ops: Operations) {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-11-12T10:00:00Z"),
+  });
+  await ops.execute("session.bind", {
+    taskId: "a",
+    slot: "w1",
+    role: "worker",
+    attempt: 1,
+    source: "tick",
+  });
+}
 
 test("flow settings: defaults, per-repository overrides, and refused keys", () => {
   const policy = flowPolicy({
@@ -162,17 +178,7 @@ test("tool rows: a declared check is tests, other shell calls are commands, the 
 
 test("a worker attempt's spans come from events and markers and survive a restart", async (t) => {
   const { dbPath, store, ops } = setup(t, { tasks: [leaf("a"), leaf("b")] });
-  t.mock.timers.enable({
-    apis: ["Date"],
-    now: Date.parse("2026-11-12T10:00:00Z"),
-  });
-  await ops.execute("session.bind", {
-    taskId: "a",
-    slot: "w1",
-    role: "worker",
-    attempt: 1,
-    source: "tick",
-  });
+  await bindAtTen(t, ops);
   t.mock.timers.tick(5 * 60_000);
   await report(ops, "w1", {
     taskId: "a",
@@ -255,19 +261,35 @@ test("a worker attempt's spans come from events and markers and survive a restar
   void store;
 });
 
+test("a wait report closes the worker span at its time and opens waiting (SW6.2)", async (t) => {
+  const { store, ops } = setup(t);
+  await bindAtTen(t, ops);
+  t.mock.timers.tick(5 * 60_000);
+  await report(ops, "w1", {
+    taskId: "a",
+    kind: "wait",
+    until: "2026-11-12T14:00:00-06:00",
+    text: "Check the rig after 2 p.m.",
+  });
+  // Hours later, a tick's sync keeps the end at the report.
+  t.mock.timers.tick(3 * 60 * 60_000);
+  syncSpans(store);
+  assert.deepEqual(
+    listSpans(store, { taskId: "a" }).map((s) => [
+      s.stage,
+      s.startedAt,
+      s.endedAt,
+    ]),
+    [
+      ["coding", "2026-11-12T10:00:00.000Z", "2026-11-12T10:05:00.000Z"],
+      ["waiting", "2026-11-12T10:05:00.000Z", null],
+    ],
+  );
+});
+
 test("tool rows replace the coarse coding stretch and close at done", async (t) => {
   const { store, ops } = setup(t);
-  t.mock.timers.enable({
-    apis: ["Date"],
-    now: Date.parse("2026-11-12T10:00:00Z"),
-  });
-  await ops.execute("session.bind", {
-    taskId: "a",
-    slot: "w1",
-    role: "worker",
-    attempt: 1,
-    source: "tick",
-  });
+  await bindAtTen(t, ops);
   await ops.execute("workspace.tick", {
     sessions: [{ target: "w1", status: "working" }],
   });

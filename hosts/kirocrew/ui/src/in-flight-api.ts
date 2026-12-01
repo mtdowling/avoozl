@@ -18,8 +18,9 @@ import {
 } from './views-api.ts'
 import { TONE } from './ui/tones.ts'
 
-// Session statuses after which a session will not move again.
-const ENDED = new Set(['closed', 'lost'])
+// Sessions In flight no longer shows: closed, lost, or gone (Kiro Crew no
+// longer holds it; Needs you asks a person about it).
+const ENDED = new Set(['closed', 'lost', 'gone'])
 
 interface Attention {
   key: string

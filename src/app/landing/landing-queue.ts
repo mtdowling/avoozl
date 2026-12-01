@@ -152,6 +152,12 @@ interface BatchOptions {
 interface LandOptions extends BatchOptions {
   onStep?: (step: string, entries: QueueEntry[]) => unknown;
   bisect?: boolean;
+  // The work lock the land step takes. `integration` (the default) waits
+  // for every other lock on the repository, as a local ref move must. A
+  // merge GitHub makes moves no local ref, so pull request landing takes
+  // `landing`, which waits only for integration and another landing of the
+  // same base: a check run in another worktree no longer holds it back.
+  lockKind?: "integration" | "landing";
 }
 
 const queueId = (repositoryId: string, base: string) =>
@@ -194,6 +200,7 @@ export function enqueueLanding(
     spec = null,
     source = null,
     pr = null,
+    keepPlace = false,
   }: QueueRef & {
     key: string;
     commit: string;
@@ -201,6 +208,9 @@ export function enqueueLanding(
     spec?: string | null;
     source?: QueueEntry["source"];
     pr?: number | null;
+    // A queued key takes the new commit and keeps its place, as when its
+    // pull request's branch merged the moved base in.
+    keepPlace?: boolean;
   },
   { now = Date.now() } = {},
 ) {
@@ -211,7 +221,17 @@ export function enqueueLanding(
   return store.transaction(() => {
     const id = entryId(repositoryId, base, key),
       existing = store.get<QueueEntry>(TABLE, id);
-    if (existing?.state === "queued") return existing;
+    if (existing?.state === "queued") {
+      if (!keepPlace || existing.commit === commit) return existing;
+      const { waiting: _waiting, ...kept } = existing;
+      return store.put<QueueEntry>(TABLE, {
+        ...kept,
+        commit,
+        tasks: [...tasks],
+        ...(source ? { source } : {}),
+        ...(pr ? { pr } : {}),
+      });
+    }
     const seq =
       Math.max(0, ...store.list<QueueEntry>(TABLE).map((e) => e.seq ?? 0)) + 1;
     return store.put<QueueEntry>(TABLE, {
@@ -676,7 +696,11 @@ export async function landNext(
     try {
       outcome = await withWorkLock(
         store,
-        { id: `landing:${key}`, repositoryId, kind: "integration" },
+        {
+          id: `landing:${key}`,
+          repositoryId,
+          kind: options.lockKind ?? "integration",
+        },
         async () => {
           const now = await steps.readBase();
           if (now !== baseHead) return { state: "base-moved", baseHead: now };

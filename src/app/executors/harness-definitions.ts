@@ -87,6 +87,8 @@ const KEYS = new Set([
   "credentialExport",
   // Fixed variables the child gets, such as Codex's SSL_CERT_FILE.
   "setEnv",
+  // How the harness's own output shows a quota limit (stalled-workers D7).
+  "quota",
 ]);
 export const EXPORTED_AWS_KEYS = Object.freeze([
   "AWS_ACCESS_KEY_ID",
@@ -220,7 +222,9 @@ function words(
 export interface HarnessDefinition {
   name: string;
   start: readonly string[];
-  resume: readonly string[];
+  // Optional: a child whose definition has none cannot take a message, so
+  // an exit with no result file takes the retry path (stalled-workers SW3.5).
+  resume?: readonly string[];
   permission: Readonly<Record<string, string>>;
   writeRoots?: readonly string[];
   allow?: readonly string[];
@@ -243,7 +247,88 @@ export interface HarnessDefinition {
   attach?: readonly string[];
   servedModel?: { from: "output"; field: string };
   cost?: Readonly<Record<string, string>>;
+  quota?: HarnessQuota;
   hash?: string;
+}
+
+// One dotted field of a log line's JSON object and the pattern its string
+// value matches, case-insensitive.
+export interface QuotaField {
+  field: string;
+  pattern: string;
+}
+
+// stalled-workers D7: a quota limit is a log line matching any `match`;
+// `reset`'s one capture group gives the time the limit resets.
+export interface HarnessQuota {
+  from: "output";
+  match: readonly QuotaField[];
+  reset?: QuotaField;
+}
+
+const QUOTA_PATTERN_CHARS = 200;
+const DOTTED_FIELD =
+  /^[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){0,7}$/;
+
+function quotaField(
+  value: unknown,
+  label: string,
+  source: string,
+  groups?: number,
+): QuotaField {
+  if (!record(value) || Object.keys(value).sort().join() !== "field,pattern")
+    fail(`${source}: ${label} must be {"field": ..., "pattern": ...}.`);
+  const { field, pattern } = value;
+  if (typeof field !== "string" || !DOTTED_FIELD.test(field))
+    fail(`${source}: ${label}.field must be a dotted field name.`);
+  if (typeof pattern !== "string" || !pattern)
+    fail(`${source}: ${label}.pattern must be a nonempty string.`);
+  if (pattern.length > QUOTA_PATTERN_CHARS)
+    fail(
+      `${source}: ${label}.pattern is over ${QUOTA_PATTERN_CHARS} characters.`,
+    );
+  let compiled: RegExp;
+  try {
+    compiled = new RegExp(`${pattern}|`, "i");
+  } catch (error) {
+    return fail(
+      `${source}: ${label}.pattern does not compile: ${messageOf(error)}`,
+    );
+  }
+  // The empty alternative always matches, so the exec shows the groups.
+  if (groups !== undefined && (compiled.exec("")?.length ?? 1) - 1 !== groups)
+    fail(`${source}: ${label}.pattern must have exactly one capture group.`);
+  return Object.freeze({ field, pattern });
+}
+
+function harnessQuota(value: unknown, source: string): HarnessQuota {
+  if (
+    !record(value) ||
+    value.from !== "output" ||
+    Object.keys(value).some((key) => !["from", "match", "reset"].includes(key))
+  )
+    fail(
+      `${source}: quota must be {"from": "output", "match": [...], "reset"?: {...}}.`,
+    );
+  if (
+    !Array.isArray(value.match) ||
+    !value.match.length ||
+    value.match.length > 10
+  )
+    fail(
+      `${source}: quota.match must list 1 to 10 {"field", "pattern"} objects.`,
+    );
+  const quota: Mutable<HarnessQuota> = {
+    from: "output",
+    match: Object.freeze(
+      value.match.map((item, index) =>
+        quotaField(item, `quota.match[${index}]`, source),
+      ),
+    ),
+  };
+  if (value.reset !== undefined)
+    quota.reset = quotaField(value.reset, "quota.reset", source, 1);
+  return Object.freeze(quota);
 }
 
 // Validate one parsed definition. `source` names the file in every refusal.
@@ -292,9 +377,10 @@ export function parseHarnessDefinition(
   const definition: Mutable<HarnessDefinition> = {
     name: value.name,
     start: argv(value.start, "start", source),
-    resume: argv(value.resume, "resume", source),
     permission,
   };
+  if (value.resume !== undefined)
+    definition.resume = argv(value.resume, "resume", source);
   // `resultAllow`: what a read-only session adds so its harness lets it
   // write its result file and nothing else (R96.1), such as Claude Code's
   // `--allowedTools Edit(/{worktree}/.avoozl/result.json)`.
@@ -510,6 +596,8 @@ export function parseHarnessDefinition(
       );
     definition.cost = cost;
   }
+  if (value.quota !== undefined)
+    definition.quota = harnessQuota(value.quota, source);
   return Object.freeze(definition);
 }
 
@@ -581,6 +669,24 @@ export function loadHarnessDefinition({
   if (definition.name !== name)
     fail(`${file}: name is ${definition.name}, but the file is named ${name}.`);
   return Object.freeze({ ...definition, hash: seen });
+}
+
+// Whether a definition is approved on this machine at its current bytes:
+// "approved", "changed" (approved once, differs now) or "unapproved" (never
+// approved, or no file). Reads only.
+export function harnessApproval({
+  configDirectory,
+  name,
+}: {
+  configDirectory: string;
+  name: string;
+}): "approved" | "changed" | "unapproved" {
+  const file = harnessFile(configDirectory, name);
+  const approved = readApprovals(configDirectory)[name];
+  if (!approved || !fs.existsSync(file)) return "unapproved";
+  return approved === harnessDefinitionHash(fs.readFileSync(file))
+    ? "approved"
+    : "changed";
 }
 
 // The definitions in this machine's config, for Settings › Models: each
@@ -785,6 +891,19 @@ function readUnconfined(configDirectory: string): Record<string, unknown> {
   return value;
 }
 
+// Whether this machine lets the definition, at its hash, run a write class
+// with no write roots (harness-unconfined.json).
+export const harnessUnconfined = (
+  configDirectory: string | null | undefined,
+  definition: Partial<Pick<HarnessDefinition, "name" | "hash">>,
+) =>
+  Boolean(
+    configDirectory &&
+      definition.name &&
+      definition.hash &&
+      readUnconfined(configDirectory)[definition.name] === definition.hash,
+  );
+
 // What one session may do (R94.4, R94.5): the definition's value for the
 // permission class, and the folders a write class may write. A read class
 // writes only its temp and result folders. A write class writes the task folder, the temp folder and
@@ -845,11 +964,7 @@ export function harnessPermission(
   if (typeof tmp !== "string" || !path.isAbsolute(tmp))
     fail("A write session needs its own temp folder as an absolute path.");
   if (!definition.writeRoots) {
-    const allowed =
-      configDirectory &&
-      definition.name &&
-      readUnconfined(configDirectory)[definition.name];
-    if (!allowed || allowed !== definition.hash)
+    if (!harnessUnconfined(configDirectory, definition))
       fail(
         `Harness ${definition.name} cannot keep writes in the task folder, so it runs read-only roles only. A person can allow it for write roles on this machine.`,
         409,

@@ -66,6 +66,7 @@ import {
 } from "../specs/labeled-issues.ts";
 import { labeledPullRefusal, type PullReads } from "../specs/labeled-pulls.ts";
 import { claimBranch } from "../workers/claims.ts";
+import { specIssueLines } from "../specs/spec-publication.ts";
 
 const lower = (value: unknown) => String(value).toLowerCase();
 // Whether a client has the reads a labeled issue's check makes.
@@ -497,11 +498,14 @@ export function pullSteps({
           base: entry.base,
           // landing.pr draft opens a draft a person releases (R119.1).
           draft: pr === "draft",
-          body: entry.tasks
-            .flatMap((t) =>
+          // A labeled issue's own Closes, then the spec issue's line
+          // (rule 8.6).
+          body: [
+            ...entry.tasks.flatMap((t) =>
               typeof t === "object" && t.closes ? [`Closes #${t.closes}`] : [],
-            )
-            .join("\n"),
+            ),
+            ...specIssueLines(store, taskIds(entry), target),
+          ].join("\n"),
         });
       }
       if (pull.head?.sha !== entry.commit)
@@ -521,8 +525,29 @@ export function pullSteps({
     async check(candidate, [entry]) {
       if (!entry) return fail("Pull request landing takes one portion.", 500);
       const now = settled(),
-        { pull } = now,
-        { required, results } = await headChecks(candidate, entry.base);
+        { pull } = now;
+      // A head that kept its place after a base merge waits for Avoozl's own
+      // checks on it (§4.23): each task's delivery is verified at the
+      // commit it queued.
+      if (
+        store &&
+        taskIds(entry).some((id) => {
+          const delivery = store.get<{
+            state?: string;
+            commit?: string;
+            landing?: { commit?: string };
+          }>("task_deliveries", id);
+          return (
+            delivery &&
+            !(
+              delivery.state === "verified" &&
+              delivery.landing?.commit === delivery.commit
+            )
+          );
+        })
+      )
+        return { wait: true, reason: "checks", checks: [] };
+      const { required, results } = await headChecks(candidate, entry.base);
       if (!required.length)
         return {
           ok: false,

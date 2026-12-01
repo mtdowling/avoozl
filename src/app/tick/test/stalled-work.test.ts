@@ -6,7 +6,12 @@ import test, { type TestContext } from "node:test";
 import { Store } from "../../store/store.ts";
 import { snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
-import { idleClaims, idleNeedsYou } from "../stalled-work.ts";
+import {
+  idleClaims,
+  idleNeedsYou,
+  untakenNeedsYou,
+  untakenStarts,
+} from "../stalled-work.ts";
 
 const HOUR = 3_600_000;
 const ago = (hours: number) =>
@@ -38,6 +43,36 @@ function setup(t: TestContext) {
   });
   return store;
 }
+
+test("a Kiro Crew start no executor took past the bound shows in Needs you", (t) => {
+  // Nearby inputs: a fresh start, a claimed one, and a process start.
+  const store = setup(t);
+  const start = (
+    id: string,
+    hours: number,
+    extra: Record<string, unknown> = {},
+  ) =>
+    store.put("session_requests", {
+      id,
+      kind: "start",
+      executor: "kirocrew",
+      state: "pending",
+      requestedAt: ago(hours),
+      request: { task: id, role: "worker" },
+      ...extra,
+    });
+  start("old", 1);
+  start("fresh", 0.1);
+  start("taken", 1, { state: "claimed" });
+  start("child", 1, { executor: "process" });
+  assert.deepEqual(
+    untakenStarts(store).map((s) => s.task),
+    ["old"],
+  );
+  const [row] = untakenNeedsYou(store);
+  assert.equal(row.id, "untaken-start:old");
+  assert.match(row.detail, /press Sync on the Avoozl app page/);
+});
 
 test("an own claim with no session, report or delivery change past the bound is idle", (t) => {
   // Nearby inputs: an own claim whose session moved lately, another

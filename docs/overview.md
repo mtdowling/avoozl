@@ -111,15 +111,15 @@ The page has seven views, in this order in the nav. It opens on Insights.
 </picture>
 
 - **Insights:** a read-only home. A strip of what waits (Needs you, In
-  flight, Ready, Main, Autopilot), each spec's burndown, tasks finished per
-  day, lead time per task, time per stage, review rounds, rework and the saved
+  flight, Ready, Main, Autopilot), tasks finished per day, lead time per task, time per stage, review rounds, rework and the saved
   retros. See [Insights](flow.md#insights).
 - **Specs:** the spec list and each spec's details.
 - **Graph:** the dependency graph of a spec, an epic or every spec. Select a
   task to see its internal Worker → Checks → Review → Land execution stages;
   those stages are not extra dependency edges.
-- **In flight:** live sessions, claim branches, this machine's lanes,
-  integration branches and the delivery columns.
+- **In flight:** two pages in the nav. Sessions shows live sessions, claim
+  branches and integration branches. Lanes shows this machine's lanes and
+  the delivery columns.
 - **Needs you:** Decisions, where a worker handed work back, a spec or issue
   was edited by hand, or a task needs your choice.
 - **Activity:** who did what in this workspace, from the page, the CLI, MCP,
