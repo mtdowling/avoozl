@@ -20,6 +20,9 @@ import { Hint } from './ui/Hint'
 import { Box } from './ui/Box'
 import { PlainLink, PlainTextarea } from './ui/Plain'
 import { Glyph } from './ui/Glyph'
+import { workerStateText } from '../../../../src/app/delivery/worker-state-text.ts'
+import { duration as elapsed } from '../../../../src/app/insights/format.ts'
+import type { WorkerState } from '../../../../src/app/delivery/worker-state.ts'
 
 // One word per role, so every badge fits the one fixed role column.
 const ROLE_LABEL: Record<string, string> = { worker: 'Worker', checks: 'Checks' }
@@ -196,17 +199,70 @@ function SendMessage({ title, onSend, onClose }: { title: string; onSend: (text:
   )
 }
 
+// A timed wait's state (stalled-workers §D3, §D10): the chip, then
+// `{label} · {elapsed}`, then the cause and the next action.
+function WaitState({ state, now }: { state: WorkerState; now: number }) {
+  const text = workerStateText(state, { now })
+  return (
+    <Box data-worker-state={state.state} as="span" mt="1" block size="xs">
+      <Badge variant={state.state === 'wait-held' ? 'warning' : 'info'} small>
+        {text.label}
+      </Badge>{' '}
+      <Hint size="xs">
+        {text.label} · {elapsed((now - Date.parse(state.since)) / 1000)}
+      </Hint>
+      <Hint size="xs" block data-worker-state-text>
+        {text.cause} {text.next}
+      </Hint>
+    </Box>
+  )
+}
+
+// Wake now (stalled-workers SW6.7): a person's; the next tick wakes the task.
+function WakeNow({ title, held, onWake }: { title: string; held: boolean; onWake: () => Promise<void> }) {
+  const [state, setState] = useState<{ kind: 'idle' | 'waking' | 'woken' } | { kind: 'error'; message: string }>({ kind: 'idle' })
+  const wake = async () => {
+    setState({ kind: 'waking' })
+    try {
+      await onWake()
+      setState({ kind: 'woken' })
+    } catch (error) {
+      setState({ kind: 'error', message: errorMessage(error) })
+    }
+  }
+  if (state.kind === 'woken')
+    return (
+      <Hint role="status" size="xs" data-wake-state="woken">
+        {held ? 'Woken; it starts when the hold ends' : 'Wakes on the next tick'}
+      </Hint>
+    )
+  return (
+    <>
+      <SmallBtn primary disabled={state.kind === 'waking'} onClick={() => void wake()} attrs={{ 'aria-label': `Wake now: ${title}`, 'data-wake-now': true }}>
+        {state.kind === 'waking' ? 'Waking…' : 'Wake now'}
+      </SmallBtn>
+      {state.kind === 'error' && (
+        <Hint role="alert" size="xs" data-wake-state="error">
+          {state.message}
+        </Hint>
+      )}
+    </>
+  )
+}
+
 export function InFlightRow({
   row,
   now,
   onInfo,
   onSend,
+  onWake,
   workspaceId = null,
 }: {
   row: InFlight
   now: number
   onInfo: () => void
   onSend?: (text: string) => Promise<void>
+  onWake?: () => Promise<void>
   workspaceId?: string | null
 }) {
   const [writing, setWriting] = useState(false)
@@ -231,7 +287,9 @@ export function InFlightRow({
             {row.focus}
           </Hint>
         )}
-        {processRow ? (
+        {row.waiting ? (
+          <WaitState state={row.waiting} now={now} />
+        ) : processRow ? (
           <Hint size="xs" block data-process-status>
             {child ? processLine(child) : 'process · no supervisor record'} · {row.model ?? 'model not named'} · on {machine} · running {duration(row.startedAt, now)}
           </Hint>
@@ -277,7 +335,9 @@ export function InFlightRow({
         {processRow && onSend && (
           <IconBtn icon={MessageSquare} label={`Send message to the ${row.role} for ${row.title}`} tooltip="Send message" onClick={() => setWriting((open) => !open)} />
         )}
-        {processRow ? (
+        {row.waiting ? (
+          onWake && <WakeNow title={row.title} held={row.waiting.state === 'wait-held'} onWake={onWake} />
+        ) : processRow ? (
           <>
             <SmallBtn onClick={() => logRef.current?.focus()} attrs={{ 'aria-label': `View worker log for ${row.title}` }}>
               View worker log
@@ -338,6 +398,13 @@ export default function InFlightSessions({ workspaceId }: { workspaceId: string 
                 now={now}
                 workspaceId={workspaceId}
                 onInfo={() => drawer.openTask(row.taskId)}
+                onWake={
+                  workspaceId && row.waiting
+                    ? async () => {
+                        await views.wake(workspaceId, row.taskId)
+                      }
+                    : undefined
+                }
                 onSend={
                   workspaceId && row.session.executor === 'process'
                     ? async (text) => {

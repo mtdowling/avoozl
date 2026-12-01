@@ -4,6 +4,7 @@
 import type { AppApi } from '@kirocrew/app-sdk'
 import { COMMAND_PATH } from './workspace-api.ts'
 import type { HighRiskStep } from './settings-api.ts'
+import type { WorkerState } from '../../../../src/app/delivery/worker-state.ts'
 
 // A task's owner as every view reports it (R28.5).
 export interface TaskOwner {
@@ -280,6 +281,9 @@ export interface DeliveryItem extends TaskOwner {
   deliveries: Record<string, unknown>[]
   rounds?: ReviewRound[]
   worktrees: Record<string, unknown>[]
+  // A timed wait with no live session (stalled-workers §D10): In flight
+  // shows it as one row with Wake now.
+  waiting?: WorkerState | null
   // Branch, pull request, checks and landed commit from stored records
   // (R92.1-R92.3); older backends omit it.
   links?: TaskLinks | null
@@ -553,6 +557,8 @@ export function viewsClient(api: AppApi) {
       run<{ pr: number; commit: string }>('landing.merge', at, workspaceId),
     // Retry a delivery waiting on a decision, dismissing the named findings.
     retry: (workspaceId: string, taskId: string, dismiss: { finding: string; reason: string }[] = []) => run<unknown>('delivery.retry', { taskId, dismiss }, workspaceId),
+    // Wake now (stalled-workers SW6.7): a person's; the next tick wakes it.
+    wake: (workspaceId: string, taskId: string) => run<{ taskId: string; wokenAt: string }>('delivery.wake', { taskId }, workspaceId),
     // Content rules (design §4.9): read the matched line again from its
     // source (never stored), and allow one blocked write once, with a reason.
     showContentLine: (workspaceId: string, id: string) => run<{ id: string; line: number | null; text: string | null; reason?: string }>('content.show', { id }, workspaceId),

@@ -17,6 +17,7 @@ import {
   type TaskLinks,
 } from './views-api.ts'
 import { TONE } from './ui/tones.ts'
+import type { WorkerState } from '../../../../src/app/delivery/worker-state.ts'
 
 // Sessions In flight no longer shows: closed, lost, or gone (Kiro Crew no
 // longer holds it; Needs you asks a person about it).
@@ -80,6 +81,8 @@ export interface InFlight {
   remote?: RemoteWorker
   // A worker start queued and not bound yet.
   starting?: boolean
+  // A task in a timed wait with no live session (stalled-workers §D10).
+  waiting?: WorkerState
   // The task's branch, pull request and checks (R92.6); null when the
   // backend sent none.
   links: TaskLinks | null
@@ -213,6 +216,22 @@ function startingRow(item: DeliveryItem, links: TaskLinks | null): InFlight {
   }
 }
 
+// A task in a timed wait with no live session: one row with its state, so
+// Wake now has a place (stalled-workers §D10).
+function waitingRow(item: DeliveryItem, waiting: WorkerState, links: TaskLinks | null): InFlight {
+  const attempt = item.sessions.filter((s) => s.role === 'worker').length
+  return {
+    ...startingRow(item, links),
+    slot: `waiting:${item.id}`,
+    attempt,
+    lastAt: waiting.since,
+    status: waiting.state,
+    session: { slot: '', role: 'worker', attempt, title: null, status: waiting.state, statusAt: waiting.since, boundAt: null, link: null },
+    starting: false,
+    waiting,
+  }
+}
+
 export function summarize(input: {
   graph: Graph | null
   delivery: DeliveryItem[] | null
@@ -272,8 +291,9 @@ export function summarize(input: {
       href: issueHref(item),
     })
 
+  // A waiting task's ended chat gives way to its one waiting row.
   const running = (allDelivery ?? [])
-    .filter((item) => !item.complete)
+    .filter((item) => !item.complete && !item.waiting)
     .map((item) => ({ id: item.id, title: item.title, sessions: item.sessions.filter((s) => !ENDED.has(s.status ?? '')) }))
     .filter((item) => item.sessions.length > 0)
 
@@ -307,6 +327,7 @@ export function summarize(input: {
         .filter((item) => !item.complete && item.starting && !item.sessions.some((s) => !ENDED.has(s.status ?? '')))
         .map((item) => startingRow(item, linksOf.get(item.id) ?? null)),
     )
+    .concat((allDelivery ?? []).flatMap((item) => (!item.complete && item.waiting ? [waitingRow(item, item.waiting, linksOf.get(item.id) ?? null)] : [])))
     .sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''))
 
   const wave = graph ? waves(graph) : new Map<string, number>()

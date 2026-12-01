@@ -1,5 +1,6 @@
-// Task stall-2.4 (stalled-workers SW9.1, §D12): each worker state of §D3
-// that a session reaches, on both executors, through the tick. Each test
+// Tasks stall-2.4 and stall-5.5 (stalled-workers SW9.1, §D12): each worker
+// state of §D3 that a session or a timed wait reaches, on both executors,
+// through the tick. Each test
 // reads the state's words and asserts what the tick did: the continue sent,
 // the one attempt opened, or nothing. One test per rule; each lists the
 // nearby inputs it checks.
@@ -19,7 +20,13 @@ import { git, leaf, originCheckout } from "../../test/delivery-fixture.ts";
 import { loopOn, snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { found, type TickResult } from "../../test/view-shapes.ts";
-import { workerState, type Checkpoint } from "../worker-state.ts";
+import { WAIT_HOLDS } from "../../test/wait-holds.ts";
+import { FakeGitHub } from "../../test/fake-github.ts";
+import {
+  workerState,
+  type Checkpoint,
+  type WorkerState,
+} from "../worker-state.ts";
 import { clock as clockAt, workerStateText } from "../worker-state-text.ts";
 
 // The tick starts and lands work only with the server loop on.
@@ -34,6 +41,7 @@ interface Delivery {
   continues?: Continues;
   updatedAt?: string;
   attempts?: { vanished?: boolean }[];
+  wait?: { until: string; reason: string; hold?: string };
 }
 
 const MINUTE = 60_000;
@@ -48,13 +56,20 @@ const EXECUTORS = ["kirocrew", "process"] as const;
 type Executor = (typeof EXECUTORS)[number];
 
 // An isolated workspace whose repository `app` is a clone of a bare remote.
-function setup(t: TestContext) {
+// `github` is the tick's GitHub; left out, the default client, which reads
+// nothing for a workspace with no GitHub names or published spec issues.
+function setup(t: TestContext, github?: FakeGitHub) {
   const root = temporaryDirectory("avoozl-worker-state-"),
     { checkout } = originCheckout(root);
   const store = new Store(path.join(root, "workspace.sqlite"));
   t.after(() => store.close());
-  store.initialize({ ...snapshot(), tasks: [leaf("a")], edges: [] });
+  store.initialize({
+    ...snapshot(),
+    tasks: [leaf("a", { planId: "plan-1" })],
+    edges: [],
+  });
   store.put("repositories", { id: "app", root: checkout, baseBranch: "main" });
+  store.put("plans", { id: "plan-1", spec: "parser" });
   const { stallMinutes, continueMinutes, continueMaxMinutes } = LIMITS;
   fs.writeFileSync(
     path.join(root, ".avoozl.json"),
@@ -71,7 +86,17 @@ function setup(t: TestContext) {
       },
     }),
   );
-  return { store, ops: new Operations(store, { workspaceRoot: root }) };
+  return {
+    store,
+    ops: new Operations(store, {
+      workspaceRoot: root,
+      // Stop the line's full stop asks the executors to stop; the fakes do.
+      sessionStopper: async () => {},
+      ...(github ? { github } : {}),
+    }),
+    // With no settings file the tick has no delivery policy: Autopilot off.
+    autopilotOff: () => fs.rmSync(path.join(root, ".avoozl.json")),
+  };
 }
 
 // One cron tick and what it newly asked the executors for: each continue
@@ -185,8 +210,13 @@ async function quiet(ops: Operations, store: Store, why: string) {
 }
 
 // A worker that ran a while: bound at `minutes` ago, read working.
-async function running(t: TestContext, kind: Executor, minutes: number) {
-  const { store, ops } = setup(t),
+async function running(
+  t: TestContext,
+  kind: Executor,
+  minutes: number,
+  github?: FakeGitHub,
+) {
+  const { store, ops, autopilotOff } = setup(t, github),
     fake = executor(store, ops, kind);
   assert.deepEqual((await tick(ops, store)).starts, [["a", 1]]);
   const tree = await ops.execute<{ path: string }>("worktree.prepare", {
@@ -195,7 +225,13 @@ async function running(t: TestContext, kind: Executor, minutes: number) {
   await fake.bind("w1");
   await fake.read("w1", "working");
   update(store, "w1", { boundAt: ago(minutes) });
-  return { store, ops, fake, head: git(tree.path, "rev-parse", "HEAD") };
+  return {
+    store,
+    ops,
+    fake,
+    autopilotOff,
+    head: git(tree.path, "rev-parse", "HEAD"),
+  };
 }
 
 for (const kind of EXECUTORS) {
@@ -390,4 +426,103 @@ for (const kind of EXECUTORS) {
     );
     await quiet(ops, store, "no third attempt");
   });
+}
+
+const REASON = "Check the hardware rig result after 2 p.m.";
+
+// A worker that reported a wait until an hour from now and whose session
+// then ended: the tick records the task `waiting` and opens nothing. The
+// tick's GitHub has the spec's issue #7, assigned to someone else, which a
+// hold publishes.
+async function waiting(t: TestContext, kind: Executor) {
+  const github = new FakeGitHub();
+  github.created.push({
+    id: 7,
+    node_id: "I_7",
+    number: 7,
+    repository: "app",
+    state: "open",
+    labels: [],
+    title: "Parser",
+    body: "",
+    html_url: "https://github.com/o/app/issues/7",
+    assignees: [{ login: "someone" }],
+  });
+  const run = await running(t, kind, 5, github),
+    { store, ops, fake } = run,
+    until = new Date(Date.now() + 60 * MINUTE).toISOString();
+  await ops.execute(
+    "session.report",
+    { taskId: "a", kind: "wait", until, text: REASON },
+    undefined,
+    { caller: { sessionKey: "dashboard:w1" } },
+  );
+  await fake.read("w1", "idle");
+  // The tick records the waiting attempt, and sends and opens nothing.
+  const acted = await tick(ops, store);
+  assert.deepEqual([acted.sends, acted.starts], [[], []]);
+  assert.equal(delivery(store)?.state, "waiting");
+  return { ...run, until };
+}
+
+// The row In flight shows for the waiting task: delivery.view's state with
+// no live session, and its words.
+async function waitRow(ops: Operations) {
+  const view = await ops.execute<{
+      items: { id: string; waiting?: WorkerState | null }[];
+    }>("delivery.view", {}),
+    state = found(view.items.find((item) => item.id === "a")?.waiting, "wait");
+  return { state, text: workerStateText(state, { now: Date.now() }) };
+}
+
+// The wake time passed a minute ago.
+function due(store: Store) {
+  const row = found(delivery(store), "delivery");
+  store.put("task_deliveries", {
+    ...row,
+    wait: { ...found(row.wait, "wait"), until: ago(1) },
+  });
+  return found(delivery(store)?.wait, "wait").until;
+}
+
+for (const kind of EXECUTORS) {
+  test(`${kind}: a waiting worker reads Waiting, and the tick wakes it at the wake time or on Wake now`, async (t) => {
+    // Nearby inputs: before the wake time, at it, and a person's wake long
+    // before it.
+    const { store, ops, until } = await waiting(t, kind);
+    assert.deepEqual((await waitRow(ops)).text, {
+      label: "Waiting",
+      cause: `Worker is waiting: ${REASON}`,
+      next: `Resuming at ${clock(until)}, or when you press Wake now.`,
+    });
+    await quiet(ops, store, "nothing wakes before the wake time");
+    due(store);
+    assert.deepEqual((await tick(ops, store)).starts, [["a", 2]], "woken");
+    assert.equal(delivery(store)?.wait, undefined);
+  });
+
+  test(`${kind}: Wake now wakes a waiting worker on the next tick`, async (t) => {
+    const { store, ops } = await waiting(t, kind);
+    await ops.execute("delivery.wake", { taskId: "a" }, undefined, {
+      local: true,
+      person: true,
+    });
+    assert.equal((await waitRow(ops)).state.state, "waiting");
+    assert.deepEqual((await tick(ops, store)).starts, [["a", 2]], "woken");
+  });
+
+  for (const [hold, setUp] of WAIT_HOLDS)
+    test(`${kind}: a due wait held by "${hold}" reads Waiting, held, and the tick does not wake it`, async (t) => {
+      const { store, ops, autopilotOff } = await waiting(t, kind);
+      await setUp({ store, ops, repository: "app", autopilotOff });
+      const at = due(store);
+      for (let i = 0; i < 2; i++) await quiet(ops, store, `held tick ${i}`);
+      assert.equal(delivery(store)?.state, "waiting");
+      assert.equal(delivery(store)?.wait?.hold, hold);
+      assert.deepEqual((await waitRow(ops)).text, {
+        label: "Waiting, held",
+        cause: `Worker is waiting: ${REASON}`,
+        next: `Wake-up was due at ${clock(at)}. Held: ${hold}.`,
+      });
+    });
 }

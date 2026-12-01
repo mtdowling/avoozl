@@ -246,6 +246,60 @@ A review session gets the same time box. When it expires with no verdict,
 Avoozl ends that review and opens a new one, whether or not it can read the
 session, since a review changes no code. A worker is never replaced this way.
 
+### Timed waits
+
+A worker that must wait on something outside the repository, such as a
+hardware test result, reports a timed wait from its worktree:
+
+```sh
+avoozl runner report task-1 wait --until 2026-11-24T14:00:00-06:00 --text "Check the hardware test result after 2 p.m."
+```
+
+A `process` child writes the same in its result file:
+
+```json
+{
+  "state": "waiting",
+  "text": "Check the hardware test result after 2 p.m.",
+  "until": "2026-11-24T14:00:00-06:00"
+}
+```
+
+The time needs a zone, must be in the future, and may be at most
+`waitMaxHours` ahead. The reason may be at most 300 characters. Avoozl refuses
+any other wait and says why. A wait ends the attempt as `waiting`, which
+counts against no retry or continue bound, and the lane takes other work once
+the session has ended.
+
+The task keeps its claim branch and lease. Avoozl writes the wait into the
+lease commit after the claim's own lines, and copies both lines on every
+renewal until the wake:
+
+```text
+Lease parser/p-2 generation 1
+
+Start: 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
+Task: Report unknown tokens
+Done: An unknown token is reported with its line and column
+Wait: 2026-11-24T20:00:00Z
+Reason: Check the hardware test result after 2 p.m.
+```
+
+`Wait` is in UTC. The pre-push content rules check the `Reason` line, because
+the lease commit is pushed. `avoozl rebuild` reads the wait back from the
+newest lease commit.
+
+In flight shows the task as one row, **Waiting**, with its reason and wake
+time. At the wake time, or when you press **Wake now** or run
+`avoozl wake task-1`, the next tick opens one new attempt in the same worktree.
+Its brief quotes the wait reason and the last report as data. Only a person
+wakes a task: the same call over MCP or from an agent session is refused.
+
+A wake waits while the task is held: its spec is stopped, the line is stopped,
+Autopilot is off, the spec changed since the lease or is not approved, or its
+spec issue is assigned to someone else. The row then reads **Waiting, held**
+and names the hold.
+
 ### Stalled work
 
 Work can stop moving while nothing fails. Avoozl shows two such stalls in

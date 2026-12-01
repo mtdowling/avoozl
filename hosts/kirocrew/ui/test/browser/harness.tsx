@@ -1207,6 +1207,56 @@ if (query.get('page') === 'app' && query.get('links') === '1') {
     contentReports: [],
   }))
 }
+// &wait=1: Home's In flight with two tasks in a timed wait and no live
+// session (stalled-workers §D10): one waiting, one held by Stop the line.
+// Wake now's calls are kept on window.__woken. Names are made up.
+if (query.get('page') === 'app' && query.get('wait') === '1') {
+  const minutes = (n: number) => new Date(Date.now() + n * 60000).toISOString()
+  const rows: [string, string, Record<string, unknown>][] = [
+    ['m3', 'Sync pantry items between devices', { state: 'waiting', since: minutes(-40), nextAt: minutes(80), reason: 'Check the hardware rig result after 2 p.m.' }],
+    ['s4', 'Keep the shopping list in sync', { state: 'wait-held', since: minutes(-150), nextAt: minutes(-30), reason: 'Wait for the vendor API key', hold: 'Stop the line' }],
+  ]
+  answer('graph.view', () => mealPlannerGraph(rows.map(([id, title]) => meal(id, title))))
+  answer('delivery.view', () => ({
+    revision: 1,
+    items: rows.map(([id, title, waiting]) => ({
+      id,
+      title,
+      status: 'running',
+      complete: false,
+      repository: 'recipe-box',
+      authority: 'local',
+      evidence: [],
+      integration: null,
+      pullRequests: [],
+      deliveries: [{ state: 'waiting', updatedAt: waiting.since }],
+      worktrees: [],
+      issue: null,
+      sessions: [
+        {
+          slot: `chat-${id}`,
+          role: 'worker',
+          attempt: 1,
+          title: null,
+          status: 'idle',
+          statusAt: waiting.since,
+          boundAt: minutes(-90),
+          crew: 'local',
+          executor: 'kirocrew',
+          link: `/chat?sid=chat-${id}`,
+        },
+      ],
+      waiting,
+    })),
+    contentReports: [],
+  }))
+  answer('delivery.wake', (body) => {
+    const input = body.input as { taskId: string }
+    const win = window as unknown as { __woken?: string[] }
+    win.__woken = [...(win.__woken ?? []), input.taskId]
+    return { taskId: input.taskId, wokenAt: new Date().toISOString() }
+  })
+}
 // ?page=app&direct=1: direct links (spec direct-links). In flight holds a
 // local chat, a Remote Crew chat, a crew that does not answer, a `process`
 // worker's log and a start not bound yet. Needs you answers a notice's link: &decision=LinkedDecision01

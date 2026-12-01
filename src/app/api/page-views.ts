@@ -21,6 +21,7 @@ import { specTasks } from "../specs/spec-tasks.ts";
 import { FINAL_STATUSES } from "../sessions/session-bindings.ts";
 import {
   busyTaskIds,
+  DELIVERY_DEFAULTS,
   decisionText,
   deliveryFindings,
   dispatchOrder,
@@ -28,6 +29,7 @@ import {
   startNowIds,
 } from "../delivery/delivery.ts";
 import type { Closure, Delivery, Finding } from "../delivery/delivery.ts";
+import { workerState } from "../delivery/worker-state.ts";
 import { sessionUrl } from "../tick/notifications.ts";
 import { processSessionDetails } from "../executors/process-view.ts";
 import { attemptDestination } from "./direct-links.ts";
@@ -290,6 +292,18 @@ function statusWithoutSession(
     !live.has(task.id) &&
     !claimed.has(task.id)
     ? task.status
+    : null;
+}
+
+// A task in a timed wait with no live session (stalled-workers §D10): its
+// worker state, which In flight shows as one row with Wake now. The wait
+// state reads no setting, so the defaults stand in for the limits.
+function waitingState(rows: DeliveryRow[] | undefined, live: boolean) {
+  const wait = rows?.find((row) => row.state === "waiting")?.wait as
+    | Delivery["wait"]
+    | undefined;
+  return wait && !live
+    ? workerState({ wait, hold: wait.hold }, DELIVERY_DEFAULTS, Date.now())
     : null;
 }
 
@@ -1111,6 +1125,7 @@ export function deliveryView(
       deliveries: deliveries.get(id) || [],
       rounds: (deliveries.get(id) || []).flatMap(reviewRounds),
       worktrees: worktrees.get(id) || [],
+      waiting: waitingState(deliveries.get(id), live.has(id)),
       links: taskLinkSets[id] ?? null,
       needsYou: needsYou(task),
       // The $spent / $cap chip (§4.17).
