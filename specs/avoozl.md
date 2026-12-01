@@ -1567,7 +1567,9 @@ pressing merge.
    never force push, never use `--admin`, and never bypass a required
    review or check.
 5. Landing SHALL be serialized per base branch through one queue, using the
-   work lock (`withWorkLock`, `src/app/git/git.ts`). Stop the line SHALL
+   work lock (`withWorkLock`, `src/app/git/git.ts`). A merge GitHub makes
+   for `pr` landing SHALL wait only for integration and another landing of
+   that base, never for a check run. Stop the line SHALL
    pause the queue; a paused queue SHALL keep its order.
 6. WHEN a merge of the base into the task branch conflicts THEN Avoozl SHALL
    send the conflict to the same worker with the list of conflicted files.

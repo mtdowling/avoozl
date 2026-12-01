@@ -312,6 +312,28 @@ test("a lane whose chat a person closed pauses, shows in Needs you, and opens ag
   );
 });
 
+test("a lane whose binding Avoozl closed itself stays free", (t) => {
+  // Nearby input: the same closed chat binding without a reason pauses it.
+  const { store } = setup(t, { tasks: [leaf("a")] });
+  const policy = { concurrency: 1, reviewerLanes: 0 },
+    binding = {
+      id: "c-w1",
+      slot: "c-w1",
+      taskId: "a",
+      role: "worker",
+      lane: "worker-1",
+      status: "closed",
+      boundAt: "2026-01-01T00:00:00Z",
+    };
+  store.put("session_bindings", { ...binding, closedFor: "task-gone" });
+  assert.deepEqual(observeLanes(store, policy, "ws"), []);
+  store.put("session_bindings", binding);
+  assert.deepEqual(
+    observeLanes(store, policy, "ws").map((lane) => lane.id),
+    ["worker-1"],
+  );
+});
+
 test("a process lane whose child exited stays free", (t) => {
   // Nearby input: the same closed status on a chat binding pauses the lane.
   const { store } = setup(t, { tasks: [leaf("a")] });

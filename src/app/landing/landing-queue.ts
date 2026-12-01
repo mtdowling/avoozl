@@ -152,6 +152,12 @@ interface BatchOptions {
 interface LandOptions extends BatchOptions {
   onStep?: (step: string, entries: QueueEntry[]) => unknown;
   bisect?: boolean;
+  // The work lock the land step takes. `integration` (the default) waits
+  // for every other lock on the repository, as a local ref move must. A
+  // merge GitHub makes moves no local ref, so pull request landing takes
+  // `landing`, which waits only for integration and another landing of the
+  // same base: a check run in another worktree no longer holds it back.
+  lockKind?: "integration" | "landing";
 }
 
 const queueId = (repositoryId: string, base: string) =>
@@ -690,7 +696,11 @@ export async function landNext(
     try {
       outcome = await withWorkLock(
         store,
-        { id: `landing:${key}`, repositoryId, kind: "integration" },
+        {
+          id: `landing:${key}`,
+          repositoryId,
+          kind: options.lockKind ?? "integration",
+        },
         async () => {
           const now = await steps.readBase();
           if (now !== baseHead) return { state: "base-moved", baseHead: now };
