@@ -394,6 +394,7 @@ function pullTask(
       event: verdict.event,
       ...(kept.pushed?.length ? { pushed: kept.pushed } : {}),
       ...(kept.runAnyway ? { runAnyway: kept.runAnyway } : {}),
+      ...(kept.gate ? { gate: kept.gate } : {}),
     },
     // A writer's label is the approval: the definition is pinned here.
     approvedSource: { hash, text },
@@ -566,6 +567,8 @@ export async function readLabeledPulls(
               ? `${gate}${verdict.hold ? "" : runAnywayLine(id, verdict.head)}`
               : null,
             now,
+            // Only a run gate hold waits for Run anyway, so only it notifies.
+            gate && !verdict.hold ? { gate: { reason: gate, since: now } } : {},
           ),
         );
       }
@@ -703,6 +706,7 @@ export function runAnyway(
     const found = data.tasks.find((t) => t.id === id);
     if (!found?.labeledPull) return;
     found.labeledPull.runAnyway = head;
+    delete found.labeledPull.gate;
     delete found.decision;
     found.updatedAt = new Date().toISOString();
   });

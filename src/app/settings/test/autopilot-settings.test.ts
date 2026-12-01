@@ -30,6 +30,7 @@ interface Settings {
     stallMinutes?: number;
     waitMaxHours?: number;
     quotaRetryMinutes?: number;
+    runGateRemindMinutes?: number;
   };
   loop: { run: string[]; every?: string } | null;
   hash: string;
@@ -107,6 +108,7 @@ test("Autopilot saves the time box and the recovery settings", async (t) => {
     stallMinutes: 45,
     waitMaxHours: 24,
     quotaRetryMinutes: 90,
+    runGateRemindMinutes: 120,
   };
   const saved = await update({
     expectedHash: (await get()).hash,
@@ -135,6 +137,7 @@ test("the recovery settings have SW8.1's defaults and bounds", () => {
     stallMinutes: [30, 5, 1440],
     waitMaxHours: [72, 1, 720],
     quotaRetryMinutes: [60, 5, 1440],
+    runGateRemindMinutes: [60, 5, 1440],
   } as const;
   for (const [key, [fallback, min, max]] of Object.entries(bounds)) {
     assert.equal(DELIVERY_DEFAULTS[key as keyof typeof bounds], fallback);

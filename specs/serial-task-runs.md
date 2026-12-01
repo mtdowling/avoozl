@@ -162,7 +162,7 @@ GitHub API. Task IDs start with `str-`.
 
 ### Phase 1: Workflow rules
 
-- [ ] `str-1.1` Write serial runs into Workflow v1 [SR7.1, SR7.2, SR7.3] (§D2)
+- [x] `str-1.1` Write serial runs into Workflow v1 [SR7.1, SR7.2, SR7.3] (§D2)
   - `docs/github-workflow.md` section 23 states SR1 to SR5 in RFC 2119 words, and Optional parts has a Serial runs row
   - Rule 15 gains SR7.2 as rule 15.11, and no other rule changes its number
   - `docs/glossary.md` defines serial run and run member

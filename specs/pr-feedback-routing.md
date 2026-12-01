@@ -1087,7 +1087,7 @@ specs.
 
 ### Phase 4: Answers and view
 
-- [ ] `pf-4.1` Take the worker's answers and raise scope conflicts [PF5, PF6.5] (§D8)
+- [x] `pf-4.1` Take the worker's answers and raise scope conflicts [PF5, PF6.5] (§D8)
   - Tests: `runner report TASK done --feedback FILE` and a result file's `feedback` list record each answer on its item
   - An entry for an item not delivered to the task is refused, and `scope` without a `suggestion` is refused
   - Each `scope` entry makes one Needs you row with the item's text, link and suggestion, once per task and item
