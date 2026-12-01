@@ -79,8 +79,9 @@ import {
   goneSettled,
   listSessionBindings,
   endingAt,
-  checkInStep,
-  unansweredCheckIns,
+  continueStep,
+  unansweredContinues,
+  type Continues,
 } from "../sessions/session-bindings.ts";
 import { queryTasks, statusComplete } from "../../query.ts";
 import { rankKeys } from "../specs/ranking.ts";
@@ -160,12 +161,12 @@ interface PlanRef {
   files?: Record<string, string>;
   [key: string]: unknown;
 }
-// A check-in request a session got, and when a person was told.
-interface CheckIn {
-  slot?: string;
-  count?: number;
+// A Needs you row's checkpoint (stalled-workers §D9.4): the worktree's head
+// and the attempt's last report, read when the decision opened.
+interface Checkpoint {
+  commit?: string;
+  report?: string;
   at?: string;
-  notifiedAt?: string;
 }
 // The wall-clock time box of one worker session.
 interface Timebox {
@@ -217,8 +218,9 @@ export interface Delivery {
   cause?: string;
   decisionNotifiedAt?: string;
   questionNotified?: string;
-  checkIn?: CheckIn;
-  reviewCheckIns?: Record<string, CheckIn>;
+  continues?: Continues;
+  checkpoint?: Checkpoint;
+  reviewCheckIns?: Record<string, Continues>;
   timebox?: Timebox;
   rebases?: unknown[];
   updatedAt?: string;
@@ -1303,22 +1305,27 @@ const reviewRoundsSince = (delivery: Delivery, attempts: DeliveryAttempt[]) =>
 // The next attempt resumes on the same worktree with a fresh retry budget.
 // `dismiss: [{finding, reason}]` closes open review findings by reference
 // (R37.6), recorded with who dismissed them.
-// Whether the task's worktree still exists and is at `commit`.
-async function worktreeAt(store: Store, task: Task, commit: unknown) {
-  const worktree = store.get<Worktree>("task_worktrees", task.id),
+// HEAD of the task's worktree, or null when it is gone or unreadable.
+async function worktreeHead(store: Store, taskId: string) {
+  const worktree = store.get<Worktree>("task_worktrees", taskId),
+    task = store.read().tasks.find((t) => t.id === taskId),
     repository = store.get<Repository>(
       "repositories",
-      worktree?.repository || taskRepository(task),
+      worktree?.repository || (task ? taskRepository(task) : ""),
     );
-  if (!worktree?.path || !repository?.root || !commit) return false;
+  if (!worktree?.path || !repository?.root) return null;
   try {
-    const head = await taskGit(worktree.path, ["rev-parse", "HEAD"], {
+    return await taskGit(worktree.path, ["rev-parse", "HEAD"], {
       checkout: repository.root,
     });
-    return head === commit;
   } catch {
-    return false;
+    return null;
   }
+}
+
+// Whether the task's worktree still exists and is at `commit`.
+async function worktreeAt(store: Store, task: Task, commit: unknown) {
+  return Boolean(commit) && (await worktreeHead(store, task.id)) === commit;
 }
 
 export async function retryDelivery(
@@ -1373,8 +1380,15 @@ export async function retryDelivery(
         sameCommit !== null &&
         delivery.decisionStage === "integration" &&
         delivery.commit === sameCommit,
-      { decisionNotifiedAt, decisionStage, cause, checkIn, timebox, ...rest } =
-        delivery,
+      {
+        decisionNotifiedAt,
+        decisionStage,
+        cause,
+        continues,
+        checkpoint,
+        timebox,
+        ...rest
+      } = delivery,
       next = {
         ...rest,
         ...(dismiss.length
@@ -1426,15 +1440,26 @@ const identityRefusedSince = (store: Store, binding: SessionBinding) => {
   return Boolean(at && Date.parse(at) >= Date.parse(binding.boundAt));
 };
 
-// Record each attempt's outcome once, and plan check-ins, time boxes and
+// The continue a session whose turn ended gets (stalled-workers §D4): a
+// chat's message, or a child's resume prompt.
+const continueText = (binding: SessionBinding, taskId: string) =>
+  binding.executor === "process"
+    ? `Avoozl task ${taskId}: your run ended before you wrote .avoozl/result.json. Continue in the same folder, then write the result file as your brief says.`
+    : `Avoozl task ${taskId}: your turn ended before a done report. Continue in the same worktree. When you reach a stopping point, report done, blocked, question or wait.`;
+
+// Record each attempt's outcome once, and plan continues, time boxes and
 // notifications for the script. Writes only on a new outcome or an intent the
 // script will carry out (`script` is true only when the caller is the cron that
 // sends them).
-export function reconcileDeliveries(
+export async function reconcileDeliveries(
   store: Store,
   policy: Pick<
     DeliveryPolicy,
-    "retries" | "timeboxMinutes" | "continueMinutes" | "continueAttempts"
+    | "retries"
+    | "timeboxMinutes"
+    | "continueMinutes"
+    | "continueMaxMinutes"
+    | "continueAttempts"
   >,
   { script, now = Date.now() }: { script?: unknown; now?: number },
 ) {
@@ -1460,7 +1485,14 @@ export function reconcileDeliveries(
       // Kiro Crew's settled gone answer for an attempt that never reported:
       // the guard confirms it ended before the resume opens another.
       vanished =
-        open && binding.status === "gone" && previousAttemptEnded(binding, now);
+        open && binding.status === "gone" && previousAttemptEnded(binding, now),
+      // A turn that ended reads the worktree's head: a new commit is
+      // progress, and the checkpoint names it (§D4, §D9.4).
+      turnEnded =
+        open && binding.status === "idle" && binding.source === "tick",
+      head = turnEnded ? await worktreeHead(store, taskId) : null,
+      continues =
+        delivery.continues?.slot === binding.slot ? delivery.continues : null;
     if (result && !recorded) {
       const attempts = [
         ...delivery.attempts,
@@ -1553,9 +1585,23 @@ export function reconcileDeliveries(
           timebox: { slot: binding.slot, at },
           updatedAt: at,
         };
+    } else if (
+      open &&
+      delivery.decisionStage === "turns" &&
+      continues &&
+      unansweredContinues(binding, continues, head) > 0
+    ) {
+      // Turns that ended with no progress wait for a person; progress, or
+      // a person's retry, ends the wait.
     } else if (open && delivery.state !== "running") {
-      const { cause, decisionNotifiedAt, decisionStage, timebox, ...rest } =
-        delivery;
+      const {
+        cause,
+        decisionNotifiedAt,
+        decisionStage,
+        timebox,
+        checkpoint,
+        ...rest
+      } = delivery;
       next = { ...rest, state: "running", updatedAt: at };
     }
     if (script) {
@@ -1621,46 +1667,53 @@ export function reconcileDeliveries(
           next = { ...next, questionNotified: key };
         }
       } else if (
-        open &&
+        turnEnded &&
         next.decisionStage !== "timebox" &&
-        binding.status === "idle" &&
-        binding.source === "tick"
+        next.state !== "decision"
       ) {
-        // Only the cron messages a session it opened; a task taken by hand is a
-        // person's and is never asked to check in. A progress report resets the
-        // interval. A missed check-in never replaces the session.
-        const checkIn =
-            next.checkIn?.slot === binding.slot ? next.checkIn : null,
-          unanswered = unansweredCheckIns(binding, checkIn),
-          step = checkInStep(binding, checkIn, policy, now);
+        // Only the cron messages a session it opened; a task taken by hand is
+        // a person's and never gets a continue. A turn that ended never
+        // replaces the session (§D4).
+        const unanswered = unansweredContinues(binding, continues, head),
+          step = continueStep(binding, continues, policy, now, head);
         if (step === "request") {
           messages.push({
             slot: binding.slot,
             task: taskId,
-            text: `Avoozl task ${taskId}: check in with a progress report now. Continue in the same worktree, then report done, blocked or question when the task reaches one of those states.`,
+            text: continueText(binding, taskId),
           });
           next = {
             ...next,
-            checkIn: {
+            continues: {
               slot: binding.slot,
               count: unanswered + 1,
               at,
+              ...(head ? { head } : {}),
             },
           };
-        } else if (step === "exhausted" && !checkIn?.notifiedAt) {
+        } else if (step === "exhausted") {
+          const checkpoint = {
+            ...(head ? { commit: head } : {}),
+            ...(binding.report?.text ? { report: binding.report.text } : {}),
+            ...(binding.report?.at ? { at: binding.report.at } : {}),
+          };
+          next = {
+            ...next,
+            state: "decision",
+            decisionStage: "turns",
+            cause: `the worker's turn ended ${unanswered} times without progress`,
+            checkpoint,
+            decisionNotifiedAt: at,
+            updatedAt: at,
+          };
           notify.push({
             channel: "decision",
             task: taskId,
             slot: binding.slot,
-            title: `${taskId} missed its check-ins`,
-            text: `The worker missed ${unanswered} check-in requests. Avoozl will not replace its session.${identityRefusedSince(store, binding) ? " A plans_report was refused because no caller identity came from Kiro Crew: turn on sharing for avoozl:avoozl in MCP Management, approve it and restart the gateway." : ""}`,
-            resume:
-              "Open the session and tell the worker to continue, or close it to retry.",
+            title: `${taskId}: its turn ended without progress`,
+            text: `The worker's turn ended ${unanswered} times without progress. Last checkpoint: commit ${head ? head.slice(0, 7) : "none"}, report ${binding.report?.text ? `"${binding.report.text.slice(0, 120)}"` : "none"}. Avoozl will not replace its session.${identityRefusedSince(store, binding) ? " A plans_report was refused because no caller identity came from Kiro Crew: turn on sharing for avoozl:avoozl in MCP Management, approve it and restart the gateway." : ""}`,
+            resume: `Open the session and tell the worker to continue, or retry ${taskId} (plans_task (action: retry)).`,
           });
-          next = {
-            ...next,
-            checkIn: { ...checkIn, notifiedAt: at },
-          };
         }
       }
     }
@@ -2649,7 +2702,11 @@ function roleRecord(binding: Partial<SessionBinding>): RoleRecord | null {
 // The check-in record an idle review session keeps on its delivery.
 const checkInOf = (delivery: Delivery, roleId: string) =>
   delivery.reviewCheckIns?.[roleId];
-const withCheckIn = (delivery: Delivery, roleId: string, checkIn: CheckIn) => ({
+const withCheckIn = (
+  delivery: Delivery,
+  roleId: string,
+  checkIn: Continues,
+) => ({
   ...delivery,
   reviewCheckIns: {
     ...(delivery.reviewCheckIns || {}),
@@ -2757,8 +2814,8 @@ export function reconcileVerifications(
         // messages), then fail so a new session of this role opens.
         const held = checkInOf(next, roleId),
           checkIn = held?.slot === binding.slot ? held : null,
-          unanswered = unansweredCheckIns(binding, checkIn),
-          step = script ? checkInStep(binding, checkIn, policy, now) : "wait";
+          unanswered = unansweredContinues(binding, checkIn),
+          step = script ? continueStep(binding, checkIn, policy, now) : "wait";
         if (step === "request") {
           messages.push({
             slot: binding.slot ?? "",

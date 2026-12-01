@@ -407,7 +407,7 @@ test("a failed check sends the task back to its chat", async (t) => {
     { taskId: "t1", kind: "done", commit: fixed },
     { sessionKey: "dashboard:slot-t1" },
   );
-  reconcileDeliveries(w.store, deliveryPolicy({ delivery: {} }), {});
+  await reconcileDeliveries(w.store, deliveryPolicy({ delivery: {} }), {});
   const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
   assert.equal(delivery.state, "done");
   assert.equal(delivery.commit, fixed);

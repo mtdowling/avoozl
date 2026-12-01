@@ -787,7 +787,7 @@ async function runTick(
         });
         Object.assign(
           planned,
-          reconcileDeliveries(store, delivery, { script }),
+          await reconcileDeliveries(store, delivery, { script }),
         );
         planned.messages.unshift(...verifying.messages);
         planned.notify.push(...verifying.notify);

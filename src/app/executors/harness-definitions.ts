@@ -220,7 +220,9 @@ function words(
 export interface HarnessDefinition {
   name: string;
   start: readonly string[];
-  resume: readonly string[];
+  // Optional: a child whose definition has none cannot take a message, so
+  // an exit with no result file takes the retry path (stalled-workers SW3.5).
+  resume?: readonly string[];
   permission: Readonly<Record<string, string>>;
   writeRoots?: readonly string[];
   allow?: readonly string[];
@@ -292,9 +294,10 @@ export function parseHarnessDefinition(
   const definition: Mutable<HarnessDefinition> = {
     name: value.name,
     start: argv(value.start, "start", source),
-    resume: argv(value.resume, "resume", source),
     permission,
   };
+  if (value.resume !== undefined)
+    definition.resume = argv(value.resume, "resume", source);
   // `resultAllow`: what a read-only session adds so its harness lets it
   // write its result file and nothing else (R96.1), such as Claude Code's
   // `--allowedTools Edit(/{worktree}/.avoozl/result.json)`.

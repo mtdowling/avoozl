@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { temporaryDirectory } from "../../test/temporary.ts";
+import { found } from "../../test/view-shapes.ts";
 import {
   approveHarnessDefinition,
   fillHarnessArgv,
@@ -301,7 +302,10 @@ test("filling argv keeps one argument per value", () => {
     }),
     ["/w", "/t", "/c1", "/c2"],
   );
-  assert.throws(() => fillHarnessArgv(definition.resume, {}), /\{session\}/);
+  assert.throws(
+    () => fillHarnessArgv(found(definition.resume), {}),
+    /\{session\}/,
+  );
 });
 
 test("reads names the harness's own config under home, and nothing else", () => {

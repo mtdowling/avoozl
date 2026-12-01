@@ -698,37 +698,66 @@ export function recordSessionStatus(
   });
 }
 
-// What to do about a session the cron opened that ended its turn without a
-// progress or final report: "wait", "request", or "exhausted" once the missed
-// check-in bound is spent. Only an observed idle status counts, so a session
-// Avoozl cannot see (disconnected, or a lapsed lease) is never treated as
-// missing a check-in.
-export function unansweredCheckIns(
-  binding: Partial<SessionBinding>,
-  checkIn: { at?: string; count?: number } | null | undefined,
-) {
-  if (
-    binding.report?.at &&
-    (!checkIn?.at || Date.parse(binding.report.at) > Date.parse(checkIn.at))
-  )
-    return 0;
-  return checkIn?.count || 0;
+// The continues a session got since its last progress (stalled-workers
+// §D4): how many, when the last one went, and the worktree head it saw.
+export interface Continues {
+  slot?: string;
+  count?: number;
+  at?: string;
+  head?: string;
+  notifiedAt?: string;
 }
 
-export function checkInStep(
+// The continue settings (SW8.1).
+export interface ContinuePolicy {
+  continueMinutes: number;
+  continueMaxMinutes: number;
+  continueAttempts: number;
+}
+
+// The delay before continue `k`, counting from 0 since the last progress:
+// continueMinutes, doubling, capped at continueMaxMinutes (§D4).
+export const continueDelayMs = (k: number, policy: ContinuePolicy) =>
+  Math.min(policy.continueMinutes * 2 ** k, policy.continueMaxMinutes) * 60_000;
+
+// Continues sent since the last progress. Progress is a report newer than
+// the last continue, or a worktree `head` other than the one recorded with
+// it; either resets the count to 0 (§D4).
+export function unansweredContinues(
   binding: Partial<SessionBinding>,
-  checkIn: { at?: string; count?: number } | null | undefined,
-  policy: { continueMinutes: number; continueAttempts: number },
+  continues: Continues | null | undefined,
+  head?: string | null,
+) {
+  if (!continues?.at) return 0;
+  if (
+    binding.report?.at &&
+    Date.parse(binding.report.at) > Date.parse(continues.at)
+  )
+    return 0;
+  if (head && continues.head && head !== continues.head) return 0;
+  return continues.count || 0;
+}
+
+// What to do about a session the cron opened whose turn ended without a
+// final report: "wait", "request" a continue, or "exhausted" once
+// continueAttempts continues brought no progress. The delay counts from the
+// later of the turn's end and the last continue. Only an observed idle
+// status counts, so a session Avoozl cannot see (disconnected, or a lapsed
+// lease) never gets a continue.
+export function continueStep(
+  binding: Partial<SessionBinding>,
+  continues: Continues | null | undefined,
+  policy: ContinuePolicy,
   now: number,
+  head?: string | null,
 ) {
   if (binding.status !== "idle" || binding.source !== "tick") return "wait";
-  const since = Math.max(
-    ...[binding.boundAt, binding.statusAt, binding.report?.at, checkIn?.at]
-      .filter((value): value is string => Boolean(value))
-      .map((value) => Date.parse(value)),
-  );
-  if (now - since < policy.continueMinutes * 60_000) return "wait";
-  return unansweredCheckIns(binding, checkIn) < policy.continueAttempts
-    ? "request"
-    : "exhausted";
+  const k = unansweredContinues(binding, continues, head),
+    since = Math.max(
+      ...[binding.boundAt, binding.statusAt, binding.report?.at, continues?.at]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => Date.parse(value)),
+    );
+  if (now - since < continueDelayMs(k, policy)) return "wait";
+  return k < policy.continueAttempts ? "request" : "exhausted";
 }

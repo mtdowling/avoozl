@@ -16,6 +16,7 @@ import {
 } from "../harness-definitions.ts";
 import { confineChild } from "../sandbox.ts";
 import { harnessAllow } from "../harness-allow.ts";
+import { found } from "../../test/view-shapes.ts";
 import type { HarnessDefinition } from "../harness-definitions.ts";
 import type { TestContext } from "node:test";
 
@@ -107,7 +108,10 @@ test("start reads the brief on stdin in the task folder's sandbox", (t) => {
 // task ever runs two at once there.
 test("resume sends the message on stdin to the folder's last session", (t) => {
   const definition = approved(t);
-  const argv = fillHarnessArgv(definition.resume, values(definition, "write"));
+  const argv = fillHarnessArgv(
+    found(definition.resume),
+    values(definition, "write"),
+  );
   assert.deepEqual(argv.slice(0, 2), ["codex", "exec"]);
   assert.deepEqual(argv.slice(-3), ["resume", "--last", "-"]);
   // The sandbox and approval flags belong to `exec`, so they sit before
