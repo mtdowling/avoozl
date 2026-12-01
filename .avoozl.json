@@ -69,5 +69,12 @@
       }
     }
   },
+  "flow": {
+    "verify": {
+      "checkTimeouts": {
+        "test": 2400
+      }
+    }
+  },
   "delivery": {}
 }
