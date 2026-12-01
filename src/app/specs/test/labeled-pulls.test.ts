@@ -440,6 +440,14 @@ test("a started task stopped by its author's force push starts again on a new la
     status: "closed",
     report: { kind: "done", commit: HEAD },
   });
+  // Its start request, bound, with the ID the new attempt 1 gets.
+  store.put("session_requests", {
+    id: "start:old",
+    kind: "start",
+    executor: "kirocrew",
+    state: "bound",
+    request: { id: "start:old", task: "pr-41", role: "worker", attempt: 1 },
+  });
   await read(store, github);
   const task = pullTask(store);
   assert.equal(task?.decision, undefined);
@@ -447,4 +455,9 @@ test("a started task stopped by its author's force push starts again on a new la
   assert.equal(task?.labeledPull?.event.id, "502");
   assert.equal(store.get("task_deliveries", "pr-41"), null);
   assert.equal(store.get("session_bindings", "lane#1"), null);
+  assert.equal(
+    store.get("session_requests", "start:old"),
+    null,
+    "a bound request left behind would swallow the new start",
+  );
 });

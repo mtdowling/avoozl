@@ -652,6 +652,14 @@ export async function readLabeledPulls(
       ))
         if (restarted.has(String(binding.taskId)))
           store.remove("session_bindings", binding.id);
+      // Their start requests go too. A new attempt 1 has the same request
+      // ID as the old one, so a request left `bound` would swallow the new
+      // start and the task would never run again.
+      for (const row of store.list<{ id: string; request?: { task?: string } }>(
+        "session_requests",
+      ))
+        if (restarted.has(String(row.request?.task)))
+          store.remove("session_requests", row.id);
     });
   return errors;
 }
