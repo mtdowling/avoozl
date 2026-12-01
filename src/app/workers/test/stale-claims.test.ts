@@ -722,6 +722,23 @@ test("a waiting task's lease carries Wait in UTC and Reason after the rule 15.1 
   );
 });
 
+test("a tick pass writes a waiting delivery's wait into its lease", async (t) => {
+  const { store, checkout, runner } = await leaseWorkspace(t, ["p-2"]),
+    github = leaseGitHub(),
+    ops = new Operations(store, {
+      workspaceRoot: path.dirname(checkout),
+      github: github as never,
+    });
+  github.claim("p-2", { runner, hours: 1 });
+  waiting(store, "p-2", "Check the hardware test result");
+  await ops.execute("workspace.tick", { cron: true, sessions: [] });
+  const lease = found(
+    github.commits.get(found(github.refs.get("avoozl-lease/parser/p-2/1"))),
+  );
+  assert.match(lease.message, /^Wait: 2026-11-24T20:00:00Z$/m);
+  assert.match(lease.message, /^Reason: Check the hardware test result$/m);
+});
+
 test("the pre-push content rules check a wait's Reason line, and a blocked one writes no lease", async (t) => {
   const xdg = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = temporaryDirectory("avoozl-xdg-");
