@@ -12,7 +12,7 @@ import { Operations } from "../../api/operations.ts";
 import { Store } from "../../store/store.ts";
 import { snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
-import { loopOn } from "../../test/fixtures.ts";
+import { fixture, loopOn } from "../../test/fixtures.ts";
 import { workspaceConfig } from "../../settings/config.ts";
 import { loopAllows, machineLoop } from "../../tick/loop.ts";
 import { laneWorkspace } from "../../tick/tick.ts";
@@ -31,7 +31,8 @@ import {
   type GraphView,
   type TickResult,
 } from "../../test/view-shapes.ts";
-import { asksForcePush } from "../delivery.ts";
+import { asksForcePush, briefAllowed } from "../delivery.ts";
+import { droppedBriefNeedsYou } from "../dropped-briefs.ts";
 
 // A tick's result, with the parts these tests read.
 type Tick = TickResult & {
@@ -78,6 +79,38 @@ test("force-push checks ignore quoted data but still reject instructions", () =>
     true,
   );
   assert.equal(asksForcePush("Run git push origin +main:main."), true);
+});
+
+test("a start whose brief reads as a force push shows in Needs you, once, until a brief passes", (t) => {
+  // Nearby inputs: the same drop again, which adds nothing, and a brief
+  // that passes, which clears the row.
+  const store = fixture(t).store,
+    drop = () =>
+      briefAllowed(store, {
+        taskId: "a",
+        role: "worker",
+        brief: "Then run git push --force-with-lease.",
+      });
+  assert.equal(drop(), false);
+  assert.equal(drop(), false);
+  assert.deepEqual(
+    droppedBriefNeedsYou(store).map((row) => [row.id, row.taskId]),
+    [["brief-dropped:a:worker", "a"]],
+  );
+  assert.equal(store.list("app_notifications").length, 1, "one notice");
+  const logged = store.db
+    .prepare("SELECT summary FROM activity_log WHERE kind = ?")
+    .all("brief.dropped") as { summary: string }[];
+  assert.equal(logged.length, 1);
+  assert.match(
+    logged[0].summary,
+    /did not start the worker of a: .*force push/,
+  );
+  assert.equal(
+    briefAllowed(store, { taskId: "a", role: "worker", brief: "Work on a." }),
+    true,
+  );
+  assert.deepEqual(droppedBriefNeedsYou(store), []);
 });
 
 function git(cwd: string, ...args: string[]) {
