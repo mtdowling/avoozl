@@ -504,6 +504,7 @@ export function pullSteps({
             ...entry.tasks.flatMap((t) =>
               typeof t === "object" && t.closes ? [`Closes #${t.closes}`] : [],
             ),
+            ...runLines(store, entry),
             ...specIssueLines(store, taskIds(entry), target),
           ].join("\n"),
         });
@@ -690,10 +691,21 @@ export interface PortionRef {
 // A landing pull request's title: a lone task's ID and title, or the
 // opaque name a private plan's task goes by, or the portion's key.
 export function landingTitle(
-  entry: Pick<QueueEntry, "key" | "tasks">,
-  store?: Pick<Store, "read"> | null,
+  entry: Pick<QueueEntry, "key" | "tasks"> & {
+    run?: boolean;
+    spec?: string | null;
+  },
+  store?: Pick<Store, "read" | "get"> | null,
 ) {
   const [only] = entry.tasks;
+  // A serial run (rule 23.14): its first and last member, and the spec.
+  if (entry.run && entry.tasks.length > 1) {
+    const ids = taskIds(entry),
+      title = entry.spec
+        ? store?.get<{ title?: string }>("plans", entry.spec)?.title
+        : null;
+    return `Land ${ids[0]} to ${ids.at(-1)}: ${title?.trim() || entry.spec}`;
+  }
   if (entry.tasks.length !== 1) return `Land ${entry.key}`;
   if (typeof only === "object" && only.public) return `Land ${only.public}`;
   const id = typeof only === "object" ? only.task : only,
@@ -702,6 +714,22 @@ export function landingTitle(
       .tasks.find((task) => task.id === id)
       ?.title?.trim();
   return title ? `Land ${id}: ${title}` : `Land ${id}`;
+}
+
+// A serial run's pull request body lines (rule 23.14): each member's ID and
+// title.
+function runLines(
+  store: Pick<Store, "read"> | null | undefined,
+  entry: Pick<QueueEntry, "tasks"> & { run?: boolean },
+) {
+  if (!entry.run || !store) return [];
+  const tasks = store.read().tasks;
+  return [
+    ...taskIds(entry).map((id) =>
+      `- \`${id}\` ${tasks.find((task) => task.id === id)?.title ?? ""}`.trimEnd(),
+    ),
+    "",
+  ];
 }
 
 function queuedPull(store: Store, { repositoryId, base, key }: PortionRef) {

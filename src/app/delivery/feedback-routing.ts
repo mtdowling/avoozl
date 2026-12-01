@@ -24,6 +24,7 @@ import { statusComplete } from "../../query.ts";
 import { taskDone } from "../../work-model.ts";
 import type { IssueFeedback, PullFeedback } from "../github/github.ts";
 import { isPosted } from "../github/github-posted.ts";
+import { runLead } from "../workers/serial-runs.ts";
 import type { Store } from "../store/store.ts";
 import {
   type ClaimGitHub,
@@ -369,8 +370,11 @@ function routeOf(store: Store, source: FeedbackSource, route: FeedbackRoute) {
   const data = store.read(),
     tasks = new Map(data.tasks.map((task) => [task.id, task])),
     // A task this workspace does not hold gets no row.
-    owner = (taskId: string) => {
-      const task = tasks.get(taskId);
+    owner = (named: string) => {
+      // A later member's feedback goes to its run's worker (rule 23.16).
+      const first = tasks.get(named),
+        task = first && runLead(store, first),
+        taskId = task?.id ?? named;
       return task
         ? [
             {

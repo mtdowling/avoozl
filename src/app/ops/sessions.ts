@@ -225,6 +225,7 @@ export const entries = [
         local: context.local === true,
         flow: readFlowPolicy(this.workspaceRoot),
         policy: readDeliveryPolicy(this.workspaceRoot).delivery,
+        github: this.github,
       });
       return result;
     },

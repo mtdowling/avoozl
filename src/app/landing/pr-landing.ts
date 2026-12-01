@@ -68,6 +68,7 @@ import type { Task } from "../../types.ts";
 import { firstErrorLine } from "../delivery/verify.ts";
 import { finishLanded } from "./landed-work.ts";
 import { tickedHead } from "../specs/spec-ticks.ts";
+import { runTaskIds } from "../workers/serial-runs.ts";
 
 const NO_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
 
@@ -424,6 +425,12 @@ export async function queuePullRequest(
         configFile,
       })
     : source;
+  const members = runTaskIds(store, repository, {
+    id: delivery.taskId,
+    planId: spec,
+  })
+    .slice(1)
+    .map((id) => ({ task: id }));
   enqueueLanding(store, {
     repositoryId: repository.id,
     base,
@@ -437,7 +444,10 @@ export async function queuePullRequest(
         // A labeled issue closes when its pull request merges (rule 11.3).
         ...(task.labeledIssue ? { closes: task.labeledIssue.number } : {}),
       },
+      // A serial run lands as one entry with every member (rule 23.13).
+      ...members,
     ],
+    ...(members.length ? { run: true } : {}),
     source: landed,
     ...(task.labeledPull ? { pr: task.labeledPull.number } : {}),
     // A queued pull request takes its new head in place (§4.23).
