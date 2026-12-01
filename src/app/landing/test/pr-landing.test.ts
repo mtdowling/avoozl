@@ -907,6 +907,9 @@ test("a run lands as one entry and one pull request titled by its first and last
   assert.equal(created[0].title, "Land t1 to t3: Serial things");
   assert.match(String(created[0].body), /^- `t1` Task t1$/m);
   assert.match(String(created[0].body), /^- `t3` Task t3$/m);
+  // Each member's drawer links the run's one pull request.
+  for (const id of ["t1", "t2", "t3"])
+    assert.equal(taskLinks(w.store, id)?.pr?.number, 1, id);
   // A lone task keeps its own title.
   assert.equal(landingTitle({ key: "t4", tasks: ["t4"] }, w.store), "Land t4");
 });

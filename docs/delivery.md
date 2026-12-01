@@ -331,6 +331,23 @@ Commit in the worktree, then report, and Avoozl runs the checks.
 `avoozl take TASK --release` gives the task back. It refuses while the
 worktree has uncommitted changes, unless you add `--discard` to drop them.
 
+### Serial runs
+
+A runner can claim a ready task together with the serial tasks after it and give them to one worker. The run lands as one pull request with every tick. [Workflow 23](github-workflow.md#23-serial-runs) holds the rules.
+
+The worker's brief lists the members in order. The worker finishes each member as one commit that also ticks its box, then reports it by the member's ID:
+
+```sh
+avoozl runner report p-1 done --token TOKEN
+avoozl runner report p-2 done --token TOKEN
+```
+
+Avoozl refuses a member's report when its commit lacks that member's tick or an earlier member's, or when the worktree has uncommitted changes. Each report starts the time box again. The last member's report is the run's done report, so one review reads the whole diff and a change request sends the whole run back to the same worker. Review rounds count once for the run.
+
+A `blocked` report on a member that has no commit yet shortens the run to the members before it, and they land. Any other `blocked` report holds the whole run.
+
+Avoozl holds a run in **Needs you** when a member's text changed since the claim, a member was ticked on the done branch outside the run, or a member holds its own claim branch. The run's pull request is titled `Land p-1 to p-3: Spec title`, and its body lists each member. **In flight** shows the run as one row with the number of members done. Feedback on the pull request, or on the spec issue naming any member, goes to the run's worker.
+
 ## Landing
 
 Avoozl pushes and merges only after the checks pass on the exact head it

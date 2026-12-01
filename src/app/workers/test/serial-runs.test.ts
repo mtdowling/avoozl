@@ -15,7 +15,7 @@ import {
   type LeaseMember,
 } from "../claims.ts";
 import { issueReportToken, reportByToken } from "../report-match.ts";
-import { boxStart, runNotes, runProgress } from "../serial-runs.ts";
+import { boxStart, runNotes, runProgress, runView } from "../serial-runs.ts";
 import { leaseGitHub } from "../../test/lease-github.ts";
 import { landingQueue } from "../../landing/landing-queue.ts";
 import { Store } from "../../store/store.ts";
@@ -191,6 +191,15 @@ test("the last member's done report is the first member's done report, and a tim
     landingQueue(store, { repositoryId: "app", base: "main" }),
     [],
   );
+  // The view names the members and counts the one reported done.
+  assert.deepEqual(runView(store, { id: "r-1", planId: "parser" }), {
+    members: [
+      { id: "r-1", done: true },
+      { id: "r-2", done: false },
+      { id: "r-3", done: false },
+    ],
+    done: 1,
+  });
   const afterFirst = boxStart(store, binding);
   assert.ok(afterFirst > Date.parse(binding.boundAt));
   commit(2);

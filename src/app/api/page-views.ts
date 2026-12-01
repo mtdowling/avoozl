@@ -2,6 +2,7 @@
 // Each one reads the store and writes nothing, so all three classify as
 // `observe`. Old or read-only workspaces may lack newer tables; those read as
 // empty rather than failing the view.
+import { runView } from "../workers/serial-runs.ts";
 import { tickFailedItems } from "../tick/tick-activity.ts";
 import { queryTasks, reviewSettled, statusComplete } from "../../model.ts";
 import {
@@ -1086,6 +1087,17 @@ export function deliveryView(
         .sort((a, b) => a.attempt - b.attempt || a.role.localeCompare(b.role)),
       // A worker start queued and not bound yet: Waiting for worker chat.
       starting: starting.has(id),
+      // The serial run this task starts: its members and how many are done.
+      run: runView(
+        store,
+        task,
+        Math.max(
+          1,
+          ...(bindings.get(id) || [])
+            .filter((b) => b.role === "worker")
+            .map((b) => b.attempt ?? 1),
+        ),
+      ),
       evidence: [
         ...links.map((text) => ({ text: String(text) })),
         ...(evidence.get(id) || []).map((record) => ({

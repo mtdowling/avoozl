@@ -51,6 +51,7 @@ interface LandingRow {
   finishedAt?: string;
   pr?: unknown;
   state?: string;
+  run?: boolean;
   repositoryId?: string;
   source?: { repository?: unknown; branch?: unknown };
 }
@@ -269,7 +270,9 @@ function taskSet(rows: Rows, links: Links, task: Task, now: number) {
       rows.resolve(task.repository) ??
       null,
     branchRef = refOf(worktree?.branch),
-    currentHead = shaOf(delivery?.commit),
+    // A later member of a run has no delivery: its run's commit stands.
+    currentHead =
+      shaOf(delivery?.commit) ?? (entry?.run ? shaOf(entry.commit) : null),
     pull = pullOf(task, delivery, entry, repository),
     landedSha =
       (delivery?.state === "integrated" && shaOf(delivery.integratedCommit)) ||

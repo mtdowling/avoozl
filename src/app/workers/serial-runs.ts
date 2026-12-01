@@ -154,6 +154,30 @@ export function boxStart(
   return Math.max(Date.parse(binding.boundAt), at ? Date.parse(at) : 0);
 }
 
+// The run a task starts, for the views: its members in order and how many
+// the worker has reported done in its attempt, or null.
+export function runView(
+  store: Pick<Store, "getMeta">,
+  task: RunTask,
+  attempt = 1,
+) {
+  const claim = cachedOwnClaims(store).find(
+    (c: RunClaim) =>
+      c.task === task.id &&
+      c.spec === (task.planId ?? task.id) &&
+      c.lease?.members?.length,
+  );
+  if (!claim?.lease?.members) return null;
+  const reported = new Set(
+      runProgress(store, task.id, attempt).done.map((d) => d.id),
+    ),
+    ids = [written(task), ...claim.lease.members.map((m) => m.id)];
+  return {
+    members: ids.map((id) => ({ id, done: reported.has(id) })),
+    done: reported.size,
+  };
+}
+
 // The part of a worker brief that names the run (rule 23.9): every member in
 // order with its done bullets, and the command that reports each one.
 export function runNotes(
@@ -264,12 +288,15 @@ export async function reportRun<R>(
       `Commit ${here.commit.slice(0, 12)} does not tick ${missing.join(", ")} in the spec's task list. Commit each member's tick with its work.`,
       409,
     );
-  if (index === order.length - 1)
-    return report({ ...rest, commit: here.commit });
   const done = [
     ...progress.done.slice(0, index),
     { id: String(member), commit: here.commit, at: new Date().toISOString() },
   ];
+  if (index === order.length - 1) {
+    const reported = await report({ ...rest, commit: here.commit });
+    store.setMeta(progressKey(task.id, attempt), { done });
+    return reported;
+  }
   store.setMeta(progressKey(task.id, attempt), { done });
   return { member, done: done.length, of: order.length, commit: here.commit };
 }
