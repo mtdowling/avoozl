@@ -351,6 +351,8 @@ export interface ConflictItem extends TaskOwner {
   hash?: string
   field?: string
   slot?: string
+  // A feedback-scope item: the feedback item its dismiss names.
+  feedback?: string
   link?: string | null
   // When the item opened, for the age filter; older backends omit it.
   openedAt?: string | null
@@ -381,6 +383,8 @@ export interface ConflictItem extends TaskOwner {
     | 'pr-merge'
     | 'stale-claim'
     | 'pr-closed'
+    // A worker's scope answer to review feedback (pf-4.1): dismissed here.
+    | 'feedback-scope'
     // Answered on their own page: a manual step, a stopped line, a plugin to approve.
     | 'manual-ready'
     | 'line-stopped'

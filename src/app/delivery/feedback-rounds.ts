@@ -145,6 +145,17 @@ export function feedbackMessage(
   );
 }
 
+// How a worker hands in its answers (§D8): a chat's report takes a JSON
+// file, a `process` child's result file a `feedback` list.
+const ANSWER_LIST =
+  '[{"item": "<item key>", "answer": "fixed" | "no-change" | "scope", "note": "<why>", "suggestion": "<the spec change, for scope>"}]';
+export const answerHow = (executor?: string) =>
+  `${
+    executor === "process"
+      ? `Put the answers in the result file as "feedback": ${ANSWER_LIST}.`
+      : `Write the answers to a JSON file, ${ANSWER_LIST}, and name it with --feedback FILE when you report (or pass them as feedback to plans_report).`
+  } Never edit a spec file for a scope answer.`;
+
 // The repository an item was read from (`<repository>#<key>`).
 const repositoryOf = (row: FeedbackRow) => row.id.slice(0, row.id.indexOf("#"));
 // A worker session that is over: its lane moved on to another task (the
@@ -294,7 +305,11 @@ export function planFeedbackRounds(
           !ended(binding),
         ),
         text = (executor?: string) =>
-          feedbackMessage(taskId, sent, roundFinish({ executor }) ?? "");
+          feedbackMessage(
+            taskId,
+            sent,
+            `${answerHow(executor)}\n${roundFinish({ executor }) ?? ""}`,
+          );
       if (action === "hold") continue;
       const live = action === "send" ? (binding as Worker) : null,
         // A binding with no executor is a chat; the tick names it so.

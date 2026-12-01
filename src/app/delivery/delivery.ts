@@ -1,5 +1,6 @@
 import { kirocrewRequest } from "../executors/kirocrew.ts";
 import { noteDroppedBrief } from "./dropped-briefs.ts";
+import { checkAnswers, recordAnswers } from "./feedback-answers.ts";
 import { callerName } from "../store/activity-log.ts";
 import { commitSubject } from "../landing/landing-config.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -1192,6 +1193,13 @@ export async function reportSession(
     fail(
       "Only a review role's done report has a verdict, findings, or closures.",
     );
+  // The worker's answers to the feedback it was sent (feedback routing §D8).
+  if (
+    input.feedback !== undefined &&
+    (binding.role !== "worker" || (kind !== "done" && kind !== "blocked"))
+  )
+    fail("Only a worker's done or blocked report answers feedback.");
+  const feedback = checkAnswers(store, task.id, input.feedback);
   const newest = Math.max(
     ...bindings
       .filter((b) => b.taskId === binding.taskId && b.role === binding.role)
@@ -1240,7 +1248,8 @@ export async function reportSession(
         (last.commit ?? null) === (commit ?? null) &&
         (last.until ?? null) === (until ?? null) &&
         (last.phase ?? null) === (input.phase ?? null) &&
-        JSON.stringify(last.review) === JSON.stringify(review);
+        JSON.stringify(last.review) === JSON.stringify(review) &&
+        JSON.stringify(last.feedback ?? []) === JSON.stringify(feedback);
     if (same) return { binding: current, report: last, changed: false };
     if (last && FINAL_REPORTS.has(last.kind ?? ""))
       fail(`This attempt already reported ${last.kind}.`, 409);
@@ -1253,10 +1262,12 @@ export async function reportSession(
         ? { phase: input.phase }
         : {}),
       ...(review ? { review } : {}),
+      ...(feedback.length ? { feedback } : {}),
       at: new Date().toISOString(),
     };
     const next = { ...current, report };
     store.put("session_bindings", next);
+    recordAnswers(store, task.id, feedback, report.at);
     // Timing (§4.11): the marker's time is the time Avoozl received it.
     flowOnReport(store, next, report);
     return { binding: next, report, changed: true };

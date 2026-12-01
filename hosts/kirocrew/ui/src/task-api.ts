@@ -281,8 +281,8 @@ interface ChangePreview {
 
 export interface SettleResult {
   revision: number
-  settled: { taskId: string; slot?: string }[]
-  refused: { taskId: string; slot?: string; reason: string }[]
+  settled: { taskId: string; slot?: string; feedback?: string }[]
+  refused: { taskId: string; slot?: string; feedback?: string; reason: string }[]
 }
 
 export type SettleAction = 'reviewed' | 'unblock' | 'dismiss' | 'settle' | 'reopen' | 'keep'
@@ -306,7 +306,7 @@ export function taskClient(api: AppApi) {
     // Writes nothing: what a locked task's edit becomes as a plan change.
     preview: (workspaceId: string, id: string, change: Record<string, unknown>) => run<ChangePreview>('task.change.preview', { id, ...change }, workspaceId),
     save: (workspaceId: string, input: Record<string, unknown>, expectedRevision: number) => run<unknown>('task.update', input, workspaceId, expectedRevision),
-    settle: (workspaceId: string, action: SettleAction, items: { taskId: string; slot?: string }[], expectedRevision: number, answer?: string) =>
+    settle: (workspaceId: string, action: SettleAction, items: { taskId: string; slot?: string; feedback?: string }[], expectedRevision: number, answer?: string) =>
       run<SettleResult>('conflicts.settle', { action, items, ...(answer ? { answer } : {}) }, workspaceId, expectedRevision),
   }
 }
