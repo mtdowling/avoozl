@@ -750,7 +750,7 @@ specs.
   - Before `GONE_GRACE_MS` passes the state is `not-listed` with `nextAt` at the end of the grace, and nothing starts
   - The first settled `gone` still records one `vanished` attempt with its last report and opens one attempt in the same worktree, which `failuresSince` and the continue count skip
   - A second settled `gone` opens a decision whose Needs you row shows the checkpoint's commit, report and time
-- [ ] `stall-2.3` Show a running worker with no progress [SW5] (§D6)
+- [x] `stall-2.3` Show a running worker with no progress [SW5] (§D6)
   - A `working` attempt with no progress for `stallMinutes` reads `stalled`
   - A test runs the tick ten times over a `stalled` attempt and finds no message sent, no stop and no attempt opened
 - [ ] `stall-2.4` Test the turn ended, not listed, gone and no recent progress states [SW9.1] (§D12)
