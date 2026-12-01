@@ -87,6 +87,8 @@ const KEYS = new Set([
   "credentialExport",
   // Fixed variables the child gets, such as Codex's SSL_CERT_FILE.
   "setEnv",
+  // How the harness's own output shows a quota limit (stalled-workers D7).
+  "quota",
 ]);
 export const EXPORTED_AWS_KEYS = Object.freeze([
   "AWS_ACCESS_KEY_ID",
@@ -245,7 +247,88 @@ export interface HarnessDefinition {
   attach?: readonly string[];
   servedModel?: { from: "output"; field: string };
   cost?: Readonly<Record<string, string>>;
+  quota?: HarnessQuota;
   hash?: string;
+}
+
+// One dotted field of a log line's JSON object and the pattern its string
+// value matches, case-insensitive.
+export interface QuotaField {
+  field: string;
+  pattern: string;
+}
+
+// stalled-workers D7: a quota limit is a log line matching any `match`;
+// `reset`'s one capture group gives the time the limit resets.
+export interface HarnessQuota {
+  from: "output";
+  match: readonly QuotaField[];
+  reset?: QuotaField;
+}
+
+const QUOTA_PATTERN_CHARS = 200;
+const DOTTED_FIELD =
+  /^[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_]{0,63}){0,7}$/;
+
+function quotaField(
+  value: unknown,
+  label: string,
+  source: string,
+  groups?: number,
+): QuotaField {
+  if (!record(value) || Object.keys(value).sort().join() !== "field,pattern")
+    fail(`${source}: ${label} must be {"field": ..., "pattern": ...}.`);
+  const { field, pattern } = value;
+  if (typeof field !== "string" || !DOTTED_FIELD.test(field))
+    fail(`${source}: ${label}.field must be a dotted field name.`);
+  if (typeof pattern !== "string" || !pattern)
+    fail(`${source}: ${label}.pattern must be a nonempty string.`);
+  if (pattern.length > QUOTA_PATTERN_CHARS)
+    fail(
+      `${source}: ${label}.pattern is over ${QUOTA_PATTERN_CHARS} characters.`,
+    );
+  let compiled: RegExp;
+  try {
+    compiled = new RegExp(`${pattern}|`, "i");
+  } catch (error) {
+    return fail(
+      `${source}: ${label}.pattern does not compile: ${messageOf(error)}`,
+    );
+  }
+  // The empty alternative always matches, so the exec shows the groups.
+  if (groups !== undefined && (compiled.exec("")?.length ?? 1) - 1 !== groups)
+    fail(`${source}: ${label}.pattern must have exactly one capture group.`);
+  return Object.freeze({ field, pattern });
+}
+
+function harnessQuota(value: unknown, source: string): HarnessQuota {
+  if (
+    !record(value) ||
+    value.from !== "output" ||
+    Object.keys(value).some((key) => !["from", "match", "reset"].includes(key))
+  )
+    fail(
+      `${source}: quota must be {"from": "output", "match": [...], "reset"?: {...}}.`,
+    );
+  if (
+    !Array.isArray(value.match) ||
+    !value.match.length ||
+    value.match.length > 10
+  )
+    fail(
+      `${source}: quota.match must list 1 to 10 {"field", "pattern"} objects.`,
+    );
+  const quota: Mutable<HarnessQuota> = {
+    from: "output",
+    match: Object.freeze(
+      value.match.map((item, index) =>
+        quotaField(item, `quota.match[${index}]`, source),
+      ),
+    ),
+  };
+  if (value.reset !== undefined)
+    quota.reset = quotaField(value.reset, "quota.reset", source, 1);
+  return Object.freeze(quota);
 }
 
 // Validate one parsed definition. `source` names the file in every refusal.
@@ -513,6 +596,8 @@ export function parseHarnessDefinition(
       );
     definition.cost = cost;
   }
+  if (value.quota !== undefined)
+    definition.quota = harnessQuota(value.quota, source);
   return Object.freeze(definition);
 }
 
