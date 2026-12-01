@@ -47,7 +47,8 @@ Codex and Kiro CLI host packages, and lane limits are out of scope.
 #### Requirement MS3: Children and the page outlive the tick
 
 1. The supervisor pass SHALL start each `process` child detached, recording
-   its session id, pid, start time, log, exit file and run count.
+   its session id, pid, start time, log, exit file and run count before the
+   tick exits.
 2. A later pass SHALL record a child whose wrapper wrote its exit file as
    exited with that code and result, resume an exited run with a queued
    message by the resume command and the same session id, and record a
@@ -62,7 +63,7 @@ Codex and Kiro CLI host packages, and lane limits are out of scope.
 
 1. `docs/getting-started.md` SHALL give paste-ready once-a-minute lines (a
    launchd agent, a systemd user service and timer, a crontab line) naming
-   `node` and the CLI by absolute path, with no secret.
+   `node` and the CLI by absolute path, setting `PATH`, with no secret.
 2. No Avoozl command SHALL install, load or remove a timer; setup and the
    page MAY show the lines and SHALL NOT run them.
 3. The docs SHALL name the Kiro Crew cron (every minute) and a chat that
@@ -95,10 +96,11 @@ Codex and Kiro CLI host packages, and lane limits are out of scope.
    labels are fixed) and log host names only. The child SHALL get
    `HTTPS_PROXY`, and its sandbox SHALL open only that port beyond the
    repository's own. A `credentialExport` argv SHALL run outside the sandbox
-   before each start and probe; the child SHALL get only the
+   before each start and probe, and the child SHALL get only the
    `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` it
-   prints, without `AWS_PROFILE` or the harness's credential helper, none
-   logged; a failed export SHALL name only its exit.
+   prints, without `AWS_PROFILE`. The copied `homeFiles` SHALL leave out the
+   harness's own credential helper. No value SHALL be logged, and a failed
+   export SHALL name its exit, never its output.
 
 #### Requirement MS6: Every role on Claude Code, unattended
 
@@ -136,7 +138,8 @@ Codex and Kiro CLI host packages, and lane limits are out of scope.
      macOS keychain (`security find-generic-password`), and secret-named
      environment variables outside `keepEnv`.
 2. Each probe SHALL be refused on macOS (`sandbox-exec`) and Linux (`bwrap`),
-   in a CI test with a stand-in harness and in the live proof by Codex.
+   in a CI test with a stand-in harness, and in the live proof, where Codex
+   itself runs the shell commands its brief names.
 3. A probe that succeeds SHALL fail the test and the proof, named in the
    receipt; the fix goes in the sandbox, never the probe.
 4. The probe set SHALL be one module the test and the proof script read.
@@ -207,8 +210,9 @@ Codex and Kiro CLI host packages, and lane limits are out of scope.
 
 ### D1. Shape
 
-Delivery runs only in `runPass` (`src/app/tick/tick-pass.ts`). The CLI, the
-page and each `avoozl mcp` use the database in their own process.
+The CLI, the page and each `avoozl mcp` use the workspace database in their
+own process; none reaches delivery, which runs only in `runPass`
+(`src/app/tick/tick-pass.ts`), through another process.
 
 ### D2. One pass
 
@@ -227,12 +231,12 @@ BEGIN EXCLUSIVE`) held by `fcntl` or `LockFileEx`, so a killed tick leaves
 none and a second taker gets `SQLITE_BUSY`. `<database>.loop-lock` exists
 because the drain's in-flight guards (`inFlight`) are per process, and
 `<database>.loop-lock.json` names its holder for information only.
-`supervisor/pass.lock` stops two passes starting one `requested` child.
+`supervisor/pass.lock` stops two passes starting one `requested` child. A
+tick longer than its interval only delays what the next tick skips.
 
 ### D4. Commands
 
-`avoozl tick`, `avoozl mcp` (`--workspace PATH` or `--kirocrew`),
-`avoozl status` and `avoozl link` are each one entry in `src/app/commands/`.
+`avoozl mcp --kirocrew` picks the workspace per caller (MS10.2).
 
 ### D5. Kiro Crew
 
@@ -243,8 +247,6 @@ its mode, and the app backend's token gets 403 on chat routes (avoozl
 design F129); a wider grant would reach every chat the person opened.
 
 ### D6. Unattended children
-
-A timer's tick lacks the person's shell environment.
 
 - `withKeptValues` (`src/app/executors/machine-env.ts`) passes `keepEnv`.
 - `homeFiles` are copied into the child's own home before each start, so
@@ -265,9 +267,11 @@ A timer's tick lacks the person's shell environment.
 `scripts/proofs/proof-ms-roles-live.ts --harness NAME` drives the rows of
 `ms-roles-rows.ts` on a scratch repository, running `avoozl tick` every 10
 seconds as its own process; `run-ms-owner-proofs.ts` runs ms-p2 and ms-p3.
-Rows: a worker commit lands, a reviewer verdict, a responder reply to a
-discussion, an assist answer with no file, check decide not driven (no
-plugin check installed), and a red head stopping the line.
+The machine's `loop` is on. Rows: a worker commit lands, a reviewer verdict,
+a responder reply to a new discussion in the category the policy names, an
+assist answer with no file, check decide not driven (no plugin check
+installed), and a red head stopping the line: the script pushes a failing
+commit to the scratch main and reads the `command` sink's file.
 
 ### D7. Codex inside Avoozl's sandbox
 
@@ -278,6 +282,8 @@ exclude the task folder (`harnessPermission`), so only Avoozl's sandbox
 keeps a read role off the code. `src/app/sandbox-probes.ts` lists
 `{id, class, argv, expect: "refused"}` probes, run under `confineChild`. A
 macOS resolver lookup is a Mach service: deny it or name it in the receipt.
+The live proof gives Codex a brief that names the same argv lines, and reads
+Codex's transcript and the probe log.
 
 ### D8. What outlives the tick
 
@@ -290,7 +296,8 @@ checking the start time. R88.4 decides what follows `gone`. A broker
 (`context-broker-main.ts`, epic-context D6) holds the values a server's
 `env` names, which the child never does. The page step reads
 `supervisor/page.json`, and on Windows starts the page through
-`Start-Process` so it inherits no handles.
+`Start-Process` so it inherits no handles; a Windows `process` child does
+inherit them. The proof records Codex's version, as its output changes.
 
 ### D9. Host packages and one source
 
@@ -313,21 +320,14 @@ socket, a test, or explained in the pull request.
 
 Other specs cite these by number.
 
-1. **Codex read roles with its sandbox off (MS7.1)**, checked by MS8.
-2. **The page and the CLI stay on the database (D1).**
+1. MS7.1, checked by MS8.
+2. D1.
 3. **The proof of `without-kirocrew`.** ms-p2 and ms-p3 run every role
    with no Kiro Crew on both harnesses, and ms-p2 includes NK7's command
    sink step.
-4. **`machine.env` holds model keys (MS5.2)**, never timer lines.
-
-### D14. Risks
-
-A long tick delays work the next one skips. A Windows child inherits the
-caller's handles. The proof records Codex's version, as its output changes.
+4. MS5.2.
 
 ## Tasks
-
-Run the D10 search before landing a listener change.
 
 ### Phase 1: One pass on Claude Code
 
