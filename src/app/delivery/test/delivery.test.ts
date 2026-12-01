@@ -17,7 +17,12 @@ import { workspaceConfig } from "../../settings/config.ts";
 import { loopAllows, machineLoop } from "../../tick/loop.ts";
 import { laneWorkspace } from "../../tick/tick.ts";
 import { age } from "../../test/delivery-fixture.ts";
-import { unansweredContinues } from "../../sessions/session-bindings.ts";
+import {
+  unansweredContinues,
+  type SessionBinding,
+} from "../../sessions/session-bindings.ts";
+import { DELIVERY_DEFAULTS } from "../delivery.ts";
+import { workerState } from "../worker-state.ts";
 import type { Refusal } from "../../test/refusal.ts";
 import { toolResult } from "../../test/mcp-result.ts";
 import {
@@ -884,6 +889,71 @@ test("a newer report or a new worktree head resets the continue count", () => {
   assert.equal(unansweredContinues({}, continues, "b2"), 0);
   assert.equal(unansweredContinues({}, continues, "a1"), 2);
   assert.equal(unansweredContinues({}, continues, null), 2);
+});
+
+test("a working session with no recent progress reads stalled, and the tick leaves it alone", async (t) => {
+  // Nearby inputs: a progress report inside stallMinutes, the same report
+  // past it, and ten cron ticks over the stalled attempt.
+  const { store, ops } = setup(t, {
+    tasks: [leaf("a")],
+    delivery: { stallMinutes: 30, timeboxMinutes: 10080 },
+  });
+  const first = await ops.execute<Tick>("workspace.tick", { cron: true });
+  assert.deepEqual(
+    first.dispatch.map((d) => d.task),
+    ["a"],
+  );
+  await bindTick(ops, "a", "slot-1");
+  const working = [{ target: "slot-1", status: "working" }],
+    tick = () =>
+      ops.execute<Tick>("workspace.tick", { sessions: working, cron: true }),
+    limits = { ...DELIVERY_DEFAULTS, stallMinutes: 30 },
+    state = () =>
+      workerState(
+        storedRow<SessionBinding>(store, "session_bindings", "slot-1"),
+        limits,
+        Date.now(),
+      );
+  await tick();
+  age(store, "slot-1", 120);
+  await ops.execute(
+    "session.report",
+    { taskId: "a", kind: "progress", text: "Halfway." },
+    undefined,
+    as("slot-1"),
+  );
+  assert.equal(state()?.state, "working", "a fresh report is progress");
+  const binding = storedRow<SessionBinding>(
+    store,
+    "session_bindings",
+    "slot-1",
+  );
+  const reportAt = new Date(Date.now() - 31 * 60_000).toISOString();
+  store.put("session_bindings", {
+    ...binding,
+    report: { ...binding.report, at: reportAt },
+  });
+  const stalled = state();
+  assert.deepEqual([stalled?.state, stalled?.reportAt], ["stalled", reportAt]);
+
+  const attemptsOf = () =>
+      store.get<Delivery>("task_deliveries", "a")?.attempts?.length ?? 0,
+    attempts = attemptsOf(),
+    requests = store.list("session_requests").length;
+  for (let i = 0; i < 10; i++) {
+    const result = await tick();
+    assert.deepEqual(
+      [result.messages, result.dispatch],
+      [[], []],
+      `tick ${i + 1} sends and starts nothing`,
+    );
+  }
+  const after = storedRow<SessionBinding>(store, "session_bindings", "slot-1");
+  assert.equal(after.interrupted, undefined, "no stop");
+  assert.equal(after.status, "working");
+  assert.equal(attemptsOf(), attempts, "no attempt opened");
+  assert.equal(store.list("session_requests").length, requests);
+  assert.equal(state()?.state, "stalled");
 });
 
 test("a worker time box pauses automatic handling without replacing it", async (t) => {
