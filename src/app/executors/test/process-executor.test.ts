@@ -22,7 +22,11 @@ import {
   supervisorPaths,
 } from "../supervisor.ts";
 import { spawnSync } from "node:child_process";
-import { processSteps } from "../../delivery/delivery.ts";
+import {
+  deliveryPolicy,
+  processSteps,
+  reconcileDeliveries,
+} from "../../delivery/delivery.ts";
 import {
   bindingStatus,
   drainProcessRequests,
@@ -85,10 +89,10 @@ test("the Claude Code definition loads, never skips permissions, and fills", () 
     "--permission-mode",
     "acceptEdits",
   ]);
-  assert.deepEqual(fillHarnessArgv(definition.resume, values).slice(4, 6), [
-    "--resume",
-    values.session_uuid,
-  ]);
+  assert.deepEqual(
+    fillHarnessArgv(found(definition.resume), values).slice(4, 6),
+    ["--resume", values.session_uuid],
+  );
   assert.deepEqual(fillHarnessArgv(found(definition.model), values), [
     "--model",
     "sonnet",
@@ -430,6 +434,122 @@ test("Avoozl commits a write child's changes after it exits, never .avoozl/", as
   assert.match(errors[0].error, /not a task worktree/);
   assert.equal(run(checkout, "rev-list", "--count", "main"), "1");
   assert.equal(reports.length, 1, "no done at the old HEAD");
+});
+
+// stalled-workers SW3.2, SW3.5: a worker child that exits with no result
+// file ended its turn when its definition resumes, and is retried when not.
+async function exitWithoutResult(
+  t: Parameters<typeof machine>[0],
+  extra: Record<string, unknown> = {},
+) {
+  const { root, stateDirectory, checkout, worktree, supervisor, defer } =
+    machine(t, extra);
+  const store = appStore(
+    { root, defer },
+    { root: checkout, executor: "process", harness: "fake-cli" },
+  );
+  const ops = {
+    execute: async () => {},
+    configDirectory: path.join(root, "config"),
+  };
+  enqueueSessionRequests(store, {
+    starts: [
+      {
+        executor: "process",
+        role: "worker",
+        task: "sample-task",
+        brief: "Edit, then stop without a result file.",
+        worktree,
+        permissionClass: "write",
+      },
+    ],
+  });
+  await drainProcessRequests(store, {
+    stateDirectory,
+    ops,
+    prepareWorktree: async () => ({ path: worktree }),
+  });
+  const [binding] = store.list<SessionBinding>("session_bindings");
+  const before = gitIn(worktree, "rev-parse", "HEAD");
+  const status = await until(async () => {
+    supervisor.pass();
+    await drainProcessRequests(store, { stateDirectory, ops });
+    const read = store.get<SessionBinding>(
+      "session_bindings",
+      found(binding).slot,
+    )?.status;
+    return read === "idle" || read === "closed" ? read : null;
+  });
+  return {
+    store,
+    ops,
+    stateDirectory,
+    worktree,
+    supervisor,
+    slot: found(binding).slot,
+    status,
+    before,
+  };
+}
+
+test("a worker child that exits with no result file under a resuming definition gets a continue", async (t) => {
+  const w = await exitWithoutResult(t);
+  assert.equal(w.status, "idle", "a turn that ended, not a closed session");
+  assert.notEqual(
+    gitIn(w.worktree, "rev-parse", "HEAD"),
+    w.before,
+    "committed before it was recorded",
+  );
+  const policy = deliveryPolicy({ delivery: { continueMinutes: 1 } });
+  const { messages } = await reconcileDeliveries(w.store, policy, {
+    script: true,
+    now: Date.now() + 2 * 60_000,
+  });
+  assert.deepEqual(
+    messages.map((m) => [m.slot, m.text]),
+    [
+      [
+        w.slot,
+        "Avoozl task sample-task: your run ended before you wrote .avoozl/result.json. Continue in the same folder, then write the result file as your brief says.",
+      ],
+    ],
+  );
+  // The continue goes through executor.send: the supervisor resumes the
+  // child with the resume argv and the prompt.
+  enqueueSessionRequests(w.store, {
+    sends: messages.map((m) => ({ ...m, executor: "process" })),
+  });
+  await until(async () => {
+    w.supervisor.pass();
+    await drainProcessRequests(w.store, {
+      stateDirectory: w.stateDirectory,
+      ops: w.ops,
+    });
+    return /resume .*\|Avoozl task sample-task: your run ended/.test(
+      fs.readFileSync(path.join(w.worktree, "seen.txt"), "utf8"),
+    );
+  });
+});
+
+test("a worker child under a definition with no resume takes the retry path", async (t) => {
+  const w = await exitWithoutResult(t, { resume: undefined });
+  assert.equal(w.status, "closed");
+  const policy = deliveryPolicy({ delivery: { retries: 1 } });
+  const { messages } = await reconcileDeliveries(w.store, policy, {
+    script: true,
+  });
+  assert.deepEqual(messages, []);
+  const delivery = found(
+    w.store.get<{ state: string; attempts: { outcome: string }[] }>(
+      "task_deliveries",
+      "sample-task",
+    ),
+  );
+  assert.deepEqual(
+    [delivery.state, delivery.attempts.map((a) => a.outcome)],
+    ["failed", ["failed"]],
+    "it counts against retries",
+  );
 });
 
 test("the result file: done, blocked, and each bad shape", (t) => {

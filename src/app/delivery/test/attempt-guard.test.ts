@@ -179,7 +179,7 @@ function setup(t: TestContext) {
 // One tick's worth: read the sessions, record outcomes, plan starts.
 async function tick(store: Store, read: Read) {
   await observeSessions(store, read);
-  reconcileDeliveries(store, policy, {});
+  await reconcileDeliveries(store, policy, {});
   return planReadyDispatches(store, policy).map((d) => [d.task, d.attempt]);
 }
 

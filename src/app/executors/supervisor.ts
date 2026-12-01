@@ -453,6 +453,8 @@ export interface ChildResult {
   output?: string;
 }
 
+export const NO_RESULT_FILE = "The child wrote no result file.";
+
 export function readChildResult(worktree: string): ChildResult {
   const file = path.join(worktree, RESULT_FILE);
   const linked = linkedOnTheWay(worktree, RESULT_FILE);
@@ -461,7 +463,7 @@ export function readChildResult(worktree: string): ChildResult {
   try {
     stat = fs.lstatSync(file);
   } catch {
-    return { problem: "The child wrote no result file." };
+    return { problem: NO_RESULT_FILE };
   }
   if (!stat.isFile())
     return { problem: "The result file is not a regular file." };
@@ -1047,7 +1049,10 @@ export function openSupervisor({
       // A review round continues its task's session in the lane.
       const argv = [
         ...fillHarnessArgv(
-          message || lane?.resume ? definition.resume : definition.start,
+          message || lane?.resume
+            ? (definition.resume ??
+                fail(`Harness ${row.harness} has no resume argv.`, 409))
+            : definition.start,
           filled,
         ),
         ...(lane && definition.label
