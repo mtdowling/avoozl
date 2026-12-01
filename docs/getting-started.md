@@ -370,12 +370,13 @@ to `kiro` to have the spec skills write new specs as split folders;
 }
 ```
 
-See [spec folders](github-workflow.md#1-spec-folders).
+See [spec folders](task-format.md#1-spec-folders) for the layouts and
+[spec settings](github-workflow.md#spec-settings) for both keys.
 
 Write it by hand, or ask a chat to with the `avoozl-spec` skill, which lints
 it, writes its graph block and leaves it on a spec branch. `avoozl spec lint`
 checks the spec. For the task format and the commit that approves a spec, see
-[Tasks](github-workflow.md#2-tasks) and
+[Tasks](task-format.md#2-tasks) and
 [Approval](github-workflow.md#7-approval).
 
 ## Deliver

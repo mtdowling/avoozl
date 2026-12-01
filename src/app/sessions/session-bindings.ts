@@ -92,6 +92,8 @@ const ROLES = new Set([
   "assist",
   // One plugin check's decide call (check-decide.mjs).
   "check-decide",
+  // An automatic retro (flow/pace.ts).
+  "retro",
 ]);
 // A review role's session (§5.2): `review:<role id>`, so each role numbers its
 // own attempts.
@@ -198,7 +200,7 @@ export function bindSession(
         : text(input.title, "session title", MAX_TITLE);
   if (!isRole(role))
     fail(
-      "Choose role worker, responder, assist, check-decide, or review:<id>.",
+      "Choose role worker, responder, assist, check-decide, retro, or review:<id>.",
     );
   if (input.model !== undefined && !MODEL.test(String(input.model)))
     fail("Choose a model name.");
@@ -240,7 +242,10 @@ export function bindSession(
           store.get("receipts", named)?.kind === "assist-session") ||
         // A decide session binds to its call (check-decide.mjs).
         (role === "check-decide" &&
-          store.get("flow_records", named)?.kind === "check-decide")
+          store.get("flow_records", named)?.kind === "check-decide") ||
+        // A retro binds to its receipt (flow/pace.ts).
+        (role === "retro" &&
+          store.get("receipts", named)?.kind === "retro-session")
           ? named
           : existingTask(store, named);
     if (!taskId) fail("Task not found.", 404);

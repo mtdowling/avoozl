@@ -41,13 +41,31 @@ function slugger() {
   };
 }
 
-// The rule numbers of the workflow page, and the anchor of the section each
-// belongs to.
-export function ruleSections(workflow: string) {
-  const slug = slugger(),
-    sections = new Map<string, string>();
-  for (const match of workflow.matchAll(/^## (\d+)\. (.+)$/gm))
-    sections.set(match[1], slug(`${match[1]}. ${match[2]}`));
+// The pages that hold the numbered rules. The task format holds 1 to 6 and
+// Workflow v1 continues from 7.
+export const RULE_PAGES = ["docs/task-format.md", "docs/github-workflow.md"];
+
+// A page's path and text.
+export type Page = { file: string; text: string };
+
+export const readRulePages = (): Page[] =>
+  RULE_PAGES.map((file) => ({
+    file,
+    text: fs.readFileSync(path.join(root, file), "utf8"),
+  }));
+
+// Each section number of the rule pages, and the link to its heading,
+// relative to `docs/`.
+export function ruleSections(pages: Page[]) {
+  const sections = new Map<string, string>();
+  for (const { file, text } of pages) {
+    const slug = slugger();
+    for (const match of text.matchAll(/^## (\d+)\. (.+)$/gm))
+      sections.set(
+        match[1],
+        `${path.basename(file)}#${slug(`${match[1]}. ${match[2]}`)}`,
+      );
+  }
   return sections;
 }
 
@@ -293,8 +311,8 @@ function thenOf(testCase: Case) {
 const WHEN_PROBES = (testCase: Case) =>
   `The runner answers ${list(Object.keys(probesOf(testCase)))}.`;
 
-export function renderScenarios(cases: Case[], workflow: string) {
-  const sections = ruleSections(workflow),
+export function renderScenarios(cases: Case[], pages: Page[]) {
+  const sections = ruleSections(pages),
     slug = slugger(),
     anchors = new Map<string, string>(),
     ruleCases = new Map<string, Case[]>(),
@@ -308,7 +326,7 @@ export function renderScenarios(cases: Case[], workflow: string) {
     for (const rule of testCase.rules ?? [])
       ruleCases.set(rule, [...(ruleCases.get(rule) ?? []), testCase]);
   const link = (rule: string) =>
-    `[${rule}](github-workflow.md#${sections.get(rule.split(".")[0])})`;
+    `[${rule}](${sections.get(rule.split(".")[0])})`;
   const out = [
     "# Workflow scenarios",
     "",
@@ -373,10 +391,7 @@ export function renderScenarios(cases: Case[], workflow: string) {
 export const pagePath = path.join(root, PAGE);
 
 export function currentPage() {
-  return renderScenarios(
-    readCases(),
-    fs.readFileSync(path.join(root, "docs/github-workflow.md"), "utf8"),
-  );
+  return renderScenarios(readCases(), readRulePages());
 }
 
 if (

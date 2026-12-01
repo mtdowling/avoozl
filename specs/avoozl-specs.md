@@ -22,7 +22,7 @@ phases, where specs are found and the branch they live on. Approval is in
 3. A task with children SHALL be a group, and one without a leaf. Only leaves
    SHALL be claimed; a group's box SHALL follow its children.
 4. Waits SHALL follow list order, including the `(**PARALLEL**)` groups and
-   phases in [Workflow v1](../docs/github-workflow.md#3-order).
+   phases in [Task format v1](../docs/task-format.md#3-order).
 5. WHEN a leaf has no plain sub-bullet, an ID is used twice, a tag is written
    wrong, or a linked spec does not exist THEN `avoozl spec lint` SHALL report
    it, and the same inputs SHALL give the same result.
@@ -58,7 +58,7 @@ Design §6.9.
    `<specs.path>/<name>/tasks.md` in a task title. That task SHALL be a spec
    group whose children are the linked spec's phases, so its tasks wait as the
    parent's list orders them. See [linked
-   specs](../docs/github-workflow.md#6-linked-specs).
+   specs](../docs/task-format.md#6-linked-specs).
 2. Lint SHALL refuse a spec group whose linked folder does not exist (unless an
    earlier open task in the same list stands for it), a spec linked as a spec
    group more than once in the repository, and a spec group with sub-items of
@@ -389,7 +389,7 @@ filters by epic.
 - [x] `fs-1` specs.path, only tasks.md required, other Markdown as spec text [FS1] (§FS1)
   - Tests cover each criterion of FS1.1–FS1.6 in `src/app/specs/test/flexible-specs.test.ts`; `specs-path.ts`, `readSpecFolder` and `revisionFiles` in `spec-plans.ts`, `resolveRefs` in `spec-refs.ts`, `git-approvals.ts`.
 - [x] `fs-2` A spec in one file, its tasks under ## Tasks [FS1.3, FS1.8, FS1.9] (§FS1)
-  - Tests cover each criterion of FS1.3, FS1.8 and FS1.9 in `src/app/specs/test/single-file-spec.test.ts`; a tick in the section changes no spec text and the prose does; `docs/github-workflow.md` rule 1.2 and `workflow-kit/cases/single-file-spec` cover both layouts.
+  - Tests cover each criterion of FS1.3, FS1.8 and FS1.9 in `src/app/specs/test/single-file-spec.test.ts`; a tick in the section changes no spec text and the prose does; `docs/task-format.md` rule 1.2 and `workflow-kit/cases/single-file-spec` cover both layouts.
 
 ### Phase 69: The specs branch
 

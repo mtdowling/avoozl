@@ -18,7 +18,7 @@ needs.
 
 1. Write a parent spec named `service-rollout` that links `gateway` and
    `worker` under a parallel group. A person approves the parent spec and
-   each linked spec. See [Linked specs](github-workflow.md#6-linked-specs) for
+   each linked spec. See [Linked specs](task-format.md#6-linked-specs) for
    how the links work.
 2. Avoozl starts ready tasks from both plans as workers become available.
    Both plans keep their own task order. Runners on different machines share
@@ -77,7 +77,7 @@ Git holds what matters. SQLite is a cache, and `avoozl rebuild` makes it again.
 
 A task never gets a GitHub issue. A spec can have one issue, whose assignee
 drives it, and a labeled issue is its own one-task spec. See
-[Tasks](github-workflow.md#2-tasks) for the task format,
+[Tasks](task-format.md#2-tasks) for the task format,
 [Rebuilding the database](workspaces.md#rebuilding-the-database) for
 `avoozl rebuild`, and [People and machines](scale-out.md) for how several
 people's machines share this state.

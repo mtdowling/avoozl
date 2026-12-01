@@ -357,7 +357,7 @@ export function orderProblems(items: OrderItem[]) {
       );
     const manual = isManual(title);
     // Refs are part of the title, so a tag before them is not at its end
-    // (Workflow v1 3.5, 4.2).
+    // (Task format v1 3.5, 4.2).
     if (item.tagBeforeRefs)
       add(
         manual ? "manual.tag" : "parallel.tag",

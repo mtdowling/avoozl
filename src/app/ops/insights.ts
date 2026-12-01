@@ -11,6 +11,7 @@ import {
   telemetryNames,
 } from "../insights/insights.ts";
 import { listRetros, readRetro, saveRetro } from "../insights/retros.ts";
+import { markRetroSaved } from "../flow/pace.ts";
 import { fail } from "../store/store.ts";
 import { loopFile, machineLoop } from "../tick/loop.ts";
 import { waitingNotifications } from "../tick/notifications.ts";
@@ -119,7 +120,10 @@ export const entries = [
     github: "check-in",
     policy: routed,
     handler(this: any, { input }: any) {
-      return saveRetro(requireRoot(this), input);
+      const saved = saveRetro(requireRoot(this), input);
+      // An automatic retro ends when it saves (flow/pace.ts).
+      markRetroSaved(this.store, saved.name);
+      return saved;
     },
   },
   // The saved retros, newest first.

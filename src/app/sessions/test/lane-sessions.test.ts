@@ -394,6 +394,51 @@ test("reviews wait for a free reviewer lane", async (t) => {
   );
 });
 
+test("with free reviewer lanes to spare, one task still gets one review at a time", async (t) => {
+  // Nearby inputs: the review's request not bound yet, then bound and
+  // running. A second free lane must never take the same task's review.
+  const { ops } = deliveryWorkspace(t, {
+    prefix: "avoozl-lanes-",
+    tasks: [leaf("a")],
+    config: {
+      version: 1,
+      lanes: { local: 1, reviewers: 3 },
+      delivery: { retries: 1 },
+    },
+  });
+  await tick(ops);
+  await workerDone(ops, "a", "w-a");
+  const reviews = async (sessions: Record<string, string>) =>
+    (await tick(ops, sessions)).dispatch.filter(
+      (d) => d.role === "review:review",
+    );
+  const first = await reviews({ "w-a": "idle" });
+  assert.deepEqual(
+    first.map((d) => d.lane.id),
+    ["reviewer-1"],
+  );
+  const again = await reviews({ "w-a": "idle" });
+  assert.deepEqual(
+    again.map((d) => [d.id, d.lane.id]),
+    [[first[0].id, "reviewer-1"]],
+    "the unbound request keeps its own lane and id",
+  );
+  await ops.execute("session.bind", {
+    taskId: "a",
+    slot: "lane-r1",
+    role: "review:review",
+    attempt: 1,
+    source: "tick",
+    title: first[0].lane.header,
+    lane: "reviewer-1",
+  });
+  assert.deepEqual(
+    await reviews({ "w-a": "idle", "lane-r1": "busy" }),
+    [],
+    "a running review holds its task",
+  );
+});
+
 test("a quiet review recorded as failed frees its reviewer lane for the next review", async (t) => {
   // Nearby inputs: a reviewer that never reports (no MCP identity) and the
   // nudge bound. Once the delivery records the quiet failure, the lane's
