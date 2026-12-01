@@ -118,6 +118,9 @@ function AvoozlPage() {
     setList(next)
     setWorkspaceId((current) => pickDefault(next, current))
   }, [])
+  const selectWorkspace = useCallback((id: string | null) => {
+    if (id) setWorkspaceId(id)
+  }, [])
 
   useEffect(() => {
     client.list().then(takeList, (caught: unknown) => setError(errorMessage(caught)))
@@ -417,8 +420,8 @@ function AvoozlPage() {
                         workspaceName={list?.items.find((w) => w.id === active)?.name}
                         tab={settingsTab}
                         onTab={(next) => go({ settingsTab: next })}
-                        onSelectWorkspace={(id) => id && setWorkspaceId(id)}
-                        onListChange={(next) => takeList(next)}
+                        onSelectWorkspace={selectWorkspace}
+                        onListChange={takeList}
                         onOpenPlans={() => chooseTab('plans')}
                       />
                     )}

@@ -99,7 +99,9 @@ export default function WorkspaceView(props: { selected?: string | null; onSelec
   const api = useAppApi()
   const client = useMemo(() => workspaceClient(api), [api])
   const [list, setList] = useState<WorkspaceList | null>(null)
-  const [selected, setSelected] = useState<string | null>(props.selected ?? null)
+  const [localSelected, setLocalSelected] = useState<string | null>(props.selected ?? null)
+  const controlled = props.selected !== undefined
+  const selected = controlled ? (props.selected ?? null) : localSelected
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState({ id: '', root: '', name: '' })
@@ -121,12 +123,20 @@ export default function WorkspaceView(props: { selected?: string | null; onSelec
     }
   }, [])
 
+  const select = useCallback(
+    (id: string | null) => {
+      if (!controlled) setLocalSelected(id)
+      onSelect?.(id)
+    },
+    [controlled, onSelect],
+  )
+
   const loadList = useCallback(
     (prefer: string | null = null) =>
       attempt(async () => {
         const next = await client.list()
         setList(next)
-        setSelected((current) => pickDefault(next, prefer ?? current))
+        setLocalSelected((current) => pickDefault(next, prefer ?? current))
       }),
     [attempt, client],
   )
@@ -136,16 +146,8 @@ export default function WorkspaceView(props: { selected?: string | null; onSelec
   }, [loadList])
 
   useEffect(() => {
-    onSelect?.(selected)
-  }, [selected, onSelect])
-
-  useEffect(() => {
     if (list) onListChange?.(list)
   }, [list, onListChange])
-
-  useEffect(() => {
-    if (props.selected) setSelected(props.selected)
-  }, [props.selected])
 
   const submitWorkspace = (mode: 'add' | 'init') =>
     attempt(async () => {
@@ -155,7 +157,7 @@ export default function WorkspaceView(props: { selected?: string | null; onSelec
       setDialog(null)
       const next = await client.list()
       setList(next)
-      setSelected(created.id)
+      select(created.id)
     })
 
   const current = list?.items.find((w) => w.id === selected) ?? null
@@ -163,7 +165,7 @@ export default function WorkspaceView(props: { selected?: string | null; onSelec
   const isDefault = Boolean(current && list?.defaultWorkspace === current.id)
   const editCheck = current && edit ? editChanges(current, isDefault, edit) : { change: null, error: null }
   const openEdit = (workspace: CatalogWorkspace) => {
-    setSelected(workspace.id)
+    select(workspace.id)
     setError(null)
     setEdit(editDraft(workspace, list?.defaultWorkspace === workspace.id))
     setDialog({ edit: workspace.id })
@@ -194,7 +196,8 @@ export default function WorkspaceView(props: { selected?: string | null; onSelec
       setDialog(null)
       const next = await client.list()
       setList(next)
-      setSelected((now) => pickDefault(next, now === target.id ? null : now))
+      const nextSelected = pickDefault(next, selected === target.id ? null : selected)
+      if (nextSelected !== selected) select(nextSelected)
     })
 
   return (
@@ -237,7 +240,7 @@ export default function WorkspaceView(props: { selected?: string | null; onSelec
                 key={workspace.id}
                 workspace={workspace}
                 selected={workspace.id === selected}
-                onSelect={() => setSelected(workspace.id)}
+                onSelect={() => select(workspace.id)}
                 onEdit={() => openEdit(workspace)}
               />
             ))}
