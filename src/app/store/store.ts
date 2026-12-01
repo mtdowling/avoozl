@@ -174,6 +174,18 @@ const REMOVABLE_TABLES = new Set(
   [...BODY_TABLES].filter((table) => table !== "github_responses"),
 );
 
+// Set every value equal to `from` inside `target`, at any depth, to `to`,
+// in place.
+export function replaceValue(target: unknown, from: string, to: string) {
+  if (!target || typeof target !== "object") return;
+  const entries: [string | number, unknown][] = Array.isArray(target)
+    ? target.map((value, index) => [index, value])
+    : Object.entries(target);
+  for (const [key, value] of entries)
+    if (value === from) (target as Record<string | number, unknown>)[key] = to;
+    else replaceValue(value, from, to);
+}
+
 // Rename a stored record's `projectId` keys, at any depth, to `repositoryId`.
 function renameProjectIds(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(renameProjectIds);
@@ -681,6 +693,30 @@ export class Store {
         .run(item.id, String(item.taskId), body);
     else fail("Unknown record type");
     return item;
+  }
+  // Give task `from`'s records to `to`, as a spec split moves a task
+  // (design §4.42): the row keyed by it and every stored value that is
+  // exactly its ID. Approval receipts, GitHub responses and the event log
+  // keep what they recorded; the task and its edges are the snapshot's.
+  renameTask(from: string, to: string) {
+    const named = JSON.stringify(from);
+    for (const table of [...REMOVABLE_TABLES, "evidence", "integration"]) {
+      const rows = this.db
+        .prepare(
+          `SELECT id, body FROM ${table} WHERE id=? OR instr(body, ?) > 0`,
+        )
+        .all(from, named);
+      for (const row of rows) {
+        const item = JSON.parse(String(row.body));
+        replaceValue(item, from, to);
+        if (row.id === from) item.id = to;
+        this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(row.id);
+        this.put(table, item);
+      }
+    }
+    this.db
+      .prepare("UPDATE activity_log SET target_id=? WHERE target_id=?")
+      .run(to, from);
   }
   remove(table: string, id: string) {
     if (!REMOVABLE_TABLES.has(table)) fail("Unknown record type");
