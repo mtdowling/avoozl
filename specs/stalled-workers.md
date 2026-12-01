@@ -739,7 +739,7 @@ specs.
 
 ### Phase 2: Turns that end, sessions that go, workers that go quiet
 
-- [ ] `stall-2.1` Continue a worker whose turn ended [SW3] (§D4)
+- [x] `stall-2.1` Continue a worker whose turn ended [SW3] (§D4)
   - An `idle` chat with no final report gets the §D4 chat message after `continueMinutes`, then after doubling delays capped at `continueMaxMinutes`
   - A `process` child that exits with no result file under a definition with `resume` is recorded `idle` after `commitChildWork`, and gets the §D4 resume prompt through `executor.send`
   - A new report or a new worktree `HEAD` resets the delay and the count
