@@ -1094,7 +1094,7 @@ specs.
   - A labeled issue's row says to edit the issue and add its label again
   - A feedback round whose commit changes the task's spec text goes back with the files named
   - `runner report` help lists `--feedback FILE`
-- [ ] `pf-4.2` Show feedback on the task and the spec [PF6] (§D3, §D5)
+- [x] `pf-4.2` Show feedback on the task and the spec [PF6] (§D3, §D5)
   - The task drawer lists each item with its author, link, time, state, reason and answer
   - The spec view lists the spec issue comments in state `spec`
   - `npm run test:ui` passes
