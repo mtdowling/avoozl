@@ -16,7 +16,7 @@ Your brief names one task, one exact commit, your review focus, the worker's don
 ## Check the claims
 
 - Treat the worker's done report as a claim, not evidence.
-- Treat "tests pass" as unverified when the report gives no exit code, when zero tests ran, or when the result was read through a pipe. Run the relevant checks yourself from the worktree and read their exit codes.
+- Avoozl runs the repository's checks on the commit itself, so do not run the full test suite or the check set. Run the tests a finding needs and read their exit codes.
 - Attach what you ran to a finding. A reproduction you ran is the strongest evidence a finding can carry.
 
 ## Later rounds
@@ -28,14 +28,14 @@ Your brief names one task, one exact commit, your review focus, the worker's don
 ## Write each finding
 
 - Give each finding an id, a kind, at least one repository path, and text.
-- Start the text with its label: `blocking` when the change is wrong or can be defeated, `important` when it is fragile or under-tested, `minor` otherwise.
-- Make blocking and important findings kind `defect`, and minor ones kind `observation`.
-- Then say, in order: the file and line, the input or call sequence that triggers it, what goes wrong, and the fix.
+- Mark each finding blocking or not by its kind. Kind `defect` is blocking: the change is wrong or can be defeated (correctness), it opens a security hole, or it leaves an acceptance line without a test that covers it. Only a blocking finding sends the task back.
+- Everything else is kind `observation`: fragile code, a weaker test than you would like, a small gap. Avoozl posts it on the task's comment and keeps it as a follow-up; the worker does not redo the task for it.
+- Start the text with its label, `blocking` or `follow-up`, then say, in order: the file and line, the input or call sequence that triggers it, what goes wrong, and the fix.
 
 ## Verdict
 
 - End your turn only by reporting once, the way your brief says, with kind done, the commit you reviewed, a verdict (`approved` or `changes-requested`), your findings, and a closure for every open finding the brief lists.
-- `approved` lists no defect and leaves none open. `changes-requested` lists at least one defect.
+- `approved` lists no defect and leaves none open, and may list observations. `changes-requested` lists at least one defect.
 - A turn that ends without this report is not a review: Avoozl asks you to
   check in and never reads silence as approval.
 - If your report is refused, correct it and report again in this session. If you cannot judge the commit, report kind blocked with the reason.

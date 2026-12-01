@@ -111,6 +111,24 @@ test("each check has its own timeout, and a timeout names it", async () => {
   assert.equal(checks[1]?.exitCode, 0, "the next check still runs");
 });
 
+test("a task's run uses a check's changed command; a run with no task uses run", async () => {
+  const node = process.execPath,
+    check = {
+      name: "test",
+      argv: [node, "-e", "process.exit(3)"],
+      changed: [node, "-e", "process.exit(0)"],
+    },
+    timeoutFor = () => 30_000;
+  const [whole] = await runEach(process.cwd(), [check], { timeoutFor });
+  assert.equal(whole?.exitCode, 3);
+  const [task] = await runEach(process.cwd(), [check], {
+    timeoutFor,
+    taskEnv: { AVOOZL_TASK: "a", AVOOZL_START: "HEAD" },
+  });
+  assert.equal(task?.exitCode, 0);
+  assert.match(String(task?.command), /exit\(0\)/);
+});
+
 // A worker's commit of `files` in task a's worktree; returns the worktree.
 async function commitWork(ops: Operations, files: string[]) {
   const { path: worktree } = await ops.execute<{ path: string }>(

@@ -1,6 +1,8 @@
 // A repository's checks: the only checks there are. A repository's `checks`
-// maps a name to an argv array, or to {run: argv, paths: [glob, ...]}; a
-// check with paths runs only for a change that touches one of them. Tasks
+// maps a name to an argv array, or to {run: argv, paths: [glob, ...],
+// changed: argv}; a check with paths runs only for a change that touches one
+// of them, and `changed` is the command a task's run uses instead of `run`
+// to test only what the task's diff (AVOOZL_START..HEAD) reaches. Tasks
 // never name checks. An older setting, a list of argv arrays, still loads:
 // each check is named by its argv joined with spaces and has no paths.
 import { fail } from "../store/store.ts";
@@ -9,7 +11,7 @@ import { matchesPath } from "../delivery/verify.ts";
 export const CHECK_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 // The keys of a check written as an object. A test holds the config schema
 // to this list.
-export const CHECK_KEYS = Object.freeze(["run", "paths"]);
+export const CHECK_KEYS = Object.freeze(["run", "paths", "changed"]);
 const MAX_CHECKS = 50;
 const MAX_PATHS = 50;
 
@@ -26,6 +28,8 @@ export interface RepositoryCheck {
   name: string;
   argv: string[];
   paths: string[] | null;
+  // The command a task's run uses: only the tests its diff reaches.
+  changed?: string[];
   source: string;
   stage: string;
   // A plugin check's plugin (see PluginCheck).
@@ -75,11 +79,13 @@ export function checksSetting(value: unknown, label = "checks") {
     if (isArgv(entry)) continue;
     if (!record(entry) || !isArgv(entry.run))
       fail(
-        `${label}.${name} must be command arguments, or {"run": [command arguments], "paths": [globs]}.`,
+        `${label}.${name} must be command arguments, or {"run": [command arguments], "paths": [globs], "changed": [command arguments]}.`,
       );
     for (const key of Object.keys(entry))
       if (!CHECK_KEYS.includes(key))
         fail(`Unknown check setting ${label}.${name}.${key}.`);
+    if (entry.changed !== undefined && !isArgv(entry.changed))
+      fail(`${label}.${name}.changed must be command arguments.`);
     if (
       entry.paths !== undefined &&
       (!Array.isArray(entry.paths) ||
@@ -119,10 +125,22 @@ function ownChecks(
   return Object.entries(value).flatMap(([name, entry]) => {
     if (isArgv(entry)) return [own(name, entry)];
     if (!record(entry) || !isArgv(entry.run)) return [];
-    const paths = entry.paths as string[] | undefined;
-    return [own(name, entry.run, paths?.length ? [...paths] : null)];
+    const paths = entry.paths as string[] | undefined,
+      check = own(name, entry.run, paths?.length ? [...paths] : null);
+    return [
+      isArgv(entry.changed) ? { ...check, changed: [...entry.changed] } : check,
+    ];
   });
 }
+
+// The commands that test only what a task's change reaches: each own
+// check's `changed`, for the worker's brief.
+export const changedCommands = (
+  repository: CheckedRepository | null | undefined,
+) =>
+  ownChecks(repository).flatMap((check) =>
+    check.changed ? [check.changed.join(" ")] : [],
+  );
 
 // The name a plugin check's `repos` globs match: owner/name, else the ID.
 export const repositoryName = (

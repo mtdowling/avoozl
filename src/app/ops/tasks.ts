@@ -30,6 +30,7 @@ import { resolveDecision } from "../api/direct-links.ts";
 import { machineLinks } from "../tick/crews.ts";
 import { withWorkLock } from "../git/git.ts";
 import { paceNeedsYou } from "../github/github-pacer.ts";
+import { flowPaceNeedsYou } from "../flow/pace.ts";
 import { rateNeedsYou } from "../github/github-rate.ts";
 import { credentialsNeedsYou } from "../github/github-credentials.ts";
 import { notificationsNeedsYou } from "../tick/notifications.ts";
@@ -383,6 +384,7 @@ export const entries = [
       view.items.push(...rateNeedsYou(store));
       view.items.push(...credentialsNeedsYou(store));
       view.items.push(...paceNeedsYou(store), ...notificationsNeedsYou(store));
+      view.items.push(...flowPaceNeedsYou(store));
       // A role waiting on Kiro Crew on a machine with none, with this
       // machine's approved harnesses for Run on (NK8.2).
       view.items.push(

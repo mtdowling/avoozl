@@ -68,6 +68,63 @@ test("both executors' briefs name the wait report (SW6.1)", () => {
   assert.match(String(mcp?.join("\n")), /plans_report with kind "wait"/);
 });
 
+test("a rework brief sends back the blocking findings and leaves the follow-ups out", () => {
+  const finding = (id: string, kind: string) => ({
+    ref: `1:review:${id}`,
+    id,
+    kind,
+    paths: ["src/a.ts"],
+    text: `${kind} ${id}`,
+    role: "review",
+    attempt: 1,
+    state: "open",
+    closures: [],
+  });
+  const brief = workerBrief(TASK, REPOSITORY, {
+    attempt: 2,
+    previous: { attempt: 1, outcome: "failed", cause: "review" },
+    findings: [finding("F1", "defect"), finding("F2", "observation")],
+  } as Parameters<typeof workerBrief>[2]);
+  assert.match(brief, /Open blocking review findings/);
+  assert.match(brief, /defect F1/);
+  assert.doesNotMatch(brief, /observation F2/);
+  const followUps = workerBrief(TASK, REPOSITORY, {
+    attempt: 2,
+    previous: { attempt: 1, outcome: "failed", cause: "checks" },
+    findings: [finding("F2", "observation")],
+  } as Parameters<typeof workerBrief>[2]);
+  assert.doesNotMatch(followUps, /review findings/);
+});
+
+test("both executors' briefs test only the changed files and name the check's changed command", () => {
+  // Nearby inputs: a repository with no `changed` command, then one with.
+  const repository = {
+    ...REPOSITORY,
+    checks: {
+      test: { run: ["npm", "test"], changed: ["npm", "run", "test:changed"] },
+    },
+  };
+  for (const executor of EXECUTORS) {
+    const plain = String(build(executor, "single"));
+    assert.match(plain, /Run only the tests for the files you change\./);
+    assert.match(
+      plain,
+      /Do not run the full test suite or the repository's check set/,
+    );
+    assert.doesNotMatch(plain, /Run the checks\./);
+    const steps = briefCell(executor, "single").cell.steps?.({
+      task: TASK,
+      repository,
+      cliReport: null,
+    });
+    assert.match(
+      String(steps?.join("\n")),
+      /files you change \(`npm run test:changed` picks them from your diff\)/,
+      executor,
+    );
+  }
+});
+
 test("a pair missing from the table is an error, not a default", () => {
   assert.throws(() => briefCell("kirocrew", "elsewhere"), /No brief/);
 });

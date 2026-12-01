@@ -16,6 +16,7 @@ export const ROLES = [
   { key: 'reviewer', label: 'Reviewer', line: 'Reads each task’s head and tries to find what is wrong with it.', agent: false, model: false, fallback: false },
   { key: 'responder', label: 'Responder', line: 'Answers a labeled GitHub issue or discussion.', agent: false, model: false, fallback: false },
   { key: 'assist', label: 'Assistant', line: 'Answers from the page’s Open chat buttons when Kiro Crew is not running. Read-only.', agent: false, model: false, fallback: false },
+  { key: 'retro', label: 'Retro', line: 'Runs the retros Avoozl starts on a slow pace and every few landed tasks. Proposes only.', agent: false, model: false, fallback: false },
 ] as const
 export type Role = (typeof ROLES)[number]['key']
 export interface RoleRow {
@@ -34,6 +35,7 @@ export const ROLE_ACCESS: Record<Role, 'write' | 'read'> = {
   reviewer: 'read',
   responder: 'read',
   assist: 'read',
+  retro: 'read',
 }
 // The Kiro Crew chat; any other harness is a supervisor child.
 export const KIROCREW_HARNESS = 'kirocrew'

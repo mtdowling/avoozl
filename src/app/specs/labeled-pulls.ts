@@ -639,9 +639,28 @@ export async function readLabeledPulls(
       }
     }
   });
-  // A task started again on a new label begins with no attempts.
-  for (const task of put)
-    if (started.has(task.id)) store.remove("task_deliveries", task.id);
+  // A task started again on a new label begins with no attempts, and the
+  // old attempts' sessions go too, so no late report is recorded again.
+  const restarted = new Set(
+    put.map((task) => task.id).filter((id) => started.has(id)),
+  );
+  if (restarted.size)
+    store.transaction(() => {
+      for (const id of restarted) store.remove("task_deliveries", id);
+      for (const binding of store.list<{ id: string; taskId?: string }>(
+        "session_bindings",
+      ))
+        if (restarted.has(String(binding.taskId)))
+          store.remove("session_bindings", binding.id);
+      // Their start requests go too. A new attempt 1 has the same request
+      // ID as the old one, so a request left `bound` would swallow the new
+      // start and the task would never run again.
+      for (const row of store.list<{ id: string; request?: { task?: string } }>(
+        "session_requests",
+      ))
+        if (restarted.has(String(row.request?.task)))
+          store.remove("session_requests", row.id);
+    });
   return errors;
 }
 

@@ -143,8 +143,12 @@ read yet.
 
 ## Retros
 
-A retro is a skill you run when you want one: press **Run a retro** in
-Insights, or ask an agent session for a retro, and it loads `avoozl-retro`.
+A retro is a session that follows the `avoozl-retro` skill. Press **Run a
+retro** in Insights, or ask an agent session for one. Avoozl also starts one
+by itself when the pace alert fires, and after every
+`delivery.retroEveryTasks` landed tasks (default 10, `0` turns the count
+off), with the `avoozl flow` numbers in its brief. At most one runs at a
+time, and its saved report shows in **Needs you** for a day.
 The skill reads `avoozl insights` and `avoozl flow`, names the biggest
 slowdown with its numbers, and proposes up to three changes, each a settings
 change or a spec change. It saves its report through `retro.save` as
@@ -155,4 +159,23 @@ newest first and opens each in the file reader.
 ```sh
 avoozl retro list
 avoozl retro read NAME
+```
+
+## Pace alert
+
+The tick reads the last 10 finished tasks at most every 10 minutes. When their
+median lead time passes `delivery.paceLeadMinutes` (default 120) or their
+first-pass rate drops under 50%, Avoozl sends one notice and adds one
+**Needs you** row. Both name the slowest stage from `avoozl flow` (its
+`slowest` field): the stage with the most time, with its median and its share
+of lead time. The alert also starts a retro. The row stays while the pace
+does, and a later breach notifies again once the pace has recovered.
+
+```json [.avoozl.json]
+{
+  "delivery": {
+    "paceLeadMinutes": 120,
+    "retroEveryTasks": 10
+  }
+}
 ```

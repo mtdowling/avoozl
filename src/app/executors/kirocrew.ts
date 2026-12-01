@@ -269,6 +269,7 @@ const ROLE_AGENTS: Record<string, string> = {
   worker: "kirocrew-worker",
   responder: "avoozl-responder",
   "check-decide": "avoozl-check-decide",
+  retro: "kirocrew-worker",
 };
 
 export function kirocrewRequest(

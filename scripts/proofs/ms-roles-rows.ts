@@ -45,6 +45,14 @@ export const ROWS: readonly Row[] = Object.freeze([
     why: "it needs a plugin check on the scratch repository, which this proof does not install",
   },
   {
+    id: "retro",
+    drives: ["retro"],
+    scenario: "ten landed tasks, or a slow pace",
+    result: "a saved retro report",
+    driven: false,
+    why: "it needs ten finished tasks on the scratch workspace, which this proof does not land",
+  },
+  {
     id: "line-watch",
     drives: [],
     scenario: "a red head on main",

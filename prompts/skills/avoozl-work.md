@@ -26,11 +26,13 @@ is one result that must hold when you are done.
   attribution.
 - Never push spec edits to main; they go on a spec branch for
   a person to approve.
-- Run the repository's checks in the worktree before you report.
+- Run only the tests for the files you change. Do not run the full test
+  suite or the repository's check set: Avoozl runs every check on your
+  commit and sends you any failure.
 
 ## Report it
 
-When every bullet holds and the checks pass on your last commit, run
+When every bullet holds and the tests you ran pass on your last commit, run
 `avoozl runner report TASK done`, or call `plans_report` with
 `{"taskId": "TASK", "kind": "done"}`. When something outside the task stops
 you, report `blocked` with the reason in `--text` (`text`).

@@ -183,7 +183,8 @@ export class MetaStore {
   }
 }
 
-// The rule number in docs/github-workflow.md that each lint code enforces.
+// The rule number in docs/task-format.md or docs/github-workflow.md that
+// each lint code enforces.
 // A code with no entry is reported as itself, so the case shows it.
 const RULE: Record<string, string> = {
   "spec.tasks-twice": "1.2",
