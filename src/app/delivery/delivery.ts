@@ -68,6 +68,7 @@ import {
   syncBase,
 } from "../landing/pr-landing.ts";
 import { isDirectLanding, queueDirect } from "../landing/direct-landing.ts";
+import { withdrawLanding } from "../landing/landing-queue.ts";
 import { integrationBranchOf } from "../epics/integration-branch.ts";
 import { specBase } from "../specs/spec-base.ts";
 import { labelHolds, stoppedSpecIds } from "../specs/label-filters.ts";
@@ -260,8 +261,12 @@ export interface DeliveryPolicy {
   concurrency: number;
   retries: number;
   timeboxMinutes: number;
-  checkInMinutes: number;
-  missedCheckIns: number;
+  continueMinutes: number;
+  continueMaxMinutes: number;
+  continueAttempts: number;
+  stallMinutes: number;
+  waitMaxHours: number;
+  quotaRetryMinutes: number;
   reviewRounds: number;
   agent: string;
   model?: string;
@@ -338,8 +343,12 @@ export const DELIVERY_DEFAULTS = Object.freeze({
   concurrency: 1,
   retries: 2,
   timeboxMinutes: 240,
-  checkInMinutes: 15,
-  missedCheckIns: 3,
+  continueMinutes: 2,
+  continueMaxMinutes: 30,
+  continueAttempts: 3,
+  stallMinutes: 30,
+  waitMaxHours: 72,
+  quotaRetryMinutes: 60,
   reviewRounds: 3,
   agent: "kirocrew-worker",
 });
@@ -366,8 +375,12 @@ const bounded = (value: unknown, min: number, max: number): boolean =>
 const DELIVERY_LIMITS = Object.freeze({
   retries: [0, 10],
   timeboxMinutes: [1, 10080],
-  checkInMinutes: [1, 1440],
-  missedCheckIns: [0, 10],
+  continueMinutes: [1, 1440],
+  continueMaxMinutes: [1, 1440],
+  continueAttempts: [0, 10],
+  stallMinutes: [5, 1440],
+  waitMaxHours: [1, 720],
+  quotaRetryMinutes: [5, 1440],
   reviewRounds: [1, 10],
 });
 export const DELIVERY_KEYS = Object.freeze([
@@ -415,6 +428,16 @@ export function deliveryPolicy(
   for (const [key, [min, max]] of Object.entries(DELIVERY_LIMITS))
     if (delivery[key] !== undefined && !bounded(delivery[key], min, max))
       throw Error(`delivery.${key} must be a whole number ${min}–${max}.`);
+  const continueMinutes = Number(
+      delivery.continueMinutes ?? DELIVERY_DEFAULTS.continueMinutes,
+    ),
+    continueMaxMinutes = Number(
+      delivery.continueMaxMinutes ?? DELIVERY_DEFAULTS.continueMaxMinutes,
+    );
+  if (continueMaxMinutes < continueMinutes)
+    throw Error(
+      `delivery.continueMaxMinutes (${continueMaxMinutes}) must be at least delivery.continueMinutes (${continueMinutes}).`,
+    );
   // `delivery.runner` was removed (worker-paths WP1.2): the tick is the only
   // dispatcher. "tick" is ignored; "crew-mode" holds the workspace until a
   // person lets the tick run it (crewModeHeld, WP1.3).
@@ -1412,7 +1435,7 @@ export function reconcileDeliveries(
   store: Store,
   policy: Pick<
     DeliveryPolicy,
-    "retries" | "timeboxMinutes" | "checkInMinutes" | "missedCheckIns"
+    "retries" | "timeboxMinutes" | "continueMinutes" | "continueAttempts"
   >,
   { script, now = Date.now() }: { script?: unknown; now?: number },
 ) {
@@ -3311,6 +3334,88 @@ export async function rebaseForIntegration(
   };
 }
 
+// A queued pull request whose base moved keeps its place in the landing
+// queue (§4.23): the base merges into its worktree, and when that leaves the
+// change as it was, the merged head is pushed to the same pull request and
+// takes the queued entry's place. Its reviews stand (`sameChange`), while
+// Avoozl's checks and GitHub's run again on that exact head; the queue waits
+// for both. A merge that changed the change withdraws the entry, and the
+// head is judged again before it queues. A conflict, or no move, is left to
+// the path after (`stillQueued`). Returns whether it handled the delivery.
+async function keepQueuePlace(
+  store: Store,
+  {
+    delivery,
+    repository,
+    worktree,
+    task,
+    at,
+  }: {
+    delivery: Delivery;
+    repository: Repository;
+    worktree: Worktree;
+    task: Task;
+    at: string;
+  },
+) {
+  const queued = (delivery.landing as { commit?: string } | undefined)?.commit;
+  if (!queued || !delivery.commit || queued !== delivery.commit) return false;
+  let rebased: Awaited<ReturnType<typeof rebaseForIntegration>>;
+  try {
+    rebased = await rebaseForIntegration(repository, worktree, queued);
+  } catch {
+    return false;
+  }
+  if (!rebased) return false;
+  const moved = {
+      ...delivery,
+      state: "done",
+      commit: rebased.head,
+      rebases: [
+        ...(delivery.rebases || []),
+        {
+          from: delivery.commit,
+          to: rebased.head,
+          onto: rebased.onto,
+          sameChange: rebased.sameChange,
+          at,
+        },
+      ],
+      updatedAt: at,
+    },
+    withdraw = () =>
+      withdrawLanding(
+        store,
+        {
+          repositoryId: repository.id,
+          base: repository.baseBranch || "main",
+          key: delivery.taskId,
+        },
+        "base-moved",
+      );
+  if (!rebased.sameChange) {
+    withdraw();
+    store.transaction(() => store.put("task_deliveries", moved));
+    return true;
+  }
+  try {
+    const next = await queuePullRequest(store, {
+      delivery: moved,
+      repository,
+      worktree,
+      task,
+      at,
+      workspaceRoot: contentBinding(store)?.workspaceRoot ?? null,
+    });
+    store.transaction(() => store.put("task_deliveries", next));
+  } catch {
+    // The push was refused: the merged head is judged and queued again.
+    withdraw();
+    store.transaction(() => store.put("task_deliveries", moved));
+  }
+  return true;
+}
+
 // Whether a clean merge of `target` into `commit` left the task's own change
 // as it was: its diff from where it forked equals the new head's diff from
 // `target`, hunk positions aside. Any doubt reads as changed.
@@ -3384,6 +3489,17 @@ export async function integrateVerified(
       // waits unless its base moved.
       if (viaPullRequest || viaDirect) {
         await syncBase(repository).catch(() => null);
+        if (
+          viaPullRequest &&
+          (await keepQueuePlace(store, {
+            delivery,
+            repository,
+            worktree,
+            task,
+            at,
+          }))
+        )
+          continue;
         if (await stillQueued(store, { delivery, repository })) continue;
       }
       const rebased = await rebaseForIntegration(

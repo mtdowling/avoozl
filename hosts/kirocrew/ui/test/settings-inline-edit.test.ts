@@ -197,3 +197,41 @@ for (const width of [1280, 390]) {
     assert.deepEqual(page.errors, [])
   })
 }
+
+// Run limits: one field per delivery setting, with SW8.1's default, min and
+// max (stalled-workers stall-1.3), and Save sends all seven.
+const RUN_LIMITS = {
+  timeboxMinutes: [240, 1, 10080],
+  continueMinutes: [2, 1, 1440],
+  continueMaxMinutes: [30, 1, 1440],
+  continueAttempts: [3, 0, 10],
+  stallMinutes: [30, 5, 1440],
+  waitMaxHours: [72, 1, 720],
+  quotaRetryMinutes: [60, 5, 1440],
+} as const
+
+test('Autopilot Run limits edits the time box and the six recovery settings', { skip }, async () => {
+  await openPage('Autopilot')
+  await page.until(`Boolean(document.querySelector('[data-autopilot-limits] input'))`)
+  const fields = await page.evaluate<Record<string, { value: string; min: string; max: string; raw: string }>>(
+    `Object.fromEntries([...document.querySelectorAll('[data-autopilot-limits] input')].map((el) => [el.id.replace('avoozl-limit-', ''), { value: el.value, min: el.min, max: el.max, raw: el.closest('[data-autopilot-limits] > *')?.querySelector('[data-raw-key]')?.textContent ?? '' }]))`,
+  )
+  assert.deepEqual(
+    fields,
+    Object.fromEntries(Object.entries(RUN_LIMITS).map(([key, [value, min, max]]) => [key, { value: String(value), min: String(min), max: String(max), raw: `delivery.${key}` }])),
+  )
+  await set('#avoozl-limit-continueMinutes', '4')
+  await set('#avoozl-limit-quotaRetryMinutes', '90')
+  await page.until(`Boolean(document.querySelector('[data-save-footer] [data-save]:not([disabled])'))`)
+  await press('Save')
+  await page.until(`window.__writes.length === 1`)
+  const [call] = await writes<{ delivery: Record<string, number>; expectedHash: string }>()
+  assert.equal(call.operation, 'delivery.settings.update')
+  assert.deepEqual(call.input.delivery, {
+    ...Object.fromEntries(Object.entries(RUN_LIMITS).map(([key, [value]]) => [key, value])),
+    continueMinutes: 4,
+    quotaRetryMinutes: 90,
+  })
+  await page.until(`document.querySelector('#avoozl-limit-continueMinutes').value === '4' && !document.querySelector('[data-save-footer] [data-save]')`)
+  assert.deepEqual(page.errors, [])
+})

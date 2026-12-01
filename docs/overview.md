@@ -117,9 +117,9 @@ The page has seven views, in this order in the nav. It opens on Insights.
 - **Graph:** the dependency graph of a spec, an epic or every spec. Select a
   task to see its internal Worker → Checks → Review → Land execution stages;
   those stages are not extra dependency edges.
-- **In flight:** two tabs. Sessions shows live sessions, claim branches and
-  integration branches. Lanes shows this machine's lanes and the delivery
-  columns.
+- **In flight:** two pages in the nav. Sessions shows live sessions, claim
+  branches and integration branches. Lanes shows this machine's lanes and
+  the delivery columns.
 - **Needs you:** Decisions, where a worker handed work back, a spec or issue
   was edited by hand, or a task needs your choice.
 - **Activity:** who did what in this workspace, from the page, the CLI, MCP,

@@ -637,8 +637,12 @@ export function conversationSettings(store: Pick<Store, "getMeta">) {
 // R98.7); who merges is each repository's landing block (§4.25).
 const DELIVERY_FORM_KEYS = [
   "timeboxMinutes",
-  "checkInMinutes",
-  "missedCheckIns",
+  "continueMinutes",
+  "continueMaxMinutes",
+  "continueAttempts",
+  "stallMinutes",
+  "waitMaxHours",
+  "quotaRetryMinutes",
 ];
 
 export class RepositorySettings {
