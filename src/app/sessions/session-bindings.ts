@@ -399,17 +399,17 @@ export function listSessionBindings(store: Store) {
 }
 
 // Close each binding whose session is over though no status said so: its
-// task is gone from the snapshot, a newer binding holds its slot (a lane's
-// chat moved on to the next task or round), or its session has read gone past
-// the grace and nothing will resume it. In flight then drops it and the tick
-// stops reading it. Its report, if any, stays its outcome. Returns the
-// closed bindings' IDs.
+// task is archived or gone from the snapshot, a newer binding holds its slot
+// (a lane's chat moved on to the next task or round), or its session has read
+// gone past the grace and nothing will resume it. In flight then drops it and
+// the tick stops reading it. Its report, if any, stays its outcome. Returns
+// the closed bindings' IDs.
 export function closeStaleBindings(
   store: Store,
   data: Pick<Snapshot, "tasks">,
   now = Date.now(),
 ) {
-  const tasks = new Set(data.tasks.map((task) => task.id)),
+  const tasks = new Map(data.tasks.map((task) => [task.id, task])),
     rows = store.list<SessionBinding>("session_bindings"),
     // Only a task's work has a delivery; a responder's binding names its
     // discussion, which is never a task.
@@ -427,9 +427,11 @@ export function closeStaleBindings(
       newest.set(row.slot, row.boundAt ?? "");
   for (const row of rows) {
     if (FINAL_STATUSES.has(row.status ?? "")) continue;
-    const delivery = deliveries.get(row.taskId),
-      why =
-        !tasks.has(row.taskId) && delivery
+    const task = tasks.get(row.taskId),
+      delivery = deliveries.get(row.taskId),
+      why = task?.archivedAt
+        ? "task-archived"
+        : !task && delivery
           ? "task-gone"
           : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
             ? "superseded"

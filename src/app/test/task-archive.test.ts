@@ -11,13 +11,33 @@ interface Archived {
   acceptanceEvidence?: { at: string };
 }
 
-test("task archives hide active work and restore it", async (t) => {
+test("task archives hide active work, release its session, and restore it", async (t) => {
   const { store } = fixture(t),
     ops = new Operations(store);
+  store.put("session_bindings", {
+    id: "slot-a",
+    slot: "slot-a",
+    taskId: "sample-task",
+    role: "worker",
+    attempt: 1,
+    source: "tick",
+    boundAt: "2026-12-01T12:00:00.000Z",
+    status: "working",
+  });
   const archived = await ops.execute<Archived>("task.archive", {
     id: "sample-task",
   });
   assert.ok(archived.archivedAt);
+  const binding = store.get<{
+    status?: string;
+    statusAt?: string;
+    closedFor?: string;
+  }>("session_bindings", "slot-a");
+  assert.deepEqual(
+    [binding?.status, binding?.closedFor],
+    ["closed", "task-archived"],
+  );
+  assert.ok(binding?.statusAt);
   assert.equal(queryTasks(store.read(), { scope: "all" }).length, 0);
   assert.deepEqual(
     queryTasks(store.read(), { scope: "all", historical: true }).map(

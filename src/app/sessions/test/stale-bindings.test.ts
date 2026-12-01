@@ -12,7 +12,7 @@ import {
 
 const NOW = Date.parse("2026-11-30T12:00:00.000Z");
 
-test("bindings of a gone task, and older bindings of a reused slot, are closed once", (t) => {
+test("bindings of an archived or gone task, and older bindings of a reused slot, are closed once", (t) => {
   const { store } = fixture(t),
     [task] = store.read().tasks;
   const bind = (
@@ -39,6 +39,12 @@ test("bindings of a gone task, and older bindings of a reused slot, are closed o
     state: "decision",
   });
   bind("gone-1", "deleted-task", "lane-a", "2026-11-24T22:22:03.000Z");
+  bind(
+    "archived-1",
+    "archived-task",
+    "lane-archived",
+    "2026-11-24T22:23:03.000Z",
+  );
   // The lane's chat moved on: the older binding reported, the newer runs.
   bind("old-1", task.id, "lane-b", "2026-11-24T22:00:00.000Z", {
     report: { kind: "done", commit: "abc" },
@@ -55,10 +61,23 @@ test("bindings of a gone task, and older bindings of a reused slot, are closed o
   bind("respond-1", "discussion-12", "lane-e", "2026-11-25T12:00:00.000Z", {
     role: "responder",
   });
-  assert.deepEqual(closeStaleBindings(store, store.read(), NOW).sort(), [
-    "gone-1",
-    "old-1",
-  ]);
+  assert.deepEqual(
+    closeStaleBindings(
+      store,
+      {
+        tasks: [
+          ...store.read().tasks,
+          {
+            ...task,
+            id: "archived-task",
+            archivedAt: "2026-11-30T11:00:00.000Z",
+          },
+        ],
+      },
+      NOW,
+    ).sort(),
+    ["archived-1", "gone-1", "old-1"],
+  );
   const get = (id: string) =>
     store.get<SessionBinding & { closedFor?: string }>("session_bindings", id);
   assert.deepEqual(
@@ -68,6 +87,10 @@ test("bindings of a gone task, and older bindings of a reused slot, are closed o
   assert.deepEqual(
     [get("old-1")?.status, get("old-1")?.closedFor],
     ["closed", "superseded"],
+  );
+  assert.deepEqual(
+    [get("archived-1")?.status, get("archived-1")?.closedFor],
+    ["closed", "task-archived"],
   );
   assert.equal(get("old-1")?.report?.kind, "done", "its report stays");
   assert.equal(get("new-1")?.status, undefined);

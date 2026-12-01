@@ -50,6 +50,7 @@ import { graphMermaid, graphText, storeGraph } from "../specs/graph.ts";
 import { integrationNeedsYou } from "../specs/integration-base.ts";
 import { claimsNeedsYou, closedPullNeedsYou } from "../workers/claims.ts";
 import { lanesNeedsYou } from "../sessions/lane-sessions.ts";
+import { closeStaleBindings } from "../sessions/session-bindings.ts";
 import { completeManual, reopenManual } from "../tasks/manual-tasks.ts";
 import { needsKirocrewItems } from "../tick/needs-kirocrew.ts";
 import { droppedBriefNeedsYou } from "../delivery/dropped-briefs.ts";
@@ -116,7 +117,7 @@ function taskArchiveHandler(
   { name, input, expectedRevision }: OperationCall,
 ) {
   const store = this.store;
-  return store.mutate(
+  const task = store.mutate(
     (name === "task.archive" ? "Archive " : "Restore ") + input.id,
     (data) => {
       const task = data.tasks.find((item) => item.id === input.id);
@@ -146,6 +147,8 @@ function taskArchiveHandler(
     },
     expectedRevision,
   );
+  if (name === "task.archive") closeStaleBindings(store, store.read());
+  return task;
 }
 
 // Whether any task is ready; an older read-only database that lacks the
