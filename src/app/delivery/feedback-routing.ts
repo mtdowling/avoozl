@@ -73,6 +73,12 @@ export interface FeedbackRow {
 // Why an item is shown and not delivered.
 export const HIDDEN = "hidden on GitHub";
 export const NOT_COUNTED = "not a writer, approver or listed bot";
+// Why a round was not sent (feedback rounds, pf-3.4). A read keeps these
+// while the item's text is unchanged, so the hold is raised once; an edit
+// makes the item pending again.
+export const FORCE_PUSH_HELD = "not sent: it asks for a force push";
+export const CONTENT_HELD = "not sent: a content rule blocks it";
+const SEND_HELD = new Set([FORCE_PUSH_HELD, CONTENT_HELD]);
 export type AuthorRole = "writer" | "approver" | "bot";
 // An author's role, or null when the author does not count.
 export type AuthorCount = (
@@ -588,8 +594,12 @@ export async function keepFeedback(
                   : delivered
                     ? "delivered"
                     : "pending",
+            held =
+              known?.state === "shown" &&
+              SEND_HELD.has(String(known.reason)) &&
+              known.body === item.body,
             counted =
-              known && !["pending", "shown"].includes(known.state)
+              known && (held || !["pending", "shown"].includes(known.state))
                 ? { role: known.role, state: known.state, reason: known.reason }
                 : state === "delivered"
                   ? { role, state, reason, deliveredAt: leaseAt }

@@ -809,7 +809,7 @@ specs.
   - The pre-push content rule checks the `Reason:` line
   - `avoozl rebuild` restores the delivery's `wait` from the newest lease commit
   - The lane takes another task once the waiting session passes the guard
-- [ ] `stall-5.3` Wake a waiting task [SW6.5, SW6.6, SW6.7] (§D9.3)
+- [x] `stall-5.3` Wake a waiting task [SW6.5, SW6.6, SW6.7] (§D9.3)
   - At the wake time the tick opens one attempt in the same worktree with the approved brief, the wait reason and the last report quoted as data, after the guard
   - Each hold of §D3 keeps the task waiting and the row names it
   - `avoozl wake TASK` and **Wake now** wake the task on the next tick, and the same operation over MCP or from a session caller is refused

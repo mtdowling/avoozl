@@ -67,6 +67,15 @@ type Against = { commit: string; key?: string } | null;
 export { DEFAULT_CONFLICT_ROUNDS };
 const MAX_FILES = 50;
 
+// The fence for `text`: longer than any backtick run inside it.
+export const fenceFor = (text: string) =>
+  "`".repeat(
+    Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)),
+  );
+// `text` in a fenced block, as data a worker reads.
+export const fenced = (text: string, ticks = fenceFor(text)) =>
+  `${ticks}\n${text}\n${ticks}`;
+
 // Sending work back to the same chat reopens its attempt: the chat's final
 // report and the attempt it closed are set aside (kept under `returned`), so
 // the chat can report done again on its new commit and that report is
@@ -150,7 +159,8 @@ export function conflictMessage(
   ].join("\n");
 }
 
-const workerOf = (store: Store, taskId: string): Bound | undefined =>
+// A task's newest worker binding: the worker a round goes back to.
+export const workerOf = (store: Store, taskId: string): Bound | undefined =>
   listSessionBindings(store)
     .filter((b) => b.role === "worker" && b.taskId === taskId)
     .sort((a, b) => b.attempt - a.attempt)[0];

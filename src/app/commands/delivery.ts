@@ -345,6 +345,27 @@ export const commands: Command[] = [
     },
   },
   {
+    command: "wake",
+    help: [
+      help(
+        "deliver",
+        "wake TASK_ID",
+        "Wake a task in a timed wait; the next tick resumes it",
+      ),
+    ],
+    async run({ positionals, localOrRequest, need }) {
+      console.log(
+        JSON.stringify(
+          await localOrRequest("delivery.wake", {
+            taskId: need(positionals[0], "wake TASK_ID"),
+          }),
+          null,
+          2,
+        ),
+      );
+    },
+  },
+  {
     command: "retry",
     help: [
       help(
