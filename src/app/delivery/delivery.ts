@@ -314,6 +314,7 @@ export interface DeliveryPolicy {
   stallMinutes: number;
   waitMaxHours: number;
   quotaRetryMinutes: number;
+  runGateRemindMinutes: number;
   reviewRounds: number;
   agent: string;
   model?: string;
@@ -396,6 +397,7 @@ export const DELIVERY_DEFAULTS = Object.freeze({
   stallMinutes: 30,
   waitMaxHours: 72,
   quotaRetryMinutes: 60,
+  runGateRemindMinutes: 60,
   reviewRounds: 3,
   agent: "kirocrew-worker",
 });
@@ -428,6 +430,7 @@ const DELIVERY_LIMITS = Object.freeze({
   stallMinutes: [5, 1440],
   waitMaxHours: [1, 720],
   quotaRetryMinutes: [5, 1440],
+  runGateRemindMinutes: [5, 1440],
   reviewRounds: [1, 10],
 });
 export const DELIVERY_KEYS = Object.freeze([

@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { WorkspaceConfig } from "../settings/config.ts";
+import type { Task } from "../../types.ts";
 
 // One workspace as the machine catalog lists it.
 interface CatalogWorkspace {
@@ -66,12 +67,30 @@ function contents(database: string) {
     const snapshot = rows("SELECT value FROM meta WHERE key = 'snapshot'")[0];
     if (!snapshot) return null;
     const { revision = null, updatedAt = null } = JSON.parse(snapshot.value);
-    const byStatus: Record<string, number> = {};
+    const byStatus: Record<string, number> = {},
+      heldPulls: Record<string, unknown>[] = [];
     for (const { body } of rows(
       "SELECT body FROM entities WHERE kind = 'task'",
     )) {
-      const status = JSON.parse(body).status ?? "unknown";
+      const task = JSON.parse(body) as Task,
+        status = task.status ?? "unknown",
+        pull = task.labeledPull;
       byStatus[status] = (byStatus[status] ?? 0) + 1;
+      // A labeled pull request the run gate holds, as heldPulls reads it.
+      if (pull?.gate && task.decision && pull.runAnyway !== pull.head.sha)
+        heldPulls.push({
+          task: task.id,
+          pull: `${pull.repository}#${pull.number}`,
+          author: pull.author,
+          head: pull.head.sha,
+          reason: pull.gate.reason,
+          since: pull.gate.since,
+          waitedMinutes: Math.max(
+            0,
+            Math.floor((Date.now() - Date.parse(pull.gate.since)) / 60_000),
+          ),
+          overdue: Boolean(pull.gate.remindedAt),
+        });
     }
     const count = (sql: string) => rows(sql)[0]?.n ?? 0;
     const meta = (key: string) => {
@@ -114,6 +133,7 @@ function contents(database: string) {
             )
           : null,
       },
+      heldPulls,
       counts: {
         tasks: Object.values(byStatus).reduce((sum, n) => sum + n, 0),
         tasksByStatus: byStatus,

@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { findChrome, type Harness, type Page } from './browser/chrome.ts'
 import { withChrome } from './browser/harness-page.ts'
 import { clickText } from './browser/picker-steps.ts'
+import { LIMITS } from '../src/run-limits.ts'
 
 const chrome = findChrome()
 const skip = chrome ? false : 'no Chrome found; set AVOOZL_CHROME to run the Settings inline edit tests'
@@ -198,19 +199,11 @@ for (const width of [1280, 390]) {
   })
 }
 
-// Run limits: one field per delivery setting, with SW8.1's default, min and
-// max (stalled-workers stall-1.3), and Save sends all seven.
-const RUN_LIMITS = {
-  timeboxMinutes: [240, 1, 10080],
-  continueMinutes: [2, 1, 1440],
-  continueMaxMinutes: [30, 1, 1440],
-  continueAttempts: [3, 0, 10],
-  stallMinutes: [30, 5, 1440],
-  waitMaxHours: [72, 1, 720],
-  quotaRetryMinutes: [60, 5, 1440],
-} as const
+// Run limits: one field per delivery setting, with the default, min and
+// max run-limits.test holds to the tick and the schema, and Save sends all.
+const RUN_LIMITS = Object.fromEntries(LIMITS.map(({ key, fallback, min, max }) => [key, [fallback, min, max]]))
 
-test('Autopilot Run limits edits the time box and the six recovery settings', { skip }, async () => {
+test('Autopilot Run limits edits the time box, the six recovery settings and the run gate reminder', { skip }, async () => {
   await openPage('Autopilot')
   await page.until(`Boolean(document.querySelector('[data-autopilot-limits] input'))`)
   const fields = await page.evaluate<Record<string, { value: string; min: string; max: string; raw: string }>>(

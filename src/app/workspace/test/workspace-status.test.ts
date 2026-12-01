@@ -86,6 +86,55 @@ test("status reports a named workspace that this machine has not registered", ()
   // The machine view is still there, beside the workspace.
   assert.deepEqual(status.workspaces, []);
   assert.deepEqual(status.machine.passes, []);
+  assert.deepEqual(status.workspace.heldPulls, []);
+});
+
+test("status lists a labeled pull request the run gate holds, with how long it waited", () => {
+  const { root, env } = machine(),
+    directory = workspace(root, "held"),
+    since = new Date(Date.now() - 90 * 60_000).toISOString(),
+    head = "a".repeat(40),
+    store = new Store(workspaceConfig({ workspace: directory }).dbPath);
+  try {
+    const data = structuredClone(store.read()),
+      pull = (number: number, extra: Record<string, unknown>) => ({
+        ...data.tasks[0],
+        id: `pr-${number}`,
+        decision: "Held.",
+        labeledPull: {
+          repository: "o/app",
+          number,
+          author: "fork-owner",
+          head: { repository: "fork-owner/app", ref: "fix", sha: head },
+          event: { id: "1", createdAt: since },
+          ...extra,
+        },
+      });
+    // Nearby: one run anyway at its head waits for nobody.
+    data.tasks.push(
+      pull(41, { gate: { reason: "Why.", since, remindedAt: since } }),
+      pull(42, { gate: { reason: "Why.", since }, runAnyway: head }),
+    );
+    store.write(data);
+  } finally {
+    store.close();
+  }
+  const status = cli(env, "status", "--workspace", directory);
+  assert.equal(status.workspace.heldPulls.length, 1);
+  const [held] = status.workspace.heldPulls;
+  assert.deepEqual(
+    { ...held, waitedMinutes: held.waitedMinutes >= 90 },
+    {
+      task: "pr-41",
+      pull: "o/app#41",
+      author: "fork-owner",
+      head,
+      reason: "Why.",
+      since,
+      waitedMinutes: true,
+      overdue: true,
+    },
+  );
 });
 
 test("status says a named workspace is registered, by path, by ID and from the environment", () => {

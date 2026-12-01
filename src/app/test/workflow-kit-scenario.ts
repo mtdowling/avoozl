@@ -17,6 +17,7 @@ import {
   leaseSigner,
   parseLease,
   refreshClaims,
+  renewWait,
   resumable,
   resumeClaim,
 } from "../workers/claims.ts";
@@ -48,6 +49,7 @@ export const STEPS = [
   "next",
   "claim",
   "readLeases",
+  "renew",
   "takeOver",
   "push",
   "land",
@@ -82,6 +84,7 @@ interface StepArgs {
   task?: string;
   branch?: string;
   afterHours?: number;
+  wait?: { until: string; reason: string };
   files?: Record<string, string>;
   mode?: string;
   pr?: string;
@@ -133,7 +136,10 @@ export async function scenario(read: Case) {
         runnerState(world, name, login, defaultBranch),
       ]),
     ),
-    login = Object.values(testCase.runners)[0];
+    login = Object.values(testCase.runners)[0],
+    // The scenario's clock: a step's `afterHours` count from its start.
+    start = Date.now(),
+    clock = (args: StepArgs) => start + (args.afterHours ?? 0) * HOUR;
   try {
     // The specs as each spec's done branch holds them: a branch named for the
     // spec when origin has one, else the specs branch (workflow rule 14.6).
@@ -296,13 +302,38 @@ export async function scenario(read: Case) {
         return { generations };
       },
 
+      // Avoozl's own renewal of the runner's lease (15.6), with the `Wait:`
+      // and `Reason:` lines of a timed wait when `wait` is given. Answers the
+      // `Wait:` line the newest lease commit on origin now carries.
+      renew: async (runner, args) => {
+        const [spec, id] = taskParts(taskOfArgs(args));
+        await refreshClaims(runner.store, runner.github);
+        await renewWait(
+          runner.store,
+          runner.github,
+          REPOSITORY,
+          id,
+          args.wait ?? null,
+          clock(args),
+        );
+        const [newest] = world
+          .refs(`avoozl-lease/${spec}/${id}/`)
+          .sort((a, b) => generationOf(b.ref) - generationOf(a.ref));
+        return {
+          wait:
+            parseLease(
+              world.git(["log", "-1", "--format=%B", newest.object.sha]),
+            ).wait?.until ?? null,
+        };
+      },
+
       // Avoozl's own claims read, then its resume, with the clock
       // `afterHours` on: the next lease and the takeover commit, which
       // fences the old holder out (15.7, 15.8).
       takeOver: async (runner, args) => {
         const task = taskOfArgs(args),
           [spec, id] = taskParts(task),
-          now = Date.now() + (args.afterHours ?? 0) * HOUR;
+          now = clock(args);
         await refreshClaims(runner.store, runner.github);
         // Rule 15.7: only a runner the spec is assigned to resumes it.
         const assigned = !(
@@ -548,6 +579,8 @@ export async function scenario(read: Case) {
       assert.ok(runner, `${where}: ${step.runner} is not one of the runners`);
       assert.ok(STEPS.includes(action), `${where}: ${action} is not a step`);
       runner.paused = false;
+      // The commits GitHub makes in a step with `afterHours` carry its time.
+      world.at = "afterHours" in args ? clock(args as StepArgs) : null;
       const result = await OPS[action](runner, args as StepArgs);
       for (const [key, want] of Object.entries(expect ?? {}))
         assert.deepEqual(result[key], want, `${where}: ${key}`);
