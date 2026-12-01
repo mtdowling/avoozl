@@ -1,7 +1,7 @@
 # Manual tasks
 
 A manual task is a step only a person does, such as a team review before a
-cutover. See [Manual tasks](github-workflow.md#4-manual-tasks) for the tag and
+cutover. See [Manual tasks](task-format.md#4-manual-tasks) for the tag and
 what lint refuses.
 
 ```markdown [tasks.md]
