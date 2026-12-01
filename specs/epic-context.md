@@ -43,9 +43,10 @@ is never a shared hosted service.
    get its normal sandbox, and Activity SHALL name the failing test.
 7. A message from a login that does not count under the repository's
    `allowedActors` and `minimumPermission` SHALL NOT reach a session that
-   holds epic context. A queued message names its author in `from`. Avoozl
-   SHALL stop such a session and start the follow-up as a new session with
-   its normal sandbox and no epic context.
+   holds epic context. A queued message names its author in `from`. WHEN
+   such a message would reach the session THEN Avoozl SHALL stop it and
+   start the follow-up as a new session with its normal sandbox and no epic
+   context.
 
 #### Requirement EC2: The machine block
 
@@ -327,12 +328,11 @@ repository's landing rules.
 
 `recordContext` keeps each task's last session under the store's
 `epicContext` meta, which `contextChip` (`src/app/context/context-record.ts`)
-reads. A repository no source names writes no `epic-context.session` row.
-Settings > Epic context (`hosts/kirocrew/ui/src/EpicContextSettings.tsx`)
-opens with **Extra context for your work**, or with no block "None set.
-Workers get only the task and the repo." Tools take the command one argument
-per box. Save sends `context.machine.set`; **View as JSON** shows the block
-read-only; plugin parts and recent sessions come from `context.get`.
+reads. **Settings › Epic context** (`EpicContextSettings.tsx`) opens with
+**Extra context for your work**, or with no block "None set. Workers get only
+the task and the repo." Tools take the command one argument per box. Save
+sends `context.machine.set`; **View as JSON** shows the block read-only;
+plugin parts and recent sessions come from `context.get`.
 
 ### D11. Design choices
 
