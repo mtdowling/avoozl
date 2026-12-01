@@ -83,6 +83,8 @@ const WRITERS = new Set<unknown>(
   PERMISSIONS.slice(PERMISSIONS.indexOf("write")),
 );
 const lower = (value: unknown) => String(value ?? "").toLowerCase();
+// Whether a repository role is write or above.
+export const isWriter = (role: unknown) => WRITERS.has(role);
 
 const STOP_LABEL = "avoozl:stopped";
 
@@ -121,7 +123,7 @@ export async function issuePasses(
     if (!names.has(lower(name)))
       return { pass: false, reason: `it lacks ${name}` };
     const login = newestLabeled(events, name)?.actor?.login;
-    if (!login || !WRITERS.has(await permission(login)))
+    if (!login || !isWriter(await permission(login)))
       return { pass: false, reason: `${name} was not added by a writer` };
   }
   return { pass: true };

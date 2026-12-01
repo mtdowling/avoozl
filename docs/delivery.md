@@ -467,6 +467,11 @@ The GitHub checks named in the repository's **Required checks** setting (the
 separate from the repository's own checks. The same tab sets the **Merge
 method**, `landing.method`: `squash` (the default) or `merge`.
 
+When the base moves, only the task at the head of the landing queue merges it
+in and runs its checks again. A task behind the head keeps its checked commit,
+and a task checked later joins the queue as it is. Each merges the base in
+when it reaches the head, so one base move costs one new round of checks.
+
 ### Merge batches
 
 With `landing` set to `direct`, Avoozl stacks waiting tasks on the current base
