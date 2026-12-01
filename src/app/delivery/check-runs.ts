@@ -27,7 +27,7 @@ import { runPluginCheck } from "../plugins/plugin-check-run.ts";
 import { decideAnswer, decideNow } from "../plugins/check-decide.ts";
 import { requireDiskSpace } from "../workspace/disk-space.ts";
 import { openStops, recordSpan, readFlowPolicy } from "../flow/flow.ts";
-import { drainLineRuns, lineRuns } from "../flow/line-runs.ts";
+import { runNextLineRun, lineRuns } from "../flow/line-runs.ts";
 import { contentBinding } from "../content/content-rules.ts";
 import { fail } from "../store/store.ts";
 import { claimOf } from "../workers/claims.ts";
@@ -81,6 +81,7 @@ export interface CheckRun {
     outside?: string[];
     protected?: string[];
     allowed?: string[];
+    specText?: string[];
   };
   [key: string]: unknown;
 }
@@ -332,6 +333,18 @@ export function drainCheckRuns(store: Store, options: DrainOptions = {}) {
   return pass;
 }
 
+// A run on the head an approved task's landing merged its base into: only
+// these checks stand between it and landing, so it goes first. Run in
+// arrival order, a landing's run waited behind first checks until the base
+// moved again and the merge had to be checked anew.
+const landing = (store: Store, run: CheckRun) =>
+  Boolean(
+    run.taskId &&
+      store
+        .get<{ rebases?: { to?: unknown }[] }>("task_deliveries", run.taskId)
+        ?.rebases?.some((r) => r?.to === run.commit),
+  );
+
 async function drainRepository(
   store: Store,
   repositoryId: string,
@@ -354,10 +367,15 @@ async function drainRepository(
                 r.repositoryId === repositoryId &&
                 !skip.has(r.id),
             )
-            .sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))[0];
+            .sort(
+              (a, b) =>
+                Number(landing(store, b)) - Number(landing(store, a)) ||
+                (a.queuedAt < b.queuedAt ? -1 : 1),
+            )[0];
           if (!next) {
-            // Then the line watch's runs, after every task's own checks.
-            await drainLineRuns(store, repository);
+            // Then one of the line watch's runs, after every task's own
+            // checks; a task run queued meanwhile goes before the next.
+            if (await runNextLineRun(store, repository)) continue;
             return;
           }
           const ran = await runOne(store, repository, next, options);
@@ -564,7 +582,11 @@ async function runOne(
       startedAt,
     }),
   );
-  const held = Boolean(verdict?.outside?.length || verdict?.protected?.length),
+  const held = Boolean(
+      verdict?.outside?.length ||
+        verdict?.protected?.length ||
+        verdict?.specText?.length,
+    ),
     warm = held || scope !== "task" ? null : warmAt,
     checkEnv = task ? taskEnv(store, task, repository, range.base) : undefined,
     pluginOptions = pluginOptionsOf(store),

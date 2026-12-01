@@ -34,15 +34,16 @@ const sources = (directory: string): string[] =>
           : [],
     );
 
-test("the table holds the five roles Avoozl starts, and every row's role is read by a dispatch", () => {
+test("the table holds the six roles Avoozl starts, and every row's role is read by a dispatch", () => {
   assert.deepEqual(ROLES, [
     "worker",
     "reviewer",
     "responder",
     "checkDecide",
+    "retro",
     "assist",
   ]);
-  for (const cut of ["verifier", "planner", "retro", "falsifier"])
+  for (const cut of ["verifier", "planner", "falsifier"])
     assert.throws(
       () => validateRoles({ roles: { [cut]: {} } }),
       new RegExp(`roles\\.${cut} is not a role`),

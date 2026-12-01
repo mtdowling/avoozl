@@ -82,5 +82,23 @@ export const LIMITS = [
     max: 20,
     help: 'The most serial tasks one worker takes together and lands as one pull request. 1 gives each task its own worker and pull request.',
   },
+  {
+    key: 'paceLeadMinutes',
+    label: 'Alert when median lead time passes',
+    unit: 'minutes',
+    fallback: 120,
+    min: 10,
+    max: 10080,
+    help: 'Median lead time over the last 10 tasks. Past it, or under a 50% first-pass rate, Avoozl adds a Needs you row naming the slowest stage and starts a retro.',
+  },
+  {
+    key: 'retroEveryTasks',
+    label: 'Start a retro every',
+    unit: 'tasks',
+    fallback: 10,
+    min: 0,
+    max: 1000,
+    help: 'Landed tasks between automatic retros. 0 turns them off.',
+  },
 ] as const
 export type LimitKey = (typeof LIMITS)[number]['key']

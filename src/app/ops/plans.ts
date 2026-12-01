@@ -13,6 +13,7 @@ import { crossPlanEpics, epicOfPlan } from "../epics/epics.ts";
 import { epicView, ownership, plansTableView } from "../api/page-views.ts";
 import { approvePlan } from "../specs/spec-approval.ts";
 import { specLinks } from "../tasks/scm-links.ts";
+import { feedbackShown } from "../delivery/feedback-routing.ts";
 import {
   checkedItems,
   proposeSpecWork,
@@ -306,6 +307,11 @@ export const entries = [
         // The spec's Links box (R92.4): stored records only, no GitHub
         // call. A local read, so a private spec issue shows only here.
         ...(plan.spec ? { links: specLinks(store, plan.id) } : {}),
+        // Spec issue comments that name no task of the spec (PF6.4).
+        feedback: feedbackShown(
+          store,
+          (row) => row.spec === plan.id && row.state === "spec",
+        ),
         approvals: store
           .list<Approval>("approvals")
           .filter((a) => a.planId === plan.id),

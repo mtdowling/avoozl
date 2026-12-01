@@ -23,12 +23,12 @@ const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.m
 test('every role is one row, and auto or blank fields leave a row out', () => {
   assert.deepEqual(
     ROLES.map((r) => r.key),
-    ['worker', 'checkDecide', 'reviewer', 'responder', 'assist'],
+    ['worker', 'checkDecide', 'reviewer', 'responder', 'assist', 'retro'],
   )
   // The roles added for harnesses pick no model.
   assert.deepEqual(
     ROLES.filter((r) => !r.model).map((r) => r.key),
-    ['reviewer', 'responder', 'assist'],
+    ['reviewer', 'responder', 'assist', 'retro'],
   )
   assert.deepEqual(
     ROLES.filter((r) => r.agent).map((r) => r.key),

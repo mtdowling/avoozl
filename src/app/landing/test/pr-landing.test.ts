@@ -469,13 +469,17 @@ function landOtherWork(w: World) {
 
 test("a queued task whose base moved merges it in and keeps its place, and lands only once checked on the new head", async (t) => {
   const w = await workspace(t),
-    github = fakeGithub(w),
-    first = verified(w, "t1");
+    github = fakeGithub(w);
   verified(w, "t2");
+  const first = verified(w, "t1");
   await integrateVerified(w.store);
   const at = { repositoryId: "app", base: "main" },
     before = landingQueue(w.store, at);
-  assert.equal(before.length, 2);
+  assert.deepEqual(
+    before.map((e) => e.key),
+    ["t1", "t2"],
+    "t1 is the queue head",
+  );
   landOtherWork(w);
   await integrateVerified(w.store);
   const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
@@ -510,6 +514,39 @@ test("a queued task whose base moved merges it in and keeps its place, and lands
   await step(w, github);
   assert.equal(landingQueue(w.store, at)[0].waiting?.reason, "checks");
   assert.deepEqual(github.calls.merged, []);
+});
+
+test("when the base moves only the queue head merges it; the tasks behind keep their verified commits", async (t) => {
+  // Nearby inputs: a task queued behind the head, and one verified after
+  // the move, which joins the queue on its own commit.
+  const w = await workspace(t),
+    commits: Record<string, string> = {
+      t1: verified(w, "t1"),
+      t2: verified(w, "t2"),
+    };
+  await integrateVerified(w.store);
+  const at = { repositoryId: "app", base: "main" },
+    [head, behind] = landingQueue(w.store, at).map((e) => e.key);
+  landOtherWork(w);
+  const third = verified(w, "t3");
+  await integrateVerified(w.store);
+  const of = (id: string) =>
+    storedRow<Delivery>(w.store, "task_deliveries", id);
+  assert.equal(of(head).state, "done", "the head is checked on the merge");
+  assert.deepEqual(
+    [of(behind).state, of(behind).commit],
+    ["verified", commits[behind]],
+    "behind the head: it waits on its verified commit",
+  );
+  assert.deepEqual(
+    [of("t3").state, of("t3").commit],
+    ["verified", third],
+    "verified after the move: it queues as it is",
+  );
+  assert.deepEqual(
+    landingQueue(w.store, at).map((e) => e.key),
+    [head, behind, "t3"],
+  );
 });
 
 test("a labeled pull request's fork is a registered source for its landing", async (t) => {

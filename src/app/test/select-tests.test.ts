@@ -19,18 +19,33 @@ test("a docs or spec change runs only the tests that read repository docs", () =
   }
 });
 
-test("anything unclassified, a package or CI file, a helper, or the selector runs everything", () => {
+test("anything unclassified, a package or CI file, an unnamed helper, or the selector runs everything", () => {
   for (const f of [
     "package.json",
     ".github/workflows/test.yml",
-    "src/app/test/helpers.mjs",
+    // Built, so this file does not name them itself.
+    `src/app/test/${"unnamed"}-helper.ts`,
     "scripts/test/select-tests.ts",
     "scripts/test/run-tests.ts",
     "something-new/file.txt",
-    "src/schema.json",
+    `src/${"no"}-schema.json`,
   ])
     assert.equal(select([f]).full, true, f);
   assert.equal(select([]).full, true);
+});
+
+test("a test helper or a data file under src runs the tests that import or name it", () => {
+  // Nearby inputs: the config schema, read by path, and a helper imported
+  // by many tests; a name inside a longer file name does not count.
+  for (const file of [
+    "src/avoozl-config.schema.json",
+    "src/app/test/temporary.ts",
+  ]) {
+    const s = select([file]);
+    assert.equal(s.full, false, file);
+    assert.ok(s.node.length > 0 && s.node.length < s.nodeTotal, file);
+  }
+  assert.equal(select([`src/${"no"}-schema.json`]).full, true);
 });
 
 test("a source change runs the tests that run it and the page tests, not the whole suite", () => {

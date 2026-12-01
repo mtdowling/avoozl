@@ -54,6 +54,7 @@ const chatSteps = ({ task, repository, cliReport }: BriefContext) => [
 const childSteps = ({ task, repository }: BriefContext) => [
   ...processSteps(task, {
     allowCommands: repository?.sandbox?.allowCommands ?? [],
+    repository,
   }),
   `${WAIT_FOR}, write {"state": "waiting", "text": "<what you wait for, at most 300 characters>", "until": "${ZONED}"} as the result file instead, then exit.`,
 ];

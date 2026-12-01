@@ -456,6 +456,9 @@ export interface ChildResult {
   until?: string;
   report?: unknown;
   output?: string;
+  // A worker's answers to the feedback it was sent; session.report checks
+  // each one (feedback routing §D8).
+  feedback?: unknown[];
 }
 
 export const NO_RESULT_FILE = "The child wrote no result file.";
@@ -481,6 +484,7 @@ export function readChildResult(worktree: string): ChildResult {
     until?: unknown;
     report?: unknown;
     output?: unknown;
+    feedback?: unknown;
   } | null;
   try {
     value = JSON.parse(readNoFollow(file));
@@ -492,8 +496,12 @@ export function readChildResult(worktree: string): ChildResult {
     typeof value !== "object" ||
     Array.isArray(value) ||
     Object.keys(value).some(
-      (key) => !["state", "text", "until", "report", "output"].includes(key),
+      (key) =>
+        !["state", "text", "until", "report", "output", "feedback"].includes(
+          key,
+        ),
     ) ||
+    (value.feedback !== undefined && !Array.isArray(value.feedback)) ||
     (value.output !== undefined && !OUTPUT_NAME.test(String(value.output))) ||
     !["done", "blocked", "waiting"].includes(String(value.state)) ||
     // A wait names its wake time; session.report checks it (SW6.1).
@@ -506,7 +514,7 @@ export function readChildResult(worktree: string): ChildResult {
   )
     return {
       problem:
-        'The result file must be {"state": "done" | "blocked", "text": "...", "report"?: {...}, "output"?: "<file name>"}, or {"state": "waiting", "text": "...", "until": "<time with zone>"}.',
+        'The result file must be {"state": "done" | "blocked", "text": "...", "report"?: {...}, "output"?: "<file name>", "feedback"?: [...]}, or {"state": "waiting", "text": "...", "until": "<time with zone>"}.',
     };
   return {
     state: String(value.state),
@@ -514,6 +522,7 @@ export function readChildResult(worktree: string): ChildResult {
     ...(typeof value.until === "string" ? { until: value.until } : {}),
     ...(value.report ? { report: value.report } : {}),
     ...(value.output ? { output: String(value.output) } : {}),
+    ...(Array.isArray(value.feedback) ? { feedback: value.feedback } : {}),
   };
 }
 
@@ -630,6 +639,7 @@ export function childResult(db: DatabaseSync, sessionId: string) {
     ...(state && read.until ? { until: read.until } : {}),
     ...(state && read.report ? { report: read.report } : {}),
     ...(state && read.output ? { output: read.output } : {}),
+    ...(state && read.feedback ? { feedback: read.feedback } : {}),
     problem: state
       ? null
       : read.state === "done"

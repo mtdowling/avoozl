@@ -6,6 +6,7 @@ import { unifiedDiff } from '../../../../src/app/agents/text-diff.ts'
 import type { AppApi } from '@kirocrew/app-sdk'
 import { COMMAND_PATH } from './workspace-api.ts'
 import type { TaskOwner } from './views-api.ts'
+import type { FeedbackItem } from './feedback-api.ts'
 import { TONE } from './ui/tones.ts'
 
 export interface Counts {
@@ -76,6 +77,8 @@ export interface SpecPlan {
   history?: { revision: number; hash: string; files?: Record<string, string> }[]
   // The spec's Links box (R92.4), from stored records only.
   links?: SpecLinks | null
+  // Spec issue comments that name no task of the spec (PF6.4).
+  feedback?: FeedbackItem[]
 }
 
 // A GitHub link built from validated fields (src/app/tasks/scm-links.ts).

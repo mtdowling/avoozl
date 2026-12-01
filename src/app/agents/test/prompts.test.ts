@@ -63,8 +63,8 @@ test("approve writes override version 1 outside shipped files; revert is one ste
     diff = unifiedDiff(
       current.body,
       current.body.replace(
-        "Run the checks before you report done.",
-        "Run the checks before you report done. Add a test for each changed branch.",
+        "sends you any failure.",
+        "sends you any failure. Add a test for each changed branch.",
       ),
     );
   assert.equal(state["brief.worker"].version.includes("+o"), false);

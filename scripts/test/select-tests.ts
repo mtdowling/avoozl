@@ -114,6 +114,20 @@ const STARTS_PROCESS =
   /process\.execPath|cli\.(mjs|ts)|avoozl\.mjs|\bfork\s*\(/;
 const SPAWN_ENTRIES = ["cli.ts", "hosts/kirocrew/bin/avoozl.mjs"];
 
+const texts = new Map<string, string>();
+const textOf = (file: string) => {
+  let text = texts.get(file);
+  if (text === undefined) {
+    try {
+      text = fs.readFileSync(path.join(root, file), "utf8");
+    } catch {
+      text = "";
+    }
+    texts.set(file, text);
+  }
+  return text;
+};
+
 const directImports = (file: string) => {
   const text = fs.readFileSync(path.join(root, file), "utf8");
   return [...text.matchAll(IMPORT)].map((m) =>
@@ -142,7 +156,9 @@ export function select(
   };
   if (!changed.length) full("no changed files could be read");
   const cache: Imports = new Map(),
-    srcChanged: string[] = [];
+    srcChanged: string[] = [],
+    // Test helpers and non-module files under src: run by who reads them.
+    read: string[] = [];
   for (const f of changed) {
     if (out.full) break;
     const isTest = /\.test\.(mjs|ts)$/.test(f);
@@ -157,7 +173,7 @@ export function select(
       )
     )
       full(`${f}: package, CI or script file`);
-    else if (IN_TEST_DIR.test(f) && !isTest) full(`${f}: test helper`);
+    else if (IN_TEST_DIR.test(f) && !isTest) read.push(f);
     else if (isTest && all.includes(f)) {
       out.node.add(f);
       out.reasons.push(`${f}: changed test`);
@@ -177,7 +193,7 @@ export function select(
       full(`${f}: app file`);
     else if (f.startsWith("prompts/")) full(`${f}: prompt read at run time`);
     else if (/^src\/.+\.(mjs|ts)$/.test(f)) srcChanged.push(f);
-    else if (f.startsWith("src/")) full(`${f}: non-module file under src`);
+    else if (f.startsWith("src/")) read.push(f);
     else if (f === "cli.ts") srcChanged.push(f);
     else if (f.startsWith("examples/")) {
       for (const t of pick(READS.examples, all)) out.node.add(t);
@@ -193,6 +209,28 @@ export function select(
       out.specLint = true;
       out.reasons.push(`${f}: docs or spec`);
     } else full(`${f}: not classified`);
+  }
+  // A helper or data file reaches the tests that import it, or that import
+  // a module naming its file (a schema read by path, a fixture by name).
+  // shortcut: a file read under a computed name is missed; when no test
+  // names it, every test runs, and CI's full runs on main cover the rest.
+  for (const f of read) {
+    if (out.full) break;
+    // The file's name, not inside a longer name (schema.json in
+    // avoozl-config.schema.json).
+    const named = new RegExp(
+        `(?:^|[^\\w.-])${path.posix.basename(f).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+      ),
+      readers = all.filter((t) =>
+        [...closure(t, cache)].some((m) => m === f || named.test(textOf(m))),
+      );
+    if (!readers.length) full(`${f}: no test names it`);
+    else {
+      // Page tests start the app on src, as for a source change below.
+      out.ui = true;
+      for (const t of readers) out.node.add(t);
+      out.reasons.push(`${f}: read by ${readers.length} test file(s)`);
+    }
   }
   if (!out.full && srcChanged.length) {
     out.ui = true;
@@ -240,8 +278,27 @@ export function select(
   };
 }
 
-export function changedFiles(base: string) {
+const isAncestor = (a: string, b: string) => {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", a, b], { cwd: root });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// The commit a change is diffed from: its merge base with `base`, or the
+// task's start commit (`start`, AVOOZL_START on Avoozl's task check runs),
+// whichever is newer. The start alone would count what a merge of main
+// brought in; the merge base alone is wrong when `base` is stale.
+export function diffBase(base: string, start = process.env.AVOOZL_START) {
   const merge = list("git", ["merge-base", base, "HEAD"])[0];
+  if (!start || !isAncestor(start, "HEAD")) return merge;
+  return merge && isAncestor(start, merge) ? merge : start;
+}
+
+export function changedFiles(base: string) {
+  const merge = diffBase(base);
   return [
     ...new Set([
       ...list("git", ["diff", "--name-only", "--no-renames", merge]),

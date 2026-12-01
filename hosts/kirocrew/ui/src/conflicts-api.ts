@@ -7,10 +7,12 @@ import type { SettleAction, SettleResult } from './task-api.ts'
 
 // The one conflicts.settle action an item takes, if the page can apply it
 // (alone or in bulk). GitHub- and plugin-owned rows are settled where they
-// live, except an ended session, which is the page's own record.
+// live, except an ended session or a feedback scope row, which are the
+// page's own records.
 export function settleActionOf(item: ConflictItem): SettleAction | null {
   const local = (item.authority ?? 'local') === 'local'
   if (item.kind === 'stale-session' && item.slot) return 'dismiss'
+  if (item.kind === 'needs-human' && item.reason === 'feedback-scope') return item.feedback ? 'dismiss' : null
   if (item.kind === 'review') return reviewTargets(item).length ? 'reviewed' : null
   if (!local) return null
   // A stopped delivery has its own Retry delivery action.
@@ -42,7 +44,7 @@ export const ACTION_LABELS: Record<SettleAction, string> = {
 export const ACTION_TIPS: Record<SettleAction, string> = {
   reviewed: 'Count it as reviewed so it may start. Undo by editing it.',
   unblock: 'Return it to planned so it may start when ready.',
-  dismiss: 'Remove the ended session from this list. Its chat is kept.',
+  dismiss: 'Remove it from this list. An ended session keeps its chat.',
   settle: 'Clear the decision and note your answer on the task.',
   reopen: 'Return the task to planned; its tick was taken out of tasks.md.',
   keep: 'Leave the task done and clear this item.',
@@ -55,24 +57,26 @@ export const itemKey = (item: { kind?: string; taskId: string | null; field?: st
 // are reviewed where they live.
 const reviewTargets = (item: ConflictItem) => (item.tasks ?? []).filter((task) => (task.authority ?? 'local') === 'local').map((task) => ({ taskId: task.id }))
 
-// What conflicts.settle is sent for an item: a review group sends its tasks.
-export const settleTargets = (item: ConflictItem): { taskId: string; slot?: string }[] =>
-  item.kind === 'review' ? reviewTargets(item) : [item.slot ? { taskId: item.taskId!, slot: item.slot } : { taskId: item.taskId! }]
+// What conflicts.settle is sent for an item: a review group sends its tasks,
+// an ended session its slot and a scope row its feedback item.
+export const settleTargets = (item: ConflictItem): { taskId: string; slot?: string; feedback?: string }[] =>
+  item.kind === 'review' ? reviewTargets(item) : [{ taskId: item.taskId!, ...(item.slot ? { slot: item.slot } : {}), ...(item.feedback ? { feedback: item.feedback } : {}) }]
 
 // How many tasks a selection settles, for the confirm step.
 export const settleCount = (items: ConflictItem[]) => items.reduce((n, item) => n + settleTargets(item).length, 0)
 
 // The list after a settle: the settled items of that action leave it.
 export function withoutSettled(items: ConflictItem[], action: SettleAction, result: SettleResult): ConflictItem[] {
-  const gone = new Set(result.settled.map((entry) => `${entry.taskId}\u0000${entry.slot ?? ''}`))
-  const settled = (id: string) => gone.has(`${id}\u0000`)
+  const key = (taskId: string | null, slot = '', feedback = '') => `${taskId}\u0000${slot}\u0000${feedback}`
+  const gone = new Set(result.settled.map((entry) => key(entry.taskId, entry.slot, entry.feedback)))
+  const settled = (id: string) => gone.has(key(id))
   return items.flatMap((item) => {
     if (action === 'keep' ? item.kind !== 'untick' : settleActionOf(item) !== action) return [item]
     if (item.kind === 'review') {
       const left = (item.tasks ?? []).filter((task) => !settled(task.id))
       return left.length === (item.tasks ?? []).length ? [item] : left.length ? [reviewGroup(item, left)] : []
     }
-    return gone.has(`${item.taskId}\u0000${action === 'dismiss' ? (item.slot ?? '') : ''}`) ? [] : [item]
+    return gone.has(action === 'dismiss' ? key(item.taskId, item.slot, item.feedback) : key(item.taskId)) ? [] : [item]
   })
 }
 
@@ -141,6 +145,7 @@ export function tabCounts(items: ConflictItem[]): Record<string, number> {
 export function whyLine(item: ConflictItem): string {
   if (item.kind === 'needs-human' && item.reason === 'hand-set-review') return item.detail
   if (item.kind === 'needs-human' && item.reason === 'crew-mode') return item.detail
+  if (item.kind === 'needs-human' && item.reason === 'feedback-scope') return item.detail
   if (item.kind === 'needs-human' && OWN_ACTIONS.has(item.reason ?? '')) return item.detail
   if (item.kind === 'needs-human')
     return item.reason === 'blocked' ? 'Marked blocked: nothing starts until you unblock it.' : 'New or edited: it waits for your review before it can start.'
@@ -169,7 +174,7 @@ export function confirmSettle(action: SettleAction, count: number, title?: strin
   const body: Record<SettleAction, string> = {
     reviewed: 'They count as reviewed and may start when ready. To undo, edit each task again.',
     unblock: 'They go back to planned and may start when ready.',
-    dismiss: 'The ended sessions leave the list. Their chats are not deleted.',
+    dismiss: 'They leave the list. An ended session’s chat is not deleted.',
     settle: 'The decision is cleared and your answer is noted on the task.',
     reopen: 'The task goes back to planned and may start when ready.',
     keep: 'The task stays done.',

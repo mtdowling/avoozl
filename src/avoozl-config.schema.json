@@ -91,6 +91,9 @@
         },
         "assist": {
           "$ref": "#/$defs/harnessRole"
+        },
+        "retro": {
+          "$ref": "#/$defs/harnessRole"
         }
       }
     },
@@ -106,10 +109,11 @@
           "default": 3
         },
         "reviewers": {
+          "description": "Reviewer lanes. Unset gives as many as local, at most 8.",
           "type": "integer",
           "minimum": 0,
           "maximum": 8,
-          "default": 1
+          "default": 3
         }
       }
     },
@@ -361,6 +365,20 @@
           "minimum": 5,
           "maximum": 1440,
           "default": 60
+        },
+        "paceLeadMinutes": {
+          "description": "The median lead time, in minutes, over the last 10 finished tasks above which Avoozl raises one Needs you row and one notice naming the slowest stage, and starts one retro. A first-pass rate under 50% raises it too.",
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 10080,
+          "default": 120
+        },
+        "retroEveryTasks": {
+          "description": "Start one retro after every this many landed tasks; 0 turns the count off.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 10
         },
         "runner": {
           "deprecated": true,
@@ -935,6 +953,15 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200
+                        }
+                      },
+                      "changed": {
+                        "description": "The command a task's run uses instead of run: it tests only what the task's diff (AVOOZL_START..HEAD) reaches. Runs with no task, such as the main-line check, use run.",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       }
                     }
