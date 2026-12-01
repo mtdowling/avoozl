@@ -687,6 +687,9 @@
         },
         "model": {
           "$ref": "#/$defs/chatModel"
+        },
+        "fallback": {
+          "$ref": "#/$defs/harnessName"
         }
       }
     },
