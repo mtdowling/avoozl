@@ -62,6 +62,11 @@ interface Conflicts {
     kind: string;
     reason?: string;
     taskId?: string;
+    detail?: string;
+    deliveryState?: string;
+    openedAt?: string | null;
+    slot?: string;
+    link?: string | null;
     authority?: string;
     issue?: { number: number } | null;
     context: {
@@ -382,6 +387,65 @@ test("conflicts view lists decisions, blocked tasks and stopped sessions", async
       ["stale-session", "c"],
     ],
   );
+});
+
+test("conflicts view lists a stopped delivery once, with its last session", async (t) => {
+  const { store, ops } = graphFixture(t);
+  const cause =
+    "review requested changes in 3 rounds; open findings: 3:correctness:F1";
+  store.put("task_deliveries", {
+    id: "b",
+    taskId: "b",
+    state: "decision",
+    attempts: [],
+    cause,
+    decisionNotifiedAt: "2026-11-29T12:00:00.000Z",
+  });
+  const rows = async () =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+      (item) =>
+        item.taskId === "b" &&
+        (item.kind === "stale-session" || item.reason === "delivery-decision"),
+    );
+  // No session at all: the delivery itself is the row.
+  const [alone] = await rows();
+  assert.deepEqual(
+    (await rows()).map((item) => item.reason ?? item.kind),
+    ["delivery-decision"],
+  );
+  assert.deepEqual(
+    {
+      kind: found(alone).kind,
+      detail: found(alone).detail,
+      deliveryState: found(alone).deliveryState,
+      openedAt: found(alone).openedAt,
+      slot: found(alone).slot,
+    },
+    {
+      kind: "needs-human",
+      detail: cause,
+      deliveryState: "decision",
+      openedAt: "2026-11-29T12:00:00.000Z",
+      slot: undefined,
+    },
+  );
+  // An ended session is the one row; no second card.
+  await ops.execute("session.bind", { taskId: "b", slot: "slot-b-1" });
+  await ops.execute("session.status", { slot: "slot-b-1", status: "lost" });
+  assert.deepEqual(
+    (await rows()).map((item) => item.kind),
+    ["stale-session"],
+  );
+  // Its row dismissed: the delivery row comes back and still links the
+  // ended chat that shows why it stopped.
+  store.put("session_bindings", {
+    ...found(store.get<{ id: string }>("session_bindings", "slot-b-1")),
+    dismissedAt: "2026-11-29T13:00:00.000Z",
+  });
+  const [back] = await rows();
+  assert.equal(found(back).reason, "delivery-decision");
+  assert.equal(found(back).slot, "slot-b-1");
+  assert.match(String(found(back).link), /slot-b-1/);
 });
 
 // Workers and reviewers close their chats after each attempt and round, and

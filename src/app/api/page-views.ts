@@ -1158,6 +1158,8 @@ interface DeliveryRow {
   taskId: string;
   commit?: string;
   state?: string;
+  cause?: string;
+  decisionNotifiedAt?: string;
   decisionStage?: string;
   updatedAt?: unknown;
   verifications?: Verification[];
@@ -1254,7 +1256,13 @@ export function conflictsView(
 } {
   const live = liveSessions(store),
     claimed = claimedLeaves(store),
-    archivedOf = archivedPlanOf(store);
+    archivedOf = archivedPlanOf(store),
+    deliveries = new Map(
+      optionalList<DeliveryRow>(store, "task_deliveries").map((delivery) => [
+        delivery.taskId,
+        delivery,
+      ]),
+    );
   const complete = (status: string | undefined) => statusComplete(data, status),
     byId = new Map(data.tasks.map((task) => [task.id, task])),
     items: NeedsYouItem[] = [];
@@ -1335,8 +1343,7 @@ export function conflictsView(
     // (retries used up, a second vanish) and nothing newer runs or waits
     // to start: then the task's newest session is the row (stalled-workers
     // SW3.4, SW4.4).
-    const delivery =
-      task && optionalGet<DeliveryRow>(store, "task_deliveries", task.id);
+    const delivery = task ? deliveries.get(task.id) : null;
     if (
       !task ||
       taskDone(task, complete) ||
@@ -1363,6 +1370,48 @@ export function conflictsView(
       slot: binding.slot,
       link: sessionUrl(binding.slot),
       deliveryState: delivery.state,
+    });
+  }
+  // A stopped delivery with no ended-session row (it never had a session,
+  // or its row was dismissed) still asks a person, once.
+  const sessionRows = new Set(
+    items
+      .filter((item) => item.kind === "stale-session")
+      .map((item) => item.taskId),
+  );
+  for (const task of data.tasks) {
+    const delivery = deliveries.get(task.id);
+    if (
+      complete(task.status) ||
+      delivery?.state !== "decision" ||
+      sessionRows.has(task.id) ||
+      live.has(task.id) ||
+      starting.has(task.id)
+    )
+      continue;
+    // The newest ended session still shows why it stopped.
+    const ended = bindings
+      .filter(
+        (binding) =>
+          binding.taskId === task.id &&
+          (FINAL_STATUSES.has(binding.status ?? "") ||
+            binding.status === "gone"),
+      )
+      .sort((a, b) => String(b.boundAt).localeCompare(String(a.boundAt)))[0];
+    items.push({
+      kind: "needs-human",
+      taskId: task.id,
+      ...ownership(task),
+      title: task.title ?? task.id,
+      reason: "delivery-decision",
+      deliveryState: delivery.state,
+      detail:
+        delivery.cause ??
+        "This delivery stopped and waits for a person to retry it.",
+      openedAt:
+        delivery.decisionNotifiedAt ??
+        (typeof delivery.updatedAt === "string" ? delivery.updatedAt : null),
+      ...(ended ? { slot: ended.slot, link: sessionUrl(ended.slot) } : {}),
     });
   }
   // Content rules (§4.9): a blocked write or an unavailable rule set. The

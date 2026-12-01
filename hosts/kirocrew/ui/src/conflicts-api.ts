@@ -13,6 +13,8 @@ export function settleActionOf(item: ConflictItem): SettleAction | null {
   if (item.kind === 'stale-session' && item.slot) return 'dismiss'
   if (item.kind === 'review') return reviewTargets(item).length ? 'reviewed' : null
   if (!local) return null
+  // A stopped delivery has its own Retry delivery action.
+  if (item.kind === 'needs-human' && item.reason === 'delivery-decision') return null
   // Status review set by hand: the drawer offers Discuss, Mark done and
   // Back to planned; no settle action fits it.
   if (item.kind === 'needs-human' && item.reason === 'hand-set-review') return null
@@ -111,7 +113,12 @@ export function noActionReason(item: ConflictItem): string | null {
 // A ready manual task is marked done in its drawer, a stopped line is
 // resumed from its banner, and a plugin is approved in Settings › Plugins.
 const ANSWERED_ELSEWHERE = new Set(['manual-ready', 'line-stopped', 'plugin-approval'])
-const OWN_ACTIONS = new Set(['draft-pr', 'pr-merge', 'stale-claim', 'pr-closed', 'autopilot-off', ...ANSWERED_ELSEWHERE])
+const OWN_ACTIONS = new Set(['delivery-decision', 'draft-pr', 'pr-merge', 'stale-claim', 'pr-closed', 'autopilot-off', ...ANSWERED_ELSEWHERE])
+
+// A delivery decision is retried directly. An older backend may expose the
+// same stop only through an ended session, which keeps the old action working.
+export const canRetryDelivery = (item: ConflictItem) =>
+  Boolean(item.taskId && ((item.kind === 'needs-human' && item.reason === 'delivery-decision') || (item.kind === 'stale-session' && item.deliveryState === 'decision')))
 
 // The Conflicts kinds the Kind filter offers, each with its own test of an
 // item. 'all' is the filter's empty choice.
