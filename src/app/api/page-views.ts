@@ -1494,10 +1494,20 @@ export function conflictsView(
   }
   // The tick failed three times in a row.
   items.push(...tickFailedItems(store));
-  // An archived task never asks a person for anything.
-  const shown = items.filter(
-    (item) => !(item.taskId && byId.get(item.taskId)?.archivedAt),
-  );
+  // The one guard on every source: a row about a task shows only while the
+  // task exists (a deleted one is gone), is not archived, and is not done.
+  // Every row must also say what the person can do, in its detail or title.
+  const shown = items.filter((item) => {
+    if (!String(item.detail ?? item.title ?? "").trim()) return false;
+    if (!item.taskId) return true;
+    const task = byId.get(item.taskId);
+    // An untick row is about a done task by definition.
+    return Boolean(
+      task &&
+        !task.archivedAt &&
+        (item.kind === "untick" || !taskDone(task, complete)),
+    );
+  });
   for (const item of shown) {
     const task = item.taskId ? byId.get(item.taskId) : null;
     item.planArchived = task ? archivedOf(task) : null;
