@@ -196,7 +196,7 @@ GitHub API. Task IDs start with `str-`.
 
 ### Phase 5: Workflow kit
 
-- [ ] `str-5.1` Add the serial run cases [SR7.4]
+- [x] `str-5.1` Add the serial run cases [SR7.4]
   - Kit cases cover members, the lease, a shortened run, a mid-run tick and a resume without runs, and pass through Avoozl's adapter
   - `npm run kit:docs` regenerates the scenarios page
 

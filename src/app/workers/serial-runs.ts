@@ -2,27 +2,22 @@
 // that one lease names, finishes each member as one commit holding its tick,
 // and reports each member. The lease's `Member:` blocks (claims.ts) are the
 // run; the claims cache holds them.
-import { git } from "../git/git.ts";
-import { tickedIn } from "../specs/spec-ticks.ts";
-import { fail } from "../store/store.ts";
 import { statusComplete } from "../../query.ts";
 import {
   cachedOwnClaims,
   claimOf,
   leaseTextChanged,
-  renewMembers,
   taskOfRef,
-  type ClaimGitHub,
   type LeaseMember,
 } from "./claims.ts";
 import type { Store } from "../store/store.ts";
 
-// A task as a run reads it: its ID, and the spec and repository it is in.
-type RunTask = { id: string; planId?: string };
+// A task as a run reads it: its ID and the spec it is in.
+export type RunTask = { id: string; planId?: string };
 type RepositoryRef = { github?: string | null; root?: string | null };
 
 // A claim, as far as a run reads it.
-interface RunClaim {
+export interface RunClaim {
   repository: string;
   spec: string;
   task: string;
@@ -30,7 +25,7 @@ interface RunClaim {
 }
 
 // The task as the spec writes its ID (the lease's name for it).
-const written = (task: RunTask) =>
+export const written = (task: RunTask) =>
   task.planId && task.id.startsWith(`${task.planId}.`)
     ? task.id.slice(task.planId.length + 1)
     : task.id;
@@ -94,6 +89,28 @@ export function runLead<T extends RunTask>(
   return store.read().tasks.find((t) => t.id === claim.task) ?? task;
 }
 
+// The first later member that holds its run (rules 23.6 and 23.7), as the
+// reason a person reads, or null: its text changed since the lease recorded
+// it, it was ticked on the done branch outside the run, or it holds its own
+// claim branch.
+export function memberHold(
+  members: {
+    id: string;
+    changed: boolean;
+    ticked: boolean;
+    claimed: boolean;
+  }[],
+) {
+  for (const member of members) {
+    if (member.changed)
+      return `the text of ${member.id} changed since the run was claimed`;
+    if (member.ticked)
+      return `${member.id} was ticked on the done branch outside the run`;
+    if (member.claimed) return `${member.id} holds its own claim branch`;
+  }
+  return null;
+}
+
 // Why a run may not land, or null (rules 23.6 and 23.7): a member whose text
 // changed since the lease recorded it (15.10), a member ticked on the done
 // branch outside the run, or a member that holds its own claim branch. One
@@ -113,17 +130,25 @@ export function runHold(
     now = data.tasks.find((t) => t.id === task.id) ?? task;
   if (leaseTextChanged(claim.lease, now))
     return `the text of ${written(task)} changed since the run was claimed`;
-  for (const member of members) {
-    const current = data.tasks.find((t) => t.id === taskOfRef(spec, member.id));
-    if (!current) return `${member.id} is no longer in the spec's task list`;
-    if (leaseTextChanged({ task: member.task, done: member.done }, current))
-      return `the text of ${member.id} changed since the run was claimed`;
-    if (statusComplete(data, current.status))
-      return `${member.id} was ticked on the done branch outside the run`;
-    if (repository?.github && claimOf(store, repository.github, current.id))
-      return `${member.id} holds its own claim branch`;
-  }
-  return null;
+  return memberHold(
+    members.map((member) => {
+      const current = data.tasks.find(
+        (t) => t.id === taskOfRef(spec, member.id),
+      );
+      return {
+        id: member.id,
+        changed:
+          !current ||
+          leaseTextChanged({ task: member.task, done: member.done }, current),
+        ticked: Boolean(current && statusComplete(data, current.status)),
+        claimed: Boolean(
+          current &&
+            repository?.github &&
+            claimOf(store, repository.github, current.id),
+        ),
+      };
+    }),
+  );
 }
 
 // What the worker has reported done in one attempt of a run: each member's
@@ -131,7 +156,7 @@ export function runHold(
 export interface RunProgress {
   done: { id: string; commit: string; at: string }[];
 }
-const progressKey = (taskId: string, attempt: number) =>
+export const progressKey = (taskId: string, attempt: number) =>
   `serial-run:${taskId}:${attempt}`;
 export const runProgress = (
   store: Pick<Store, "getMeta">,
@@ -204,99 +229,4 @@ export function runNotes(
       `   Report: ${report(member.id)}`,
     ]),
   ];
-}
-
-// A worktree's HEAD, and whether it holds uncommitted changes.
-async function head(root: string) {
-  const [commit, dirty] = await Promise.all([
-    git(root, ["rev-parse", "HEAD"]),
-    git(root, ["status", "--porcelain"]),
-  ]);
-  return { commit: commit.trim(), clean: !dirty.trim() };
-}
-
-// A report on a run, for a worker session bound to its first member
-// (`input.taskId`); `input.member` names the member the report is for.
-// `report` sends a report for the first member to plans_report's own check.
-//
-// - done on a member before the last: checks that its commit holds its tick
-//   and every tick before it, and records it, which restarts the time box.
-// - done on the last member: the first member's done report, once every tick
-//   is on the commit.
-// - blocked on a member whose commit is not there yet, after the previous
-//   member's commit: shortens the run to the members before it (rule 23.10),
-//   which then land.
-// - any other blocked report holds the whole run (rule 23.11).
-export async function reportRun<R>(
-  store: Store,
-  github: ClaimGitHub | null | undefined,
-  input: Record<string, unknown>,
-  {
-    task,
-    attempt,
-    report,
-  }: {
-    task: RunTask;
-    attempt: number;
-    report: (input: Record<string, unknown>) => Promise<R>;
-  },
-) {
-  const { member, ...rest } = input,
-    claim = runClaim(store, String(member)),
-    members = claim?.lease?.members ?? [],
-    lead = written(task),
-    order = [lead, ...members.map((m) => m.id)],
-    index = order.indexOf(String(member));
-  if (!claim || claim.task !== task.id || index < 0)
-    return fail(`${member} is not in the run of ${task.id}.`, 409);
-  if (input.kind !== "done" && input.kind !== "blocked") return report(rest);
-  const progress = runProgress(store, task.id, attempt),
-    worktree = store.get<{ path?: string }>("task_worktrees", task.id)?.path;
-  if (!worktree) return fail(`${task.id} has no worktree.`, 409);
-  if (index > progress.done.length)
-    return fail(
-      `Report ${order[progress.done.length]} first: a run's members report in order.`,
-      409,
-    );
-  const here = await head(worktree);
-  if (input.kind === "blocked") {
-    const previous = progress.done[index - 1]?.commit;
-    // The first member, or a member with work of its own already committed,
-    // holds the whole run.
-    if (index === 0 || index < progress.done.length || previous !== here.commit)
-      return report({ ...rest, kind: "blocked" });
-    if (!github) return fail("Shortening a run needs GitHub.", 409);
-    const kept = members.slice(0, index - 1);
-    await renewMembers(store, github, claim.repository, task.id, kept);
-    return report({
-      taskId: task.id,
-      kind: "done",
-      commit: here.commit,
-      text: `${input.text ?? ""}`.trim() || `Run shortened before ${member}.`,
-    });
-  }
-  if (!here.clean)
-    return fail(
-      "The worktree has uncommitted changes. Commit the member's work and its tick, then report.",
-      409,
-    );
-  const spec = task.planId ?? "",
-    ticked = tickedIn(worktree, spec),
-    missing = order.slice(0, index + 1).filter((id) => !ticked?.has(id));
-  if (missing.length)
-    return fail(
-      `Commit ${here.commit.slice(0, 12)} does not tick ${missing.join(", ")} in the spec's task list. Commit each member's tick with its work.`,
-      409,
-    );
-  const done = [
-    ...progress.done.slice(0, index),
-    { id: String(member), commit: here.commit, at: new Date().toISOString() },
-  ];
-  if (index === order.length - 1) {
-    const reported = await report({ ...rest, commit: here.commit });
-    store.setMeta(progressKey(task.id, attempt), { done });
-    return reported;
-  }
-  store.setMeta(progressKey(task.id, attempt), { done });
-  return { member, done: done.length, of: order.length, commit: here.commit };
 }

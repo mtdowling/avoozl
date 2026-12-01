@@ -364,6 +364,171 @@ Then
 - Origin holds no claim branch.
 - The done branches tick `parser/p-1`, `parser/p-2`.
 
+### A run takes one claim and one lease with a Member block per later member
+
+Rules: [23.5](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-lease`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+
+Then
+
+- Origin holds the claim branches `avoozl/parser/p-1`.
+- `parser/p-1` has the lease generations `1`.
+- Probe `lease` is `{"parser/p-1":{"subject":"Lease parser/p-1 generation 1","startsAtBase":true,"task":"Read the token table","done":["Each row defines one token kind"],"members":["p-2","p-3"]}}`.
+
+### A member ticked on the done branch mid-run holds the run
+
+Rules: [23.7](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-mid-tick`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `bob` acts as `acme-bob`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The landing mode is `direct`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `A` pushes work to the claim branch of `parser/p-1`, and expects push `accepted` and then waits.
+4. `bob` pushes a change to `main`, and expects push `accepted`.
+5. `A` lands `parser/p-1`, and expects action `hold`.
+
+Then
+
+- The done branches tick `parser/p-3`.
+- Origin holds the claim branches `avoozl/parser/p-1`.
+
+### A member ticked on the done branch mid-run holds the run: no member is touched, so the run lands with every tick
+
+Rules: [23.7](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-mid-tick/untouched`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `bob` acts as `acme-bob`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The landing mode is `direct`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `A` pushes work to the claim branch of `parser/p-1`, and expects push `accepted`.
+4. `A` lands `parser/p-1`, and expects action `fast-forward-base`, landed `true`.
+
+Then
+
+- The done branches tick `parser/p-1`, `parser/p-2`, `parser/p-3`.
+- Origin holds no claim branch.
+
+### A resume copies the run's Member blocks
+
+Rules: [15.11](github-workflow.md#15-claims), [23.5](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-resume`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `B` acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `B` takes over `parser/p-1` after 30 hours, and expects holder `true`, lease `avoozl-lease/parser/p-1/2`.
+
+Then
+
+- The newest lease of `parser/p-1` is `B`'s.
+- `parser/p-1` has the lease generations `1`, `2`.
+- Probe `lease` is `{"parser/p-1":{"subject":"Lease parser/p-1 generation 2","startsAtBase":true,"task":"Read the token table","done":["Each row defines one token kind"],"members":["p-2","p-3"]}}`.
+
+### A blocked member with no commit shortens the run by a renewal
+
+Rules: [23.10](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-shortened`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `A` pushes work to the claim branch of `parser/p-1`, and expects push `accepted`.
+4. `A` shortens the run of `parser/p-1` to 1 later member, and expects members `["parser/p-2"]`.
+
+Then
+
+- `parser/p-1` has the lease generations `1`.
+- Probe `lease` is `{"parser/p-1":{"subject":"Lease parser/p-1 generation 1","startsAtBase":true,"task":"Read the token table","done":["Each row defines one token kind"],"members":["p-2"]}}`.
+
 ### A runner never takes or deletes another login's stale claim
 
 Rules: [15.4](github-workflow.md#15-claims). Case: `scenario-stale-claim-kept`.
@@ -3215,6 +3380,35 @@ Then
 - The ready tasks are `parser/p-2`.
 - Probe `claim` is `{"branch":"avoozl/parser/p-2","base":"main","mergeBase":false}`.
 
+### A claim takes the run of serial leaves up to a group
+
+Rules: [23.1](github-workflow.md#23-serial-runs), [23.2](github-workflow.md#23-serial-runs). Case: `serial-run-members`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+- The runner answers `ready`, `run`.
+
+Then
+
+- The ready tasks are `parser/p-1`.
+- A claim of the first ready task takes the run `parser/p-1`, `parser/p-2`, `parser/p-3`. Avoozl does not pass this yet.
+
 ### A spec holds its tasks in tasks.md or one ## Tasks section, not both
 
 Rules: [1.2](task-format.md#1-spec-folders). Case: `single-file-both`.
@@ -4203,6 +4397,10 @@ Then
 - [An approved task text changes during a claim](#an-approved-task-text-changes-during-a-claim)
 - [An approved task text changes during a claim: another task's text changes](#an-approved-task-text-changes-during-a-claim-another-tasks-text-changes)
 
+### Rule 15.11
+
+- [A resume copies the run's Member blocks](#a-resume-copies-the-runs-member-blocks)
+
 ### Rule 16.1
 
 - [A base that moved is merged into the claim branch before the checks](#a-base-that-moved-is-merged-into-the-claim-branch-before-the-checks)
@@ -4330,3 +4528,25 @@ Then
 ### Rule 20.10
 
 - [A public repository gets no private name, path or host](#a-public-repository-gets-no-private-name-path-or-host)
+
+### Rule 23.1
+
+- [A claim takes the run of serial leaves up to a group](#a-claim-takes-the-run-of-serial-leaves-up-to-a-group)
+
+### Rule 23.2
+
+- [A claim takes the run of serial leaves up to a group](#a-claim-takes-the-run-of-serial-leaves-up-to-a-group)
+
+### Rule 23.5
+
+- [A run takes one claim and one lease with a Member block per later member](#a-run-takes-one-claim-and-one-lease-with-a-member-block-per-later-member)
+- [A resume copies the run's Member blocks](#a-resume-copies-the-runs-member-blocks)
+
+### Rule 23.7
+
+- [A member ticked on the done branch mid-run holds the run](#a-member-ticked-on-the-done-branch-mid-run-holds-the-run)
+- [A member ticked on the done branch mid-run holds the run: no member is touched, so the run lands with every tick](#a-member-ticked-on-the-done-branch-mid-run-holds-the-run-no-member-is-touched-so-the-run-lands-with-every-tick)
+
+### Rule 23.10
+
+- [A blocked member with no commit shortens the run by a renewal](#a-blocked-member-with-no-commit-shortens-the-run-by-a-renewal)

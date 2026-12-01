@@ -79,7 +79,7 @@ const list = (items: unknown) => listOf(items).map(code).join(", ");
 const SENTENCE: Record<string, (step: Step) => string> = {
   next: () => "reads the ready tasks",
   claim: (step) =>
-    step.task ? `claims ${code(step.task)}` : "claims the first ready task",
+    `${step.task ? `claims ${code(step.task)}` : "claims the first ready task"}${step.members ? ` with the run members ${list(step.members)}` : ""}`,
   readLeases: (step) => `reads the leases of ${code(step.task)}`,
   renew: (step) =>
     `renews its lease on ${code(step.task)}${step.afterHours ? ` after ${step.afterHours} hours` : ""}${step.wait ? `, waiting until ${code((step.wait as { until?: unknown }).until)}` : ""}`,
@@ -96,6 +96,8 @@ const SENTENCE: Record<string, (step: Step) => string> = {
   deleteBranch: (step) =>
     `deletes the claim branch of ${code(step.task ?? step.branch)}`,
   restart: () => "restarts with an empty cache and reads its claims back",
+  shorten: (step) =>
+    `shortens the run of ${code(step.task)} to ${step.keep ?? 0} later member${step.keep === 1 ? "" : "s"}`,
 };
 
 const stepLine = (step: Step, index: number) => {
@@ -151,6 +153,9 @@ const THEN: Record<string, (value: unknown) => string[]> = {
         found && typeof found === "object" ? found : {};
       return `The pull request from ${code(head)} is ${pull.state}${pull.mergedBy ? `, merged by ${code(pull.mergedBy)}${pull.verified ? " with a verified signature" : ""}` : ""}.`;
     }),
+  run: (value) => [
+    `A claim of the first ready task takes the run ${list(value)}.`,
+  ],
   ready: (value) => [
     listOf(value).length
       ? `The ready tasks are ${list(value)}.`

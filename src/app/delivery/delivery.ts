@@ -27,9 +27,9 @@ import {
   type ClaimGitHub,
   type LeaseMember,
 } from "../workers/claims.ts";
+import { reportRun } from "../workers/serial-run-report.ts";
 import {
   boxStart,
-  reportRun,
   runHold,
   runMembers,
   runNotes,
