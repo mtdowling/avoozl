@@ -5,6 +5,7 @@
 // refused, as task.update refuses it.
 import { fail } from "../store/store.ts";
 import { dismissScope } from "./feedback-answers.ts";
+import { FINAL_STATUSES } from "../sessions/session-bindings.ts";
 import { taskAuthority } from "../../work-model.ts";
 import type { Store } from "../store/store.ts";
 import type { Snapshot, Task } from "../../types.ts";
@@ -27,6 +28,56 @@ const ACTIONS = new Set([
   "keep",
 ]);
 const MAX_ITEMS = 500;
+
+// One stop of a delivery. A new stop asks again after a Dismiss: a retry
+// drops decisionNotifiedAt (delivery.ts), so the next stop has its own.
+interface StoppedDelivery {
+  id: string;
+  state?: string;
+  cause?: string;
+  decisionNotifiedAt?: string;
+  updatedAt?: unknown;
+  dismissedStop?: string;
+}
+export const stopKey = (delivery: StoppedDelivery) =>
+  `${delivery.decisionNotifiedAt ?? String(delivery.updatedAt ?? "")}|${delivery.cause ?? ""}`;
+export const stopDismissed = (delivery: StoppedDelivery) =>
+  delivery.dismissedStop === stopKey(delivery);
+
+// Dismiss clears what made the row: a stopped delivery's ask (its
+// ended-session row and its delivery-decision row alike), and the ended
+// session's binding. A lane reuses its slot, and the older binding keeps
+// the slot under a new id (session-bindings.ts), so it is found by slot
+// and task, not by the slot's current row. A live binding is never touched.
+function dismissStop(store: Store, taskId: string, slot: unknown, at: string) {
+  let done = false;
+  const delivery = store.get<StoppedDelivery>("task_deliveries", taskId);
+  if (delivery?.state === "decision") {
+    store.put("task_deliveries", {
+      ...delivery,
+      dismissedStop: stopKey(delivery),
+    });
+    done = true;
+  }
+  if (typeof slot === "string")
+    for (const binding of store.list<{
+      id: string;
+      slot?: string;
+      taskId?: string;
+      status?: string;
+      dismissedAt?: string;
+    }>("session_bindings"))
+      if (
+        binding.slot === slot &&
+        binding.taskId === taskId &&
+        (FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone")
+      ) {
+        if (!binding.dismissedAt)
+          store.put("session_bindings", { ...binding, dismissedAt: at });
+        done = true;
+      }
+  return done;
+}
 
 function lockReason(task: Task) {
   const authority = taskAuthority(task);
@@ -61,16 +112,6 @@ export function settleConflicts(
   )
     fail(`Name 1 to ${MAX_ITEMS} items, each with its taskId.`);
   if (
-    action === "dismiss" &&
-    items.some(
-      (item) =>
-        typeof item.slot !== "string" && typeof item.feedback !== "string",
-    )
-  )
-    fail(
-      "Name the ended session's slot or the feedback item for each item to dismiss.",
-    );
-  if (
     action === "settle" &&
     (typeof answer !== "string" || !answer.trim() || answer.length > 2000)
   )
@@ -98,16 +139,8 @@ export function settleConflicts(
           continue;
         }
         if (action === "dismiss") {
-          const binding = store.get<{ id: string; taskId?: string }>(
-            "session_bindings",
-            item.slot,
-          );
-          if (!binding || binding.taskId !== task.id) {
-            refuse("That session is not bound to this task.");
-            continue;
-          }
-          store.put("session_bindings", { ...binding, dismissedAt: at });
-          settled.push(item);
+          if (dismissStop(store, task.id, item.slot, at)) settled.push(item);
+          else refuse("Nothing on this task is left to dismiss.");
           continue;
         }
         const locked = lockReason(task);
