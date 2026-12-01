@@ -77,6 +77,7 @@ import {
   conflictsView,
   graphView,
   helpMessage,
+  liveTaskRows,
   taskDetailView,
   withGraphState,
 } from "../api/page-views.ts";
@@ -396,6 +397,7 @@ export const entries = [
         ),
       );
       view.items.push(...needsHarnessItems(store), ...engineNeedsYou(store));
+      view.items = liveTaskRows(data, view.items);
       addItemContext(store, data, view.items);
       // A notice's link (direct-links D3): which item it names, marked so the
       // page opens it even when filters would hide it. Reads only.
