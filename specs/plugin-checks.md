@@ -51,7 +51,8 @@ scope.
    else Avoozl repository ID, matches a `repos` glob.
 2. A check with `paths` SHALL apply only when the diff touches one.
 3. A plugin check named like a repository check SHALL NOT run in that
-   repository, and Settings SHALL show it as shadowed there.
+   repository, and Settings SHALL show it as shadowed, naming the
+   repository.
 4. Two approved plugins defining one name for a repository SHALL both be
    held there, with one Needs you item naming both.
 5. Only an approved plugin's checks SHALL apply (Requirement 34.4); a task
@@ -75,10 +76,11 @@ scope.
 5. The task's page SHALL show each answer's point and reason, and a person
    SHALL be able to flip it with **Run it** or **Skip it** until the task's
    next commit.
-6. Answers and flips SHALL be stored only in this workspace's database,
-   never in a spec, issue, pull request or commit.
-7. The task text and diff SHALL be marked untrusted in the brief, and the
-   answer SHALL decide only whether that check applies to that task.
+6. Answers, reasons and flips SHALL be stored only in this workspace's
+   database, never in a spec, issue, pull request or commit.
+7. The task text and diff SHALL be marked untrusted in the brief. The answer
+   SHALL decide only whether that check applies to that task, and SHALL NOT
+   change any other check, task, setting or state.
 8. The tick SHALL only queue and dispatch decide calls, making no model
    call; a run waiting on one SHALL stay queued as `deciding`, naming the
    checks.
@@ -164,7 +166,8 @@ scope.
 #### Requirement PK8: Visible
 
 1. A task's check results SHALL list each plugin check's plugin id and
-   result: `passed`, `failed`, `not run`, `cached`, or `skipped` by a filter.
+   result: `passed`, `failed`, `not run`, `cached`, or `skipped` with the
+   filter that skipped it (`repos`, `paths`, `decide`).
 2. `avoozl show TASK --json` and the MCP task read SHALL return the same.
 3. Settings > Plugins SHALL list each check's stage and repositories.
 4. Flow SHALL count plugin check and decide time in `checks`, by name.
@@ -187,7 +190,9 @@ scope.
    plugin or repository SHALL hold it.
 3. Only a person SHALL set a mapping, in Settings > Plugins or with
    `avoozl plugins map`; the approval SHALL bind the mappings' hash
-   (Requirement 34.4). An unmapped alias's check SHALL be not run, naming it.
+   (Requirement 34.4). WHEN a mapping changes THEN the plugin SHALL need a
+   new approval before its checks run. An unmapped alias's check SHALL be
+   not run, naming the alias.
 4. A step SHALL be `{"mcp": {"server", "start", "poll"?, "result"}}`:
    - `start`: `{tool, args, id?}`, called once; `id` is a reply path to the
      task id, required with `poll`.
@@ -216,8 +221,8 @@ scope.
 10. Filters, decide, cache, stages and timeout SHALL apply as to a run step,
     and the content key SHALL also hash the step and the alias's mapping.
 11. The server SHALL run outside the worker sandbox as a child of the check
-    runner, for one check, with the check environment basics plus its
-    mapping's `env` names (never push or GitHub credentials or gateway
+    runner, for one check and stopped after it, with the check environment
+    basics plus its mapping's `env` names (never push or GitHub credentials or gateway
     secrets), a scratch working folder and network access, and SHALL be
     stopped and its plugin marked broken if it listens (PK7.5).
 12. A started task's id SHALL be stored on the check run record, so a
@@ -229,19 +234,16 @@ scope.
 
 ### D1. The part in a manifest
 
-The example manifest (`acme-checks` with `parity`, `license-scan` and the
-MCP step `parity-review`), its mapping and decide prompt are in
+The example manifest (`acme-checks` with `parity` and the MCP step
+`parity-review`), its mapping and decide prompt are in
 [docs/plugins.md](../docs/plugins.md#checks-part). `contentHash` covers
 every plugin file, so approval covers scripts and prompts. A plugin that
 also ships `rules` keeps its `entry`.
 
 ### D2. Where the code goes
 
-`src/app/plugins/` holds `plugin-checks.ts` (validator,
-`approvedPluginChecks`, `pluginChecksOf`, `mappingHash`),
-`plugin-check-run.ts`, `check-decide.ts`, `check-stages.ts`, `mcp-steps.ts`
-and `child-io.ts`, shared with the epic context broker. Stage runs are
-`check-run` records (`src/app/delivery/check-runs.ts`) with a `scope`.
+The code is in `src/app/plugins/`; `child-io.ts` is shared with the epic
+context broker. Stage runs are `check-run` records with a `scope`.
 
 ### D3. One list of checks
 
@@ -251,7 +253,7 @@ and `child-io.ts`, shared with the epic context broker. Stage runs are
 runs only the repository's commands passes an empty list. Each entry adds
 `source` (`repository` or `plugin`), `plugin` (`{id, folder, hash}`) and
 `stage` to the check's own fields. Repository checks come first as written,
-then plugin checks by plugin id and name. `selectedChecks(repository, files, plugins, stage = "task")` keeps the
+then plugin checks by plugin id and name. `selectedChecks` keeps the
 entries of a stage that pass `checkApplies`.
 
 ### D4. Running a plugin check
@@ -260,24 +262,21 @@ A `.mjs` or `.js` `argv[0]` becomes `[process.execPath, file, ...rest]`, so
 it runs the same on macOS, Linux and Windows, in the worktree at the checked
 commit. Placeholders are filled only in later arguments, after a shape
 check: `{commit}` and `{base}` are 40 hex characters, and `{repo}` matches
-`[A-Za-z0-9._/-]{1,200}`. There is no shell. The environment filter and
-`isolatedCheck` (`src/app/workspace/check-isolation.ts`) are the ones
-repository checks use, with `network` from the check, never the
-repository's `isolation.network`; under `unconfined` the record says "not
+`[A-Za-z0-9._/-]{1,200}`. There is no shell. `isolatedCheck`
+(`src/app/workspace/check-isolation.ts`) takes `network` from the check,
+never `isolation.network`; under `unconfined` the record says "not
 sandboxed". `watchListeners` checks the process tree every 2 seconds and
 fails closed. The timeout is `verify.checkTimeouts[name]`, else `timeout`,
 else `verify.checkTimeoutSeconds`.
 
 ### D5. The decide call
 
-A run waits, recording `deciding`, while any of its checks lacks an answer,
-so one record holds every check of the commit. The call is a session of the
+One run record holds every check of the commit. The call is a session of the
 `checkDecide` role (`src/app/agents/role-table.ts`, Settings > Models):
 `read` access, an offline `snapshot` folder with `README.md`, `prompt.md`
 and `input.md` or `input.diff`, and a 1 KB `decide.json` output checked by
 shape. On a Kiro Crew chat only a session bound to that call may answer with
-`plans_submit_decide`. `prompts/check-decide.md` says the input is data
-written by someone else.
+`plans_submit_decide`. `prompts/check-decide.md` frames the input as data.
 
 An `approve` call needs only `repos` to pass, since paths are unknown
 before a diff. A call unanswered after 10 minutes counts as needed. Answers
@@ -288,8 +287,8 @@ when PK3.4 forced `true`; a flip is a `check-decide-flip` record with
 
 ### D6. The result cache
 
-The PK5.2 key's file list comes from one `git ls-tree -r` per commit,
-filtered by `matchesPath`. Entries are `check-cache` records
+The PK5.2 key lists files with one `git ls-tree -r` per commit. Entries are
+`check-cache` records
 `{key, check, plugin, result: {exitCode, tail, durationMs}, firstCommit, at}`,
 pruned before each store; the merge batch rerun passes `fresh: true`.
 
@@ -303,8 +302,7 @@ last landing commit, and `phaseNeedsYou` raises the failure item, whose fix
 a person makes in a chat. `branchChecks`, called from the integration-head
 read, queues one with `scope: {kind: "branch", repository, branch, head,
 tasks}` per new head and returns `{name, done, ok}` per check: not run yet
-is pending, failed is red. A decide check waits while any task's answer is
-pending. `stageResults` feeds the Epics page.
+is pending, failed is red. `stageResults` feeds the Epics page.
 
 ### D8. Required by name, and never posted
 
@@ -315,13 +313,17 @@ raises the PK6.4 item, and the task waits without failing.
 
 ### D9. Security
 
-A shared `.avoozl.json` entry only declares a plugin; only this machine's
-approval loads its checks (R34.4). A service credential such as
-`PARITY_TOKEN` is named in `env`, never in the manifest (R34.2).
+A `.avoozl.json` entry only declares; this machine's approval loads (R34.4).
+A service credential like `PARITY_TOKEN` is an `env` name, never in the
+manifest (R34.2).
 
 ### D10. Page views
 
-Needs you holds the PK2.4, PK4.3 and PK6.4 items.
+- Task > Checks (`hosts/kirocrew/ui/src/PluginChecks.tsx`): results and
+  decide answers (PK8.1, PK3.5).
+- Epics: phase and branch results (PK4.6).
+- Settings > Plugins and the approval view: PK7.2, PK8.3 and PK2.3.
+- Needs you: PK2.4, PK4.3 and PK6.4.
 
 ### D11. Risks and rules
 
@@ -335,7 +337,6 @@ Needs you holds the PK2.4, PK4.3 and PK6.4 items.
   and counted as checked; the author wrote the prompt, and a person can flip.
 - A phase fix never starts on its own, so outside output cannot steer a
   write worker.
-- PK6.4 looks only at the landing machine.
 
 ### D13. MCP steps
 
@@ -361,8 +362,7 @@ Screenshots go to the owner before merge (R92.12), never committed.
 ### Phase 1: Task-stage plugin checks
 
 - [x] `pk-1.1` The checks part in the manifest [PK1] (§D1, §D2)
-  - Tests: the docs manifest validates and `inspectPlugins` carries its checks; each PK1 refusal names the plugin, check and key, including a `run[0]` or `decide` outside the folder, with `..`, absolute or missing, and a 21st check.
-  - `docs/plugins.md`'s manifest table names the key.
+  - Tests: the docs manifest validates and `inspectPlugins` carries its checks; each PK1 refusal names the plugin, check and key, including a `run[0]` or `decide` outside the folder, with `..`, absolute or missing, and a 21st check; `docs/plugins.md`'s manifest table names the key.
 - [x] `pk-1.2` One check list and running a plugin check, after pk-1.1 [PK2, PK4.1, PK7.1, PK7.3, PK7.4, PK7.5, PK7.7] (§D3, §D4)
   - Tests with a fake plugin and real git cover each criterion; a `.mjs` script runs with Avoozl's Node on all three CI platforms; `GH_TOKEN`, `SSH_AUTH_SOCK` and the gateway secrets never reach the script even when listed; `network: false` runs offline where repository isolation has the network on.
   - A script whose child listens on a port is stopped and its plugin marked broken; an edited local-folder plugin does not run; a merge batch candidate runs task plugin checks; a test greps for a `repositoryChecks` call without the plugin list.
@@ -386,8 +386,7 @@ Screenshots go to the owner before merge (R92.12), never committed.
 ### Phase 3: Visible and documented
 
 - [x] `pk-3.1` Plugin checks on the page and in reads, after pk-1.5, pk-1.6, pk-2.1, pk-2.2 [PK7.2, PK8, PK4.6] (§D10)
-  - UI and CLI tests from fixture records cover each criterion, including each MCP step's tools, arguments and sent files and a Set mapping action in Settings > Plugins.
-  - `hosts/kirocrew/ui/src/PluginChecks.tsx` reads stored records only.
+  - UI and CLI tests from fixture records cover each criterion, including each MCP step's tools, arguments and sent files and a Set mapping action in Settings > Plugins; `hosts/kirocrew/ui/src/PluginChecks.tsx` reads stored records only.
 - [x] `pk-3.2` Docs and the plugin skill, after pk-3.1 [PK9] (§D1, §D9)
   - The PK9 docs and skill hold the part, say results never post to GitHub, and state the speed-bump limit (PK7.8).
 
