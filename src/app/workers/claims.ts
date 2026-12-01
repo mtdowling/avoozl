@@ -914,13 +914,16 @@ export function leaseMessage(
           `Pull #${pull.number} label event ${pull.event.id} head ${pull.head.sha}`,
         ]
       : []),
-    ...members.flatMap((member) => [
-      `Member: ${member.id}`,
-      `Task: ${member.task}`,
-      ...member.done.map((done) => `Done: ${done}`),
-    ]),
+    ...memberLines(members),
   ].join("\n");
 }
+
+const memberLines = (members: LeaseMember[]) =>
+  members.flatMap((member) => [
+    `Member: ${member.id}`,
+    `Task: ${member.task}`,
+    ...member.done.map((done) => `Done: ${done}`),
+  ]);
 
 // The `Member:` blocks a run's later members write (rule 23.5).
 const membersOf = (task: LeaseTask): LeaseMember[] =>
@@ -1159,6 +1162,33 @@ export async function renewWait(
     now,
   );
   return lease;
+}
+
+// Shorten a run (rule 23.10): renew this runner's lease on `taskId` with the
+// `Member:` blocks of `members` only, so the lease ref still moves as a
+// fast-forward. Refuses as renewFeedback does.
+export async function renewMembers(
+  store: ReadStore,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  members: LeaseMember[],
+  now = Date.now(),
+) {
+  await renewOwnLease(
+    store,
+    github,
+    repository,
+    taskId,
+    (message) => ({
+      message: [
+        ...splitMembers(message.trimEnd().split("\n"))[0],
+        ...memberLines(members),
+      ].join("\n"),
+      cached: { members },
+    }),
+    now,
+  );
 }
 
 // Renew this runner's newest lease on `taskId` with the message `edit`

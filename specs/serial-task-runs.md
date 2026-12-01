@@ -179,7 +179,7 @@ GitHub API. Task IDs start with `str-`.
 
 ### Phase 3: Working and reviewing a run
 
-- [ ] `str-3.1` Brief and report each member [SR3] (§D3)
+- [x] `str-3.1` Brief and report each member [SR3] (§D3)
   - `leafBrief` lists the members, and each member's report checks its commit holds its tick
   - Tests cover a time box restart, a shortened run and a held run
 - [ ] `str-3.2` Review the run as one [SR4] (§D3)

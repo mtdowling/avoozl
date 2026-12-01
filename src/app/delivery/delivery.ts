@@ -20,7 +20,18 @@ import { hasPendingSpecDependencies } from "../../spec-dependencies.ts";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { issueReportToken } from "../workers/report-match.ts";
-import { claimBranch, claimOf, heldTaskIds } from "../workers/claims.ts";
+import {
+  claimBranch,
+  claimOf,
+  heldTaskIds,
+  type ClaimGitHub,
+} from "../workers/claims.ts";
+import {
+  boxStart,
+  reportRun,
+  runMembers,
+  runNotes,
+} from "../workers/serial-runs.ts";
 import { fail } from "../store/store.ts";
 import type { Store } from "../store/store.ts";
 import type { Snapshot, Task } from "../../types.ts";
@@ -1134,16 +1145,19 @@ async function checkReview(
 
 // plans_report: progress, done (with its commit), blocked, or question, from
 // the session bound to the task's newest attempt and from no one else.
-export async function reportSession(
+async function reportOne(
   store: Store,
   input: Record<string, unknown> = {},
   caller: unknown = null,
-  {
-    flow = null,
-    policy = null,
-  }: { flow?: unknown; policy?: unknown; local?: boolean } = {},
+  options: {
+    flow?: unknown;
+    policy?: unknown;
+    local?: boolean;
+    github?: ClaimGitHub | null;
+  } = {},
 ) {
-  const own = callerSlot(caller);
+  const { policy = null } = options,
+    own = callerSlot(caller);
   if (!own) {
     // Kept so the quiet notice can name the cause: a worker that reports
     // without an identity reads as quiet to the tick.
@@ -1185,8 +1199,6 @@ export async function reportSession(
     binding = bindings.find((b) => slotKey(b.slot) === own);
   if (!binding || binding.taskId !== task.id)
     fail("Only the session bound to this task may report on it.", 403);
-  if (kind === "wait" && binding.role !== "worker")
-    fail("Only a worker reports wait.");
   // A done report stands for one commit (doneCommit).
   const commit =
     kind === "done"
@@ -1286,6 +1298,30 @@ export async function reportSession(
     return { binding: next, report, changed: true };
   });
   return result;
+}
+
+// plans_report, or a report for a member of the run its task starts (rule
+// 23.9).
+export async function reportSession(
+  store: Store,
+  input: Record<string, unknown> = {},
+  caller: unknown = null,
+  options: Parameters<typeof reportOne>[3] = {},
+) {
+  if (input.member === undefined)
+    return reportOne(store, input, caller, options);
+  const own = callerSlot(caller),
+    task = findTask(store, input.taskId),
+    binding = listSessionBindings(store).find((b) => slotKey(b.slot) === own);
+  if (!binding || binding.taskId !== task.id)
+    fail("Only the session bound to this task may report on it.", 403);
+  if (binding.role !== "worker")
+    fail("Only a worker reports on a run's members.", 403);
+  return reportRun(store, options.github, input, {
+    task,
+    attempt: binding.attempt,
+    report: (next) => reportOne(store, next, caller, options),
+  });
 }
 
 // A wait report's wake time (SW6.1, §D9.1), in UTC: an ISO 8601 time with a
@@ -1754,7 +1790,7 @@ export async function reconcileDeliveries(
     } else if (
       open &&
       binding.source === "tick" &&
-      now - Date.parse(binding.boundAt) >= policy.timeboxMinutes * 60_000
+      now - boxStart(store, binding) >= policy.timeboxMinutes * 60_000
     ) {
       // A time box is wall-clock time from the start of this attempt. Progress
       // reports satisfy check-ins but do not buy more time. Keep the session
@@ -2502,6 +2538,16 @@ function composeLeafBrief(
       findings: openFindings(delivery),
     };
   const token = issueReportToken(store, { taskId: task.id, attempt });
+  const where = contentBinding(store)?.workspaceRoot;
+  // The members of a serial run (rule 23.9), each with its report command.
+  options.notes.push(
+    ...runNotes(
+      task,
+      runMembers(store, repository, task),
+      (id) =>
+        `${cliCommand()} runner report ${id} done --token ${token}${where ? ` --workspace ${JSON.stringify(where)}` : ""}`,
+    ),
+  );
   // The pair table (worker-briefs.mjs) picks the steps; a declined pair runs
   // as the kind its cell names.
   const via = executor,
