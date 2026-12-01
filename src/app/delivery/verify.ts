@@ -193,7 +193,7 @@ async function specTextChanged(
       git(root, ["show", `${commit}:${file}`]).catch(() => "");
   const files: string[] = [];
   // A Markdown file the worker adds under the spec folder counts too.
-  const folder = normal(plan.specFolder),
+  const folder = `${normal(plan.specFolder)}/`,
     added = async (file: string) =>
       normal(file).startsWith(folder) &&
       file.endsWith(".md") &&

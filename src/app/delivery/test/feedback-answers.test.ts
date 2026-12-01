@@ -389,6 +389,12 @@ test("a feedback round whose commit changes the task's spec text goes back with 
     "specs/parser-more.md",
     SPEC,
   ]);
+  // A sibling folder whose name starts the same is not the spec folder.
+  const sibling = commit(wt.a, "specs-old/notes.md", "# Notes\n");
+  assert.deepEqual((await verdict(sibling)).specText?.toSorted(), [
+    "specs/parser-more.md",
+    SPEC,
+  ]);
   // A task that got no feedback round is not held for it.
   store.transaction(() => {
     for (const r of store.list<FeedbackRow>("pr_feedback"))
