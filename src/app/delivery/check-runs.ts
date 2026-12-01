@@ -81,6 +81,7 @@ export interface CheckRun {
     outside?: string[];
     protected?: string[];
     allowed?: string[];
+    specText?: string[];
   };
   [key: string]: unknown;
 }
@@ -564,7 +565,11 @@ async function runOne(
       startedAt,
     }),
   );
-  const held = Boolean(verdict?.outside?.length || verdict?.protected?.length),
+  const held = Boolean(
+      verdict?.outside?.length ||
+        verdict?.protected?.length ||
+        verdict?.specText?.length,
+    ),
     warm = held || scope !== "task" ? null : warmAt,
     checkEnv = task ? taskEnv(store, task, repository, range.base) : undefined,
     pluginOptions = pluginOptionsOf(store),

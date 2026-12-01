@@ -34,6 +34,20 @@ test('every kind gets an action or a plain reason why it has none', () => {
   }
 })
 
+test('a feedback scope row is dismissed by its feedback item, and only that row leaves', async () => {
+  const { settleTargets, whyLine } = await import('../src/conflicts-api.ts')
+  const scope = item('needs-human', 'b', { reason: 'feedback-scope', feedback: 'comment:1', detail: 'Change the spec.' })
+  const other = item('needs-human', 'b', { reason: 'feedback-scope', feedback: 'comment:2' })
+  assert.equal(settleActionOf(scope), 'dismiss')
+  assert.equal(settleActionOf({ ...scope, authority: 'github' }), 'dismiss')
+  assert.equal(settleActionOf({ ...scope, feedback: undefined }), null)
+  assert.equal(noActionReason(scope), null)
+  assert.equal(whyLine(scope), 'Change the spec.')
+  assert.deepEqual(settleTargets(scope), [{ taskId: 'b', feedback: 'comment:1' }])
+  const result = { revision: 7, settled: [{ taskId: 'b', feedback: 'comment:1' }], refused: [] }
+  assert.deepEqual(withoutSettled([scope, other, item('needs-human', 'b', { reason: 'review' })], 'dismiss', result), [other, item('needs-human', 'b', { reason: 'review' })])
+})
+
 test('a delivery decision and its older ended-session shape can retry', () => {
   assert.equal(canRetryDelivery(item('needs-human', 'new', { reason: 'delivery-decision', deliveryState: 'decision' })), true)
   assert.equal(canRetryDelivery(item('stale-session', 'old', { deliveryState: 'decision' })), true)

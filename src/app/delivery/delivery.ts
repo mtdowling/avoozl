@@ -1,5 +1,6 @@
 import { kirocrewRequest } from "../executors/kirocrew.ts";
 import { noteDroppedBrief } from "./dropped-briefs.ts";
+import { checkAnswers, recordAnswers } from "./feedback-answers.ts";
 import { callerName } from "../store/activity-log.ts";
 import { commitSubject } from "../landing/landing-config.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -314,6 +315,7 @@ export interface DeliveryPolicy {
   stallMinutes: number;
   waitMaxHours: number;
   quotaRetryMinutes: number;
+  runGateRemindMinutes: number;
   reviewRounds: number;
   agent: string;
   model?: string;
@@ -396,6 +398,7 @@ export const DELIVERY_DEFAULTS = Object.freeze({
   stallMinutes: 30,
   waitMaxHours: 72,
   quotaRetryMinutes: 60,
+  runGateRemindMinutes: 60,
   reviewRounds: 3,
   agent: "kirocrew-worker",
 });
@@ -428,6 +431,7 @@ const DELIVERY_LIMITS = Object.freeze({
   stallMinutes: [5, 1440],
   waitMaxHours: [1, 720],
   quotaRetryMinutes: [5, 1440],
+  runGateRemindMinutes: [5, 1440],
   reviewRounds: [1, 10],
 });
 export const DELIVERY_KEYS = Object.freeze([
@@ -1189,6 +1193,13 @@ export async function reportSession(
     fail(
       "Only a review role's done report has a verdict, findings, or closures.",
     );
+  // The worker's answers to the feedback it was sent (feedback routing §D8).
+  if (
+    input.feedback !== undefined &&
+    (binding.role !== "worker" || (kind !== "done" && kind !== "blocked"))
+  )
+    fail("Only a worker's done or blocked report answers feedback.");
+  const feedback = checkAnswers(store, task.id, input.feedback);
   const newest = Math.max(
     ...bindings
       .filter((b) => b.taskId === binding.taskId && b.role === binding.role)
@@ -1237,7 +1248,8 @@ export async function reportSession(
         (last.commit ?? null) === (commit ?? null) &&
         (last.until ?? null) === (until ?? null) &&
         (last.phase ?? null) === (input.phase ?? null) &&
-        JSON.stringify(last.review) === JSON.stringify(review);
+        JSON.stringify(last.review) === JSON.stringify(review) &&
+        JSON.stringify(last.feedback ?? []) === JSON.stringify(feedback);
     if (same) return { binding: current, report: last, changed: false };
     if (last && FINAL_REPORTS.has(last.kind ?? ""))
       fail(`This attempt already reported ${last.kind}.`, 409);
@@ -1250,10 +1262,12 @@ export async function reportSession(
         ? { phase: input.phase }
         : {}),
       ...(review ? { review } : {}),
+      ...(feedback.length ? { feedback } : {}),
       at: new Date().toISOString(),
     };
     const next = { ...current, report };
     store.put("session_bindings", next);
+    recordAnswers(store, task.id, feedback, report.at);
     // Timing (§4.11): the marker's time is the time Avoozl received it.
     flowOnReport(store, next, report);
     return { binding: next, report, changed: true };
@@ -3378,7 +3392,13 @@ function judgeable(store: Store, data: Snapshot) {
       continue;
     out.push({ delivery, task, repository });
   }
-  return out;
+  // Longest waiting first: the store lists newest rows first, so with one
+  // free reviewer lane a newer task would take it every time.
+  return out.sort((a, b) =>
+    String(a.delivery.updatedAt ?? "").localeCompare(
+      String(b.delivery.updatedAt ?? ""),
+    ),
+  );
 }
 
 // The next checks attempt number: after every check run this task had, so a

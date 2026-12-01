@@ -14,6 +14,15 @@ import {
 } from "../git/git.ts";
 import { checkOptions, prepareChecks } from "../workspace/check-isolation.ts";
 import { fail, type Store } from "../store/store.ts";
+import { revisionFiles, withoutMarks } from "../specs/spec-plans.ts";
+
+// A task's spec as the plans table keeps it: its folder in the repository
+// and its files.
+interface SpecPlan {
+  id: string;
+  specFolder?: string;
+  files?: Record<string, string>;
+}
 
 // A declared check: {name, argv}, a plugin check, or a bare argv.
 export type Check =
@@ -154,6 +163,50 @@ export function pathVerdict(
 // none has no path rule.
 const declaredPaths = (task: { paths?: string[] }) => task.paths || [];
 
+// The task's own spec files that `head` changes since `base`, checkbox marks
+// aside (rule 7.4), once the task got a feedback round: a worker never
+// edits its spec to settle feedback, as a person changes it by approval
+// (feedback routing §D8, PF5.4). Read only from the task's repository.
+// shortcut: a spec kept in another repository is not checked; read that
+// repository's diff if its workers can push there.
+// shortcut: the hold runs with the check runs, so a repository that
+// declares no checks has no checks role and is not held; give verify a
+// role of its own if such repositories take feedback rounds.
+async function specTextChanged(
+  store: Store,
+  task: { id: string; planId?: string | null },
+  root: string,
+  { base, head, changed }: { base: string; head: string; changed: string[] },
+) {
+  const fed = store
+    .list<{ taskId?: string; state?: string }>("pr_feedback")
+    .some((row) => row.taskId === task.id && row.state === "delivered");
+  const plan =
+    fed && task.planId ? store.get<SpecPlan>("plans", task.planId) : null;
+  if (!plan?.specFolder) return [];
+  const own = new Set(
+      revisionFiles(plan.files ?? {}).map((file) =>
+        normal(`${plan.specFolder}${file}`),
+      ),
+    ),
+    at = (commit: string, file: string) =>
+      git(root, ["show", `${commit}:${file}`]).catch(() => "");
+  const files: string[] = [];
+  // A Markdown file the worker adds under the spec folder counts too.
+  const folder = `${normal(plan.specFolder)}/`,
+    added = async (file: string) =>
+      normal(file).startsWith(folder) &&
+      file.endsWith(".md") &&
+      !(await at(base, file));
+  for (const file of changed)
+    if (
+      (own.has(normal(file)) || (await added(file))) &&
+      withoutMarks(await at(base, file)) !== withoutMarks(await at(head, file))
+    )
+      files.push(file);
+  return files;
+}
+
 // The path verdict for one run, with a person's allowance for this exact
 // commit applied: an allowed commit's protected paths no longer hold it.
 export async function verifyPaths(
@@ -164,7 +217,7 @@ export async function verifyPaths(
     commit,
     flow,
   }: {
-    task: { id: string; paths?: string[] };
+    task: { id: string; paths?: string[]; planId?: string | null };
     repository: CheckRepository;
     commit: string;
     flow?: FlowVerify | null;
@@ -179,10 +232,16 @@ export async function verifyPaths(
       declared: declaredPaths(task),
       protectedPaths: flow?.verify?.protectedPaths || [],
     }),
-    allowed = protectedAllowance(store, task.id, commit);
+    allowed = protectedAllowance(store, task.id, commit),
+    specText = await specTextChanged(store, task, String(repository.root), {
+      base,
+      head: commit,
+      changed: paths,
+    });
   return {
     base,
     ...verdict,
+    ...(specText.length ? { specText: specText.slice(0, LISTED) } : {}),
     ...(allowed && verdict.protected.length
       ? { protected: [], allowed: verdict.protected }
       : {}),
@@ -198,7 +257,11 @@ export async function verifyPaths(
 export function pathOutcome(
   run:
     | {
-        paths?: { outside?: string[]; protected?: string[] };
+        paths?: {
+          outside?: string[];
+          protected?: string[];
+          specText?: string[];
+        };
         [key: string]: unknown;
       }
     | null
@@ -209,6 +272,11 @@ export function pathOutcome(
     return {
       outcome: "rejected",
       cause: `outside declared paths: ${paths.outside.join(", ")}`,
+    };
+  if (paths?.specText?.length)
+    return {
+      outcome: "rejected",
+      cause: `a feedback round changed the task's spec text, which only a person changes by approval; restore it in: ${paths.specText.join(", ")}`,
     };
   if (paths?.protected?.length)
     return {

@@ -31,7 +31,12 @@ import {
   type GraphView,
   type TickResult,
 } from "../../test/view-shapes.ts";
-import { asksForcePush, briefAllowed } from "../delivery.ts";
+import {
+  asksForcePush,
+  briefAllowed,
+  deliveryPolicy,
+  planReviewDispatches,
+} from "../delivery.ts";
 import { droppedBriefNeedsYou } from "../dropped-briefs.ts";
 
 // A tick's result, with the parts these tests read.
@@ -111,6 +116,45 @@ test("a start whose brief reads as a force push shows in Needs you, once, until 
     true,
   );
   assert.deepEqual(droppedBriefNeedsYou(store), []);
+});
+
+test("review starts go to the task that has waited longest, not the newest row", (t) => {
+  // Nearby input: the newer row is stored last, so the store lists it first.
+  const { store, root } = fixture(t);
+  store.initialize({
+    ...snapshot(),
+    tasks: [leaf("old"), leaf("new")],
+    edges: [],
+  });
+  store.put("repositories", { id: "app", root: path.join(root, "app") });
+  for (const [id, updatedAt] of [
+    ["old", "2026-12-01T14:05:00Z"],
+    ["new", "2026-12-01T14:22:00Z"],
+  ])
+    store.put("task_deliveries", {
+      id,
+      taskId: id,
+      state: "done",
+      commit: "a".repeat(40),
+      attempts: [{ attempt: 1, outcome: "done", commit: "a".repeat(40) }],
+      updatedAt,
+    });
+  const policy = deliveryPolicy({
+    delivery: {
+      reviewers: [
+        {
+          id: "c",
+          focus: "conventions",
+          agent: "avoozl-reviewer",
+          distinctFrom: "session",
+        },
+      ],
+    },
+  });
+  assert.deepEqual(
+    planReviewDispatches(store, policy).map((d) => d.task),
+    ["old", "new"],
+  );
 });
 
 function git(cwd: string, ...args: string[]) {

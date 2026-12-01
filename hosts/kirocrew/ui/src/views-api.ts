@@ -351,9 +351,13 @@ export interface ConflictItem extends TaskOwner {
   hash?: string
   field?: string
   slot?: string
+  // A feedback-scope item: the feedback item its dismiss names.
+  feedback?: string
   link?: string | null
   // When the item opened, for the age filter; older backends omit it.
   openedAt?: string | null
+  // A held pull request that waited past delivery.runGateRemindMinutes.
+  overdue?: boolean
   // A needs-human item: why it waits on a person. 'hand-set-review':
   // status running or review with no live session behind it. 'disk': a
   // volume too full for a worktree. 'crew-mode': a workspace a Crew Mode
@@ -379,6 +383,8 @@ export interface ConflictItem extends TaskOwner {
     | 'pr-merge'
     | 'stale-claim'
     | 'pr-closed'
+    // A worker's scope answer to review feedback (pf-4.1): dismissed here.
+    | 'feedback-scope'
     // Answered on their own page: a manual step, a stopped line, a plugin to approve.
     | 'manual-ready'
     | 'line-stopped'

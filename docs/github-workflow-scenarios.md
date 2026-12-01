@@ -41,6 +41,76 @@ so it has no steps.
 
 ## Scenarios
 
+### A lease that carries a timed wait and is renewed on time is not taken over
+
+Rules: [15.6](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims). Case: `claim-wait-renewed`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `B` acts as `acme-alice`.
+- The default branch is `main`.
+- A claim or lease is stale after 24 hours.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [x] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Recover after an unknown token
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task, and expects claimed `avoozl/parser/p-2`.
+3. `A` renews its lease on `parser/p-2` after 12 hours, waiting until `2099-11-24T20:00:00Z`, and expects wait `2099-11-24T20:00:00Z`.
+4. `B` reads the leases of `parser/p-2`, and expects generations `[1]`.
+5. `B` takes over `parser/p-2` after 30 hours, and expects holder `false`.
+
+Then
+
+- The newest lease of `parser/p-2` is `A`'s.
+- `parser/p-2` has the lease generations `1`.
+
+### A lease that carries a timed wait and is left past the stale hours is taken over
+
+Rules: [15.7](github-workflow.md#15-claims), [15.8](github-workflow.md#15-claims). Case: `claim-wait-stale`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `B` acts as `acme-alice`.
+- The default branch is `main`.
+- A claim or lease is stale after 24 hours.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [x] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Recover after an unknown token
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task, and expects claimed `avoozl/parser/p-2`.
+3. `A` renews its lease on `parser/p-2` after 1 hours, waiting until `2099-11-24T20:00:00Z`, and expects wait `2099-11-24T20:00:00Z`.
+4. `A` reads the leases of `parser/p-2`, and expects generations `[1]` and then waits.
+5. `B` takes over `parser/p-2` after 30 hours, and expects holder `true`.
+6. `A` pushes work to the claim branch of `parser/p-2`.
+
+Then
+
+- The newest lease of `parser/p-2` is `B`'s.
+- `parser/p-2` has the lease generations `1`, `2`.
+- GitHub rejects the pushes of `A`.
+
 ### A runner claims only a ready task
 
 Rules: [12.2](github-workflow.md#12-ready-tasks), [15.1](github-workflow.md#15-claims). Case: `scenario-claim-not-ready`.
@@ -4096,6 +4166,7 @@ Then
 
 ### Rule 15.6
 
+- [A lease that carries a timed wait and is renewed on time is not taken over](#a-lease-that-carries-a-timed-wait-and-is-renewed-on-time-is-not-taken-over)
 - [The newest lease is the highest generation, whatever its age](#the-newest-lease-is-the-highest-generation-whatever-its-age)
 - [A runner deletes only its own claim branch, with the task's leases](#a-runner-deletes-only-its-own-claim-branch-with-the-tasks-leases)
 - [Two runners resume one handed-off claim, and the first lease create wins](#two-runners-resume-one-handed-off-claim-and-the-first-lease-create-wins)
@@ -4105,6 +4176,8 @@ Then
 ### Rule 15.7
 
 - [The old holder's push is rejected once the new holder pushed a takeover commit](#the-old-holders-push-is-rejected-once-the-new-holder-pushed-a-takeover-commit)
+- [A lease that carries a timed wait and is renewed on time is not taken over](#a-lease-that-carries-a-timed-wait-and-is-renewed-on-time-is-not-taken-over)
+- [A lease that carries a timed wait and is left past the stale hours is taken over](#a-lease-that-carries-a-timed-wait-and-is-left-past-the-stale-hours-is-taken-over)
 - [The newest lease is the highest generation, whatever its age](#the-newest-lease-is-the-highest-generation-whatever-its-age)
 - [Two runners resume one handed-off claim, and the first lease create wins](#two-runners-resume-one-handed-off-claim-and-the-first-lease-create-wins)
 - [A live lease is not taken](#a-live-lease-is-not-taken)
@@ -4115,6 +4188,7 @@ Then
 ### Rule 15.8
 
 - [The old holder's push is rejected once the new holder pushed a takeover commit](#the-old-holders-push-is-rejected-once-the-new-holder-pushed-a-takeover-commit)
+- [A lease that carries a timed wait and is left past the stale hours is taken over](#a-lease-that-carries-a-timed-wait-and-is-left-past-the-stale-hours-is-taken-over)
 - [A stale holder's push is rejected after a takeover](#a-stale-holders-push-is-rejected-after-a-takeover)
 
 ### Rule 15.9
