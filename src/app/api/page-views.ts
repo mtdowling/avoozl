@@ -375,17 +375,22 @@ function graphStates(store: Store, data: Snapshot) {
       }).map((task) => task.id),
     ),
     complete = (status: string | undefined) => statusComplete(data, status),
+    archivedTaskIds = new Set(
+      data.tasks.filter((task) => task.archivedAt).map((task) => task.id),
+    ),
     live = liveSessions(store),
     manual = manualWaitingIds(data, registered),
     deliveryDecisions = new Set(
       optionalList<DeliveryRow>(store, "task_deliveries")
         .filter((delivery) => delivery.state === "decision")
-        .map((delivery) => delivery.taskId),
+        .map((delivery) => delivery.taskId)
+        .filter((id) => !archivedTaskIds.has(id)),
     );
   // One state per node for the Graph drawing. Needs-you comes first among
   // open tasks so a person sees it even on a running or deferred task.
   const state = (task: Task) => {
     if (complete(task.status)) return "done";
+    if (task.archivedAt) return "deferred";
     if (
       task.decision ||
       deliveryDecisions.has(task.id) ||
@@ -1404,7 +1409,7 @@ export function conflictsView(
       title: task.title ?? task.id,
       detail:
         checkpointDetail(delivery) ??
-        `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
+        `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause.replace(/\.+$/, "")}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
       slot: binding.slot,
       link: sessionUrl(binding.slot),
       deliveryState: delivery.state,
@@ -1489,11 +1494,15 @@ export function conflictsView(
   }
   // The tick failed three times in a row.
   items.push(...tickFailedItems(store));
-  for (const item of items) {
+  // An archived task never asks a person for anything.
+  const shown = items.filter(
+    (item) => !(item.taskId && byId.get(item.taskId)?.archivedAt),
+  );
+  for (const item of shown) {
     const task = item.taskId ? byId.get(item.taskId) : null;
     item.planArchived = task ? archivedOf(task) : null;
   }
-  return { revision: data.revision, items };
+  return { revision: data.revision, items: shown };
 }
 
 // Everything the page's task drawer shows for one task, from the reads the

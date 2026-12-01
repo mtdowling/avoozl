@@ -44,6 +44,7 @@ import {
   deliveryPolicy,
   holdUnprovenReviews,
   integrateVerified,
+  clearArchivedStops,
   liveAttempt,
   planCheckRuns,
   planReadyDispatches,
@@ -787,6 +788,7 @@ async function runTick(
             resume: `Press Resume on the lane's row in Needs you, or run avoozl lane resume ${lane.id}.`,
           });
       if (delivery) {
+        clearArchivedStops(store);
         // Verdicts first, so a rejection is retried or decided below.
         const verifying = reconcileVerifications(store, delivery, {
           script,
