@@ -300,16 +300,16 @@ kind: `githubSources` returns them by GitHub repository with id
 
 #### 6.1 Design-first
 
-A spec (layout §6.8) is written on a `spec/<name>` branch in Kiro, Spec
-Builder or an `avoozl-spec` chat (**Edit spec**), checked by `avoozl spec
-lint SPEC` (`plans_lint`), given its graph block by `avoozl graph SPEC
---write`, and reviewed by an `avoozl-spec-review` chat (**Review spec**); an
-optional `avoozl/critique.md` shows in the Specs view. An approver merges it
-into the specs branch or presses **Approve**, pinning the folder's hash, and
-only then do tasks start: the tick publishes its issue (§6.9) and workers
-deliver ready tasks (§5). The Specs view warns against Spec Builder's
-**Approve tasks** and Kiro's **Run all Tasks** on an Avoozl spec, since both
-run the checklist in their own sessions.
+A spec (layout §6.8) is written on a `spec/<name>` branch in Kiro, Spec Builder
+or an `avoozl-spec` chat (**Edit spec**), checked by `avoozl spec lint SPEC`
+(`plans_lint`), given its graph block by `avoozl graph SPEC --write`, and
+reviewed by an `avoozl-spec-review` chat (**Review spec**); an optional
+`avoozl/critique.md` shows in the Specs view. An approver merges it into the
+specs branch or presses **Approve**, pinning the folder's hash at that commit,
+and only then do tasks start: the tick publishes its issue (§6.9) and workers
+deliver ready tasks (§5). The Specs view warns against Spec Builder's **Approve
+tasks** and Kiro's **Run all Tasks** on an Avoozl spec, since both run the
+checklist in their own sessions.
 
 #### 6.6 GitHub modes
 
