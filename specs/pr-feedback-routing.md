@@ -1064,7 +1064,7 @@ specs.
   - A stranger's item is `shown` with the reason `not a writer, approver or listed bot`
   - An item carrying `POSTED` gets no row, and a hidden item is `shown` with the reason `hidden on GitHub`
   - `feedback.bots` is in the `.avoozl.json` validator and schema, and the schema parity test passes
-- [ ] `pf-3.2` Route items to tasks [PF1, PF6.2, PF6.4] (§D5)
+- [x] `pf-3.2` Route items to tasks [PF1, PF6.2, PF6.4] (§D5)
   - Tests: an item on a task's pull request goes to that task, and a labeled issue's comment goes to `issue-<n>`
   - A spec issue comment holding `` `p-2` `` goes to `p-2`, and one holding two task IDs goes to both
   - A bare `p-2`, an ID inside a fence, and another spec's ID leave the comment in state `spec`
