@@ -731,6 +731,12 @@ A runner without feedback routing (21) adds no `Feedback:` line of its own.
 Every runner still copies the `Feedback:` lines of the previous lease commit,
 on renewal (15.6) and on a new lease.
 
+A runner may add lines of its own after the `Done:` lines, such as Avoozl's
+`Wait:` and `Reason:` lines for a task that waits until a set time. Other
+runners ignore the lines this section does not name. They read a lease as
+stale or live only from its commit time and the claim head's (15.6), so a
+lease that carries such lines and is renewed on time is not taken over.
+
 On an existing claim, copy `Start` and every `Feedback:` line from the
 previous lease. For the first lease, use the claim head. An agent starts only
 after that lease exists. Record the task text approved at the time of the new
