@@ -6,6 +6,7 @@ import { Operations } from "../operations.ts";
 import { principalAllows } from "../../executors/kirocrew/app-backend.ts";
 import { classifyOperation } from "../operation-table.ts";
 import { Store } from "../../store/store.ts";
+import { clearArchivedStops } from "../../delivery/delivery.ts";
 import { fixture, snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { found } from "../../test/view-shapes.ts";
@@ -561,6 +562,31 @@ test("conflicts view lists an ended session only when a person must act", async 
       assert.match(item.detail, /Open the chat.*Retry delivery/, entry.name);
     }
   }
+});
+
+test("an archived task makes no Needs you row and its stop clears on the tick", async (t) => {
+  const { store, ops } = graphFixture(t);
+  store.put("task_deliveries", {
+    id: "c",
+    taskId: "c",
+    state: "decision",
+    cause: "integration refused: Only a spec's task lands.",
+    attempts: [],
+  });
+  const rows = async () =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+      (item) => item.taskId === "c",
+    );
+  const open = await rows();
+  assert.ok(open.length);
+  assert.doesNotMatch(JSON.stringify(open), /lands\.\./);
+  store.mutate("archive c", (draft) => {
+    const task = draft.tasks.find((entry) => entry.id === "c");
+    if (task) task.archivedAt = "2026-11-25T00:00:00Z";
+  });
+  assert.deepEqual(await rows(), []);
+  assert.equal(clearArchivedStops(store), 1);
+  assert.equal(store.get("task_deliveries", "c") ?? null, null);
 });
 
 test("delivery and conflicts views show local or the issue link", async (t) => {

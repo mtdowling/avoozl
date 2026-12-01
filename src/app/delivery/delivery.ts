@@ -72,6 +72,7 @@ import {
   syncBase,
 } from "../landing/pr-landing.ts";
 import { isDirectLanding, queueDirect } from "../landing/direct-landing.ts";
+import { landingSpecOf } from "../specs/labeled-issues.ts";
 import { landingQueue, withdrawLanding } from "../landing/landing-queue.ts";
 import { integrationBranchOf } from "../epics/integration-branch.ts";
 import { specBase } from "../specs/spec-base.ts";
@@ -3779,6 +3780,25 @@ async function sameChange(
   }
 }
 
+// An archived task asks nothing of a person. Its delivery stop (a decision)
+// is removed on the next tick; restoring the task starts a fresh delivery.
+export function clearArchivedStops(store: Store) {
+  const archived = new Set(
+      store
+        .read()
+        .tasks.filter((task) => task.archivedAt)
+        .map((task) => task.id),
+    ),
+    stops = store
+      .list<Delivery>("task_deliveries")
+      .filter((row) => row.state === "decision" && archived.has(row.taskId));
+  if (!stops.length) return 0;
+  store.transaction(() => {
+    for (const row of stops) store.remove("task_deliveries", row.id);
+  });
+  return stops.length;
+}
+
 // Integrate each verified commit into the repository's integration branch (its
 // base branch unless it names `integrationBranch`) by fast-forwarding the
 // commit every role approved; integrateRun runs the repository's checks again
@@ -3808,6 +3828,16 @@ export async function integrateVerified(
       task = store.read().tasks.find((t) => t.id === delivery.taskId),
       id = `avoozl:${delivery.taskId}:${delivery.commit}`;
     if (task?.planId && stopped.has(task.planId)) continue;
+    // An archived task is not delivered. A flow-fix task has no spec, and
+    // only a spec's task lands on a `pr` or `direct` repository.
+    if (task?.archivedAt) continue;
+    if (task?.flowFix && !landingSpecOf(task)) {
+      const via = store.get<Repository>(
+        "repositories",
+        worktree?.repository || taskRepository(task) || "",
+      );
+      if (via && (isPullRequestLanding(via) || isDirectLanding(via))) continue;
+    }
     let next: { id: string; [key: string]: unknown };
     try {
       if (!worktree?.path)
