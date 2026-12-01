@@ -224,7 +224,11 @@ test("a fallback that hits its own limit retries the primary and does not fall b
     [delivery.state, delivery.attempts.map((a) => a.outcome)],
     ["quota", ["quota", "quota"]],
   );
-  assert.equal(delivery.attempts[1]?.fallback?.harness, "fake-two");
+  assert.equal(
+    (delivery.attempts[1]?.fallback as { harness?: string } | undefined)
+      ?.harness,
+    "fake-two",
+  );
   assert.equal(delivery.quota?.primary, "fake-cli");
   // It waits for the retry time, and names no fallback.
   assert.deepEqual((await step(store, configDirectory, later)).started, []);

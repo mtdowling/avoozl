@@ -3,7 +3,6 @@
 // session as `quota`, not as a turn that ended; a child that shows it while
 // it runs stays running until a person's Stop and fall back.
 import assert from "node:assert/strict";
-import path from "node:path";
 import test, { type TestContext } from "node:test";
 import {
   type Delivery,
@@ -11,10 +10,9 @@ import {
   reconcileDeliveries,
 } from "../../delivery/delivery.ts";
 import { stopAndFallBack } from "../../delivery/quota.ts";
-import { drainProcessRequests, processExecutor } from "../process.ts";
-import { enqueueSessionRequests } from "../../sessions/session-requests.ts";
+import { processExecutor } from "../process.ts";
 import type { SessionBinding } from "../../sessions/session-bindings.ts";
-import { appStore, machine, until } from "./process-machine.ts";
+import { startedWorker, until } from "./process-machine.ts";
 
 const QUOTA = {
   quota: {
@@ -30,52 +28,29 @@ const LIMIT = JSON.stringify({
 });
 
 // A worker child on the fake CLI, which has `resume` and a `quota` key,
-// started with `brief`.
-async function started(t: TestContext, brief: string) {
-  const { root, stateDirectory, checkout, worktree, supervisor, defer } =
-    machine(t, QUOTA);
-  const store = appStore(
-    { root, defer },
-    { root: checkout, executor: "process", harness: "fake-cli" },
-  );
-  const ops = {
-    execute: async () => {},
-    configDirectory: path.join(root, "config"),
-  };
-  enqueueSessionRequests(store, {
-    starts: [
-      {
-        executor: "process",
-        role: "worker",
-        task: "sample-task",
-        brief,
-        worktree,
-        permissionClass: "write",
-        fallback: { from: "claude-code", harness: "fake-cli", at: "x" },
-      },
-    ],
+// started with `brief` as a fallback for claude-code.
+const started = (t: TestContext, brief: string) =>
+  startedWorker(t, {
+    extra: QUOTA,
+    brief,
+    fields: { fallback: { from: "claude-code", harness: "fake-cli", at: "x" } },
   });
-  await drainProcessRequests(store, {
-    stateDirectory,
-    ops,
-    prepareWorktree: async () => ({ path: worktree }),
-  });
-  const [binding] = store.list<SessionBinding>("session_bindings");
-  const slot = String(binding?.slot);
-  const read = async () => {
-    supervisor.pass();
-    await drainProcessRequests(store, { stateDirectory, ops });
-    return store.get<SessionBinding>("session_bindings", slot);
-  };
-  return { store, stateDirectory, slot, read };
-}
+// The binding once `ready` holds of it.
+const once = (
+  read: () => Promise<SessionBinding | null | undefined>,
+  ready: (binding: SessionBinding) => boolean,
+) =>
+  until(async () => {
+    const now = await read();
+    return now && ready(now) ? now : null;
+  }) as Promise<SessionBinding>;
 
 test("a worker child that exits on its quota line closes as quota, not as a turn that ended", async (t) => {
   const w = await started(t, `Stop on the limit. EXIT:1\n${LIMIT}`);
-  const binding = await until(async () => {
-    const now = await w.read();
-    return now?.status === "closed" || now?.status === "idle" ? now : null;
-  });
+  const binding = await once(
+    w.read,
+    (now) => now.status === "closed" || now.status === "idle",
+  );
   assert.equal(binding.status, "closed", "a definition with resume");
   // The start's fallback is on its binding (§D8).
   assert.equal(
@@ -112,12 +87,9 @@ test("a child that shows its limit while it runs stays running until Stop and fa
     t,
     `Wait through the limit. WAIT:never-written\n${LIMIT}`,
   );
-  const running = await until(async () => {
-    const now = await w.read();
-    return (now?.quota as { running?: boolean } | undefined)?.running
-      ? now
-      : null;
-  });
+  const running = await once(w.read, (now) =>
+    Boolean((now.quota as { running?: boolean } | undefined)?.running),
+  );
   assert.equal(running.status, "working");
   const policy = deliveryPolicy({ delivery: { retries: 0 } });
   // Nothing is recorded while it runs (SW7.7).
@@ -134,10 +106,7 @@ test("a child that shows its limit while it runs stays running until Stop and fa
     { person: true },
     (slot) => executor.stop?.(slot),
   );
-  const ended = await until(async () => {
-    const now = await w.read();
-    return now?.status === "closed" ? now : null;
-  });
+  const ended = await once(w.read, (now) => now.status === "closed");
   const quota = ended.quota as { running?: boolean; stopped?: string };
   assert.ok(quota.stopped);
   assert.equal(quota.running, undefined);
