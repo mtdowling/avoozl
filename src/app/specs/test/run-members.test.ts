@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { deliveryPolicy, runTasksFor } from "../../delivery/delivery.ts";
-import { runMembers } from "../order.ts";
+import { linkedReader, runMembers } from "../order.ts";
 
 const leaf = (indent: string, id: string, title: string, mark = " ") => [
   `${indent}- [${mark}] \`${id}\` ${title}`,
@@ -76,6 +76,33 @@ test("SR1.3: a group, a manual leaf, a ticked leaf, a claimed leaf or the parent
   assert.deepEqual(run("p-9"), ["p-9"]);
 });
 
+test("SR1.3: in a single-file spec, a leaf that links another spec is a group and ends the run", () => {
+  const text = [
+      "### Phase 1: App",
+      "",
+      ...leaf("", "a-1", "Read the config"),
+      "- [ ] `a-2` Build [the parser](parser.md)",
+      ...leaf("", "a-3", "Wire the parser in"),
+      "",
+    ].join("\n"),
+    linked = linkedReader([{ name: "app", text, flat: true }]);
+  assert.deepEqual(runMembers("app", text, "a-1", { size: 8, linked }), [
+    "a-1",
+  ]);
+  assert.deepEqual(runMembers("app", text, "a-3", { size: 8, linked }), [
+    "a-3",
+  ]);
+});
+
+test("SR1.3: a start that is a group, a manual leaf or a ticked leaf takes no siblings", () => {
+  assert.deepEqual(run("p-7"), ["p-7"]);
+  assert.deepEqual(
+    run("p-1", {}, tree({ titles: { "p-1": "Check it (**MANUAL**)" } })),
+    ["p-1"],
+  );
+  assert.deepEqual(run("p-1", {}, tree({ marks: { "p-1": "x" } })), ["p-1"]);
+});
+
 test("SR1.4: children of a parallel group never share a run, and a lane inside one runs its own leaves", () => {
   assert.deepEqual(run("p-5"), ["p-5"]);
   assert.deepEqual(run("p-6"), ["p-6"]);
@@ -83,7 +110,8 @@ test("SR1.4: children of a parallel group never share a run, and a lane inside o
 });
 
 test("SR1.5: a labeled issue or pull request task is never in a run", () => {
-  // It is in no spec's list, so it runs alone and no leaf joins it.
+  // This covers ID lookup only: a task in no spec's list runs alone, and no
+  // spec's run names one. The claim caller (str-2.2) tests a labeled task.
   assert.deepEqual(run("issue-12"), ["issue-12"]);
   assert.deepEqual(run("pr-40"), ["pr-40"]);
   for (const id of ["p-1", "p-2", "p-3", "p-8", "p-10"])

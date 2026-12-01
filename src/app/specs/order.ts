@@ -280,34 +280,39 @@ export function waitsOf(
 
 // The serial run a claim of ready leaf `start` takes (SR1, Workflow v1
 // 23.1-23.4): `start`, then each next sibling leaf under the same phase or
-// untagged group, up to `size` members. A group, a `(**MANUAL**)` leaf, a
-// ticked leaf, a leaf in `held` (it has a claim branch) or the parent's end
-// stops the run. Children of a `(**PARALLEL**)` group run alone. A task in
-// no list, such as a labeled issue or pull request, runs alone.
+// untagged group, up to `size` members. A group (a spec group too), a
+// `(**MANUAL**)` leaf, a ticked leaf, a leaf in `held` (it has a claim
+// branch) or the parent's end stops the run. Children of a `(**PARALLEL**)`
+// group run alone. A task in no list runs alone. `linked` is the reader the
+// ready rule's tree is built with (linkedReader), so a spec group here is
+// the same as there.
 export function runMembers(
   name: string,
   text: string,
   start: string,
-  { size, held = new Set() }: { size: number; held?: Set<string> },
+  {
+    size,
+    held = new Set(),
+    linked = null,
+  }: { size: number; held?: Set<string>; linked?: LinkedReader | null },
 ): string[] {
-  const { nodes, phases } = taskTree(name, text),
+  const { nodes, phases } = taskTree(name, text, linked),
     at = nodes.find((node) => node.id === start),
     parent = nodes.find((node) => at && node.children.includes(at)),
     siblings = parent
       ? parent.children
       : (phases.find((list) => at && list.includes(at)) ?? []);
-  const run = [start];
-  if (!at || isParallel(parent?.item?.title)) return run;
-  for (const node of siblings.slice(siblings.indexOf(at) + 1)) {
-    if (
-      run.length >= size ||
+  const ends = (node: TreeNode) =>
+    Boolean(
       node.children.length ||
-      node.spec ||
-      node.item?.mark === "x" ||
-      isManual(node.item?.title) ||
-      held.has(String(node.id))
-    )
-      break;
+        node.spec ||
+        node.item?.mark === "x" ||
+        isManual(node.item?.title),
+    );
+  const run = [start];
+  if (!at || ends(at) || isParallel(parent?.item?.title)) return run;
+  for (const node of siblings.slice(siblings.indexOf(at) + 1)) {
+    if (run.length >= size || ends(node) || held.has(String(node.id))) break;
     run.push(String(node.id));
   }
   return run;
