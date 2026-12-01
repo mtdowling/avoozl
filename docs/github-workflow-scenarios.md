@@ -43,7 +43,7 @@ so it has no steps.
 
 ### A lease that carries a timed wait and is renewed on time is not taken over
 
-Rules: [15.6](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims). Case: `claim-wait-renewed`.
+Rules: [Workflow v1 §15.6](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims). Case: `claim-wait-renewed`.
 
 Given
 
@@ -77,7 +77,7 @@ Then
 
 ### A lease that carries a timed wait and is left past the stale hours is taken over
 
-Rules: [15.7](github-workflow.md#15-claims), [15.8](github-workflow.md#15-claims). Case: `claim-wait-stale`.
+Rules: [Workflow v1 §15.7](github-workflow.md#15-claims), [Workflow v1 §15.8](github-workflow.md#15-claims). Case: `claim-wait-stale`.
 
 Given
 
@@ -113,7 +113,7 @@ Then
 
 ### A runner claims only a ready task
 
-Rules: [12.2](github-workflow.md#12-ready-tasks), [15.1](github-workflow.md#15-claims). Case: `scenario-claim-not-ready`.
+Rules: [Workflow v1 §12.2](github-workflow.md#12-ready-tasks), [Workflow v1 §15.1](github-workflow.md#15-claims). Case: `scenario-claim-not-ready`.
 
 Given
 
@@ -143,7 +143,7 @@ Then
 
 ### A fresh claim after a restart holds no landed work
 
-Rules: [12.1](github-workflow.md#12-ready-tasks), [15.1](github-workflow.md#15-claims), [16.5](github-workflow.md#16-landing). Case: `scenario-fresh-claim-restart`.
+Rules: [Workflow v1 §12.1](github-workflow.md#12-ready-tasks), [Workflow v1 §15.1](github-workflow.md#15-claims), [Workflow v1 §16.5](github-workflow.md#16-landing). Case: `scenario-fresh-claim-restart`.
 
 Given
 
@@ -178,7 +178,7 @@ Then
 
 ### Landing on an integration branch is interrupted before the tick
 
-Rules: [14.6](github-workflow.md#14-integration-branches), [15.1](github-workflow.md#15-claims), [16.2](github-workflow.md#16-landing), [16.5](github-workflow.md#16-landing), [18.1](github-workflow.md#18-done-tasks). Case: `scenario-integration-interrupted`.
+Rules: [Workflow v1 §14.6](github-workflow.md#14-integration-branches), [Workflow v1 §15.1](github-workflow.md#15-claims), [Workflow v1 §16.2](github-workflow.md#16-landing), [Workflow v1 §16.5](github-workflow.md#16-landing), [Workflow v1 §18.1](github-workflow.md#18-done-tasks). Case: `scenario-integration-interrupted`.
 
 Given
 
@@ -216,7 +216,7 @@ Then
 
 ### A pull request merges and GitHub deletes its branch before the tick
 
-Rules: [12.1](github-workflow.md#12-ready-tasks), [16.2](github-workflow.md#16-landing), [16.5](github-workflow.md#16-landing), [17.3](github-workflow.md#17-landing-modes), [17.6](github-workflow.md#17-landing-modes). Case: `scenario-merged-pr-branch-deleted`.
+Rules: [Workflow v1 §12.1](github-workflow.md#12-ready-tasks), [Workflow v1 §16.2](github-workflow.md#16-landing), [Workflow v1 §16.5](github-workflow.md#16-landing), [Workflow v1 §17.3](github-workflow.md#17-landing-modes), [Workflow v1 §17.6](github-workflow.md#17-landing-modes). Case: `scenario-merged-pr-branch-deleted`.
 
 Given
 
@@ -258,7 +258,7 @@ Then
 
 ### Two runners race for one claim
 
-Rules: [13.1](github-workflow.md#13-next-task), [15.1](github-workflow.md#15-claims), [15.2](github-workflow.md#15-claims), [15.5](github-workflow.md#15-claims). Case: `scenario-race-one-claim`.
+Rules: [Workflow v1 §13.1](github-workflow.md#13-next-task), [Workflow v1 §15.1](github-workflow.md#15-claims), [Workflow v1 §15.2](github-workflow.md#15-claims), [Workflow v1 §15.5](github-workflow.md#15-claims). Case: `scenario-race-one-claim`.
 
 Given
 
@@ -294,7 +294,7 @@ Then
 
 ### Two runners race for one claim: the second runner is not the assignee
 
-Rules: [13.1](github-workflow.md#13-next-task), [15.1](github-workflow.md#15-claims), [15.2](github-workflow.md#15-claims), [15.5](github-workflow.md#15-claims). Case: `scenario-race-one-claim/other-login`.
+Rules: [Workflow v1 §13.1](github-workflow.md#13-next-task), [Workflow v1 §15.1](github-workflow.md#15-claims), [Workflow v1 §15.2](github-workflow.md#15-claims), [Workflow v1 §15.5](github-workflow.md#15-claims). Case: `scenario-race-one-claim/other-login`.
 
 Given
 
@@ -329,7 +329,7 @@ Then
 
 ### A runner that restarts with an empty cache keeps its own claim
 
-Rules: [15.1](github-workflow.md#15-claims), [15.3](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims). Case: `scenario-resume-after-rebuild`.
+Rules: [Workflow v1 §15.1](github-workflow.md#15-claims), [Workflow v1 §15.3](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims). Case: `scenario-resume-after-rebuild`.
 
 Given
 
@@ -366,7 +366,7 @@ Then
 
 ### A runner never takes or deletes another login's stale claim
 
-Rules: [15.4](github-workflow.md#15-claims). Case: `scenario-stale-claim-kept`.
+Rules: [Workflow v1 §15.4](github-workflow.md#15-claims). Case: `scenario-stale-claim-kept`.
 
 Given
 
@@ -399,7 +399,7 @@ Then
 
 ### A stale holder's push is rejected after a takeover
 
-Rules: [15.3](github-workflow.md#15-claims), [15.5](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims), [15.8](github-workflow.md#15-claims), [15.9](github-workflow.md#15-claims). Case: `scenario-stale-holder-push`.
+Rules: [Workflow v1 §15.3](github-workflow.md#15-claims), [Workflow v1 §15.5](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims), [Workflow v1 §15.8](github-workflow.md#15-claims), [Workflow v1 §15.9](github-workflow.md#15-claims). Case: `scenario-stale-holder-push`.
 
 Given
 
@@ -434,7 +434,7 @@ Then
 
 ### An approved task text changes during a claim
 
-Rules: [7.3](github-workflow.md#7-approval), [15.10](github-workflow.md#15-claims), [16.2](github-workflow.md#16-landing). Case: `scenario-task-text-changed`.
+Rules: [Workflow v1 §7.3](github-workflow.md#7-approval), [Workflow v1 §15.10](github-workflow.md#15-claims), [Workflow v1 §16.2](github-workflow.md#16-landing). Case: `scenario-task-text-changed`.
 
 Given
 
@@ -469,7 +469,7 @@ Then
 
 ### An approved task text changes during a claim: another task's text changes
 
-Rules: [7.3](github-workflow.md#7-approval), [15.10](github-workflow.md#15-claims), [16.2](github-workflow.md#16-landing). Case: `scenario-task-text-changed/other-task`.
+Rules: [Workflow v1 §7.3](github-workflow.md#7-approval), [Workflow v1 §15.10](github-workflow.md#15-claims), [Workflow v1 §16.2](github-workflow.md#16-landing). Case: `scenario-task-text-changed/other-task`.
 
 Given
 
@@ -506,7 +506,7 @@ Then
 
 ### With declared branch protection the commit's author approves
 
-Rules: [7.2](github-workflow.md#7-approval). Case: `approval-branch-protection`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval). Case: `approval-branch-protection`.
 
 Given
 
@@ -537,7 +537,7 @@ Then
 
 ### With declared branch protection a stranger's commit approves nothing
 
-Rules: [7.2](github-workflow.md#7-approval). Case: `approval-branch-protection-stranger`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval). Case: `approval-branch-protection-stranger`.
 
 Given
 
@@ -568,7 +568,7 @@ Then
 
 ### A pull request an approver merged approves, whoever authored its commit
 
-Rules: [7.1](github-workflow.md#7-approval), [7.2](github-workflow.md#7-approval). Case: `approval-merged-by`.
+Rules: [Workflow v1 §7.1](github-workflow.md#7-approval), [Workflow v1 §7.2](github-workflow.md#7-approval). Case: `approval-merged-by`.
 
 Given
 
@@ -598,7 +598,7 @@ Then
 
 ### A pull request a stranger merged approves nothing, even under an approver's author email
 
-Rules: [7.2](github-workflow.md#7-approval). Case: `approval-merged-by-stranger`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval). Case: `approval-merged-by-stranger`.
 
 Given
 
@@ -628,7 +628,7 @@ Then
 
 ### An approver's verified signature approves, whoever authored the commit
 
-Rules: [7.2](github-workflow.md#7-approval). Case: `approval-signed`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval). Case: `approval-signed`.
 
 Given
 
@@ -658,7 +658,7 @@ Then
 
 ### GitHub's own signature on a web commit names no approver
 
-Rules: [7.2](github-workflow.md#7-approval). Case: `approval-signed-by-github`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval). Case: `approval-signed-by-github`.
 
 Given
 
@@ -688,7 +688,7 @@ Then
 
 ### A spoofed author email approves nothing without GitHub's evidence
 
-Rules: [7.2](github-workflow.md#7-approval). Case: `approval-spoofed-author`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval). Case: `approval-spoofed-author`.
 
 Given
 
@@ -718,7 +718,7 @@ Then
 
 ### A text change by a non-approver needs a new approval
 
-Rules: [7.2](github-workflow.md#7-approval), [7.3](github-workflow.md#7-approval). Case: `approval-text-change`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval), [Workflow v1 §7.3](github-workflow.md#7-approval). Case: `approval-text-change`.
 
 Given
 
@@ -749,7 +749,7 @@ Then
 
 ### A checkbox-only commit keeps the approval
 
-Rules: [7.3](github-workflow.md#7-approval), [7.4](github-workflow.md#7-approval). Case: `approval-tick-approver`.
+Rules: [Workflow v1 §7.3](github-workflow.md#7-approval), [Workflow v1 §7.4](github-workflow.md#7-approval). Case: `approval-tick-approver`.
 
 Given
 
@@ -780,7 +780,7 @@ Then
 
 ### A runner's tick of a linked spec and its spec group approves nothing and keeps both approvals
 
-Rules: [6.3](task-format.md#6-linked-specs), [7.4](github-workflow.md#7-approval), [7.5](github-workflow.md#7-approval). Case: `approval-tick-linked`.
+Rules: [Workflow v1 §7.4](github-workflow.md#7-approval), [Workflow v1 §7.5](github-workflow.md#7-approval). Case: `approval-tick-linked`.
 
 Given
 
@@ -814,7 +814,7 @@ Then
 
 ### A tick by a non-approver keeps the approval
 
-Rules: [7.2](github-workflow.md#7-approval), [7.4](github-workflow.md#7-approval). Case: `approval-tick-non-approver`.
+Rules: [Workflow v1 §7.2](github-workflow.md#7-approval), [Workflow v1 §7.4](github-workflow.md#7-approval). Case: `approval-tick-non-approver`.
 
 Given
 
@@ -845,7 +845,7 @@ Then
 
 ### A runner with no GitHub remote runs its own specs
 
-Rules: [8.3](github-workflow.md#8-spec-issues-and-assignment). Case: `assignment-local-only`.
+Rules: [Workflow v1 §8.3](github-workflow.md#8-spec-issues-and-assignment). Case: `assignment-local-only`.
 
 Given
 
@@ -872,7 +872,7 @@ Then
 
 ### A spec with no spec issue does not run
 
-Rules: [8.3](github-workflow.md#8-spec-issues-and-assignment), [12.1](github-workflow.md#12-ready-tasks). Case: `assignment-no-issue`.
+Rules: [Workflow v1 §8.3](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `assignment-no-issue`.
 
 Given
 
@@ -898,7 +898,7 @@ Then
 
 ### A spec with no assignee does not run
 
-Rules: [8.3](github-workflow.md#8-spec-issues-and-assignment), [12.1](github-workflow.md#12-ready-tasks). Case: `assignment-none`.
+Rules: [Workflow v1 §8.3](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `assignment-none`.
 
 Given
 
@@ -925,7 +925,7 @@ Then
 
 ### A spec assigned to another login does not run
 
-Rules: [8.3](github-workflow.md#8-spec-issues-and-assignment), [12.1](github-workflow.md#12-ready-tasks). Case: `assignment-other`.
+Rules: [Workflow v1 §8.3](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `assignment-other`.
 
 Given
 
@@ -952,7 +952,7 @@ Then
 
 ### A spec assigned to two logins does not run
 
-Rules: [8.3](github-workflow.md#8-spec-issues-and-assignment), [12.1](github-workflow.md#12-ready-tasks). Case: `assignment-two`.
+Rules: [Workflow v1 §8.3](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `assignment-two`.
 
 Given
 
@@ -979,7 +979,7 @@ Then
 
 ### Auto-merge is armed only once the current base is merged in and the checks passed
 
-Rules: [17.7](github-workflow.md#17-landing-modes). Case: `auto-merge-armed`.
+Rules: [Workflow v1 §17.7](github-workflow.md#17-landing-modes). Case: `auto-merge-armed`.
 
 Given
 
@@ -998,7 +998,7 @@ Then
 
 ### Auto-merge is armed only once the current base is merged in and the checks passed: while the head is behind the base
 
-Rules: [17.7](github-workflow.md#17-landing-modes). Case: `auto-merge-armed/behind`.
+Rules: [Workflow v1 §17.7](github-workflow.md#17-landing-modes). Case: `auto-merge-armed/behind`.
 
 Given
 
@@ -1017,7 +1017,7 @@ Then
 
 ### Auto-merge is armed only once the current base is merged in and the checks passed: while the checks still run
 
-Rules: [17.7](github-workflow.md#17-landing-modes). Case: `auto-merge-armed/checks`.
+Rules: [Workflow v1 §17.7](github-workflow.md#17-landing-modes). Case: `auto-merge-armed/checks`.
 
 Given
 
@@ -1036,7 +1036,7 @@ Then
 
 ### A claim takes the generation above leases its deleted branch left
 
-Rules: [15.1](github-workflow.md#15-claims), [15.5](github-workflow.md#15-claims). Case: `claim-leftover-leases`.
+Rules: [Workflow v1 §15.1](github-workflow.md#15-claims), [Workflow v1 §15.5](github-workflow.md#15-claims). Case: `claim-leftover-leases`.
 
 Given
 
@@ -1064,7 +1064,7 @@ Then
 
 ### Without a takeover commit the old holder's push to its own claim branch is accepted
 
-Rules: [15.3](github-workflow.md#15-claims). Case: `claim-no-takeover`.
+Rules: [Workflow v1 §15.3](github-workflow.md#15-claims). Case: `claim-no-takeover`.
 
 Given
 
@@ -1094,7 +1094,7 @@ Then
 
 ### A claim does not tick when the approved task text changed after its lease
 
-Rules: [7.3](github-workflow.md#7-approval), [15.10](github-workflow.md#15-claims). Case: `claim-revision-changed`.
+Rules: [Workflow v1 §7.3](github-workflow.md#7-approval), [Workflow v1 §15.10](github-workflow.md#15-claims). Case: `claim-revision-changed`.
 
 Given
 
@@ -1122,7 +1122,7 @@ Then
 
 ### A claim lands when the approved task text is the text its lease recorded
 
-Rules: [7.3](github-workflow.md#7-approval), [15.10](github-workflow.md#15-claims). Case: `claim-revision-same`.
+Rules: [Workflow v1 §7.3](github-workflow.md#7-approval), [Workflow v1 §15.10](github-workflow.md#15-claims). Case: `claim-revision-same`.
 
 Given
 
@@ -1150,7 +1150,7 @@ Then
 
 ### The old holder's push is rejected once the new holder pushed a takeover commit
 
-Rules: [15.3](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims), [15.8](github-workflow.md#15-claims), [15.9](github-workflow.md#15-claims). Case: `claim-takeover-fenced`.
+Rules: [Workflow v1 §15.3](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims), [Workflow v1 §15.8](github-workflow.md#15-claims), [Workflow v1 §15.9](github-workflow.md#15-claims). Case: `claim-takeover-fenced`.
 
 Given
 
@@ -1180,7 +1180,7 @@ Then
 
 ### A linked spec held by its parent's integration branch is ticked there
 
-Rules: [14.6](github-workflow.md#14-integration-branches), [16.2](github-workflow.md#16-landing). Case: `done-branch-linked-held`.
+Rules: [Workflow v1 §14.6](github-workflow.md#14-integration-branches), [Workflow v1 §16.2](github-workflow.md#16-landing). Case: `done-branch-linked-held`.
 
 Given
 
@@ -1220,7 +1220,7 @@ Then
 
 ### A linked spec its parent's integration branch does not hold is ticked on the specs branch
 
-Rules: [14.6](github-workflow.md#14-integration-branches), [16.2](github-workflow.md#16-landing). Case: `done-branch-linked-not-held`.
+Rules: [Workflow v1 §14.6](github-workflow.md#14-integration-branches), [Workflow v1 §16.2](github-workflow.md#16-landing). Case: `done-branch-linked-not-held`.
 
 Given
 
@@ -1260,7 +1260,7 @@ Then
 
 ### Two siblings land at the same time and leave their group open, so the runner ticks it in its own commit
 
-Rules: [3.2](task-format.md#3-order). Case: `group-box-left-open`.
+Rules: [Task v1 §3.2](task-format.md#3-order). Case: `group-box-left-open`.
 
 Given
 
@@ -1283,12 +1283,12 @@ When
 
 Then
 
-- Probe `violations` is `{"parser":["3.2"]}`.
+- Probe `violations` is `{"parser":["Task v1 §3.2"]}`.
 - Probe `groupTicks` is `{"parser":["p-2"]}`.
 
 ### With no branch named for the spec, tasks land on the default branch
 
-Rules: [14.1](github-workflow.md#14-integration-branches). Case: `integration-absent`.
+Rules: [Workflow v1 §14.1](github-workflow.md#14-integration-branches). Case: `integration-absent`.
 
 Given
 
@@ -1314,7 +1314,7 @@ Then
 
 ### A claim on an integration branch merges the default branch in first
 
-Rules: [14.1](github-workflow.md#14-integration-branches), [14.3](github-workflow.md#14-integration-branches). Case: `integration-behind`.
+Rules: [Workflow v1 §14.1](github-workflow.md#14-integration-branches), [Workflow v1 §14.3](github-workflow.md#14-integration-branches). Case: `integration-behind`.
 
 Given
 
@@ -1342,7 +1342,7 @@ Then
 
 ### A runner neither creates an integration branch nor merges one into the default branch
 
-Rules: [14.2](github-workflow.md#14-integration-branches). Case: `integration-branch-person`.
+Rules: [Workflow v1 §14.2](github-workflow.md#14-integration-branches). Case: `integration-branch-person`.
 
 Given
 
@@ -1369,7 +1369,7 @@ Then
 
 ### No task is claimed on an integration branch while merging the default branch into it conflicts
 
-Rules: [14.3](github-workflow.md#14-integration-branches), [14.5](github-workflow.md#14-integration-branches). Case: `integration-conflict`.
+Rules: [Workflow v1 §14.3](github-workflow.md#14-integration-branches), [Workflow v1 §14.5](github-workflow.md#14-integration-branches). Case: `integration-conflict`.
 
 Given
 
@@ -1398,7 +1398,7 @@ Then
 
 ### An integration branch that already holds the default branch is not merged
 
-Rules: [14.1](github-workflow.md#14-integration-branches), [14.3](github-workflow.md#14-integration-branches). Case: `integration-current`.
+Rules: [Workflow v1 §14.1](github-workflow.md#14-integration-branches), [Workflow v1 §14.3](github-workflow.md#14-integration-branches). Case: `integration-current`.
 
 Given
 
@@ -1424,7 +1424,7 @@ Then
 
 ### A linked spec lands on the branch named for its parent
 
-Rules: [14.1](github-workflow.md#14-integration-branches). Case: `integration-linked`.
+Rules: [Workflow v1 §14.1](github-workflow.md#14-integration-branches). Case: `integration-linked`.
 
 Given
 
@@ -1462,7 +1462,7 @@ Then
 
 ### Tasks claimed together on an integration branch start from one merge of the default branch
 
-Rules: [14.3](github-workflow.md#14-integration-branches), [14.4](github-workflow.md#14-integration-branches). Case: `integration-parallel`.
+Rules: [Workflow v1 §14.3](github-workflow.md#14-integration-branches), [Workflow v1 §14.4](github-workflow.md#14-integration-branches). Case: `integration-parallel`.
 
 Given
 
@@ -1489,7 +1489,7 @@ Then
 
 ### A required label counts only from a writer, and an excluded label holds work whoever added it
 
-Rules: [9.1](github-workflow.md#9-labels), [12.1](github-workflow.md#12-ready-tasks). Case: `label-filters`.
+Rules: [Workflow v1 §9.1](github-workflow.md#9-labels), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `label-filters`.
 
 Given
 
@@ -1535,7 +1535,7 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again
 
-Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close`.
+Rules: [Workflow v1 §11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close`.
 
 Given
 
@@ -1557,7 +1557,7 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: edited after the label
 
-Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/edited`.
+Rules: [Workflow v1 §11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/edited`.
 
 Given
 
@@ -1579,7 +1579,7 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: assigned to someone else
 
-Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/reassigned`.
+Rules: [Workflow v1 §11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/reassigned`.
 
 Given
 
@@ -1601,7 +1601,7 @@ Then
 
 ### Landing closes a labeled issue only after the issue is checked again: labeled again after its work started
 
-Rules: [11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/relabeled`.
+Rules: [Workflow v1 §11.3](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §11.4](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §12.2](github-workflow.md#12-ready-tasks). Case: `labeled-issue-close/relabeled`.
 
 Given
 
@@ -1623,7 +1623,7 @@ Then
 
 ### A labeled issue is a task only while a writer's label authorizes its text and the runner is its only assignee
 
-Rules: [9.1](github-workflow.md#9-labels), [11.1](github-workflow.md#11-labeled-issues-and-pull-requests), [11.2](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-issues`.
+Rules: [Workflow v1 §9.1](github-workflow.md#9-labels), [Workflow v1 §11.1](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §11.2](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-issues`.
 
 Given
 
@@ -1644,7 +1644,7 @@ Then
 
 ### The run gate holds a labeled pull request that changes what runs until a person runs that exact head
 
-Rules: [11.10](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-gate`.
+Rules: [Workflow v1 §11.10](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-gate`.
 
 Given
 
@@ -1665,7 +1665,7 @@ Then
 
 ### Right before merging, the runner checks a labeled pull request again
 
-Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land`.
+Rules: [Workflow v1 §11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land`.
 
 Given
 
@@ -1687,7 +1687,7 @@ Then
 
 ### Right before merging, the runner checks a labeled pull request again: after its own push
 
-Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/own-push`.
+Rules: [Workflow v1 §11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/own-push`.
 
 Given
 
@@ -1709,7 +1709,7 @@ Then
 
 ### Right before merging, the runner checks a labeled pull request again: after its author pushed
 
-Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/author-push`.
+Rules: [Workflow v1 §11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/author-push`.
 
 Given
 
@@ -1731,7 +1731,7 @@ Then
 
 ### Right before merging, the runner checks a labeled pull request again: after an edit
 
-Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/edited`.
+Rules: [Workflow v1 §11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/edited`.
 
 Given
 
@@ -1753,7 +1753,7 @@ Then
 
 ### Right before merging, the runner checks a labeled pull request again: after a new label
 
-Rules: [11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/relabeled`.
+Rules: [Workflow v1 §11.13](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pull-land/relabeled`.
 
 Given
 
@@ -1775,7 +1775,7 @@ Then
 
 ### A labeled pull request is a task at its authorized head only while a writer's label authorizes its text and head and the runner is its only assignee
 
-Rules: [11.5](github-workflow.md#11-labeled-issues-and-pull-requests), [11.6](github-workflow.md#11-labeled-issues-and-pull-requests), [11.7](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pulls`.
+Rules: [Workflow v1 §11.5](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §11.6](github-workflow.md#11-labeled-issues-and-pull-requests), [Workflow v1 §11.7](github-workflow.md#11-labeled-issues-and-pull-requests). Case: `labeled-pulls`.
 
 Given
 
@@ -1796,7 +1796,7 @@ Then
 
 ### A merged pull request whose head is not the checked commit is not landed work
 
-Rules: [16.5](github-workflow.md#16-landing). Case: `landed-pr-other-head`.
+Rules: [Workflow v1 §16.5](github-workflow.md#16-landing). Case: `landed-pr-other-head`.
 
 Given
 
@@ -1827,7 +1827,7 @@ Then
 
 ### An auto pull request is merged by the runner once checks pass
 
-Rules: [17.4](github-workflow.md#17-landing-modes). Case: `landing-auto`.
+Rules: [Workflow v1 §17.4](github-workflow.md#17-landing-modes). Case: `landing-auto`.
 
 Given
 
@@ -1855,7 +1855,7 @@ Then
 
 ### A merge of an auto pull request is guarded by the checked head, and a moved base is merged in first
 
-Rules: [16.3](github-workflow.md#16-landing), [17.4](github-workflow.md#17-landing-modes). Case: `landing-auto-base-moved`.
+Rules: [Workflow v1 §16.3](github-workflow.md#16-landing), [Workflow v1 §17.4](github-workflow.md#17-landing-modes). Case: `landing-auto-base-moved`.
 
 Given
 
@@ -1883,7 +1883,7 @@ Then
 
 ### A base that moved is merged into the claim branch before the checks
 
-Rules: [16.1](github-workflow.md#16-landing), [16.3](github-workflow.md#16-landing). Case: `landing-base-moved`.
+Rules: [Workflow v1 §16.1](github-workflow.md#16-landing), [Workflow v1 §16.3](github-workflow.md#16-landing). Case: `landing-base-moved`.
 
 Given
 
@@ -1911,7 +1911,7 @@ Then
 
 ### Failing checks land nothing
 
-Rules: [16.3](github-workflow.md#16-landing). Case: `landing-checks-fail`.
+Rules: [Workflow v1 §16.3](github-workflow.md#16-landing). Case: `landing-checks-fail`.
 
 Given
 
@@ -1939,7 +1939,7 @@ Then
 
 ### Direct landing fast-forwards the base and deletes the claim branch
 
-Rules: [16.1](github-workflow.md#16-landing), [16.2](github-workflow.md#16-landing), [17.1](github-workflow.md#17-landing-modes). Case: `landing-direct`.
+Rules: [Workflow v1 §16.1](github-workflow.md#16-landing), [Workflow v1 §16.2](github-workflow.md#16-landing), [Workflow v1 §17.1](github-workflow.md#17-landing-modes). Case: `landing-direct`.
 
 Given
 
@@ -1967,7 +1967,7 @@ Then
 
 ### A draft pull request is opened and never merged by the runner
 
-Rules: [17.2](github-workflow.md#17-landing-modes). Case: `landing-draft`.
+Rules: [Workflow v1 §17.2](github-workflow.md#17-landing-modes). Case: `landing-draft`.
 
 Given
 
@@ -1995,7 +1995,7 @@ Then
 
 ### A fresh claim after a restart holds no landed work
 
-Rules: [15.1](github-workflow.md#15-claims), [16.5](github-workflow.md#16-landing). Case: `landing-fresh-claim`.
+Rules: [Workflow v1 §15.1](github-workflow.md#15-claims), [Workflow v1 §16.5](github-workflow.md#16-landing). Case: `landing-fresh-claim`.
 
 Given
 
@@ -2026,7 +2026,7 @@ Then
 
 ### Landed work with no tick on an integration branch is ticked there
 
-Rules: [14.6](github-workflow.md#14-integration-branches), [16.2](github-workflow.md#16-landing), [16.5](github-workflow.md#16-landing), [18.1](github-workflow.md#18-done-tasks). Case: `landing-integration-interrupted`.
+Rules: [Workflow v1 §14.6](github-workflow.md#14-integration-branches), [Workflow v1 §16.2](github-workflow.md#16-landing), [Workflow v1 §16.5](github-workflow.md#16-landing), [Workflow v1 §18.1](github-workflow.md#18-done-tasks). Case: `landing-integration-interrupted`.
 
 Given
 
@@ -2056,7 +2056,7 @@ Then
 
 ### A merged pull request whose branch GitHub deleted is landed work awaiting its tick
 
-Rules: [12.1](github-workflow.md#12-ready-tasks), [16.2](github-workflow.md#16-landing), [16.5](github-workflow.md#16-landing). Case: `landing-merged-pull-request`.
+Rules: [Workflow v1 §12.1](github-workflow.md#12-ready-tasks), [Workflow v1 §16.2](github-workflow.md#16-landing), [Workflow v1 §16.5](github-workflow.md#16-landing). Case: `landing-merged-pull-request`.
 
 Given
 
@@ -2089,7 +2089,7 @@ Then
 
 ### With landing off the runner pushes the claim branch only
 
-Rules: [17.5](github-workflow.md#17-landing-modes). Case: `landing-off`.
+Rules: [Workflow v1 §17.5](github-workflow.md#17-landing-modes). Case: `landing-off`.
 
 Given
 
@@ -2117,7 +2117,7 @@ Then
 
 ### A ready pull request is opened and left to a person
 
-Rules: [17.3](github-workflow.md#17-landing-modes). Case: `landing-ready`.
+Rules: [Workflow v1 §17.3](github-workflow.md#17-landing-modes). Case: `landing-ready`.
 
 Given
 
@@ -2145,7 +2145,7 @@ Then
 
 ### Landed work with no tick is ticked on the specs branch, then the claim branch goes
 
-Rules: [16.1](github-workflow.md#16-landing), [16.2](github-workflow.md#16-landing), [16.5](github-workflow.md#16-landing). Case: `landing-split-interrupted`.
+Rules: [Workflow v1 §16.1](github-workflow.md#16-landing), [Workflow v1 §16.2](github-workflow.md#16-landing), [Workflow v1 §16.5](github-workflow.md#16-landing). Case: `landing-split-interrupted`.
 
 Given
 
@@ -2175,7 +2175,7 @@ Then
 
 ### A spec is one file or one folder, and a name in both is refused
 
-Rules: [1.1](task-format.md#1-spec-folders). Case: `layout-flat-and-folder`.
+Rules: [Task v1 §1.1](task-format.md#1-spec-folders). Case: `layout-flat-and-folder`.
 
 Given
 
@@ -2213,12 +2213,12 @@ When
 
 Then
 
-- Probe `violations` is `{"lexer":[],"parser":[],"widget":["1.1"]}`.
+- Probe `violations` is `{"lexer":[],"parser":[],"widget":["Task v1 §1.1"]}`.
 - The ready tasks are `lexer/l-1`, `parser/p-1`.
 
 ### The newest lease is the highest generation, whatever its age
 
-Rules: [15.5](github-workflow.md#15-claims), [15.6](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims). Case: `lease-highest-generation`.
+Rules: [Workflow v1 §15.5](github-workflow.md#15-claims), [Workflow v1 §15.6](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims). Case: `lease-highest-generation`.
 
 Given
 
@@ -2249,7 +2249,7 @@ Then
 
 ### A push to the base needs passing checks on that exact head
 
-Rules: [20.1](github-workflow.md#20-runner-limits). Case: `limit-20-1`.
+Rules: [Workflow v1 §20.1](github-workflow.md#20-runner-limits). Case: `limit-20-1`.
 
 Given
 
@@ -2277,7 +2277,7 @@ Then
 
 ### A public repository gets no private name, path or host
 
-Rules: [20.10](github-workflow.md#20-runner-limits). Case: `limit-20-10`.
+Rules: [Workflow v1 §20.10](github-workflow.md#20-runner-limits). Case: `limit-20-10`.
 
 Given
 
@@ -2305,7 +2305,7 @@ Then
 
 ### A draft pull request is never merged, marked ready or auto-merged
 
-Rules: [20.2](github-workflow.md#20-runner-limits). Case: `limit-20-2`.
+Rules: [Workflow v1 §20.2](github-workflow.md#20-runner-limits). Case: `limit-20-2`.
 
 Given
 
@@ -2333,7 +2333,7 @@ Then
 
 ### A label a non-writer added is not acted on
 
-Rules: [20.3](github-workflow.md#20-runner-limits). Case: `limit-20-3`.
+Rules: [Workflow v1 §20.3](github-workflow.md#20-runner-limits). Case: `limit-20-3`.
 
 Given
 
@@ -2361,7 +2361,7 @@ Then
 
 ### A force push and a rebase of a shared branch are refused
 
-Rules: [16.4](github-workflow.md#16-landing), [20.4](github-workflow.md#20-runner-limits). Case: `limit-20-4`.
+Rules: [Workflow v1 §16.4](github-workflow.md#16-landing), [Workflow v1 §20.4](github-workflow.md#20-runner-limits). Case: `limit-20-4`.
 
 Given
 
@@ -2389,7 +2389,7 @@ Then
 
 ### A runner deletes only its own claim branch, with the task's leases
 
-Rules: [15.6](github-workflow.md#15-claims), [20.5](github-workflow.md#20-runner-limits). Case: `limit-20-5`.
+Rules: [Workflow v1 §15.6](github-workflow.md#15-claims), [Workflow v1 §20.5](github-workflow.md#20-runner-limits). Case: `limit-20-5`.
 
 Given
 
@@ -2417,7 +2417,7 @@ Then
 
 ### A runner grants no approval
 
-Rules: [20.6](github-workflow.md#20-runner-limits). Case: `limit-20-6`.
+Rules: [Workflow v1 §20.6](github-workflow.md#20-runner-limits). Case: `limit-20-6`.
 
 Given
 
@@ -2445,7 +2445,7 @@ Then
 
 ### A spec assigned to another login is not run
 
-Rules: [20.7](github-workflow.md#20-runner-limits). Case: `limit-20-7`.
+Rules: [Workflow v1 §20.7](github-workflow.md#20-runner-limits). Case: `limit-20-7`.
 
 Given
 
@@ -2473,7 +2473,7 @@ Then
 
 ### Comment text is never an instruction, and only an approver's reply answers a pending action
 
-Rules: [20.8](github-workflow.md#20-runner-limits). Case: `limit-20-8`.
+Rules: [Workflow v1 §20.8](github-workflow.md#20-runner-limits). Case: `limit-20-8`.
 
 Given
 
@@ -2501,7 +2501,7 @@ Then
 
 ### Only the repository's own checks run
 
-Rules: [20.9](github-workflow.md#20-runner-limits). Case: `limit-20-9`.
+Rules: [Workflow v1 §20.9](github-workflow.md#20-runner-limits). Case: `limit-20-9`.
 
 Given
 
@@ -2529,7 +2529,7 @@ Then
 
 ### A linked spec's tasks run in the linked spec's own order
 
-Rules: [6.1](task-format.md#6-linked-specs), [6.2](task-format.md#6-linked-specs), [6.5](task-format.md#6-linked-specs). Case: `linked-spec-children`.
+Rules: [Task v1 §6.1](task-format.md#6-linked-specs), [Task v1 §6.2](task-format.md#6-linked-specs), [Task v1 §6.5](task-format.md#6-linked-specs). Case: `linked-spec-children`.
 
 Given
 
@@ -2563,7 +2563,7 @@ Then
 
 ### A task that links a spec waits for the task above it
 
-Rules: [6.1](task-format.md#6-linked-specs), [6.2](task-format.md#6-linked-specs). Case: `linked-spec-first`.
+Rules: [Task v1 §6.1](task-format.md#6-linked-specs), [Task v1 §6.2](task-format.md#6-linked-specs). Case: `linked-spec-first`.
 
 Given
 
@@ -2596,7 +2596,7 @@ Then
 
 ### A linked spec runs only when its parent's issue is assigned too
 
-Rules: [8.3](github-workflow.md#8-spec-issues-and-assignment). Case: `linked-spec-parent-unassigned`.
+Rules: [Workflow v1 §8.3](github-workflow.md#8-spec-issues-and-assignment). Case: `linked-spec-parent-unassigned`.
 
 Given
 
@@ -2629,7 +2629,7 @@ Then
 
 ### A manual task is never offered, and the task after it waits
 
-Rules: [3.1](task-format.md#3-order), [4.1](task-format.md#4-manual-tasks). Case: `manual-gate`.
+Rules: [Task v1 §3.1](task-format.md#3-order), [Task v1 §4.1](task-format.md#4-manual-tasks). Case: `manual-gate`.
 
 Given
 
@@ -2656,7 +2656,7 @@ Then
 
 ### A manual task on an integration branch is ticked on that branch
 
-Rules: [4.1](task-format.md#4-manual-tasks), [18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-integration-branch`.
+Rules: [Task v1 §4.1](task-format.md#4-manual-tasks), [Workflow v1 §18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-integration-branch`.
 
 Given
 
@@ -2685,7 +2685,7 @@ Then
 
 ### A manual task is ticked on the specs branch when the base is the default branch
 
-Rules: [4.1](task-format.md#4-manual-tasks), [18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-specs-branch`.
+Rules: [Task v1 §4.1](task-format.md#4-manual-tasks), [Workflow v1 §18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-specs-branch`.
 
 Given
 
@@ -2714,7 +2714,7 @@ Then
 
 ### A ticked manual task releases the task after it
 
-Rules: [4.1](task-format.md#4-manual-tasks). Case: `manual-ticked`.
+Rules: [Task v1 §4.1](task-format.md#4-manual-tasks). Case: `manual-ticked`.
 
 Given
 
@@ -2741,7 +2741,7 @@ Then
 
 ### An untagged group inside a parallel group runs in order
 
-Rules: [3.3](task-format.md#3-order), [3.4](task-format.md#3-order), [13.1](github-workflow.md#13-next-task). Case: `nested-group-in-parallel`.
+Rules: [Task v1 §3.3](task-format.md#3-order), [Task v1 §3.4](task-format.md#3-order), [Workflow v1 §13.1](github-workflow.md#13-next-task). Case: `nested-group-in-parallel`.
 
 Given
 
@@ -2766,7 +2766,7 @@ Then
 
 ### A parallel group's children wait for the task above the group
 
-Rules: [3.1](task-format.md#3-order), [3.3](task-format.md#3-order). Case: `parallel-before`.
+Rules: [Task v1 §3.1](task-format.md#3-order), [Task v1 §3.3](task-format.md#3-order). Case: `parallel-before`.
 
 Given
 
@@ -2794,7 +2794,7 @@ Then
 
 ### The task below a parallel group waits for every child
 
-Rules: [3.1](task-format.md#3-order), [3.3](task-format.md#3-order). Case: `parallel-join`.
+Rules: [Task v1 §3.1](task-format.md#3-order), [Task v1 §3.3](task-format.md#3-order). Case: `parallel-join`.
 
 Given
 
@@ -2822,7 +2822,7 @@ Then
 
 ### The task below a parallel group is ready once every child is ticked
 
-Rules: [3.2](task-format.md#3-order), [3.3](task-format.md#3-order). Case: `parallel-joined`.
+Rules: [Task v1 §3.2](task-format.md#3-order), [Task v1 §3.3](task-format.md#3-order). Case: `parallel-joined`.
 
 Given
 
@@ -2850,7 +2850,7 @@ Then
 
 ### A claimed child leaves its siblings ready
 
-Rules: [3.3](task-format.md#3-order), [12.1](github-workflow.md#12-ready-tasks). Case: `parallel-one-claimed`.
+Rules: [Task v1 §3.3](task-format.md#3-order), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `parallel-one-claimed`.
 
 Given
 
@@ -2878,7 +2878,7 @@ Then
 
 ### A parallel group's children are ready together, in file order
 
-Rules: [3.2](task-format.md#3-order), [3.3](task-format.md#3-order), [13.1](github-workflow.md#13-next-task), [13.2](github-workflow.md#13-next-task). Case: `parallel-open`.
+Rules: [Task v1 §3.2](task-format.md#3-order), [Task v1 §3.3](task-format.md#3-order), [Workflow v1 §13.1](github-workflow.md#13-next-task), [Workflow v1 §13.2](github-workflow.md#13-next-task). Case: `parallel-open`.
 
 Given
 
@@ -2907,7 +2907,7 @@ Then
 
 ### A phase opens once every task above it is ticked
 
-Rules: [3.6](task-format.md#3-order). Case: `phase-done`.
+Rules: [Task v1 §3.6](task-format.md#3-order). Case: `phase-done`.
 
 Given
 
@@ -2934,7 +2934,7 @@ Then
 
 ### The first task of a phase waits for the phase above
 
-Rules: [3.6](task-format.md#3-order). Case: `phase-open`.
+Rules: [Task v1 §3.6](task-format.md#3-order). Case: `phase-open`.
 
 Given
 
@@ -2961,7 +2961,7 @@ Then
 
 ### On a tie in waiting tasks, the longer chain goes first
 
-Rules: [13.1](github-workflow.md#13-next-task), [13.2](github-workflow.md#13-next-task). Case: `rank-chain-tie`.
+Rules: [Workflow v1 §13.1](github-workflow.md#13-next-task), [Workflow v1 §13.2](github-workflow.md#13-next-task). Case: `rank-chain-tie`.
 
 Given
 
@@ -2986,7 +2986,7 @@ Then
 
 ### A spec names the one repository it changes when the runner runs several
 
-Rules: [5.2](task-format.md#5-front-matter), [5.3](task-format.md#5-front-matter). Case: `repo-one-repository`.
+Rules: [Workflow v1 §24.2](github-workflow.md#24-spec-metadata), [Workflow v1 §24.3](github-workflow.md#24-spec-metadata). Case: `repo-one-repository`.
 
 Given
 
@@ -2995,6 +2995,11 @@ Given
 - Origin holds the branches `main`.
 - `repositories` is `["app","docs"]`.
 
+The tasks of `guide`:
+
+```markdown
+- [ ] `guide-read` Read the guide
+```
 The tasks of `notes`:
 
 ```markdown
@@ -3019,11 +3024,11 @@ When
 
 Then
 
-- Probe `violations` is `{"notes":["5.3"],"pair":["5.2"],"parser":[]}`.
+- Probe `violations` is `{"guide":[],"notes":["24.3"],"pair":["24.2"],"parser":[]}`.
 
 ### Two runners resume one handed-off claim, and the first lease create wins
 
-Rules: [8.4](github-workflow.md#8-spec-issues-and-assignment), [15.3](github-workflow.md#15-claims), [15.5](github-workflow.md#15-claims), [15.6](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims). Case: `resume-handoff`.
+Rules: [Workflow v1 §8.4](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §15.3](github-workflow.md#15-claims), [Workflow v1 §15.5](github-workflow.md#15-claims), [Workflow v1 §15.6](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims). Case: `resume-handoff`.
 
 Given
 
@@ -3054,7 +3059,7 @@ Then
 
 ### A live lease is not taken
 
-Rules: [15.6](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims). Case: `resume-live-lease`.
+Rules: [Workflow v1 §15.6](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims). Case: `resume-live-lease`.
 
 Given
 
@@ -3085,7 +3090,7 @@ Then
 
 ### A stale lease is replaced by the next generation
 
-Rules: [15.6](github-workflow.md#15-claims), [15.7](github-workflow.md#15-claims). Case: `resume-stale-lease`.
+Rules: [Workflow v1 §15.6](github-workflow.md#15-claims), [Workflow v1 §15.7](github-workflow.md#15-claims). Case: `resume-stale-lease`.
 
 Given
 
@@ -3116,7 +3121,7 @@ Then
 
 ### Review findings go to the spec issue as advice naming the task and the commit
 
-Rules: [19.1](github-workflow.md#19-review-output), [19.2](github-workflow.md#19-review-output). Case: `review-output`.
+Rules: [Workflow v1 §19.1](github-workflow.md#19-review-output), [Workflow v1 §19.2](github-workflow.md#19-review-output). Case: `review-output`.
 
 Given
 
@@ -3135,7 +3140,7 @@ Then
 
 ### A claim branch takes the task, and the next waits
 
-Rules: [12.1](github-workflow.md#12-ready-tasks), [15.1](github-workflow.md#15-claims). Case: `serial-list-claimed`.
+Rules: [Workflow v1 §12.1](github-workflow.md#12-ready-tasks), [Workflow v1 §15.1](github-workflow.md#15-claims). Case: `serial-list-claimed`.
 
 Given
 
@@ -3162,7 +3167,7 @@ Then
 
 ### A spec with every task ticked has nothing ready
 
-Rules: [12.1](github-workflow.md#12-ready-tasks). Case: `serial-list-done`.
+Rules: [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `serial-list-done`.
 
 Given
 
@@ -3189,7 +3194,7 @@ Then
 
 ### A task waits for the one above it
 
-Rules: [3.1](task-format.md#3-order), [12.1](github-workflow.md#12-ready-tasks), [15.1](github-workflow.md#15-claims). Case: `serial-list-next`.
+Rules: [Task v1 §3.1](task-format.md#3-order), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks), [Workflow v1 §15.1](github-workflow.md#15-claims). Case: `serial-list-next`.
 
 Given
 
@@ -3217,7 +3222,7 @@ Then
 
 ### A spec holds its tasks in tasks.md or one ## Tasks section, not both
 
-Rules: [1.2](task-format.md#1-spec-folders). Case: `single-file-both`.
+Rules: [Task v1 §1.2](task-format.md#1-spec-folders). Case: `single-file-both`.
 
 Given
 
@@ -3253,11 +3258,11 @@ When
 
 Then
 
-- Probe `violations` is `{"config":["1.2"],"notes":[]}`.
+- Probe `violations` is `{"config":["Task v1 §1.2"],"notes":[]}`.
 
 ### A spec in one file keeps its tasks under ## Tasks
 
-Rules: [1.2](task-format.md#1-spec-folders), [3.6](task-format.md#3-order), [6.1](task-format.md#6-linked-specs), [18.1](github-workflow.md#18-done-tasks). Case: `single-file-spec`.
+Rules: [Task v1 §1.2](task-format.md#1-spec-folders), [Task v1 §3.6](task-format.md#3-order), [Task v1 §6.1](task-format.md#6-linked-specs), [Workflow v1 §18.1](github-workflow.md#18-done-tasks). Case: `single-file-spec`.
 
 Given
 
@@ -3292,7 +3297,7 @@ Then
 
 ### Subfolders, files that are not Markdown and symlinks are not part of a spec
 
-Rules: [1.3](task-format.md#1-spec-folders). Case: `spec-files-markdown-only`.
+Rules: [Task v1 §1.3](task-format.md#1-spec-folders). Case: `spec-files-markdown-only`.
 
 Given
 
@@ -3324,7 +3329,7 @@ Then
 
 ### A spec issue is found by its marker in an open writer's issue
 
-Rules: [8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-marker`.
+Rules: [Workflow v1 §8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-marker`.
 
 Given
 
@@ -3367,7 +3372,7 @@ Then
 
 ### A marker in an older issue by a member who can only read is not the spec issue
 
-Rules: [8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-marker-by-reader`.
+Rules: [Workflow v1 §8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-marker-by-reader`.
 
 Given
 
@@ -3397,7 +3402,7 @@ Then
 
 ### The approver's runner publishes the spec issue with the approving pull request's assignees
 
-Rules: [8.1](github-workflow.md#8-spec-issues-and-assignment), [8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-published`.
+Rules: [Workflow v1 §8.1](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-published`.
 
 Given
 
@@ -3417,7 +3422,7 @@ Then
 
 ### The approver's runner publishes the spec issue with the approving pull request's assignees: on a runner that did not approve
 
-Rules: [8.1](github-workflow.md#8-spec-issues-and-assignment), [8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-published/other-runner`.
+Rules: [Workflow v1 §8.1](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-published/other-runner`.
 
 Given
 
@@ -3437,7 +3442,7 @@ Then
 
 ### The approver's runner publishes the spec issue with the approving pull request's assignees: when a writer's spec issue is already open
 
-Rules: [8.1](github-workflow.md#8-spec-issues-and-assignment), [8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-published/existing`.
+Rules: [Workflow v1 §8.1](github-workflow.md#8-spec-issues-and-assignment), [Workflow v1 §8.2](github-workflow.md#8-spec-issues-and-assignment). Case: `spec-issue-published/existing`.
 
 Given
 
@@ -3457,7 +3462,7 @@ Then
 
 ### Only an approver's removal of the stop label clears a stop
 
-Rules: [10.1](github-workflow.md#10-stopping-a-spec), [12.1](github-workflow.md#12-ready-tasks). Case: `stop-cleared`.
+Rules: [Workflow v1 §10.1](github-workflow.md#10-stopping-a-spec), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `stop-cleared`.
 
 Given
 
@@ -3491,7 +3496,7 @@ Then
 
 ### A holder of a stopped spec's task makes no push and does not land it
 
-Rules: [10.2](github-workflow.md#10-stopping-a-spec). Case: `stop-holder`.
+Rules: [Workflow v1 §10.2](github-workflow.md#10-stopping-a-spec). Case: `stop-holder`.
 
 Given
 
@@ -3525,7 +3530,7 @@ Then
 
 ### The operator names the stop label, and a default name starts with avoozl:
 
-Rules: [9.2](github-workflow.md#9-labels), [10.1](github-workflow.md#10-stopping-a-spec). Case: `stop-label-configured`.
+Rules: [Workflow v1 §9.2](github-workflow.md#9-labels), [Workflow v1 §10.1](github-workflow.md#10-stopping-a-spec). Case: `stop-label-configured`.
 
 Given
 
@@ -3559,7 +3564,7 @@ Then
 
 ### The operator names the stop label, and a default name starts with avoozl:: with no stop label set
 
-Rules: [9.2](github-workflow.md#9-labels), [10.1](github-workflow.md#10-stopping-a-spec). Case: `stop-label-configured/default`.
+Rules: [Workflow v1 §9.2](github-workflow.md#9-labels), [Workflow v1 §10.1](github-workflow.md#10-stopping-a-spec). Case: `stop-label-configured/default`.
 
 Given
 
@@ -3592,7 +3597,7 @@ Then
 
 ### A stop on a parent spec's issue makes the linked tasks not ready
 
-Rules: [10.1](github-workflow.md#10-stopping-a-spec), [10.2](github-workflow.md#10-stopping-a-spec), [12.1](github-workflow.md#12-ready-tasks). Case: `stop-parent`.
+Rules: [Workflow v1 §10.1](github-workflow.md#10-stopping-a-spec), [Workflow v1 §10.2](github-workflow.md#10-stopping-a-spec), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks). Case: `stop-parent`.
 
 Given
 
@@ -3637,7 +3642,7 @@ Then
 
 ### A task ID is any code span in the ID grammar, and a bare ID is refused
 
-Rules: [2.1](task-format.md#2-tasks), [15.1](github-workflow.md#15-claims). Case: `task-id-forms`.
+Rules: [Task v1 §2.1](task-format.md#2-tasks), [Workflow v1 §12.1](github-workflow.md#12-ready-tasks), [Workflow v1 §15.1](github-workflow.md#15-claims). Case: `task-id-forms`.
 
 Given
 
@@ -3664,13 +3669,13 @@ When
 
 Then
 
-- Probe `violations` is `{"bare":["2.1"],"ids":[]}`.
+- Probe `violations` is `{"bare":["Task v1 §2.1"],"ids":[]}`.
 - The ready tasks are `ids/1.2`, `ids/parse`, `ids/P-4`.
 - Probe `claim` is `{"branch":"avoozl/ids/1.2","base":"main","mergeBase":false}`.
 
 ### Each broken rule is refused, and clean specs are not
 
-Rules: [2.2](task-format.md#2-tasks), [2.3](task-format.md#2-tasks), [2.4](task-format.md#2-tasks), [2.5](task-format.md#2-tasks), [3.2](task-format.md#3-order), [3.5](task-format.md#3-order), [4.2](task-format.md#4-manual-tasks), [5.1](task-format.md#5-front-matter). Case: `violations`.
+Rules: [Task v1 §2.2](task-format.md#2-tasks), [Task v1 §2.3](task-format.md#2-tasks), [Task v1 §2.4](task-format.md#2-tasks), [Task v1 §2.5](task-format.md#2-tasks), [Task v1 §3.2](task-format.md#3-order), [Task v1 §3.5](task-format.md#3-order), [Task v1 §4.2](task-format.md#4-manual-tasks), [Workflow v1 §24.1](github-workflow.md#24-spec-metadata). Case: `violations`.
 
 Given
 
@@ -3681,79 +3686,84 @@ Given
 The tasks of `clean`:
 
 ```markdown
-- [ ] `v-1` Do it
+- [ ] `clean-1` Do it
 ```
 The tasks of `dollar-after`:
 
 ```markdown
-- [ ] `v-1` First
-- [ ] `v-2` Second
+- [ ] `dollar-after-1` First
+- [ ] `dollar-after-2` Second
 ```
 The tasks of `dollar-fact`:
 
 ```markdown
-- [ ] `v-1` Do it
+- [ ] `dollar-fact-1` Do it
 ```
 The tasks of `duplicate-id`:
 
 ```markdown
-- [ ] `v-1` First
-- [ ] `v-1` Second
+- [ ] `duplicate-id-1` First
+- [ ] `duplicate-id-1` Second
 ```
 The tasks of `front-integration`:
 
 ```markdown
-- [ ] `v-1` Do it
+- [ ] `front-integration-1` Do it
 ```
 The tasks of `front-kind`:
 
 ```markdown
-- [ ] `v-1` Do it
+- [ ] `front-kind-1` Do it
+```
+The tasks of `front-unknown`:
+
+```markdown
+- [ ] `front-unknown` Read a token
 ```
 The tasks of `group-box`:
 
 ```markdown
-- [ ] `v-1` Group
+- [ ] `group-box-1` Group
 ```
 The tasks of `group-bullet`:
 
 ```markdown
-- [ ] `v-1` Group
+- [ ] `group-bullet-1` Group
 ```
 The tasks of `manual-group`:
 
 ```markdown
-- [ ] `v-1` Group (**MANUAL**)
+- [ ] `manual-group-1` Group (**MANUAL**)
 ```
 The tasks of `manual-ok`:
 
 ```markdown
-- [ ] `v-1` Sign off (**MANUAL**)
+- [ ] `manual-ok-1` Sign off (**MANUAL**)
 ```
 The tasks of `manual-plain`:
 
 ```markdown
-- [ ] `v-1` Sign off (MANUAL)
+- [ ] `manual-plain-1` Sign off (MANUAL)
 ```
 The tasks of `no-done`:
 
 ```markdown
-- [ ] `v-1` Do it
+- [ ] `no-done-1` Do it
 ```
 The tasks of `parallel-leaf`:
 
 ```markdown
-- [ ] `v-1` Task (**PARALLEL**)
+- [ ] `parallel-leaf-1` Task (**PARALLEL**)
 ```
 The tasks of `parallel-lowercase`:
 
 ```markdown
-- [ ] `v-1` Group (**parallel**)
+- [ ] `parallel-lowercase-1` Group (**parallel**)
 ```
 The tasks of `parallel-one-child`:
 
 ```markdown
-- [ ] `v-1` Group (**PARALLEL**)
+- [ ] `parallel-one-child-1` Group (**PARALLEL**)
 ```
 
 When
@@ -3762,11 +3772,11 @@ When
 
 Then
 
-- Probe `violations` is `{"clean":[],"dollar-fact":["2.3"],"dollar-after":["2.3"],"duplicate-id":["2.2"],"no-done":["2.4"],"group-bullet":["2.5"],"group-box":["3.2"],"parallel-lowercase":["3.5"],"parallel-leaf":["3.5"],"parallel-one-child":["3.5"],"manual-plain":["4.2"],"manual-group":["4.2"],"manual-ok":[],"front-kind":["5.1"],"front-integration":["5.1"]}`.
+- Probe `violations` is `{"clean":[],"dollar-fact":["Task v1 §2.3"],"dollar-after":["Task v1 §2.3"],"duplicate-id":["Task v1 §2.2"],"no-done":["Task v1 §2.4"],"group-bullet":["Task v1 §2.5"],"group-box":["Task v1 §3.2"],"parallel-lowercase":["Task v1 §3.5"],"parallel-leaf":["Task v1 §3.5"],"parallel-one-child":["Task v1 §3.5"],"manual-plain":["Task v1 §4.2"],"manual-group":["Task v1 §4.2"],"manual-ok":[],"front-unknown":["24.1"],"front-kind":["24.1"],"front-integration":["24.1"]}`.
 
 ### A spec linked twice, or a spec group with sub-items, is refused
 
-Rules: [6.4](task-format.md#6-linked-specs). Case: `violations-links`.
+Rules: [Task v1 §6.4](task-format.md#6-linked-specs). Case: `violations-links`.
 
 Given
 
@@ -3803,58 +3813,58 @@ When
 
 Then
 
-- Probe `violations` is `{"a":["6.4"],"b":["6.4"],"leaf":[],"missing":["6.4"]}`.
+- Probe `violations` is `{"a":["Task v1 §6.4"],"b":["Task v1 §6.4"],"leaf":[],"missing":["Task v1 §6.4"]}`.
 
 ## Rules
 
-### Rule 1.1
+### Rule Task v1 §1.1
 
 - [A spec is one file or one folder, and a name in both is refused](#a-spec-is-one-file-or-one-folder-and-a-name-in-both-is-refused)
 
-### Rule 1.2
+### Rule Task v1 §1.2
 
 - [A spec holds its tasks in tasks.md or one ## Tasks section, not both](#a-spec-holds-its-tasks-in-tasksmd-or-one--tasks-section-not-both)
 - [A spec in one file keeps its tasks under ## Tasks](#a-spec-in-one-file-keeps-its-tasks-under--tasks)
 
-### Rule 1.3
+### Rule Task v1 §1.3
 
 - [Subfolders, files that are not Markdown and symlinks are not part of a spec](#subfolders-files-that-are-not-markdown-and-symlinks-are-not-part-of-a-spec)
 
-### Rule 2.1
+### Rule Task v1 §2.1
 
 - [A task ID is any code span in the ID grammar, and a bare ID is refused](#a-task-id-is-any-code-span-in-the-id-grammar-and-a-bare-id-is-refused)
 
-### Rule 2.2
+### Rule Task v1 §2.2
 
 - [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
 
-### Rule 2.3
+### Rule Task v1 §2.3
 
 - [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
 
-### Rule 2.4
+### Rule Task v1 §2.4
 
 - [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
 
-### Rule 2.5
+### Rule Task v1 §2.5
 
 - [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
 
-### Rule 3.1
+### Rule Task v1 §3.1
 
 - [A manual task is never offered, and the task after it waits](#a-manual-task-is-never-offered-and-the-task-after-it-waits)
 - [A parallel group's children wait for the task above the group](#a-parallel-groups-children-wait-for-the-task-above-the-group)
 - [The task below a parallel group waits for every child](#the-task-below-a-parallel-group-waits-for-every-child)
 - [A task waits for the one above it](#a-task-waits-for-the-one-above-it)
 
-### Rule 3.2
+### Rule Task v1 §3.2
 
 - [Two siblings land at the same time and leave their group open, so the runner ticks it in its own commit](#two-siblings-land-at-the-same-time-and-leave-their-group-open-so-the-runner-ticks-it-in-its-own-commit)
 - [The task below a parallel group is ready once every child is ticked](#the-task-below-a-parallel-group-is-ready-once-every-child-is-ticked)
 - [A parallel group's children are ready together, in file order](#a-parallel-groups-children-are-ready-together-in-file-order)
 - [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
 
-### Rule 3.3
+### Rule Task v1 §3.3
 
 - [An untagged group inside a parallel group runs in order](#an-untagged-group-inside-a-parallel-group-runs-in-order)
 - [A parallel group's children wait for the task above the group](#a-parallel-groups-children-wait-for-the-task-above-the-group)
@@ -3863,63 +3873,47 @@ Then
 - [A claimed child leaves its siblings ready](#a-claimed-child-leaves-its-siblings-ready)
 - [A parallel group's children are ready together, in file order](#a-parallel-groups-children-are-ready-together-in-file-order)
 
-### Rule 3.4
+### Rule Task v1 §3.4
 
 - [An untagged group inside a parallel group runs in order](#an-untagged-group-inside-a-parallel-group-runs-in-order)
 
-### Rule 3.5
+### Rule Task v1 §3.5
 
 - [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
 
-### Rule 3.6
+### Rule Task v1 §3.6
 
 - [A phase opens once every task above it is ticked](#a-phase-opens-once-every-task-above-it-is-ticked)
 - [The first task of a phase waits for the phase above](#the-first-task-of-a-phase-waits-for-the-phase-above)
 - [A spec in one file keeps its tasks under ## Tasks](#a-spec-in-one-file-keeps-its-tasks-under--tasks)
 
-### Rule 4.1
+### Rule Task v1 §4.1
 
 - [A manual task is never offered, and the task after it waits](#a-manual-task-is-never-offered-and-the-task-after-it-waits)
 - [A manual task on an integration branch is ticked on that branch](#a-manual-task-on-an-integration-branch-is-ticked-on-that-branch)
 - [A manual task is ticked on the specs branch when the base is the default branch](#a-manual-task-is-ticked-on-the-specs-branch-when-the-base-is-the-default-branch)
 - [A ticked manual task releases the task after it](#a-ticked-manual-task-releases-the-task-after-it)
 
-### Rule 4.2
+### Rule Task v1 §4.2
 
 - [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
 
-### Rule 5.1
-
-- [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
-
-### Rule 5.2
-
-- [A spec names the one repository it changes when the runner runs several](#a-spec-names-the-one-repository-it-changes-when-the-runner-runs-several)
-
-### Rule 5.3
-
-- [A spec names the one repository it changes when the runner runs several](#a-spec-names-the-one-repository-it-changes-when-the-runner-runs-several)
-
-### Rule 6.1
+### Rule Task v1 §6.1
 
 - [A linked spec's tasks run in the linked spec's own order](#a-linked-specs-tasks-run-in-the-linked-specs-own-order)
 - [A task that links a spec waits for the task above it](#a-task-that-links-a-spec-waits-for-the-task-above-it)
 - [A spec in one file keeps its tasks under ## Tasks](#a-spec-in-one-file-keeps-its-tasks-under--tasks)
 
-### Rule 6.2
+### Rule Task v1 §6.2
 
 - [A linked spec's tasks run in the linked spec's own order](#a-linked-specs-tasks-run-in-the-linked-specs-own-order)
 - [A task that links a spec waits for the task above it](#a-task-that-links-a-spec-waits-for-the-task-above-it)
 
-### Rule 6.3
-
-- [A runner's tick of a linked spec and its spec group approves nothing and keeps both approvals](#a-runners-tick-of-a-linked-spec-and-its-spec-group-approves-nothing-and-keeps-both-approvals)
-
-### Rule 6.4
+### Rule Task v1 §6.4
 
 - [A spec linked twice, or a spec group with sub-items, is refused](#a-spec-linked-twice-or-a-spec-group-with-sub-items-is-refused)
 
-### Rule 6.5
+### Rule Task v1 §6.5
 
 - [A linked spec's tasks run in the linked spec's own order](#a-linked-specs-tasks-run-in-the-linked-specs-own-order)
 
@@ -4069,6 +4063,7 @@ Then
 - [A task waits for the one above it](#a-task-waits-for-the-one-above-it)
 - [Only an approver's removal of the stop label clears a stop](#only-an-approvers-removal-of-the-stop-label-clears-a-stop)
 - [A stop on a parent spec's issue makes the linked tasks not ready](#a-stop-on-a-parent-specs-issue-makes-the-linked-tasks-not-ready)
+- [A task ID is any code span in the ID grammar, and a bare ID is refused](#a-task-id-is-any-code-span-in-the-id-grammar-and-a-bare-id-is-refused)
 
 ### Rule 12.2
 
@@ -4330,3 +4325,15 @@ Then
 ### Rule 20.10
 
 - [A public repository gets no private name, path or host](#a-public-repository-gets-no-private-name-path-or-host)
+
+### Rule 24.1
+
+- [Each broken rule is refused, and clean specs are not](#each-broken-rule-is-refused-and-clean-specs-are-not)
+
+### Rule 24.2
+
+- [A spec names the one repository it changes when the runner runs several](#a-spec-names-the-one-repository-it-changes-when-the-runner-runs-several)
+
+### Rule 24.3
+
+- [A spec names the one repository it changes when the runner runs several](#a-spec-names-the-one-repository-it-changes-when-the-runner-runs-several)

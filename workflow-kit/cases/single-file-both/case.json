@@ -1,6 +1,6 @@
 {
   "title": "A spec holds its tasks in tasks.md or one ## Tasks section, not both",
-  "rules": ["1.2"],
+  "rules": ["Task v1 §1.2"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"
@@ -11,7 +11,7 @@
   },
   "expect": {
     "violations": {
-      "config": ["1.2"],
+      "config": ["Task v1 §1.2"],
       "notes": []
     }
   }

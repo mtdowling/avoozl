@@ -41,12 +41,14 @@ function slugger() {
   };
 }
 
-// The pages that hold the numbered rules. The task format holds 1 to 6 and
-// Workflow v1 continues from 7.
+// Workflow cases cite local rules by number and Task v1 rules by name.
 export const RULE_PAGES = ["docs/task-format.md", "docs/github-workflow.md"];
 
 // A page's path and text.
 export type Page = { file: string; text: string };
+
+export const scopedRule = (file: string, number: string) =>
+  file === "docs/task-format.md" ? `Task v1 §${number}` : number;
 
 export const readRulePages = (): Page[] =>
   RULE_PAGES.map((file) => ({
@@ -62,7 +64,7 @@ export function ruleSections(pages: Page[]) {
     const slug = slugger();
     for (const match of text.matchAll(/^## (\d+)\. (.+)$/gm))
       sections.set(
-        match[1],
+        scopedRule(file, match[1]),
         `${path.basename(file)}#${slug(`${match[1]}. ${match[2]}`)}`,
       );
   }
@@ -326,7 +328,7 @@ export function renderScenarios(cases: Case[], pages: Page[]) {
     for (const rule of testCase.rules ?? [])
       ruleCases.set(rule, [...(ruleCases.get(rule) ?? []), testCase]);
   const link = (rule: string) =>
-    `[${rule}](${sections.get(rule.split(".")[0])})`;
+    `[${rule.includes("§") ? rule : `Workflow v1 §${rule}`}](${sections.get(rule.split(".")[0])})`;
   const out = [
     "# Workflow scenarios",
     "",
@@ -377,7 +379,10 @@ export function renderScenarios(cases: Case[], pages: Page[]) {
   for (const testCase of snapshots) render(testCase);
   out.push("", "## Rules");
   const byRule = [...ruleCases.keys()].sort((a, b) => {
-    const [x, y] = [a, b].map((rule) => rule.split(".").map(Number));
+    if (a.includes("§") !== b.includes("§")) return a.includes("§") ? -1 : 1;
+    const [x, y] = [a, b].map((rule) =>
+      rule.replace("Task v1 §", "").split(".").map(Number),
+    );
     return x[0] - y[0] || x[1] - y[1];
   });
   for (const rule of byRule) {

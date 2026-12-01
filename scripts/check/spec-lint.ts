@@ -14,7 +14,7 @@ import type { SpecFolder, SpecItem } from "../../src/app/specs/spec-plans.ts";
 import { git } from "../../src/app/git/git.ts";
 import { foreignCommits } from "../../src/app/specs/integration-lint.ts";
 import { linkedReader } from "../../src/app/specs/order.ts";
-import { specTasks } from "../../src/app/specs/spec-tasks.ts";
+import { linkedSource, specTasks } from "../../src/app/specs/spec-tasks.ts";
 import { specsDirectory } from "../../src/app/specs/specs-path.ts";
 
 // The repository root, or the folder named as the first argument.
@@ -74,11 +74,9 @@ const folders = new Map(
   names.map((name) => [name, readSpecFolder(root, name)]),
 );
 const linked = linkedReader(
-  [...folders].map(([name, spec]) => ({
-    name,
-    flat: spec.flat,
-    text: specTasks(spec.files ?? {}, spec.flat)?.text ?? "",
-  })),
+  [...folders].map(([name, spec]) =>
+    linkedSource(name, spec.files ?? {}, spec.flat),
+  ),
 );
 // Task format v1 rules lintSpec does not check, read across every spec
 // (shortcut: checked here, not in lintSpec, so specs in other repositories
@@ -105,12 +103,6 @@ const itemsOf = new Map(
     ];
   }),
 );
-// The first spec that holds each task ID (2.2), and the spec of each named
-// ID, for a task that names another spec's task (6.5).
-const firstSpecOf = new Map<string, string>();
-for (const [name, tasks] of itemsOf)
-  for (const item of tasks?.items ?? [])
-    if (item.key && !firstSpecOf.has(item.key)) firstSpecOf.set(item.key, name);
 const NAMED_ID = /(?<![\w.-])[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+(?![\w-]|\.\d)/g;
 // A task's title and the plain sub-bullets under it.
 function taskWords(lines: string[], item: SpecItem) {
@@ -131,7 +123,7 @@ function taskWords(lines: string[], item: SpecItem) {
 function workflowErrors(name: string, spec: SpecFolder) {
   const errors: LintError[] = [],
     tasks = itemsOf.get(name);
-  // 5.1: the front matter of every file holds only `category` and `repo`.
+  // Workflow v1 24.1: the front matter of every file holds only `category` and `repo`.
   for (const [file, text] of Object.entries(spec.files ?? {})) {
     if (file === tasks?.file) continue;
     const rows = String(text).split("\n");
@@ -152,21 +144,11 @@ function workflowErrors(name: string, spec: SpecFolder) {
   const lines = tasks.text.split("\n");
   for (const item of tasks.items) {
     if (!item.key) continue;
-    // 2.2: an ID is unique across the repository's specs.
-    const first = firstSpecOf.get(item.key);
-    if (first !== name)
-      errors.push(
-        error(
-          tasks.file,
-          item.line,
-          `Task ID "${item.key}" is already used by spec ${first}. Give this task a new ID.`,
-        ),
-      );
     // 6.5: a task names no task of another spec.
     for (const id of new Set(
       [...taskWords(lines, item).matchAll(NAMED_ID)].map(([id]) => id),
     )) {
-      const owner = firstSpecOf.get(id);
+      const owner = linked.firstTask?.(id)?.name;
       if (owner && owner !== name)
         errors.push(
           error(

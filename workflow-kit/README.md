@@ -52,7 +52,7 @@ workflow-kit/cases/serial-list-next/
 
 | Field | Meaning |
 | --- | --- |
-| `rules` | The numbered rules of workflow v1 the case checks |
+| `rules` | The rules the case checks. A bare number means Workflow v1. Task-format references include `Task v1 §` |
 | `runner` | The login the runner acts as, and the repository's default branch |
 | `origin.branches` | Every branch on origin, claim branches and lease refs included |
 | `origin.behind` | Integration branches that do not yet hold the default branch's head |
@@ -110,7 +110,7 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 
 | Probe | A runner answers with |
 | --- | --- |
-| `violations` | For each spec name, the sorted rule numbers its text breaks |
+| `violations` | For each spec name, the sorted rule references its text breaks |
 | `approved` | For each spec name, whether its current text is approved |
 | `ready` | The ready tasks as `spec/task`, the one to take first at the front |
 | `claim` | The claim branch for the first ready task, the branch it starts from, and whether the default branch is merged in first, or `null` when nothing is claimed |
@@ -141,6 +141,8 @@ A case checks only the probes in its `expect`. `landing.action` is one of
 A case belongs to the required profile unless one of its `rules` is in an
 optional part of the workflow page's optional parts table. A runner runs the
 cases of the required profile and of each optional part it supports.
+
+See the [Task v1 reader cases](task-format/README.md) to check a reader using only Markdown files.
 
 ## Scenarios
 

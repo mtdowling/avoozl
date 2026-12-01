@@ -11,7 +11,7 @@
 // task's push and landing (rule 10.2).
 import { PERMISSIONS, actorAllowed } from "../github/github-policy.ts";
 import { linkedReader } from "./order.ts";
-import { specTasks } from "./spec-tasks.ts";
+import { linkedSource } from "./spec-tasks.ts";
 import type { Store } from "../store/store.ts";
 
 // A repository's label lists and stop label.
@@ -297,11 +297,9 @@ export function stoppedSpecIds(store: Store) {
       .list<Plan>("plans")
       .filter((plan) => plan.spec && !plan.deletedAt && plan.files),
     linked = linkedReader(
-      plans.map((plan) => ({
-        name: String(plan.spec),
-        flat: plan.flat,
-        text: specTasks(plan.files ?? {}, plan.flat)?.text ?? "",
-      })),
+      plans.map((plan) =>
+        linkedSource(String(plan.spec), plan.files ?? {}, plan.flat),
+      ),
     ),
     ids = new Map(plans.map((plan) => [String(plan.spec), plan.id])),
     names = new Set(

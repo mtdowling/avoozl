@@ -11,3 +11,5 @@ repo: app
     - The task is named parse
   - [ ] `P-4` An upper-case ID
     - The task is named P-4
+  - [ ] `p..2` Report another token
+    - Each unknown token has a line number

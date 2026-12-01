@@ -9,6 +9,8 @@
 // each heading under `## Tasks` loses one `#`, so its `###` phases read as
 // tasks.md's `##` phases. A diagnostic's line and a tick's line are lines of
 // the real file.
+import { withoutFrontMatter } from "../../front-matter.ts";
+
 export const TASKS_FILE = "tasks.md";
 const FENCE = /^\s*(```|~~~)/;
 const HEADING = /^(#{1,6})\s/;
@@ -23,7 +25,7 @@ export const SPEC_TEXT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.md$/;
 // after the section ends: {start, end}, or null when there is none.
 export function tasksSection(text: unknown) {
   if (typeof text !== "string") return null;
-  const lines = text.split("\n");
+  const lines = withoutFrontMatter(text).split("\n");
   let fenced = false,
     start = 0;
   for (let index = 0; index < lines.length; index++) {
@@ -83,9 +85,9 @@ export function taskText(file: string, text: string, flat = false) {
     .map((line, index) => {
       const at = index + 1;
       if (at <= front) return line;
-      if (at <= section.start || at >= section.end)
-        return LINK_DEFINITION.test(line) ? line : "";
       if (FENCE.test(line)) fenced = !fenced;
+      if (at <= section.start || at >= section.end)
+        return !fenced && LINK_DEFINITION.test(line) ? line : "";
       return !fenced && /^#{3,6}\s/.test(line) ? line.slice(1) : line;
     })
     .join("\n");
@@ -97,6 +99,16 @@ export function specTasks(files: Record<string, string> = {}, flat = false) {
   return file === undefined
     ? null
     : { file, text: taskText(file, files[file], flat) };
+}
+
+// Keep the path as well as the text so title links can distinguish a task file from prose.
+export function linkedSource(
+  name: string,
+  files: Record<string, string>,
+  flat = false,
+) {
+  const tasks = specTasks(files, flat);
+  return { name, flat, file: tasks?.file ?? "", text: tasks?.text ?? "" };
 }
 
 // `text` with `lines` added as the task list's last lines: the end of

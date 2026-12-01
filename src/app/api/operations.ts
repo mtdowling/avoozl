@@ -153,7 +153,7 @@ import { syncWorkspaceRepository } from "../workspace/workspace-repository.ts";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { specTasks, taskFile } from "../specs/spec-tasks.ts";
+import { linkedSource, specTasks, taskFile } from "../specs/spec-tasks.ts";
 import type { Task } from "../../types.ts";
 import type { Repository } from "../git/git.ts";
 import type { RepositoryPolicy } from "../github/github-policy.ts";
@@ -644,11 +644,9 @@ export class Operations {
       declarations = specDeclarations(plans),
       // Specs on disk, so each spec group reaches into what it links.
       linked = linkedReader(
-        homes.map(({ spec }) => ({
-          name: spec.name,
-          flat: spec.flat,
-          text: specTasks(spec.files ?? {}, spec.flat)?.text ?? "",
-        })),
+        homes.map(({ spec }) =>
+          linkedSource(spec.name, spec.files ?? {}, spec.flat),
+        ),
       );
     return {
       root: roots[0],

@@ -5,5 +5,5 @@ repo: app
 
 # Tasks
 
-- [ ] `v-1` Do it
+- [ ] `front-kind-1` Do it
   - It works

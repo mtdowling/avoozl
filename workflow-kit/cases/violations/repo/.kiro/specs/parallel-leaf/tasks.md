@@ -4,5 +4,5 @@ repo: app
 
 # Tasks
 
-- [ ] `v-1` Task (**PARALLEL**)
+- [ ] `parallel-leaf-1` Task (**PARALLEL**)
   - It works

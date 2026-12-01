@@ -20,7 +20,12 @@ import { hasPendingSpecDependencies } from "../../spec-dependencies.ts";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { issueReportToken } from "../workers/report-match.ts";
-import { claimBranch, claimOf, heldTaskIds } from "../workers/claims.ts";
+import {
+  canNameTaskBranch,
+  claimBranch,
+  claimOf,
+  heldTaskIds,
+} from "../workers/claims.ts";
 import { fail } from "../store/store.ts";
 import type { Store } from "../store/store.ts";
 import type { Snapshot, Task } from "../../types.ts";
@@ -156,7 +161,6 @@ const MAX_WAIT_REASON = 300;
 // The cause a full stop records on each attempt it stopped (R64.12).
 export const INTERRUPTED = "Interrupted by stop";
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const BRANCH_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/;
 const AGENT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_REPORT = 4000;
 
@@ -682,12 +686,7 @@ export async function prepareWorktree(
 ) {
   const task = findTask(store, input.taskId);
   if (taskKind(task) !== "leaf") fail("Only a leaf gets a worktree.", 409);
-  if (
-    !BRANCH_ID.test(task.id) ||
-    task.id.includes("..") ||
-    task.id.endsWith(".") ||
-    task.id.endsWith(".lock")
-  )
+  if (task.id.length > 151 || !canNameTaskBranch(task.id))
     fail(`Task ID ${task.id} cannot name a branch.`, 409);
   const repository = taskRepositoryRecord(store, task),
     // A claimed task works on its claim branch (§D3), whether `avoozl next
@@ -2413,6 +2412,7 @@ export function readyCandidates(
     .filter(
       (task) =>
         taskRoute() === "local" &&
+        canNameTaskBranch(task.id) &&
         !line.has(task.id) &&
         !skip.has(task.id) &&
         !labels.has(task.planId ?? ""),

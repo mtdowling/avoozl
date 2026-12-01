@@ -13,6 +13,7 @@ import { STEPS, scenario } from "./workflow-kit-scenario.ts";
 import {
   currentPage,
   readRulePages,
+  scopedRule,
 } from "../../../scripts/kit/scenarios-doc.ts";
 import {
   listSpecFolders,
@@ -41,7 +42,7 @@ const pages = readRulePages(),
 if (/^# Workflow v1$/m.test(doc))
   for (const page of pages)
     for (const match of page.text.matchAll(/^- \*\*\[?(\d+\.\d+)/gm))
-      rulePage.set(match[1], page.text);
+      rulePage.set(scopedRule(page.file, match[1]), page.text);
 const rules = new Set(rulePage.keys());
 
 for (const testCase of readCases()) {
@@ -88,7 +89,9 @@ test("workflow kit: the doc lists exactly the rules no case checks", () => {
     ),
     checked = new Set(readCases().flatMap((testCase) => testCase.rules));
   assert.deepEqual(
-    [...rules].filter((rule) => !checked.has(rule)).sort(),
+    [...rules]
+      .filter((rule) => rulePage.get(rule) === doc && !checked.has(rule))
+      .sort(),
     [...listed].sort(),
   );
 });
@@ -125,6 +128,7 @@ test("workflow kit: a rule links to its scenarios exactly when a case checks it"
     readCases().flatMap((testCase) => testCase.rules ?? []),
   );
   for (const rule of rules) {
+    if (rulePage.get(rule) !== doc) continue;
     const bullet = new RegExp(
       `^- \\*\\*\\[${rule.replace(".", "\\.")}\\]\\(github-workflow-scenarios\\.md#rule-${rule.replace(".", "")}\\)\\*\\*`,
       "m",

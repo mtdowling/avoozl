@@ -16,6 +16,7 @@ import { assigneeHolds, readSpecAssignees } from "../specs/spec-assignee.ts";
 import type { Store } from "../store/store.ts";
 import {
   type Claim,
+  canNameTaskBranch,
   claimBranch,
   claimFirst,
   resumable,
@@ -40,7 +41,7 @@ import {
   stoppedSpecIds,
 } from "../specs/label-filters.ts";
 import { tickedText } from "../specs/spec-ticks.ts";
-import { specTasks } from "../specs/spec-tasks.ts";
+import { linkedSource } from "../specs/spec-tasks.ts";
 import type { Case } from "../../../workflow-kit/load.ts";
 import type { Action, TaskText } from "../workers/claim-rules.ts";
 import type { Issue } from "../specs/spec-publication.ts";
@@ -187,26 +188,30 @@ export class MetaStore {
 // each lint code enforces.
 // A code with no entry is reported as itself, so the case shows it.
 const RULE: Record<string, string> = {
-  "spec.tasks-twice": "1.2",
-  "task.missing-id": "2.1",
-  "task.duplicate-id": "2.2",
-  "task.repeated-id": "2.2",
-  "facts.removed-key": "2.3",
-  "done.missing": "2.4",
-  "group.bullets": "2.5",
-  "group.box": "3.2",
-  "parallel.size": "3.5",
-  "parallel.leaf": "3.5",
-  "parallel.tag": "3.5",
-  "manual.tag": "4.2",
-  "manual.group": "4.2",
-  "frontmatter.removed-key": "5.1",
-  "frontmatter.repo": "5.3",
+  "spec.tasks-twice": "Task v1 §1.2",
+  "task.missing-id": "Task v1 §2.1",
+  "task.duplicate-id": "Task v1 §2.2",
+  "task.repeated-id": "Task v1 §2.2",
+  "facts.removed-key": "Task v1 §2.3",
+  "done.missing": "Task v1 §2.4",
+  "group.bullets": "Task v1 §2.5",
+  "group.box": "Task v1 §3.2",
+  "parallel.size": "Task v1 §3.5",
+  "parallel.leaf": "Task v1 §3.5",
+  "parallel.tag": "Task v1 §3.5",
+  "manual.tag": "Task v1 §4.2",
+  "manual.group": "Task v1 §4.2",
+  "facts.unknown-key": "24.1",
+  "frontmatter.removed-key": "24.1",
+  "frontmatter.repo": "24.3",
   // A `repo` value that is not one repository the runner knows.
-  "task.unknown-repository": "5.2",
-  "link.missing": "6.4",
-  "link.twice": "6.4",
-  "link.children": "6.4",
+  "task.unknown-repository": "24.2",
+  "link.box": "Task v1 §6.3",
+  "link.cycle": "Task v1 §6.4",
+  "link.ambiguous": "Task v1 §6.4",
+  "link.missing": "Task v1 §6.4",
+  "link.twice": "Task v1 §6.4",
+  "link.children": "Task v1 §6.4",
 };
 
 // The specs of a tree, by Avoozl's own folder reader (rules 1.1 and 1.3):
@@ -250,10 +255,7 @@ export const specsOf = (files: Files) => readSpecs(files).specs;
 // Every spec of a case, so a spec group reaches into the spec it links.
 export const linkedOf = (specs: Specs) =>
   linkedReader(
-    Object.entries(specs).map(([name, files]) => ({
-      name,
-      text: specTasks(files)?.text ?? "",
-    })),
+    Object.entries(specs).map(([name, files]) => linkedSource(name, files)),
   );
 
 function violations(
@@ -262,10 +264,10 @@ function violations(
   refused: string[],
 ): Record<string, string[]> {
   const out: Record<string, string[]> = Object.fromEntries(
-      refused.map((name) => [name, ["1.1"]]),
+      refused.map((name) => [name, ["Task v1 §1.1"]]),
     ),
     linked = linkedOf(specs),
-    // Rule 5.3: the repositories this runner runs specs for.
+    // Workflow v1 24.3: the repositories this runner runs specs for.
     data = {
       repositories: (testCase.repositories ?? []).map((id) => ({ id })),
     };
@@ -497,6 +499,7 @@ export async function ready(testCase: ReadyCase, specs: Specs) {
     open = leaves.filter(
       (task) =>
         !ticked.has(task.id) &&
+        canNameTaskBranch(task.id) &&
         !task.manual &&
         (task.requires ?? []).every((id) => ticked.has(id)) &&
         !branches.has(branchOf(task)) &&

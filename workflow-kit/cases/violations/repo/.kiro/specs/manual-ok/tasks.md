@@ -4,5 +4,5 @@ repo: app
 
 # Tasks
 
-- [ ] `v-1` Sign off (**MANUAL**)
+- [ ] `manual-ok-1` Sign off (**MANUAL**)
   - The owner agrees

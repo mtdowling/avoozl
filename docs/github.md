@@ -70,6 +70,11 @@ as `docs/specs`. The folder defaults to `.kiro/specs`. `specs.layout` picks
 the files a new spec is written as, `single` or `kiro`. For the file layout,
 see [Spec folders](task-format.md#1-spec-folders).
 
+Put `repo` in the task file. Avoozl reads the category for the Specs view
+from the single spec file, or from `requirements.md` or `bugfix.md` in a
+split spec. Without `category` the view lists the spec under Uncategorized.
+See [Workflow v1 §24](github-workflow.md#24-spec-metadata).
+
 ## Setting up GitHub
 
 Add a checkout with `avoozl repository configure ID --root PATH`, link it to

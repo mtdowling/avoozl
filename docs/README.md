@@ -41,7 +41,8 @@ Task format v1 defines how a spec is written, and Workflow v1 defines the rules
 runners follow.
 
 - Read [Task format v1](task-format.md) for spec folders, tasks, order,
-  manual tasks and linked specs.
+  manual tasks and linked specs. The [reader cases](../workflow-kit/task-format/README.md)
+  give expected results for plain Markdown files.
 - Read [Workflow v1](github-workflow.md) for approvals, assignment, claims
   and landing.
 - See [workflow scenarios](github-workflow-scenarios.md) for the cases that

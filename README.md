@@ -51,18 +51,17 @@ Avoozl restores specs, approvals, and completed tasks from Git.
 
 ## Open workflow
 
-[Workflow v1](docs/github-workflow.md) is the public workflow, and
-[Task format v1](docs/task-format.md) is the spec format it runs. Their
-numbered rules say how a tool lands an epic task by task from spec files on
-GitHub, and
-the [workflow kit](workflow-kit/README.md) holds sample repositories that check
-a runner against them. Any tool can follow it. Avoozl is one way to run it,
-through its CLI, MCP server, web page, Kiro Crew app and skills.
+[Task format v1](docs/task-format.md) defines how to write tasks, express
+what they depend on and record their completion in Markdown. The
+[reader cases](workflow-kit/task-format/README.md) check that interpretation.
+[Workflow v1](docs/github-workflow.md) defines how a person approves a spec
+and a runner claims and lands its tasks on GitHub. The
+[workflow kit](workflow-kit/README.md) checks runners against those rules.
 
-- **Parallel work.** Tasks run in [list order](docs/task-format.md#3-order),
-  and the children of a parallel group start side by side.
-  [Claim branches](docs/github-workflow.md#15-claims) keep two runners off one
-  task.
+- **Parallel work.** Tasks follow [list order](docs/task-format.md#3-order).
+  The children of a parallel group can start in either order once their
+  prerequisites are complete. [Claims](docs/github-workflow.md#15-claims)
+  reserve each ready task for one runner.
 - **Teams.** The spec issue's assignee drives the spec. See
   [Spec issues and assignment](docs/github-workflow.md#8-spec-issues-and-assignment)
   for hand-offs.

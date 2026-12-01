@@ -45,14 +45,14 @@ flowchart LR
 When the base holds the task's checkbox, the tick lands with the work, and one
 set of checks covers both (16.2).
 
-Specs are written in [Task format v1](task-format.md), which holds rules 1 to
-6. This page continues the numbering from 7. The words MUST, MUST NOT, SHOULD
-and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+File-backed tasks follow [Task format v1](task-format.md). Rule numbers on
+this page refer to Workflow v1 unless they name Task v1. The words MUST,
+MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
 ## Terms
 
 These terms add to the [task format's terms](task-format.md#terms), such as
-spec, task file, spec text, leaf, group and spec group.
+spec, task file, leaf, group and unblocked.
 
 | Term | Meaning |
 | --- | --- |
@@ -60,6 +60,7 @@ spec, task file, spec text, leaf, group and spec group.
 | Writer | A user with write access to the repository. |
 | Approver | A person on the repository's list of allowed approvers. If the list is empty, any writer can approve. |
 | Specs branch | The branch where the team keeps its specs. It defaults to the repository's default branch. The repository can configure another branch, such as `plans`. |
+| Spec text | All included Markdown files of the spec, with task checkboxes treated as open for approval comparisons (7.3, 7.4). |
 | Task text | A task's title and acceptance bullets, as the done branch holds them (7.3). |
 | File-backed task | A task in a task file. The other kinds are a labeled issue and a labeled pull request (11). |
 | Execution label | A label a writer adds to an issue or a pull request to hand it to a runner (11.1, 11.5). |
@@ -94,7 +95,8 @@ repository's `.avoozl.json` says where they are and how new ones are written.
 picks the layout the spec skills write a new spec in: `single`, the default,
 or `kiro` for the split folder. A revised spec keeps the layout it has. The
 runner reads both layouts whatever the setting says, and any other value is
-refused when the settings load.
+refused when the settings load. For the repository each spec changes, see
+[spec metadata](#24-spec-metadata).
 
 ## 7. Approval
 
@@ -140,7 +142,7 @@ Checking off an existing task just records that the work is done.
 - **[7.5](github-workflow-scenarios.md#rule-75)** **Updating a spec from a task.**
   In spec files on a specs branch, the runner MAY update only task checkboxes.
   It can record completion this way in its own repository or another one
-  ([6.3](task-format.md#6-linked-specs), 16.2). If the task changes the spec
+  ([Task v1 §6.3](task-format.md#6-linked-specs), 16.2). If the task changes the spec
   text, the runner submits the change in a pull request for an approver to
   merge.
 
@@ -378,11 +380,15 @@ task must meet every condition in 12.1.
 
 - **[12.1](github-workflow-scenarios.md#rule-121)** A task is ready when all
   the following conditions hold.
-  - It is an open leaf that a runner may execute
-    ([4.1](task-format.md#4-manual-tasks), 18.1).
+  - It is an open leaf. For a file-backed task it must be unblocked under
+    [Task v1 §3](task-format.md#3-order), with completion read under 18.1.
+    A runner MUST NOT offer a manual leaf as ready, dispatch it to an agent
+    or claim a group. A person ticks a manual leaf on its done branch.
   - Its spec text is approved (7.3), or its issue or pull request revision
     is authorized (11.1, 11.5).
-  - Every task it waits for is done.
+  - Every task it waits for is done, including prerequisites inherited from
+    a parent spec group. A linked spec needs its own approval under 7.3.
+  - Its literal task ID can name the claim and lease refs in 15.1.
   - No claim branch exists for it, and no merged pull request names its
     claim branch as the head ref (16.5).
   - It passes the assignment rule (8.3, 11.2 for a labeled issue, or 11.7 for a labeled pull request) and any
@@ -453,8 +459,10 @@ both a parent and a linked spec have integration branches.
 
 ## 15. Claims
 
-A claim branch holds the work. A lease gives one runner permission to push to
-it, even when several runners share a GitHub login.
+A claim branch holds the work. Its spec and task components must form valid
+Git ref names. For example, `p..2` is a valid [Task v1 ID](task-format.md#2-tasks),
+but Git rejects `avoozl/parser/p..2`. Report the ID before claiming work.
+A lease gives one runner permission to push to the claim branch.
 
 Create the claim branch at the current head of the base. The lease is a branch
 named `avoozl-lease/<spec>/<task>/<generation>`. Its commit has the claim head
@@ -628,6 +636,14 @@ changes first, the runner merges that change and tests again.
   separate commit on the done branch. This applies, for example, when a
   separate repository holds the specs. That commit changes only the checkbox
   and follows the approval rule in 7.5.
+
+  For a spec group, read each linked task on its own done branch (14.6).
+  When the last child is complete, tick the group on the parent's done branch.
+  If both updates belong on the same branch in the same repository, the
+  runner SHOULD include both in the same commit. Otherwise commit the parent
+  tick separately under 7.5. If concurrent landings leave all children checked
+  and their group open, the runner that reads the merged base SHOULD record
+  the missing group tick in a separate commit that changes only that box.
 - **[16.3](github-workflow-scenarios.md#rule-163)** A runner MUST run the
   repository's checks on the exact head that will land, and MUST land nothing
   when they fail. In `direct` mode that head is the commit pushed to the base.
@@ -845,7 +861,7 @@ every tick. List order alone fixes the run at claim time.
 
 A claim of `p-1` takes the run `p-1`, `p-2`, `p-3`. The group `p-4` ends the
 run, and `p-5` and `p-6` each run alone. Each later member waits on the member
-above it ([3.1](task-format.md#3-order)), and that one stays open until the
+above it ([Task v1 §3.1](task-format.md#3-order)), and that one stays open until the
 run lands, so other runners need no lease read to avoid a member.
 
 The lease keeps the format of 15 for the first member and adds one block per
@@ -914,6 +930,23 @@ Done: Each report names its file
 - **23.16** Feedback (21) on the run's pull request, or on the spec issue
   naming any member's ID, MUST go to the run's worker.
 
+## 24. Spec metadata
+
+The runner uses front matter to select an execution repository. For example,
+`repo: widget` at the top of `parser/tasks.md` sends its tasks to `widget`.
+
+- **[24.1](github-workflow-scenarios.md#rule-241)** Workflow v1 readers MUST
+  accept only `category` and `repo` as front-matter keys in spec files and
+  report any other key. `category` groups specs in a listing.
+- **[24.2](github-workflow-scenarios.md#rule-242)** A spec MUST change one
+  repository. `repo` names its configured repository in the task file's
+  leading front matter. This is the flat file, the folder's `tasks.md`, or
+  the folder's file containing `## Tasks`. For work spanning repositories,
+  use a spec per repository and link them from a parent.
+- **[24.3](github-workflow-scenarios.md#rule-243)** A runner configured for
+  multiple execution repositories MUST refuse a spec whose task file omits
+  `repo`. With a single execution repository the runner may infer it.
+
 ## Conformance
 
 A conforming runner follows the required rules and the rules for its optional
@@ -925,6 +958,7 @@ features. It passes the workflow kit cases for both.
 | --- | --- |
 | Spec format | [Task format v1](task-format.md) 1 to 5 |
 | Approval | 7 |
+| Spec metadata | 24 |
 | Assignment and finding the spec issue | 8.2, 8.3 |
 | Stopping a spec | 9.2, 10 |
 | Ready tasks and next task ranking | 12, 13.1, 13.2 |
@@ -980,7 +1014,7 @@ The kit checks these rules in part:
 
 | Rule | What the kit checks | What it leaves out |
 | --- | --- | --- |
-| 6.3 | That a runner's tick of a linked spec and its spec group keeps both approvals | When the runner ticks the spec group |
+| 16.2 | That a file-backed tick goes on its done branch | When the runner ticks a linked group or repairs a group after concurrent landings |
 | 7.2 | Whether each kind of evidence approves | That the runner says which kind it used |
 | 7.5 | That a runner's tick approves nothing and keeps the approval | That the runner's commit changes only checkboxes |
 | 10.2 | That a stopped spec's task is not ready, and that its holder holds its push and its landing | Whether the holder keeps or releases its lease |

@@ -1,6 +1,6 @@
 {
   "title": "A task that links a spec waits for the task above it",
-  "rules": ["6.1", "6.2"],
+  "rules": ["Task v1 §6.1", "Task v1 §6.2"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"

@@ -1,0 +1,2 @@
+- [x] `duplicate` Check the value
+  - The value is correct

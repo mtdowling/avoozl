@@ -1,6 +1,6 @@
 {
   "title": "A task ID is any code span in the ID grammar, and a bare ID is refused",
-  "rules": ["2.1", "15.1"],
+  "rules": ["Task v1 §2.1", "12.1", "15.1"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"
@@ -15,7 +15,7 @@
   },
   "expect": {
     "violations": {
-      "bare": ["2.1"],
+      "bare": ["Task v1 §2.1"],
       "ids": []
     },
     "ready": ["ids/1.2", "ids/parse", "ids/P-4"],

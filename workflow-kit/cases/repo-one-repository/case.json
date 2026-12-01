@@ -1,6 +1,6 @@
 {
   "title": "A spec names the one repository it changes when the runner runs several",
-  "rules": ["5.2", "5.3"],
+  "rules": ["24.2", "24.3"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"
@@ -13,8 +13,9 @@
   "issues": {},
   "expect": {
     "violations": {
-      "notes": ["5.3"],
-      "pair": ["5.2"],
+      "guide": [],
+      "notes": ["24.3"],
+      "pair": ["24.2"],
       "parser": []
     }
   }

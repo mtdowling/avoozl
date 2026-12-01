@@ -4,6 +4,6 @@ repo: app
 
 # Tasks
 
-- [ ] `v-1` Group (**PARALLEL**)
-  - [ ] `v-2` One
+- [ ] `parallel-one-child-1` Group (**PARALLEL**)
+  - [ ] `parallel-one-child-2` One
     - It works

@@ -49,7 +49,7 @@ import {
   linkProblems,
   isManual,
   orderProblems,
-  specGroupOf,
+  specGroupTargets,
   waitsOf,
   withoutManual,
 } from "./order.ts";
@@ -604,7 +604,8 @@ export function specItems(name: string, text: string): SpecItem[] {
   const items: SpecItem[] = [],
     open: { indent: number; item: Omit<SpecItem, "mark" | "parent"> }[] = [];
   let fenced = false;
-  text.split("\n").forEach((raw, index) => {
+  const lines = withoutFrontMatter(text).split("\n");
+  lines.forEach((raw, index) => {
     if (FENCE.test(raw)) fenced = !fenced;
     if (fenced) return;
     const match = raw.replace(/\r$/, "").match(CHECKBOX);
@@ -873,7 +874,20 @@ export function parseSpec({
           { taskId: item.id },
         ),
       );
-    else byKey.set(item.key, item);
+    else {
+      byKey.set(item.key, item);
+      const other = linked?.firstTask?.(item.key);
+      if (other && other.name !== name)
+        diagnostics.push(
+          diagnostic(
+            "task.duplicate-id",
+            tasksFile,
+            item.line,
+            `Task ID "${item.key}" is already used by spec ${other.name} at ${other.file}:${other.line}.`,
+            { taskId: item.id },
+          ),
+        );
+    }
     const resolved = resolveRefs(item, sources);
     item.resolvedRefs = resolved.refs;
     for (const found of resolved.problems)
@@ -899,10 +913,32 @@ export function parseSpec({
 
   // A title's link to another spec makes its task a spec group (§D19.2).
   const definitions = linkDefinitions(tasksText),
-    taskLines = tasksText.split("\n");
-  for (const item of items)
-    if (item.key)
-      item.spec = specGroupOf(name, item, definitions, taskLines, flat);
+    taskLines = tasksText.split("\n"),
+    ambiguousLinks = new Set<number>();
+  for (const item of items) {
+    if (!item.key) continue;
+    const targets = specGroupTargets(
+      name,
+      item,
+      definitions,
+      taskLines,
+      flat,
+      linked?.taskPath,
+    );
+    item.spec = targets.length === 1 ? targets[0] : null;
+    if (targets.length > 1) {
+      ambiguousLinks.add(item.line);
+      diagnostics.push(
+        diagnostic(
+          "link.ambiguous",
+          tasksFile,
+          item.line,
+          `Group "${item.key}" links multiple task files: ${targets.join(", ")}.`,
+          { taskId: item.id },
+        ),
+      );
+    }
+  }
   const facts = readFacts(tasksText, items),
     bullets = itemBullets(tasksText, items),
     manifest = facts.manifest,
@@ -1035,7 +1071,7 @@ export function parseSpec({
     bugfix && !feature ? unchangedClauses(files["bugfix.md"]) : [];
   for (const [key, item] of byKey) {
     const entry = entries[key];
-    if (!item.title) continue;
+    if (!item.title || ambiguousLinks.has(item.line)) continue;
     const line = facts.lineOf(item.key);
     // A nested item is a child of the item above it (R13.7), which is a
     // package because it has sub-items.
@@ -1082,7 +1118,7 @@ export function parseSpec({
         diagnostics.push(
           diagnostic(
             "group.bullets",
-            "tasks.md",
+            tasksFile,
             own[0].line ?? item.line,
             `Group "${item.key}" has a bullet of its own. A group's tasks say what is done; move the bullet into a task or delete it.`,
             { taskId: item.id },
@@ -1158,7 +1194,7 @@ export function parseSpec({
   diagnostics.push(
     ...[
       ...orderProblems(items),
-      ...linkProblems(items, linked),
+      ...linkProblems(name, items, linked),
       // A parent's block holds its linked specs, so it is checked only
       // when the other specs can be read.
       ...(linked || !items.some((item) => item.spec)
@@ -1181,9 +1217,7 @@ export function parseSpec({
 
 // The front-matter block of a tasks.md, or "".
 const frontBlock = (text: string) =>
-  /^\uFEFF?---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(
-    text,
-  )?.[1] ?? "";
+  text.split("\n").slice(0, frontMatter(text).lines).join("\n");
 
 // Spec structure plus lintPlan's graph and boundedness checks. Any error
 // blocks approval.
@@ -1237,15 +1271,14 @@ export function lintSpec({
   // workspace, its front matter names it.
   if (
     (data.repositories?.length ?? 0) > 1 &&
-    parsed.proposals.some((p) => p.kind === "leaf" && !p.repository) &&
-    !/^repo:\s*\S/m.test(frontBlock(spec.files["tasks.md"] || ""))
+    !/^repo:\s*\S/m.test(frontBlock(spec.files[tasksFile] || ""))
   )
     diagnostics.push(
       diagnostic(
         "frontmatter.repo",
-        "tasks.md",
+        tasksFile,
         1,
-        "This workspace has more than one repository: name the one this spec changes with `repo:` in the front matter of tasks.md.",
+        `This workspace has more than one repository: name the one this spec changes with repo: in the front matter of ${tasksFile}.`,
       ),
     );
   // That one error stands for each leaf's missing repository.

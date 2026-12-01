@@ -1,6 +1,6 @@
 {
   "title": "Two siblings land at the same time and leave their group open, so the runner ticks it in its own commit",
-  "rules": ["3.2"],
+  "rules": ["Task v1 §3.2"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"
@@ -14,7 +14,7 @@
   },
   "expect": {
     "violations": {
-      "parser": ["3.2"]
+      "parser": ["Task v1 §3.2"]
     },
     "groupTicks": {
       "parser": ["p-2"]

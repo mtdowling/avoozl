@@ -17,7 +17,7 @@ import {
   type Repository,
 } from "../git/git.ts";
 import type { QueueEntry } from "../landing/landing-queue.ts";
-import { LETTERED, NUMBERED } from "../specs/spec-refs.ts";
+import { LETTERED, NUMBERED, TASK_ID } from "../specs/spec-refs.ts";
 import type { Task } from "../../types.ts";
 
 const PREFIX = "avoozl/";
@@ -165,6 +165,13 @@ const refTask = (task: ClaimTask) => {
 };
 const taskOfRef = (spec: string, written: string) =>
   namespaced(written) ? `${spec}.${written}` : written;
+
+// Task v1 permits dots in an ID. Git further restricts components of refs.
+export const canNameTaskBranch = (id: string) =>
+  TASK_ID.test(id) &&
+  !id.includes("..") &&
+  !id.endsWith(".") &&
+  !id.endsWith(".lock");
 
 export const claimBranch = (task: ClaimTask) =>
   `${PREFIX}${taskSpec(task)}/${refTask(task)}`;
@@ -674,8 +681,9 @@ export async function claimFirst<
     held = 0;
   for (const candidate of candidates) {
     if (refusals >= CLAIM_REFUSALS) break;
-    const { task, repository } = candidate,
-      branch = claimBranch(task),
+    const { task, repository } = candidate;
+    if (!canNameTaskBranch(refTask(task))) continue;
+    const branch = claimBranch(task),
       base = await baseOf(candidate);
     if (!base) {
       held += 1;

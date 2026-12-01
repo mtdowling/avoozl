@@ -33,6 +33,11 @@ meaning. Words that look alike are set apart below.
 
 ## Other terms
 
+- **unblocked** means an open leaf has all its prerequisites complete in the
+  task files. A manual leaf can be unblocked. A runner checks additional
+  conditions before it calls a task ready. See [Task v1 §3](task-format.md#3-order)
+  and [Workflow v1 §12](github-workflow.md#12-ready-tasks).
+
 - **trust list**: the people or permission whose reviews and discussions count:
   `allowedActors`, `minimumPermission`. Set once, on the **GitHub** tab of the
   repository's Edit dialog in **Settings › Repository setup**.

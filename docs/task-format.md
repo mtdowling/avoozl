@@ -1,15 +1,10 @@
 # Task format v1
 
-A spec is a Markdown file or folder whose task list says what to build, in
-what order, and how each result is checked. Any program can read the format,
-and [Workflow v1](github-workflow.md) says how runners approve, claim and land
-its tasks.
+A Task v1 spec describes work in Markdown, with a result and a way to check
+it for each leaf task. In `parser/tasks.md`, the checkboxes record progress
+and the list gives the order of the work.
 
 ```markdown
----
-repo: widget
----
-
 - [x] `p-1` Read the token table
   - Every row of `tokens.csv` becomes one token kind
 - [ ] `p-2` Report unknown tokens
@@ -21,279 +16,200 @@ repo: widget
     - Each unknown token appears as an object
 ```
 
-Task `p-1` is done, so `p-2` is next. Both report tasks can run once `p-2` is
-done, and `p-3` is checked when both of them are.
-
-Rule numbers are shared with Workflow v1, which continues from section 7. The
-words MUST, MUST NOT, SHOULD and MAY are used as in
-[RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+Task `p-2` is unblocked because `p-1` is checked. Once `p-2` is checked,
+`p-4` and `p-5` are both unblocked. The group `p-3` is complete when both
+report tasks are checked.
 
 ## Terms
 
+A reader interprets the Markdown files in a supplied specs folder. The words
+MUST, MUST NOT, SHOULD and MAY are used as in
+[RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+
 | Term | Meaning |
 | --- | --- |
-| Reader | A program that reads specs, such as a runner, a linter or an editor. A reader that refuses a spec reports why and treats the spec as invalid. |
-| Runner | A reader that also does the tasks, as [Workflow v1](github-workflow.md) describes. |
-| Spec | A file or subfolder of the specs folder (1). |
-| Task file | The file that holds a spec's tasks: its `tasks.md`, or its one file with a `## Tasks` heading (1.2). |
-| Spec text | The contents of the spec files in 1.2, read as if all task boxes were open. Checking a box records progress. |
-| Task text | A task's title and acceptance bullets. |
-| Leaf | A task with no children. |
-| Group | A task with children. |
-| Spec group | A task whose title links another spec's task file (6.1). |
-| Parent spec | A spec that has a spec group. |
+| Spec | A named file or folder describing work (§1). |
+| Task file | The one Markdown file in a spec that contains its task list. |
+| Task text | The title and acceptance bullets of a task. |
+| Leaf | A task with acceptance bullets and no children. A manual leaf reserves the work for a person (§4). |
+| Group | A task whose children are nested in the list or supplied by a linked spec (§6). Its checkbox records their collective completion. |
+| Unblocked | An open leaf whose prerequisites are all complete. |
 
 ## 1. Spec folders
 
-A repository keeps its specs in one specs folder, `.kiro/specs` unless the
-runner is told otherwise. Mix single files and subfolders in the same folder.
-Use each spec name once.
+The reader takes one specs folder as input. The following collection contains
+three specs named `parser`, `config` and `logging`.
 
 ```text
-.kiro/specs/
+specs/
   parser/
-    tasks.md          the tasks
-    requirements.md   optional
-    design.md         optional
-  config.md           one file directly in the specs folder
+    tasks.md
+    requirements.md
+    design.md
+  config.md
   logging/
-    logging.md        one file inside its own folder
+    logging.md
 ```
 
-In a single-file spec, put tasks under `## Tasks` and phases under `###`
-headings (3.6). Requirement and design references resolve within the same
-file, under `## Requirements` and `## Design`. The name of a flat
-spec is its filename without `.md`. The name of a folder-based spec is its
-folder name. A reader MUST refuse a name used by both forms.
+- **1.1** A spec MUST be a file named `<name>.md` directly in the specs folder
+  or a subfolder named `<name>`. The name is the filename without `.md` or the
+  subfolder name. A reader MUST refuse a name used by both layouts.
+- **1.2** A spec MUST have exactly one task file. In a spec subfolder,
+  `tasks.md` holds a task list throughout the file. Any other Markdown file,
+  including a flat spec named `tasks.md`, holds a task list under `## Tasks`.
+  That section ends at the next level 1 or 2 heading or the end of the file.
+  Other sections can supply prose and link definitions. A reader MUST ignore
+  headings, checkboxes and link definitions inside fenced code blocks. It MUST
+  report both filenames if two files qualify as the task file.
+- **1.3** Only regular Markdown files directly in the spec belong to it.
+  Readers MUST ignore symlinks, nested directories and non-Markdown files.
+
+For example, `config.md` has one task. `## Notes` ends the task list.
 
 ```markdown
----
-repo: widget
----
-
 # Config
-
-Settings load from one file.
 
 ## Tasks
 
-### Load
-
-- [x] `c-1` Read the file
+- [ ] `c-1` Read the settings file
   - A file with every key loads
-- [ ] `c-2` Report unknown keys
-  - An unknown key is reported with its path
 
 ## Notes
 
-The file is read once at start.
+- [ ] Discuss a second settings file
 ```
-
-Here, `c-1` is done, `c-2` is ready, and `## Notes` ends the task list.
-
-- **[1.1](github-workflow-scenarios.md#rule-11)** A spec MUST be one file named
-  `<name>.md` directly in the specs folder or a subfolder named `<name>`. The
-  same specs folder MAY contain both layouts. A reader MUST refuse a name that
-  uses both layouts.
-- **[1.2](github-workflow-scenarios.md#rule-12)** A spec MUST have exactly one
-  task file. A reader reads tasks from one of these places.
-
-  - In a spec subfolder with `tasks.md`, the whole file is the task list.
-  - For a file directly in the specs folder, or a file in a spec subfolder
-    without `tasks.md`, use its `## Tasks` heading outside code fences. Read
-    up to the next level 1 or level 2 heading, or the end of the file.
-
-  Treat the remaining Markdown in the spec as prose for approvers and agents.
-  A reader MUST refuse a folder that has both a `tasks.md` and a file with a
-  `## Tasks` heading, or two files with that heading. It MUST name both files.
-- **[1.3](github-workflow-scenarios.md#rule-13)** Files in subfolders, files
-  that are not Markdown, and symlinks are not part of the spec.
 
 ## 2. Tasks
 
-Start each task with `- [ ]` (open) or `- [x]` (done), followed by its ID and
-title. List the results someone can check beneath each leaf task.
+Start a task with `- [ ]` (open) or `- [x]` (complete), its ID in backticks,
+and its title. Indent children beneath their parent and align siblings at the
+same indentation. The nearest preceding task at a lesser indentation is the
+parent. Text after the ID, including links and references, belongs to the
+title.
 
 ```markdown
 - [ ] `cache-drop` Drop stale entries
-  - A stale entry is gone after one read
+  - A stale entry is gone after one read,
+    including when a second reader holds the file open.
+  - A fresh entry is still present.
 ```
 
-Text after the title, such as a requirement reference, is part of the title.
-
-- **[2.1](github-workflow-scenarios.md#rule-21)** A task MUST have an ID in a
-  code span, followed by a title. The ID matches `[A-Za-z0-9][A-Za-z0-9._-]*`,
-  such as `parse`, `p-2`, `P-4` or `1.2`. IDs compare exactly, including case. A
-  reader MUST refuse a task whose ID is not in a code span, such as
-  `- [ ] p-2 Report unknown tokens`.
-- **[2.2](github-workflow-scenarios.md#rule-22)** A task ID MUST be unique
-  across a repository's specs. A reader MUST refuse a spec that repeats one.
-- **[2.3](github-workflow-scenarios.md#rule-23)** A task MUST NOT carry a
-  sub-bullet that starts with `$`. A reader MUST refuse a spec that does.
-- **[2.4](github-workflow-scenarios.md#rule-24)** A leaf MUST have at least one
-  plain sub-bullet. Each plain sub-bullet is one result someone can check, and
-  together they say what done means.
-- **[2.5](github-workflow-scenarios.md#rule-25)** A group MUST NOT have a plain
-  sub-bullet.
+- **2.1** Each task MUST have a nonempty title and an ID in a code span. The
+  entire ID MUST match `[A-Za-z0-9][A-Za-z0-9._-]*`. IDs compare exactly,
+  including case. For example, `p-2` and `P-2` are distinct IDs.
+- **2.2** Task IDs MUST be unique across all specs in the supplied folder. A
+  reader MUST identify both occurrences of a duplicate by task file and line.
+- **2.3** A task MUST NOT have a sub-bullet whose text starts with `$`.
+- **2.4** A leaf MUST have at least one plain sub-bullet. Each such bullet
+  describes one checkable result. More deeply indented continuation lines
+  belong to that bullet. Together the bullets say what completion means.
+- **2.5** A group MUST NOT have acceptance bullets. Its children supply the
+  results that determine its completion.
 
 ## 3. Order
 
-List tasks in the order they need to finish. Nest tasks that can run together
-under a group marked `(**PARALLEL**)`.
+At the top level of the parser example, `p-1` precedes `p-2`, which precedes
+`p-3`. The tag on `p-3` allows either report to be completed first. A task
+listed after `p-3` waits for both reports.
 
-```markdown
-- [ ] `p-1` Read the token table
-  - Each row defines one token kind
-- [ ] `p-2` Report unknown tokens
-  - Each unknown token has a line and column
-- [ ] `p-3` Write reports (**PARALLEL**)
-  - [ ] `p-4` Write a text report
-    - Each unknown token appears on its own line
-  - [ ] `p-5` Write a JSON report
-    - Each unknown token appears as an object
-- [ ] `p-6` Publish both reports
-  - Both files appear in the output directory
-```
-
-Task `p-1` runs first, then `p-2`. Tasks `p-4` and `p-5` wait for `p-2` and
-can run side by side. Task `p-6` waits for both reports.
-
-<details>
-<summary>Example of two teams working in parallel</summary>
-
-The web and API teams can audit at the same time. Each team verifies its own
-findings before the combined report is published.
-
-```markdown
-- [ ] `audit-split` Define the audit surfaces
-  - Each surface has an owner and an acceptance checklist
-- [ ] `audit` Audit each surface (**PARALLEL**)
-  - [ ] `audit-web` Web lane
-    - [ ] `audit-web-find` Audit the web surface
-      - Every web finding names the affected route
-    - [ ] `audit-web-verify` Verify the web findings
-      - Every web finding is reproduced or withdrawn
-  - [ ] `audit-api` API lane
-    - [ ] `audit-api-find` Audit the API surface
-      - Every API finding names the affected operation
-    - [ ] `audit-api-verify` Verify the API findings
-      - Every API finding is reproduced or withdrawn
-- [ ] `audit-merge` Publish the audit report
-  - The report contains the verified findings from both lanes
-```
-
-List order and nesting express these dependencies. Dependency bullets starting
-with `$` are invalid under 2.3.
-
-</details>
-
-- **[3.1](github-workflow-scenarios.md#rule-31)** Tasks at the same level run
-  from top to bottom. Each task MUST wait for the one above it to finish. If
-  the preceding task is a group, that includes every task inside the group.
-- **[3.2](github-workflow-scenarios.md#rule-32)** A runner MUST NOT claim or
-  work a group. Its box MUST be checked when all children are checked
-  and open otherwise. A reader MUST refuse an inconsistent spec. Two
-  children can land independently, each before the other's tick is visible. If
-  their merge leaves all children checked and the group open, the runner that
-  reads the merged base SHOULD check the group's box in a separate commit that
-  changes only that box.
-- **[3.3](github-workflow-scenarios.md#rule-33)** A group's children run in
-  order, unless its title ends with `(**PARALLEL**)`. The children of a tagged
-  group run side by side, and each waits for what the group waits for.
-- **[3.4](github-workflow-scenarios.md#rule-34)** A nested group runs its
-  children in order unless its own title carries the tag, even inside a parallel
-  group.
-- **[3.5](github-workflow-scenarios.md#rule-35)** To mark a group as parallel,
-  its title MUST end with exactly `(**PARALLEL**)`, and it must have at least
-  two children. A reader MUST refuse a tagged leaf or a tagged group with
-  fewer than two children. It also refuses any other use of the word
-  `parallel` in parentheses or bold, regardless of case.
-- **[3.6](github-workflow-scenarios.md#rule-36)** `##` headings in `tasks.md`,
-  and `###` headings under a single file's `## Tasks`, are phases, and phases
-  run in order. The first task of a phase MUST wait for every task of the phase
-  above it.
+- **3.1** Siblings are ordered from top to bottom. Each sibling depends on
+  completion of the preceding sibling, except in a parallel group (§3.3).
+  Children inherit their group's prerequisites. A task after a group depends
+  on completion of the whole group, including nested groups.
+- **3.2** A group MUST be checked exactly when all its children are checked.
+  A reader MUST report an inconsistent group checkbox.
+- **3.3** A group whose title ends with `(**PARALLEL**)` adds no ordering
+  between its immediate children. Each can be unblocked as soon as the
+  group's prerequisites are complete.
+- **3.4** Each nested group determines the order of its own children. A
+  serial group inside a parallel group still orders its children top to bottom.
+- **3.5** A parallel group's title MUST end with exactly `(**PARALLEL**)`, and
+  it MUST have at least two local children. A reader MUST refuse a tagged leaf, a
+  tagged group with fewer than two children, or another parenthesized or bold
+  use of the word `parallel`, regardless of case.
+- **3.6** Level 2 headings in a folder's `tasks.md` and level 3 headings under
+  `## Tasks` start phases. Phases are ordered. The first tasks in a phase
+  depend on completion of the preceding phase.
 
 ## 4. Manual tasks
 
-End a task title with `(**MANUAL**)` to reserve it for a person. Here, the
-release waits for the owner to review the notes and check the box.
+End a leaf's title with `(**MANUAL**)` to reserve the work for a person.
 
 ```markdown
-- [ ] `m-2` Sign off the package (**MANUAL**)
+- [ ] `m-1` Sign off the package (**MANUAL**)
   - The owner has read the release notes
+- [ ] `m-2` Publish the package
+  - The package appears in the catalog
 ```
 
-- **[4.1](github-workflow-scenarios.md#rule-41)** A leaf whose title ends with
-  `(**MANUAL**)` is a manual task. A runner MUST NOT offer it as ready and MUST
-  NOT give it to an agent. A person does it and ticks it on its done branch
-  ([Workflow v1 18.1](github-workflow.md#18-done-tasks)). Tasks that depend on
-  it wait for that tick.
-- **[4.2](github-workflow-scenarios.md#rule-42)** The title of a manual leaf
-  MUST end with exactly `(**MANUAL**)`. A reader MUST refuse a group with this
-  tag. It also refuses other forms of the word `manual` in parentheses or
-  bold, regardless of case.
+- **4.1** An open manual leaf is unblocked under the same dependency rules
+  as any other leaf. A person completes it and checks its box. In the example,
+  `m-1` is unblocked and `m-2` waits for its checkbox.
+- **4.2** The manual tag MUST appear exactly as `(**MANUAL**)` at the end of
+  a leaf's title. A reader MUST refuse a tagged group or another parenthesized
+  or bold use of the word `manual`, regardless of case.
 
 ## 5. Front matter
 
-Which repository does the spec change? Set `repo` in the file's front matter.
-The parser example uses `repo: widget`.
+A Markdown file may start with a metadata block. For example, a file can
+start with `---`, a line containing `audience: editors`, and a closing `---`.
 
-- **[5.1](github-workflow-scenarios.md#rule-51)** A spec's front matter MUST
-  use only the keys `category` and `repo`. Use `category` to group specs in a
-  listing. Use `repo` to identify the repository the spec changes. A reader
-  MUST refuse any other key.
-- **[5.2](github-workflow-scenarios.md#rule-52)** A spec MUST change one
-  repository. A change across repositories is one spec per repository, linked
-  from a parent spec (6).
-- **[5.3](github-workflow-scenarios.md#rule-53)** A runner that runs specs for
-  more than one repository MUST refuse a spec with no `repo`.
+- **5.1** If the first line is `---`, a closing `---` or `...` line ends the
+  front matter. A reader MUST skip the complete block when reading tasks,
+  headings and link definitions. Metadata keys and values have no Task v1
+  meaning. An unfamiliar key does not invalidate a spec.
 
 ## 6. Linked specs
 
-Link to another spec's task file in a parent task title. Use an inline or
-reference-style Markdown link. Here, the first task writes the reports spec
-and the second runs it. The parent is a single file in the specs folder.
+A task can include another spec's task list as its children. In
+`parser/tasks.md`, both titles below link to the same file.
 
 ```markdown
-- [ ] `report-spec` Write the report spec
-  - The report spec defines both output formats
+- [ ] `report-spec` Write the [reports] spec
+  - The spec defines both output formats
 - [ ] `report-build` Implement [reports]
+- [ ] `report-publish` Publish the reports
+  - Both files appear in the output directory
 
-[reports]: reports/tasks.md
+[reports]: ../reports/tasks.md
 ```
 
-- **[6.1](github-workflow-scenarios.md#rule-61)** A task whose title links a
-  spec's task file is a spec group. Resolve the link relative to the parent
-  task file. Both flat and folder-based specs can link to either layout. Its children are the linked spec's tasks.
-  In the example, `report-spec` is a leaf and `report-build` is a spec group. A
-  link to an ordinary document leaves the task as it is.
-- **[6.2](github-workflow-scenarios.md#rule-62)** A linked spec's tasks MUST
-  wait until the parent group's prerequisites are done and the linked spec is
-  approved. Within the linked spec, its own task order determines which tasks
-  are ready.
-- **[6.3](github-workflow-scenarios.md#rule-63)** Check the parent group's box
-  when all tasks in the linked spec are checked. If both task files are on the
-  same specs branch, the commit that checks the last linked task SHOULD also
-  check the parent group. Otherwise, record the parent's tick in a separate
-  commit. For work on an integration branch, read each linked task's checkbox
-  on its own done branch. Once all are done, check the group on the parent's
-  done branch. The checkbox updates follow
-  [Workflow v1 7.5](github-workflow.md#7-approval), including across
-  repositories. They require no new approval and grant none.
-- **[6.4](github-workflow-scenarios.md#rule-64)** A reader MUST refuse a spec
-  group in any of these cases.
+`report-spec` has its own acceptance bullet, so the link is a citation.
+`report-build` has no acceptance bullet and takes its children from
+`reports/tasks.md`. `report-publish` waits for all of them.
 
-  - The group has sub-items of its own.
-  - The same repository links the spec as a group more than once.
-  - The link points to a missing spec. Allow this last case if an
-    earlier task in the same list is still open. That task can create the spec.
-- **[6.5](github-workflow-scenarios.md#rule-65)** A task MUST NOT name a task of
-  another spec. Order across specs is the order of spec groups in a parent.
+- **6.1** Resolve inline and reference-style Markdown links in a title
+  relative to the containing task file. A link to a spec's exact task file
+  supplies children when the item has no acceptance bullets. This item is a
+  *spec group*. A link to ordinary prose supplies no children. With acceptance
+  bullets, title links are citations. Both layouts can link to either layout.
+- **6.2** The linked tasks inherit the parent group's prerequisites. Their own
+  phases, nesting and list order determine their dependencies.
+- **6.3** A resolved spec group's box MUST reflect completion of the linked
+  task list under §3.2. Report a mismatch at the parent group.
+- **6.4** A reader MUST refuse a group that links distinct task files, mixes
+  linked and local children, or includes a spec already included by another
+  group in the collection. It MUST refuse cycles, including self-inclusion,
+  and identify the path, for example `parser → reports → parser`.
+
+  When the target spec is absent, a flat `<name>.md`, `<name>/tasks.md` or
+  `<name>/<name>.md` can name its future task file. A missing task file is
+  an error unless an earlier sibling is still open
+  and can create it. In that case the group is unresolved and MUST remain
+  open. Work that depends on it stays blocked until the target exists and
+  its tasks are complete.
+- **6.5** A task MUST NOT name a task ID from another spec. Express order
+  between specs by ordering the groups that include them.
 
 ## Conformance
 
-A conforming reader follows sections 1 to 5. A reader that supports linked
-specs also follows section 6. Without it, the reader refuses a spec that has a
-spec group. The [workflow kit](../workflow-kit/README.md) checks these rules
-with the rest of Workflow v1 (see
-[Kit coverage](github-workflow.md#kit-coverage)).
+Given a specs folder, a conforming reader can report the tasks, acceptance
+bullets, groups, prerequisite relationships, checkbox states and unblocked
+leaves using only the files. It MUST report invalid input with the rule it
+violates and the location that lets the author correct it.
+
+Readers implement §§1–5. A reader that supports linked specs also implements
+§6. A reader without that feature MUST report an unsupported spec group at its
+title. A citation on a leaf remains valid. See the
+[file-only reader cases](../workflow-kit/task-format/README.md) for inputs and
+expected results.

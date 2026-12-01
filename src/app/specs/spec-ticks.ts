@@ -22,7 +22,7 @@ import {
   type SpecItem,
   specItems,
 } from "./spec-plans.ts";
-import { linkDefinitions, specGroupOf } from "./order.ts";
+import { linkDefinitions, specGroupTargets } from "./order.ts";
 import { statusComplete } from "../../query.ts";
 import { flatSpecPath, specFilePaths } from "./specs-path.ts";
 import { specsBranch } from "./specs-branch.ts";
@@ -190,19 +190,35 @@ async function tickParents(
   const own = workingTasks(dir, spec),
     items = own ? keyedOf(specItems(spec, own.text)) : [];
   if (!items.length || items.some((item) => item.mark !== "x")) return [];
-  const ticked: string[] = [];
-  for (const name of listSpecFolders(dir)) {
-    const found = !seen.has(name) && workingTasks(dir, name);
-    if (!found) continue;
+  const ticked: string[] = [],
+    files = new Map(
+      listSpecFolders(dir).map((name) => [name, workingTasks(dir, name)]),
+    ),
+    taskPath = (target: string) => {
+      const file = files.get(target);
+      return (
+        (file && (file.flat ? `${target}.md` : `${target}/${file.file}`)) ||
+        undefined
+      );
+    };
+  for (const [name, found] of files) {
+    if (!found || seen.has(name)) continue;
     const { file, text, raw, relative, flat } = found,
       definitions = linkDefinitions(text),
       lines = text.split("\n"),
       groups = keyedOf(specItems(name, text))
-        .filter(
-          (item) =>
-            item.mark !== "x" &&
-            specGroupOf(name, item, definitions, lines, flat) === spec,
-        )
+        .filter((item) => {
+          if (item.mark === "x") return false;
+          const targets = specGroupTargets(
+            name,
+            item,
+            definitions,
+            lines,
+            flat,
+            taskPath,
+          );
+          return targets.length === 1 && targets[0] === spec;
+        })
         .map((item) => item.id);
     if (!groups.length) continue;
     const tick = tickedText(name, raw, groups, file, { flat });

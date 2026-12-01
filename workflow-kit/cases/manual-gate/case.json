@@ -1,6 +1,6 @@
 {
   "title": "A manual task is never offered, and the task after it waits",
-  "rules": ["3.1", "4.1"],
+  "rules": ["Task v1 §3.1", "Task v1 §4.1"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"

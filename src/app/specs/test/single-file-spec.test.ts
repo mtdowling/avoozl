@@ -5,7 +5,7 @@ import test from "node:test";
 import { lintSpec, parseSpec, specHash } from "../spec-plans.ts";
 import { tickedText, ticksOf } from "../spec-ticks.ts";
 import { addTaskLines, specTasks, taskFile } from "../spec-tasks.ts";
-import { linkDefinitions, linkedSpecOf } from "../order.ts";
+import { linkDefinitions, specGroupTargets } from "../order.ts";
 
 const TASKS = `---
 repo: app
@@ -151,6 +151,12 @@ test("a proposed task goes at the end of the ## Tasks section", () => {
 
 test("a spec link may target a single file, and its definition is kept", () => {
   const none = new Map();
+  const linkedSpecOf = (
+    name: string,
+    title: string,
+    definitions: Map<string, string>,
+  ) =>
+    specGroupTargets(name, { title, line: 1 }, definitions, [title])[0] ?? null;
   assert.equal(
     linkedSpecOf("settings", "Build [c](../config/config.md)", none),
     "config",

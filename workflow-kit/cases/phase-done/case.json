@@ -1,6 +1,6 @@
 {
   "title": "A phase opens once every task above it is ticked",
-  "rules": ["3.6"],
+  "rules": ["Task v1 §3.6"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"

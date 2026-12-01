@@ -1,6 +1,6 @@
 {
   "title": "A ticked manual task releases the task after it",
-  "rules": ["4.1"],
+  "rules": ["Task v1 §4.1"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"

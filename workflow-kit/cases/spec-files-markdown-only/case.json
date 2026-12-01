@@ -1,6 +1,6 @@
 {
   "title": "Subfolders, files that are not Markdown and symlinks are not part of a spec",
-  "rules": ["1.3"],
+  "rules": ["Task v1 §1.3"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"

@@ -5,5 +5,5 @@ integrationBranch: rewrite
 
 # Tasks
 
-- [ ] `v-1` Do it
+- [ ] `front-integration-1` Do it
   - It works

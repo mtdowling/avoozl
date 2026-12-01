@@ -4,8 +4,8 @@ repo: app
 
 # Tasks
 
-- [ ] `v-1` Group
-  - [x] `v-2` Child
+- [ ] `group-box-1` Group
+  - [x] `group-box-2` Child
     - It works
-  - [x] `v-3` Child
+  - [x] `group-box-3` Child
     - It works

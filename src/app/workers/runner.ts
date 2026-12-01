@@ -13,6 +13,7 @@ import type { Delivery, DeliveryPolicy } from "../delivery/delivery.ts";
 import type { GitHubPolicy } from "../github/github-policy.ts";
 import {
   cacheClaim,
+  canNameTaskBranch,
   claimBranch,
   claimFirst,
   claimOf,
@@ -259,6 +260,14 @@ export function nextView(
         ...item,
         reason: "manual",
         detail: `Waiting for a person: ${title(task)}`,
+      });
+      continue;
+    }
+    if (!canNameTaskBranch(task.id)) {
+      result.needsYou.push({
+        ...item,
+        reason: "blocked",
+        detail: `Task ID ${task.id} cannot name a Git branch.`,
       });
       continue;
     }

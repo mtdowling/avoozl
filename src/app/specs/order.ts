@@ -5,7 +5,8 @@
 // read the waits from here.
 import path from "node:path";
 import { headingPhases, specItems } from "./spec-plans.ts";
-import { LINK_DEFINITION, SPEC_TEXT, specTasks } from "./spec-tasks.ts";
+import { withoutFrontMatter } from "../../front-matter.ts";
+import { LINK_DEFINITION, linkedSource } from "./spec-tasks.ts";
 import { SPEC_NAME } from "./specs-path.ts";
 import type { Store } from "../store/store.ts";
 
@@ -24,6 +25,10 @@ export interface OrderItem {
 export interface LinkedReader {
   read(name: string): string | null;
   flat?(name: string): boolean;
+  taskPath?: TaskPath;
+  firstTask?(
+    key: string,
+  ): { name: string; file: string; line: number } | undefined;
   exists(name: string): boolean;
   linkers(name: string): string[];
   parents(name: string): { name: string; text: string }[];
@@ -62,65 +67,63 @@ export const withoutManual = (title: unknown) =>
     .trim()
     .replace(MANUAL, "");
 
-// Linked specs (§D19.2): a task title's Markdown link, inline or
-// reference-style, to another spec folder's task file makes the task a spec
-// group. `definitions` are the file's `[label]: target` lines.
-const INLINE = /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
-const REFERENCE = /\[([^\]]+)\](?![(:])/g;
+// Inline, full reference, collapsed reference and shortcut reference links in a title.
+const TITLE_LINK =
+  /(?<!!)\[([^\]]+)\](?:\(<?([^)>\s]+)>?(?:\s+"[^"]*")?\)|\[([^\]]*)\])?/g;
 const DEFINITION = LINK_DEFINITION;
 
 export function linkDefinitions(text: unknown) {
   const definitions = new Map<string, string>();
-  for (const line of String(text ?? "").split("\n")) {
+  let fenced = false;
+  for (const line of withoutFrontMatter(String(text ?? "")).split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced) continue;
     const match = DEFINITION.exec(line);
     if (match) definitions.set(match[1].toLowerCase(), match[2]);
   }
   return definitions;
 }
 
-// The spec a link target names, from the task file of spec `name`, or null.
-// The target is the spec's tasks.md or its single file (spec-tasks.mjs).
-// shortcut: any Markdown file but Kiro's prose files counts as the single
-// file, since the linked folder is not read here; read it if a spec links
-// another spec's notes.
-function specOfTarget(name: string, target: string, flat: boolean) {
+// The exact task file of a known spec, relative to the supplied specs folder.
+type TaskPath = (name: string) => string | undefined;
+
+function specOfTarget(
+  name: string,
+  target: string,
+  flat: boolean,
+  taskPath?: TaskPath,
+) {
   const file = target.split("#")[0];
   if (!file || file.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(file))
     return null;
-  const at = path.posix.normalize(
-    path.posix.join(flat ? "S" : `S/${name}`, file),
-  );
-  const match = /^S\/(?:([^/]+)\/)?([^/]+)\.md$/.exec(at);
+  const at = path.posix.join(flat ? "." : name, file),
+    match = /^(?:([^/]+)\/)?([^/]+)\.md$/.exec(at);
   if (!match) return null;
   const [, directory, basename] = match,
     spec = directory ?? basename;
-  return spec !== name &&
-    SPEC_NAME.test(spec) &&
-    (!directory ||
-      (SPEC_TEXT.test(`${basename}.md`) && !PROSE.has(`${basename}.md`)))
-    ? spec
-    : null;
+  if (!SPEC_NAME.test(spec)) return null;
+  const known = taskPath?.(spec);
+  if (known !== undefined) return known === at ? spec : null;
+  return !directory || basename === "tasks" || basename === spec ? spec : null;
 }
-const PROSE = new Set(["requirements.md", "bugfix.md", "design.md"]);
 
-// The spec a task title links as a spec group, or null.
-export function linkedSpecOf(
+// Distinct task files cited by the title.
+function linkedTargets(
   name: string,
   title: unknown,
   definitions: Map<string, string>,
-  flat = false,
+  flat: boolean,
+  taskPath?: TaskPath,
 ) {
-  const text = String(title ?? "");
-  for (const match of text.matchAll(INLINE)) {
-    const spec = specOfTarget(name, match[1], flat);
-    if (spec) return spec;
+  const text = String(title ?? ""),
+    targets = new Set<string>();
+  for (const [, label, inline, reference] of text.matchAll(TITLE_LINK)) {
+    const target =
+      inline ?? definitions.get((reference || label).toLowerCase());
+    const spec = target && specOfTarget(name, target, flat, taskPath);
+    if (spec) targets.add(spec);
   }
-  for (const match of text.matchAll(REFERENCE)) {
-    const target = definitions.get(match[1].toLowerCase()),
-      spec = target && specOfTarget(name, target, flat);
-    if (spec) return spec;
-  }
-  return null;
+  return [...targets];
 }
 
 // Whether the item at `line` (1-based) has a plain sub-bullet of its own:
@@ -141,26 +144,35 @@ function hasBullets(lines: string[], line: number) {
   return false;
 }
 
-// The spec an item is a spec group for: its title links one and it has no
-// plain sub-bullet. Null otherwise.
-export function specGroupOf(
+// A leaf cites the links in its title. Only an item without acceptance bullets can include their tasks.
+export function specGroupTargets(
   name: string,
   item: { title?: unknown; line: number },
   definitions: Map<string, string>,
   lines: string[],
   flat = false,
+  taskPath?: TaskPath,
 ) {
-  const spec = linkedSpecOf(name, item.title, definitions, flat);
-  return spec && !hasBullets(lines, item.line) ? spec : null;
+  return hasBullets(lines, item.line)
+    ? []
+    : linkedTargets(name, item.title, definitions, flat, taskPath);
 }
 
 // Every spec each spec links, and the specs that link each one, over
 // [{name, text}]: what a parse needs to reach into a linked spec and back.
 export function linkedReader(
-  specs: { name: string; text: string; flat?: boolean }[],
+  specs: { name: string; text: string; file?: string; flat?: boolean }[],
 ): LinkedReader {
   const texts = new Map(specs.map((spec) => [spec.name, spec.text])),
-    groups = new Map<string, string[]>();
+    groups = new Map<string, string[]>(),
+    first = new Map<string, { name: string; file: string; line: number }>(),
+    paths = new Map(
+      specs.map(({ name, flat, file }) => [
+        name,
+        flat ? `${name}.md` : `${name}/${file ?? "tasks.md"}`,
+      ]),
+    ),
+    taskPath: TaskPath = (name) => paths.get(name);
   const flatNames = new Set(
     specs.filter((spec) => spec.flat).map((spec) => spec.name),
   );
@@ -168,14 +180,26 @@ export function linkedReader(
     const definitions = linkDefinitions(text),
       lines = text.split("\n");
     for (const item of specItems(name, text)) {
-      const linked =
-        item.key && specGroupOf(name, item, definitions, lines, flat);
-      if (linked) groups.set(linked, [...(groups.get(linked) ?? []), name]);
+      if (!item.key) continue;
+      if (!first.has(item.key))
+        first.set(item.key, { name, file: paths.get(name)!, line: item.line });
+      const targets = specGroupTargets(
+        name,
+        item,
+        definitions,
+        lines,
+        flat,
+        taskPath,
+      );
+      if (targets.length === 1)
+        groups.set(targets[0], [...(groups.get(targets[0]) ?? []), name]);
     }
   }
   return {
     read: (name) => texts.get(name) ?? null,
     flat: (name) => flatNames.has(name),
+    taskPath,
+    firstTask: (key) => first.get(key),
     exists: (name) => texts.has(name),
     // Each parent once per link, so a spec linked twice shows twice.
     linkers: (name) => groups.get(name) ?? [],
@@ -205,13 +229,22 @@ export function taskTree(
     nodes = new Map<number, TreeNode>(),
     phases = new Map<string | null, TreeNode[]>();
   // specItems copies each item, so a parent is found by its line.
-  for (const item of items)
+  for (const item of items) {
+    const targets = specGroupTargets(
+      name,
+      item,
+      definitions,
+      lines,
+      linked?.flat?.(name),
+      linked?.taskPath,
+    );
     nodes.set(item.line, {
       item,
       id: item.id,
       children: [],
-      spec: specGroupOf(name, item, definitions, lines, linked?.flat?.(name)),
+      spec: targets.length === 1 ? targets[0] : null,
     });
+  }
   for (const item of items) {
     const node = nodes.get(item.line) as TreeNode,
       parent = item.parent && nodes.get(item.parent.line);
@@ -269,12 +302,18 @@ export function waitsOf(
       taskTree(name, text, linked).nodes.map((node) => node.id),
     ),
     keys = new Set(own.map(({ from, to }) => `${from}\0${to}`));
-  for (const parent of linked.parents(name))
+  const seen = new Set([name]),
+    parents = linked.parents(name);
+  for (const parent of parents) {
+    if (seen.has(parent.name)) continue;
+    seen.add(parent.name);
+    parents.push(...linked.parents(parent.name));
     for (const edge of treeWaits(parent.name, parent.text, linked))
       if (ids.has(edge.to) && !keys.has(`${edge.from}\0${edge.to}`)) {
         keys.add(`${edge.from}\0${edge.to}`);
         own.push(edge);
       }
+  }
   return own;
 }
 
@@ -370,7 +409,7 @@ export function orderProblems(items: OrderItem[]) {
         item,
         `Write the tag as exactly ${MANUAL_TAG} at the end of the title of task "${item.key}", after any refs.`,
       );
-    if (manual && kids.length)
+    if (manual && (kids.length || item.spec))
       add(
         "manual.group",
         item,
@@ -382,7 +421,25 @@ export function orderProblems(items: OrderItem[]) {
 
 // Linked spec lint (§D19.3): link.children, and with `linked` (the other
 // specs) link.missing and link.twice, over specItems marked with `spec`.
+// Walk back from the including spec until the target is reached again.
+function cycleThrough(name: string, target: string, linked: LinkedReader) {
+  const seen = new Set<string>();
+  function visit(current: string): string[] | null {
+    if (current === target) return [current];
+    if (seen.has(current)) return null;
+    seen.add(current);
+    for (const parent of linked.linkers(current)) {
+      const chain = visit(parent);
+      if (chain) return [...chain, current];
+    }
+    return null;
+  }
+  const chain = visit(name);
+  return chain && [...chain, target];
+}
+
 export function linkProblems(
+  name: string,
   items: OrderItem[],
   linked: LinkedReader | null | undefined,
 ) {
@@ -400,6 +457,23 @@ export function linkProblems(
         `Task "${item.key}" links spec ${item.spec}, so its tasks come from that spec. Move the tasks under it into ${item.spec}.`,
       );
     if (!linked) continue;
+    const cycle = cycleThrough(name, spec, linked);
+    if (cycle)
+      add("link.cycle", item, `Spec inclusion cycle: ${cycle.join(" → ")}.`);
+    const childText = linked.read(spec),
+      childItems = childText && specItems(spec, childText);
+    if (
+      childItems &&
+      childItems.length &&
+      (item.mark === "x") !== childItems.every((child) => child.mark === "x")
+    )
+      add(
+        "link.box",
+        item,
+        `Group "${item.key}" must match the checkboxes in ${spec}.`,
+      );
+    if (!linked.exists(spec) && item.mark === "x")
+      add("link.box", item, `Unresolved group "${item.key}" must remain open.`);
     // A missing spec is fine while an earlier task of the same list, such
     // as the one that writes it, is still open.
     const earlier = keyed.some(
@@ -412,7 +486,7 @@ export function linkProblems(
       add(
         "link.missing",
         item,
-        `Task "${item.key}" links spec ${item.spec}, which has no folder. Write it first, or fix the link.`,
+        `Task "${item.key}" links spec ${item.spec}, whose task file is missing. Write it first, or fix the link.`,
       );
     if (linked.linkers(spec).length > 1)
       add(
@@ -434,10 +508,7 @@ export function storedLinks(
     flat?: boolean;
   } | null = null,
 ) {
-  const texts = new Map<
-    string,
-    { name: string; text: string; flat?: boolean }
-  >();
+  const texts = new Map<string, ReturnType<typeof linkedSource>>();
   for (const plan of store.list<{
     id: string;
     spec?: string;
@@ -445,15 +516,13 @@ export function storedLinks(
     flat?: boolean;
     files?: Record<string, string>;
   }>("plans")) {
-    const text = specTasks(plan.files ?? {}, plan.flat)?.text;
-    if (plan.spec && !plan.deletedAt && text)
-      texts.set(plan.spec, { name: plan.spec, text, flat: plan.flat });
+    if (plan.spec && !plan.deletedAt && plan.files)
+      texts.set(plan.spec, linkedSource(plan.spec, plan.files, plan.flat));
   }
   if (current?.name)
-    texts.set(current.name, {
-      name: current.name,
-      text: specTasks(current.files ?? {}, current.flat)?.text ?? "",
-      flat: current.flat,
-    });
+    texts.set(
+      current.name,
+      linkedSource(current.name, current.files ?? {}, current.flat),
+    );
   return linkedReader([...texts.values()]);
 }

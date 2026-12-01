@@ -4,7 +4,7 @@ repo: app
 
 # Tasks
 
-- [ ] `v-1` Group
+- [ ] `group-bullet-1` Group
   - A group says nothing about done
-  - [ ] `v-2` Child
+  - [ ] `group-bullet-2` Child
     - It works

@@ -1,0 +1,151 @@
+[
+  {
+    "name": "A manual leaf is unblocked while its successor waits",
+    "specs": "../cases/manual-gate/repo/.kiro/specs",
+    "expect": {
+      "unblocked": ["m-2"],
+      "checked": ["m-1"],
+      "tasks": {
+        "m-2": {
+          "kind": "leaf",
+          "manual": true,
+          "acceptance": ["The owner has read the release notes"]
+        },
+        "m-3": {
+          "requires": ["m-2"]
+        }
+      },
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "Title links can cite or include the same task file",
+    "specs": "../cases/linked-spec-children/repo/.kiro/specs",
+    "expect": {
+      "unblocked": ["ec-a"],
+      "checked": ["ctx-spec"],
+      "tasks": {
+        "ctx-spec": {
+          "kind": "leaf"
+        },
+        "ctx-build": {
+          "kind": "group"
+        },
+        "ec-a": {
+          "requires": ["ctx-spec"]
+        },
+        "ec-b": {
+          "requires": ["ec-a"]
+        }
+      },
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "Parallel children can complete in any order and the successor waits for all",
+    "specs": "../cases/parallel-open/repo/.kiro/specs",
+    "expect": {
+      "unblocked": ["ec-2.4", "ec-2.5", "ec-2.6"],
+      "tasks": {
+        "ec-2.7": {
+          "requires": ["ec-2.4", "ec-2.5", "ec-2.6"]
+        }
+      },
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "Only the exact task file supplies children across layouts",
+    "specs": "specs/mixed",
+    "expect": {
+      "unblocked": ["p..2"],
+      "checked": [],
+      "tasks": {
+        "p..2": {
+          "kind": "leaf",
+          "acceptance": [
+            "The reader reports an empty input with its line and column."
+          ]
+        },
+        "include": {
+          "kind": "group"
+        },
+        "review": {
+          "requires": ["p..2"]
+        },
+        "publish": {
+          "requires": ["review"]
+        }
+      },
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "A missing linked task file can follow a task that creates it",
+    "specs": "specs/unresolved",
+    "expect": {
+      "unblocked": ["write"],
+      "tasks": {
+        "checks": {
+          "kind": "group"
+        },
+        "share": {
+          "requires": ["checks"]
+        }
+      },
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "A cycle identifies the path through both files",
+    "specs": "specs/cycle",
+    "expect": {
+      "diagnostics": [
+        {
+          "rule": "6.4",
+          "at": "alpha.md:5",
+          "mentions": ["beta → alpha → beta"]
+        },
+        {
+          "rule": "6.4",
+          "at": "beta.md:5",
+          "mentions": ["alpha → beta → alpha"]
+        }
+      ]
+    }
+  },
+  {
+    "name": "Ambiguous links, repeated inclusion, inconsistent groups and duplicate IDs are diagnosed",
+    "specs": "specs/invalid",
+    "expect": {
+      "diagnostics": [
+        {
+          "rule": "6.3",
+          "at": "parent.md:3"
+        },
+        {
+          "rule": "6.4",
+          "at": "parent.md:3"
+        },
+        {
+          "rule": "6.4",
+          "at": "parent.md:4",
+          "mentions": ["child", "parent"]
+        },
+        {
+          "rule": "2.2",
+          "at": "parent.md:5",
+          "mentions": ["child/tasks.md:1"]
+        },
+        {
+          "rule": "6.4",
+          "at": "parent.md:7"
+        },
+        {
+          "rule": "2.4",
+          "at": "parent.md:8"
+        }
+      ]
+    }
+  }
+]

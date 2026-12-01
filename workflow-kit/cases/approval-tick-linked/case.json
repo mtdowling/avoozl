@@ -1,6 +1,6 @@
 {
   "title": "A runner's tick of a linked spec and its spec group approves nothing and keeps both approvals",
-  "rules": ["6.3", "7.4", "7.5"],
+  "rules": ["7.4", "7.5"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"
