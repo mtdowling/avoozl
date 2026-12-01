@@ -15,12 +15,23 @@
 // comment to each task of that spec it names in a code span. A spec issue
 // comment that names none stays on the spec, state `spec`. An item on a done
 // task is `after-done`: it never reopens the task or starts a worker.
+//
+// Delivered mark (pf-3.3, PF3, §D6): after a round is sent, the lease holder
+// renews its lease with `Feedback:` lines that cover the sent items, and an
+// item those lines cover reads as delivered, so a rebuild or a new lease
+// holder sends it no more.
 import { statusComplete } from "../../query.ts";
 import { taskDone } from "../../work-model.ts";
 import type { IssueFeedback, PullFeedback } from "../github/github.ts";
 import { isPosted } from "../github/github-posted.ts";
 import type { Store } from "../store/store.ts";
-import { claimOfBranch } from "../workers/claims.ts";
+import {
+  type ClaimGitHub,
+  claimOf,
+  claimOfBranch,
+  type FeedbackMark,
+  renewFeedback,
+} from "../workers/claims.ts";
 
 export type FeedbackKind = "review" | "line" | "comment";
 export type FeedbackState =
@@ -377,13 +388,137 @@ function routeOf(store: Store, source: FeedbackSource, route: FeedbackRoute) {
   return (body: string) => namedTasks(body, route.spec, ids).flatMap(owner);
 }
 
+// An item's key, `kind:id`, from its row ID (`<repository>#<key>`, with
+// `@<task>` for a spec issue comment).
+export const itemKey = (row: Pick<FeedbackRow, "id">) =>
+  row.id.slice(row.id.indexOf("#") + 1).replace(/@[^@]*$/, "");
+
+// An item after `through` minus this window is delivered only when its key
+// is listed, as GitHub may show it late.
+export const MARK_WINDOW = 10 * 60_000;
+const markOf = <M extends FeedbackMark>(
+  marks: M[] | undefined,
+  source: FeedbackSource,
+) =>
+  marks?.find(
+    (mark) => mark.source === source.kind && mark.number === source.number,
+  );
+
+// Whether a lease's `Feedback:` lines cover an item (§D6): at or before
+// `through` minus the window, or inside the window and listed. An item with
+// no time is pending.
+export function markCovers(
+  marks: FeedbackMark[] | undefined,
+  source: FeedbackSource,
+  key: string,
+  at: string | null,
+) {
+  const mark = markOf(marks, source),
+    time = Date.parse(at ?? ""),
+    through = Date.parse(mark?.through ?? "");
+  if (!mark || !Number.isFinite(time) || time > through) return false;
+  return time <= through - MARK_WINDOW || mark.keys.includes(key);
+}
+
+// The `Feedback:` lines after `sent` was delivered on top of `old`: each
+// source's `through` moves to its newest sent item, and its keys are those
+// inside the window. A key's time comes from `sent` or `known` (the task's
+// other rows); a key with no known time stays while its old line's `through`
+// is inside the new window, as the line does not say its time. A sent item
+// with no time is left off, as no line can cover it.
+export function deliveredMarks(
+  old: FeedbackMark[],
+  sent: FeedbackRow[],
+  known: FeedbackRow[] = [],
+) {
+  const sourceOf = (source: FeedbackSource) =>
+      `${source.kind} ${source.number}`,
+    times = new Map(
+      [...known, ...sent].map((row) => [
+        `${sourceOf(row.source)} ${itemKey(row)}`,
+        Date.parse(row.at ?? ""),
+      ]),
+    ),
+    marks = old.map((mark) => ({
+      ...mark,
+      keys: [...mark.keys],
+      before: Date.parse(mark.through),
+    }));
+  for (const row of sent) {
+    const time = Date.parse(row.at ?? "");
+    if (!Number.isFinite(time)) continue;
+    let mark = markOf(marks, row.source);
+    if (!mark) {
+      mark = {
+        source: row.source.kind,
+        number: row.source.number,
+        through: row.at as string,
+        keys: [],
+        before: -Infinity,
+      };
+      marks.push(mark);
+    }
+    if (time > Date.parse(mark.through)) mark.through = row.at as string;
+    mark.keys.push(itemKey(row));
+  }
+  return marks.map(({ before, ...mark }) => {
+    const start = Date.parse(mark.through) - MARK_WINDOW;
+    return {
+      ...mark,
+      keys: [...new Set(mark.keys)].filter((key) => {
+        const time = times.get(`${mark.source} ${mark.number} ${key}`);
+        return Number.isFinite(time)
+          ? (time as number) > start
+          : before > start;
+      }),
+    };
+  });
+}
+
+// After a round is sent: renew the task's lease with `Feedback:` lines that
+// cover `sent`, then mark them delivered. The send comes first, so a failed
+// renewal throws and leaves them pending for the next holder (PF3.5). A sent
+// item with no time stays pending, as no line can cover it.
+export async function recordDelivery(
+  store: Store,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  sent: FeedbackRow[],
+  now = Date.now(),
+) {
+  const known = store
+      .list<FeedbackRow>("pr_feedback")
+      .filter((row) => row.taskId === taskId),
+    marks = await renewFeedback(
+      store,
+      github,
+      repository,
+      taskId,
+      (old) => deliveredMarks(old, sent, known),
+      now,
+    ),
+    deliveredAt = new Date(now).toISOString();
+  store.transaction(() => {
+    for (const row of sent)
+      if (Number.isFinite(Date.parse(row.at ?? "")))
+        store.put("pr_feedback", {
+          ...(store.get<FeedbackRow>("pr_feedback", row.id) ?? row),
+          state: "delivered",
+          deliveredAt,
+        });
+  });
+  return marks;
+}
+
 // Keeps a source's items in `pr_feedback`, one row for each task an item
 // goes to (`routeOf`). A spec issue comment's row for a task is keyed
 // `<item>@<task>`, because one comment may name several tasks; one that
 // names none keeps the item's own key with state `spec` until an edit names
 // a task. A pull request whose head is no claim branch, or an item for a task
 // this workspace does not hold, keeps nothing. An
-// item is `pending` when `count` counts its author, `after-done` when its
+// item is `pending` when `count` counts its author, `delivered` when the
+// `Feedback:` lines of its task's newest lease cover it, `after-done` when its
 // task is done, and `shown` with the reason when it is hidden or its author
 // does not count. A known item is refreshed in place; a delivered,
 // after-done or spec row keeps its state. Returns the rows kept.
@@ -408,7 +543,14 @@ export async function keepFeedback(
     items.flatMap(
       ({ key, editedAt, authorType, minimized, ...item }, index) => {
         const itemId = `${repository}#${key}`,
-          tasks = owners(item.body),
+          tasks = owners(item.body).map((task) => {
+            const lease = claimOf(store, repository, task.taskId)?.lease;
+            return {
+              ...task,
+              delivered: markCovers(lease?.feedback, source, key, item.at),
+              leaseAt: lease?.at ?? null,
+            };
+          }),
           role = roles[index] ?? null,
           reason = minimized ? HIDDEN : role ? null : NOT_COUNTED,
           spec = route.kind === "spec" ? route.spec : null;
@@ -425,8 +567,17 @@ export async function keepFeedback(
               ...task,
               id: spec ? `${itemId}@${task.taskId}` : itemId,
             }))
-          : [{ id: itemId, taskId: null, spec, done: false }];
-        return targets.map(({ id, taskId, spec, done }) => {
+          : [
+              {
+                id: itemId,
+                taskId: null,
+                spec,
+                done: false,
+                delivered: false,
+                leaseAt: null,
+              },
+            ];
+        return targets.map(({ id, taskId, spec, done, delivered, leaseAt }) => {
           const known = store.get<FeedbackRow>("pr_feedback", id),
             state: FeedbackState = reason
               ? "shown"
@@ -434,11 +585,15 @@ export async function keepFeedback(
                 ? "spec"
                 : done
                   ? "after-done"
-                  : "pending",
+                  : delivered
+                    ? "delivered"
+                    : "pending",
             counted =
               known && !["pending", "shown"].includes(known.state)
                 ? { role: known.role, state: known.state, reason: known.reason }
-                : { role, state, reason },
+                : state === "delivered"
+                  ? { role, state, reason, deliveredAt: leaseAt }
+                  : { role, state, reason },
             base = known || {
               id,
               taskId,
