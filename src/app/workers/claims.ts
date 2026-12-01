@@ -87,6 +87,13 @@ export interface Lease {
   runner?: string | null;
   start?: string | null;
   feedback?: FeedbackMark[];
+  wait?: LeaseWait;
+}
+// The `Wait:` and `Reason:` lines of a lease commit (stalled-workers
+// §D9.2): a timed wait's wake time in UTC and what it waits for.
+export interface LeaseWait {
+  until: string;
+  reason: string;
 }
 // One `Feedback:` line of a lease commit (feedback routing §D6): a source,
 // the time of the newest item delivered from it, and the keys delivered in
@@ -791,20 +798,52 @@ function feedbackOf(lines: string[]) {
       : [];
   });
 }
-// `message` with its `Feedback:` lines replaced by `marks`, where the old
-// ones stood, or after the task text when it had none.
-function withFeedback(message: string, marks: FeedbackMark[]) {
+// `message` with its lines that `kind` matches replaced by `added`, where
+// the old ones stood, or after the rule 15.1 lines (start and task text),
+// or after the line `after` matches when there is one.
+function withLines(
+  message: string,
+  kind: RegExp,
+  added: string[],
+  after = /^(Start|Task|Done): /,
+) {
   const lines = message.trimEnd().split("\n"),
-    first = lines.findIndex((line) => line.startsWith("Feedback: ")),
+    first = lines.findIndex((line) => kind.test(line)),
+    kept = lines.filter((line) => !kind.test(line)),
     at =
       first >= 0
         ? first
-        : lines.findLastIndex((line) => /^(Task|Done): /.test(line)) + 1 ||
-          lines.length,
-    kept = lines.filter((line) => !line.startsWith("Feedback: "));
-  kept.splice(at, 0, ...marks.map(feedbackLine));
+        : kept.findLastIndex((line) => after.test(line)) + 1 || kept.length;
+  kept.splice(at, 0, ...added);
   return kept.join("\n");
 }
+const FEEDBACK_LINE = /^Feedback: /;
+const WAIT_LINE = /^(Wait|Reason): /;
+// `message` with its `Feedback:` lines replaced by `marks`, after a wait's
+// lines when it has them.
+const withFeedback = (message: string, marks: FeedbackMark[]) =>
+  withLines(
+    message,
+    FEEDBACK_LINE,
+    marks.map(feedbackLine),
+    /^(Start|Task|Done|Wait|Reason): /,
+  );
+// A wait as its lease lines write it: the wake time in UTC to the second,
+// and the reason on one line.
+export const leaseWait = ({ until, reason }: LeaseWait): LeaseWait => ({
+  until: new Date(until).toISOString().replace(/\.\d{3}Z$/, "Z"),
+  reason: oneLine(reason),
+});
+// The lease lines of a timed wait, or none.
+export function waitLines(wait: LeaseWait | null) {
+  if (!wait) return [];
+  const written = leaseWait(wait);
+  return [`Wait: ${written.until}`, `Reason: ${written.reason}`];
+}
+// `message` with `Wait:` and `Reason:` lines for `wait` right after the rule
+// 15.1 lines, or with none when `wait` is null.
+const withWait = (message: string, wait: LeaseWait | null) =>
+  withLines(message, WAIT_LINE, waitLines(wait));
 
 const oneLine = (text: unknown) =>
   String(text ?? "")
@@ -856,12 +895,17 @@ export function parseLease(message: string | null | undefined) {
         .find((line) => line.startsWith(`${key}: `))
         ?.slice(key.length + 2)
         .trim() || null;
-  const feedback = feedbackOf(lines);
+  const feedback = feedbackOf(lines),
+    until = value("Wait"),
+    reason = value("Reason");
   return {
     released: /^Release /.test(lines[0] ?? ""),
     start: value("Start"),
     runner: value("Runner"),
     ...(feedback.length ? { feedback } : {}),
+    ...(until && reason && Number.isFinite(Date.parse(until))
+      ? { wait: { until, reason } }
+      : {}),
   };
 }
 
@@ -992,6 +1036,65 @@ export async function renewFeedback(
   marks: (old: FeedbackMark[]) => FeedbackMark[],
   now = Date.now(),
 ) {
+  let feedback: FeedbackMark[] = [];
+  await renewOwnLease(
+    store,
+    github,
+    repository,
+    taskId,
+    (message, lease) => {
+      feedback = marks(lease.feedback ?? []);
+      return {
+        message: withFeedback(message, feedback),
+        cached: { feedback },
+      };
+    },
+    now,
+  );
+  return feedback;
+}
+
+// Renew this runner's lease on `taskId` (15.6) with `Wait:` and `Reason:`
+// lines for `wait` after the rule 15.1 lines, or with none when `wait` is
+// null (stalled-workers SW6.3, §D9.2). Every later renewal copies the
+// message, so the lines stay until a renewal drops them. Refuses as
+// renewFeedback does.
+export async function renewWait(
+  store: ReadStore,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  wait: LeaseWait | null,
+  now = Date.now(),
+) {
+  const lease = wait && leaseWait(wait);
+  await renewOwnLease(
+    store,
+    github,
+    repository,
+    taskId,
+    (message) => ({
+      message: withWait(message, lease),
+      cached: { wait: lease ?? undefined },
+    }),
+    now,
+  );
+  return lease;
+}
+
+// Renew this runner's newest lease on `taskId` with the message `edit`
+// makes from the old one, and cache the lease with `edit`'s fields.
+async function renewOwnLease(
+  store: ReadStore,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  edit: (
+    message: string,
+    lease: ReturnType<typeof parseLease>,
+  ) => { message: string; cached: Partial<Lease> },
+  now: number,
+) {
   const claim = claimOf(store, repository, taskId);
   if (!claim?.own || !claim.lease || claim.lease.released)
     return fail(`This runner holds no lease on ${taskId}.`, 409);
@@ -1009,7 +1112,7 @@ export async function renewFeedback(
       .list<ClaimRepository>("repositories")
       .find((r) => r.github === repository)?.root,
     signer = await leaseSigner(root);
-  let feedback: FeedbackMark[] = [];
+  let cached: Partial<Lease> = {};
   const sha = await childCommit(
     github,
     repository,
@@ -1018,8 +1121,9 @@ export async function renewFeedback(
       const lease = parseLease(message);
       if (lease.released || (lease.runner && lease.runner !== signer.runner))
         fail(`The lease on ${taskId} is not this runner's.`, 409);
-      feedback = marks(lease.feedback ?? []);
-      return withFeedback(message, feedback);
+      const edited = edit(message, lease);
+      cached = edited.cached;
+      return edited.message;
     },
     signer.author,
   );
@@ -1030,10 +1134,9 @@ export async function renewFeedback(
       ...claim.lease,
       sha,
       at: new Date(now).toISOString(),
-      feedback,
+      ...cached,
     },
   });
-  return feedback;
 }
 
 // Resume a claim this runner may resume (15.7, `resumable`): take the next

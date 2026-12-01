@@ -804,7 +804,7 @@ specs.
   - `avoozl runner report TASK wait --until TIME --text REASON` and a `waiting` result file each end the attempt as `waiting`, which counts against no bound
   - A wait with no `until`, no zone, a past time, a time more than `waitMaxHours` ahead, or a reason that is empty or over 300 characters is refused with the reason
   - The worker brief in `src/app/workers/worker-briefs.ts` names the wait report on both executors
-- [ ] `stall-5.2` Keep the wait in the lease [SW6.3, SW6.4] (§D9.2)
+- [x] `stall-5.2` Keep the wait in the lease [SW6.3, SW6.4] (§D9.2)
   - The lease commit carries `Wait:` in UTC and `Reason:` after the rule 15.1 lines, and every renewal until the wake copies them
   - The pre-push content rule checks the `Reason:` line
   - `avoozl rebuild` restores the delivery's `wait` from the newest lease commit

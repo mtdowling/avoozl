@@ -10,6 +10,8 @@ import http from "node:http";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { workspaceConfig } from "../settings/config.ts";
+import { Store } from "../store/store.ts";
 import { OWNER, specCheckout } from "./spec-checkout.ts";
 import { temporaryDirectory } from "./temporary.ts";
 
@@ -35,8 +37,30 @@ const SPEC = {
   ].join("\n"),
 };
 
-// A fake GitHub for acme/app: one claim branch and one spec issue. Any
-// request that is not a GET is a write.
+// This runner's ID, in the checkout's git config: the lease names it.
+const RUNNER = "runner-setup-test";
+const CLAIM = "c".repeat(40),
+  LEASE = "d".repeat(40);
+// The claim head and its newest lease commit: this runner's, with a timed
+// wait (stalled-workers SW6.3).
+const COMMITS: Record<string, { message: string; date: string }> = {
+  [CLAIM]: { message: "Claim parser/p-3", date: "2026-11-24T10:00:00Z" },
+  [LEASE]: {
+    message: [
+      "Lease parser/p-3 generation 1",
+      "",
+      `Start: ${CLAIM}`,
+      "Task: Print the input",
+      "Wait: 2026-11-24T20:00:00Z",
+      "Reason: Check the printer after 2 p.m.",
+      `Runner: ${RUNNER}`,
+    ].join("\n"),
+    date: "2026-11-24T11:00:00Z",
+  },
+};
+
+// A fake GitHub for acme/app: one claim branch with its lease, and one spec
+// issue. Any request that is not a GET is a write.
 function fakeGitHub(t: TestContext) {
   const writes: string[] = [],
     reads: string[] = [],
@@ -60,10 +84,34 @@ function fakeGitHub(t: TestContext) {
             : [
                 {
                   ref: "refs/heads/avoozl/parser/p-3",
-                  object: { sha: "c".repeat(40) },
+                  object: { sha: CLAIM },
                 },
               ],
         );
+      if (
+        url.pathname === "/repos/acme/app/git/matching-refs/heads/avoozl-lease/"
+      )
+        return send(
+          200,
+          page > 1
+            ? []
+            : [
+                {
+                  ref: "refs/heads/avoozl-lease/parser/p-3/1",
+                  object: { sha: LEASE },
+                },
+              ],
+        );
+      const commit = /^\/repos\/acme\/app\/commits\/(\w+)$/.exec(url.pathname),
+        known = commit && COMMITS[commit[1]];
+      if (commit && known)
+        return send(200, {
+          sha: commit[1],
+          commit: {
+            message: known.message,
+            committer: { date: known.date },
+          },
+        });
       if (url.pathname === "/repos/acme/app/issues")
         return send(
           200,
@@ -159,6 +207,7 @@ test("repository configure then rebuild finds the specs, ticks, claims and spec 
   checkout.run(["add", "-A"]);
   checkout.run(["commit", "-q", "-m", "Approve spec parser"]);
   checkout.run(["remote", "add", "origin", "https://github.com/acme/app.git"]);
+  checkout.run(["config", "avoozl.runner", RUNNER]);
   const workspace = ["--workspace", checkout.root];
   let out = await run(["init", checkout.root], env);
   assert.equal(out.status, 0, out.stderr);
@@ -180,11 +229,30 @@ test("repository configure then rebuild finds the specs, ticks, claims and spec 
     approved: string[];
     done: string[];
     claims: string[];
+    waits: string[];
     specIssues: { id: string; number: number }[];
   } = JSON.parse(out.stdout);
   assert.deepEqual(rebuilt.approved, ["parser"]);
   assert.deepEqual(rebuilt.done, ["p-1"]);
   assert.deepEqual(rebuilt.claims, ["p-3"]);
+  // The wait comes back from the newest lease commit, which names this
+  // runner.
+  assert.deepEqual(rebuilt.waits, ["p-3"]);
+  const store = new Store(workspaceConfig({ workspace: checkout.root }).dbPath);
+  try {
+    const delivery = store.get<{
+      state: string;
+      wait: { until: string; reason: string; at: string };
+    }>("task_deliveries", "p-3");
+    assert.equal(delivery?.state, "waiting");
+    assert.deepEqual(delivery?.wait, {
+      until: "2026-11-24T20:00:00Z",
+      reason: "Check the printer after 2 p.m.",
+      at: "2026-11-24T11:00:00Z",
+    });
+  } finally {
+    store.close();
+  }
   assert.deepEqual(
     rebuilt.specIssues.map(({ id, number }) => [id, number]),
     [["parser", 7]],

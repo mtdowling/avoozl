@@ -26,6 +26,7 @@ import {
 } from "../specs/cross-spec-dependencies.ts";
 import { reviewRoles as deliveryReviewRoles } from "../delivery/delivery.ts";
 import { claimedTaskIds, refreshClaims } from "../workers/claims.ts";
+import { restoreWaits } from "../delivery/lease-waits.ts";
 import {
   publishApproved,
   queuePublish,
@@ -1014,11 +1015,14 @@ export class Operations {
     const result = await this.readFromGit();
     // Claims come back from the claim branches on origin.
     const claimErrors = await refreshClaims(this.store, this.github),
-      issues = await readSpecIssues(this.store, this.github);
+      issues = await readSpecIssues(this.store, this.github),
+      // Timed waits come back from the newest lease of each own claim.
+      waits = restoreWaits(this.store);
     return {
       ...result,
       ...(restored ? { repositories: restored } : {}),
       claims: [...claimedTaskIds(this.store)],
+      ...(waits.length ? { waits } : {}),
       specIssues: issues.found,
       ...(claimErrors.length || issues.errors.length
         ? { githubErrors: [...claimErrors, ...issues.errors] }

@@ -78,6 +78,7 @@ import { planningIdentity } from "../github/github-marker.ts";
 import { respondStep } from "../github/github-respond.ts";
 import { refreshOpenItems } from "../github/github-open-read.ts";
 import { claimsDue, refreshClaims, renewLeases } from "../workers/claims.ts";
+import { renewWaits } from "../delivery/lease-waits.ts";
 import { claimDispatches } from "../workers/runner.ts";
 import { readLabelFilters } from "../specs/label-filters.ts";
 import { readSpecAssignees } from "../specs/spec-assignee.ts";
@@ -961,6 +962,18 @@ async function runTick(
             text: failed.error,
           });
       }
+      // A waiting task's wait goes into its lease (stalled-workers SW6.3).
+      if (script && github)
+        for (const failed of await under(
+          "tick",
+          "worker-grants",
+          renewWaits,
+        )(store, github))
+          planned.notify.push({
+            channel: "failure",
+            title: `Avoozl could not record a wait in its lease in ${failed.repository}`,
+            text: failed.error,
+          });
       // The label filters and assignees (workflow v1 rule
       // 8.3) of the spec issues, once per pass.
       if (script && github)
