@@ -38,12 +38,21 @@ const args = process.argv.slice(2),
 
 // Most tests wait on child processes and the disk, so a few more than one per
 // core keeps small CI runners busy; big machines keep one fewer than their
-// cores. The machine's load does not lower it: these tests mostly wait, so
-// on a Mac already running agents (load above its core count) a load cut
-// left 2 at a time and Avoozl's local test check took 15-40 minutes.
+// cores. A local run leaves room for what else the machine is doing: the
+// cores the last minute's load already uses come off, but at least half the
+// cores stay. Without that floor a Mac running agents (load above its core
+// count) ran 2 at a time and Avoozl's local test check took 15-40 minutes;
+// all cores at that load timed out the git-heavy tests. Windows reports no
+// load, so it keeps the full count.
 const cores = os.availableParallelism(),
-  concurrency = String(Math.max(cores - 1, 8));
-console.log(`Test concurrency ${concurrency} (${cores} cores).`);
+  most = Math.max(cores - 1, 8),
+  load = process.env.CI ? 0 : Math.round(os.loadavg()[0]),
+  concurrency = String(
+    Math.max(Math.ceil(cores / 2), Math.min(most, cores - load)),
+  );
+console.log(
+  `Test concurrency ${concurrency} (${cores} cores, 1-minute load ${process.env.CI ? "not used on CI" : load}).`,
+);
 // A local run keeps the person's own git settings out, as on a CI runner:
 // a global core.fsmonitor alone starts a watcher process for every scratch
 // repository and slows each git call.
