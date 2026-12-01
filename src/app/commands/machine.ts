@@ -187,7 +187,7 @@ export const commands: Command[] = [
     help: [
       help(
         "hooks",
-        "runner report TASK_ID done|blocked [--token T] [--text TEXT] [--role review:ID --review FILE]",
+        "runner report TASK_ID done|blocked|wait [--token T] [--text TEXT] [--until TIME] [--role review:ID --review FILE]",
         "Report from the task's worktree; a worker's or review's brief gives the token",
       ),
       help(
@@ -215,7 +215,7 @@ export const commands: Command[] = [
           token = options.token || process.env.AVOOZL_REPORT_TOKEN;
         need(
           positionals[1] && state,
-          "runner report TASK done|blocked [--token T]",
+          "runner report TASK done|blocked|wait [--token T]",
         );
         // R88.2: matched by the report token and the worktree it runs in;
         // with no token, by the worktree of this command line's claim.
@@ -242,6 +242,7 @@ export const commands: Command[] = [
             token: token || undefined,
             cwd: process.cwd(),
             text: typeof options.text === "string" ? options.text : undefined,
+            until: options.until,
             ...(typeof options.role === "string" ? { role: options.role } : {}),
             review,
           });

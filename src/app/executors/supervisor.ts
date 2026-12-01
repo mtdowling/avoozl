@@ -449,6 +449,7 @@ export interface ChildResult {
   problem?: string;
   state?: string;
   text?: string;
+  until?: string;
   report?: unknown;
   output?: string;
 }
@@ -473,6 +474,7 @@ export function readChildResult(worktree: string): ChildResult {
   let value: {
     state?: unknown;
     text?: unknown;
+    until?: unknown;
     report?: unknown;
     output?: unknown;
   } | null;
@@ -486,10 +488,12 @@ export function readChildResult(worktree: string): ChildResult {
     typeof value !== "object" ||
     Array.isArray(value) ||
     Object.keys(value).some(
-      (key) => !["state", "text", "report", "output"].includes(key),
+      (key) => !["state", "text", "until", "report", "output"].includes(key),
     ) ||
     (value.output !== undefined && !OUTPUT_NAME.test(String(value.output))) ||
-    !["done", "blocked"].includes(String(value.state)) ||
+    !["done", "blocked", "waiting"].includes(String(value.state)) ||
+    // A wait names its wake time; session.report checks it (SW6.1).
+    (value.state === "waiting") !== (typeof value.until === "string") ||
     (value.text !== undefined && typeof value.text !== "string") ||
     (value.report !== undefined &&
       (!value.report ||
@@ -498,11 +502,12 @@ export function readChildResult(worktree: string): ChildResult {
   )
     return {
       problem:
-        'The result file must be {"state": "done" | "blocked", "text": "...", "report"?: {...}, "output"?: "<file name>"}.',
+        'The result file must be {"state": "done" | "blocked", "text": "...", "report"?: {...}, "output"?: "<file name>"}, or {"state": "waiting", "text": "...", "until": "<time with zone>"}.',
     };
   return {
     state: String(value.state),
     text: typeof value.text === "string" ? value.text : "",
+    ...(typeof value.until === "string" ? { until: value.until } : {}),
     ...(value.report ? { report: value.report } : {}),
     ...(value.output ? { output: String(value.output) } : {}),
   };
@@ -607,7 +612,9 @@ export function childResult(db: DatabaseSync, sessionId: string) {
     ? JSON.parse(row.result)
     : { problem: row.error };
   const state =
-    read.state === "blocked" || (read.state === "done" && row.exit_code === 0)
+    read.state === "blocked" ||
+    read.state === "waiting" ||
+    (read.state === "done" && row.exit_code === 0)
       ? read.state
       : null;
   return {
@@ -616,6 +623,7 @@ export function childResult(db: DatabaseSync, sessionId: string) {
     worktree: row.worktree,
     state,
     text: state ? read.text : null,
+    ...(state && read.until ? { until: read.until } : {}),
     ...(state && read.report ? { report: read.report } : {}),
     ...(state && read.output ? { output: read.output } : {}),
     problem: state

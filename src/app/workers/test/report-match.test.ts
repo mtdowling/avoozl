@@ -16,9 +16,18 @@ import { temporaryDirectory } from "../../test/temporary.ts";
 import { withStatus, type Refusal } from "../../test/refusal.ts";
 import { found } from "../../test/view-shapes.ts";
 import { boundWorktrees } from "../../test/delivery-fixture.ts";
+import {
+  deliveryPolicy,
+  reconcileDeliveries,
+  type Delivery,
+} from "../../delivery/delivery.ts";
+import { readChildResult, RESULT_FILE } from "../../executors/supervisor.ts";
+import { finishProcessSession } from "../../executors/process.ts";
 
 // What session.report answers.
-type Reported = { report: { kind: string; commit?: string } };
+type Reported = {
+  report: { kind: string; commit?: string; until?: string; text?: string };
+};
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -181,4 +190,119 @@ test("reportByToken reads the commit from HEAD and refuses a wrong token or work
   assert.partialDeepStrictEqual(result, {
     report: { commit: git(paths.a, "rev-parse", "HEAD") },
   });
+});
+
+// Stalled workers SW6.1, SW6.2 (§D9.1): a timed wait.
+const HOUR = 3_600_000;
+// `ms` from now as an ISO 8601 time at -06:00.
+const centralTime = (ms: number) =>
+  new Date(Date.now() + ms - 6 * HOUR).toISOString().replace("Z", "-06:00");
+const writeResult = (worktree: string, value: unknown) => {
+  fs.mkdirSync(path.join(worktree, path.dirname(RESULT_FILE)), {
+    recursive: true,
+  });
+  fs.writeFileSync(path.join(worktree, RESULT_FILE), JSON.stringify(value));
+};
+
+test("a wait by command line or result file ends the attempt as waiting, counted against no bound", async (t) => {
+  const { store, ops, paths } = await setup(t),
+    token = found(issueReportToken(store, { taskId: "a", attempt: 1 })),
+    until = centralTime(2 * HOUR),
+    text = "Check the hardware test result after 2 p.m.";
+  const chat = (await reportByToken(store, ops, {
+    taskId: "a",
+    state: "wait",
+    token,
+    cwd: paths.a,
+    until,
+    text,
+  })) as Reported;
+  assert.equal(chat.report.kind, "wait");
+  assert.equal(chat.report.until, new Date(until).toISOString());
+  writeResult(paths.b, { state: "waiting", text, until });
+  const read = readChildResult(paths.b);
+  assert.deepEqual(read, { state: "waiting", text, until });
+  await finishProcessSession(
+    ops,
+    { slot: "slot-b", taskId: "b", role: "worker" },
+    { ...read, worktree: paths.b },
+    store,
+  );
+  // No retries at all: a wait is still not a failure.
+  await reconcileDeliveries(
+    store,
+    deliveryPolicy({ delivery: { retries: 0 } }),
+    {},
+  );
+  for (const id of ["a", "b"]) {
+    const delivery = found(store.get<Delivery>("task_deliveries", id));
+    assert.equal(delivery.state, "waiting", id);
+    assert.partialDeepStrictEqual(delivery.attempts, [
+      {
+        attempt: 1,
+        outcome: "waiting",
+        until: new Date(until).toISOString(),
+        lastReport: text,
+      },
+    ]);
+  }
+});
+
+test("a wait with a bad wake time or reason is refused with the reason", async (t) => {
+  const { store, ops, paths } = await setup(t),
+    token = found(issueReportToken(store, { taskId: "a", attempt: 1 })),
+    wait = (fields: { until?: string; text?: string }) =>
+      reportByToken(store, ops, {
+        taskId: "a",
+        state: "wait",
+        token,
+        cwd: paths.a,
+        text: "Wait for the rig.",
+        ...fields,
+      });
+  for (const [fields, reason] of [
+    [{ until: undefined }, /needs until/],
+    [{ until: "2026-11-24T14:00:00" }, /with a zone/],
+    [{ until: "tomorrow" }, /with a zone/],
+    [{ until: centralTime(-60_000) }, /not in the future/],
+    [{ until: centralTime(73 * HOUR) }, /more than 72 hours ahead/],
+    [{ until: centralTime(HOUR), text: "  " }, /at most 300 characters/],
+    [{ until: centralTime(HOUR), text: "x".repeat(301) }, /at most 300/],
+  ] as const)
+    await assert.rejects(wait(fields), withStatus(400, reason));
+  // Only a wait names until.
+  await assert.rejects(
+    ops.execute(
+      "session.report",
+      { taskId: "a", kind: "progress", until: centralTime(HOUR) },
+      undefined,
+      { caller: cliReportCaller({ slot: "slot-a" }) },
+    ),
+    withStatus(400, /Only a wait report names until/),
+  );
+  // A child cannot be told: its refused wait is recorded blocked with why.
+  writeResult(paths.b, { state: "waiting", text: "x" });
+  assert.match(String(readChildResult(paths.b).problem), /"waiting"/);
+  await finishProcessSession(
+    ops,
+    { slot: "slot-b", taskId: "b", role: "worker" },
+    {
+      state: "waiting",
+      text: "Wait for the rig.",
+      until: centralTime(-HOUR),
+      worktree: paths.b,
+    },
+    store,
+  );
+  const binding = found(
+    store.get<{ report?: { kind: string; text: string } }>(
+      "session_bindings",
+      "slot-b",
+    ),
+  );
+  assert.equal(binding.report?.kind, "blocked");
+  assert.match(
+    String(binding.report?.text),
+    /^The wait report was refused: .*not in the future/,
+  );
 });

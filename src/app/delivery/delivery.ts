@@ -123,9 +123,14 @@ const laneFields = (
     ? { lane: laneRequest(lane, work), ...kirocrewLaneSession(lane.workspace) }
     : {};
 
-const REPORT_KINDS = ["progress", "done", "blocked", "question"];
-// A done or blocked report ends its attempt; a question waits for an answer.
-const FINAL_REPORTS = new Set(["done", "blocked"]);
+const REPORT_KINDS = ["progress", "done", "blocked", "question", "wait"];
+// A done, blocked or wait report ends its attempt; a question waits for an
+// answer.
+const FINAL_REPORTS = new Set(["done", "blocked", "wait"]);
+// An ISO 8601 time with a zone, as a wait report's wake time (SW6.1).
+const ZONED_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const MAX_WAIT_REASON = 300;
 // The cause a full stop records on each attempt it stopped (R64.12).
 export const INTERRUPTED = "Interrupted by stop";
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -1084,10 +1089,24 @@ export async function reportSession(
   }
   const kind = input.kind;
   if (typeof kind !== "string" || !REPORT_KINDS.includes(kind))
-    fail("Choose kind progress, done, blocked, or question.");
+    fail("Choose kind progress, done, blocked, question, or wait.");
   const text = reportText(input.text);
   if ((kind === "blocked" || kind === "question") && !text)
     fail(`Say why in text when you report ${kind}.`);
+  if (kind !== "wait" && input.until !== undefined)
+    fail("Only a wait report names until.");
+  const until =
+    kind === "wait"
+      ? waitUntil(
+          input.until,
+          (policy as DeliveryPolicy | null)?.waitMaxHours ??
+            DELIVERY_DEFAULTS.waitMaxHours,
+        )
+      : undefined;
+  if (kind === "wait" && !printable(text, MAX_WAIT_REASON))
+    fail(
+      `Say what you wait for in text of at most ${MAX_WAIT_REASON} characters when you report wait.`,
+    );
   if (kind !== "done" && input.commit !== undefined)
     fail("Only a done report names a commit.");
   if (
@@ -1100,6 +1119,8 @@ export async function reportSession(
     binding = bindings.find((b) => slotKey(b.slot) === own);
   if (!binding || binding.taskId !== task.id)
     fail("Only the session bound to this task may report on it.", 403);
+  if (kind === "wait" && binding.role !== "worker")
+    fail("Only a worker reports wait.");
   // A done report stands for one commit (doneCommit).
   const commit =
     kind === "done"
@@ -1165,6 +1186,7 @@ export async function reportSession(
         last.kind === kind &&
         last.text === text &&
         (last.commit ?? null) === (commit ?? null) &&
+        (last.until ?? null) === (until ?? null) &&
         (last.phase ?? null) === (input.phase ?? null) &&
         JSON.stringify(last.review) === JSON.stringify(review);
     if (same) return { binding: current, report: last, changed: false };
@@ -1174,6 +1196,7 @@ export async function reportSession(
       kind,
       text,
       ...(kind === "done" ? { commit } : {}),
+      ...(until ? { until } : {}),
       ...(typeof input.phase === "string" && input.phase
         ? { phase: input.phase }
         : {}),
@@ -1187,6 +1210,26 @@ export async function reportSession(
     return { binding: next, report, changed: true };
   });
   return result;
+}
+
+// A wait report's wake time (SW6.1, §D9.1), in UTC: an ISO 8601 time with a
+// zone, in the future, and at most `maxHours` ahead.
+function waitUntil(value: unknown, maxHours: number, now = Date.now()) {
+  if (value === undefined || value === "")
+    fail(
+      "A wait report needs until: the ISO 8601 time with a zone to wake at.",
+    );
+  const at = typeof value === "string" ? Date.parse(value) : NaN;
+  if (typeof value !== "string" || !ZONED_TIME.test(value) || Number.isNaN(at))
+    fail(
+      "Give until as an ISO 8601 time with a zone, such as 2026-11-24T14:00:00-06:00.",
+    );
+  if (at <= now) fail(`The wake time ${value} is not in the future.`);
+  if (at - now > maxHours * 3_600_000)
+    fail(
+      `The wake time ${value} is more than ${maxHours} hours ahead (delivery.waitMaxHours).`,
+    );
+  return new Date(at).toISOString();
 }
 
 // The commit a done report stands for. A local worker's is HEAD of its
@@ -1284,6 +1327,13 @@ function outcomeOf(binding: SessionBinding) {
     return { outcome: "done", commit: binding.report.commit };
   if (binding.report?.kind === "blocked")
     return { outcome: "failed", cause: "blocked: " + binding.report.text };
+  // A timed wait ends the attempt and counts against no bound (SW6.2).
+  if (binding.report?.kind === "wait")
+    return {
+      outcome: "waiting",
+      cause: "waiting: " + binding.report.text,
+      until: binding.report.until,
+    };
   if (FINAL_STATUSES.has(binding.status ?? ""))
     return {
       outcome: "failed",
@@ -1549,8 +1599,8 @@ export async function reconcileDeliveries(
         state:
           result.outcome === "done"
             ? "done"
-            : result.outcome === "interrupted"
-              ? "interrupted"
+            : result.outcome === "interrupted" || result.outcome === "waiting"
+              ? result.outcome
               : failures > policy.retries
                 ? "decision"
                 : "failed",

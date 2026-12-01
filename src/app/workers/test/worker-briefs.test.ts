@@ -50,6 +50,24 @@ test("every executor and kind has a brief or a stated reason", () => {
   }
 });
 
+test("both executors' briefs name the wait report (SW6.1)", () => {
+  assert.match(
+    String(build("kirocrew", "single")),
+    /runner report a wait --token tok --workspace "\/tmp\/ws" --until "<ISO 8601 time with a zone>" --text "/,
+  );
+  assert.match(
+    String(build("process", "single")),
+    /\{"state": "waiting", "text": "<[^>]*>", "until": "<ISO 8601 time with a zone>"\}/,
+  );
+  // With no report secret a chat reports by plans_report.
+  const mcp = briefCell("kirocrew", "single").cell.steps?.({
+    task: TASK,
+    repository: REPOSITORY,
+    cliReport: null,
+  });
+  assert.match(String(mcp?.join("\n")), /plans_report with kind "wait"/);
+});
+
 test("a pair missing from the table is an error, not a default", () => {
   assert.throws(() => briefCell("kirocrew", "elsewhere"), /No brief/);
 });
