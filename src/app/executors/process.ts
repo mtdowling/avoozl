@@ -296,7 +296,13 @@ function turnEnded(
   const row = withDatabase(stateDirectory, (db) =>
     childRecord(db, binding.slot),
   );
-  if (!row?.runs || row.exit_code === -1) return false;
+  // stopChild leaves a stop file beside the run's exit file.
+  if (
+    !row?.runs ||
+    row.exit_code === -1 ||
+    (row.exit_file && fs.existsSync(`${row.exit_file}.stop`))
+  )
+    return false;
   const result = withDatabase(stateDirectory, (db) =>
     childResult(db, binding.slot),
   );

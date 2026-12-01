@@ -224,7 +224,7 @@ test("loading refuses bad shapes", () => {
   for (const [patch, pattern] of [
     [{ extra: true }, /unknown key extra/],
     [{ name: "Example" }, /name must/],
-    [{ resume: undefined }, /resume/],
+    [{ resume: "claude --resume" }, /resume is a shell string/],
     [{ permission: { write: "workspace-write" } }, /permission\.read/],
     [{ cost: { from: "output", path: "x" } }, /cost must/],
   ])
@@ -232,6 +232,11 @@ test("loading refuses bad shapes", () => {
       () => parseHarnessDefinition({ ...example(), ...patch }),
       pattern,
     );
+  // A definition with no resume loads; its children cannot take a message.
+  assert.equal(
+    parseHarnessDefinition({ ...example(), resume: undefined }).resume,
+    undefined,
+  );
 });
 
 test("the file name must match and be a regular file", () => {
