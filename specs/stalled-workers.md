@@ -770,7 +770,7 @@ specs.
   - `fallbackFor` refuses a fallback whose definition is not approved on this machine or changed since approval
   - `fallbackFor` refuses a fallback that differs from the primary in any field of the §D8 table, naming the field
   - A test passes the Bedrock `claude-code` definition, installed as `claude-code-bedrock`, as a fallback for `claude-code`, and refuses `codex` for its missing `allow` argv
-- [ ] `stall-3.3` Fall back or retry after a quota limit [SW7.4, SW7.5, SW7.6, SW7.7] (§D8, §D2)
+- [x] `stall-3.3` Fall back or retry after a quota limit [SW7.4, SW7.5, SW7.6, SW7.7] (§D8, §D2)
   - An attempt that hit a quota limit records `outcome: "quota"`, which `failuresSince` skips
   - With a usable fallback, the next tick after the guard opens one fallback attempt in the same worktree with the approved brief, the last report and the worktree's `HEAD`, and its binding carries `fallback`
   - A fallback that hits its own limit retries the primary and does not fall back again

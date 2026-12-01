@@ -5,8 +5,13 @@ import { commitSubject } from "../landing/landing-config.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
 import { briefCell } from "../workers/worker-briefs.ts";
 import { cliCommand } from "../workers/report-command.ts";
-import { repositoryExecutor } from "../executors/process.ts";
-import { allowedShell, resolveRoles, roleRun } from "../agents/role-table.ts";
+import { type BindingQuota, repositoryExecutor } from "../executors/process.ts";
+import {
+  allowedShell,
+  harnessExecutor,
+  resolveRoles,
+  roleRun,
+} from "../agents/role-table.ts";
 import { feedbackHead, PERSON_MESSAGE_HEAD } from "../sessions/session-send.ts";
 import {
   kirocrewDetachedSession,
@@ -208,6 +213,24 @@ export interface Woken {
   at: string;
   by: "person" | "time";
 }
+// An attempt that runs on the fallback harness because `from` hit its usage
+// limit (stalled-workers §D8).
+export interface Fallback {
+  from: string;
+  harness: string;
+  at: string;
+}
+export interface DeliveryQuota {
+  at: string;
+  slot: string;
+  attempt: number;
+  primary: string;
+  resetAt?: string;
+  onFallback?: boolean;
+  head?: string;
+  fallback?: string;
+  refusal?: string;
+}
 export interface DeliveryAttempt {
   attempt: number;
   slot?: string;
@@ -268,6 +291,16 @@ export interface Delivery {
   // The last wake (§D9.3): the wait it ended, when, and whether a person or
   // the wake time woke it. The woken attempt's brief quotes it.
   woken?: Woken;
+  // A quota limit that ended the newest attempt (stalled-workers §D8): when,
+  // its session, the worker's own harness, the reset time, whether the
+  // attempt already ran on the fallback, the worktree's head, and for the
+  // view the fallback and why it may not run.
+  quota?: DeliveryQuota;
+  // Quota retries and fallbacks since the last progress (SW7.6): how many,
+  // and when the last opened with which head and the primary's reset time.
+  quotaTries?: { count: number; at?: string; head?: string; resetAt?: string };
+  // The fallback attempt the planner opens next (§D8).
+  fallbackNext?: Fallback & { attempt: number; head?: string };
   rebases?: unknown[];
   updatedAt?: string;
   [key: string]: unknown;
@@ -1363,6 +1396,13 @@ export const previousAttemptEnded = (
 export const statusRead = (binding: { source?: string; relay?: unknown }) =>
   binding.source === "tick" && !binding.relay;
 
+// Whether a task's newest worker attempt passed the guard (§D2): a session
+// the tick reads must have ended before another attempt opens.
+export function newestAttemptEnded(store: Store, taskId: string, now: number) {
+  const binding = lastWorker(store, taskId);
+  return !binding || !statusRead(binding) || previousAttemptEnded(binding, now);
+}
+
 export const liveAttempt = (
   binding: Pick<SessionBinding, "interrupted" | "status" | "report">,
 ) =>
@@ -1384,6 +1424,14 @@ function outcomeOf(binding: SessionBinding) {
       cause: "waiting: " + binding.report.text,
       until: binding.report.until,
     };
+  // A quota limit ended it (SW7.4): it counts against no retry (SW7.6).
+  const quota = binding.quota as BindingQuota | undefined;
+  if (quota && !quota.running && FINAL_STATUSES.has(binding.status ?? ""))
+    return {
+      outcome: "quota",
+      cause: `quota: ${quota.harness} hit its usage limit`,
+      ...(quota.resetAt ? { resetAt: quota.resetAt } : {}),
+    };
   if (FINAL_STATUSES.has(binding.status ?? ""))
     return {
       outcome: "failed",
@@ -1394,7 +1442,9 @@ function outcomeOf(binding: SessionBinding) {
 
 // Failed attempts since the last time a person chose to retry (retryDelivery).
 // A resume of a vanished chat (R88.4) costs nothing: it has its own bound,
-// and so does a review round (`reviewRounds`).
+// and so does a review round (`reviewRounds`). An attempt a quota limit
+// ended is `quota`, not `failed`, and counts against `continueAttempts`
+// instead (SW7.6).
 const failuresSince = (delivery: Delivery, attempts: DeliveryAttempt[]) =>
   attempts
     .slice(delivery.retryFrom || 0)
@@ -1409,7 +1459,7 @@ const reviewRoundsSince = (delivery: Delivery, attempts: DeliveryAttempt[]) =>
 // `dismiss: [{finding, reason}]` closes open review findings by reference
 // (R37.6), recorded with who dismissed them.
 // HEAD of the task's worktree, or null when it is gone or unreadable.
-async function worktreeHead(store: Store, taskId: string) {
+export async function worktreeHead(store: Store, taskId: string) {
   const worktree = store.get<Worktree>("task_worktrees", taskId),
     task = store.read().tasks.find((t) => t.id === taskId),
     repository = store.get<Repository>(
@@ -1490,6 +1540,9 @@ export async function retryDelivery(
         continues,
         checkpoint,
         timebox,
+        quota,
+        quotaTries,
+        fallbackNext,
         ...rest
       } = delivery,
       next = {
@@ -1576,10 +1629,70 @@ export function decisionText(delivery: Delivery, now: number) {
 
 // The continue a session whose turn ended gets (stalled-workers §D4): a
 // chat's message, or a child's resume prompt.
-const continueText = (binding: SessionBinding, taskId: string) =>
+export const continueText = (
+  binding: Pick<SessionBinding, "executor">,
+  taskId: string,
+) =>
   binding.executor === "process"
     ? `Avoozl task ${taskId}: your run ended before you wrote .avoozl/result.json. Continue in the same folder, then write the result file as your brief says.`
     : `Avoozl task ${taskId}: your turn ended before a done report. Continue in the same worktree. When you reach a stopping point, report done, blocked, question or wait.`;
+
+// The delivery after a quota limit ended `binding`'s attempt (stalled-workers
+// SW7.4-SW7.6, §D8): it waits in `quota` until the quota step falls back or
+// retries. Progress since the last quota retry or fallback (a report after
+// it, or a new head) resets their count; without it each counts against
+// `continueAttempts`, and past it a person decides, as after turns (§D4).
+function quotaEnded(
+  delivery: Delivery,
+  binding: SessionBinding,
+  head: string | null,
+  continueAttempts: number,
+  at: string,
+): Delivery {
+  const quota = binding.quota as BindingQuota,
+    fallback = binding.fallback as Fallback | undefined,
+    tries = delivery.quotaTries,
+    progress =
+      !tries ||
+      Date.parse(binding.report?.at ?? "") > Date.parse(tries.at ?? "") ||
+      Boolean(head && tries.head && head !== tries.head),
+    count = progress ? 0 : tries.count,
+    primary = fallback?.from ?? quota.harness,
+    // A fallback that hits its own limit retries the primary, at the
+    // primary's own reset time when it gave one.
+    resetAt = fallback ? tries?.resetAt : quota.resetAt;
+  if (count >= continueAttempts)
+    return {
+      ...delivery,
+      state: "decision",
+      decisionStage: "turns",
+      cause: `${primary} hit its usage limit ${count} times without progress`,
+      checkpoint: checkpointOf(head, binding),
+      continues: {
+        slot: binding.slot,
+        count,
+        at,
+        ...(head ? { head } : {}),
+      },
+      quotaTries: { ...tries, count },
+      updatedAt: at,
+    };
+  return {
+    ...delivery,
+    state: "quota",
+    quota: {
+      at: quota.at,
+      slot: binding.slot,
+      attempt: binding.attempt,
+      primary,
+      ...(resetAt ? { resetAt } : {}),
+      ...(fallback ? { onFallback: true } : {}),
+      ...(head ? { head } : {}),
+    },
+    quotaTries: { ...tries, count },
+    updatedAt: at,
+  };
+}
 
 // Record each attempt's outcome once, and plan continues, time boxes and
 // notifications for the script. Writes only on a new outcome or an intent the
@@ -1611,8 +1724,10 @@ export async function reconcileDeliveries(
     let next = delivery;
     // A recorded outcome is final: a closed session that reads live again
     // (its tab reopened) neither undoes the failure nor gets nudged.
+    // A quota retry that resumed the same session (SW7.5) left its quota
+    // outcome behind: the session's next end is recorded again.
     const recorded = delivery.attempts.some(
-        (a) => a.attempt === binding.attempt,
+        (a) => a.attempt === binding.attempt && !a.resumed,
       ),
       reported = outcomeOf(binding),
       // A timed wait keeps its attempt, and so its lane, until the guard
@@ -1634,7 +1749,11 @@ export async function reconcileDeliveries(
       // it for a second vanish's checkpoint.
       turnEnded =
         open && binding.status === "idle" && binding.source === "tick",
-      head = turnEnded || vanished ? await worktreeHead(store, taskId) : null,
+      quotaEnd = result?.outcome === "quota" && !recorded,
+      head =
+        turnEnded || vanished || quotaEnd
+          ? await worktreeHead(store, taskId)
+          : null,
       continues =
         delivery.continues?.slot === binding.slot ? delivery.continues : null;
     if (result && !recorded) {
@@ -1648,6 +1767,7 @@ export async function reconcileDeliveries(
           ...(binding.skills ? { skills: binding.skills } : {}),
           ...result,
           ...(binding.report?.text ? { lastReport: binding.report.text } : {}),
+          ...(binding.fallback ? { fallback: binding.fallback } : {}),
           at,
         },
       ];
@@ -1676,6 +1796,8 @@ export async function reconcileDeliveries(
           : {}),
         updatedAt: at,
       };
+      if (result.outcome === "quota")
+        next = quotaEnded(next, binding, head, policy.continueAttempts, at);
     } else if (
       vanished &&
       !delivery.attempts.slice(delivery.retryFrom || 0).some((a) => a.vanished)
@@ -1794,6 +1916,21 @@ export async function reconcileDeliveries(
           title: `${taskId}: its session is gone`,
           text: `${next.cause}. Avoozl cannot tell whether it finished or was lost, so it has not started another.${next.decisionStage === "vanished" ? ` ${decisionText(next, now)?.next}` : ""}`,
           resume: `Open the session to check its worktree. To start a new attempt, retry ${taskId} from Conflicts (plans_task (action: retry)).`,
+        });
+        next = { ...next, decisionNotifiedAt: at };
+      }
+      if (
+        next.state === "decision" &&
+        !next.decisionNotifiedAt &&
+        result?.outcome === "quota"
+      ) {
+        notify.push({
+          channel: "decision",
+          task: taskId,
+          slot: binding.slot,
+          title: `${taskId}: its usage limit came back without progress`,
+          text: `${next.cause}. ${decisionText(next, now)?.next ?? ""}`.trim(),
+          resume: `Retry ${taskId} (plans_task (action: retry)) once the limit resets, or set a fallback in Settings › Models.`,
         });
         next = { ...next, decisionNotifiedAt: at };
       }
@@ -2440,6 +2577,16 @@ function workerExecutor(
   return roleRun("worker", { config, task, repository });
 }
 
+// A fallback attempt starts from the worktree's head as the quota step read
+// it (§D8).
+function fallbackNotes(leaf: BriefLeaf) {
+  const fallback = fallbackOf(leaf);
+  if (!fallback) return [];
+  return [
+    `This attempt runs on ${fallback.harness} because ${fallback.from} hit its usage limit. Start from the worktree's HEAD${fallback.head ? `, commit ${fallback.head}` : ""}: read \`git log\` and \`git status\` there first.`,
+  ];
+}
+
 function composeLeafBrief(
   store: Store,
   data: Snapshot,
@@ -2457,6 +2604,7 @@ function composeLeafBrief(
       notes: [
         ...blockerNotes(data, task),
         ...specTextNotes(store, task, repository),
+        ...fallbackNotes(leaf),
       ],
       findings: openFindings(delivery),
     };
@@ -2557,6 +2705,13 @@ export function roundStarts(
   );
 }
 
+// The fallback this leaf's attempt runs on, or null: only the attempt the
+// quota step opened it for (§D8).
+const fallbackOf = (leaf: Pick<ReadyLeaf, "attempt" | "delivery">) => {
+  const next = leaf.delivery?.fallbackNext;
+  return next?.attempt === leaf.attempt ? next : null;
+};
+
 // One worker start per leaf that gets a free worker lane and whose brief the
 // content rules allow. `round` adds text after a leaf's brief.
 function leafStarts(
@@ -2579,7 +2734,12 @@ function leafStarts(
         lanes.taken,
       );
     if (lanes && !lane) return [];
-    const run = workerExecutor(leaf.task, leaf.repository, options.config),
+    // After a quota limit, the attempt the quota step opened runs on the
+    // fallback harness (§D8).
+    const fallback = fallbackOf(leaf),
+      run = fallback
+        ? harnessExecutor(fallback.harness)
+        : workerExecutor(leaf.task, leaf.repository, options.config),
       added = round(leaf, run.executor);
     const brief = [
       leafBrief(store, data, leaf, { executor: run.executor }),
@@ -2607,6 +2767,15 @@ function leafStarts(
         // harness its pin or Settings › Models names, else its repository's
         // (R98.3, R98.4); other roles move in Phase 49.
         ...run,
+        ...(fallback
+          ? {
+              fallback: {
+                from: fallback.from,
+                harness: fallback.harness,
+                at: fallback.at,
+              },
+            }
+          : {}),
         // A local worker opens with `project: false` (R88.2, §4.26 Work): its
         // brief names the worktree, so the sidebar folder needs no project
         // directory.
