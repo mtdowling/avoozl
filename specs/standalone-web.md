@@ -28,8 +28,8 @@ no tunnel, relay, share link, reverse proxy support or TLS.
    Kiro Crew's `AppApiProvider` with the app's name and version, the allowed
    API paths from `app.json`, a navigate function and a notify function.
 4. The entry SHALL add the CSRF header (SW4.6) to requests for the server
-   origin, `http://127.0.0.1:<port>`, and change nothing else, so a non-2xx
-   reply reaches a view as in Kiro Crew.
+   origin (`127.0.0.1` or `localhost` at its port), and change nothing else,
+   so a non-2xx reply reaches a view as in Kiro Crew.
 5. Navigate SHALL move between paths under `/apps/avoozl` with the History
    API, open the Start a session dialog (SW7) for a path under `/chat`, and
    otherwise do nothing and log one line.
@@ -78,7 +78,8 @@ no tunnel, relay, share link, reverse proxy support or TLS.
    token in that file or any log.
 6. A test on Linux, macOS and Windows SHALL check the listening address is
    `127.0.0.1` and no other.
-7. `avoozl link` SHALL be refused in a `process` child (`AVOOZL_CHILD=1`).
+7. `avoozl link` SHALL be refused in a `process` child (`AVOOZL_CHILD=1`),
+   as a person-only command.
 
 #### Requirement SW4: The owner signs in with a one-time link
 
@@ -181,10 +182,11 @@ no tunnel, relay, share link, reverse proxy support or TLS.
 1. Unless the machine configuration sets `serve.enabled: false`, each tick
    SHALL start the server detached when it is not running, restart it after
    it exits, stop it when the setting is `false` or the port changed, and
-   record its pid, start time and port (machine-server MS3.4). No machine
-   file or `serve` block gets the page; a file that does not parse or a bad
+   record its pid, start time and port. A machine with no config file or no
+   `serve` block SHALL get the page; a file that does not parse or a bad
    `serve` value starts none. `.avoozl.json` SHALL refuse the keys.
-2. The server SHALL print no link; the owner runs `avoozl link`.
+2. The server SHALL print no link; the owner runs `avoozl link` at that
+   machine's own shell.
 3. `avoozl status` SHALL show whether the page is on and running, its
    origin, and `avoozl link`. A server that cannot start, such as on a taken
    port, SHALL record why in `serve.json` and exit; status and **Settings ›
@@ -245,10 +247,8 @@ no tunnel, relay, share link, reverse proxy support or TLS.
 
 ### D1. Shape
 
-The page is built twice: against the host SDK as externals for Kiro Crew,
-and with Kiro Crew's parts, React and the icons bundled for the page server
-(`src/app/serve/serve-server.ts`). Both servers hand each request to one
-dispatch (D4).
+The page server is `src/app/serve/serve-server.ts`; both servers hand each
+request to one dispatch (D4).
 
 ### D2. The host shim
 
