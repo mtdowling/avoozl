@@ -68,6 +68,7 @@ import {
   syncBase,
 } from "../landing/pr-landing.ts";
 import { isDirectLanding, queueDirect } from "../landing/direct-landing.ts";
+import { withdrawLanding } from "../landing/landing-queue.ts";
 import { integrationBranchOf } from "../epics/integration-branch.ts";
 import { specBase } from "../specs/spec-base.ts";
 import { labelHolds, stoppedSpecIds } from "../specs/label-filters.ts";
@@ -3333,6 +3334,88 @@ export async function rebaseForIntegration(
   };
 }
 
+// A queued pull request whose base moved keeps its place in the landing
+// queue (§4.23): the base merges into its worktree, and when that leaves the
+// change as it was, the merged head is pushed to the same pull request and
+// takes the queued entry's place. Its reviews stand (`sameChange`), while
+// Avoozl's checks and GitHub's run again on that exact head; the queue waits
+// for both. A merge that changed the change withdraws the entry, and the
+// head is judged again before it queues. A conflict, or no move, is left to
+// the path after (`stillQueued`). Returns whether it handled the delivery.
+async function keepQueuePlace(
+  store: Store,
+  {
+    delivery,
+    repository,
+    worktree,
+    task,
+    at,
+  }: {
+    delivery: Delivery;
+    repository: Repository;
+    worktree: Worktree;
+    task: Task;
+    at: string;
+  },
+) {
+  const queued = (delivery.landing as { commit?: string } | undefined)?.commit;
+  if (!queued || !delivery.commit || queued !== delivery.commit) return false;
+  let rebased: Awaited<ReturnType<typeof rebaseForIntegration>>;
+  try {
+    rebased = await rebaseForIntegration(repository, worktree, queued);
+  } catch {
+    return false;
+  }
+  if (!rebased) return false;
+  const moved = {
+      ...delivery,
+      state: "done",
+      commit: rebased.head,
+      rebases: [
+        ...(delivery.rebases || []),
+        {
+          from: delivery.commit,
+          to: rebased.head,
+          onto: rebased.onto,
+          sameChange: rebased.sameChange,
+          at,
+        },
+      ],
+      updatedAt: at,
+    },
+    withdraw = () =>
+      withdrawLanding(
+        store,
+        {
+          repositoryId: repository.id,
+          base: repository.baseBranch || "main",
+          key: delivery.taskId,
+        },
+        "base-moved",
+      );
+  if (!rebased.sameChange) {
+    withdraw();
+    store.transaction(() => store.put("task_deliveries", moved));
+    return true;
+  }
+  try {
+    const next = await queuePullRequest(store, {
+      delivery: moved,
+      repository,
+      worktree,
+      task,
+      at,
+      workspaceRoot: contentBinding(store)?.workspaceRoot ?? null,
+    });
+    store.transaction(() => store.put("task_deliveries", next));
+  } catch {
+    // The push was refused: the merged head is judged and queued again.
+    withdraw();
+    store.transaction(() => store.put("task_deliveries", moved));
+  }
+  return true;
+}
+
 // Whether a clean merge of `target` into `commit` left the task's own change
 // as it was: its diff from where it forked equals the new head's diff from
 // `target`, hunk positions aside. Any doubt reads as changed.
@@ -3406,6 +3489,17 @@ export async function integrateVerified(
       // waits unless its base moved.
       if (viaPullRequest || viaDirect) {
         await syncBase(repository).catch(() => null);
+        if (
+          viaPullRequest &&
+          (await keepQueuePlace(store, {
+            delivery,
+            repository,
+            worktree,
+            task,
+            at,
+          }))
+        )
+          continue;
         if (await stillQueued(store, { delivery, repository })) continue;
       }
       const rebased = await rebaseForIntegration(
