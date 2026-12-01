@@ -194,6 +194,7 @@ export function enqueueLanding(
     spec = null,
     source = null,
     pr = null,
+    keepPlace = false,
   }: QueueRef & {
     key: string;
     commit: string;
@@ -201,6 +202,9 @@ export function enqueueLanding(
     spec?: string | null;
     source?: QueueEntry["source"];
     pr?: number | null;
+    // A queued key takes the new commit and keeps its place, as when its
+    // pull request's branch merged the moved base in.
+    keepPlace?: boolean;
   },
   { now = Date.now() } = {},
 ) {
@@ -211,7 +215,17 @@ export function enqueueLanding(
   return store.transaction(() => {
     const id = entryId(repositoryId, base, key),
       existing = store.get<QueueEntry>(TABLE, id);
-    if (existing?.state === "queued") return existing;
+    if (existing?.state === "queued") {
+      if (!keepPlace || existing.commit === commit) return existing;
+      const { waiting: _waiting, ...kept } = existing;
+      return store.put<QueueEntry>(TABLE, {
+        ...kept,
+        commit,
+        tasks: [...tasks],
+        ...(source ? { source } : {}),
+        ...(pr ? { pr } : {}),
+      });
+    }
     const seq =
       Math.max(0, ...store.list<QueueEntry>(TABLE).map((e) => e.seq ?? 0)) + 1;
     return store.put<QueueEntry>(TABLE, {
