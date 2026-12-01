@@ -88,6 +88,8 @@ export type ChildRow = {
   pid: number | null;
   process_started: string | null;
   log_file: string | null;
+  // The log's size when the last run started: that run's output begins here.
+  log_start: number | null;
   exit_file: string | null;
   exit_code: number | null;
   error: string | null;
@@ -219,6 +221,8 @@ export function openSupervisorDatabase(stateDirectory: unknown) {
     db.exec("ALTER TABLE children ADD COLUMN runs INTEGER NOT NULL DEFAULT 0");
   if (!columns.has("result"))
     db.exec("ALTER TABLE children ADD COLUMN result TEXT");
+  if (!columns.has("log_start"))
+    db.exec("ALTER TABLE children ADD COLUMN log_start INTEGER");
   ensurePassTable(db);
   return db;
 }
@@ -1209,6 +1213,7 @@ export function openSupervisor({
         ),
       });
       const out = fs.openSync(log, "a", 0o600);
+      const logStart = fs.fstatSync(out).size;
       let child: ChildProcess;
       try {
         child = spawn(
@@ -1245,6 +1250,7 @@ export function openSupervisor({
           pid: child.pid,
           process_started: started,
           log_file: log,
+          log_start: logStart,
           exit_file: exitFile,
           exit_code: null,
           result: null,

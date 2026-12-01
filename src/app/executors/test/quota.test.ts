@@ -3,6 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseHarnessDefinition } from "../harness-definitions.ts";
 import { quotaOf } from "../process.ts";
@@ -66,9 +68,9 @@ const example = (quota: unknown) => ({
 });
 
 test("the shipped definitions carry the D7 quota values", () => {
-  for (const [name, path] of Object.entries(DEFINITIONS))
+  for (const [name, json] of Object.entries(DEFINITIONS))
     assert.deepEqual(
-      shipped(path).quota,
+      shipped(json).quota,
       TABLE[name as keyof typeof TABLE],
       name,
     );
@@ -107,9 +109,9 @@ test("parseHarnessDefinition refuses a bad quota, naming the key", () => {
 });
 
 test("each fixture matches its definition and each plain failure none", () => {
-  const all = Object.entries(DEFINITIONS).map(([name, path]) => ({
+  const all = Object.entries(DEFINITIONS).map(([name, json]) => ({
     name,
-    definition: shipped(path),
+    definition: shipped(json),
   }));
   for (const { name, definition } of all) {
     assert.ok(quotaOf(definition, fixture(name), failed), name);
@@ -143,8 +145,30 @@ test("the tail is read only while working or after a failed exit", () => {
   assert.equal(read("exited 0", "done"), null);
   assert.equal(read("exited 0", "blocked"), null);
   assert.equal(read("gone"), null);
+  // A refusal before the run never ran, and keeps the earlier log.
+  assert.equal(read("exited -1"), null);
   assert.equal(quotaOf(definition, null, failed), null);
   assert.equal(quotaOf(definition, fixture("missing"), failed), null);
+});
+
+test("an earlier run's quota line in the same log never counts", (t) => {
+  // One log holds every run of a session: run 1 hit the limit, the resumed
+  // run 2 works or fails for a plain reason.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "avoozl-quota-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const log = path.join(folder, "log");
+  const first = fs.readFileSync(fixture("claude-code"));
+  fs.writeFileSync(log, first);
+  fs.appendFileSync(log, fs.readFileSync(fixture("claude-code.plain")));
+  const definition = shipped("claude-code.json");
+  const logStart = first.length;
+  for (const status of ["working", "exited 1"])
+    assert.equal(quotaOf(definition, log, { status, logStart }), null, status);
+  // Run 1's own read still sees its limit.
+  assert.ok(quotaOf(definition, log, { status: "exited 1", logStart: 0 }));
+  // A run 2 that hits the limit again is one.
+  fs.appendFileSync(log, first);
+  assert.ok(quotaOf(definition, log, { status: "working", logStart }));
 });
 
 test("no quota key, and a kirocrew session, never have a quota state", () => {

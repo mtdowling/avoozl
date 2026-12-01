@@ -42,17 +42,19 @@ interface Definition {
   home?: string;
 }
 
-export function readTail(file: string, bytes: number) {
+// The last `bytes` of a file, never before byte `from`.
+export function readTail(file: string, bytes: number, from = 0) {
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, "r");
     const size = fs.fstatSync(fd).size;
-    const length = Math.min(size, bytes);
+    const start = Math.max(size - bytes, Math.min(from, size), 0);
+    const length = size - start;
     const buffer = Buffer.alloc(length);
-    fs.readSync(fd, buffer, 0, length, size - length);
+    fs.readSync(fd, buffer, 0, length, start);
     // A cut at the front may split a line; drop that partial line.
     const text = buffer.toString("utf8");
-    return length < size ? text.slice(text.indexOf("\n") + 1) : text;
+    return start > from ? text.slice(text.indexOf("\n") + 1) : text;
   } catch {
     return null;
   } finally {

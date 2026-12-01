@@ -326,10 +326,13 @@ function turnEnded(
 const QUOTA_BYTES = 64 * 1024;
 
 // A child as quotaOf reads it: its executor status ("working",
-// "exited <code>", "gone") and, once exited, its childResult.
+// "exited <code>", "gone"), once exited its childResult, and the log's
+// size when its last run started (the child row's log_start). One log
+// holds every run of a session, so an earlier run's line never counts.
 export interface QuotaStatus {
   status: string;
   result?: { state?: string | null; problem?: string | null } | null;
+  logStart?: number | null;
 }
 
 const fieldOf = (value: unknown, dotted: string) =>
@@ -357,24 +360,25 @@ function resetTime(text: string | undefined) {
 // stalled-workers D7: the quota limit the harness's own output shows, or
 // null. Read only while the child works, or after it exited non-zero or
 // with no result file; an exit 0 with a `done` result never is one. A
+// refusal before the run (`exited -1`) never ran, so it is not one. A
 // definition with no `quota` key, and a kirocrew session, which has no
 // definition, never have a quota state. `log` is the child's log file.
 export function quotaOf(
   definition: Readonly<HarnessDefinition> | null | undefined,
   log: string | null | undefined,
-  { status, result }: QuotaStatus,
+  { status, result, logStart }: QuotaStatus,
 ): { resetAt: string | null } | null {
   const quota = definition?.quota;
   if (!quota || !log) return null;
   const exited = /^exited (-?[0-9]+)$/.exec(status);
+  const code = exited ? Number(exited[1]) : null;
   const readable =
     status === "working" ||
-    (exited &&
-      (Number(exited[1]) !== 0 ||
-        !result ||
-        result.problem === NO_RESULT_FILE));
+    (code !== null &&
+      code !== -1 &&
+      (code !== 0 || !result || result.problem === NO_RESULT_FILE));
   if (!readable || result?.state === "done") return null;
-  const text = readTail(log, QUOTA_BYTES);
+  const text = readTail(log, QUOTA_BYTES, logStart ?? 0);
   if (!text) return null;
   const matches = (value: unknown, { field, pattern }: QuotaField) => {
     const found = fieldOf(value, field);
