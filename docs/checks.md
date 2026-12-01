@@ -90,8 +90,8 @@ functions or import it, the tests that read a changed helper or data file by
 name, and every test for a package, CI or script change. It diffs from
 `AVOOZL_START`, or from the merge base with `origin/main` when that is newer,
 so a merge of main into the task branch adds nothing to the run. A local run
-uses one fewer test file at a time than the machine has cores, whatever
-its load.
+gives the machine's load back its cores but keeps at least half of them for
+test files.
 
 ## Local checks
 
