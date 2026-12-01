@@ -777,24 +777,25 @@ specs.
   - With no usable fallback, the primary's session gets a continue at the reset time or `quotaRetryMinutes` after the exit when its definition has `resume`, else one new attempt after the guard
   - A quota retry or fallback with no progress counts against `continueAttempts`
   - **Stop and fall back** stops a `quota-running` child and opens the fallback only after a later status read passes the guard
-- [ ] `stall-3.4` Test the quota states [SW9.1] (§D12)
-  - `worker-state.test.ts` reaches `quota-fallback`, `quota-retry`, each `quota-refused` refusal, and `quota-running` with and without a fallback
-  - Each test reads the state's text and asserts the tick's action, and one test finds exactly one active worker through a fallback
 
-### Phase 4: The view and the docs
+### Phase 4: Quota tests, the view and the docs
 
-- [ ] `stall-4.1` Show each state in In flight [SW1.1, SW1.5, SW1.6] (§D3, §D10)
-  - `deliveryView` sends `workerState` on each session, and a row for each task in `quota` with no live session
-  - `InFlightRow` shows the chip, `{label} · {elapsed}`, and the cause and next action, with the fallback line on a row that ran on a fallback
-  - **Stop and fall back** shows on `quota-running` rows with a usable fallback
-  - A phone-width test in `hosts/kirocrew/ui/test/` renders one row per state at 320px with no horizontal scroll and no cut-off text
-  - A test finds the chip's colors only in `TONE` and no animation or transition in the row's styles
-- [ ] `stall-4.2` Use the same words in `avoozl lanes` and Needs you [SW1.3] (§D10)
-  - `avoozl lanes` prints each lane's state as `{label} · {elapsed} · {cause} {next}`
-  - Needs you rows of stage `turns`, a second vanish and a refused fallback show the text of `workerStateText`
-- [ ] `stall-4.3` Document continues, gone sessions and quota limits (§D11)
-  - `docs/delivery.md` has "Time boxes and continues" and a "Quota limits" section with the fallback rule and the §D7 table
-  - `docs/glossary.md` defines turn ended, continue, checkpoint and fallback harness
+- [ ] `stall-4` Test the quota states, show them and document them (**PARALLEL**)
+  - [ ] `stall-3.4` Test the quota states [SW9.1] (§D12)
+    - `worker-state.test.ts` reaches `quota-fallback`, `quota-retry`, each `quota-refused` refusal, and `quota-running` with and without a fallback
+    - Each test reads the state's text and asserts the tick's action, and one test finds exactly one active worker through a fallback
+  - [ ] `stall-4.1` Show each state in In flight [SW1.1, SW1.5, SW1.6] (§D3, §D10)
+    - `deliveryView` sends `workerState` on each session, and a row for each task in `quota` with no live session
+    - `InFlightRow` shows the chip, `{label} · {elapsed}`, and the cause and next action, with the fallback line on a row that ran on a fallback
+    - **Stop and fall back** shows on `quota-running` rows with a usable fallback
+    - A phone-width test in `hosts/kirocrew/ui/test/` renders one row per state at 320px with no horizontal scroll and no cut-off text
+    - A test finds the chip's colors only in `TONE` and no animation or transition in the row's styles
+  - [ ] `stall-4.2` Use the same words in `avoozl lanes` and Needs you [SW1.3] (§D10)
+    - `avoozl lanes` prints each lane's state as `{label} · {elapsed} · {cause} {next}`
+    - Needs you rows of stage `turns`, a second vanish and a refused fallback show the text of `workerStateText`
+  - [ ] `stall-4.3` Document continues, gone sessions and quota limits (§D11)
+    - `docs/delivery.md` has "Time boxes and continues" and a "Quota limits" section with the fallback rule and the §D7 table
+    - `docs/glossary.md` defines turn ended, continue, checkpoint and fallback harness
 
 ### Phase 5: Timed waits
 
