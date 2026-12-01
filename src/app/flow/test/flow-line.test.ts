@@ -13,7 +13,7 @@ import {
   watchLine,
 } from "../flow-line.ts";
 import { runLocalChecks } from "../flow-checks.ts";
-import { deferredLineRun, lineRuns } from "../line-runs.ts";
+import { deferredLineRun, lineRuns, runNextLineRun } from "../line-runs.ts";
 import { drainCheckRuns } from "../../delivery/check-runs.ts";
 import { planCheckRuns } from "../../delivery/delivery.ts";
 import { deliveryWorkspace, git, leaf } from "../../test/delivery-fixture.ts";
@@ -216,6 +216,46 @@ test("the tick's line watch asks the check runner for its runs and judges them o
   const before = JSON.stringify(lineRuns(s.store));
   await watchLine(s.store, s.config, { run: deferredLineRun(s.store) });
   assert.equal(JSON.stringify(lineRuns(s.store)), before);
+});
+
+test("the runner runs one line check at a time, so a task's checks are not held behind them all", async (t) => {
+  // Nearby inputs: a second queued line run, left for the next call, and
+  // an empty queue, which runs nothing.
+  const s = setup(t, [leaf("a1")]),
+    repository = storedRow<Repository>(s.store, "repositories", "app"),
+    ran: string[] = [];
+  for (const [commit, at] of [
+    ["c1", "2026-12-01T14:55:00Z"],
+    ["c2", "2026-12-01T15:48:00Z"],
+  ])
+    s.store.put("flow_records", {
+      id: `line-run:app:${commit}`,
+      kind: "line-run",
+      repositoryId: "app",
+      commit,
+      state: "queued",
+      wants: [{ argv: ["node", "check.mjs"], n: 0 }],
+      results: {},
+      queuedAt: at,
+    });
+  const run = async (_r: unknown, commit: string) => {
+    ran.push(commit);
+    return { exitCode: 0, durationMs: 1, tail: "" };
+  };
+  assert.equal(await runNextLineRun(s.store, repository, { run }), true);
+  assert.deepEqual(ran, ["c1"]);
+  assert.deepEqual(
+    lineRuns(s.store)
+      .map((r) => [r.commit, Object.keys(r.results).length])
+      .sort(),
+    [
+      ["c1", 1],
+      ["c2", 0],
+    ],
+  );
+  assert.equal(await runNextLineRun(s.store, repository, { run }), true);
+  assert.equal(await runNextLineRun(s.store, repository, { run }), false);
+  assert.deepEqual(ran, ["c1", "c2"]);
 });
 
 test("a cron tick finishes while the line's check runs, and leaves the run queued", async (t) => {
