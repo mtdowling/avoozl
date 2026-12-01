@@ -132,7 +132,7 @@ test("the brief lists every member in order with its done bullets and its report
       task: found(data.tasks.find((task) => task.id === "r-1")),
       repository: found(store.get("repositories", "app")),
       attempt: 1,
-      delivery: undefined,
+      delivery: null,
     });
   assert.match(brief, /serial run of 3 tasks/);
   for (const [i, id] of ids.entries()) {

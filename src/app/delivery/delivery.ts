@@ -25,6 +25,7 @@ import {
   claimOf,
   heldTaskIds,
   type ClaimGitHub,
+  type LeaseMember,
 } from "../workers/claims.ts";
 import {
   boxStart,
@@ -3352,10 +3353,12 @@ export function reviewBrief(
     claim = null,
     since = null,
     cliReport = null,
+    members = [],
   }: {
     claim?: string | null;
     since?: string | null;
     cliReport?: CliReport | null;
+    members?: LeaseMember[];
   } = {},
 ) {
   const worktree = detachedWorktree(
@@ -3395,6 +3398,12 @@ export function reviewBrief(
     `Focus: ${role.focus}`,
     ...own.text,
     checksLine(repository),
+    ...(members.length
+      ? [
+          "",
+          `This commit is a serial run of ${members.length + 1} tasks: ${task.id} and ${members.map((m) => `${m.id} (${m.task})`).join(", ")}. Review the whole diff as one, and begin each finding's text with the ID of the task it concerns.`,
+        ]
+      : []),
     "",
     `1. Run \`git -C ${repository.root} worktree add --detach ${worktree} ${commit}\`, and work only there. Confirm \`git rev-parse HEAD\` prints ${commit}.`,
     `2. Review the task's change (\`git diff $(git merge-base ${base} HEAD) HEAD\`) with the code around it and its callers, and try to defeat it.${since ? ` You last reviewed ${since}: read \`git log ${since}..HEAD --stat\` and judge each open finding below against what changed.` : ""} Run only the tests a finding needs; Avoozl runs the repository's checks on this commit itself. Edit, commit, merge, and push nothing.`,
@@ -3600,6 +3609,7 @@ export function planReviewDispatches(
                     workspace: contentBinding(store)?.workspaceRoot ?? null,
                   }
                 : null,
+              members: runMembers(store, repository, task),
             },
           ),
           "brief.review",
