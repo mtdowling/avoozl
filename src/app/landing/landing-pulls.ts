@@ -521,8 +521,29 @@ export function pullSteps({
     async check(candidate, [entry]) {
       if (!entry) return fail("Pull request landing takes one portion.", 500);
       const now = settled(),
-        { pull } = now,
-        { required, results } = await headChecks(candidate, entry.base);
+        { pull } = now;
+      // A head that kept its place after a base merge waits for Avoozl's own
+      // checks on it (§4.23): each task's delivery is verified at the
+      // commit it queued.
+      if (
+        store &&
+        taskIds(entry).some((id) => {
+          const delivery = store.get<{
+            state?: string;
+            commit?: string;
+            landing?: { commit?: string };
+          }>("task_deliveries", id);
+          return (
+            delivery &&
+            !(
+              delivery.state === "verified" &&
+              delivery.landing?.commit === delivery.commit
+            )
+          );
+        })
+      )
+        return { wait: true, reason: "checks", checks: [] };
+      const { required, results } = await headChecks(candidate, entry.base);
       if (!required.length)
         return {
           ok: false,
