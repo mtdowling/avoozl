@@ -577,6 +577,35 @@ test("a base failure of a check that never passed on main holds the task and sto
   );
 });
 
+test("a new stop makes its own fix task when the last one was archived", async (t) => {
+  const s = setup(t, [leaf("a1"), leaf("c2")]);
+  s.store.mutate("Add an archived fix task", (data) => {
+    data.tasks.push({
+      ...leaf("old.fix-1"),
+      flowFix: { stop: "s0" },
+      archivedAt: "2026-11-25T03:54:59Z",
+    });
+  });
+  s.store.put("flow_stops", {
+    id: "s0",
+    repositoryId: "app",
+    check: "node check.mjs",
+    branch: "main",
+    scope: "dependents",
+    openedAt: "2026-11-24T00:00:00Z",
+    closedAt: "2026-11-25T00:00:00Z",
+    fixTaskId: "old.fix-1",
+  });
+  s.integrated(s.land("c2", "c2.txt"));
+  await watchLine(s.store, s.config);
+  s.land("a1", "broken");
+  await watchLine(s.store, s.config);
+  const stop = s.store
+    .list<LineStop>("flow_stops")
+    .find((x) => x.id !== "s0" && !x.closedAt);
+  assert.equal(found(stop).fixTaskId, "a1.fix-1");
+});
+
 test("an open stop on a check that never passed on main closes, and its unstarted fix task goes", async (t) => {
   const s = setup(t, [leaf("old")]);
   s.land("old", "broken");
