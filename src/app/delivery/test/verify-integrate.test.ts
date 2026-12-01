@@ -56,7 +56,7 @@ const tick = (ops: Operations, slots: string[] = []) =>
   });
 
 test("a reviewer is asked to check in, then retried, so the graph never hangs", async (t) => {
-  // Nearby inputs: idle for less than checkInMinutes, a tick without a roster,
+  // Nearby inputs: idle for less than continueMinutes, a tick without a roster,
   // a reviewer the roster does not list, a working reviewer, one request per
   // interval, and the retry bound (a decision, not a hang).
   const { store, ops, root } = setup(t, {
@@ -71,8 +71,8 @@ test("a reviewer is asked to check in, then retried, so the graph never hangs", 
         retries: 1,
         // Long, so the check-ins below decide alone.
         timeboxMinutes: 10080,
-        checkInMinutes: 10,
-        missedCheckIns: 1,
+        continueMinutes: 10,
+        continueAttempts: 1,
         reviewers: [
           {
             id: "c",

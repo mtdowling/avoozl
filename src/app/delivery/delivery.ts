@@ -260,8 +260,12 @@ export interface DeliveryPolicy {
   concurrency: number;
   retries: number;
   timeboxMinutes: number;
-  checkInMinutes: number;
-  missedCheckIns: number;
+  continueMinutes: number;
+  continueMaxMinutes: number;
+  continueAttempts: number;
+  stallMinutes: number;
+  waitMaxHours: number;
+  quotaRetryMinutes: number;
   reviewRounds: number;
   agent: string;
   model?: string;
@@ -338,8 +342,12 @@ export const DELIVERY_DEFAULTS = Object.freeze({
   concurrency: 1,
   retries: 2,
   timeboxMinutes: 240,
-  checkInMinutes: 15,
-  missedCheckIns: 3,
+  continueMinutes: 2,
+  continueMaxMinutes: 30,
+  continueAttempts: 3,
+  stallMinutes: 30,
+  waitMaxHours: 72,
+  quotaRetryMinutes: 60,
   reviewRounds: 3,
   agent: "kirocrew-worker",
 });
@@ -366,8 +374,12 @@ const bounded = (value: unknown, min: number, max: number): boolean =>
 const DELIVERY_LIMITS = Object.freeze({
   retries: [0, 10],
   timeboxMinutes: [1, 10080],
-  checkInMinutes: [1, 1440],
-  missedCheckIns: [0, 10],
+  continueMinutes: [1, 1440],
+  continueMaxMinutes: [1, 1440],
+  continueAttempts: [0, 10],
+  stallMinutes: [5, 1440],
+  waitMaxHours: [1, 720],
+  quotaRetryMinutes: [5, 1440],
   reviewRounds: [1, 10],
 });
 export const DELIVERY_KEYS = Object.freeze([
@@ -415,6 +427,16 @@ export function deliveryPolicy(
   for (const [key, [min, max]] of Object.entries(DELIVERY_LIMITS))
     if (delivery[key] !== undefined && !bounded(delivery[key], min, max))
       throw Error(`delivery.${key} must be a whole number ${min}–${max}.`);
+  const continueMinutes = Number(
+      delivery.continueMinutes ?? DELIVERY_DEFAULTS.continueMinutes,
+    ),
+    continueMaxMinutes = Number(
+      delivery.continueMaxMinutes ?? DELIVERY_DEFAULTS.continueMaxMinutes,
+    );
+  if (continueMaxMinutes < continueMinutes)
+    throw Error(
+      `delivery.continueMaxMinutes (${continueMaxMinutes}) must be at least delivery.continueMinutes (${continueMinutes}).`,
+    );
   // `delivery.runner` was removed (worker-paths WP1.2): the tick is the only
   // dispatcher. "tick" is ignored; "crew-mode" holds the workspace until a
   // person lets the tick run it (crewModeHeld, WP1.3).
@@ -1412,7 +1434,7 @@ export function reconcileDeliveries(
   store: Store,
   policy: Pick<
     DeliveryPolicy,
-    "retries" | "timeboxMinutes" | "checkInMinutes" | "missedCheckIns"
+    "retries" | "timeboxMinutes" | "continueMinutes" | "continueAttempts"
   >,
   { script, now = Date.now() }: { script?: unknown; now?: number },
 ) {
