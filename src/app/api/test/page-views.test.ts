@@ -647,6 +647,43 @@ test("no Needs you row survives an archived, deleted or done task", async (t) =>
   }
 });
 
+test("Dismiss on a stopped delivery's session row works when the slot was reused", async (t) => {
+  const { store, ops } = graphFixture(t);
+  store.put("task_deliveries", {
+    id: "c",
+    taskId: "c",
+    state: "decision",
+    cause: "integration refused: Only a spec's task lands.",
+    attempts: [],
+  });
+  // A lane slot that a later task reused: the ended binding of c is stored
+  // under `<slot>#<boundAt>`, not under the slot.
+  store.put("session_bindings", {
+    id: "lane-1#2026-11-30T10:00Z",
+    slot: "lane-1",
+    taskId: "c",
+    role: "worker",
+    attempt: 1,
+    source: "tick",
+    boundAt: "2026-11-30T10:00Z",
+    status: "closed",
+  });
+  const staleRows = async () =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+      (item) => item.kind === "stale-session",
+    );
+  const [row] = await staleRows();
+  assert.equal(row?.slot, "lane-1");
+  const result = await ops.execute<{ settled: unknown[]; refused: unknown[] }>(
+    "conflicts.settle",
+    { action: "dismiss", items: [{ taskId: "c", slot: "lane-1" }] },
+    store.read().revision,
+  );
+  assert.deepEqual(result.refused, []);
+  assert.equal(result.settled.length, 1);
+  assert.deepEqual(await staleRows(), []);
+});
+
 test("delivery and conflicts views show local or the issue link", async (t) => {
   const { store, ops } = graphFixture(t);
   store.mutate("Put g in delivery with a decision", (data) => {
