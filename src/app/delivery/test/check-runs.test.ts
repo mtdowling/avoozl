@@ -12,7 +12,7 @@ import {
   runChecksAt,
   taskEnv,
 } from "../check-runs.ts";
-import { startCheckRunners } from "../check-runner.ts";
+import { runCheckRunner, startCheckRunners } from "../check-runner.ts";
 import { listSpans } from "../../flow/flow.ts";
 import {
   deliveryWorkspace,
@@ -152,6 +152,35 @@ test("the detached runner finishes checks after the tick path returns", async (t
     ranChecks = found(run.checks);
   assert.equal(run.state, "finished");
   assert.match(ranChecks[0].tail ?? "", /detached check done/);
+});
+
+test("the detached runner reads the workspace's check timeout", async (t) => {
+  // Nearby input: the tick hands the runner its workspace root.
+  const { root, store, ops } = deliveryWorkspace(t, {
+    prefix: "avoozl-checkrun-",
+    repository: { checks: [[node, "-e", "setTimeout(() => {}, 4000)"]] },
+    config: {
+      version: 1,
+      lanes: { local: 4 },
+      delivery: { retries: 1, reviewers: [] },
+      flow: { verify: { checkTimeoutSeconds: 1 } },
+    },
+  });
+  await workerDone(ops, "a", "w-1");
+  await tick(ops, ["w-1"]);
+  const dbPath = path.join(root, "workspace.sqlite"),
+    started: (string | null)[] = [];
+  startCheckRunners(store, {
+    dbPath,
+    start: (_db, _repository, _env, workspaceRoot) => {
+      started.push(workspaceRoot);
+      return 1;
+    },
+  });
+  assert.deepEqual(started, [root]);
+  await runCheckRunner(dbPath, "app", root);
+  const [run] = checkRuns(store);
+  assert.match(found(run.checks)[0].notRun ?? "", /timed out after 1 s/);
 });
 
 test("a landing's run on its merged head goes before first checks queued earlier", async (t) => {
