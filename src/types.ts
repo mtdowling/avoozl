@@ -44,6 +44,14 @@ export interface LabeledPull {
   event: { id: string; createdAt: string };
   pushed?: string[];
   runAnyway?: string;
+  // The run gate's hold (§D2): why, since when, and when the tick sent its
+  // first notice and its one reminder (stalled-work.ts heldPullNotices).
+  gate?: {
+    reason: string;
+    since: string;
+    notifiedAt?: string;
+    remindedAt?: string;
+  };
 }
 export interface Task {
   id: string;

@@ -1289,6 +1289,14 @@ export function conflictsView(
         ...ownership(task),
         title: task.title ?? task.id,
         detail: crewHoldText(task) ?? String(task.decision),
+        // A run gate hold opens when it held, and is overdue once its one
+        // reminder went (stalled-work.ts heldPullNotices).
+        ...(task.labeledPull?.gate
+          ? {
+              openedAt: task.labeledPull.gate.since,
+              ...(task.labeledPull.gate.remindedAt ? { overdue: true } : {}),
+            }
+          : {}),
       });
     // A tick taken out of tasks.md on the base branch, on a done task: it
     // stays done until a person says (spec-ticks.mjs).

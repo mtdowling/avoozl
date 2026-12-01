@@ -64,5 +64,14 @@ export const LIMITS = [
     max: 1440,
     help: 'Minutes to wait after a worker hits its usage quota, when the harness gives no reset time.',
   },
+  {
+    key: 'runGateRemindMinutes',
+    label: 'Remind about a held pull request after',
+    unit: 'minutes',
+    fallback: 60,
+    min: 5,
+    max: 1440,
+    help: 'Minutes an outside pull request may wait for your Run anyway before Avoozl notifies you again and marks it overdue in Needs you.',
+  },
 ] as const
 export type LimitKey = (typeof LIMITS)[number]['key']
