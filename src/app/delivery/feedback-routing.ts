@@ -396,7 +396,10 @@ export const itemKey = (row: Pick<FeedbackRow, "id">) =>
 // An item after `through` minus this window is delivered only when its key
 // is listed, as GitHub may show it late.
 export const MARK_WINDOW = 10 * 60_000;
-const markOf = (marks: FeedbackMark[] | undefined, source: FeedbackSource) =>
+const markOf = <M extends FeedbackMark>(
+  marks: M[] | undefined,
+  source: FeedbackSource,
+) =>
   marks?.find(
     (mark) => mark.source === source.kind && mark.number === source.number,
   );
@@ -419,10 +422,28 @@ export function markCovers(
 
 // The `Feedback:` lines after `sent` was delivered on top of `old`: each
 // source's `through` moves to its newest sent item, and its keys are those
-// inside the window. An old key stays while its old line's `through` is
-// inside the new window, as the line does not say its time.
-export function deliveredMarks(old: FeedbackMark[], sent: FeedbackRow[]) {
-  const marks = old.map((mark) => ({ ...mark, keys: [...mark.keys] }));
+// inside the window. A key's time comes from `sent` or `known` (the task's
+// other rows); a key with no known time stays while its old line's `through`
+// is inside the new window, as the line does not say its time. A sent item
+// with no time is left off, as no line can cover it.
+export function deliveredMarks(
+  old: FeedbackMark[],
+  sent: FeedbackRow[],
+  known: FeedbackRow[] = [],
+) {
+  const sourceOf = (source: FeedbackSource) =>
+      `${source.kind} ${source.number}`,
+    times = new Map(
+      [...known, ...sent].map((row) => [
+        `${sourceOf(row.source)} ${itemKey(row)}`,
+        Date.parse(row.at ?? ""),
+      ]),
+    ),
+    marks = old.map((mark) => ({
+      ...mark,
+      keys: [...mark.keys],
+      before: Date.parse(mark.through),
+    }));
   for (const row of sent) {
     const time = Date.parse(row.at ?? "");
     if (!Number.isFinite(time)) continue;
@@ -433,31 +454,31 @@ export function deliveredMarks(old: FeedbackMark[], sent: FeedbackRow[]) {
         number: row.source.number,
         through: row.at as string,
         keys: [],
+        before: -Infinity,
       };
       marks.push(mark);
     }
-    if (time > Date.parse(mark.through)) {
-      const start = time - MARK_WINDOW;
-      if (Date.parse(mark.through) <= start) mark.keys = [];
-      mark.through = row.at as string;
-    }
+    if (time > Date.parse(mark.through)) mark.through = row.at as string;
     mark.keys.push(itemKey(row));
   }
-  for (const mark of marks) {
-    const start = Date.parse(mark.through) - MARK_WINDOW,
-      times = new Map(
-        sent.map((row) => [itemKey(row), Date.parse(row.at ?? "")]),
-      );
-    mark.keys = [...new Set(mark.keys)].filter(
-      (key) => !((times.get(key) ?? Infinity) <= start),
-    );
-  }
-  return marks;
+  return marks.map(({ before, ...mark }) => {
+    const start = Date.parse(mark.through) - MARK_WINDOW;
+    return {
+      ...mark,
+      keys: [...new Set(mark.keys)].filter((key) => {
+        const time = times.get(`${mark.source} ${mark.number} ${key}`);
+        return Number.isFinite(time)
+          ? (time as number) > start
+          : before > start;
+      }),
+    };
+  });
 }
 
 // After a round is sent: renew the task's lease with `Feedback:` lines that
 // cover `sent`, then mark them delivered. The send comes first, so a failed
-// renewal throws and leaves them pending for the next holder (PF3.5).
+// renewal throws and leaves them pending for the next holder (PF3.5). A sent
+// item with no time stays pending, as no line can cover it.
 export async function recordDelivery(
   store: Store,
   github: ClaimGitHub,
@@ -466,22 +487,26 @@ export async function recordDelivery(
   sent: FeedbackRow[],
   now = Date.now(),
 ) {
-  const marks = await renewFeedback(
+  const known = store
+      .list<FeedbackRow>("pr_feedback")
+      .filter((row) => row.taskId === taskId),
+    marks = await renewFeedback(
       store,
       github,
       repository,
       taskId,
-      (old) => deliveredMarks(old, sent),
+      (old) => deliveredMarks(old, sent, known),
       now,
     ),
     deliveredAt = new Date(now).toISOString();
   store.transaction(() => {
     for (const row of sent)
-      store.put("pr_feedback", {
-        ...(store.get<FeedbackRow>("pr_feedback", row.id) ?? row),
-        state: "delivered",
-        deliveredAt,
-      });
+      if (Number.isFinite(Date.parse(row.at ?? "")))
+        store.put("pr_feedback", {
+          ...(store.get<FeedbackRow>("pr_feedback", row.id) ?? row),
+          state: "delivered",
+          deliveredAt,
+        });
   });
   return marks;
 }

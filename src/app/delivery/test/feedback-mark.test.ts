@@ -25,6 +25,8 @@ import {
 import {
   type FeedbackRow,
   keepFeedback,
+  deliveredMarks,
+  itemKey,
   markCovers,
   pendingFeedback,
   recordDelivery,
@@ -314,4 +316,52 @@ test("a failed renewal after a send leaves the items pending, so the next holder
   assert.deepEqual(marksOf(origin, 2), []);
   await keepFeedback(b.store, REPOSITORY, SOURCE, read(FIRST), COUNT, ROUTE);
   assert.equal(pendingFeedback(b.store, "p-2").length, 3);
+});
+
+test("on a busy source, keys older than the window leave the Feedback line round after round", () => {
+  // One comment every 5 minutes from 10:00, each sent in its own round.
+  const at = (i: number) =>
+      new Date(Date.parse("2026-11-25T10:00:00Z") + i * 300_000).toISOString(),
+    row = (i: number) =>
+      ({
+        id: `${REPOSITORY}#comment:${i}`,
+        source: SOURCE,
+        at: at(i),
+      }) as FeedbackRow,
+    rows: FeedbackRow[] = [];
+  let marks: FeedbackMark[] = [];
+  for (let i = 0; i < 12; i++) {
+    marks = deliveredMarks(marks, [row(i)], rows);
+    rows.push(row(i));
+    // Only the round's item and the one 5 minutes before it are inside the
+    // window; every older key is covered by time.
+    assert.deepEqual(
+      marks[0].keys,
+      i ? [`comment:${i - 1}`, `comment:${i}`] : ["comment:0"],
+    );
+    assert.equal(marks[0].through, at(i));
+  }
+  // A row this runner does not hold keeps its key while the old line's
+  // time is inside the new window.
+  assert.deepEqual(deliveredMarks(marks, [row(12)])[0].keys, [
+    "comment:10",
+    "comment:11",
+    "comment:12",
+  ]);
+});
+
+test("a sent item with no time stays pending, as no Feedback line can cover it", async (t) => {
+  const { origin, a } = await claimed(t),
+    [first, ...rest] = pendingFeedback(a.store, "p-2"),
+    untimed = { ...first, at: null };
+  a.store.put("pr_feedback", untimed);
+  await recordDelivery(a.store, a.github, REPOSITORY, "p-2", [
+    untimed,
+    ...rest,
+  ]);
+  assert.deepEqual(
+    pendingFeedback(a.store, "p-2").map((row) => row.id),
+    [untimed.id],
+  );
+  assert.equal(marksOf(origin, 1)[0].keys.includes(itemKey(untimed)), false);
 });
