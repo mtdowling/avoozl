@@ -52,6 +52,7 @@ import { lanesNeedsYou } from "../sessions/lane-sessions.ts";
 import { completeManual, reopenManual } from "../tasks/manual-tasks.ts";
 import { needsKirocrewItems } from "../tick/needs-kirocrew.ts";
 import { droppedBriefNeedsYou } from "../delivery/dropped-briefs.ts";
+import { scopeNeedsYou } from "../delivery/feedback-answers.ts";
 import {
   idleNeedsYou,
   unreadNeedsYou,
@@ -375,6 +376,7 @@ export const entries = [
         ...idleNeedsYou(store),
         ...untakenNeedsYou(store),
         ...droppedBriefNeedsYou(store),
+        ...scopeNeedsYou(store),
       );
       view.items.push(...diskNeedsYou(store));
       view.items.push(...updateNeedsYou(store, this.pluginOptions));

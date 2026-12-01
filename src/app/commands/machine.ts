@@ -17,6 +17,19 @@ import {
 import { probeHarness } from "../executors/harness-probe.ts";
 import { runCredentialHelper } from "../github/credential-helper.ts";
 
+// The JSON in the file an option names, or undefined with no option.
+function jsonFile(name: string, file: unknown): unknown {
+  if (typeof file !== "string") return undefined;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (thrown) {
+    const error = thrown as NodeJS.ErrnoException;
+    throw Error(
+      `--${name} must name a JSON file: ${error.code || error.message}`,
+    );
+  }
+}
+
 // A `process` child never makes an owner link for the page (MS3.2).
 function refuseChild(name: string) {
   if (process.env.AVOOZL_CHILD)
@@ -187,7 +200,7 @@ export const commands: Command[] = [
     help: [
       help(
         "hooks",
-        "runner report TASK_ID done|blocked|wait [--token T] [--text TEXT] [--until TIME] [--role review:ID --review FILE]",
+        "runner report TASK_ID done|blocked|wait [--token T] [--text TEXT] [--until TIME] [--feedback FILE] [--role review:ID --review FILE]",
         "Report from the task's worktree; a worker's or review's brief gives the token",
       ),
       help(
@@ -220,20 +233,17 @@ export const commands: Command[] = [
         // R88.2: matched by the report token and the worktree it runs in;
         // with no token, by the worktree of this command line's claim.
         const dbPath = requireDatabase();
-        // A review's verdict, findings and closures, as a JSON file.
-        let review = null;
-        if (typeof options.review === "string") {
-          try {
-            review = JSON.parse(fs.readFileSync(options.review, "utf8"));
-          } catch (thrown) {
-            const error = thrown as NodeJS.ErrnoException;
-            throw Error(
-              `--review must name a JSON file: ${error.code || error.message}`,
-            );
-          }
-          if (!review || typeof review !== "object" || Array.isArray(review))
-            throw Error("--review must hold a JSON object.");
-        }
+        // A review's verdict, findings and closures, and a worker's
+        // feedback answers, each as a JSON file.
+        const review = jsonFile("review", options.review),
+          feedback = jsonFile("feedback", options.feedback);
+        if (
+          review !== undefined &&
+          (!review || typeof review !== "object" || Array.isArray(review))
+        )
+          throw Error("--review must hold a JSON object.");
+        if (feedback !== undefined && !Array.isArray(feedback))
+          throw Error("--feedback must hold a JSON list of answers.");
         const store = new Store(dbPath);
         try {
           result = await reportByToken(store, localOperations(store), {
@@ -244,7 +254,8 @@ export const commands: Command[] = [
             text: typeof options.text === "string" ? options.text : undefined,
             until: options.until,
             ...(typeof options.role === "string" ? { role: options.role } : {}),
-            review,
+            review: (review ?? null) as Record<string, unknown> | null,
+            ...(feedback ? { feedback } : {}),
           });
         } finally {
           store.close();

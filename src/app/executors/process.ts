@@ -111,6 +111,7 @@ interface ProcessResult {
   report?: unknown;
   output?: string;
   outputValue?: unknown;
+  feedback?: unknown[];
 }
 // The operation a finished session reports through.
 type ReportOps = {
@@ -729,36 +730,36 @@ export async function finishProcessSession(
         (error, out) => (error ? reject(error) : resolve(out.trim())),
       ),
     );
-  // A wait (SW6.1): session.report checks the wake time and the reason. A
-  // child that exited cannot be told, so a refused wait is recorded blocked
-  // with the refusal, and the next attempt reads why.
-  if (result.state === "waiting")
-    return ops
-      .execute(
-        "session.report",
-        {
-          taskId: binding.taskId,
-          kind: "wait",
-          until: result.until,
-          text: result.text ?? "",
-        },
-        undefined,
-        asSession(),
-      )
+  // A child that exited cannot be told, so a report refused for one of its
+  // fields is recorded blocked with the refusal, and the next attempt reads
+  // why. Only a refused field (400); a wrong session or a store error stands.
+  const orBlocked = (input: Record<string, unknown>, what: string) =>
+    ops
+      .execute("session.report", input, undefined, asSession())
       .catch((error: unknown) => {
-        // Only a refused field (400); a wrong session or a store error stands.
         if ((error as { status?: number }).status !== 400) throw error;
         return ops.execute(
           "session.report",
           {
             taskId: binding.taskId,
             kind: "blocked",
-            text: `The wait report was refused: ${messageOf(error)}`,
+            text: `The ${what} was refused: ${messageOf(error)}`,
           },
           undefined,
           asSession(),
         );
       });
+  // A wait (SW6.1): session.report checks the wake time and the reason.
+  if (result.state === "waiting")
+    return orBlocked(
+      {
+        taskId: binding.taskId,
+        kind: "wait",
+        until: result.until,
+        text: result.text ?? "",
+      },
+      "wait report",
+    );
   const commit = result.state === "done" ? await head() : null;
   // A write worker's done with nothing committed since its base is refused,
   // as a runner's is: it is recorded blocked
@@ -795,6 +796,9 @@ export async function finishProcessSession(
           kind: "blocked",
           text: result.text || "The worker reported blocked.",
         };
+  // The answers to the feedback it was sent (feedback routing §D8).
+  if (result.feedback !== undefined)
+    return orBlocked({ ...input, feedback: result.feedback }, "feedback list");
   return ops.execute("session.report", input, undefined, {
     caller: cliReportCaller(binding),
   });
