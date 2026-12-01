@@ -31,18 +31,23 @@ import { temporaryDirectory } from "./temporary.ts";
 import { gitCheckout } from "./delivery-fixture.ts";
 import { loopOn } from "./fixtures.ts";
 import { SECRET, sign } from "./signed-principal.ts";
-import { found, type TickResult } from "./view-shapes.ts";
+import { found, type ConflictsView, type TickResult } from "./view-shapes.ts";
+import { workerState } from "../delivery/worker-state.ts";
+import { clock } from "../delivery/worker-state-text.ts";
 
 // A tick as these tests read it: what it held back and what it queued.
 type Tick = TickResult & {
   held?: unknown;
-  notify: { title: string; link?: string }[];
+  notify: { title: string; text?: string; link?: string }[];
 };
 // A task_deliveries row, for the fields read here.
 interface Delivery {
   state: string;
   cause?: unknown;
-  attempts?: { vanished?: boolean; outcome?: string }[];
+  decisionStage?: string;
+  checkpoint?: unknown;
+  continues?: unknown;
+  attempts?: { vanished?: boolean; outcome?: string; lastReport?: string }[];
 }
 
 // The tick starts and lands work only with the server loop on.
@@ -66,7 +71,7 @@ const leaf = (id: string): Task => ({
   repository: "app",
 });
 
-function setup(t: TestContext, tasks = [leaf("a")]) {
+function setup(t: TestContext, tasks = [leaf("a")], retries = 1) {
   const root = temporaryDirectory("avoozl-stock-"),
     checkout = gitCheckout(path.join(root, "app"));
   const store = new Store(path.join(root, "workspace.sqlite"));
@@ -83,7 +88,7 @@ function setup(t: TestContext, tasks = [leaf("a")]) {
     JSON.stringify({
       version: 1,
       lanes: { local: 4 },
-      delivery: { retries: 1 },
+      delivery: { retries },
     }),
   );
   return { store, ops: new Operations(store, { workspaceRoot: root }) };
@@ -182,6 +187,15 @@ const age = (store: Store, slot: string) =>
     statusAt: new Date(Date.now() - GONE_GRACE_MS - 1000).toISOString(),
   });
 
+const attemptCount = (store: Store) =>
+  store.get<Delivery>("task_deliveries", "a")?.attempts?.length ?? 0;
+// Let a gone session settle, then tick until the resume is dispatched.
+async function settleGone(ops: Operations, store: Store, slot: string) {
+  age(store, slot);
+  const resumed = (await cronTick(ops)).dispatch;
+  return resumed.length ? resumed : (await cronTick(ops)).dispatch;
+}
+
 test("a gone worker is resumed once, and a second vanish opens one decision", async (t) => {
   // Nearby inputs: a quiet session, its last report, the same session reading
   // live again, and the person's retry.
@@ -203,14 +217,9 @@ test("a gone worker is resumed once, and a second vanish opens one decision", as
     "gone within the grace opens nothing",
   );
   await status(ops, "avoozl_a", "idle");
-  assert.equal(
-    store.get<Delivery>("task_deliveries", "a")?.attempts?.length ?? 0,
-    0,
-  );
+  assert.equal(attemptCount(store), 0);
   await status(ops, "avoozl_a", "gone");
-  age(store, "avoozl_a");
-  let resumed = (await cronTick(ops)).dispatch;
-  if (!resumed.length) resumed = (await cronTick(ops)).dispatch;
+  const resumed = await settleGone(ops, store, "avoozl_a");
   assert.deepEqual(
     resumed.map((d) => [d.task, d.attempt]),
     [["a", 2]],
@@ -256,6 +265,90 @@ test("a gone worker is resumed once, and a second vanish opens one decision", as
   assert.deepEqual(
     retried.dispatch.map((d) => [d.task, d.attempt]),
     [["a", 3]],
+  );
+});
+
+const LIMITS = {
+  stallMinutes: 30,
+  continueMinutes: 5,
+  continueMaxMinutes: 60,
+  continueAttempts: 3,
+  quotaRetryMinutes: 30,
+};
+
+test("not listed waits out the grace, the resume is free, and a second vanish names the checkpoint", async (t) => {
+  // Nearby inputs: no retries left (retries 0), gone inside the grace, a
+  // last report on each attempt, and the Needs you row of the decision.
+  const { store, ops } = setup(t, [leaf("a")], 0);
+  const tree = await ops.execute<{ path: string }>("worktree.prepare", {
+    taskId: "a",
+  });
+  const report = (slot: string, text: string) =>
+    ops.execute(
+      "session.report",
+      { taskId: "a", kind: "progress", text },
+      undefined,
+      { caller: { sessionKey: "dashboard:" + slot } },
+    );
+  await bind(ops, "a", "avoozl_a");
+  await report("avoozl_a", "Halfway through the parser.");
+  await status(ops, "avoozl_a", "gone");
+  const missing = binding(store, "avoozl_a");
+  assert.deepEqual(workerState(missing, LIMITS, Date.now()), {
+    state: "not-listed",
+    since: new Date(Date.parse(missing.statusAt ?? "")).toISOString(),
+    nextAt: new Date(
+      Date.parse(missing.statusAt ?? "") + GONE_GRACE_MS,
+    ).toISOString(),
+  });
+  const early = await cronTick(ops);
+  assert.deepEqual(early.dispatch, [], "not listed starts nothing");
+  assert.equal(attemptCount(store), 0);
+
+  const resumed = await settleGone(ops, store, "avoozl_a");
+  assert.deepEqual(
+    resumed.map((d) => [d.task, d.attempt]),
+    [["a", 2]],
+    "the resume costs no retry",
+  );
+  const one = delivery(store);
+  assert.deepEqual(
+    one.attempts?.map((a) => [a.vanished, a.lastReport]),
+    [[true, "Halfway through the parser."]],
+  );
+  assert.equal(one.state, "failed");
+  assert.equal(one.continues, undefined, "nor a continue");
+
+  await bind(ops, "a", "avoozl_a2", 2);
+  // The executor bound the resume's start request.
+  for (const row of store.list<{ id: string }>("session_requests"))
+    store.put("session_requests", { ...row, state: "bound" });
+  await report("avoozl_a2", "Parser done; wiring the page.");
+  const reportAt = found(binding(store, "avoozl_a2").report?.at, "report at");
+  await status(ops, "avoozl_a2", "gone");
+  age(store, "avoozl_a2");
+  const decided = await cronTick(ops);
+  assert.deepEqual(decided.dispatch, []);
+  const head = git(tree.path, "rev-parse", "HEAD"),
+    stopped = delivery(store);
+  assert.deepEqual(
+    [stopped.state, stopped.decisionStage, stopped.checkpoint],
+    [
+      "decision",
+      "vanished",
+      { commit: head, report: "Parser done; wiring the page.", at: reportAt },
+    ],
+  );
+  const checkpoint = `Last checkpoint: commit ${head.slice(0, 7)}, report "Parser done; wiring the page." at ${clock(reportAt, { now: Date.now() })}.`;
+  assert.ok(decided.notify.some((n) => String(n.text).includes(checkpoint)));
+  const { items } = await ops.execute<ConflictsView>("conflicts.view", {});
+  const row = found(
+    items.find((item) => item.taskId === "a" && item.kind === "stale-session"),
+    "Needs you row",
+  );
+  assert.equal(
+    row.detail,
+    `The session disappeared twice without a report. ${checkpoint} Open the session or retry the task.`,
   );
 });
 
