@@ -13,7 +13,12 @@ import {
   watchLine,
 } from "../flow-line.ts";
 import { runLocalChecks } from "../flow-checks.ts";
-import { deferredLineRun, lineRuns, runNextLineRun } from "../line-runs.ts";
+import {
+  deferredLineRun,
+  type LineRecord,
+  lineRuns,
+  runNextLineRun,
+} from "../line-runs.ts";
 import { drainCheckRuns } from "../../delivery/check-runs.ts";
 import { planCheckRuns } from "../../delivery/delivery.ts";
 import { deliveryWorkspace, git, leaf } from "../../test/delivery-fixture.ts";
@@ -256,6 +261,37 @@ test("the runner runs one line check at a time, so a task's checks are not held 
   assert.equal(await runNextLineRun(s.store, repository, { run }), true);
   assert.equal(await runNextLineRun(s.store, repository, { run }), false);
   assert.deepEqual(ran, ["c1", "c2"]);
+});
+
+test("a line run for a head the watch moved past is dropped before it starts", async (t) => {
+  // Nearby inputs: a run already started and one with a result stay, and a
+  // second commit asked in the same watch is kept.
+  const s = setup(t, [leaf("a1")]),
+    repository = storedRow<Repository>(s.store, "repositories", "app"),
+    argv = ["node", "check.mjs"],
+    ask = (run: ReturnType<typeof deferredLineRun>, commit: string) =>
+      assert.rejects(run(repository, commit, argv), /queued/);
+  const first = deferredLineRun(s.store, Date.parse("2026-12-01T14:00:00Z"));
+  await ask(first, "old");
+  await ask(first, "started");
+  await ask(first, "read");
+  s.store.put("flow_records", {
+    ...storedRow<LineRecord>(s.store, "flow_records", "line-run:app:started"),
+    state: "running",
+  });
+  s.store.put("flow_records", {
+    ...storedRow<LineRecord>(s.store, "flow_records", "line-run:app:read"),
+    results: { x: { exitCode: 0, durationMs: 1, tail: "" } },
+  });
+  const later = deferredLineRun(s.store, Date.parse("2026-12-01T15:00:00Z"));
+  await ask(later, "head");
+  await ask(later, "bisect");
+  assert.deepEqual(
+    lineRuns(s.store)
+      .map((r) => r.commit)
+      .sort(),
+    ["bisect", "head", "read", "started"],
+  );
 });
 
 test("a cron tick finishes while the line's check runs, and leaves the run queued", async (t) => {

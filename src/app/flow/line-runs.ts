@@ -72,6 +72,17 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
       const current = store.get<LineRecord>("flow_records", id);
       const wants = current?.wants ?? [];
       if (wants.some((w) => keyOf(w.argv, w.n) === key)) return;
+      // The watch judges only the newest head, so a run an earlier watch
+      // asked for another commit, not yet started, is never read: drop it.
+      if (!current)
+        for (const old of lineRuns(store))
+          if (
+            old.repositoryId === repositoryId &&
+            old.state === "queued" &&
+            !Object.keys(old.results).length &&
+            old.queuedAt < new Date(now).toISOString()
+          )
+            store.remove("flow_records", old.id);
       store.put("flow_records", {
         id,
         kind: KIND,
