@@ -446,6 +446,8 @@ export async function queuePullRequest(
     ],
     source: landed,
     ...(task.labeledPull ? { pr: task.labeledPull.number } : {}),
+    // A queued pull request takes its new head in place (§4.23).
+    keepPlace: true,
   });
   return { ...delivery, landing: { commit: delivery.commit, queuedAt: at } };
 }

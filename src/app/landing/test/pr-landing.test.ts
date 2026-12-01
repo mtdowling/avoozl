@@ -467,14 +467,67 @@ function landOtherWork(w: World) {
   git(other, "push", "-q", "origin", "main");
 }
 
-test("a queued task whose base moved is withdrawn, merged with the base and verified again", async (t) => {
-  const w = await workspace(t);
-  const first = verified(w, "t1");
+test("a queued task whose base moved merges it in and keeps its place, and lands only once checked on the new head", async (t) => {
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    first = verified(w, "t1");
+  verified(w, "t2");
   await integrateVerified(w.store);
+  const at = { repositoryId: "app", base: "main" },
+    before = landingQueue(w.store, at);
+  assert.equal(before.length, 2);
   landOtherWork(w);
   await integrateVerified(w.store);
   const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
-  assert.equal(delivery.state, "done", "back to verification");
+  assert.equal(delivery.state, "done", "Avoozl's checks run on the new head");
+  assert.notEqual(delivery.commit, first);
+  const rebases = delivery.rebases as { sameChange?: boolean }[];
+  assert.equal(rebases.at(-1)?.sameChange, true);
+  // Same place, same entry, the merged head pushed to the same branch.
+  const after = landingQueue(w.store, at);
+  assert.deepEqual(
+    after.map((e) => [e.key, e.seq]),
+    before.map((e) => [e.key, e.seq]),
+  );
+  assert.equal(
+    found(after.find((e) => e.key === "t1")).commit,
+    delivery.commit,
+  );
+  assert.equal(git(w.origin, "rev-parse", "avoozl/t1"), delivery.commit);
+  git(w.checkout, "fetch", "-q", "origin");
+  git(
+    w.checkout,
+    "merge-base",
+    "--is-ancestor",
+    "origin/main",
+    "origin/avoozl/t1",
+  );
+  // GitHub's check passes, but the head waits for Avoozl's own checks.
+  github.setChecks("success");
+  github.pulls.length = 0;
+  await step(w, github);
+  github.pulls[0].draft = false;
+  await step(w, github);
+  assert.equal(landingQueue(w.store, at)[0].waiting?.reason, "checks");
+  assert.deepEqual(github.calls.merged, []);
+});
+
+test("a base merge that changes the queued change withdraws it to be judged again", async (t) => {
+  const w = await workspace(t),
+    first = verified(w, "t1");
+  await integrateVerified(w.store);
+  // Main gains the same file: the merge is clean, but the change is gone.
+  const other = path.join(w.root, "other");
+  git(w.root, "clone", "-q", w.origin, other);
+  git(other, "config", "user.name", "Test");
+  git(other, "config", "user.email", "test@example.com");
+  fs.writeFileSync(path.join(other, "t1.txt"), "t1\n");
+  git(other, "add", ".");
+  git(other, "commit", "-qm", "Same file");
+  git(other, "push", "-q", "origin", "main");
+  await integrateVerified(w.store);
+  const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
+  assert.equal(delivery.state, "done");
   assert.notEqual(delivery.commit, first);
   assert.equal(
     landingQueue(w.store, { repositoryId: "app", base: "main" }).length,
