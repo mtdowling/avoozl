@@ -471,6 +471,19 @@ function ItemHistory({ item, workspaceId }: { item: ConflictItem; workspaceId: s
   )
 }
 
+// An item's kind, and Overdue on a held pull request past its reminder.
+function KindBadges(props: { item: ConflictItem }) {
+  const { item } = props
+  return (
+    <>
+      <Badge variant={['decision', 'needs-human', 'review', 'content-match', 'content-unavailable'].includes(item.kind) ? 'warning' : 'danger'}>
+        {LABELS[item.kind] ?? item.kind}
+      </Badge>
+      {item.overdue && <Badge variant="danger">Overdue</Badge>}
+    </>
+  )
+}
+
 // One dense list row: the kind, the title, its spec and task, why, and age.
 // A click on the title and reason picks it; its context and actions open in
 // the right column. The spec is its own link, so it sits outside that button.
@@ -506,9 +519,7 @@ function ConflictListRow(props: { item: ConflictItem; focused: boolean; selectab
             align="left"
           >
             <Box as="span" flex minW0 items="center" gap="2" css-height={LINE}>
-              <Badge variant={['decision', 'needs-human', 'review', 'content-match', 'content-unavailable'].includes(item.kind) ? 'warning' : 'danger'}>
-                {LABELS[item.kind] ?? item.kind}
-              </Badge>
+              <KindBadges item={item} />
               <Box as="span" minW0 flex1 truncate size="sm" weight="medium">
                 {item.title}
               </Box>
@@ -563,9 +574,7 @@ function ConflictDetail(props: {
   return (
     <Stack gap={3} data-conflict-detail={itemKey(item)}>
       <Box flex flexWrap items="center" gapX="2" gapY="1">
-        <Badge variant={['decision', 'needs-human', 'review', 'content-match', 'content-unavailable'].includes(item.kind) ? 'warning' : 'danger'}>
-          {LABELS[item.kind] ?? item.kind}
-        </Badge>
+        <KindBadges item={item} />
         {item.field && <Badge>{item.field}</Badge>}
         <Authority owner={item} />
         {item.taskId && <Hint size="xs">{item.taskId}</Hint>}

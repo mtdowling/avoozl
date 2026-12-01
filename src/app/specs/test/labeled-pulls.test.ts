@@ -12,6 +12,8 @@ import {
   runGate,
   runSurface,
 } from "../labeled-pulls.ts";
+import { heldPullNotices } from "../../tick/stalled-work.ts";
+import { conflictsView } from "../../api/page-views.ts";
 import { fixture } from "../../test/fixtures.ts";
 import type { Store } from "../../store/store.ts";
 import type { Task } from "../../../types.ts";
@@ -35,6 +37,8 @@ interface State {
   assignees: string[];
   by: Record<string, string>;
   renamedAt?: string;
+  // The label event; LABELED_AT and 501 unless a test labels it again.
+  labeled?: { at: string; id: number };
   // lastEditedAt: null when never edited; undefined leaves it out.
   edited?: string | null;
   files: string[] | null;
@@ -86,9 +90,9 @@ function fake(given: Partial<State> = {}) {
     issue: async () => rest(),
     issueEvents: async () => [
       ...pull.labels.map((name) => ({
-        id: 501,
+        id: pull.labeled?.id ?? 501,
         event: "labeled",
-        created_at: LABELED_AT,
+        created_at: pull.labeled?.at ?? LABELED_AT,
         label: { name },
         actor: { login: pull.by[name] ?? "mona" },
       })),
@@ -218,6 +222,8 @@ test("a body over 4,000 characters is held with a decision", async (t) => {
   const store = workspace(t);
   await read(store, fake({ body: "x".repeat(4001) }));
   assert.match(String(pullTask(store)?.decision), /over 4000 characters/);
+  // Not a run gate hold: no Run anyway to wait for, so no notices.
+  assert.deepEqual(heldPullNotices(store, Date.now(), 60), []);
 });
 
 test("the run gate holds a run surface change, unknown files and unconfined checks until run anyway", async (t) => {
@@ -270,6 +276,73 @@ test("the run gate holds a run surface change, unknown files and unconfined chec
   assert.match(String(unconfined), /would run unconfined/);
   assert.match(String(nobox), /would run unconfined/);
   assert.match(String(unknown), /more files than Avoozl reads/);
+});
+
+test("a run gate hold notifies at once, once more after the reminder time, then marks its row overdue", async (t) => {
+  const MINUTE = 60_000,
+    store = workspace(t),
+    github = fake({ files: ["src/a.ts", "package.json"] });
+  await read(store, github);
+  const since = Date.parse(String(pullTask(store)?.labeledPull?.gate?.since)),
+    notices = (minutes: number) =>
+      heldPullNotices(store, since + minutes * MINUTE, 60),
+    row = () =>
+      conflictsView(store, store.read()).items.find(
+        (item) => item.taskId === "pr-41" && item.kind === "decision",
+      );
+  // First notice: the pull request, its author, head, why and the command.
+  const [first, ...more] = notices(0);
+  assert.equal(more.length, 0);
+  assert.equal(first?.channel, "decision");
+  assert.equal(
+    first?.title,
+    "Pull request #41 by fork-owner waits for your OK to run",
+  );
+  assert.match(
+    String(first?.text),
+    /changes files that decide what runs: `package\.json`/,
+  );
+  assert.match(String(first?.text), new RegExp(`at head ${HEAD}`));
+  assert.equal(
+    first?.resume,
+    `Read it, then run \`avoozl run-anyway pr-41 --head ${HEAD}\` to run this exact head.`,
+  );
+  assert.equal(row()?.overdue, undefined);
+  // Nearby: the next tick, and one just before the reminder time.
+  assert.deepEqual(notices(1), []);
+  assert.deepEqual(notices(59), []);
+  const [again] = notices(60);
+  assert.match(String(again?.title), /#41 by fork-owner still waits/);
+  assert.equal(row()?.overdue, true);
+  assert.equal(row()?.openedAt, new Date(since).toISOString());
+  // No repeat after that, however long it waits.
+  assert.deepEqual(notices(61), []);
+  assert.deepEqual(notices(600), []);
+
+  // A new head is a new hold: the push ends the old task, and a new label
+  // starts the notices over at the new head.
+  github.pull.head = LATER;
+  github.pull.pushes?.push({ after: LATER, by: "fork-owner", at: AFTER });
+  await read(store, github);
+  assert.equal(pullTask(store), undefined);
+  github.pull.labeled = { at: "2026-11-20T12:00:00Z", id: 502 };
+  await read(store, github);
+  const [renewed] = heldPullNotices(store, Date.now(), 60);
+  assert.match(String(renewed?.text), new RegExp(`at head ${LATER}`));
+  assert.equal(row()?.overdue, undefined);
+
+  // Run anyway stops the notices.
+  assert.equal(runAnyway(store, { taskId: "pr-41", head: LATER }).ok, true);
+  assert.deepEqual(heldPullNotices(store, Date.now() + 600 * MINUTE, 60), []);
+
+  // So does a removed label, before any reminder.
+  const other = workspace(t),
+    unlabeled = fake({ files: ["package.json"] });
+  await read(other, unlabeled);
+  assert.equal(heldPullNotices(other, Date.now(), 60).length, 1);
+  unlabeled.pull.labels = [];
+  await read(other, unlabeled);
+  assert.deepEqual(heldPullNotices(other, Date.now() + 600 * MINUTE, 60), []);
 });
 
 test("the check before a merge refuses a later push, a new label or another head", async (t) => {

@@ -643,6 +643,7 @@ const DELIVERY_FORM_KEYS = [
   "stallMinutes",
   "waitMaxHours",
   "quotaRetryMinutes",
+  "runGateRemindMinutes",
 ];
 
 export class RepositorySettings {

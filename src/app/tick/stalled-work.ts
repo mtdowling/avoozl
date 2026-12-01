@@ -8,6 +8,9 @@ import {
   type SessionBinding,
 } from "../sessions/session-bindings.ts";
 import type { Store } from "../store/store.ts";
+import { statusComplete } from "../../model.ts";
+import type { Task } from "../../types.ts";
+import type { Notice } from "./notifications.ts";
 import { DEFAULT_STALE_HOURS, claimsView } from "../workers/claims.ts";
 
 // After a restart the first reads land within a tick or two. Past this an
@@ -249,3 +252,68 @@ export const idleNeedsYou = (store: Store, now = Date.now()) =>
     detail: `${idleNotice(claim).text} Avoozl keeps renewing the claim's lease, so no other runner takes it. ${idleNotice(claim).resume}`,
     openedAt: claim.since,
   }));
+
+// The labeled pull requests the run gate holds (labeled-pulls.ts) until a
+// person runs their head anyway. A task with no decision left, or a done
+// one, waits for nobody.
+export const heldPulls = (store: Store) => {
+  const data = store.read();
+  return data.tasks.filter(
+    (task) =>
+      task.labeledPull?.gate &&
+      task.decision &&
+      task.labeledPull.runAnyway !== task.labeledPull.head.sha &&
+      !statusComplete(data, task.status),
+  );
+};
+
+const heldPullNotice = (task: Task, title: string): Notice => {
+  const pull = task.labeledPull!,
+    sha = pull.head.sha;
+  return {
+    channel: "decision",
+    task: task.id,
+    title,
+    text: `${pull.gate!.reason} Avoozl holds ${task.id} at head ${sha} until you run it: https://github.com/${pull.repository}/pull/${pull.number}`,
+    resume: `Read it, then run \`avoozl run-anyway ${task.id} --head ${sha}\` to run this exact head.`,
+  };
+};
+
+// The run gate's notices: one when a pull request is held, and one more
+// once it has waited `remindMinutes`, which marks its Needs you row overdue.
+// Each is recorded on the task, so no later tick sends it again; a new head
+// is a new task and starts over.
+export function heldPullNotices(
+  store: Store,
+  now: number,
+  remindMinutes: number,
+) {
+  const notices: Notice[] = [],
+    marks = new Map<string, "notifiedAt" | "remindedAt">();
+  for (const task of heldPulls(store)) {
+    const { gate, number, author } = task.labeledPull!;
+    const still = gate!.notifiedAt ? " still" : "";
+    if (
+      gate!.notifiedAt &&
+      (gate!.remindedAt ||
+        now - Date.parse(gate!.since) < remindMinutes * 60_000)
+    )
+      continue;
+    notices.push(
+      heldPullNotice(
+        task,
+        `Pull request #${number} by ${author}${still} waits for your OK to run`,
+      ),
+    );
+    marks.set(task.id, still ? "remindedAt" : "notifiedAt");
+  }
+  if (marks.size)
+    store.mutate("Record run gate notices", (data) => {
+      const at = new Date(now).toISOString();
+      for (const task of data.tasks) {
+        const mark = marks.get(task.id);
+        if (mark && task.labeledPull?.gate) task.labeledPull.gate[mark] = at;
+      }
+    });
+  return notices;
+}

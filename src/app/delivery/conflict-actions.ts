@@ -4,14 +4,17 @@
 // edits keep the authority lock (§3.2): a GitHub or plugin task's row is
 // refused, as task.update refuses it.
 import { fail } from "../store/store.ts";
+import { dismissScope } from "./feedback-answers.ts";
 import { taskAuthority } from "../../work-model.ts";
 import type { Store } from "../store/store.ts";
 import type { Snapshot, Task } from "../../types.ts";
 
-// One Conflicts item: its task, and for dismiss the ended session's slot.
+// One Conflicts item: its task, and for dismiss the ended session's slot or
+// the feedback item a scope row names.
 interface Item {
   taskId: string;
   slot?: string;
+  feedback?: string;
   [key: string]: unknown;
 }
 
@@ -59,9 +62,14 @@ export function settleConflicts(
     fail(`Name 1 to ${MAX_ITEMS} items, each with its taskId.`);
   if (
     action === "dismiss" &&
-    items.some((item) => typeof item.slot !== "string")
+    items.some(
+      (item) =>
+        typeof item.slot !== "string" && typeof item.feedback !== "string",
+    )
   )
-    fail("Name the ended session's slot for each item to dismiss.");
+    fail(
+      "Name the ended session's slot or the feedback item for each item to dismiss.",
+    );
   if (
     action === "settle" &&
     (typeof answer !== "string" || !answer.trim() || answer.length > 2000)
@@ -81,6 +89,12 @@ export function settleConflicts(
         const refuse = (reason: string) => refused.push({ ...item, reason });
         if (!task) {
           refuse("Task not found.");
+          continue;
+        }
+        if (action === "dismiss" && typeof item.feedback === "string") {
+          if (dismissScope(store, task.id, item.feedback, at))
+            settled.push(item);
+          else refuse("No scope answer for that item on this task.");
           continue;
         }
         if (action === "dismiss") {

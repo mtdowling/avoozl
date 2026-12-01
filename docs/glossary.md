@@ -72,6 +72,12 @@ meaning. Words that look alike are set apart below.
   and the runner's sole assignment make one task, `pr-<number>`.
 - **authorized head**: the commit a labeled pull request's head branch held
   at the `labeled` event that authorized it.
+- **serial run**: a ready leaf and the serial leaves that follow it under
+  the same phase or untagged group, claimed with one lease, worked by one
+  worker and landed as one pull request with every tick
+  ([Workflow 23](github-workflow.md#23-serial-runs)).
+- **run member**: one task of a serial run. The run's lease names each
+  member after the first in a `Member:` block.
 - **run surface**: the files that decide what runs on this machine or in CI,
   such as CI workflows, `.avoozl.json`, git hooks and package manifests. A
   labeled pull request that changes one holds until a person runs it anyway.

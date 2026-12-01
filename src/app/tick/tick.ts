@@ -40,6 +40,7 @@ import {
 import { queueCheckRuns } from "../delivery/check-runs.ts";
 import {
   completeParents,
+  DELIVERY_DEFAULTS,
   deliveryPolicy,
   holdUnprovenReviews,
   integrateVerified,
@@ -189,6 +190,7 @@ const attemptsFor =
 import { noteTickRun } from "./tick-activity.ts";
 import { deferredLineRun } from "../flow/line-runs.ts";
 import {
+  heldPullNotices,
   idleClaims,
   idleNotice,
   recordUnread,
@@ -1079,6 +1081,12 @@ async function runTick(
           ...unread.map(unreadNotice),
           ...idle.map(idleNotice),
           ...untaken.map(untakenNotice),
+          ...heldPullNotices(
+            store,
+            Date.parse(at),
+            delivery?.runGateRemindMinutes ??
+              DELIVERY_DEFAULTS.runGateRemindMinutes,
+          ),
         );
       }
       // Discussions answering (R27.13): one responder per discussion

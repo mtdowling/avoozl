@@ -153,7 +153,12 @@ write. It passes when all three hold:
 
 A hold is one Needs you row naming the files or the reason, for example
 "Pull request #41 changes files that decide what runs: `package.json`. Read
-them, then press **Run anyway** for `0a1b2c3d4e5f`."
+them, then press **Run anyway** for `0a1b2c3d4e5f`." The tick sends one
+decision notice when it holds, naming the pull request, its author, head and
+reason and the `avoozl run-anyway` command. A hold still waiting after
+`delivery.runGateRemindMinutes` (default 60) gets one more notice, and its
+row shows Overdue. `avoozl status` lists each hold with the minutes it has
+waited. A new head is a new hold and starts over.
 
 The run surface is fixed:
 

@@ -48,6 +48,8 @@ export interface SessionBinding {
       findings?: Finding[];
       closures?: Closure[];
     };
+    // A worker's answers to the feedback it was sent (feedback-answers.ts).
+    feedback?: { item: string; answer: string }[];
   } | null;
   // The epic context a worker's brief carried (briefContext).
   epicContext?: {

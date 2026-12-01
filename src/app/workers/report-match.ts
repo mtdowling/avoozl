@@ -154,6 +154,7 @@ export async function reportByToken(
     until,
     role = "worker",
     review = null,
+    feedback,
   }: {
     taskId?: unknown;
     state?: unknown;
@@ -168,6 +169,8 @@ export async function reportByToken(
       closures?: unknown;
       text?: unknown;
     } | null;
+    // A worker's answers to the feedback it was sent (`--feedback FILE`).
+    feedback?: unknown;
   },
 ) {
   if (typeof state !== "string" || !["done", "blocked", "wait"].includes(state))
@@ -211,6 +214,8 @@ export async function reportByToken(
               kind: "blocked",
               text: text || "The worker reported blocked.",
             };
+  // session.report checks each answer against what was delivered (§D8).
+  if (feedback !== undefined) Object.assign(input, { feedback });
   return ops.execute("session.report", input, undefined, {
     caller: cliReportCaller(binding),
   });

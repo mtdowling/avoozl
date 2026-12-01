@@ -814,7 +814,7 @@ specs.
   - Each hold of §D3 keeps the task waiting and the row names it
   - `avoozl wake TASK` and **Wake now** wake the task on the next tick, and the same operation over MCP or from a session caller is refused
   - The renewal that starts the woken attempt drops the `Wait:` and `Reason:` lines
-- [ ] `stall-5.4` Check waiting leases in the workflow kit [SW9.2] (§D12)
+- [x] `stall-5.4` Check waiting leases in the workflow kit [SW9.2] (§D12)
   - `workflow-kit/cases/claim-wait-renewed` passes: a renewed lease with a `Wait:` line is not stale and a second runner's resume stops
   - `workflow-kit/cases/claim-wait-stale` passes: the same lease left past the stale hours is taken over with a takeover commit
   - `docs/github-workflow.md` section 15 says a runner may add lines after `Done` and other runners ignore them, and the scenarios page is regenerated
