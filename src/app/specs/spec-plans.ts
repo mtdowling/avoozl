@@ -876,7 +876,7 @@ export function parseSpec({
       );
     else {
       byKey.set(item.key, item);
-      const other = linked?.firstTask?.(item.key);
+      const other = linked?.firstTask?.(name, item.key);
       if (other && other.name !== name)
         diagnostics.push(
           diagnostic(

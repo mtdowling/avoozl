@@ -56,7 +56,7 @@ for (const entry of cases)
         readSpecFolder(root, name),
       ),
       linked = linkedReader(
-        specs.map((s) => linkedSource(s.name, s.files, s.flat)),
+        specs.map((s) => linkedSource(s.name, s.files, s.flat, root)),
       );
     const tasks = new Map<string, ExpectedTask>(),
       checked = new Set<string>(),

@@ -106,9 +106,16 @@ export function linkedSource(
   name: string,
   files: Record<string, string>,
   flat = false,
+  collection?: string,
 ) {
   const tasks = specTasks(files, flat);
-  return { name, flat, file: tasks?.file ?? "", text: tasks?.text ?? "" };
+  return {
+    name,
+    flat,
+    collection,
+    file: tasks?.file ?? "",
+    text: tasks?.text ?? "",
+  };
 }
 
 // `text` with `lines` added as the task list's last lines: the end of

@@ -644,8 +644,8 @@ export class Operations {
       declarations = specDeclarations(plans),
       // Specs on disk, so each spec group reaches into what it links.
       linked = linkedReader(
-        homes.map(({ spec }) =>
-          linkedSource(spec.name, spec.files ?? {}, spec.flat),
+        homes.map(({ root, spec }) =>
+          linkedSource(spec.name, spec.files ?? {}, spec.flat, root),
         ),
       );
     return {

@@ -255,7 +255,9 @@ export const specsOf = (files: Files) => readSpecs(files).specs;
 // Every spec of a case, so a spec group reaches into the spec it links.
 export const linkedOf = (specs: Specs) =>
   linkedReader(
-    Object.entries(specs).map(([name, files]) => linkedSource(name, files)),
+    Object.entries(specs).map(([name, files]) =>
+      linkedSource(name, files, false, "."),
+    ),
   );
 
 function violations(

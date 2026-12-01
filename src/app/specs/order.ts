@@ -27,6 +27,7 @@ export interface LinkedReader {
   flat?(name: string): boolean;
   taskPath?: TaskPath;
   firstTask?(
+    name: string,
     key: string,
   ): { name: string; file: string; line: number } | undefined;
   exists(name: string): boolean;
@@ -161,11 +162,20 @@ export function specGroupTargets(
 // Every spec each spec links, and the specs that link each one, over
 // [{name, text}]: what a parse needs to reach into a linked spec and back.
 export function linkedReader(
-  specs: { name: string; text: string; file?: string; flat?: boolean }[],
+  specs: {
+    name: string;
+    text: string;
+    file?: string;
+    flat?: boolean;
+    collection?: string;
+  }[],
 ): LinkedReader {
   const texts = new Map(specs.map((spec) => [spec.name, spec.text])),
     groups = new Map<string, string[]>(),
     first = new Map<string, { name: string; file: string; line: number }>(),
+    collections = new Map(
+      specs.map(({ name, collection }) => [name, collection]),
+    ),
     paths = new Map(
       specs.map(({ name, flat, file }) => [
         name,
@@ -176,13 +186,18 @@ export function linkedReader(
   const flatNames = new Set(
     specs.filter((spec) => spec.flat).map((spec) => spec.name),
   );
-  for (const { name, text, flat } of specs) {
+  for (const { name, text, flat, collection } of specs) {
     const definitions = linkDefinitions(text),
       lines = text.split("\n");
     for (const item of specItems(name, text)) {
       if (!item.key) continue;
-      if (!first.has(item.key))
-        first.set(item.key, { name, file: paths.get(name)!, line: item.line });
+      // Only current files from the same supplied folder share an ID namespace.
+      // Cached or historical snapshots can represent different revisions.
+      if (collection !== undefined) {
+        const id = `${collection}\0${item.key}`;
+        if (!first.has(id))
+          first.set(id, { name, file: paths.get(name)!, line: item.line });
+      }
       const targets = specGroupTargets(
         name,
         item,
@@ -199,7 +214,7 @@ export function linkedReader(
     read: (name) => texts.get(name) ?? null,
     flat: (name) => flatNames.has(name),
     taskPath,
-    firstTask: (key) => first.get(key),
+    firstTask: (name, key) => first.get(`${collections.get(name)}\0${key}`),
     exists: (name) => texts.has(name),
     // Each parent once per link, so a spec linked twice shows twice.
     linkers: (name) => groups.get(name) ?? [],

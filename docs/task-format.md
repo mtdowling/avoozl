@@ -154,10 +154,10 @@ End a leaf's title with `(**MANUAL**)` to reserve the work for a person.
 A Markdown file may start with a metadata block. For example, a file can
 start with `---`, a line containing `audience: editors`, and a closing `---`.
 
-- **5.1** If the first line is `---`, a closing `---` or `...` line ends the
-  front matter. A reader MUST skip the complete block when reading tasks,
-  headings and link definitions. Metadata keys and values have no Task v1
-  meaning. An unfamiliar key does not invalidate a spec.
+- **5.1** A front-matter block starts with `---` on the first line and ends
+  with `---` or `...` on a line of its own. A reader MUST skip the complete
+  block when reading tasks, headings and link definitions. Metadata keys and
+  values have no Task v1 meaning. An unfamiliar key does not invalidate a spec.
 
 ## 6. Linked specs
 

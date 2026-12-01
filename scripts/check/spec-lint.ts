@@ -75,7 +75,7 @@ const folders = new Map(
 );
 const linked = linkedReader(
   [...folders].map(([name, spec]) =>
-    linkedSource(name, spec.files ?? {}, spec.flat),
+    linkedSource(name, spec.files ?? {}, spec.flat, root),
   ),
 );
 // Task format v1 rules lintSpec does not check, read across every spec
@@ -148,7 +148,7 @@ function workflowErrors(name: string, spec: SpecFolder) {
     for (const id of new Set(
       [...taskWords(lines, item).matchAll(NAMED_ID)].map(([id]) => id),
     )) {
-      const owner = linked.firstTask?.(id)?.name;
+      const owner = linked.firstTask?.(name, id)?.name;
       if (owner && owner !== name)
         errors.push(
           error(
