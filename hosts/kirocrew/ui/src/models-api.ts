@@ -7,20 +7,23 @@ import type { AppApi } from '@kirocrew/app-sdk'
 import { COMMAND_PATH } from './workspace-api.ts'
 
 // Every role, in page order. `agent` marks the roles whose agent is picked
-// here too, and `model` the roles whose model is.
+// here too, `model` the roles whose model is, and `fallback` the one role
+// with a fallback harness after a quota limit.
 export const ROLES = [
-  { key: 'worker', label: 'Worker', line: 'Codes each ready task. A task’s manifest may pin another.', agent: true, model: true },
-  { key: 'checkDecide', label: 'Check decide', line: 'Answers whether a plugin check is needed for a task.', agent: false, model: true },
+  { key: 'worker', label: 'Worker', line: 'Codes each ready task. A task’s manifest may pin another.', agent: true, model: true, fallback: true },
+  { key: 'checkDecide', label: 'Check decide', line: 'Answers whether a plugin check is needed for a task.', agent: false, model: true, fallback: false },
   // These pick only a harness and run on its agent's own model.
-  { key: 'reviewer', label: 'Reviewer', line: 'Reads each task’s head and tries to find what is wrong with it.', agent: false, model: false },
-  { key: 'responder', label: 'Responder', line: 'Answers a labeled GitHub issue or discussion.', agent: false, model: false },
-  { key: 'assist', label: 'Assistant', line: 'Answers from the page’s Open chat buttons when Kiro Crew is not running. Read-only.', agent: false, model: false },
+  { key: 'reviewer', label: 'Reviewer', line: 'Reads each task’s head and tries to find what is wrong with it.', agent: false, model: false, fallback: false },
+  { key: 'responder', label: 'Responder', line: 'Answers a labeled GitHub issue or discussion.', agent: false, model: false, fallback: false },
+  { key: 'assist', label: 'Assistant', line: 'Answers from the page’s Open chat buttons when Kiro Crew is not running. Read-only.', agent: false, model: false, fallback: false },
 ] as const
 export type Role = (typeof ROLES)[number]['key']
 export interface RoleRow {
   harness?: string
   agent?: string
   model?: string
+  // The worker's harness after a quota limit.
+  fallback?: string
 }
 export type RoleTable = Partial<Record<Role, RoleRow>>
 // What each role may do to files: the worker writes code; the others only
@@ -96,6 +99,12 @@ export function harnessOptions(definitions: HarnessDefinition[], current: string
   return options
 }
 
+// The fallback choices: none, then the same harnesses a write role may pick.
+// Avoozl refuses one that would loosen the worker's sandbox when it is needed.
+export function fallbackOptions(definitions: HarnessDefinition[], current: string, host?: string) {
+  return [{ value: 'auto', label: 'none' }, ...harnessOptions(definitions, current, 'write', host).slice(1)]
+}
+
 export function modelsClient(api: AppApi) {
   const run = <T>(workspaceId: string, operation: string, input: Record<string, unknown> = {}) =>
     api.post<{ result: T }>(COMMAND_PATH, { operation, input, workspaceId }).then((reply) => reply.result)
@@ -110,10 +119,10 @@ export function modelsClient(api: AppApi) {
 
 const isSet = (value?: string) => Boolean(value?.trim()) && value !== 'auto'
 
-// A role runs on the default until a harness, agent or model is set for it here.
+// A role runs on the default until a harness, agent, model or fallback is set for it here.
 export function roleIsSet(role: Role, form: RoleTable): boolean {
   const row = form[role] ?? {}
-  return isSet(row.harness) || isSet(row.agent) || isSet(row.model)
+  return isSet(row.harness) || isSet(row.agent) || isSet(row.model) || isSet(row.fallback)
 }
 
 // Whether a harness can take a model: auto, the Kiro Crew chat and any

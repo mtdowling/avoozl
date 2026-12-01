@@ -27,6 +27,7 @@ import {
 } from "../claims.ts";
 import { git } from "../../git/git.ts";
 import { renewWaits, restoreWaits } from "../../delivery/lease-waits.ts";
+import { wakeWaiting } from "../../delivery/wake.ts";
 import { bindContentRules } from "../../content/content-rules.ts";
 import fs from "node:fs";
 import { snapshot } from "../../test/fixtures.ts";
@@ -776,4 +777,71 @@ test("the pre-push content rules check a wait's Reason line, and a blocked one w
     store.list<{ boundary: string; set: string }>("content_decisions")[0],
   );
   assert.deepEqual([decision.boundary, decision.set], ["diff", "fake-terms"]);
+});
+
+// Task stall-5.3 (§D9.2, §D9.3): the renewal that starts the woken attempt
+// drops the wait's lines, and a lease whose task text changed holds the wake.
+test("a wake drops the Wait and Reason lines with a renewal, and waits while the task text differs from the lease's", async (t) => {
+  const { store, runner } = await leaseWorkspace(t, ["p-2"]),
+    github = leaseGitHub();
+  github.claim("p-2", { runner, hours: 1 });
+  // The lease records the task text as leaseMessage writes it.
+  const lease = found(
+      github.commits.get(found(github.refs.get("avoozl-lease/parser/p-2/1"))),
+    ),
+    message = () =>
+      found(
+        github.commits.get(found(github.refs.get("avoozl-lease/parser/p-2/1"))),
+      ).message;
+  lease.message = lease.message.replace(
+    "Task: p-2",
+    "Task: Task p-2\nDone: Works.",
+  );
+  await refreshClaims(store, github);
+  waiting(store, "p-2", "Check the rig");
+  await renewWaits(store, github, NOW);
+  assert.match(message(), /^Wait: 2026-11-24T20:00:00Z$/m);
+  const due = Date.parse("2026-11-25T00:00:00Z"),
+    edit = (acceptance: string[]) => {
+      const data = structuredClone(store.read());
+      for (const task of data.tasks) task.acceptance = acceptance;
+      store.commit(data, "Edit");
+    };
+  // The approved text moved on since the lease (rule 15.10): held.
+  edit(["Works on Windows too."]);
+  assert.deepEqual(
+    await wakeWaiting(store, github, { autopilot: true, now: due }),
+    { woken: [], errors: [] },
+  );
+  assert.equal(
+    store.get<{ wait?: { hold?: string } }>("task_deliveries", "p-2")?.wait
+      ?.hold,
+    "the spec changed since the lease",
+  );
+  assert.equal(github.moves.length, 1);
+  // The same text again: the wake renews the lease without the lines.
+  edit(["Works."]);
+  assert.deepEqual(
+    await wakeWaiting(store, github, { autopilot: true, now: due }),
+    { woken: ["p-2"], errors: [] },
+  );
+  assert.equal(github.moves.length, 2);
+  assert.equal(
+    message(),
+    [
+      "Lease parser/p-2 generation 1",
+      "",
+      `Start: ${github.base}`,
+      "Task: Task p-2",
+      "Done: Works.",
+      `Runner: ${runner}`,
+    ].join("\n"),
+  );
+  assert.equal(
+    store.get<{ state: string }>("task_deliveries", "p-2")?.state,
+    "failed",
+  );
+  // Later passes leave the lease alone: the wait is over.
+  await renewWaits(store, github, NOW);
+  assert.equal(github.moves.length, 2);
 });

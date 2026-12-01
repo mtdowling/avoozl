@@ -355,6 +355,13 @@
           "maximum": 1440,
           "default": 60
         },
+        "runGateRemindMinutes": {
+          "description": "Minutes a labeled pull request may wait at the run gate for a person's Run anyway before Avoozl notifies once more and marks its Needs you row overdue.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1440,
+          "default": 60
+        },
         "runner": {
           "deprecated": true,
           "description": "Removed: the tick starts every task. \"tick\" is ignored; \"crew-mode\" holds the workspace until a person chooses Let the tick run it.",
@@ -687,6 +694,9 @@
         },
         "model": {
           "$ref": "#/$defs/chatModel"
+        },
+        "fallback": {
+          "$ref": "#/$defs/harnessName"
         }
       }
     },

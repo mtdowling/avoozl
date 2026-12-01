@@ -88,6 +88,10 @@ export interface Lease {
   start?: string | null;
   feedback?: FeedbackMark[];
   wait?: LeaseWait;
+  // The task text the lease records (rule 15.10): its `Task:` and `Done:`
+  // lines, or null when the message names none.
+  task?: string | null;
+  done?: string[];
 }
 // The `Wait:` and `Reason:` lines of a lease commit (stalled-workers
 // §D9.2): a timed wait's wake time in UTC and what it waits for.
@@ -870,10 +874,8 @@ export function leaseMessage(
     `Lease ${taskSpec(task)}/${refTask(task)} generation ${generation}`,
     "",
     `Start: ${start}`,
-    `Task: ${oneLine(task.title || task.id)}`,
-    ...(Array.isArray(task.acceptance) ? task.acceptance : []).map(
-      (done) => `Done: ${oneLine(done)}`,
-    ),
+    `Task: ${leaseTitle(task)}`,
+    ...leaseDone(task).map((done) => `Done: ${done}`),
     ...feedback.map(feedbackLine),
     ...(runner ? [`Runner: ${runner}`] : []),
     ...(issue?.number && issue.event?.id
@@ -886,6 +888,21 @@ export function leaseMessage(
       : []),
   ].join("\n");
 }
+
+// The task text a lease records (rule 15.10): its title and acceptance
+// bullets, each on one line.
+const leaseTitle = (task: LeaseTask) => oneLine(task.title || task.id);
+const leaseDone = (task: LeaseTask) =>
+  (Array.isArray(task.acceptance) ? task.acceptance : []).map(oneLine);
+// True when the task text a lease recorded differs from `task`'s text now
+// (rule 15.10); false when the lease names no text.
+export const leaseTextChanged = (
+  lease: Pick<Lease, "task" | "done"> | null | undefined,
+  task: LeaseTask,
+) =>
+  typeof lease?.task === "string" &&
+  JSON.stringify([lease.task, lease.done ?? []]) !==
+    JSON.stringify([leaseTitle(task), leaseDone(task)]);
 
 // What a lease or release commit's message names.
 export function parseLease(message: string | null | undefined) {
@@ -902,6 +919,10 @@ export function parseLease(message: string | null | undefined) {
     released: /^Release /.test(lines[0] ?? ""),
     start: value("Start"),
     runner: value("Runner"),
+    task: value("Task"),
+    done: lines
+      .filter((line) => line.startsWith("Done: "))
+      .map((line) => line.slice(6).trim()),
     ...(feedback.length ? { feedback } : {}),
     ...(until && reason && Number.isFinite(Date.parse(until))
       ? { wait: { until, reason } }

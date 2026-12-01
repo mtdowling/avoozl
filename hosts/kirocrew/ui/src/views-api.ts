@@ -356,6 +356,8 @@ export interface ConflictItem extends TaskOwner {
   link?: string | null
   // When the item opened, for the age filter; older backends omit it.
   openedAt?: string | null
+  // A held pull request that waited past delivery.runGateRemindMinutes.
+  overdue?: boolean
   // A needs-human item: why it waits on a person. 'hand-set-review':
   // status running or review with no live session behind it. 'disk': a
   // volume too full for a worktree. 'crew-mode': a workspace a Crew Mode

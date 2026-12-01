@@ -41,6 +41,7 @@ const REFUSAL_FIXES: [string, string][] = [
     "Approve the new version in Settings › Models.",
   ],
   ["would loosen permissions", "Choose a fallback with the same sandbox."],
+  ["does not load", "Fix the file, then approve it in Settings › Models."],
 ];
 const refusalFix = (refusal: string) =>
   REFUSAL_FIXES.find(([start]) => refusal.startsWith(start))?.[1] ?? "";

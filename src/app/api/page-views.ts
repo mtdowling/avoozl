@@ -141,13 +141,20 @@ function taskExecution(
         binding.taskId === task.id &&
         String(binding.role).startsWith("review:") &&
         !FINAL_STATUSES.has(binding.status ?? ""),
-    );
+    ),
+    // A task woken from a wait (stalled-workers §D9.3) sits `failed` for the
+    // planner until its next attempt opens; it is waiting, not failed.
+    attempts = delivery?.attempts as { outcome?: string }[] | undefined,
+    woken =
+      state === "failed" &&
+      Boolean(delivery?.woken) &&
+      attempts?.at(-1)?.outcome === "waiting";
   const worker: ExecutionState =
       complete || state === "integrated" || Boolean(commit)
         ? "done"
         : state === "decision" && delivery?.decisionStage === "timebox"
           ? "needs-you"
-          : state === "failed" || state === "decision"
+          : !woken && (state === "failed" || state === "decision")
             ? "failed"
             : liveWorker || state === "running"
               ? "running"
@@ -1282,6 +1289,14 @@ export function conflictsView(
         ...ownership(task),
         title: task.title ?? task.id,
         detail: crewHoldText(task) ?? String(task.decision),
+        // A run gate hold opens when it held, and is overdue once its one
+        // reminder went (stalled-work.ts heldPullNotices).
+        ...(task.labeledPull?.gate
+          ? {
+              openedAt: task.labeledPull.gate.since,
+              ...(task.labeledPull.gate.remindedAt ? { overdue: true } : {}),
+            }
+          : {}),
       });
     // A tick taken out of tasks.md on the base branch, on a done task: it
     // stays done until a person says (spec-ticks.mjs).

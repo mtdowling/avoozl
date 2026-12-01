@@ -228,6 +228,7 @@ shows as a failed probe.
 | `next` | | Reads the specs and GitHub, and ranks the ready tasks (13) | `ready` |
 | `claim` | `task` (default: the first of `next`) | Creates the claim branch and the first lease (15.1), for a task that is ready (12.2) | `claimed`, the branch or `null`, and `base` and `lease` |
 | `readLeases` | `task` | Reads the generations of the task's leases (15.3) | `generations` |
+| `renew` | `task`, `afterHours`, `wait` | Renews its lease on the task `afterHours` after the scenario starts (15.6). With `wait`, `{until, reason}`, the lease commit gains `Wait:` and `Reason:` lines after the `Done:` lines | `wait`, the `Wait:` time the newest lease commit carries, or `null` |
 | `takeOver` | `task`, `afterHours` | Takes the next lease of a claim on a spec assigned to its login, which the clock `afterHours` after its last commit makes stale, and pushes its takeover commit (15.7, 15.8) | `holder`, whether it took the lease, and `lease` |
 | `push` | `task` or `branch`, `files` | Pushes a commit to the task's claim branch, or to `branch`, never forced | `push`, `accepted` or `rejected` |
 | `land` | `task`, `mode`, `pr`, `checks`, `interrupt` | Decides the landing from the mode and the checks, ticks, and lands (16, 17). `interrupt: "before-tick"` stops after the work reaches the base and before the tick | `action`, and `landed` or `pull` |

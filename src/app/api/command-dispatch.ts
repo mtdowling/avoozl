@@ -140,6 +140,8 @@ export const APP_OPERATIONS = new Set([
   "content.sets.update",
   "conflicts.settle",
   "delivery.retry",
+  // Wake now on a waiting task (stalled-workers SW6.7).
+  "delivery.wake",
   "verify.allow",
   "pull.runAnyway",
   "task.start",

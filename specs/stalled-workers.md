@@ -765,7 +765,7 @@ specs.
   - The four shipped definitions under `examples/harnesses/` carry the `quota` values of the §D7 table
   - Synthetic fixtures under `src/app/executors/test/fixtures/quota/` match each definition, and a plain failure fixture for each matches none
   - A definition with no `quota` key, and the `kirocrew` executor, never read a quota state
-- [ ] `stall-3.2` Choose a fallback that keeps the sandbox [SW7.2, SW7.3, SW8.3] (§D8)
+- [x] `stall-3.2` Choose a fallback that keeps the sandbox [SW7.2, SW7.3, SW8.3] (§D8)
   - `roles.worker.fallback` is a field of the worker row only, and **Settings › Models** edits it
   - `fallbackFor` refuses a fallback whose definition is not approved on this machine or changed since approval
   - `fallbackFor` refuses a fallback that differs from the primary in any field of the §D8 table, naming the field
@@ -809,12 +809,12 @@ specs.
   - The pre-push content rule checks the `Reason:` line
   - `avoozl rebuild` restores the delivery's `wait` from the newest lease commit
   - The lane takes another task once the waiting session passes the guard
-- [ ] `stall-5.3` Wake a waiting task [SW6.5, SW6.6, SW6.7] (§D9.3)
+- [x] `stall-5.3` Wake a waiting task [SW6.5, SW6.6, SW6.7] (§D9.3)
   - At the wake time the tick opens one attempt in the same worktree with the approved brief, the wait reason and the last report quoted as data, after the guard
   - Each hold of §D3 keeps the task waiting and the row names it
   - `avoozl wake TASK` and **Wake now** wake the task on the next tick, and the same operation over MCP or from a session caller is refused
   - The renewal that starts the woken attempt drops the `Wait:` and `Reason:` lines
-- [ ] `stall-5.4` Check waiting leases in the workflow kit [SW9.2] (§D12)
+- [x] `stall-5.4` Check waiting leases in the workflow kit [SW9.2] (§D12)
   - `workflow-kit/cases/claim-wait-renewed` passes: a renewed lease with a `Wait:` line is not stale and a second runner's resume stops
   - `workflow-kit/cases/claim-wait-stale` passes: the same lease left past the stale hours is taken over with a takeover commit
   - `docs/github-workflow.md` section 15 says a runner may add lines after `Done` and other runners ignore them, and the scenarios page is regenerated

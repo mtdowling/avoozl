@@ -61,6 +61,9 @@ export class World {
   creators: Map<string, string>;
   signed: Map<string, string>;
   pulls: WorldPull[];
+  // The scenario's clock, in epoch milliseconds, for the commits GitHub
+  // makes; null makes them now.
+  at: number | null = null;
   // `files` is the tree of the default branch, by path. Every other name in
   // `branches` starts at the default branch's head.
   constructor({
@@ -109,8 +112,8 @@ export class World {
         ]);
   }
 
-  git(args: string[]) {
-    return gitSync(this.origin, args);
+  git(args: string[], env = GIT_ENV) {
+    return gitSync(this.origin, args, { env });
   }
 
   close() {
@@ -219,7 +222,8 @@ export class World {
         if (!world.has(name)) throw refused("Reference does not exist", 422);
         world.git(["update-ref", "-d", `refs/heads/${name}`]);
       },
-      // A commit from a tree and parents, as GitHub's git data API makes it.
+      // A commit from a tree and parents, as GitHub's git data API makes it,
+      // dated by the scenario's clock.
       async createCommit(
         _repository: string,
         {
@@ -228,14 +232,21 @@ export class World {
           parents,
         }: { message: string; tree: string; parents: string[] },
       ) {
+        const date =
+          world.at === null ? null : new Date(world.at).toISOString();
         return {
-          sha: world.git([
-            "commit-tree",
-            tree,
-            ...parents.flatMap((parent) => ["-p", parent]),
-            "-m",
-            message,
-          ]),
+          sha: world.git(
+            [
+              "commit-tree",
+              tree,
+              ...parents.flatMap((parent) => ["-p", parent]),
+              "-m",
+              message,
+            ],
+            date
+              ? { ...GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }
+              : GIT_ENV,
+          ),
         };
       },
       // A ref update GitHub makes only as a fast-forward (force: false).
