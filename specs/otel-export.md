@@ -57,15 +57,16 @@ out of scope.
 
 1. With no `telemetry` key the OTLP exporter SHALL not register, connect or
    build a body.
-2. Enabled with no endpoint, it SHALL idle as **Recording locally · export
-   waiting for an endpoint**.
+2. Enabled with no endpoint, it SHALL idle, with the OT11.2 status.
 3. Disabled or removed, it SHALL stop at its next pass, dropping its queue.
 4. It SHALL send only what is recorded after enabling.
 
 #### Requirement OT5: Machine config only
 
 1. `telemetry` SHALL come only from machine config; in any `.avoozl.json` it
-   SHALL be an error naming the file and the machine config path.
+   SHALL be an error naming the file and the machine config path. There is
+   one endpoint per machine, with no per-repository switch; a collector fans
+   out.
 2. Plugins SHALL NOT read, write or declare it; plugin lint SHALL refuse it.
 3. The operation that writes it SHALL be person-only.
 4. It SHALL take only `enabled` (boolean), `endpoint` (one OT12.1 allows,
@@ -81,13 +82,12 @@ out of scope.
    `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TIMEOUT`,
    `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` as specified; a signal
    endpoint beats the shared one, which alone gets `/v1/<signal>` appended.
-2. A set variable SHALL beat the saved endpoint and protocol.
-3. Only `http/json`, or no protocol, SHALL send; `grpc` and `http/protobuf`
-   SHALL show **export protocol not supported**.
+2. A set variable SHALL beat the saved endpoint and protocol. With no
+   endpoint variable, the saved endpoint SHALL be the shared endpoint.
+3. Only `http/json`, or no protocol, SHALL send (OT11.2 for the rest).
 4. Header values SHALL come from `OTEL_EXPORTER_OTLP_HEADERS` on each start,
    never written to config, the database, a log, receipt, status or fixture.
-5. A saved header name with no value SHALL stop sending, shown as **export
-   waiting for header values** with the name.
+5. A saved header name with no value SHALL stop sending (OT11.2), naming it.
 6. Settings, status and the CLI SHALL show header names only, and the
    endpoint as scheme, host and port.
 7. `OTEL_SERVICE_NAME` SHALL default to `avoozl`, and `service.instance.id`
@@ -107,10 +107,9 @@ out of scope.
 4. The root SHALL carry `avoozl.repo`, `avoozl.spec`, `avoozl.task.id`,
    `avoozl.outcome` (`landed` or `done`), `avoozl.first_pass` and
    `avoozl.attempts`.
-5. A stage span SHALL carry `avoozl.repo`, `avoozl.spec`, `avoozl.task.id`,
-   `avoozl.stage`, `avoozl.role`, `avoozl.attempt`, `avoozl.harness`,
-   `avoozl.model` and `avoozl.source` (`tool-calls`, `markers`, `events`),
-   omitting empty ones.
+5. A stage span SHALL carry the root's first three plus `avoozl.stage`,
+   `avoozl.role`, `avoozl.attempt`, `avoozl.harness`, `avoozl.model` and
+   `avoozl.source` (`tool-calls`, `markers`, `events`), omitting empty ones.
 6. A task with no stage span here SHALL send nothing from here.
 7. Every span SHALL have status `unset`; a slow stage is no error.
 
@@ -127,9 +126,11 @@ out of scope.
    | `avoozl.credits` | sum | `{credit}` | repo, spec, stage, role, harness, model |
    | `avoozl.stop_the_line.events` | sum | `{event}` | repo, scope, kind, event |
 
-2. The backend SHALL compute first-pass rate; Avoozl SHALL send no rate.
+2. First-pass rate is `avoozl.tasks.finished` with `first_pass` `true` over
+   all of it, computed by the backend; Avoozl SHALL send no rate.
 3. Exported metrics SHALL carry no task ID, nor any attribute with more
-   values than those above; the local table keeps the task ID.
+   values than a repository, spec, stage, role, harness and model give; the
+   local table keeps the task ID.
 4. Metrics SHALL be delta, each point sent once.
 5. A manual task SHALL count as `done` in the finished and lead time
    metrics, with no `first_pass`.
@@ -141,8 +142,7 @@ out of scope.
 
 #### Requirement OT9: What is never sent
 
-1. Every recorded field SHALL be in the allowlist (§D8), and every exported
-   attribute built from it.
+1. Every exported attribute SHALL be built from the allowlist (§D8).
 2. Avoozl SHALL NOT record or export a prompt, message, model output, diff,
    file contents, task title, done text, commit message, command line, issue
    or pull request text, or a person's name or email, nor export a check
@@ -186,9 +186,8 @@ out of scope.
 4. It SHALL say the environment beats what is saved and holds the header
    values, and a desktop-started process may lack a shell's variables.
 5. **Set up export** (**Change export** when on) SHALL step through **What is
-   recorded** (kept on this computer), **Export** and **Review and save**,
-   whose **Save** calls `telemetry.configure` once, refusing a header value
-   or an OT5.4 endpoint.
+   recorded** (kept on this computer), **Export** and **Review and save**; its
+   **Save** calls `telemetry.configure` once, refusing an OT5.4 breach.
 6. Labels SHALL NOT say "OpenTelemetry" or "OTel", but once in the
    protocol's help line.
 7. `avoozl telemetry status` SHALL print the same; `enable` and `disable`
@@ -206,7 +205,8 @@ out of scope.
    or URL with user, password or query.
 5. Requests SHALL carry only the `OTEL_EXPORTER_OTLP_HEADERS` headers,
    `Content-Type: application/json` and `User-Agent: avoozl/<version>`.
-6. It SHALL make no other network call.
+6. It SHALL make no other network call: no DNS lookup of any name but the
+   endpoint's, no update check, and no call home.
 
 #### Requirement OT13: Telemetry stands apart from Flow
 
@@ -229,10 +229,10 @@ out of scope.
 
 ### D2. The recording API
 
-An exporter is `{name, onSpan?, onPoint?, onTrace?, status()}`; SQLite
-writes in the caller's transaction, and OTLP hooks run after commit in a
-`try/catch`. `finishTask` works in one transaction, so a task finished while
-Avoozl was stopped is recorded at the next Flow pass. `state.ts` keeps the
+An exporter is `{name, onSpan?, onPoint?, onTrace?, status()}`. SQLite
+writes in the caller's transaction; OTLP hooks run after commit in a
+`try/catch`. A task finished while Avoozl was stopped is recorded at the next
+Flow pass. `state.ts` keeps the
 `crypto.randomUUID()` instance ID in `<state folder>/telemetry.json`.
 
 ### D3. The local tables
@@ -240,24 +240,26 @@ Avoozl was stopped is recorded at the next Flow pass. `state.ts` keeps the
 Columns follow D8's fields; spans add `span_id`, `trace_id`,
 `parent_span_id`, `name`, `outcome`, `first_pass` and `attempts`, indexed by
 task, trace and stage, and points add `trace_id`, indexed by name and task.
-A stage row's parent is the derived root ID. `attrs` is JSON of the export
-fields that have no column.
+`span_id` and `id` are primary keys and `key` is unique. `trace_id`,
+`name`, `task_id` and `started_at` (spans) and `name`, `kind`, `at` and
+`value` (points) are `NOT NULL`. A root has no parent or stage, and a stage
+row's parent is the derived root ID. `attrs` is JSON of the export fields
+that have no column.
 
 ### D4. Readers and writers
 
 `telemetryInsights` (`src/app/insights/insights.ts`) queries the tables, and
 in `flow.ts` `putStop` adds stop points. Every span writer calls
-`recordSpan`, which adds repository and spec: Flow's report, decision, tool-call and
-sync paths, `delivery/check-runs.ts`, `plugins/check-decide.ts` and
+`recordSpan`, which adds repository and spec: Flow's report, decision,
+tool-call and sync paths, `delivery/check-runs.ts`, `plugins/check-decide.ts` and
 `tasks/manual-tasks.ts`. Each app backend pass, `usage.ts` reads
 `gatewayUsageTurns(slot)` into IDs `<slot>@<ts>:<name>:<direction>` and
 `<slot>@<ts>:avoozl.credits`.
 
 ### D5. Retention, size and rebuild
 
-A row is about 250 bytes, so capped tables stay near 300 MB. Spans prune by
-trace, keeping each root; a trace is finished once its root exists, aged by
-its newest `ended_at` (`started_at` if open).
+Spans prune by trace, so each keeps its root; a trace is finished once its
+root exists, aged by its newest `ended_at` (`started_at` if open).
 
 ### D6. The OTLP setting and the environment
 
@@ -277,8 +279,10 @@ plugin serves only GitHub. `status` is `off`, `no-endpoint`,
 `sha256("avoozl.trace\n" + repo + "\n" + spec + "\n" + taskId)`; a span ID
 the first 8 of `sha256(instanceId + "\n" + key)`, the root's over
 `"root:" + taskId`, so two machines each send a sibling root. Bodies use
-decimal nanosecond strings and lowercase hex IDs, skip unended spans, and
-send `avoozl.model` only when a stage's token points name one model.
+decimal nanosecond strings and lowercase hex IDs, skip a span that is
+unended or ends before it starts, and send `avoozl.model` only when a
+stage's token points name one model. `avoozl.attempts` is the highest
+`attempt` among the spans, or 1.
 
 ### D8. The allowlist
 
@@ -300,48 +304,44 @@ passes the content rules.
 
 ### D9. Instruments
 
-Instruments are delta, one data point per point. Histograms share bounds
+Each point is one data point. Histograms share bounds
 `[30, 60, 120, 300, 600, 1800, 3600, 7200, 14400, 28800, 86400]` seconds, so
 they sum across machines. Prometheus-style backends need a collector's
 `deltatocumulative`, since cumulative totals would not survive a rebuild.
 
 ### D10. Queue, send and failure
 
-A pass sends up to 20 items in one traces and one metrics request. Retries
-wait 1, 2, 4, 8 and 16 seconds, plus up to 25 percent jitter. `fetch` uses
-`redirect: "manual"` and `AbortSignal.timeout`. A timed-out request the
-endpoint received is sent twice, which double-counts a delta metric.
+A pass sends up to 20 items in one traces and one metrics request, retrying
+after 1, 2, 4, 8 and 16 seconds plus up to 25 percent jitter, with `fetch`'s
+`redirect: "manual"`. A timed-out request that arrived is sent twice.
 
 ### D11. Settings, CLI and status
 
-`telemetry.status` rebuilds the endpoint from `URL.protocol`, `host` and
-`port`, and `failure` from the error's `code`. `telemetry.configure` writes
-only given keys, an empty `endpoint` removing it. The dialog has no test
-span button, since the page's process may not run the exporter.
+`telemetry.status` rebuilds the endpoint from `URL` parts and `failure` from
+the error's `code`. `telemetry.configure` writes only given keys, an empty
+`endpoint` removing it. The Export step refuses a header entry holding `=`
+or `:`, with no test span button, since the page's process may not run the
+exporter; the page reads status on open and after a save, with no timer.
 
 ### D12. Security review
 
-Export carries private repository and spec names, since it is useless
-without them, and no setting hides them. The exporter reads no response
-body and opens no socket.
+Private repository and spec names are exported, unhidden, since export needs
+them. The exporter reads no response body and opens no socket.
 
 ### D13. Own recording API and hand-written exporter
 
 The SDK cannot record for Avoozl: it exports only ended, immutable spans
 while Flow rewrites and drops them, picks random IDs, aggregates away the
 local task ID, and takes no timestamps. Its OTLP exporters would add about
-13 packages, its internal `ReadableSpan` and `ResourceMetrics` shapes, and
-header, compression and retry rules OT12 pins down. So `otlp.ts` and
-`send.ts` write OTLP/HTTP JSON, and protobuf or gRPC need a collector.
+13 packages, internal SDK shapes, and header, compression and retry rules
+OT12 pins down. So `otlp.ts` and `send.ts` write OTLP/HTTP JSON.
 
 ### D14. Tests and the proof
 
-The fake collector is an `http.createServer` on `127.0.0.1`. Sample config
-and status are in [docs/telemetry.md](../docs/telemetry.md).
+Tests use a fake collector, an `http.createServer` on `127.0.0.1`, and no
+real backend. Samples are in [docs/telemetry.md](../docs/telemetry.md).
 
 ## Tasks
-
-Tests use the fake collector, no real backend and no new dependency.
 
 ### Phase 1: Recording API and local store
 
