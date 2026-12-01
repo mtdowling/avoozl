@@ -63,6 +63,8 @@ const SENTENCE: Record<string, (step: Step) => string> = {
   claim: (step) =>
     step.task ? `claims ${code(step.task)}` : "claims the first ready task",
   readLeases: (step) => `reads the leases of ${code(step.task)}`,
+  renew: (step) =>
+    `renews its lease on ${code(step.task)}${step.afterHours ? ` after ${step.afterHours} hours` : ""}${step.wait ? `, waiting until ${code((step.wait as { until?: unknown }).until)}` : ""}`,
   takeOver: (step) =>
     `takes over ${code(step.task)}${step.afterHours ? ` after ${step.afterHours} hours` : ""}`,
   push: (step) =>

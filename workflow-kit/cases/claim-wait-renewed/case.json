@@ -1,0 +1,70 @@
+{
+  "title": "A lease that carries a timed wait and is renewed on time is not taken over",
+  "rules": ["15.6", "15.7"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main",
+    "staleHours": 24
+  },
+  "origin": {
+    "branches": ["main"]
+  },
+  "issues": {
+    "parser": ["acme-alice"]
+  },
+  "runners": {
+    "A": "acme-alice",
+    "B": "acme-alice"
+  },
+  "steps": [
+    {
+      "runner": "A",
+      "do": "next"
+    },
+    {
+      "runner": "A",
+      "do": "claim",
+      "expect": {
+        "claimed": "avoozl/parser/p-2"
+      }
+    },
+    {
+      "runner": "A",
+      "do": "renew",
+      "task": "parser/p-2",
+      "afterHours": 12,
+      "wait": {
+        "until": "2026-11-24T20:00:00Z",
+        "reason": "Check the hardware test result after 2 p.m."
+      },
+      "expect": {
+        "wait": "2026-11-24T20:00:00Z"
+      }
+    },
+    {
+      "runner": "B",
+      "do": "readLeases",
+      "task": "parser/p-2",
+      "expect": {
+        "generations": [1]
+      }
+    },
+    {
+      "runner": "B",
+      "do": "takeOver",
+      "task": "parser/p-2",
+      "afterHours": 30,
+      "expect": {
+        "holder": false
+      }
+    }
+  ],
+  "then": {
+    "leaseHolder": {
+      "parser/p-2": "A"
+    },
+    "leases": {
+      "parser/p-2": [1]
+    }
+  }
+}
