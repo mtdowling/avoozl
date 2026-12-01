@@ -589,6 +589,64 @@ test("an archived task makes no Needs you row and its stop clears on the tick", 
   assert.equal(store.get("task_deliveries", "c") ?? null, null);
 });
 
+test("no Needs you row survives an archived, deleted or done task", async (t) => {
+  for (const ending of ["archived", "deleted", "done"]) {
+    const { store, ops } = graphFixture(t);
+    // Every task-bound source at once: a decision, a blocked status, an
+    // ended session behind a stopped delivery, an open content decision.
+    store.mutate("seed", (draft) => {
+      const task = draft.tasks.find((entry) => entry.id === "c");
+      if (!task) throw new Error("no task c");
+      task.decision = "choose-format";
+      task.status = "blocked";
+    });
+    store.put("task_deliveries", {
+      id: "c",
+      taskId: "c",
+      state: "decision",
+      cause: "integration refused: Only a spec's task lands.",
+      attempts: [],
+    });
+    store.put("session_bindings", {
+      id: "w1",
+      slot: "w1",
+      taskId: "c",
+      role: "worker",
+      attempt: 1,
+      source: "tick",
+      boundAt: "2026-11-30T10:00Z",
+      status: "closed",
+    });
+    store.put("content_decisions", {
+      id: "cd1",
+      taskId: "c",
+      state: "open",
+      kind: "match",
+      set: "s",
+      rules: ["r"],
+      target: "x",
+      boundary: "write",
+    });
+    const forTask = async () =>
+      (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+        (item) => item.taskId === "c",
+      );
+    assert.ok((await forTask()).length >= 3, "rows exist before");
+    store.mutate(ending, (draft) => {
+      if (ending === "deleted") {
+        draft.tasks = draft.tasks.filter((entry) => entry.id !== "c");
+        draft.edges = draft.edges.filter((edge) => edge.to !== "c");
+      } else {
+        const task = draft.tasks.find((entry) => entry.id === "c");
+        if (!task) return;
+        if (ending === "archived") task.archivedAt = "2026-11-25T00:00:00Z";
+        else task.status = "accepted";
+      }
+    });
+    assert.deepEqual(await forTask(), [], ending);
+  }
+});
+
 test("delivery and conflicts views show local or the issue link", async (t) => {
   const { store, ops } = graphFixture(t);
   store.mutate("Put g in delivery with a decision", (data) => {
