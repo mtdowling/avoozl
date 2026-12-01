@@ -642,15 +642,20 @@ test("a pull request closed unmerged leaves the queue and gives a Needs you row 
   assert.deepEqual(github.calls.merged, []);
 });
 
-test("a labeled issue's pull request says Closes #<n>", async (t) => {
-  const w = await workspace(t),
-    github = fakeGithub(w),
-    bodies: unknown[] = [],
+function recordBodies(github: ReturnType<typeof fakeGithub>) {
+  const bodies: unknown[] = [],
     create = github.createPullRequest;
   github.createPullRequest = async (repo, input) => {
     bodies.push(input.body);
     return create(repo, input);
   };
+  return bodies;
+}
+
+test("a labeled issue's pull request says Closes #<n>", async (t) => {
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    bodies = recordBodies(github);
   w.store.mutate("Issue task", (data) => {
     data.tasks.push({
       ...leaf("issue-12"),
@@ -774,4 +779,25 @@ test("a moved main and a pushed tick end in a fast-forward of the same branch an
   await step(w, github);
   assert.equal(github.calls.created, 1, "the same pull request");
   assert.equal(github.pulls[0].head.sha, head);
+});
+
+test("a spec task's pull request says Part of #<n> for its spec issue", async (t) => {
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    bodies = recordBodies(github);
+  w.store.put("receipts", {
+    id: "github-parent:plan:s",
+    kind: "github-parent",
+    level: "plan",
+    parentId: "s",
+    planId: "s",
+    repository: "acme/app",
+    number: 40,
+  });
+  verified(w, "t1");
+  await integrateVerified(w.store);
+  await step(w, github);
+  // t2 and t3 are still open, so this pull request must not close #40.
+  assert.match(String(bodies[0]), /^Part of #40$/m);
+  assert.doesNotMatch(String(bodies[0]), /Closes/);
 });

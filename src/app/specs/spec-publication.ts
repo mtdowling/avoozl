@@ -37,14 +37,24 @@ type Config = { id: string; owner?: string; [key: string]: unknown };
 // A stored issue receipt.
 type Receipt = {
   id: string;
+  level?: string;
+  planId?: string;
   repository?: string;
   number?: number;
   nodeId?: string | null;
+  url?: string | null;
+  reused?: boolean;
+  // The body Avoozl last wrote, and when it saw the spec done (rules 8.5,
+  // 8.7), so an unchanged spec costs no GitHub call.
+  body?: string;
+  closedAt?: string;
 };
 type Plan = {
   id: string;
   spec?: string;
   title?: string;
+  specFolder?: string;
+  flat?: boolean;
   deletedAt?: string;
   approvalId?: string;
   context?: {
@@ -218,14 +228,61 @@ export async function writerSpecIssues(
   return specIssuesOf(issues, (issue) => writers.has(issue));
 }
 
-const issueBody = (kind: string, id: string) =>
+// A spec issue also links its spec on the specs branch and counts its open
+// tasks (rule 8.5); `spec` is that {link, open}, absent for an epic.
+const issueBody = (
+  kind: string,
+  id: string,
+  spec?: { link: string; open: number },
+) =>
   [
     `This ${kind}'s one assignee drives it in Avoozl. Reassign it to hand the ${kind} to someone else.`,
     "",
+    ...(spec ? [`Spec: ${spec.link}`, `Open tasks: ${spec.open}`, ""] : []),
     "The design and the tasks stay in the spec's files.",
     "",
     issueMark(kind, id),
   ].join("\n");
+
+// Each plan's task count and open count, manual tasks included.
+function taskCounts(store: Store) {
+  const data = store.read(),
+    counts = new Map<string, { total: number; open: number }>();
+  for (const task of data.tasks) {
+    if (!task.planId) continue;
+    const count = counts.get(task.planId) ?? { total: 0, open: 0 };
+    count.total++;
+    if (!taskDone(task, (status) => statusComplete(data, status))) count.open++;
+    counts.set(task.planId, count);
+  }
+  return counts;
+}
+
+// A plan with tasks, every one of them done, needs no spec issue (rule 8.1).
+const allDone = (count: { total: number; open: number } | undefined) =>
+  Boolean(count?.total) && !count?.open;
+
+// The Markdown link to a spec on its specs branch in `repository`: the
+// spec's file for a single-file spec, its folder otherwise. `origin` is
+// the GitHub host's web origin.
+function specLink(
+  plan: Plan,
+  repository: string,
+  branch: string,
+  origin = "https://github.com",
+) {
+  const folder = plan.specFolder ?? "",
+    file = plan.flat ? `${folder}${plan.spec}.md` : folder.replace(/\/$/, "");
+  return `[${file}](${origin}/${repository}/${plan.flat ? "blob" : "tree"}/${branch}/${file})`;
+}
+
+const originOf = (url: string | null | undefined) => {
+  try {
+    return url ? new URL(url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 // Read every open spec and epic issue back from its hidden line, in each
 // repository with a GitHub name, and keep the oldest per spec by an author
@@ -318,17 +375,23 @@ export async function publishSpec(
     planId,
     repository,
     assignees = [],
+    branch = "main",
   }: {
     github: PublishGitHub;
     identity: Identity;
     planId: unknown;
     repository?: unknown;
     assignees?: string[];
+    // The specs branch the issue links the spec on (rule 8.5).
+    branch?: string;
   },
 ) {
   const plan = store.get<Plan>("plans", planId);
   if (!plan) return fail("Plan not found.", 404);
   if (!plan.spec) fail("Only a spec plan has a spec issue.", 409);
+  const count = taskCounts(store).get(plan.id);
+  if (allDone(count))
+    fail(`Every task of ${plan.spec} is done, so it needs no spec issue.`, 409);
   // A checkout with a GitHub name is on GitHub whatever the mode (8.3).
   if (!github?.available?.() || (!identity?.mode && !homes(store).length))
     fail("Making the GitHub issues needs GitHub; run gh auth login.", 409);
@@ -395,15 +458,20 @@ export async function publishSpec(
     epicIssue?.node_id && lower(epicIssue.owner) === lower(config.owner)
       ? epicIssue.node_id
       : undefined;
+  const body = issueBody("spec", String(plan.spec), {
+    link: specLink(plan, config.id, branch),
+    open: count?.open ?? 0,
+  });
   const issue = await asJob("spec-issues", github).createIssue(config, {
     title: plan.title || plan.id,
-    body: issueBody("spec", String(plan.spec)),
+    body,
     ...(under ? { parentIssueId: under } : {}),
     ...(assignees.length ? { assignees } : {}),
   });
   remember(store, "plan", plan.id, config, issue, {
     planId: plan.id,
     epic: epic?.id ?? null,
+    body,
     ...(epic && !under
       ? {
           unlinked: {
@@ -458,18 +526,16 @@ const configured = (store: Store, repository: string) =>
 // the assignee rule (8.3) holds it until its issue exists. A spec whose work
 // is all done needs no issue, so none is made for it.
 function unpublished(store: Store) {
-  const data = store.read(),
-    open = new Set(
-      data.tasks
-        .filter(
-          (task) => !taskDone(task, (status) => statusComplete(data, status)),
-        )
-        .map((task) => task.planId),
-    ),
+  const counts = taskCounts(store),
     passed = store.getMeta<Record<string, string>>(PASSED) ?? {},
     found: Record<string, string> = {};
   for (const plan of store.list<Plan & { archivedAt?: string }>("plans")) {
-    if (!plan.spec || plan.deletedAt || plan.archivedAt || !open.has(plan.id))
+    if (
+      !plan.spec ||
+      plan.deletedAt ||
+      plan.archivedAt ||
+      !counts.get(plan.id)?.open
+    )
       continue;
     if (store.get<Receipt>("receipts", receiptId("plan", plan.id))?.number)
       continue;
@@ -500,6 +566,7 @@ export async function publishApproved(
     identity: given,
     evidence,
     homeOf,
+    branch,
   }: {
     github: PublishGitHub & Parameters<typeof personOf>[0];
     identity: Identity | (() => Identity);
@@ -514,6 +581,8 @@ export async function publishApproved(
         | undefined;
     } | null;
     homeOf: (plan: Plan) => Promise<string | null>;
+    // The specs branch of a repository (rule 8.5).
+    branch?: (repository: string) => string;
   },
 ) {
   const pending = {
@@ -531,7 +600,8 @@ export async function publishApproved(
     passed = { ...store.getMeta<Record<string, string>>(PASSED) },
     errors: Errors = [],
     held = (planId: string) =>
-      store.get<Receipt>("receipts", receiptId("plan", planId))?.number;
+      store.get<Receipt>("receipts", receiptId("plan", planId))?.number,
+    counts = taskCounts(store);
   let login: string | null;
   try {
     login = await personOf(github);
@@ -544,6 +614,12 @@ export async function publishApproved(
     const plan = store.get<Plan>("plans", planId);
     if (!plan || plan.deletedAt || held(planId) || !login) {
       delete left[planId];
+      continue;
+    }
+    // An approval of a spec whose work is all done makes no issue (8.1).
+    if (allDone(counts.get(planId))) {
+      delete left[planId];
+      passed[planId] = commit;
       continue;
     }
     let repository: string | null = null;
@@ -583,6 +659,7 @@ export async function publishApproved(
         planId,
         repository,
         assignees,
+        ...(branch ? { branch: branch(repository) } : {}),
       });
       delete left[planId];
     } catch (error) {
@@ -595,4 +672,105 @@ export async function publishApproved(
   store.setMeta(PENDING, left);
   store.setMeta(PASSED, passed);
   return errors;
+}
+
+// Keeps each published spec issue current (rules 8.5 and 8.7): its body
+// links the spec and counts its open tasks, and once every task is done
+// Avoozl closes it as completed unless a pull request's `Closes` already
+// did. An input issue a spec reused keeps the body its author wrote. The
+// receipt holds the body last written and when the spec was seen done, so
+// an unchanged spec makes no GitHub call.
+//   branch  the specs branch of a repository
+// Returns [{repository, error}]; a failed spec is tried again next tick.
+export async function refreshSpecIssues(
+  store: Store,
+  {
+    github,
+    branch,
+  }: {
+    github: PublishGitHub | null | undefined;
+    branch: (repository: string) => string;
+  },
+) {
+  const errors: Errors = [];
+  if (!github?.available?.() || !github.updateIssue) return errors;
+  const counts = taskCounts(store),
+    client = asJob("spec-issues", github);
+  for (const receipt of store.list<Receipt>("receipts")) {
+    const repository = receipt.repository,
+      number = receipt.number;
+    if (receipt.level !== "plan" || !repository || !number) continue;
+    if (receipt.closedAt) continue;
+    const plan = store.get<Plan>("plans", receipt.planId);
+    if (!plan?.spec || plan.deletedAt) continue;
+    const count = counts.get(plan.id);
+    if (!count?.total) continue;
+    try {
+      if (!count.open) {
+        const issue = await client.issue(parseRepository(repository), number);
+        if (issue?.state === "open")
+          await client.updateIssue?.(repository, number, {
+            state: "closed",
+            state_reason: "completed",
+          });
+        store.put("receipts", {
+          ...receipt,
+          closedAt: new Date().toISOString(),
+        });
+        continue;
+      }
+      if (receipt.reused) continue;
+      const body = issueBody("spec", plan.spec, {
+        link: specLink(
+          plan,
+          repository,
+          branch(repository),
+          originOf(receipt.url),
+        ),
+        open: count.open,
+      });
+      if (receipt.body === body) continue;
+      await client.updateIssue?.(repository, number, { body });
+      store.put("receipts", { ...receipt, body });
+    } catch (error) {
+      errors.push({ repository, error: (error as Error).message });
+    }
+  }
+  return errors;
+}
+
+// The lines a task pull request into `target` carries for its specs' issues
+// (rule 8.6): `Closes #N` when the portion lands the spec's last open task,
+// else `Part of #N`, since an earlier closing keyword would close the issue
+// too soon. A spec with no issue, or whose issue lives in another
+// repository, gets none: in plans-repo mode a code pull request never names
+// the planning repository.
+export function specIssueLines(
+  store: Store | null | undefined,
+  taskIds: string[],
+  target: string,
+) {
+  if (!store) return [];
+  const data = store.read(),
+    landing = new Set(taskIds),
+    lines: string[] = [];
+  const plans = new Set(
+    data.tasks
+      .filter((task) => landing.has(task.id))
+      .map((task) => task.planId),
+  );
+  for (const planId of plans) {
+    if (!planId) continue;
+    const receipt = store.get<Receipt>("receipts", receiptId("plan", planId));
+    if (!receipt?.number || lower(receipt.repository) !== lower(target))
+      continue;
+    const left = data.tasks.some(
+      (task) =>
+        task.planId === planId &&
+        !landing.has(task.id) &&
+        !taskDone(task, (status) => statusComplete(data, status)),
+    );
+    lines.push(`${left ? "Part of" : "Closes"} #${receipt.number}`);
+  }
+  return lines;
 }

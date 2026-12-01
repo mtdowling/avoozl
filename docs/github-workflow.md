@@ -394,7 +394,8 @@ underway, use the handoff in 8.4.
   has no spec issue, a runner SHOULD create one in the spec's repository. A
   runner acting as the approving commit's author SHOULD be the one to do it, so
   runners do not race. The new issue copies the assignees of the pull request
-  that approved the spec.
+  that approved the spec. A runner MUST NOT create a spec issue for a spec
+  whose tasks are all done.
 - **[8.2](github-workflow-scenarios.md#rule-82)** Find the spec's issue among
   the open issues in its repository. Look for a line in the issue body that
   reads exactly `<!-- avoozl-spec:NAME -->`. Replace `NAME` with the spec
@@ -415,6 +416,19 @@ underway, use the handoff in 8.4.
      holds and releases each lease (15.6). Keep the branches.
   2. A person changes the issue's assignee.
   3. The new assignee's runner resumes the pushed branches (15.7).
+- **8.5** A spec issue's body SHOULD link the spec on the specs branch and
+  give the count of its open tasks, manual tasks included. A runner that
+  writes the body SHOULD keep it current as tasks complete, and MUST keep
+  the marker line of 8.2.
+- **8.6** A task's pull request SHOULD name the spec issue when the issue is
+  in the pull request's repository. The pull request that lands the spec's
+  last open task says `Closes #N`; every other task pull request says
+  `Part of #N`, because a closing keyword on an earlier one would close the
+  issue too soon. A labeled issue's pull request also closes its own issue
+  (11.3).
+- **8.7** When every task of a spec is done and its spec issue is still
+  open, the runner that publishes spec issues SHOULD close the issue as
+  completed.
 
 For a runner acting as `acme-alice`:
 
@@ -1093,7 +1107,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7 | No case |
+| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7 | No case |
 
 The kit checks these rules in part:
 
