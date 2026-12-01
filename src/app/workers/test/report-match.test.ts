@@ -23,6 +23,7 @@ import {
 } from "../../delivery/delivery.ts";
 import { readChildResult, RESULT_FILE } from "../../executors/supervisor.ts";
 import { finishProcessSession } from "../../executors/process.ts";
+import { listSessionBindings } from "../../sessions/session-bindings.ts";
 
 // What session.report answers.
 type Reported = {
@@ -228,6 +229,14 @@ test("a wait by command line or result file ends the attempt as waiting, counted
     { ...read, worktree: paths.b },
     store,
   );
+  // Each executor's read after the report finds the session ended, so the
+  // guard lets the attempt end (SW6.4).
+  for (const binding of listSessionBindings(store))
+    store.put("session_bindings", {
+      ...binding,
+      status: "idle",
+      statusAt: new Date(Date.now() + 1000).toISOString(),
+    });
   // No retries at all: a wait is still not a failure.
   await reconcileDeliveries(
     store,
