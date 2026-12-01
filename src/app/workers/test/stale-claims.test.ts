@@ -26,6 +26,8 @@ import {
   staleClaims,
 } from "../claims.ts";
 import { git } from "../../git/git.ts";
+import { renewWaits, restoreWaits } from "../../delivery/lease-waits.ts";
+import { bindContentRules } from "../../content/content-rules.ts";
 import fs from "node:fs";
 import { snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
@@ -658,4 +660,120 @@ test("the loop pass works this runner's claims after a rebuild, resumes a releas
     await git(checkout, ["rev-parse", "origin/avoozl/parser/p-4"]),
     "the local claim branch is made at origin's head",
   );
+});
+
+// ---- Timed waits in the lease (stalled-workers SW6.3, §D9.2) ----
+
+// A waiting delivery of `task`, as the tick records a wait report.
+const waiting = (store: Store, task: string, reason: string) =>
+  store.put("task_deliveries", {
+    id: task,
+    taskId: task,
+    state: "waiting",
+    attempts: [],
+    wait: {
+      until: "2026-11-24T14:00:00.000-06:00",
+      reason,
+      at: hoursAgo(1),
+    },
+  });
+
+test("a waiting task's lease carries Wait in UTC and Reason after the rule 15.1 lines, every renewal copies them, and rebuild restores the wait", async (t) => {
+  const { store, runner } = await leaseWorkspace(t, ["p-2"]),
+    github = leaseGitHub();
+  github.claim("p-2", { runner, hours: 1 });
+  await refreshClaims(store, github);
+  waiting(store, "p-2", "Check the hardware test result\n after 2 p.m.");
+  assert.deepEqual(await renewWaits(store, github, NOW), []);
+  const message = () =>
+    found(
+      github.commits.get(found(github.refs.get("avoozl-lease/parser/p-2/1"))),
+    ).message;
+  const lines = [
+    "Lease parser/p-2 generation 1",
+    "",
+    `Start: ${github.base}`,
+    "Task: p-2",
+    "Wait: 2026-11-24T20:00:00Z",
+    "Reason: Check the hardware test result after 2 p.m.",
+    `Runner: ${runner}`,
+  ].join("\n");
+  assert.equal(message(), lines);
+  // Written once: the next pass finds the lines in the lease.
+  await renewWaits(store, github, NOW);
+  assert.equal(github.moves.length, 1);
+  // A renewal at half the stale hours (3 of 6) copies them.
+  assert.deepEqual(await renewLeases(store, github, NOW + 4 * 3600_000), []);
+  assert.equal(github.moves.length, 2);
+  assert.equal(message(), lines);
+  // From an empty database: the claims read, then the wait again.
+  store.setMeta("claims.branches", null);
+  store.remove("task_deliveries", "p-2");
+  await refreshClaims(store, github);
+  assert.deepEqual(restoreWaits(store), ["p-2"]);
+  const delivery = store.get<{ state: string; wait: Record<string, string> }>(
+    "task_deliveries",
+    "p-2",
+  );
+  assert.equal(delivery?.state, "waiting");
+  assert.deepEqual(
+    [delivery?.wait.until, delivery?.wait.reason],
+    ["2026-11-24T20:00:00Z", "Check the hardware test result after 2 p.m."],
+  );
+});
+
+test("a tick pass writes a waiting delivery's wait into its lease", async (t) => {
+  const { store, checkout, runner } = await leaseWorkspace(t, ["p-2"]),
+    github = leaseGitHub(),
+    ops = new Operations(store, {
+      workspaceRoot: path.dirname(checkout),
+      github: github as never,
+    });
+  github.claim("p-2", { runner, hours: 1 });
+  waiting(store, "p-2", "Check the hardware test result");
+  await ops.execute("workspace.tick", { cron: true, sessions: [] });
+  const lease = found(
+    github.commits.get(found(github.refs.get("avoozl-lease/parser/p-2/1"))),
+  );
+  assert.match(lease.message, /^Wait: 2026-11-24T20:00:00Z$/m);
+  assert.match(lease.message, /^Reason: Check the hardware test result$/m);
+});
+
+test("the pre-push content rules check a wait's Reason line, and a blocked one writes no lease", async (t) => {
+  const xdg = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = temporaryDirectory("avoozl-xdg-");
+  t.after(() => {
+    if (xdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = xdg;
+  });
+  const { store, checkout, runner } = await leaseWorkspace(t, ["p-2"]),
+    root = path.dirname(checkout),
+    github = leaseGitHub();
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({
+      version: 1,
+      contentRules: { sets: [{ id: "fake-terms", boundaries: ["diff"] }] },
+    }),
+  );
+  const terms = path.join(root, ".avoozl", "local", "content-rules");
+  fs.mkdirSync(terms, { recursive: true });
+  fs.writeFileSync(
+    path.join(terms, "fake-terms.txt"),
+    "codename: \\bzorblat\\b\n",
+  );
+  bindContentRules(store, {
+    workspaceRoot: root,
+    configFile: path.join(root, "config", "config.json"),
+  });
+  github.claim("p-2", { runner, hours: 1 });
+  await refreshClaims(store, github);
+  waiting(store, "p-2", "Wait for the zorblat rig");
+  const errors = await renewWaits(store, github, NOW);
+  assert.match(found(errors[0]).error, /Content rules blocked the wait reason/);
+  assert.deepEqual(github.moves, []);
+  const decision = found(
+    store.list<{ boundary: string; set: string }>("content_decisions")[0],
+  );
+  assert.deepEqual([decision.boundary, decision.set], ["diff", "fake-terms"]);
 });

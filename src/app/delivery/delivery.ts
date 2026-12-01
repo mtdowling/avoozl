@@ -1,4 +1,5 @@
 import { kirocrewRequest } from "../executors/kirocrew.ts";
+import { noteDroppedBrief } from "./dropped-briefs.ts";
 import { callerName } from "../store/activity-log.ts";
 import { commitSubject } from "../landing/landing-config.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -123,9 +124,33 @@ const laneFields = (
     ? { lane: laneRequest(lane, work), ...kirocrewLaneSession(lane.workspace) }
     : {};
 
-const REPORT_KINDS = ["progress", "done", "blocked", "question"];
-// A done or blocked report ends its attempt; a question waits for an answer.
-const FINAL_REPORTS = new Set(["done", "blocked"]);
+const REPORT_KINDS = ["progress", "done", "blocked", "question", "wait"];
+// A done, blocked or wait report ends its attempt; a question waits for an
+// answer.
+const FINAL_REPORTS = new Set(["done", "blocked", "wait"]);
+// An ISO 8601 time with a zone, as a wait report's wake time (SW6.1).
+const ZONED_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+// True when every field of a ZONED_TIME match names a real moment: no
+// day past its month's end, no hour 24, no offset past 23:59. Date.parse
+// rolls such a time over to another one instead of refusing it.
+function realTime(match: RegExpExecArray) {
+  const [y, mo, d, h, mi, s = "0", oh = "0", om = "0"] = match.slice(1),
+    [year, month, day, hour, minute, second] = [y, mo, d, h, mi, s].map(Number),
+    rolled = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  return (
+    rolled.getUTCFullYear() === year &&
+    rolled.getUTCMonth() === month - 1 &&
+    rolled.getUTCDate() === day &&
+    rolled.getUTCHours() === hour &&
+    rolled.getUTCMinutes() === minute &&
+    rolled.getUTCSeconds() === second &&
+    Number(oh) <= 23 &&
+    Number(om) <= 59
+  );
+}
+const MAX_WAIT_REASON = 300;
 // The cause a full stop records on each attempt it stopped (R64.12).
 export const INTERRUPTED = "Interrupted by stop";
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -225,6 +250,8 @@ export interface Delivery {
   checkpoint?: Checkpoint;
   reviewCheckIns?: Record<string, Continues>;
   timebox?: Timebox;
+  // A timed wait (stalled-workers §D9.2): a cache of the lease lines.
+  wait?: { until: string; reason: string; at: string; wokenAt?: string };
   rebases?: unknown[];
   updatedAt?: string;
   [key: string]: unknown;
@@ -715,8 +742,11 @@ const CLI = fileURLToPath(
 // one; a writer brings its base branch in with a merge commit.
 const FORCE_PUSH =
   /--force(?:-with-lease)?(?![A-Za-z-])|\bpush\b[^\n`]*\s-[A-Za-z]*f[A-Za-z]*(?![A-Za-z-])|\bpush\b[^\n`]*\s\+[^\s`]*:/;
+const TEXT_DATA_BLOCK = /^```text[^\S\r\n]*\r?\n[\s\S]*?\r?\n```(?=\r?\n|$)/gm;
 export const asksForcePush = (text: unknown) =>
-  FORCE_PUSH.test(String(text ?? ""));
+  // Generated `text` fences quote reviewer and worker words as data. Ignore
+  // those words while continuing to reject instructions outside the fences.
+  FORCE_PUSH.test(String(text ?? "").replace(TEXT_DATA_BLOCK, ""));
 
 // A brief may be sent (§4.9 `brief`): no content rule blocks it. A block
 // opens one decision for the task and keeps the brief unsent; a `report`
@@ -736,7 +766,15 @@ export function briefAllowed(
     repository?: string | null;
   },
 ) {
-  if (asksForcePush(brief)) return false;
+  if (asksForcePush(brief)) {
+    noteDroppedBrief(store, {
+      taskId,
+      role,
+      reason: "its brief reads as asking for a force push, so it was not sent",
+    });
+    return false;
+  }
+  noteDroppedBrief(store, { taskId, role, reason: null });
   if (!contentBinding(store)?.workspaceRoot) return true;
   const result = enforceContent(
     store,
@@ -1084,10 +1122,24 @@ export async function reportSession(
   }
   const kind = input.kind;
   if (typeof kind !== "string" || !REPORT_KINDS.includes(kind))
-    fail("Choose kind progress, done, blocked, or question.");
+    fail("Choose kind progress, done, blocked, question, or wait.");
   const text = reportText(input.text);
   if ((kind === "blocked" || kind === "question") && !text)
     fail(`Say why in text when you report ${kind}.`);
+  if (kind !== "wait" && input.until !== undefined)
+    fail("Only a wait report names until.");
+  const until =
+    kind === "wait"
+      ? waitUntil(
+          input.until,
+          (policy as DeliveryPolicy | null)?.waitMaxHours ??
+            DELIVERY_DEFAULTS.waitMaxHours,
+        )
+      : undefined;
+  if (kind === "wait" && !printable(text, MAX_WAIT_REASON))
+    fail(
+      `Say what you wait for in text of at most ${MAX_WAIT_REASON} characters when you report wait.`,
+    );
   if (kind !== "done" && input.commit !== undefined)
     fail("Only a done report names a commit.");
   if (
@@ -1100,6 +1152,8 @@ export async function reportSession(
     binding = bindings.find((b) => slotKey(b.slot) === own);
   if (!binding || binding.taskId !== task.id)
     fail("Only the session bound to this task may report on it.", 403);
+  if (kind === "wait" && binding.role !== "worker")
+    fail("Only a worker reports wait.");
   // A done report stands for one commit (doneCommit).
   const commit =
     kind === "done"
@@ -1165,6 +1219,7 @@ export async function reportSession(
         last.kind === kind &&
         last.text === text &&
         (last.commit ?? null) === (commit ?? null) &&
+        (last.until ?? null) === (until ?? null) &&
         (last.phase ?? null) === (input.phase ?? null) &&
         JSON.stringify(last.review) === JSON.stringify(review);
     if (same) return { binding: current, report: last, changed: false };
@@ -1174,6 +1229,7 @@ export async function reportSession(
       kind,
       text,
       ...(kind === "done" ? { commit } : {}),
+      ...(until ? { until } : {}),
       ...(typeof input.phase === "string" && input.phase
         ? { phase: input.phase }
         : {}),
@@ -1187,6 +1243,27 @@ export async function reportSession(
     return { binding: next, report, changed: true };
   });
   return result;
+}
+
+// A wait report's wake time (SW6.1, §D9.1), in UTC: an ISO 8601 time with a
+// zone, in the future, and at most `maxHours` ahead.
+function waitUntil(value: unknown, maxHours: number, now = Date.now()) {
+  if (value === undefined || value === "")
+    fail(
+      "A wait report needs until: the ISO 8601 time with a zone to wake at.",
+    );
+  const match = typeof value === "string" ? ZONED_TIME.exec(value) : null,
+    at = match ? Date.parse(String(value)) : NaN;
+  if (!match || !realTime(match) || Number.isNaN(at))
+    fail(
+      "Give until as a real ISO 8601 time with a zone, such as 2026-11-24T14:00:00-06:00.",
+    );
+  if (at <= now) fail(`The wake time ${value} is not in the future.`);
+  if (at - now > maxHours * 3_600_000)
+    fail(
+      `The wake time ${value} is more than ${maxHours} hours ahead (delivery.waitMaxHours).`,
+    );
+  return new Date(at).toISOString();
 }
 
 // The commit a done report stands for. A local worker's is HEAD of its
@@ -1284,6 +1361,13 @@ function outcomeOf(binding: SessionBinding) {
     return { outcome: "done", commit: binding.report.commit };
   if (binding.report?.kind === "blocked")
     return { outcome: "failed", cause: "blocked: " + binding.report.text };
+  // A timed wait ends the attempt and counts against no bound (SW6.2).
+  if (binding.report?.kind === "wait")
+    return {
+      outcome: "waiting",
+      cause: "waiting: " + binding.report.text,
+      until: binding.report.until,
+    };
   if (FINAL_STATUSES.has(binding.status ?? ""))
     return {
       outcome: "failed",
@@ -1514,8 +1598,17 @@ export async function reconcileDeliveries(
     const recorded = delivery.attempts.some(
         (a) => a.attempt === binding.attempt,
       ),
-      result = outcomeOf(binding),
-      open = !result && !recorded,
+      reported = outcomeOf(binding),
+      // A timed wait keeps its attempt, and so its lane, until the guard
+      // confirms the session ended (SW6.4): the lane's next task reuses
+      // the session.
+      result =
+        reported?.outcome === "waiting" &&
+        statusRead(binding) &&
+        !previousAttemptEnded(binding, now)
+          ? null
+          : reported,
+      open = !reported && !recorded,
       // Kiro Crew's settled gone answer for an attempt that never reported:
       // the guard confirms it ended before the resume opens another.
       vanished =
@@ -1549,12 +1642,22 @@ export async function reconcileDeliveries(
         state:
           result.outcome === "done"
             ? "done"
-            : result.outcome === "interrupted"
-              ? "interrupted"
+            : result.outcome === "interrupted" || result.outcome === "waiting"
+              ? result.outcome
               : failures > policy.retries
                 ? "decision"
                 : "failed",
         ...(result.outcome === "done" ? { commit: result.commit } : {}),
+        // A copy of the lease's wait lines (SW6.3), which rebuild remakes.
+        ...(result.outcome === "waiting" && result.until
+          ? {
+              wait: {
+                until: result.until,
+                reason: binding.report?.text ?? "",
+                at: binding.report?.at ?? at,
+              },
+            }
+          : {}),
         updatedAt: at,
       };
     } else if (

@@ -309,7 +309,9 @@ test("an integration retry goes back to a writer when the worktree is gone or a 
     await verified(held.ops, taskId);
     fs.writeFileSync(path.join(held.checkout, "README.md"), "edited\n");
     await tick(held.ops);
-    assert.equal(deliveryOf(held.store, taskId).state, "decision");
+    // The cause in the message names a rare CI-only miss (PR #1097).
+    const decided = deliveryOf(held.store, taskId);
+    assert.equal(decided.state, "decision", JSON.stringify(decided));
     git(held.checkout, "checkout", "--", "README.md");
     if (lose)
       fs.rmSync(worktreeOf(held.store, taskId).path, {

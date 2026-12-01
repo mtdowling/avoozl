@@ -51,7 +51,12 @@ import { branchTip, commitWorkerChanges, git, taskGit } from "../git/git.ts";
 import { sessionStartHold } from "../sessions/session-request-eligibility.ts";
 import { taskRepository } from "../../work-model.ts";
 import { processRow, type RoleRow } from "../agents/role-table.ts";
-import { loadHarnessDefinition } from "./harness-definitions.ts";
+import {
+  type HarnessDefinition,
+  loadHarnessDefinition,
+  type QuotaField,
+} from "./harness-definitions.ts";
+import { readTail } from "./process-view.ts";
 import { requireDiskSpace } from "../workspace/disk-space.ts";
 
 const PROCESS_EXECUTOR = "process";
@@ -100,6 +105,7 @@ type ProcessRequest = SessionRequest & {
 interface ProcessResult {
   state?: string | null;
   text?: string | null;
+  until?: string;
   problem?: string | null;
   worktree?: string;
   report?: unknown;
@@ -314,6 +320,89 @@ function turnEnded(
   } catch {
     return false;
   }
+}
+
+// shortcut: a quota line is looked for in the log's last 64 KB only; read
+// more if a harness writes more after its limit line.
+const QUOTA_BYTES = 64 * 1024;
+
+// A child as quotaOf reads it: its executor status ("working",
+// "exited <code>", "gone"), once exited its childResult, and the log's
+// size when its last run started (the child row's log_start). One log
+// holds every run of a session, so an earlier run's line never counts.
+export interface QuotaStatus {
+  status: string;
+  result?: { state?: string | null; problem?: string | null } | null;
+  logStart?: number | null;
+}
+
+const fieldOf = (value: unknown, dotted: string) =>
+  dotted
+    .split(".")
+    .reduce<unknown>(
+      (at, key) =>
+        at && typeof at === "object" && !Array.isArray(at)
+          ? (at as Record<string, unknown>)[key]
+          : undefined,
+      value,
+    );
+
+// The reset capture as an ISO time: epoch seconds or an ISO 8601 time.
+function resetTime(text: string | undefined) {
+  if (!text) return null;
+  const at = /^[0-9]{9,11}$/.test(text)
+    ? Number(text) * 1000
+    : /^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(text)
+      ? Date.parse(text)
+      : Number.NaN;
+  return Number.isFinite(at) ? new Date(at).toISOString() : null;
+}
+
+// stalled-workers D7: the quota limit the harness's own output shows, or
+// null. Read only while the child works, or after it exited non-zero or
+// with no result file; an exit 0 with a `done` result never is one. A
+// refusal before the run (`exited -1`) never ran, so it is not one. A
+// definition with no `quota` key, and a kirocrew session, which has no
+// definition, never have a quota state. `log` is the child's log file.
+export function quotaOf(
+  definition: Readonly<HarnessDefinition> | null | undefined,
+  log: string | null | undefined,
+  { status, result, logStart }: QuotaStatus,
+): { resetAt: string | null } | null {
+  const quota = definition?.quota;
+  if (!quota || !log) return null;
+  const exited = /^exited (-?[0-9]+)$/.exec(status);
+  const code = exited ? Number(exited[1]) : null;
+  const readable =
+    status === "working" ||
+    (code !== null &&
+      code !== -1 &&
+      (code !== 0 || !result || result.problem === NO_RESULT_FILE));
+  if (!readable || result?.state === "done") return null;
+  const text = readTail(log, QUOTA_BYTES, logStart ?? 0);
+  if (!text) return null;
+  const matches = (value: unknown, { field, pattern }: QuotaField) => {
+    const found = fieldOf(value, field);
+    return typeof found === "string"
+      ? new RegExp(pattern, "i").exec(found)
+      : null;
+  };
+  let hit: { resetAt: string | null } | null = null;
+  for (const line of text.split("\n")) {
+    const start = line.indexOf("{");
+    if (start < 0) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(line.slice(start));
+    } catch {
+      continue;
+    }
+    if (!quota.match.some((item) => matches(value, item))) continue;
+    // The last matching line wins, with its own reset time.
+    const reset = quota.reset ? matches(value, quota.reset)?.[1] : undefined;
+    hit = { resetAt: resetTime(reset) };
+  }
+  return hit;
 }
 
 // R97.3: every role runs on `process`. A Kiro Crew chat gets its role's
@@ -640,6 +729,36 @@ export async function finishProcessSession(
         (error, out) => (error ? reject(error) : resolve(out.trim())),
       ),
     );
+  // A wait (SW6.1): session.report checks the wake time and the reason. A
+  // child that exited cannot be told, so a refused wait is recorded blocked
+  // with the refusal, and the next attempt reads why.
+  if (result.state === "waiting")
+    return ops
+      .execute(
+        "session.report",
+        {
+          taskId: binding.taskId,
+          kind: "wait",
+          until: result.until,
+          text: result.text ?? "",
+        },
+        undefined,
+        asSession(),
+      )
+      .catch((error: unknown) => {
+        // Only a refused field (400); a wrong session or a store error stands.
+        if ((error as { status?: number }).status !== 400) throw error;
+        return ops.execute(
+          "session.report",
+          {
+            taskId: binding.taskId,
+            kind: "blocked",
+            text: `The wait report was refused: ${messageOf(error)}`,
+          },
+          undefined,
+          asSession(),
+        );
+      });
   const commit = result.state === "done" ? await head() : null;
   // A write worker's done with nothing committed since its base is refused,
   // as a runner's is: it is recorded blocked

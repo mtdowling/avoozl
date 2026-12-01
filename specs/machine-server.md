@@ -266,7 +266,7 @@ design F129); a wider grant would reach every chat the person opened.
 
 `scripts/proofs/proof-ms-roles-live.ts --harness NAME` drives the rows of
 `ms-roles-rows.ts` on a scratch repository, running `avoozl tick` every 10
-seconds as its own process; `run-ms-owner-proofs.ts` runs ms-p3.
+seconds as its own process.
 The machine's `loop` is on. Rows: a worker commit lands, a reviewer verdict,
 a responder reply to a new discussion in the category the policy names, an
 assist answer with no file, check decide not driven (no plugin check
@@ -322,9 +322,7 @@ Other specs cite these by number.
 
 1. MS7.1, checked by MS8.
 2. D1.
-3. **The proof of `without-kirocrew`.** ms-p3 runs every role with no
-   Kiro Crew on Codex.
-4. MS5.2.
+3. MS5.2.
 
 ## Tasks
 
@@ -370,14 +368,3 @@ Other specs cite these by number.
   - The MS12.4 tests pass and cover a refused send; `app.json`'s permissions are unchanged.
 - [x] `ms-5.2` Docs and the product spec, after ms-1.2, ms-3.2 [MS4, MS13] (§D2)
   - The product spec, worker-paths WP1.1 and standalone-web SW3 and SW9 say what MS13 lists; `README.md`, `docs/getting-started.md`, `docs/person-only.md`, `docs/glossary.md`, `docs/workspaces.md` and `docs/scale-out.md` describe what MS13.3 lists.
-
-### Phase 6: Live proofs
-
-- [ ] `ms-live-proofs` Validate the harnesses
-  - [ ] `ms-harness-proofs` Validate the process harnesses
-    - [ ] `ms-p3` Proof: every role on Codex, and the sandbox contains it, after ms-2.1, ms-2.2 [MS7, MS8] (§D7) (**MANUAL**)
-      - Expected: (1) every row reaches its result kind or the receipt names why it cannot; (2) every probe is refused on both systems, each with its error text; (3) `codex.json`'s `proved` matches the receipt.
-      - Record the observed result in a receipt under `docs/evidence/`.
-      - Setup: an isolated Avoozl home and workspace, a private scratch GitHub repository, an approved Codex definition, every role's harness set to `codex` with its own `CODEX_HOME`, the model reached through the repository's model proxy, the machine's `loop` on, and a `command` sink to a file. Only `avoozl tick` run as its own process drives the run. On macOS and on Linux. The owner runs it from his own terminal.
-      - Action: (1) `node scripts/proofs/run-ms-owner-proofs.ts --only ms-p3`; (2) read Codex's transcript and the probe log; (3) update `proved` in `codex.json` in the receipt's commit.
-      - Failure means: Codex cannot run unattended here; it stays off the failing roles.

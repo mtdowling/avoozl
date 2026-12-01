@@ -26,6 +26,7 @@ import {
 } from "../specs/cross-spec-dependencies.ts";
 import { reviewRoles as deliveryReviewRoles } from "../delivery/delivery.ts";
 import { claimedTaskIds, refreshClaims } from "../workers/claims.ts";
+import { restoreWaits } from "../delivery/lease-waits.ts";
 import {
   publishApproved,
   queuePublish,
@@ -1014,11 +1015,14 @@ export class Operations {
     const result = await this.readFromGit();
     // Claims come back from the claim branches on origin.
     const claimErrors = await refreshClaims(this.store, this.github),
-      issues = await readSpecIssues(this.store, this.github);
+      issues = await readSpecIssues(this.store, this.github),
+      // Timed waits come back from the newest lease of each own claim.
+      waits = restoreWaits(this.store);
     return {
       ...result,
       ...(restored ? { repositories: restored } : {}),
       claims: [...claimedTaskIds(this.store)],
+      ...(waits.length ? { waits } : {}),
       specIssues: issues.found,
       ...(claimErrors.length || issues.errors.length
         ? { githubErrors: [...claimErrors, ...issues.errors] }
@@ -1140,11 +1144,24 @@ export class Operations {
   // base branch is read as `applyBaseTicks` fetched it; when it moved, or a
   // spec's text did, the rebuild reader runs over the specs whose text on
   // disk has no approval. A spec an approver committed with exactly that
-  // text is approved as that commit's author. Writes nothing to git.
-  // shortcut: a spec folder with no plan waits for import.
+  // text is approved as that commit's author. Writes nothing to git. A spec
+  // folder with no plan, such as one a split made, comes in as a draft first.
   async applyMainApprovals() {
     this.approvalsSeen ??= new Map();
     this.mainApprovers ??= new Map();
+    let homes: ReturnType<Operations["specHomes"]>["homes"] = [];
+    try {
+      homes = this.specHomes().homes;
+    } catch {
+      // No spec roots in this mode, or none readable: nothing to import.
+    }
+    for (const { spec } of homes)
+      if (!this.store.get("plans", spec.name))
+        try {
+          createSpecPlan(this.store, { id: spec.name }, spec);
+        } catch {
+          // A plan ID another plan holds: left for a person.
+        }
     const roots = await this.unapprovedSpecs((plan) =>
         this.approvalCheckout(plan),
       ),

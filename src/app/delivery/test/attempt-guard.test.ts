@@ -248,3 +248,54 @@ test("previousAttemptEnded holds only for the ends SW2.1 and SW2.2 name", () => 
       JSON.stringify(row),
     );
 });
+
+// Task stall-5.2 (SW6.4): a worker that reported a timed wait keeps its
+// lane, whose next task reuses the session, until a read confirms the
+// session ended; then the lane takes another task.
+test("a waiting session holds its lane until the guard confirms its end, then the lane takes another task", async (t) => {
+  const root = temporaryDirectory("avoozl-guard-"),
+    store = new Store(path.join(root, "workspace.sqlite")),
+    onePolicy = deliveryPolicy({
+      lanes: { local: 1 },
+      delivery: { retries: 3, timeboxMinutes: 600 },
+    }),
+    until = new Date(Date.now() + 3_600_000).toISOString();
+  t.after(() => store.close());
+  store.initialize({
+    ...snapshot(),
+    tasks: [leaf("a", { repository: "r1" }), leaf("b", { repository: "r1" })],
+    edges: [],
+  });
+  store.put("repositories", { id: "r1", root: temporaryDirectory("r1-") });
+  const report = {
+    kind: "wait",
+    text: "Check the rig",
+    until,
+    at: new Date().toISOString(),
+  };
+  store.put(
+    "session_bindings",
+    binding({ status: "working", lane: "worker-1", report }),
+  );
+  const laneTick = async (status: string) => {
+    await observeSessions(store, async () => status);
+    await reconcileDeliveries(store, onePolicy, {});
+    return planReadyDispatches(store, onePolicy, { workspace: "ws" }).map(
+      (d) => [d.task, (d.lane as { id?: string } | undefined)?.id],
+    );
+  };
+  assert.deepEqual(await laneTick("working"), [], "the lane stays busy");
+  assert.equal(store.get("task_deliveries", "a"), null);
+  assert.deepEqual(await laneTick("idle"), [["b", "worker-1"]]);
+  const delivery = store.get<{ state: string; wait?: unknown }>(
+    "task_deliveries",
+    "a",
+  );
+  assert.equal(delivery?.state, "waiting");
+  assert.deepEqual(delivery?.wait, {
+    until,
+    reason: "Check the rig",
+    at: report.at,
+  });
+  assert.ok(busyTaskIds(store).has("a"), "a waiting task is not started again");
+});

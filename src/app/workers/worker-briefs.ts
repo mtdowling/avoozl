@@ -7,6 +7,7 @@
 // and `fallback` (the kind that runs instead).
 import { localSteps, processSteps } from "../delivery/delivery.ts";
 import type { CliReport } from "../delivery/delivery.ts";
+import { cliCommand } from "./report-command.ts";
 
 export const EXECUTORS = Object.freeze(["kirocrew", "process"]);
 export const KINDS = Object.freeze(["single", "round"]);
@@ -32,13 +33,30 @@ interface Cell {
 
 const cell = (fields: Cell): Readonly<Cell> => Object.freeze(fields);
 
+// The wait report each executor names (SW6.1): a worker that waits on
+// something outside the repository gives its lane back until a wake time.
+const WAIT_FOR = "   If you must wait on something outside the repository";
+const ZONED = "<ISO 8601 time with a zone>";
+function chatWait(task: { id: string }, cliReport?: CliReport | null) {
+  if (!cliReport)
+    return `${WAIT_FOR}, call plans_report with kind "wait", until (${ZONED}) and text (what you wait for, at most 300 characters).`;
+  const where = cliReport.workspace
+    ? ` --workspace ${JSON.stringify(cliReport.workspace)}`
+    : "";
+  return `${WAIT_FOR}, run: ${cliCommand()} runner report ${task.id} wait --token ${cliReport.token}${where} --until "${ZONED}" --text "<what you wait for, at most 300 characters>"`;
+}
+
 // `ctx` is { task, repository, cliReport }.
-const chatSteps = ({ task, repository, cliReport }: BriefContext) =>
-  localSteps(task, repository, { cliReport });
-const childSteps = ({ task, repository }: BriefContext) =>
-  processSteps(task, {
+const chatSteps = ({ task, repository, cliReport }: BriefContext) => [
+  ...localSteps(task, repository, { cliReport }),
+  chatWait(task, cliReport),
+];
+const childSteps = ({ task, repository }: BriefContext) => [
+  ...processSteps(task, {
     allowCommands: repository?.sandbox?.allowCommands ?? [],
-  });
+  }),
+  `${WAIT_FOR}, write {"state": "waiting", "text": "<what you wait for, at most 300 characters>", "until": "${ZONED}"} as the result file instead, then exit.`,
+];
 
 export const WORKER_BRIEFS: Readonly<
   Record<string, Readonly<Record<string, Readonly<Cell>>>>

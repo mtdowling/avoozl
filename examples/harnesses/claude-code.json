@@ -53,5 +53,15 @@
   "homeFiles": ["~/.claude/settings.json"],
   "probe": ["claude", "-p", "ok"],
   "tmpEnv": ["CLAUDE_CODE_TMPDIR"],
+  "quota": {
+    "from": "output",
+    "match": [
+      {
+        "field": "result",
+        "pattern": "usage limit|limit reached|rate_limit_error"
+      }
+    ],
+    "reset": { "field": "result", "pattern": "\\|([0-9]{10})$" }
+  },
   "proved": ["read", "write"]
 }

@@ -759,7 +759,7 @@ specs.
 
 ### Phase 3: Quota limits
 
-- [ ] `stall-3.1` Detect a quota limit from the harness's own output [SW7.1] (§D7)
+- [x] `stall-3.1` Detect a quota limit from the harness's own output [SW7.1] (§D7)
   - `parseHarnessDefinition` accepts the `quota` key of §D7 and refuses a pattern over 200 characters, one that does not compile, and any other field, naming the key
   - `quotaOf` reads the bounded log tail when a child exits non-zero or with no result file, and while it reads `working`; an exit 0 with a `done` result is never a quota limit
   - The four shipped definitions under `examples/harnesses/` carry the `quota` values of the §D7 table
@@ -798,13 +798,13 @@ specs.
 
 ### Phase 5: Timed waits
 
-- [ ] `stall-5.0` Confirm lease commits and lease renewal are on main (**MANUAL**)
+- [x] `stall-5.0` Confirm lease commits and lease renewal are on main (**MANUAL**)
   - Main's lease commit records the rule 15.1 lines, and a held lease is renewed at least once per half of the stale hours (rule 15.6)
-- [ ] `stall-5.1` Take a wait report [SW6.1, SW6.2] (§D9.1)
+- [x] `stall-5.1` Take a wait report [SW6.1, SW6.2] (§D9.1)
   - `avoozl runner report TASK wait --until TIME --text REASON` and a `waiting` result file each end the attempt as `waiting`, which counts against no bound
   - A wait with no `until`, no zone, a past time, a time more than `waitMaxHours` ahead, or a reason that is empty or over 300 characters is refused with the reason
   - The worker brief in `src/app/workers/worker-briefs.ts` names the wait report on both executors
-- [ ] `stall-5.2` Keep the wait in the lease [SW6.3, SW6.4] (§D9.2)
+- [x] `stall-5.2` Keep the wait in the lease [SW6.3, SW6.4] (§D9.2)
   - The lease commit carries `Wait:` in UTC and `Reason:` after the rule 15.1 lines, and every renewal until the wake copies them
   - The pre-push content rule checks the `Reason:` line
   - `avoozl rebuild` restores the delivery's `wait` from the newest lease commit
