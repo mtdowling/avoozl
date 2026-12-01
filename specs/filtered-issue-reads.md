@@ -11,8 +11,9 @@ category: GitHub
 
 Each tick reads a repository's labeled issues (Workflow v1 rule 11) by asking
 GitHub only for open issues that are assigned to the runner's login and carry
-every execution label. The read costs one page, however long the repository's
-history, and it finds every issue the full list of issues would.
+every execution label. The read costs one page per 100 such issues, however
+long the repository's history, and it finds every issue the full list of
+issues would.
 
 ### Requirement IR1: Candidate list
 
@@ -99,7 +100,7 @@ Tests use isolated temporary workspaces and a fake GitHub API. Task IDs start
 with `fir-`.
 
 - [ ] `fir-1` Filter the labeled issue list [IR1, IR3] (§D1, §D3)
-  - `listIssues` sends `labels`, `assignee`, `sort` and `direction`, and the fakes in `src/app/specs/test/labeled-issues.test.ts` and `src/app/workers/test/claims.test.ts` apply them
+  - `listIssues` sends `labels` and `assignee` beside its `sort` and `direction`, and the fakes in `src/app/test/fake-github.ts`, `src/app/test/workflow-kit-github.ts`, `src/app/specs/test/labeled-issues.test.ts` and `src/app/workers/test/claims.test.ts` apply them
   - Tests cover a second assignee, an exclude label, a comma in a label name and a missing login
   - A test with two pages of issues counts one list request
 - [ ] `fir-2` Read tasks missing from the list [IR2] (§D2)
