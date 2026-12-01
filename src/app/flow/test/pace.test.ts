@@ -130,10 +130,10 @@ test("the pace alert starts one retro, and only one runs at a time", (t) => {
     now: later + MIN,
   });
   assert.equal(start.role, "retro");
-  assert.match(start.brief, /the pace alert fired/);
-  assert.match(start.brief, /avoozl-retro skill/);
-  assert.match(start.brief, /retro save --scope workspace/);
-  assert.match(start.brief, /"slowest"/);
+  assert.match(String(start.brief), /the pace alert fired/);
+  assert.match(String(start.brief), /avoozl-retro skill/);
+  assert.match(String(start.brief), /retro save --scope workspace/);
+  assert.match(String(start.brief), /"slowest"/);
   const again = planRetros(store, store.read(), {
     everyTasks: 10,
     now: later + 2 * MIN,
@@ -170,5 +170,5 @@ test("every 10 landed tasks start a retro, and 0 turns the count off", (t) => {
     everyTasks: 10,
     now: later,
   });
-  assert.match(start.brief, /10 tasks landed since the last retro/);
+  assert.match(String(start.brief), /10 tasks landed since the last retro/);
 });

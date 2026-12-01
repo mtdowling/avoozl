@@ -46,9 +46,10 @@ interface Breach {
   firstPassRate: number | null;
 }
 interface PaceState {
-  checkedAt?: string;
   breach?: Breach | null;
 }
+// When this process last read the pace, per store.
+const checked = new WeakMap<Store, number>();
 interface RetroState {
   // Finished tasks before this count toward no retro.
   since?: string;
@@ -106,16 +107,15 @@ export function paceNotices(
   data: Snapshot,
   { leadMinutes, now = Date.now() }: { leadMinutes: number; now?: number },
 ): Notice[] {
-  const state = store.getMeta<PaceState>(PACE) ?? {};
-  if (
-    state.checkedAt &&
-    now - Date.parse(state.checkedAt) < CHECK_MINUTES * 60_000
-  )
-    return [];
-  const at = new Date(now).toISOString(),
+  const last = checked.get(store);
+  if (last !== undefined && now - last < CHECK_MINUTES * 60_000) return [];
+  checked.set(store, now);
+  const state = store.getMeta<PaceState>(PACE) ?? {},
+    at = new Date(now).toISOString(),
     reading = paceReading(store, data, leadMinutes, now);
+  // A tick writes only when the breach starts, changes or ends.
   if (!reading?.reasons.length) {
-    store.setMeta(PACE, { checkedAt: at, breach: null });
+    if (state.breach) store.setMeta(PACE, { breach: null });
     return [];
   }
   const { metrics, slowest } = reading.view,
@@ -132,7 +132,8 @@ export function paceNotices(
       leadMs: metrics.leadTimeMs,
       firstPassRate: metrics.firstPassRate,
     };
-  store.setMeta(PACE, { checkedAt: at, breach });
+  if (JSON.stringify(state.breach) !== JSON.stringify(breach))
+    store.setMeta(PACE, { breach });
   if (state.breach) return [];
   const retro = store.getMeta<RetroState>(RETRO) ?? {};
   store.setMeta(RETRO, { ...retro, due: at });
@@ -255,11 +256,6 @@ export function planRetros(
   const at = new Date(now).toISOString(),
     retros = retroReceipts(store),
     state = store.getMeta<RetroState>(RETRO) ?? {};
-  if (!state.since) {
-    // The count starts when this runs first, not at the oldest task.
-    store.setMeta(RETRO, { ...state, since: at });
-    state.since = at;
-  }
   const open = retros.find((r) => running(store, r, now));
   if (open) {
     const bound = listSessionBindings(store).some(
@@ -268,7 +264,7 @@ export function planRetros(
     return bound ? [] : [retroRequest(store, open, config)];
   }
   const landed = data.tasks.filter(
-      (task) => (finishedAt(task) ?? "") > String(state.since),
+      (task) => (finishedAt(task) ?? "") > (state.since ?? ""),
     ).length,
     trigger = state.due
       ? "the pace alert fired"
@@ -276,6 +272,12 @@ export function planRetros(
         ? `${landed} tasks landed since the last retro`
         : null;
   if (!trigger) return [];
+  if (!state.since && !state.due) {
+    // The count starts the first time it would start one, not at the
+    // oldest task: history alone starts no retro.
+    store.setMeta(RETRO, { since: at });
+    return [];
+  }
   const view = flowView(store, data, { window: 20 }, { now }),
     retro: RetroReceipt = {
       id: `retro:${at.slice(0, 16).replace(/[-:T]/g, "")}`,
