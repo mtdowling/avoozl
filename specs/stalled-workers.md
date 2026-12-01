@@ -731,7 +731,7 @@ specs.
   - `workerState` in `src/app/delivery/worker-state.ts` returns the state, `since` and `nextAt` for every row of the §D3 table
   - `workerStateText` in `src/app/delivery/worker-state-text.ts` returns each row's label, cause and next action exactly as §D3 writes them, with `{time}` and `{age}` formatted as §D3 says
   - A test fails when any two states share a label, cause and next action, and when "Session gone" and "No recent progress" share any of the three
-- [ ] `stall-1.3` Add the recovery settings [SW8.1, SW8.2, SW8.4] (§D11)
+- [x] `stall-1.3` Add the recovery settings [SW8.1, SW8.2, SW8.4] (§D11)
   - `DELIVERY_LIMITS`, `DELIVERY_DEFAULTS` and `src/avoozl-config.schema.json` hold `continueMinutes`, `continueMaxMinutes`, `continueAttempts`, `stallMinutes`, `waitMaxHours` and `quotaRetryMinutes` with the defaults and bounds of SW8.1
   - A file with `checkInMinutes` or `missedCheckIns` is refused, naming the key and its replacement
   - A `continueMaxMinutes` below `continueMinutes` is refused by name
