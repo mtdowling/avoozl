@@ -249,6 +249,8 @@ export interface Delivery {
   checkpoint?: Checkpoint;
   reviewCheckIns?: Record<string, Continues>;
   timebox?: Timebox;
+  // A timed wait (stalled-workers §D9.2): a cache of the lease lines.
+  wait?: { until: string; reason: string; at: string; wokenAt?: string };
   rebases?: unknown[];
   updatedAt?: string;
   [key: string]: unknown;
@@ -1584,8 +1586,17 @@ export async function reconcileDeliveries(
     const recorded = delivery.attempts.some(
         (a) => a.attempt === binding.attempt,
       ),
-      result = outcomeOf(binding),
-      open = !result && !recorded,
+      reported = outcomeOf(binding),
+      // A timed wait keeps its attempt, and so its lane, until the guard
+      // confirms the session ended (SW6.4): the lane's next task reuses
+      // the session.
+      result =
+        reported?.outcome === "waiting" &&
+        statusRead(binding) &&
+        !previousAttemptEnded(binding, now)
+          ? null
+          : reported,
+      open = !reported && !recorded,
       // Kiro Crew's settled gone answer for an attempt that never reported:
       // the guard confirms it ended before the resume opens another.
       vanished =
@@ -1625,6 +1636,16 @@ export async function reconcileDeliveries(
                 ? "decision"
                 : "failed",
         ...(result.outcome === "done" ? { commit: result.commit } : {}),
+        // A copy of the lease's wait lines (SW6.3), which rebuild remakes.
+        ...(result.outcome === "waiting" && result.until
+          ? {
+              wait: {
+                until: result.until,
+                reason: binding.report?.text ?? "",
+                at: binding.report?.at ?? at,
+              },
+            }
+          : {}),
         updatedAt: at,
       };
     } else if (
