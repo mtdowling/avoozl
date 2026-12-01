@@ -16,6 +16,7 @@ import {
   type FeedbackRow,
   HIDDEN,
   keepFeedback,
+  namedTasks,
   NOT_COUNTED,
   pendingFeedback,
 } from "../feedback-routing.ts";
@@ -533,19 +534,31 @@ test("a bare ID, an ID inside a fence, and another spec's ID leave the comment o
       // Fences inside a list item and a quote.
       "- step\n\n    ~~~\n    `p-2`\n    ~~~\n",
       "> ```\n> `p-2`\n> ```\n",
+      // Inside a fence, an indented fence or a list item's fence is code.
+      "Quoting the doc:\n\n```markdown\n- step\n\n    ```sh\n    run\n    ```\n\nThen `p-2` runs.\n```\n",
+      "```\n- ```\n`p-2`\n```\n",
     ),
     counter(),
     SPEC,
   );
-  assert.deepEqual(where(store), [
-    ["example/code#comment:1", null, "spec"],
-    ["example/code#comment:2", null, "spec"],
-    ["example/code#comment:3", null, "spec"],
-    ["example/code#comment:4", null, "spec"],
-    ["example/code#comment:5", null, "spec"],
-    ["example/code#comment:6", null, "spec"],
-    ["example/code#comment:7", null, "spec"],
+  assert.deepEqual(
+    where(store),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((id) => [
+      `example/code#comment:${id}`,
+      null,
+      "spec",
+    ]),
+  );
+  // A quote or list item that ends closes the fence inside it, and an
+  // indent under 4 is the fence's own.
+  const ids = new Set(["p-2"]);
+  assert.deepEqual(namedTasks("> ```\n> code\n\n`p-2` please", "parser", ids), [
+    "p-2",
   ]);
+  assert.deepEqual(namedTasks("- ```\n  code\n`p-2` please", "parser", ids), [
+    "p-2",
+  ]);
+  assert.deepEqual(namedTasks("  ```\ncode `p-2`\n  ```", "parser", ids), []);
   assert.deepEqual(pendingFeedback(store, "p-2"), []);
   // An edit that names a task moves the comment to it.
   await keepFeedback(

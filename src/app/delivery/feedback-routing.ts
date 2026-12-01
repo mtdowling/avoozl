@@ -213,34 +213,80 @@ export function feedbackItems(feedback: PullFeedback | IssueFeedback): Read[] {
   );
 }
 
-// A fence line once its indent and any blockquote and list markers are
-// dropped, so a fence inside a list item or a quote counts too. A closing
-// fence has only spaces after it (CommonMark 4.5).
-const CONTAINER = /^[ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]+|>)*/;
-const FENCE = /^(`{3,}|~{3,})/;
-const CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
+// An opening fence after any indent and blockquote and list markers, so a
+// fence inside a list item or a quote counts too.
+const OPEN =
+  /^((?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*)(`{3,}|~{3,})/;
+const QUOTE = /^ {0,3}> ?/;
+// A closing fence: at most 3 spaces in from its container, and only spaces
+// after it (CommonMark 4.5).
+const CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const SPAN = /(?<!`)(`+)(?!`)([^`][\s\S]*?)(?<!`)\1(?!`)/g;
+// An open fence: its marks, how many quotes hold it, and the indent its
+// lines keep inside those quotes (a list item's content column).
+interface Fence {
+  mark: string;
+  quotes: number;
+  indent: number;
+}
+const unquote = (line: string, quotes: number) => {
+  let text = line;
+  for (let depth = 0; depth < quotes; depth++) {
+    const marker = QUOTE.exec(text);
+    if (!marker) return null;
+    text = text.slice(marker[0].length);
+  }
+  return text;
+};
+// A line inside `fence`: "close" when it ends the fence, "end" when it is
+// outside the fence's quote or list item (so it ends the fence and is read
+// again as prose), else "code".
+function insideFence(line: string, fence: Fence) {
+  const quoted = unquote(line, fence.quotes);
+  if (quoted === null) return "end";
+  if (!quoted.trim()) return "code";
+  const spaces = /^ */.exec(quoted)?.[0].length ?? 0;
+  if (spaces < fence.indent) return "end";
+  const mark = CLOSE.exec(quoted.slice(fence.indent))?.[1];
+  return mark?.[0] === fence.mark[0] && mark.length >= fence.mark.length
+    ? "close"
+    : "code";
+}
 // The task IDs `body` names: each code span outside a fence whose whole
 // text is one of `ids`. A numbered ID may be written without its spec
 // prefix, as a claim branch writes it. A bare ID is no ID.
-// shortcut: fences are found line by line, not by a Markdown parser, and an
-// indented code block is read as prose; parse the body if that misroutes.
+// shortcut: fences are found line by line, not by a Markdown parser; a quote
+// inside a list item and an indented code block are read loosely. Parse the
+// body if that misroutes.
 export function namedTasks(body: string, spec: string, ids: Set<string>) {
-  let fence: string | null = null;
-  const prose = body.split("\n").filter((line) => {
-      const text = line.replace(CONTAINER, "");
-      if (fence) {
-        const mark = CLOSE.exec(text)?.[1];
-        if (mark?.[0] === fence[0] && mark.length >= fence.length) fence = null;
-        return false;
+  let fence: Fence | null = null;
+  const prose: string[] = [];
+  for (const line of body.split("\n")) {
+    if (fence) {
+      const where = insideFence(line, fence);
+      if (where !== "end") {
+        if (where === "close") fence = null;
+        continue;
       }
-      fence = FENCE.exec(text)?.[1] ?? null;
-      return !fence;
-    }),
-    named = [...prose.join("\n").matchAll(SPAN)]
-      .map((match) => match[2].trim())
-      .map((text) => (ids.has(text) ? text : `${spec}.${text}`))
-      .filter((id) => ids.has(id));
+      fence = null;
+    }
+    const open = OPEN.exec(line);
+    if (open) {
+      const quotes = (open[1].match(/>/g) ?? []).length,
+        inner = unquote(open[1], quotes) ?? "";
+      // A list item sets the column its lines keep; so does an indent of 4
+      // or more, which is code already. A smaller indent is the fence's own.
+      fence = {
+        mark: open[2],
+        quotes,
+        indent: /[-*+\d]/.test(inner) || inner.length > 3 ? inner.length : 0,
+      };
+    } else prose.push(line);
+  }
+  const named = [...prose.join("\n").matchAll(SPAN)]
+    .map((match) => match[2].trim())
+    .map((text) => (ids.has(text) ? text : `${spec}.${text}`))
+    .filter((id) => ids.has(id));
   return [...new Set(named)];
 }
 
