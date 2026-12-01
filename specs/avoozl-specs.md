@@ -355,7 +355,8 @@ a spec in an epic it also makes the epic's issue, typed `epicIssueType` when
 set, and links the spec issue as its sub-issue when GitHub allows. An issue the
 workspace already holds is reused, and publishing again writes nothing.
 
-**Views.** The Graph shows one spec, an epic, or every spec. The Specs view
+**Views.** The Graph shows one spec, an epic, or every spec, with drill-in
+from a spec group to its linked spec's phases and tasks. The Specs view
 filters by epic.
 
 ## Tasks
