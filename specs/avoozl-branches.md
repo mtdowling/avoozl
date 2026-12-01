@@ -91,6 +91,19 @@ Design §4.32.
     and username. A hit SHALL name the rule and line, never the text. In a
     pushed diff's added lines only this machine's own names and the private
     domain list SHALL apply.
+19. No spec issue SHALL be made for a spec whose tasks are all done, at
+    approval or later (workflow v1 rule 8.1).
+20. A spec issue's body SHALL link the spec on the specs branch and count
+    its open tasks, manual tasks included, and the tick SHALL keep both
+    current, keeping the `<!-- avoozl-spec:NAME -->` line (rule 8.5). A
+    reused input issue SHALL keep its author's body.
+21. A task pull request in the spec issue's repository SHALL say
+    `Part of #N`, and the one that lands the spec's last open task SHALL say
+    `Closes #N` (rule 8.6). A labeled issue's pull request SHALL also keep
+    `Closes` for its own issue. A spec issue in another repository SHALL NOT
+    be named.
+22. WHEN every task of a spec is done and its spec issue is still open THEN
+    the tick SHALL close it as completed (rule 8.7).
 
 #### Requirement 116: The spec issue's assignee says who works on a spec
 
@@ -109,9 +122,7 @@ Design §4.44.
    SHALL wait, with the reason "spec issue not published yet", until the
    tick publishes its issue (Requirement 102.2). A repository with no GitHub
    name is local-only, and its approved specs SHALL run on this workspace.
-6. Each pass SHALL read the spec issues once and cache each spec's result;
-   the ready rule SHALL read the cache. A spec whose read fails SHALL keep
-   its last result.
+6. The ready rule SHALL read R11.5's per-pass cache (avoozl-github).
 
 ## Design
 
@@ -145,6 +156,7 @@ A worktree path shows as text, never as a link.
 #### 4.32 Branches and spec issues
 
 Tasks stay in the spec; the issue holds only ownership and discussion.
+Claims and leases follow [Workflow §15](../docs/github-workflow.md#15-claims).
 
 ##### 4.32.1 Progress and completion are different things
 
@@ -202,7 +214,7 @@ request against the registered upstream (`landing-pulls.ts`).
 
 ##### 4.32.4 Public writes carry no internal information
 
-Requirement 102.16 to 102.25. The scan lives in `content/privacy.ts` and
+Requirement 102.16 to 102.18. The scan lives in `content/privacy.ts` and
 covers every GitHub write, commit message, ref name and pushed range. A
 false hit uses the allow-once path.
 
@@ -224,12 +236,10 @@ false hit uses the allow-once path.
   the candidate like a check, so nothing is pushed.
 - **Hold the lock briefly.** `withWorkLock` kind `integration` is held for
   the ref move and push.
-- **`direct`.** A merge batch is up to the base's size limit of verified
-  members, possibly from several specs (`merge-batch.ts`). A landing
-  worktree stacks them in queue order on origin's current base, ticks each
-  member's task in its merge commit, checks that exact candidate once and
-  fast-forwards. A failed batch is narrowed to its culprit, which goes back
-  to its worker; the members before it land (`merge-batches` spec).
+- **`direct` and union paths.** Per
+  [R87.2](avoozl-delivery.md#requirement-87-avoozl-lands-the-work)
+  (`merge-batch.ts`); the landing worktree ticks each member's task in its
+  merge commit.
 - **`pr`.** A portion is one pull request at that exact commit, with its
   tasks ticked in a commit on top (`tickedHead`), so the checks run on the
   tick. Its head needs its own passing required checks and standing
@@ -237,9 +247,6 @@ false hit uses the allow-once path.
   approvals, an update after approval means a new review, not a merge.
 - **Guarded.** `guardedFastForward` and `headGuardedMerge` live in
   `src/app/landing/guarded-push.ts`.
-- **Union paths (direct only).** `landing.unionPaths` names append-only
-  files that merge with union semantics in the landing worktree. The union
-  result still has to pass every check.
 
 ##### 4.32.6 Specs and review
 
@@ -255,9 +262,6 @@ false hit uses the allow-once path.
 - Avoozl adds no review rule of its own. Where a rule requires approval,
   GitHub will not let the author approve, so the pull request needs a
   second person.
-- A parent spec links each member spec with a Markdown link in a task
-  title, such as `Implement [epic context]`; the linked spec's tasks are
-  that task's children (`specs/order.ts`).
 
 ##### 4.32.7 One owner per spec
 
@@ -290,15 +294,13 @@ determines visibility; a fork's location never chooses a different loop.
 
 #### 4.44 The spec issue's assignee says who works on a spec
 
-GitHub's assignee is the one field everyone already sees. The rule lives in
-`spec-assignee.ts`:
+The rule is [Workflow §8.3](../docs/github-workflow.md#8-spec-issues-and-assignment),
+in `spec-assignee.ts`. Avoozl's own choices:
 
 | Spec issue assignees | Here |
 | --- | --- |
-| This login alone | Runs here |
 | None | Not run: "its spec issue has no assignee" |
 | Another login, or two or more | Not run: "its spec issue is assigned to LOGINS" |
-| GitHub-backed spec whose issue has not been published | Waits for publication |
 | Local-only spec | Runs here |
 
 When publishing the issue, Avoozl initializes its assignees from the

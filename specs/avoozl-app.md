@@ -161,7 +161,8 @@ grouped MCP tools. Harnesses are in [avoozl-harness](avoozl-harness.md).
 #### Requirement 98: One page, in Kiro Crew or served by Avoozl
 
 Design §4.28. All front ends (Kiro Crew, the page, the CLI, the host
-packages' `avoozl mcp`) share the workspace databases and the last tick.
+packages' `avoozl mcp`) share the workspace databases, and each sees what
+the last tick did.
 
 1. In flight SHALL show a `process` session's status, log tail, cost when
    known, and a copyable attach command.
@@ -290,8 +291,8 @@ mode.
   (`egress-proxy.ts`), and its MCP servers through a per-session Unix
   socket broker (`context-broker.ts`). Avoozl opens no other listener.
 - GitHub credentials come from F35's sources, never SQLite or
-  `.avoozl.json`. Issue, comment and pull-request text is untrusted data in
-  every brief, quoted in a fenced block labeled as data.
+  `.avoozl.json`. Untrusted text follows R10.4 (avoozl-github), in a fenced
+  block labeled as data.
 - The responder has read tools only; `plans_post_reply` screens its reply
   for secrets and machine paths (F69). Content rules (§4.9) check every
   GitHub write, push, brief and approval against the rule sets

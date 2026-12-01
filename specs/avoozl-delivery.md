@@ -9,9 +9,8 @@ category: Planning
 
 ### Introduction
 
-This spec covers how an approved task becomes landed work: readiness and
-lanes, check runs and their isolation, failure and recovery, who merges,
-the coding loop, landing modes, and ticks on the base branch.
+How an approved task becomes landed work: readiness, lanes, checks and their
+isolation, recovery, who merges, the coding loop, landing and base ticks.
 
 #### Requirement 6: Readiness and bounded automatic local delivery
 
@@ -19,10 +18,10 @@ the coding loop, landing modes, and ticks on the base branch.
    on is ticked, it has no claim branch, and no stop or label filter holds it.
 2. WHEN this machine's config sets `loop` and a lane is free THEN each tick
    SHALL claim and start ready leaves without a manual step.
-3. `lanes.local` in the machine file (`~/.config/avoozl/config.json`) SHALL
-   set this machine's concurrent worker sessions (default 3), and
-   `lanes.reviewers` its reviewer sessions (default 1); `.avoozl.json`'s
-   `lanes` SHALL count only when it sets none, and `maxConcurrentRuns` never.
+3. `lanes.local` in the machine file (`~/.config/avoozl/config.json`) SHALL set
+   this machine's concurrent worker sessions (default 3), and `lanes.reviewers`
+   its reviewer sessions (default 1). `.avoozl.json`'s `lanes` SHALL count only
+   when the machine file sets none, and a host `maxConcurrentRuns` never.
 4. Each worker SHALL use its own worktree on its claim branch.
 
 #### Requirement 7: Verification, integration, and dependent release
@@ -46,7 +45,8 @@ the coding loop, landing modes, and ticks on the base branch.
 
 1. WHEN a worker fails THEN the task SHALL keep its ID and attempt history
    and move to a retryable failed state.
-2. A disconnected worker SHALL NOT be replaced only for an expired lease.
+2. A disconnected worker SHALL NOT be replaced solely because its activity
+   lease expired.
 3. WHEN Avoozl or the gateway restarts THEN Avoozl SHALL reconcile each
    running task with its session state before starting anything new.
 4. Retries SHALL be bounded by `delivery.retries` (default 2), then open a
@@ -78,6 +78,9 @@ the coding loop, landing modes, and ticks on the base branch.
    Avoozl SHALL refuse briefs and feedback asking so, saying why in Needs you.
 5. In local delivery, a task branch whose worktree is behind the
    integration branch SHALL be merged forward before its checks run.
+6. A queued pull request whose base moved SHALL merge the base into its branch
+   and keep its place in the landing queue when the merge leaves its change as
+   it was, and SHALL land only after its checks pass on the merged head.
 
 #### Requirement 80: Who merges a pull request
 
@@ -112,18 +115,16 @@ the coding loop, landing modes, and ticks on the base branch.
    role names. There is no `coder` setting.
 2. Avoozl SHALL run one loop per task, in this order, one owner per step:
    **Pick** (Avoozl ranks ready tasks by the open tasks waiting on each, then
-   the longest open chain below it, then `tasks.md` order, and claims the
-   top one with a claim branch), **Prepare** (Avoozl adds the worktree with
-   the approved `scripts/worktree` helper or `git worktree add`), **Work**
-   (the chat edits there and reports), **Verify** (Avoozl runs the checks
-   there and checks the diff against protected paths), **Land** (Avoozl,
-   per-base-branch queue, R87) and **Accept** (Stop the line, R64, watches
-   every head Avoozl landed).
-3. The worker SHALL edit and report; Avoozl SHALL commit a sandboxed
-   child's changes, and a chat or person MAY commit locally (R96). The brief
-   SHALL NOT say to push, open or edit a pull request, merge, turn on
-   auto-merge, label or comment. Avoozl SHALL read the commit from the
-   worktree, never the report.
+   the longest open chain below it, then `tasks.md` order, and claims the top
+   one with a claim branch), **Prepare** (Avoozl adds the worktree with the
+   approved `scripts/worktree` helper or `git worktree add`), **Work** (the chat
+   edits there and reports), **Verify** (Avoozl runs the checks there and checks
+   the diff against protected paths), **Land** (Avoozl, per-base-branch queue,
+   R87) and **Accept** (Stop the line, R64, watches every head Avoozl landed).
+3. The worker SHALL edit and report; Avoozl SHALL commit a sandboxed child's
+   changes, and a chat or person MAY commit locally (R96). The brief SHALL NOT
+   say to push, open or edit a pull request, merge, turn on auto-merge, label or
+   comment. Avoozl SHALL read the commit from the worktree, never the report.
 4. GitHub SHALL hold spec and epic issues (R102), never per-task issues or
    Project task state; external labels or arbitrary comments grant nothing.
 5. A spec SHALL run here only when its spec issue, and that of every parent
@@ -136,7 +137,7 @@ the coding loop, landing modes, and ticks on the base branch.
    only what a process needs to start plus `checksEnv` names, never push or
    GitHub credentials even if listed. A task's run SHALL add `AVOOZL_TASK`,
    `AVOOZL_SPEC` and `AVOOZL_START`; a taskless run none, even if listed.
-8. Approval SHALL be an approver's commit on the specs branch (R114).
+8. Approval SHALL follow R114.
 
 #### Requirement 87: Avoozl lands the work
 
@@ -161,18 +162,19 @@ the coding loop, landing modes, and ticks on the base branch.
    never force push, use `--admin`, or bypass a required review or check.
 5. Landing SHALL use one queue per base branch under the work lock
    (`withWorkLock`, `src/app/git/git.ts`), which Stop the line pauses in order.
-6. WHEN merging the base into a task branch conflicts THEN Avoozl SHALL send
-   the conflicted files to the same worker, which SHALL merge the base into
-   the same branch so an open pull request stays the same. Each conflict
-   SHALL get one try within `conflicts.maxAttempts` rounds (default 2); the
-   same base head conflicting again, or any conflict under `conflicts.mode`
-   `ask` (the default is `fix`), SHALL go to Needs you. A person's pull
-   request SHALL keep its conflict for them, Stop the line holding the round
-   until it clears. Before a fix is pushed, a lost-change check SHALL confirm
-   each line the base added in a conflicted file is kept or quoted with a
-   reason in the worker's report, else Avoozl SHALL push nothing and raise
-   one Needs you row. After the push, one pull request comment SHALL name
-   each conflicted file and its fix.
+   A merge GitHub makes for `pr` landing SHALL wait only for integration and
+   another landing of that base, never for a check run.
+6. WHEN merging the base into a task branch conflicts THEN Avoozl SHALL send the
+   conflicted files to the same worker, which SHALL merge the base into the same
+   branch so an open pull request stays the same. Each conflict SHALL get one
+   try within `conflicts.maxAttempts` rounds (default 2); the same base head
+   conflicting again, or any conflict under `conflicts.mode` `ask` (the default
+   is `fix`), SHALL go to Needs you. A person's pull request SHALL keep its
+   conflict for them, Stop the line holding the round until it clears. Before a
+   fix is pushed, a lost-change check SHALL confirm each line the base added in
+   a conflicted file is kept or quoted with a reason in the worker's report,
+   else Avoozl SHALL push nothing and raise one Needs you row. After the push,
+   one pull request comment SHALL name each conflicted file and its fix.
 9. Every push and merge SHALL first pass the pre-push content rule (R40) on
    commit messages, branch name and added lines.
 10. A tick's push or merge SHALL run in its own process, not a chat shell.
@@ -213,8 +215,8 @@ the coding loop, landing modes, and ticks on the base branch.
 5. A ticked item with no task ID SHALL be a lint error naming its line.
 6. A ticked parent SHALL count as done with its open sub-tasks.
 8. Specs-branch ticks SHALL be coworkers' shared task state (databases are
-   private; no per-task issue). Landing a task (its worker, a merge batch or
-   any direct landing), Avoozl's landing commit SHALL tick it, only its mark.
+   private; no per-task issue). However a task lands, Avoozl's landing commit
+   itself SHALL tick it, changing only its mark character in `tasks.md`.
 9. A parent SHALL be ticked only when every child is, by a child's tick.
    When two children land on bases lacking each other's tick and leave the
    parent open with every child ticked, the runner next reading the base
@@ -250,11 +252,13 @@ Avoozl starts no investigation session.
 
 #### 4.23 Bringing work up to date
 
-A queued portion lands only on the base it was checked against. When the
-base moves, `stillQueued` (`pr-landing.ts`) withdraws it with reason
-`base-moved`; the next pass merges the base into the worktree and every
-check and review judges the merged head again. `briefAllowed` refuses
-`--force`, `--force-with-lease`, `push -f` or a `+` refspec.
+When the base moves under a queued `pr` task, the next pass merges it into
+the worktree, never rebasing (`keepQueuePlace`, `delivery.ts`). A merge that
+leaves the change as it was (`sameChange`) keeps the entry's place on the same
+pull request, its reviews standing (R36.9 in avoozl-review, R77.6). Otherwise,
+or on a refused push or conflict, the entry is withdrawn as `base-moved` and
+checked and reviewed again (R77.5), as is any `direct` task (`stillQueued`,
+`pr-landing.ts`). `briefAllowed` (R77.3) also refuses a `+` refspec.
 
 #### 4.25 Who merges a pull request
 
@@ -264,11 +268,10 @@ review of one's own pull request, and Avoozl opens them as the owner.
 `landing`, a repository entry holds `conflicts` with `maxAttempts` 0-10,
 which also bounds failed-check rounds. The tick and settings loader copy
 `landing.mode` and `landing.commitPrefix` onto each registered checkout's
-repository row, which the landing code reads. `draft-pulls.test.ts` fails
-on any `.createPullRequest(` that leaves `draft` to GitHub. A draft waits
-before any review read; `merge` waits unless the queue entry's
-`mergeApproved.commit` is the head. **Merge** takes only the head the last
-check saw pass, and the next tick merges it with `headGuardedMerge`.
+repository row, which the landing code reads. A draft waits before any
+review read; `merge` waits unless the queue entry's `mergeApproved.commit` is
+the head. **Merge** takes only the head the last check saw pass, and the next
+tick merges it with `headGuardedMerge`.
 
 #### 4.26 Avoozl owns the coding loop
 
@@ -279,8 +282,7 @@ Requirements 86-92: `claims.ts`, `verify.ts`, `check-runs.ts`, `landed-work.ts`.
 - The worktree's base is the spec's integration branch (§4.32.3), else the
   repository's base branch. The helper needs a person-approved hash (R83.4).
 - The brief holds the worktree path, task, done bullets and `avoozl runner
-  report TASK done|blocked` (§4.28). A Kiro Crew chat opens with `project:
-  false`; its trust mode is reset each tick, as a gateway restart loses it.
+  report TASK done|blocked` (§4.28); the chat opens per R88 (avoozl-harness).
 - A failed check goes back to the same session as one retry round. After a
   direct landing the worktree, local branch and Avoozl's claim branch are
   deleted. Merge batches follow §4.32.5. Pushes run in the tick's process,
@@ -310,16 +312,14 @@ lets a fresh database find the same tick commits.
 
 ### 5. Local workflow
 
-A spec on a `spec/<name>` branch passes `avoozl graph SPEC --write` and
-`avoozl spec lint SPEC` and is approved by its pull request's merge or
+A spec passing `avoozl spec lint` is approved by its pull request's merge or
 **Approve** in the Specs view, never by MCP. The tick (with `loop`), `avoozl
-next --claim` or `plans_next` claims; `plans_report` or `avoozl runner
-report` reports; the tick, `avoozl land` or `plans_land` lands. A `blocked`
-report or a silent session end fails the attempt; the next tick retries on
-the same worktree with the cause quoted. A session quiet for
-`delivery.quietMinutes` (15) is nudged up to `delivery.nudges` (3) times. A
-task lands on its base branch, its spec folder's integration branch, or the
-repository's `integrationBranch`.
+next --claim` or `plans_next` claims; `plans_report` or `avoozl runner report`
+reports; the tick, `avoozl land` or `plans_land` lands. A `blocked` report or a
+silent session end fails the attempt, retried on the same worktree with the
+cause quoted. A session quiet for `delivery.quietMinutes` (15) is nudged up to
+`delivery.nudges` (3) times. A task lands on its base branch, its spec folder's
+integration branch, or the repository's `integrationBranch`.
 
 ## Tasks
 

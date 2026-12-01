@@ -61,7 +61,7 @@ Timeline. Checks and landing are in [avoozl-delivery](avoozl-delivery.md).
    runs, then record "unknown" with the range.
 5. WHILE stopped THEN no new work SHALL start in `flow.stopTheLine.scope`:
    `dependents` (default; the culprit's transitive dependents, or its whole
-   repository if unknown), `repo`, or `all` (the workspace).
+   repository if unknown), `repo` (its repository), or `all` (the workspace).
 6. WHILE stopped THEN running sessions SHALL be left alone, and the stopped
    check failing on another task's commit SHALL count as not judged
    (Requirement 38): its gate stays shut and its writer loses no attempt.
@@ -160,9 +160,8 @@ Timeline. Checks and landing are in [avoozl-delivery](avoozl-delivery.md).
 7. The page SHALL have an Activity tab: shared heading, shared filter panel
    (Source, Kind, Actor), 100 rows per page with Show more, newest first. A
    task target SHALL open the task drawer. Every GitHub thing SHALL link to
-   GitHub (`target="_blank"`, `rel="noopener noreferrer"`), the URL built
-   from the row's known GitHub repository, never free text; with no GitHub
-   remote it is plain text.
+   GitHub per R92.9 (avoozl-branches), the URL built from the row's known
+   GitHub repository, never free text; with no GitHub remote it is plain text.
 8. One helper, `recordActivity`, SHALL add rows for all of Avoozl,
    validating and screening as in criteria 4 and 5, and SHALL never fail
    the action that called it.

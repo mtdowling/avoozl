@@ -47,7 +47,7 @@ harness definitions, the supervisor pass, finishing, and role prompts.
    quoted as data; the closed lane SHALL wait for a person's Resume, and a
    second vanish SHALL go to Needs you. Going quiet or an expired activity
    lease SHALL NOT replace a chat.
-5. `lanes.local`, default 3, SHALL be a machine file setting (R6.3).
+5. Worker lanes SHALL follow R6.3 (avoozl-delivery).
 6. Prepare SHALL use the approved `scripts/worktree` helper
    (`createWorktree`, `src/app/git/git.ts`). Avoozl SHALL remove a task's
    worktree and local branch once it lands, and keep them otherwise.

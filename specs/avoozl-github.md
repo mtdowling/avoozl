@@ -19,8 +19,8 @@ Landing is in [avoozl-delivery](avoozl-delivery.md).
 1. Each GitHub repository's settings MAY name `allowedActors` and
    `minimumPermission`.
 2. Public and private repositories SHALL both be supported.
-3. A repository naming neither SHALL use `minimumPermission: write`; naming
-   either SHALL replace this. No shipped default SHALL let anyone without
+3. A repository naming neither allowed actors nor a minimum permission SHALL
+   use `minimumPermission: write`; naming either SHALL replace this. No shipped default SHALL let anyone without
    write access start work.
 4. Issue titles, bodies and comments SHALL be untrusted data in every brief.
    A task title, acceptance or summary from an issue or incoming item SHALL

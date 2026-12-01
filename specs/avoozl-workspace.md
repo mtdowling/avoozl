@@ -228,19 +228,19 @@ no `$` fact bullets; spec lint reports one as `facts.removed-key`.
 | `status` | the workspace's statuses: `planned`, `partial`, `implemented`, `accepted`, `review`, `blocked`, `deferred`, `recorded` | Only `accepted` is complete |
 | `decision` | open decision ID or null | Any open decision blocks readiness |
 
-The waits come from the list (`waitsOf` in `src/app/specs/order.ts`).
-Siblings run top to bottom, a task with children is a group, a group whose
-title ends with `(**PARALLEL**)` runs its children side by side, and `##`
-phases run in order. A leaf completes when it lands; a manual leaf completes
-when a person marks it done. Every leaf runs its repository's checks (§5.2).
+The waits come from the list (`waitsOf`, `src/app/specs/order.ts`) per
+R111.2 (avoozl-specs). A leaf completes when it lands; a manual leaf
+completes when a person marks it done. Every leaf runs its repository's
+checks (§5.2).
 
-A leaf is **ready** when its spec is approved, every task it waits for is
-ticked, no claim, open decision or stopped line holds it, its spec issue
-passes the repository's label filters and assignee rule, its repository is
-registered, and the workspace has free capacity
+A leaf is ready per R6.1 (avoozl-delivery); in code an open decision, an
+unregistered repository or no free capacity also holds it
 (`src/app/delivery/delivery.ts` `readyCandidates`, `readyLeaves`).
 
 #### 4.42 Git is the source of truth
+
+Approval follows [Workflow §7](../docs/github-workflow.md#7-approval); below
+are Avoozl's choices.
 
 **Approvals.** `approvalCommits` (`git-approvals.ts`) reads `git log` for
 the spec's paths on the specs branch and counts a commit when
