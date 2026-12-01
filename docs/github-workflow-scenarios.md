@@ -66,7 +66,7 @@ When
 
 1. `A` reads the ready tasks.
 2. `A` claims the first ready task, and expects claimed `avoozl/parser/p-2`.
-3. `A` renews its lease on `parser/p-2` after 12 hours, waiting until `2026-11-24T20:00:00Z`, and expects wait `2026-11-24T20:00:00Z`.
+3. `A` renews its lease on `parser/p-2` after 12 hours, waiting until `2099-11-24T20:00:00Z`, and expects wait `2099-11-24T20:00:00Z`.
 4. `B` reads the leases of `parser/p-2`, and expects generations `[1]`.
 5. `B` takes over `parser/p-2` after 30 hours, and expects holder `false`.
 
@@ -100,7 +100,7 @@ When
 
 1. `A` reads the ready tasks.
 2. `A` claims the first ready task, and expects claimed `avoozl/parser/p-2`.
-3. `A` renews its lease on `parser/p-2` after 1 hours, waiting until `2026-11-24T20:00:00Z`, and expects wait `2026-11-24T20:00:00Z`.
+3. `A` renews its lease on `parser/p-2` after 1 hours, waiting until `2099-11-24T20:00:00Z`, and expects wait `2099-11-24T20:00:00Z`.
 4. `A` reads the leases of `parser/p-2`, and expects generations `[1]` and then waits.
 5. `B` takes over `parser/p-2` after 30 hours, and expects holder `true`.
 6. `A` pushes work to the claim branch of `parser/p-2`.

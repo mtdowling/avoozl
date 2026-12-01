@@ -34,11 +34,11 @@
       "task": "parser/p-2",
       "afterHours": 12,
       "wait": {
-        "until": "2026-11-24T20:00:00Z",
+        "until": "2099-11-24T20:00:00Z",
         "reason": "Check the hardware test result after 2 p.m."
       },
       "expect": {
-        "wait": "2026-11-24T20:00:00Z"
+        "wait": "2099-11-24T20:00:00Z"
       }
     },
     {
