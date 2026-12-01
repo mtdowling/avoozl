@@ -1365,6 +1365,10 @@ branch without rewriting pushed history.
    asks for a force push, and SHALL say why in Needs you.
 5. For local delivery, a task branch whose worktree is behind the
    integration branch SHALL be merged forward before its checks run.
+6. A queued pull request whose base moved SHALL merge the base into its
+   branch and keep its place in the landing queue when the merge leaves its
+   change as it was, and SHALL land only after its checks pass on the merged
+   head.
 
 #### Requirement 80: Who merges a pull request
 
@@ -3532,11 +3536,16 @@ session of its own.
 #### 4.23 Bringing work up to date
 
 Requirement 77. A queued portion lands only on the base it was checked
-against. When the base moves under a queued task, `stillQueued`
-(`pr-landing.ts`) withdraws it with reason `base-moved`. The next pass
-merges the base into the task's worktree with a merge commit, never a
-rebase, and every check and review judges the merged head again before it
-re-queues (`delivery.ts`, R77.5).
+against. When the base moves under a queued `pr` task, the next pass merges
+the base into the task's worktree with a merge commit, never a rebase
+(`keepQueuePlace`, `delivery.ts`). When that merge leaves the change as it
+was (`sameChange`), the merged head is pushed to the same pull request and
+takes the queued entry's place: its reviews stand (R36.9), and the queue
+waits until Avoozl's checks pass on that exact head and GitHub's required
+checks pass on it (R77.6). A merge that changes the change, a refused push or
+a conflict withdraws the entry with reason `base-moved`, and every check and
+review judges the merged head again before it re-queues (R77.5). A `direct`
+task is withdrawn the same way (`stillQueued`, `pr-landing.ts`).
 
 Avoozl never asks a writer to force push. `briefAllowed` refuses to send a
 brief or message that holds `--force`, `--force-with-lease`, `push -f` or a
