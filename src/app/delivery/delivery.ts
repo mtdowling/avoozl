@@ -3381,7 +3381,13 @@ function judgeable(store: Store, data: Snapshot) {
       continue;
     out.push({ delivery, task, repository });
   }
-  return out;
+  // Longest waiting first: the store lists newest rows first, so with one
+  // free reviewer lane a newer task would take it every time.
+  return out.sort((a, b) =>
+    String(a.delivery.updatedAt ?? "").localeCompare(
+      String(b.delivery.updatedAt ?? ""),
+    ),
+  );
 }
 
 // The next checks attempt number: after every check run this task had, so a
