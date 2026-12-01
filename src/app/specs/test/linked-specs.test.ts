@@ -105,6 +105,43 @@ test("lint reports link.missing, link.twice and link.children", () => {
   );
 });
 
+test("spec lint accepts a linked spec's dependency on an approved parent task", async (t) => {
+  const { root, store } = fixture(t);
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({ version: 1, github: { mode: "local" } }),
+  );
+  const ops = new Operations(store, { workspaceRoot: root });
+  writeSpec(root, "ctx", { "tasks.md": PARENT });
+  const plan = await ops.execute<{
+      id: string;
+      hash: string;
+      revision: number;
+    }>("plan.create", { spec: "ctx" }),
+    preview = await ops.execute<{
+      reviewedHash: string;
+      expectedRevision: number;
+    }>("plan.preview", { id: plan.id });
+  await ops.execute("plan.approve", {
+    id: plan.id,
+    expectedHash: preview.reviewedHash,
+    expectedRevision: preview.expectedRevision,
+  });
+  writeSpec(root, "epic-context", { "tasks.md": CHILD });
+
+  const result = await ops.execute<{
+    specs: {
+      diagnostics: { code: string }[];
+    }[];
+  }>("spec.lint", { spec: "epic-context" });
+  assert.equal(
+    result.specs[0]?.diagnostics.some(
+      (item) => item.code === "task.unknown-dependency",
+    ),
+    false,
+  );
+});
+
 test("the landing that ticks a linked spec's last task ticks the parent's box in the same commit", async () => {
   const { root, run } = specCheckout("avoozl-linked-tick-"),
     write = (name: string, text: string) => {

@@ -8,8 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { withGraphBlock } from "../specs/graph.ts";
 import { lintSpec } from "../specs/spec-plans.ts";
+import { specDeclarations } from "../specs/cross-spec-dependencies.ts";
 import { specTasks } from "../specs/spec-tasks.ts";
-import type { OperationCall, Operations } from "../api/operations.ts";
+import type { OperationCall, Operations, Plan } from "../api/operations.ts";
 
 export const entries = [
   // Spec lint on the folders on disk: one spec, or every
@@ -20,16 +21,32 @@ export const entries = [
     github: "check-in",
     policy: routed,
     handler(this: Operations, { input }: OperationCall) {
-      const names = input?.spec
-        ? [String(input.spec)]
-        : this.specList().items.map((item) => item.name);
+      const store = this.store,
+        namespace = this.specNamespace(),
+        data = {
+          ...this.read(),
+          repositories: store.list("repositories"),
+        },
+        plans = store
+          .list<Plan>("plans")
+          .filter((plan) => plan.spec && !plan.deletedAt),
+        declarations = specDeclarations(plans),
+        names = input?.spec
+          ? [String(input.spec)]
+          : this.specList().items.map((item) => item.name);
       return {
         specs: names.map((name) => {
           const spec = this.readSpec(name),
+            plan = plans.find((entry) => entry.spec === name) || null,
             result = lintSpec({
               spec: { ...spec, linked: this.linkedSpecs(spec) },
-              plan: { id: name },
-              data: { repositories: this.store.list("repositories") },
+              plan: plan || { id: name },
+              data,
+              approved: plan && this.approvedSpec(plan),
+              namespace,
+              declaredTasks: declarations.filter(
+                (task) => task.planId !== plan?.id,
+              ),
             });
           return {
             name,
