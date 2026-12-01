@@ -56,7 +56,11 @@ Design §4.32.
    branch. Checkbox marks SHALL stay outside the approved revision hash. A
    revision that leaves out an approved task SHALL delete that task and its
    edges when nothing touched it (no delivery, claim branch, lease, tick or
-   landed work), and SHALL be refused naming that work otherwise.
+   landed work), and SHALL be refused naming that work otherwise. A task
+   another spec now lists with the same key and title SHALL move there
+   instead, keeping its state and history under that spec's ID, with its
+   old ID as an alias. A spec folder new on the specs branch SHALL be read
+   on the next tick, so a split needs no rebuild.
 4. Every reference to work SHALL identify the source repository, branch
    and exact commit separately from the target repository and base.
    Sandboxed agents SHALL receive no push credentials.

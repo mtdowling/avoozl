@@ -1252,13 +1252,20 @@ export function lintSpec({
   if (diagnostics.some((d) => d.code === "frontmatter.repo"))
     for (let at = diagnostics.length - 1; at >= 0; at--)
       if (diagnostics[at].code === "leaf.repository") diagnostics.splice(at, 1);
-  // An ID is unique across the workspace, not only inside one tasks.md.
+  // An ID is unique across the workspace, not only inside one tasks.md. A
+  // task whose spec on disk no longer lists it is moving here in a split.
+  const listedIn = (planId: string) => {
+    const owner = namespace?.(planId);
+    if (!owner?.exists) return null;
+    const text = specTasks(owner.files, owner.flat)?.text ?? "";
+    return new Set(specItems(owner.name, text).map((item) => item.id));
+  };
   for (const proposal of parsed.proposals) {
     const owner = (data.tasks || []).find(
       (task) =>
         task.id === proposal.id && task.planId && task.planId !== plan.id,
     );
-    if (owner)
+    if (owner && listedIn(String(owner.planId))?.has(proposal.id) !== false)
       diagnostics.push(
         diagnostic(
           "task.duplicate-id",
