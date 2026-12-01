@@ -217,7 +217,8 @@ Autopilot bounds unattended work by wall-clock time, not by model credits.
     "stallMinutes": 30,
     "waitMaxHours": 72,
     "quotaRetryMinutes": 60,
-    "runGateRemindMinutes": 60
+    "runGateRemindMinutes": 60,
+    "runTasks": 8
   }
 }
 ```
@@ -240,7 +241,10 @@ furthest ahead a worker may set a timed wait. `quotaRetryMinutes` is how long
 Avoozl waits after a worker hits its usage quota when the harness gives no
 reset time. `runGateRemindMinutes` is how long a labeled pull request may
 wait at the run gate for **Run anyway** before Avoozl notifies you once more
-and marks its Needs you row Overdue.
+and marks its Needs you row Overdue. `runTasks` is the most serial tasks one
+worker may take together and land as one pull request, from 1 to 20; `1`
+turns serial runs off, and `delivery.repositories.<id>.runTasks` overrides it
+for one repository.
 
 A file that sets `checkInMinutes` or `missedCheckIns` is refused with a
 message that names `continueMinutes` and `continueAttempts`.
