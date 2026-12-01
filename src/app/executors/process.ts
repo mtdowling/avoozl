@@ -19,6 +19,7 @@ import {
   childStatus,
   fieldsOf,
   messageOf,
+  NO_RESULT_FILE,
   openSupervisorDatabase,
   requestChild,
   sendChild,
@@ -274,6 +275,46 @@ export function bindingStatus(status: string) {
 }
 
 const FINISHED = new Set(["closed", "lost", "gone"]);
+
+// A worker child whose run ended with no result file, under a definition
+// with `resume`, ended its turn (stalled-workers SW3.2): it gets a continue,
+// not a retry. Avoozl's stop, a report, a start refused before it ran and a
+// definition that does not load keep the retry path (SW3.5).
+function turnEnded(
+  stateDirectory: string,
+  configDirectory: string | null | undefined,
+  binding: SessionBinding | null,
+) {
+  if (
+    !binding ||
+    !configDirectory ||
+    binding.role !== "worker" ||
+    binding.report ||
+    binding.interrupted
+  )
+    return false;
+  const row = withDatabase(stateDirectory, (db) =>
+    childRecord(db, binding.slot),
+  );
+  // stopChild leaves a stop file beside the run's exit file.
+  if (
+    !row?.runs ||
+    row.exit_code === -1 ||
+    (row.exit_file && fs.existsSync(`${row.exit_file}.stop`))
+  )
+    return false;
+  const result = withDatabase(stateDirectory, (db) =>
+    childResult(db, binding.slot),
+  );
+  if (result?.state || result?.problem !== NO_RESULT_FILE) return false;
+  try {
+    return Boolean(
+      loadHarnessDefinition({ configDirectory, name: row.harness }).resume,
+    );
+  } catch {
+    return false;
+  }
+}
 
 // R97.3: every role runs on `process`. A Kiro Crew chat gets its role's
 // prompt from its agent file; a child gets the same prompt file at the top
@@ -1054,6 +1095,9 @@ export async function drainProcessRequests(
     )
       try {
         const status = await executor.status(binding.slot);
+        // An exit already recorded as a turn that ended waits for its
+        // continue; it is committed and read once.
+        if (binding.status === "idle" && status.startsWith("exited ")) continue;
         // Commit before the exit is recorded, so whatever reads the result
         // reads HEAD with the child's work in it. A failed commit keeps the
         // files in the worktree and closes the session unreported, so the
@@ -1118,13 +1162,17 @@ export async function drainProcessRequests(
               fs.rmSync(scratch, { recursive: true, force: true });
           }
         }
-        // A child that exited waiting to be resumed is idle, not closed.
+        // A child that exited waiting to be resumed is idle, not closed, and
+        // so is one whose turn ended (SW3.2).
         const now = store.get<SessionBinding & { awaitingResume?: unknown }>(
           "session_bindings",
           binding.slot,
         );
         const waiting =
-          status.startsWith("exited ") && now?.awaitingResume === true;
+          status.startsWith("exited ") &&
+          (now?.awaitingResume === true ||
+            (committed &&
+              turnEnded(stateDirectory, ops?.configDirectory, now)));
         if (status.startsWith("exited "))
           importContextCalls(store, stateDirectory, binding);
         recordSessionStatus(store, {

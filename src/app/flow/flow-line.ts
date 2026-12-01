@@ -1149,7 +1149,8 @@ export async function pullFullStop(
           continue;
         const {
           cause,
-          checkIn,
+          continues,
+          checkpoint,
           timebox,
           decisionStage,
           decisionNotifiedAt,

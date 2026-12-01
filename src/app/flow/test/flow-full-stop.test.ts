@@ -218,7 +218,7 @@ test("a full stop stops each running chat Avoozl opened and marks it interrupted
   const policy = deliveryPolicy({
     delivery: { retries: 0, continueMinutes: 1 },
   });
-  const { messages } = reconcileDeliveries(store, policy, {
+  const { messages } = await reconcileDeliveries(store, policy, {
     script: true,
     now: Date.parse("2026-11-14T00:00:00Z"),
   });
