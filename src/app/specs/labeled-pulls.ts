@@ -30,7 +30,12 @@ import {
   type ClaimGitHub,
 } from "../workers/claims.ts";
 import { asJob } from "../github/github-jobs.ts";
-import { issuePasses, labelFilters, newestLabeled } from "./label-filters.ts";
+import {
+  isWriter,
+  issuePasses,
+  labelFilters,
+  newestLabeled,
+} from "./label-filters.ts";
 import type { IssueEvent, Label, LabelReader } from "./label-filters.ts";
 import type { Store } from "../store/store.ts";
 import type { LabeledPull, Task } from "../../types.ts";
@@ -554,16 +559,23 @@ export async function readLabeledPulls(
           );
           continue;
         }
+        // A writer's branch in this repository holds the repository's own
+        // code, not an outside author's, so it skips the run gate (§D2).
+        const insider =
+          lower(pull.head?.repo?.full_name) === lower(name) &&
+          isWriter(await permission(pull.user?.login));
         const gate =
           verdict.hold ??
-          (await runGate(
-            store,
-            repository,
-            pull,
-            verdict.head,
-            facts.get(pull.number)?.files ?? null,
-            kind === undefined ? {} : { kind },
-          ));
+          (insider
+            ? null
+            : await runGate(
+                store,
+                repository,
+                pull,
+                verdict.head,
+                facts.get(pull.number)?.files ?? null,
+                kind === undefined ? {} : { kind },
+              ));
         put.push(
           pullTask(
             repository,

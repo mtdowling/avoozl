@@ -587,7 +587,9 @@ authorizing `labeled` event.
   what runs, the runner MUST hold until a person approves that exact head.
   Such files include CI workflows, the runner's configuration, git hooks and
   filters, and package manifests. Untrusted code MUST run only in the
-  runner's isolation, with no push, GitHub or provider credentials.
+  runner's isolation, with no push, GitHub or provider credentials. A head
+  branch in the repository itself whose author has write access holds the
+  repository's own code, not untrusted input, and this rule does not hold it.
 - **11.11** A required check counts only from a run on the exact head
   (16.3). A runner MAY approve a workflow run that GitHub holds for a
   maintainer only when its head is the authorized head or a commit on the
