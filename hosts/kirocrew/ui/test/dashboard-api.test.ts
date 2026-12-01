@@ -243,6 +243,10 @@ test('a waiting task with no live session is one row that carries its wait state
     rows.map((row) => [row.slot, row.attempt, row.status, row.waiting?.reason, row.lastAt]),
     [['waiting:a', 1, 'waiting', 'Check the rig', '2026-11-24T16:00:00.000Z']],
   )
+  // The state buttons agree with the row: the task waits, it does not run.
+  const graph: Graph = { revision: 1, epics: [], statuses: [], repositories: [], total: 1, tasks: [task('a', 'waiting')], edges: [] }
+  const { counts } = summarize({ graph, delivery: [item], conflicts: [], plans: null })
+  assert.deepEqual([counts.running, counts.waiting], [0, 1])
   // A held wait is a row too; a task with no wait has none.
   const held = delivery('b', { waiting: { ...waiting, state: 'wait-held', hold: 'Stop the line' } })
   assert.deepEqual(

@@ -255,7 +255,8 @@ export function summarize(input: {
   const counts: Record<NodeState, number> = { ready: 0, running: 0, waiting: 0, 'needs-you': 0, done: 0, deferred: 0, draft: 0 }
   // Running counts the same thing In flight lists: an open task with a live
   // session. A task drawn running with none needs the owner instead.
-  const liveTasks = new Set((allDelivery ?? []).filter((item) => !item.complete && item.sessions.some((s) => !ENDED.has(s.status ?? ''))).map((item) => item.id))
+  // A waiting task's ended chat is not live, as In flight's waiting row says.
+  const liveTasks = new Set((allDelivery ?? []).filter((item) => !item.complete && !item.waiting && item.sessions.some((s) => !ENDED.has(s.status ?? ''))).map((item) => item.id))
   for (const task of leaves) {
     const state = nodeState(task)
     counts[state === 'done' ? 'done' : liveTasks.has(task.id) ? 'running' : state === 'running' ? 'needs-you' : state] += 1

@@ -266,7 +266,7 @@ A `process` child writes the same in its result file:
 ```
 
 The time needs a zone, must be in the future, and may be at most
-`waitMaxHours` ahead. The reason may be at most 300 characters. Avoozl refuses
+`delivery.waitMaxHours` ahead. The reason may be at most 300 characters. Avoozl refuses
 any other wait and says why. A wait ends the attempt as `waiting`, which
 counts against no retry or continue bound, and the lane takes other work once
 the session has ended.
@@ -297,8 +297,11 @@ wakes a task: the same call over MCP or from an agent session is refused.
 
 A wake waits while the task is held: its spec is stopped, the line is stopped,
 Autopilot is off, the spec changed since the lease or is not approved, or its
-spec issue is assigned to someone else. The row then reads **Waiting, held**
-and names the hold.
+spec issue is assigned to someone else. It also waits while the planner would
+start nothing for the task: a label filter holds its spec, the task is
+deferred or not ready, this machine's server loop does not run it, or GitHub
+is not reachable this tick to drop the lease's wait lines. The row then reads
+**Waiting, held** and names the hold.
 
 ### Stalled work
 
