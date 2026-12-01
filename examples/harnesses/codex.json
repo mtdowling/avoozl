@@ -48,5 +48,15 @@
   "reads": ["~/.aws"],
   "homeFiles": ["~/.codex/config.toml"],
   "probe": ["codex", "exec", "--skip-git-repo-check", "--color", "never", "ok"],
+  "quota": {
+    "from": "output",
+    "match": [
+      {
+        "field": "error.message",
+        "pattern": "usage limit|usage_limit_reached"
+      },
+      { "field": "message", "pattern": "usage limit|usage_limit_reached" }
+    ]
+  },
   "proved": ["write"]
 }

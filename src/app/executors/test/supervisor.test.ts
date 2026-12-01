@@ -244,10 +244,15 @@ test("a resumed child never reads as exited while its message starts it", async 
     return childStatus(db, id) !== "working";
   });
   assert.equal(childStatus(db, id), "exited 0", childLog(db, id));
+  assert.equal(child(db, id).log_start, 0);
+  const firstRun = fs.statSync(found(child(db, id).log_file, "the log")).size;
+  assert.ok(firstRun > 0);
   assert.equal(sendChild(db, id, "again"), "accepted");
   seen.length = 0;
   supervisor.pass();
   assert.equal(child(db, id).runs, 2);
+  // The resumed run's output starts where the first run's ended (D7).
+  assert.equal(child(db, id).log_start, firstRun);
   assert.ok(seen.length > 0);
   assert.deepEqual([...new Set(seen)], ["working"]);
 });

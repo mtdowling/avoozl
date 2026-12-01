@@ -61,5 +61,14 @@
     "--format",
     "process"
   ],
+  "quota": {
+    "from": "output",
+    "match": [
+      {
+        "field": "result",
+        "pattern": "ThrottlingException|ServiceQuotaExceededException|Too many tokens"
+      }
+    ]
+  },
   "proved": ["read", "write"]
 }
