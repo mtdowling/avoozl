@@ -747,6 +747,7 @@ export async function landPullRequests(
         store,
         { repositoryId: repository.id, base },
         steps,
+        { lockKind: "landing" },
       );
       if (result.state === "landed" && result.entry) {
         const pull = await github.pullRequest(target, Number(result.entry.pr));
