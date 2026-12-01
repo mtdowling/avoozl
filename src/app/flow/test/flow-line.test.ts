@@ -13,9 +13,12 @@ import {
   watchLine,
 } from "../flow-line.ts";
 import { runLocalChecks } from "../flow-checks.ts";
+import { deferredLineRun, lineRuns } from "../line-runs.ts";
+import { drainCheckRuns } from "../../delivery/check-runs.ts";
 import { planCheckRuns } from "../../delivery/delivery.ts";
 import { deliveryWorkspace, git, leaf } from "../../test/delivery-fixture.ts";
 import { withStatus } from "../../test/refusal.ts";
+import { loopOn } from "../../test/fixtures.ts";
 import {
   found,
   storedRow,
@@ -179,6 +182,72 @@ test("a check that passed on main and fails after a1 lands stops the line on a1"
       ?.commit,
     red,
     "the culprit stays integrated",
+  );
+});
+
+test("the tick's line watch asks the check runner for its runs and judges them on a later tick", async (t) => {
+  // Nearby inputs: the flaky rerun, a second run of the same check that the
+  // runner runs again, and the same head once judged, which asks for nothing.
+  const s = setup(t, [leaf("a1"), leaf("c2")]);
+  s.integrated(s.land("c2", "c2.txt"));
+  await watchLine(s.store, s.config, { run: deferredLineRun(s.store) });
+  const red = s.land("a1", "broken");
+  const asked = await watchLine(s.store, s.config, {
+    run: deferredLineRun(s.store),
+  });
+  assert.deepEqual(asked.notify, [], "nothing is judged before the run");
+  assert.deepEqual(s.store.list("flow_stops"), []);
+  assert.deepEqual(
+    lineRuns(s.store).map((r) => [r.commit, r.state, r.wants.length]),
+    [[red, "queued", 1]],
+  );
+  let notify: { title: string }[] = [];
+  for (let pass = 0; pass < 4 && !notify.length; pass++) {
+    await drainCheckRuns(s.store);
+    notify = (
+      await watchLine(s.store, s.config, { run: deferredLineRun(s.store) })
+    ).notify;
+  }
+  assert.match(notify[0]?.title ?? "", /Line stopped: node check\.mjs fails/);
+  const [record] = lineRuns(s.store);
+  assert.equal(record.wants.length, 2, "the rerun was a second run");
+  assert.equal(record.state, "finished");
+  assert.equal(s.store.list<LineStop>("flow_stops")[0].culprit, "a1");
+  const before = JSON.stringify(lineRuns(s.store));
+  await watchLine(s.store, s.config, { run: deferredLineRun(s.store) });
+  assert.equal(JSON.stringify(lineRuns(s.store)), before);
+});
+
+test("a cron tick finishes while the line's check runs, and leaves the run queued", async (t) => {
+  // Nearby input: the same check run inline, which would take its full time.
+  loopOn();
+  const { checkout, store, ops } = deliveryWorkspace(t, {
+    prefix: "avoozl-line-slow-",
+    tasks: [leaf("a1")],
+    repository: { checks: [["node", "slow.mjs"]] },
+    files: { "slow.mjs": "setTimeout(() => {}, 60_000);\n" },
+  });
+  const head = git(checkout, "rev-parse", "HEAD");
+  store.put("flow_records", {
+    id: "landing:app",
+    kind: "landing",
+    repositoryId: "app",
+    green: { "node slow.mjs": head },
+    head,
+  });
+  fs.writeFileSync(path.join(checkout, "next.txt"), "next\n");
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "-qm", "Land next");
+  const next = git(checkout, "rev-parse", "HEAD"),
+    started = Date.now();
+  await ops.execute("workspace.tick", { cron: true });
+  assert.ok(
+    Date.now() - started < 30_000,
+    "the tick did not wait on the check",
+  );
+  assert.deepEqual(
+    lineRuns(store).map((r) => [r.commit, r.state]),
+    [[next, "queued"]],
   );
 });
 
