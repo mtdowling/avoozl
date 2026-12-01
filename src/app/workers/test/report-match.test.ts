@@ -264,6 +264,9 @@ test("a wait with a bad wake time or reason is refused with the reason", async (
     [{ until: undefined }, /needs until/],
     [{ until: "2026-11-24T14:00:00" }, /with a zone/],
     [{ until: "tomorrow" }, /with a zone/],
+    // Times Date.parse would roll over to another day.
+    [{ until: "2026-02-30T10:00:00Z" }, /real ISO 8601 time/],
+    [{ until: "2026-11-24T24:00:00Z" }, /real ISO 8601 time/],
     [{ until: centralTime(-60_000) }, /not in the future/],
     [{ until: centralTime(73 * HOUR) }, /more than 72 hours ahead/],
     [{ until: centralTime(HOUR), text: "  " }, /at most 300 characters/],

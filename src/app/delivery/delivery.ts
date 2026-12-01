@@ -129,7 +129,26 @@ const REPORT_KINDS = ["progress", "done", "blocked", "question", "wait"];
 const FINAL_REPORTS = new Set(["done", "blocked", "wait"]);
 // An ISO 8601 time with a zone, as a wait report's wake time (SW6.1).
 const ZONED_TIME =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+// True when every field of a ZONED_TIME match names a real moment: no
+// day past its month's end, no hour 24, no offset past 23:59. Date.parse
+// rolls such a time over to another one instead of refusing it.
+function realTime(match: RegExpExecArray) {
+  const [y, mo, d, h, mi, s = "0", oh = "0", om = "0"] = match.slice(1),
+    [year, month, day, hour, minute, second] = [y, mo, d, h, mi, s].map(Number),
+    rolled = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  return (
+    rolled.getUTCFullYear() === year &&
+    rolled.getUTCMonth() === month - 1 &&
+    rolled.getUTCDate() === day &&
+    rolled.getUTCHours() === hour &&
+    rolled.getUTCMinutes() === minute &&
+    rolled.getUTCSeconds() === second &&
+    Number(oh) <= 23 &&
+    Number(om) <= 59
+  );
+}
 const MAX_WAIT_REASON = 300;
 // The cause a full stop records on each attempt it stopped (R64.12).
 export const INTERRUPTED = "Interrupted by stop";
@@ -1219,10 +1238,11 @@ function waitUntil(value: unknown, maxHours: number, now = Date.now()) {
     fail(
       "A wait report needs until: the ISO 8601 time with a zone to wake at.",
     );
-  const at = typeof value === "string" ? Date.parse(value) : NaN;
-  if (typeof value !== "string" || !ZONED_TIME.test(value) || Number.isNaN(at))
+  const match = typeof value === "string" ? ZONED_TIME.exec(value) : null,
+    at = match ? Date.parse(String(value)) : NaN;
+  if (!match || !realTime(match) || Number.isNaN(at))
     fail(
-      "Give until as an ISO 8601 time with a zone, such as 2026-11-24T14:00:00-06:00.",
+      "Give until as a real ISO 8601 time with a zone, such as 2026-11-24T14:00:00-06:00.",
     );
   if (at <= now) fail(`The wake time ${value} is not in the future.`);
   if (at - now > maxHours * 3_600_000)
