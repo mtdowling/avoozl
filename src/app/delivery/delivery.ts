@@ -77,6 +77,7 @@ import { integrationBranchOf } from "../epics/integration-branch.ts";
 import { specBase } from "../specs/spec-base.ts";
 import { labelHolds, stoppedSpecIds } from "../specs/label-filters.ts";
 import { assigneeHolds } from "../specs/spec-assignee.ts";
+import { approvedLinkedChildren } from "../specs/order.ts";
 import { revisionFiles } from "../specs/spec-plans.ts";
 import { specFolderPath } from "../specs/specs-path.ts";
 import {
@@ -4043,7 +4044,8 @@ export async function integrateVerified(
 // completion, innermost first. Acceptance is never set here: whole-head
 // acceptance stays task.accept. Writes only when something completes.
 export function completeParents(store: Store, { now = Date.now() } = {}) {
-  const completed: string[] = [];
+  const completed: string[] = [],
+    linkedChildren = approvedLinkedChildren(store);
   for (;;) {
     const data = store.read(),
       // Children by parent, built once rather than scanned per parent.
@@ -4054,23 +4056,39 @@ export function completeParents(store: Store, { now = Date.now() } = {}) {
         siblings.push(t);
         childrenOf.set(t.parent, siblings);
       }
-    const ready = data.tasks.filter((parent) => {
-      if (
-        hasPendingSpecDependencies(parent) ||
-        !["epic", "package"].includes(parent.kind ?? "") ||
-        parent.childrenComplete
-      )
-        return false;
-      const children = childrenOf.get(parent.id) || [];
-      return (
-        children.length > 0 &&
-        children.every((child) =>
-          completionReached(child, taskCompletion(child), (status) =>
-            statusComplete(data, status),
-          ),
+    const byId = new Map(data.tasks.map((task) => [task.id, task]));
+    for (const [parent, ids] of linkedChildren) {
+      const children = childrenOf.get(parent) ?? [];
+      for (const id of ids) {
+        const child = byId.get(id);
+        if (child && !children.some((candidate) => candidate.id === id))
+          children.push(child);
+      }
+      childrenOf.set(parent, children);
+    }
+    const readyChildren = new Map<string, string[]>(),
+      ready = data.tasks.filter((parent) => {
+        if (
+          hasPendingSpecDependencies(parent) ||
+          !["epic", "package"].includes(parent.kind ?? "") ||
+          parent.childrenComplete
         )
-      );
-    });
+          return false;
+        const children = childrenOf.get(parent.id) || [];
+        const complete =
+          children.length > 0 &&
+          children.every((child) =>
+            completionReached(child, taskCompletion(child), (status) =>
+              statusComplete(data, status),
+            ),
+          );
+        if (complete)
+          readyChildren.set(
+            parent.id,
+            children.map((child) => child.id),
+          );
+        return complete;
+      });
     if (!ready.length) return completed;
     const ids = new Set(ready.map((t) => t.id)),
       at = new Date(now).toISOString();
@@ -4081,9 +4099,7 @@ export function completeParents(store: Store, { now = Date.now() } = {}) {
           if (ids.has(parent.id))
             parent.childrenComplete = {
               at,
-              children: draft.tasks
-                .filter((t) => t.parent === parent.id)
-                .map((t) => t.id),
+              children: readyChildren.get(parent.id) ?? [],
             };
       },
     );

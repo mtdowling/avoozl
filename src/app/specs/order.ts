@@ -457,3 +457,73 @@ export function storedLinks(
     });
   return linkedReader([...texts.values()]);
 }
+
+// Approved spec groups as parent task -> the linked spec's top-level tasks.
+// Approval receipts, rather than draft plan files, define the executable
+// relationship. This also discovers a child spec approved after its parent.
+export function approvedLinkedChildren(store: Store) {
+  type Plan = {
+    id: string;
+    spec?: string;
+    approvalId?: string;
+    deletedAt?: unknown;
+    archivedAt?: unknown;
+  };
+  type Approval = {
+    id: string;
+    spec?: string;
+    files?: Record<string, string>;
+    flat?: boolean;
+    mapping?: Record<string, string>;
+  };
+  const specs = new Map<
+    string,
+    {
+      name: string;
+      text: string;
+      flat?: boolean;
+      mapping: Record<string, string>;
+    }
+  >();
+  for (const plan of store.list<Plan>("plans")) {
+    if (!plan.spec || !plan.approvalId || plan.deletedAt || plan.archivedAt)
+      continue;
+    const approval = store.get<Approval>("approvals", plan.approvalId),
+      text = specTasks(approval?.files ?? {}, approval?.flat)?.text;
+    if (!approval || approval.spec !== plan.spec || !text || !approval.mapping)
+      continue;
+    specs.set(plan.spec, {
+      name: plan.spec,
+      text,
+      flat: approval.flat,
+      mapping: approval.mapping,
+    });
+  }
+  const children = new Map<string, string[]>();
+  for (const parent of specs.values()) {
+    const definitions = linkDefinitions(parent.text),
+      lines = parent.text.split("\n");
+    for (const item of specItems(parent.name, parent.text)) {
+      if (!item.key) continue;
+      const linked = specGroupOf(
+          parent.name,
+          item,
+          definitions,
+          lines,
+          parent.flat,
+        ),
+        child = linked ? specs.get(linked) : undefined,
+        parentId = parent.mapping[item.key];
+      if (!child || !parentId) continue;
+      const taskIds = specItems(child.name, child.text).flatMap((childItem) => {
+        const id =
+          childItem.key && !childItem.parent
+            ? child.mapping[childItem.key]
+            : undefined;
+        return id ? [id] : [];
+      });
+      if (taskIds.length) children.set(parentId, taskIds);
+    }
+  }
+  return children;
+}

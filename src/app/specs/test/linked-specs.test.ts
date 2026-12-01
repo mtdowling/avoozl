@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { linkedReader, waitsOf } from "../order.ts";
 import { lintSpec, parseSpec } from "../spec-plans.ts";
 import { tickEntry } from "../spec-ticks.ts";
@@ -14,6 +14,7 @@ import { createSpecPlan, readSpecFolder } from "../spec-plans.ts";
 import { fixture } from "../../test/fixtures.ts";
 import { writeSpec } from "../../test/spec-fixture.ts";
 import { found } from "../../test/view-shapes.ts";
+import { completeParents } from "../../delivery/delivery.ts";
 
 type Linked = ReturnType<typeof linkedReader>;
 
@@ -53,6 +54,33 @@ const errors = (name: string, text: string, linked?: Linked) =>
   lintSpec({ spec: spec(name, text, linked) })
     .diagnostics.filter((d) => /^link\./.test(d.code))
     .map((d) => [d.code, d.taskId]);
+const workspace = (t: TestContext) => {
+  const { root, store } = fixture(t);
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({ version: 1, github: { mode: "local" } }),
+  );
+  const ops = new Operations(store, { workspaceRoot: root }),
+    saveSpec = (name: string, tasks: string) => {
+      writeSpec(root, name, { "tasks.md": `---\nrepo: app\n---\n${tasks}` });
+      return createSpecPlan(
+        store,
+        { id: name, context: { repositoryId: "app" } },
+        readSpecFolder(root, name),
+      );
+    },
+    approve = (id: string) =>
+      ops.execute("plan.approve", {
+        id,
+        expectedHash: found(
+          store.get<{ id: string; hash: string }>("plans", id),
+        ).hash,
+        expectedRevision: store.read().revision,
+      }),
+    task = (id: string) =>
+      found(store.read().tasks.find((row) => row.id === id));
+  return { root, store, saveSpec, approve, task };
+};
 
 test("a linked spec's tasks wait for the task above the group, and the task below waits for them", () => {
   const linked = reader({ ctx: PARENT, "epic-context": CHILD });
@@ -139,33 +167,10 @@ test("the landing that ticks a linked spec's last task ticks the parent's box in
 });
 
 test("a linked spec's first task waits on the parent's task above it until both specs are approved and it lands", async (t) => {
-  const { root, store } = fixture(t);
-  fs.writeFileSync(
-    path.join(root, ".avoozl.json"),
-    JSON.stringify({ version: 1, github: { mode: "local" } }),
-  );
-  const ops = new Operations(store, { workspaceRoot: root }),
-    spec = (name: string, tasks: string) => {
-      writeSpec(root, name, { "tasks.md": `---\nrepo: app\n---\n${tasks}` });
-      return createSpecPlan(
-        store,
-        { id: name, context: { repositoryId: "app" } },
-        readSpecFolder(root, name),
-      );
-    },
-    approve = (id: string) =>
-      ops.execute("plan.approve", {
-        id,
-        expectedHash: found(
-          store.get<{ id: string; hash: string }>("plans", id),
-        ).hash,
-        expectedRevision: store.read().revision,
-      }),
-    task = (id: string) =>
-      found(store.read().tasks.find((row) => row.id === id));
-  spec("source", "- [ ] `src-1` Build the source\n  - It builds\n");
-  spec("consumer", "- [ ] `use-1` Use the source\n  - It is used\n");
-  spec(
+  const { store, saveSpec, approve, task } = workspace(t);
+  saveSpec("source", "- [ ] `src-1` Build the source\n  - It builds\n");
+  saveSpec("consumer", "- [ ] `use-1` Use the source\n  - It is used\n");
+  saveSpec(
     "pair",
     "- [ ] `pair-1` Build [source](../source/tasks.md)\n- [ ] `pair-2` Build [consumer](../consumer/tasks.md)\n",
   );
@@ -181,4 +186,36 @@ test("a linked spec's first task waits on the parent's task above it until both 
       .read()
       .edges.some((edge) => edge.from === "src-1" && edge.to === "use-1"),
   );
+});
+
+test("a package completes from a linked spec approved after its parent", async (t) => {
+  const { store, saveSpec, approve, task } = workspace(t);
+  saveSpec(
+    "parent",
+    [
+      "- [ ] `write-child` Write the child spec",
+      "  - The child spec exists",
+      "- [ ] `run-child` Implement [child](../child/tasks.md)",
+      "- [ ] `after-child` Continue after the child",
+      "  - Work continues",
+      "",
+    ].join("\n"),
+  );
+  await approve("parent");
+  assert.equal(task("run-child").kind, "package");
+  assert.equal(task("run-child").childrenComplete, undefined);
+
+  saveSpec("child", "- [ ] `child-1` Build the child\n  - It is built\n");
+  await approve("child");
+  store.mutate("Integrate child", (data) => {
+    found(data.tasks.find((row) => row.id === "child-1")).integration = {
+      commit: "a".repeat(40),
+    };
+  });
+
+  assert.deepEqual(completeParents(store, { now: 0 }), ["run-child"]);
+  assert.deepEqual(task("run-child").childrenComplete, {
+    at: "1970-01-01T00:00:00.000Z",
+    children: ["child-1"],
+  });
 });
