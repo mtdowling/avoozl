@@ -582,15 +582,23 @@ async function catalogBackend(t: TestContext, root: string) {
     });
     assert.equal(added.status, 200);
   };
-  const settle = async () => {
-    for (let i = 0; i < 50 && !reads.length; i++)
+  // Wait for a read of `slot`, or with no slot for any read. A watch event
+  // can lag on a loaded runner, so a wanted read gets 10 s; with no slot
+  // (a read that must not come) 2 s is enough.
+  const settle = async (slot?: string) => {
+    const tries = slot ? 250 : 50;
+    for (
+      let i = 0;
+      i < tries && !(slot ? reads.includes(slot) : reads.length);
+      i++
+    )
       await new Promise((resolve) => setTimeout(resolve, 40));
   };
   return { reads, add, settle };
 }
 
 const settleStatus = async (store: Store, slot: string) => {
-  for (let i = 0; i < 50 && !binding(store, slot).status; i++)
+  for (let i = 0; i < 250 && !binding(store, slot).status; i++)
     await new Promise((resolve) => setTimeout(resolve, 40));
   return binding(store, slot).status;
 };
@@ -613,7 +621,7 @@ test("a backend that started before any workspace reads sessions once one is add
   await settle();
   assert.deepEqual(reads, [], "a roster tick needs no backend read");
   fs.writeFileSync(health, JSON.stringify({ outcome: "ok", observer: "app" }));
-  await settle();
+  await settle("avoozl_a");
   // Windows can report one write as two watch events; each reads the slot.
   assert.deepEqual([...new Set(reads)], ["avoozl_a"]);
   assert.equal(await settleStatus(store, "avoozl_a"), "working");
@@ -635,7 +643,7 @@ test("the backend reads the sessions of a workspace that is not the default", as
     second.health,
     JSON.stringify({ outcome: "ok", observer: "app" }),
   );
-  await settle();
+  await settle("avoozl_second");
   assert.deepEqual([...new Set(reads)], ["avoozl_second"]);
   assert.equal(await settleStatus(second.store, "avoozl_second"), "working");
 });
