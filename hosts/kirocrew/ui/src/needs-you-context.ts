@@ -31,6 +31,7 @@ export function askLine(item: ConflictItem): string {
       if (item.reason === 'manual-ready') return 'Review the approval criteria and referenced material below. Mark done only if you approve this exact scope.'
       if (item.reason === 'autopilot-off') return 'Turn on Autopilot in Settings › Autopilot, or run avoozl next --claim to take one task.'
       if (item.reason === 'crew-mode') return "Choose Let the tick run it. Avoozl then starts this workspace's ready tasks; until then it starts none."
+      if (item.reason === 'delivery-decision') return 'Read why delivery stopped, then retry it. Avoozl starts a new attempt with the open findings.'
       if (item.reason === 'review') return 'Read the task, then mark it reviewed so it may start.'
       if (item.reason === 'disk') return 'Free space on that volume. The work resumes by itself on the next tick.'
       if (item.reason === 'draft-pr') return 'Read the pull request, then press Approve or mark it ready for review on GitHub.'
