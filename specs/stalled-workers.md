@@ -746,7 +746,7 @@ specs.
   - After `continueAttempts` continues with no progress, the delivery goes to `decision` with stage `turns` and a stored checkpoint, and no further continue is sent
   - A child under a definition with no `resume` takes the retry path and counts against `retries`
   - `checkInStep` and `unansweredCheckIns` are gone, replaced by `continueStep` and `unansweredContinues`
-- [ ] `stall-2.2` Show not listed and gone, and name the checkpoint [SW4] (§D5, §D9.4)
+- [x] `stall-2.2` Show not listed and gone, and name the checkpoint [SW4] (§D5, §D9.4)
   - Before `GONE_GRACE_MS` passes the state is `not-listed` with `nextAt` at the end of the grace, and nothing starts
   - The first settled `gone` still records one `vanished` attempt with its last report and opens one attempt in the same worktree, which `failuresSince` and the continue count skip
   - A second settled `gone` opens a decision whose Needs you row shows the checkpoint's commit, report and time
