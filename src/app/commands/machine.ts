@@ -201,7 +201,7 @@ export const commands: Command[] = [
       help(
         "hooks",
         "runner report TASK_ID done|blocked|wait [--token T] [--text TEXT] [--until TIME] [--feedback FILE] [--role review:ID --review FILE]",
-        "Report from the task's worktree; a worker's or review's brief gives the token",
+        "Report from the worktree Avoozl assigned to this attempt",
       ),
       help(
         "machine",
@@ -230,8 +230,8 @@ export const commands: Command[] = [
           positionals[1] && state,
           "runner report TASK done|blocked|wait [--token T]",
         );
-        // R88.2: matched by the report token and the worktree it runs in;
-        // with no token, by the worktree of this command line's claim.
+        // R88.2: matched by the worktree Avoozl bound to this attempt.
+        // Explicit tokens remain accepted for older briefs.
         const dbPath = requireDatabase();
         // A review's verdict, findings and closures, and a worker's
         // feedback answers, each as a JSON file.

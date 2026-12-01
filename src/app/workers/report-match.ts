@@ -1,8 +1,7 @@
 // Report by command line (R88.2, R88.3, design §4.26): a chat or a person runs
-// `avoozl runner report TASK done|blocked` from the task's worktree. Avoozl
-// matches the report to the task by the worktree path and by the report token
-// in the brief, so a report needs neither MCP sharing nor the gateway's
-// session identity.
+// `avoozl runner report TASK done|blocked` from the worktree Avoozl bound to
+// that attempt. Avoozl needs neither MCP sharing nor the gateway's session
+// identity. Explicit report tokens remain accepted for older briefs.
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -65,6 +64,22 @@ function inside(worktree: string, cwd: string) {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+// The newest binding for this role that may report for this task. A batch's
+// session is bound to its leader and reports for each member (WP4.1).
+function latestBinding(
+  store: Store,
+  taskId: string,
+  role: string,
+): Bound | undefined {
+  return (listSessionBindings(store) as Bound[])
+    .filter(
+      (binding) =>
+        binding.role === role &&
+        (binding.taskId === taskId || binding.batch?.tasks?.includes(taskId)),
+    )
+    .sort((x, y) => (y.attempt || 0) - (x.attempt || 0))[0];
+}
+
 // The session binding a command-line report speaks for. Every refusal is a 403
 // with one fixed message per cause, and none echoes the token.
 export function matchCliReport(
@@ -79,15 +94,7 @@ export function matchCliReport(
   if (typeof taskId !== "string" || !taskId) return fail("Name the task.");
   if (typeof token !== "string" || !/^[0-9a-f]{48}$/.test(token))
     fail("The report token is missing or malformed.", 403);
-  // A batch's session is bound to its leader and reports for each member
-  // with the leader's token (WP4.1).
-  const binding = (listSessionBindings(store) as Bound[])
-    .filter(
-      (b) =>
-        b.role === role &&
-        (b.taskId === taskId || b.batch?.tasks?.includes(taskId)),
-    )
-    .sort((x, y) => (y.attempt || 0) - (x.attempt || 0))[0];
+  const binding = latestBinding(store, taskId, role);
   if (!binding || !store.getMeta(SECRET))
     return fail("The report token does not match this task.", 403);
   const want = Buffer.from(
@@ -109,23 +116,31 @@ export function matchCliReport(
   return binding;
 }
 
-// R96.5: a person who ran `avoozl take` holds no token; the local command
-// line already acts on the database. Matched by the worktree alone, and only
-// for a take this machine's command line made, so a tick-opened chat still
-// needs its token.
-function matchTakeReport(
+// A tokenless command-line report belongs to either a manual take or a Kiro
+// Crew session Avoozl opened. Its exact worktree is the local capability:
+// another task, review role or attempt gets another binding and path.
+function matchWorktreeReport(
   store: Store,
-  { taskId, cwd }: { taskId?: unknown; cwd: string },
+  {
+    taskId,
+    cwd,
+    role = "worker",
+  }: { taskId?: unknown; cwd: string; role?: string },
 ) {
   if (typeof taskId !== "string" || !taskId) return fail("Name the task.");
-  const binding = listSessionBindings(store)
-    .filter((b) => b.taskId === taskId && b.role === "worker")
-    .sort((x, y) => (y.attempt || 0) - (x.attempt || 0))[0];
+  const binding = latestBinding(store, taskId, role);
   if (!binding)
     return fail(`No one has taken ${taskId}. Run avoozl take.`, 409);
-  if (binding.conductor !== "cli")
-    fail("This task's worker reports with the --token in its brief.", 403);
-  const worktree = store.get<Worktree>("task_worktrees", taskId)?.path;
+  if (binding.conductor !== "cli" && binding.executor !== "kirocrew")
+    fail("This session cannot report from the command line.", 403);
+  // Older Kiro Crew bindings named the checkout that dispatched the task,
+  // not the task worktree. The task_worktrees row is authoritative for a
+  // worker and lets an in-flight task use this fix after Avoozl is updated.
+  const worktree =
+    role === "worker"
+      ? store.get<Worktree>("task_worktrees", binding.taskId)?.path ||
+        binding.worktree
+      : binding.worktree;
   if (!worktree || !inside(worktree, cwd))
     fail("Run the report from this task's worktree.", 403);
   return binding;
@@ -137,11 +152,11 @@ export const cliReportCaller = (binding: { slot: string }) => ({
 });
 
 // `avoozl runner report TASK done|blocked [--token T]`, or `wait --until
-// TIME --text REASON`, run from the worktree; with no token it speaks for a command-line take. A review runs
-// it from its detached worktree with `--role review:<id>`, and a done one
-// names its verdict file with `--review FILE`. `ops` is an
-// Operations on this workspace's store. The commit of a done report is read
-// from the worktree's HEAD, never taken from the caller.
+// TIME --text REASON`, run from the bound worktree. A review runs it from its
+// detached worktree with `--role review:<id>`, and a done one names its verdict
+// file with `--review FILE`. `ops` is an Operations on this workspace's store.
+// The commit of a done report is read from the worktree's HEAD, never taken
+// from the caller.
 export async function reportByToken(
   store: Store,
   ops: Operations,
@@ -177,13 +192,11 @@ export async function reportByToken(
     fail("State is done, blocked or wait.");
   if (role !== "worker" && !/^review:[A-Za-z0-9._-]+$/.test(role))
     fail("--role is worker or review:<id>.");
-  if (role !== "worker" && token === undefined)
-    fail("A review reports with the --token in its brief.", 403);
   if (review && (role === "worker" || state !== "done"))
     fail("--review goes with --role review:<id> and done.");
   const binding =
       token === undefined
-        ? matchTakeReport(store, { taskId, cwd })
+        ? matchWorktreeReport(store, { taskId, cwd, role })
         : matchCliReport(store, { taskId, token, cwd, role }),
     input =
       state === "done"
