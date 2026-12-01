@@ -72,6 +72,17 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
       const current = store.get<LineRecord>("flow_records", id);
       const wants = current?.wants ?? [];
       if (wants.some((w) => keyOf(w.argv, w.n) === key)) return;
+      // The watch judges only the newest head, so a run an earlier watch
+      // asked for another commit, not yet started, is never read: drop it.
+      if (!current)
+        for (const old of lineRuns(store))
+          if (
+            old.repositoryId === repositoryId &&
+            old.state === "queued" &&
+            !Object.keys(old.results).length &&
+            old.queuedAt < new Date(now).toISOString()
+          )
+            store.remove("flow_records", old.id);
       store.put("flow_records", {
         id,
         kind: KIND,
@@ -88,9 +99,11 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
   };
 }
 
-// Run every queued line run of one repository, oldest first, recording each
-// result as it lands. The caller holds the repository's checks lock.
-export async function drainLineRuns(
+// Run the oldest queued line run's next check of one repository and record
+// its result; true when a check ran, false when none is left. One check at
+// a time, so the caller can run a task's checks queued meanwhile first. The
+// caller holds the repository's checks lock.
+export async function runNextLineRun(
   store: Store,
   repository: Repository,
   { run = runCheckAt, now = () => Date.now() } = {},
@@ -106,7 +119,7 @@ export async function drainLineRuns(
     const next = lineRuns(store)
       .filter((r) => r.repositoryId === repository.id && r.state !== "finished")
       .sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))[0];
-    if (!next) return;
+    if (!next) return false;
     const want = next.wants.find((w) => !next.results[keyOf(w.argv, w.n)]);
     if (!want) {
       store.transaction(() => {
@@ -144,5 +157,6 @@ export async function drainLineRuns(
         results: { ...current.results, [keyOf(want.argv, want.n)]: result },
       });
     });
+    return true;
   }
 }

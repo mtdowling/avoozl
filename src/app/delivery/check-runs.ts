@@ -27,7 +27,7 @@ import { runPluginCheck } from "../plugins/plugin-check-run.ts";
 import { decideAnswer, decideNow } from "../plugins/check-decide.ts";
 import { requireDiskSpace } from "../workspace/disk-space.ts";
 import { openStops, recordSpan, readFlowPolicy } from "../flow/flow.ts";
-import { drainLineRuns, lineRuns } from "../flow/line-runs.ts";
+import { runNextLineRun, lineRuns } from "../flow/line-runs.ts";
 import { contentBinding } from "../content/content-rules.ts";
 import { fail } from "../store/store.ts";
 import { claimOf } from "../workers/claims.ts";
@@ -357,8 +357,9 @@ async function drainRepository(
             )
             .sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))[0];
           if (!next) {
-            // Then the line watch's runs, after every task's own checks.
-            await drainLineRuns(store, repository);
+            // Then one of the line watch's runs, after every task's own
+            // checks; a task run queued meanwhile goes before the next.
+            if (await runNextLineRun(store, repository)) continue;
             return;
           }
           const ran = await runOne(store, repository, next, options);
