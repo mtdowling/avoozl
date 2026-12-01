@@ -559,6 +559,23 @@ test("a bare ID, an ID inside a fence, and another spec's ID leave the comment o
     "p-2",
   ]);
   assert.deepEqual(namedTasks("  ```\ncode `p-2`\n  ```", "parser", ids), []);
+  // A tab reaches column 4, and a quote inside a list item keeps its indent.
+  for (const body of [
+    "- ```make\n\tbuild `p-2`\n  ```\n",
+    "10. > ```\n    > `p-2`\n    > ```\n",
+    "- - > ```\n    > `p-2`\n    > ```\n",
+    "x\n\n    ```\n\t`p-2`\n",
+    "x\n\n\t`p-2`\n",
+  ])
+    assert.deepEqual(namedTasks(body, "parser", ids), [], body);
+  // Prose in a list item, a quote, or a quote's lazy line names a task.
+  for (const body of [
+    "- step\n\n    `p-2` please",
+    "> see\n> `p-2`",
+    "> see\n`p-2` too",
+    "- ```make\n\tbuild\n  ```\n\n  then `p-2`",
+  ])
+    assert.deepEqual(namedTasks(body, "parser", ids), ["p-2"], body);
   assert.deepEqual(pendingFeedback(store, "p-2"), []);
   // An edit that names a task moves the comment to it.
   await keepFeedback(

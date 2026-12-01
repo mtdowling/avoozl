@@ -213,77 +213,120 @@ export function feedbackItems(feedback: PullFeedback | IssueFeedback): Read[] {
   );
 }
 
-// An opening fence after any indent and blockquote and list markers, so a
-// fence inside a list item or a quote counts too.
-const OPEN =
-  /^((?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*)(`{3,}|~{3,})/;
+// Markdown block structure, read line by line as CommonMark 5 and 4 do:
+// quotes and list items hold blocks, a fence or an indented block is code,
+// and anything else is prose. A tab moves to the next multiple of 4.
+type Container = { quote: true } | { quote: false; indent: number };
+type Leaf =
+  | { kind: "fence"; mark: string }
+  | { kind: "indented" }
+  | { kind: "paragraph" }
+  | null;
 const QUOTE = /^ {0,3}> ?/;
-// A closing fence: at most 3 spaces in from its container, and only spaces
-// after it (CommonMark 4.5).
-const CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])( {1,4}(?! )| *$| {5,})/;
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
+const CLOSE = /^ {0,3}(`{3,}|~{3,}) *$/;
+// A line that starts a block, so it is never a lazy paragraph line.
+const STARTS = /^ {0,3}(?:>|[-*+]( |$)|\d{1,9}[.)]( |$)|`{3,}|~{3,})/;
 const SPAN = /(?<!`)(`+)(?!`)([^`][\s\S]*?)(?<!`)\1(?!`)/g;
-// An open fence: its marks, how many quotes hold it, and the indent its
-// lines keep inside those quotes (a list item's content column).
-interface Fence {
-  mark: string;
-  quotes: number;
-  indent: number;
-}
-const unquote = (line: string, quotes: number) => {
-  let text = line;
-  for (let depth = 0; depth < quotes; depth++) {
-    const marker = QUOTE.exec(text);
-    if (!marker) return null;
-    text = text.slice(marker[0].length);
-  }
-  return text;
+const untab = (line: string) => {
+  let out = "";
+  for (const char of line)
+    out += char === "\t" ? " ".repeat(4 - (out.length % 4)) : char;
+  return out;
 };
-// A line inside `fence`: "close" when it ends the fence, "end" when it is
-// outside the fence's quote or list item (so it ends the fence and is read
-// again as prose), else "code".
-function insideFence(line: string, fence: Fence) {
-  const quoted = unquote(line, fence.quotes);
-  if (quoted === null) return "end";
-  if (!quoted.trim()) return "code";
-  const spaces = /^ */.exec(quoted)?.[0].length ?? 0;
-  if (spaces < fence.indent) return "end";
-  const mark = CLOSE.exec(quoted.slice(fence.indent))?.[1];
-  return mark?.[0] === fence.mark[0] && mark.length >= fence.mark.length
-    ? "close"
-    : "code";
-}
-// The task IDs `body` names: each code span outside a fence whose whole
-// text is one of `ids`. A numbered ID may be written without its spec
-// prefix, as a claim branch writes it. A bare ID is no ID.
-// shortcut: fences are found line by line, not by a Markdown parser; a quote
-// inside a list item and an indented code block are read loosely. Parse the
-// body if that misroutes.
-export function namedTasks(body: string, spec: string, ids: Set<string>) {
-  let fence: Fence | null = null;
-  const prose: string[] = [];
-  for (const line of body.split("\n")) {
-    if (fence) {
-      const where = insideFence(line, fence);
-      if (where !== "end") {
-        if (where === "close") fence = null;
+const indentOf = (text: string) => /^ */.exec(text)?.[0].length ?? 0;
+
+// The prose of `body`: its lines outside fenced and indented code, with
+// quote and list markers dropped.
+// shortcut: a line parser, not a full CommonMark one; HTML blocks, setext
+// headings and link definitions read as prose. Parse the body if that
+// misroutes.
+function proseOf(body: string) {
+  const open: Container[] = [],
+    prose: string[] = [];
+  let leaf: Leaf = null;
+  for (const raw of body.split("\n")) {
+    let text = untab(raw.replace(/\r$/, "")),
+      matched = 0;
+    for (const container of open) {
+      if (container.quote) {
+        const marker = QUOTE.exec(text);
+        if (!marker) break;
+        text = text.slice(marker[0].length);
+      } else if (text.trim() && indentOf(text) < container.indent) break;
+      else text = text.slice(Math.min(container.indent, indentOf(text)));
+      matched += 1;
+    }
+    if (matched < open.length) {
+      // A paragraph line may leave its containers' markers off.
+      if (leaf?.kind === "paragraph" && text.trim() && !STARTS.test(text)) {
+        prose.push(text);
         continue;
       }
-      fence = null;
+      open.length = matched;
+      leaf = null;
     }
-    const open = OPEN.exec(line);
-    if (open) {
-      const quotes = (open[1].match(/>/g) ?? []).length,
-        inner = unquote(open[1], quotes) ?? "";
-      // A list item sets the column its lines keep; so does an indent of 4
-      // or more, which is code already. A smaller indent is the fence's own.
-      fence = {
-        mark: open[2],
-        quotes,
-        indent: /[-*+\d]/.test(inner) || inner.length > 3 ? inner.length : 0,
-      };
-    } else prose.push(line);
+    if (leaf?.kind === "fence") {
+      const mark = CLOSE.exec(text)?.[1];
+      if (mark?.[0] === leaf.mark[0] && mark.length >= leaf.mark.length)
+        leaf = null;
+      continue;
+    }
+    if (leaf?.kind === "indented") {
+      if (!text.trim() || indentOf(text) >= 4) continue;
+      leaf = null;
+    }
+    for (;;) {
+      if (!text.trim()) {
+        leaf = null;
+        break;
+      }
+      if (indentOf(text) >= 4) {
+        if (leaf?.kind === "paragraph") prose.push(text);
+        else leaf = { kind: "indented" };
+        break;
+      }
+      const quote = QUOTE.exec(text);
+      if (quote) {
+        open.push({ quote: true });
+        text = text.slice(quote[0].length);
+        leaf = null;
+        continue;
+      }
+      const item = ITEM.exec(text);
+      if (item) {
+        const gap = item[3].length >= 5 || !text.slice(item[0].length).trim();
+        open.push({
+          quote: false,
+          indent: item[1].length + item[2].length + (gap ? 1 : item[3].length),
+        });
+        text = text.slice(
+          item[1].length +
+            item[2].length +
+            (gap ? Math.min(1, item[3].length) : item[3].length),
+        );
+        leaf = null;
+        continue;
+      }
+      const fence = FENCE.exec(text);
+      if (fence) {
+        leaf = { kind: "fence", mark: fence[1] };
+        break;
+      }
+      leaf = { kind: "paragraph" };
+      prose.push(text);
+      break;
+    }
   }
-  const named = [...prose.join("\n").matchAll(SPAN)]
+  return prose;
+}
+
+// The task IDs `body` names: each code span in its prose whose whole text
+// is one of `ids`. A numbered ID may be written without its spec prefix, as
+// a claim branch writes it. A bare ID is no ID.
+export function namedTasks(body: string, spec: string, ids: Set<string>) {
+  const named = [...proseOf(body).join("\n").matchAll(SPAN)]
     .map((match) => match[2].trim())
     .map((text) => (ids.has(text) ? text : `${spec}.${text}`))
     .filter((id) => ids.has(id));
