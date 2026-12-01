@@ -1,4 +1,5 @@
 import { kirocrewRequest } from "../executors/kirocrew.ts";
+import { noteDroppedBrief } from "./dropped-briefs.ts";
 import { callerName } from "../store/activity-log.ts";
 import { commitSubject } from "../landing/landing-config.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -741,8 +742,11 @@ const CLI = fileURLToPath(
 // one; a writer brings its base branch in with a merge commit.
 const FORCE_PUSH =
   /--force(?:-with-lease)?(?![A-Za-z-])|\bpush\b[^\n`]*\s-[A-Za-z]*f[A-Za-z]*(?![A-Za-z-])|\bpush\b[^\n`]*\s\+[^\s`]*:/;
+const TEXT_DATA_BLOCK = /^```text[^\S\r\n]*\r?\n[\s\S]*?\r?\n```(?=\r?\n|$)/gm;
 export const asksForcePush = (text: unknown) =>
-  FORCE_PUSH.test(String(text ?? ""));
+  // Generated `text` fences quote reviewer and worker words as data. Ignore
+  // those words while continuing to reject instructions outside the fences.
+  FORCE_PUSH.test(String(text ?? "").replace(TEXT_DATA_BLOCK, ""));
 
 // A brief may be sent (§4.9 `brief`): no content rule blocks it. A block
 // opens one decision for the task and keeps the brief unsent; a `report`
@@ -762,7 +766,15 @@ export function briefAllowed(
     repository?: string | null;
   },
 ) {
-  if (asksForcePush(brief)) return false;
+  if (asksForcePush(brief)) {
+    noteDroppedBrief(store, {
+      taskId,
+      role,
+      reason: "its brief reads as asking for a force push, so it was not sent",
+    });
+    return false;
+  }
+  noteDroppedBrief(store, { taskId, role, reason: null });
   if (!contentBinding(store)?.workspaceRoot) return true;
   const result = enforceContent(
     store,

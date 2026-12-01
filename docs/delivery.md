@@ -261,6 +261,9 @@ the tick's receipt instead of `"ok"`:
   session, report or delivery change for the repository's
   `claims.staleHours` (24 by default), the row names the task and its
   delivery state.
+- **A start whose brief may not be sent.** A brief that reads as asking for a
+  force push is never sent. The task stays ready, and the row says why until
+  a brief for it passes.
 - **A start Kiro Crew has not opened.** Kiro Crew's `avoozl-tick` cron opens
   each chat the tick asks for. When a start still waits 20 minutes after it
   was asked for, the row names the task and role. The usual cause is an
