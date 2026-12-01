@@ -79,6 +79,7 @@ import { respondStep } from "../github/github-respond.ts";
 import { refreshOpenItems } from "../github/github-open-read.ts";
 import { claimsDue, refreshClaims, renewLeases } from "../workers/claims.ts";
 import { renewWaits } from "../delivery/lease-waits.ts";
+import { wakeWaiting } from "../delivery/wake.ts";
 import { claimDispatches } from "../workers/runner.ts";
 import { readLabelFilters } from "../specs/label-filters.ts";
 import { readSpecAssignees } from "../specs/spec-assignee.ts";
@@ -993,6 +994,20 @@ async function runTick(
           planned.notify.push({
             channel: "failure",
             title: `Avoozl could not read the spec issues in ${failed.repository}`,
+            text: failed.error,
+          });
+      // A waiting task wakes at its wake time, or once a person woke it,
+      // unless a hold applies (stalled-workers SW6.5, SW6.6). It reads the
+      // holds above, so it runs after them and before the planner.
+      if (script)
+        for (const failed of (
+          await under("tick", "worker-grants", wakeWaiting)(store, github, {
+            autopilot: Boolean(delivery) && loop !== null,
+          })
+        ).errors)
+          planned.notify.push({
+            channel: "failure",
+            title: `Avoozl could not end a wait in its lease in ${failed.repository}`,
             text: failed.error,
           });
       // Review rounds and failing checks as comments (workflow v1 rule 19).
