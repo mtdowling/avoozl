@@ -513,8 +513,9 @@ test("a process child that exited after reporting done gets the round as a send"
   );
 });
 
-// Pull request #41's feedback: one writer comment, ID 8, with `body`.
-const pullRead = (body: string): PullFeedback => ({
+// Pull request #41's feedback: writer comments with IDs 8, 9, ... and these
+// bodies.
+const pullRead = (...bodies: string[]): PullFeedback => ({
   number: 41,
   url: "u",
   updatedAt: "2026-11-25T11:00:00Z",
@@ -528,32 +529,35 @@ const pullRead = (body: string): PullFeedback => ({
   checks: [],
   reviews: [],
   threads: [],
-  comments: [
-    {
-      id: "8",
-      body,
-      url: "u#8",
-      login: "dana",
-      authorType: "User",
-      editedAt: null,
-      minimized: false,
-      commit: null,
-      at: "2026-11-25T10:00:00Z",
-    },
-  ],
+  comments: bodies.map((body, index) => ({
+    id: String(8 + index),
+    body,
+    url: `u#${8 + index}`,
+    login: "dana",
+    authorType: "User",
+    editedAt: null,
+    minimized: false,
+    commit: null,
+    at: "2026-11-25T10:00:00Z",
+  })),
 });
+
+// Keeps pull request #41's feedback with these writer comment bodies.
+const readPull =
+  (store: Store) =>
+  (...bodies: string[]) =>
+    keepFeedback(
+      store,
+      REPO,
+      { kind: "pull", number: 41 },
+      pullRead(...bodies),
+      async () => "writer",
+      { kind: "pull", branch: "avoozl/parser/p-2" },
+    );
 
 test("a read between ticks keeps a force push hold until the item is edited", async (t) => {
   const { store } = setup(t),
-    read = (body: string) =>
-      keepFeedback(
-        store,
-        REPO,
-        { kind: "pull", number: 41 },
-        pullRead(body),
-        async () => "writer",
-        { kind: "pull", branch: "avoozl/parser/p-2" },
-      ),
+    read = readPull(store),
     row = () => store.get<FeedbackRow>("pr_feedback", `${REPO}#comment:8`);
   bind(store);
   await read("This CLI should not accept --force here.");
@@ -565,4 +569,26 @@ test("a read between ticks keeps a force push hold until the item is edited", as
   await read("This CLI should not accept that flag here.");
   assert.deepEqual([row()?.state, row()?.reason], ["pending", null]);
   assert.equal(plan(store).messages.length, 1);
+});
+
+test("an edit to one held item sends the whole round again", async (t) => {
+  const { store } = setup(t),
+    read = readPull(store),
+    row = (id: string) =>
+      store.get<FeedbackRow>("pr_feedback", `${REPO}#comment:${id}`);
+  bind(store);
+  await read("Please git push --force the branch.", "Also rename parseToken.");
+  assert.equal(plan(store).notify.length, 1);
+  for (const id of ["8", "9"])
+    assert.deepEqual(
+      [row(id)?.state, row(id)?.reason],
+      ["shown", FORCE_PUSH_HELD],
+    );
+  await read("Please update the branch.", "Also rename parseToken.");
+  const { messages, notify } = plan(store);
+  assert.equal(notify.length, 0);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].text, /Please update the branch\./);
+  assert.match(messages[0].text, /Also rename parseToken\./);
+  for (const id of ["8", "9"]) assert.equal(row(id)?.reason, null);
 });

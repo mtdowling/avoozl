@@ -254,9 +254,26 @@ export function planFeedbackRounds(
     rounds: FeedbackRound[] = [],
     notify: Notice[] = [],
     restart: (FeedbackRound & { text: (executor: string) => string })[] = [];
-  for (const row of store.list<FeedbackRow>("pr_feedback"))
+  const rows = store.list<FeedbackRow>("pr_feedback");
+  for (const row of rows)
     if (row.state === "pending" && row.taskId)
       byTask.set(row.taskId, [...(byTask.get(row.taskId) ?? []), row]);
+  // A held round is judged as one message, so when any of its items turns
+  // pending again the rest of it rejoins the round and is judged again.
+  for (const row of rows)
+    if (
+      row.state === "shown" &&
+      row.taskId &&
+      byTask.has(row.taskId) &&
+      (row.reason === FORCE_PUSH_HELD || row.reason === CONTENT_HELD)
+    )
+      byTask.get(row.taskId)?.push(
+        store.put<FeedbackRow>("pr_feedback", {
+          ...row,
+          state: "pending",
+          reason: null,
+        }),
+      );
   store.transaction(() => {
     for (const [taskId, sent] of byTask) {
       const repository = repositoryOf(sent[0]),
