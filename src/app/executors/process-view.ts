@@ -42,7 +42,7 @@ interface Definition {
   home?: string;
 }
 
-function readTail(file: string, bytes: number) {
+export function readTail(file: string, bytes: number) {
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, "r");

@@ -62,5 +62,18 @@
     "process"
   ],
   "setEnv": { "SSL_CERT_FILE": "/etc/ssl/cert.pem" },
+  "quota": {
+    "from": "output",
+    "match": [
+      {
+        "field": "error.message",
+        "pattern": "ThrottlingException|ServiceQuotaExceededException"
+      },
+      {
+        "field": "message",
+        "pattern": "ThrottlingException|ServiceQuotaExceededException"
+      }
+    ]
+  },
   "proved": ["write"]
 }
