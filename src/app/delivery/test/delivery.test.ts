@@ -174,7 +174,7 @@ async function spentContinues(t: TestContext) {
   const idle = [{ target: "slot-1", status: "idle" }];
   await ops.execute<Tick>("workspace.tick", { sessions: idle });
   age(store, "slot-1", 600);
-  return { ops, idle };
+  return { store, ops, idle };
 }
 
 test("plans_prepare_worktree gives a leaf one worktree on avoozl/<task-id>, again on retry", async (t) => {
@@ -737,6 +737,25 @@ function continuedAgo(store: Store, id: string, minutes: number) {
     },
   });
 }
+
+test("with continueAttempts 0 the turns decision opens once and stays", async (t) => {
+  // Nearby inputs: cron ticks and page ticks (no script) after the decision.
+  const { store, ops, idle } = await spentContinues(t);
+  const counts: number[] = [];
+  for (let i = 0; i < 3; i++)
+    counts.push(
+      (await ops.execute<Tick>("workspace.tick", { sessions: idle })).notify
+        ?.length ?? 0,
+    );
+  assert.deepEqual(counts, [1, 0, 0]);
+  assert.equal(deliveryOf(store, "a").decisionStage, "turns");
+  await ops.execute<Tick>("workspace.tick", {});
+  const held = deliveryOf(store, "a");
+  assert.deepEqual(
+    [held.state, held.decisionStage, held.checkpoint],
+    ["decision", "turns", {}],
+  );
+});
 
 test("a turn that ended gets continues at doubling delays, then needs you", async (t) => {
   // Nearby inputs: idle for less than continueMinutes, a tick without a

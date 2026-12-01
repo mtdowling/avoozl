@@ -81,6 +81,7 @@ import {
   endingAt,
   continueStep,
   unansweredContinues,
+  progressSince,
   type Continues,
 } from "../sessions/session-bindings.ts";
 import { queryTasks, statusComplete } from "../../query.ts";
@@ -1589,7 +1590,7 @@ export async function reconcileDeliveries(
       open &&
       delivery.decisionStage === "turns" &&
       continues &&
-      unansweredContinues(binding, continues, head) > 0
+      !progressSince(binding, continues, head)
     ) {
       // Turns that ended with no progress wait for a person; progress, or
       // a person's retry, ends the wait.
@@ -1703,6 +1704,14 @@ export async function reconcileDeliveries(
             decisionStage: "turns",
             cause: `the worker's turn ended ${unanswered} times without progress`,
             checkpoint,
+            // What the hold above measures progress from, even when
+            // continueAttempts is 0 and no continue was sent.
+            continues: {
+              slot: binding.slot,
+              count: unanswered,
+              at,
+              ...(head ? { head } : {}),
+            },
             decisionNotifiedAt: at,
             updatedAt: at,
           };

@@ -720,21 +720,27 @@ export interface ContinuePolicy {
 export const continueDelayMs = (k: number, policy: ContinuePolicy) =>
   Math.min(policy.continueMinutes * 2 ** k, policy.continueMaxMinutes) * 60_000;
 
-// Continues sent since the last progress. Progress is a report newer than
-// the last continue, or a worktree `head` other than the one recorded with
-// it; either resets the count to 0 (§D4).
+// Progress since the last continue record: a report newer than it, or a
+// worktree `head` other than the one recorded with it (§D4).
+export function progressSince(
+  binding: Partial<SessionBinding>,
+  continues: Continues,
+  head?: string | null,
+) {
+  return Boolean(
+    (binding.report?.at &&
+      Date.parse(binding.report.at) > Date.parse(continues.at ?? "")) ||
+      (head && continues.head && head !== continues.head),
+  );
+}
+
+// Continues sent since the last progress; progress resets the count to 0.
 export function unansweredContinues(
   binding: Partial<SessionBinding>,
   continues: Continues | null | undefined,
   head?: string | null,
 ) {
-  if (!continues?.at) return 0;
-  if (
-    binding.report?.at &&
-    Date.parse(binding.report.at) > Date.parse(continues.at)
-  )
-    return 0;
-  if (head && continues.head && head !== continues.head) return 0;
+  if (!continues?.at || progressSince(binding, continues, head)) return 0;
   return continues.count || 0;
 }
 
