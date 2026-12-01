@@ -8,6 +8,8 @@ import {
   publishSpec,
   queuePublish,
   readSpecIssues,
+  refreshSpecIssues,
+  specIssueLines,
 } from "../spec-publication.ts";
 import { planningIdentity } from "../../github/github-marker.ts";
 import { fixture } from "../../test/fixtures.ts";
@@ -469,6 +471,16 @@ async function approvedEarlier(t: TestContext, login = "maintainer") {
   return { ...w, github, run, commits: () => commits };
 }
 
+function finishSpec(w: { store: { mutate: Function }; plan: { id: string } }) {
+  w.store.mutate(
+    "Finish the spec",
+    (data: { tasks: { planId?: string; status: string }[] }) => {
+      for (const task of data.tasks)
+        if (task.planId === w.plan.id) task.status = "accepted";
+    },
+  );
+}
+
 test("the tick publishes an approved spec with work left that was never queued", async (t) => {
   const w = await approvedEarlier(t);
   assert.equal(w.store.list("github_repositories").length, 0);
@@ -484,10 +496,7 @@ test("the tick publishes an approved spec with work left that was never queued",
 
 test("the tick makes no issue for an approved spec whose work is all done", async (t) => {
   const w = await approvedEarlier(t);
-  w.store.mutate("Finish the spec", (data) => {
-    for (const task of data.tasks)
-      if (task.planId === w.plan.id) task.status = "accepted";
-  });
+  finishSpec(w);
   assert.deepEqual(await w.run(), []);
   assert.equal(w.github.created.length, 0);
 });
@@ -498,4 +507,120 @@ test("a runner that did not approve an unqueued spec reads its commit once", asy
   await w.run();
   assert.equal(w.github.created.length, 0);
   assert.equal(w.commits(), 1);
+});
+
+test("a queued approval of a spec whose work is all done makes no issue", async (t) => {
+  const w = await queued(t, { proof: { pushedBy: "maintainer" } });
+  finishSpec(w);
+  assert.deepEqual(await w.run(), []);
+  assert.equal(w.github.created.length, 0);
+  await assert.rejects(
+    w.ops.execute("spec.publish", { planId: w.plan.id }),
+    /needs no spec issue/,
+  );
+});
+
+test("a spec issue links its spec on the specs branch and counts its open tasks", async (t) => {
+  const w = await queued(t, { proof: { pushedBy: "maintainer" } });
+  const open = w.store
+    .read()
+    .tasks.filter((task) => task.planId === w.plan.id).length;
+  assert.ok(open > 1);
+  assert.deepEqual(await w.run(), []);
+  const body = w.github.created[0]?.body ?? "";
+  assert.match(
+    body,
+    /^Spec: \[\.kiro\/specs\/config\]\(https:\/\/github\.com\/example\/code\/tree\/main\/\.kiro\/specs\/config\)$/m,
+  );
+  assert.match(body, new RegExp(`^Open tasks: ${open}$`, "m"));
+  assert.match(body, /^<!-- avoozl-spec:config -->$/m);
+});
+
+// A published spec issue and the refresh pass over it.
+async function published(t: TestContext) {
+  const w = await queued(t, { proof: { pushedBy: "maintainer" } });
+  await w.run();
+  const issue = w.github.created[0];
+  assert.ok(issue);
+  const refresh = () =>
+    refreshSpecIssues(w.store, {
+      github: w.github,
+      branch: () => "trunk",
+    });
+  const finish = (count: number) =>
+    w.store.mutate("Finish tasks", (data) => {
+      for (const task of data.tasks
+        .filter(
+          (item) => item.planId === w.plan.id && item.status !== "accepted",
+        )
+        .slice(0, count))
+        task.status = "accepted";
+    });
+  return { ...w, issue, refresh, finish };
+}
+
+test("the refresh pass rewrites a spec issue's body only when its count or link changes", async (t) => {
+  const w = await published(t);
+  assert.deepEqual(await w.refresh(), []);
+  assert.equal(w.github.updated.length, 1, "the branch moved to trunk");
+  assert.match(w.issue.body ?? "", /\/tree\/trunk\//);
+  await w.refresh();
+  assert.equal(w.github.updated.length, 1, "unchanged: no write");
+  w.finish(1);
+  await w.refresh();
+  assert.equal(w.github.updated.length, 2);
+  const open = w.store
+    .read()
+    .tasks.filter(
+      (task) => task.planId === w.plan.id && task.status !== "accepted",
+    ).length;
+  assert.match(w.issue.body ?? "", new RegExp(`^Open tasks: ${open}$`, "m"));
+  assert.match(w.issue.body ?? "", /^<!-- avoozl-spec:config -->$/m);
+});
+
+test("a spec issue closes as completed once every task is done, once", async (t) => {
+  const w = await published(t);
+  w.finish(1000);
+  assert.deepEqual(await w.refresh(), []);
+  assert.equal(w.issue.state, "closed");
+  assert.equal(
+    (w.issue as { state_reason?: string }).state_reason,
+    "completed",
+  );
+  const writes = w.github.updated.length;
+  await w.refresh();
+  assert.equal(w.github.updated.length, writes, "closed once");
+});
+
+test("a spec issue a pull request already closed is not closed again", async (t) => {
+  const w = await published(t);
+  w.issue.state = "closed";
+  w.finish(1000);
+  await w.refresh();
+  assert.equal(w.github.updated.length, 0);
+});
+
+test("a task pull request says Part of its spec issue, and the last one Closes it", async (t) => {
+  const w = await published(t);
+  const ids = w.store
+    .read()
+    .tasks.filter((task) => task.planId === w.plan.id)
+    .map((task) => task.id);
+  const [first, ...rest] = ids;
+  assert.ok(first && rest.length);
+  assert.deepEqual(specIssueLines(w.store, [first], REPOSITORY), [
+    `Part of #${w.issue.number}`,
+  ]);
+  assert.deepEqual(specIssueLines(w.store, ids, REPOSITORY), [
+    `Closes #${w.issue.number}`,
+  ]);
+  w.store.mutate("Finish the rest", (data) => {
+    for (const task of data.tasks)
+      if (rest.includes(task.id)) task.status = "accepted";
+  });
+  assert.deepEqual(specIssueLines(w.store, [first], REPOSITORY), [
+    `Closes #${w.issue.number}`,
+  ]);
+  // A spec issue in another repository is never named (plans-repo mode).
+  assert.deepEqual(specIssueLines(w.store, [first], "example/app"), []);
 });

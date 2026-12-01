@@ -123,7 +123,14 @@ Tasks always live in the workspace database. A task in a spec never gets a
 GitHub issue, and it completes when its work lands. A spec gets one issue: the
 tick publishes it once the spec is approved, and its assignee drives the spec.
 `avoozl spec publish SPEC` makes the issue again after a failure, and
-publishing an issue that exists writes nothing.
+publishing an issue that exists writes nothing. A spec whose tasks are all
+done gets no issue.
+
+The issue's body links the spec on the specs branch and counts its open
+tasks, and each tick keeps that count current. Each task's pull request in
+the issue's repository says `Part of #N`; the one that lands the spec's last
+open task says `Closes #N`. Once every task is done, Avoozl closes the issue
+as completed if no pull request closed it.
 
 ## Labeled issues
 

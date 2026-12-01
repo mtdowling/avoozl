@@ -38,6 +38,11 @@ commit, and again on one rerun, new work in scope waits and a fix task goes
 first. Running sessions keep going. Work resumes when the check passes on the
 branch head, or when a person presses **Run anyway**.
 
+The branch's checks run in the repository's detached check runner, after any
+task's own check runs, so the tick never waits on a suite. The tick asks for
+each run it needs and judges the branch head on the first tick after the runs
+finish.
+
 `stopTheLine.scope` sets what waits: `dependents` (the default), `repo`, or
 `all`. **Settings › Flow** shows it as **Pause on a broken check**.
 

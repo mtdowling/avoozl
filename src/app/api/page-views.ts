@@ -21,12 +21,13 @@ import { specTasks } from "../specs/spec-tasks.ts";
 import { FINAL_STATUSES } from "../sessions/session-bindings.ts";
 import {
   busyTaskIds,
+  decisionText,
   deliveryFindings,
   dispatchOrder,
   liveAttempt,
   startNowIds,
 } from "../delivery/delivery.ts";
-import type { Closure, Finding } from "../delivery/delivery.ts";
+import type { Closure, Delivery, Finding } from "../delivery/delivery.ts";
 import { sessionUrl } from "../tick/notifications.ts";
 import { processSessionDetails } from "../executors/process-view.ts";
 import { attemptDestination } from "./direct-links.ts";
@@ -76,6 +77,13 @@ type ExecutionStage = {
 
 // Rows of a table this workspace may not have yet: a database that predates
 // it, or a table another task adds later.
+// A turns or second-vanish decision names its checkpoint (stalled-workers
+// §D9.4, §D10).
+function checkpointDetail(delivery: DeliveryRow) {
+  const text = decisionText(delivery as Delivery, Date.now());
+  return text ? `${text.cause} ${text.next}` : null;
+}
+
 function optionalList<T = StoredRecord>(store: Store, table: string): T[] {
   try {
     return store.list<T>(table);
@@ -1366,7 +1374,9 @@ export function conflictsView(
       taskId: task.id,
       ...ownership(task),
       title: task.title ?? task.id,
-      detail: `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
+      detail:
+        checkpointDetail(delivery) ??
+        `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
       slot: binding.slot,
       link: sessionUrl(binding.slot),
       deliveryState: delivery.state,
@@ -1406,6 +1416,7 @@ export function conflictsView(
       reason: "delivery-decision",
       deliveryState: delivery.state,
       detail:
+        checkpointDetail(delivery) ??
         delivery.cause ??
         "This delivery stopped and waits for a person to retry it.",
       openedAt:

@@ -27,6 +27,7 @@ import type { Repository } from "../git/git.ts";
 import type { RolesConfig } from "../agents/role-table.ts";
 import { record as isRecord } from "../context/context-shape.ts";
 import { fileURLToPath } from "node:url";
+import { workerStateText } from "./worker-state-text.ts";
 import {
   contentBinding,
   enforce as enforceContent,
@@ -1442,6 +1443,37 @@ const identityRefusedSince = (store: Store, binding: SessionBinding) => {
   return Boolean(at && Date.parse(at) >= Date.parse(binding.boundAt));
 };
 
+// The checkpoint a decision stores (§D9.4): the worktree's head and the
+// attempt's last report with its time, read when the decision opens.
+const checkpointOf = (head: string | null, binding: SessionBinding) => ({
+  ...(head ? { commit: head } : {}),
+  ...(binding.report?.text ? { report: binding.report.text } : {}),
+  ...(binding.report?.at ? { at: binding.report.at } : {}),
+});
+
+// The words of a turns or second-vanish decision (§D3, §D10), shared by its
+// notice and its Needs you row; null for any other decision.
+// shortcut: times read in the backend's zone, not the viewer's; the page
+// renders workerState itself once In flight reads it (§D10).
+export function decisionText(delivery: Delivery, now: number) {
+  const stage = delivery.decisionStage;
+  if (
+    delivery.state !== "decision" ||
+    (stage !== "turns" && stage !== "vanished")
+  )
+    return null;
+  return workerStateText(
+    {
+      state: "needs-you",
+      since: delivery.updatedAt ?? new Date(now).toISOString(),
+      stage,
+      ...(stage === "turns" ? { n: delivery.continues?.count ?? 0 } : {}),
+      checkpoint: delivery.checkpoint ?? {},
+    },
+    { now },
+  );
+}
+
 // The continue a session whose turn ended gets (stalled-workers §D4): a
 // chat's message, or a child's resume prompt.
 const continueText = (binding: SessionBinding, taskId: string) =>
@@ -1489,10 +1521,11 @@ export async function reconcileDeliveries(
       vanished =
         open && binding.status === "gone" && previousAttemptEnded(binding, now),
       // A turn that ended reads the worktree's head: a new commit is
-      // progress, and the checkpoint names it (§D4, §D9.4).
+      // progress, and the checkpoint names it (§D4, §D9.4). A vanish reads
+      // it for a second vanish's checkpoint.
       turnEnded =
         open && binding.status === "idle" && binding.source === "tick",
-      head = turnEnded ? await worktreeHead(store, taskId) : null,
+      head = turnEnded || vanished ? await worktreeHead(store, taskId) : null,
       continues =
         delivery.continues?.slot === binding.slot ? delivery.continues : null;
     if (result && !recorded) {
@@ -1567,7 +1600,9 @@ export async function reconcileDeliveries(
         next = {
           ...delivery,
           state: "decision",
+          decisionStage: "vanished",
           cause: `Kiro Crew no longer lists session ${binding.slot}, and it has not reported`,
+          checkpoint: checkpointOf(head, binding),
           updatedAt: at,
         };
     } else if (
@@ -1638,7 +1673,7 @@ export async function reconcileDeliveries(
           task: taskId,
           slot: binding.slot,
           title: `${taskId}: its session is gone`,
-          text: `${next.cause}. Avoozl cannot tell whether it finished or was lost, so it has not started another.`,
+          text: `${next.cause}. Avoozl cannot tell whether it finished or was lost, so it has not started another.${next.decisionStage === "vanished" ? ` ${decisionText(next, now)?.next}` : ""}`,
           resume: `Open the session to check its worktree. To start a new attempt, retry ${taskId} from Conflicts (plans_task (action: retry)).`,
         });
         next = { ...next, decisionNotifiedAt: at };
@@ -1694,11 +1729,7 @@ export async function reconcileDeliveries(
             },
           };
         } else if (step === "exhausted") {
-          const checkpoint = {
-            ...(head ? { commit: head } : {}),
-            ...(binding.report?.text ? { report: binding.report.text } : {}),
-            ...(binding.report?.at ? { at: binding.report.at } : {}),
-          };
+          const checkpoint = checkpointOf(head, binding);
           next = {
             ...next,
             state: "decision",
