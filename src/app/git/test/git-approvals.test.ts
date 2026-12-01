@@ -519,7 +519,16 @@ test("the next tick takes in a spec split on main, with the same task states and
     assert.equal(now?.createdAt, was?.createdAt, to);
     assert.deepEqual(now?.acceptanceEvidence, was?.acceptanceEvidence, to);
   }
-  assert.equal(after.taskAliases?.["big.2.1"], "big-b.2.1");
+  // The old IDs are gone, with no alias left to read them by.
+  assert.deepEqual(after.taskAliases ?? {}, {});
+  assert.ok(
+    after.tasks.every((task) => !task.id.startsWith("big.")),
+    "no task keeps an old ID",
+  );
+  assert.ok(
+    !JSON.stringify(store.list("task_notes")).includes('"big.2.1"'),
+    "no note names the old ID",
+  );
   assert.equal(
     storedRow<{ taskId: string }>(store, "task_notes", "note-1").taskId,
     "big-b.2.1",
