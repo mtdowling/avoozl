@@ -13,7 +13,7 @@ avoozl rebuild --workspace ~/plans
 ## Spec lanes
 
 An epic is a parent spec whose task titles link one spec per part of the
-work, as [linked specs](github-workflow.md) describe. Each linked spec is
+work, as [linked specs](task-format.md#6-linked-specs) describe. Each linked spec is
 approved and released on its own. Give each spec to the person who runs that
 part by assigning its spec issue to them alone: their runner starts its
 tasks. Assign the parent spec's issue to the same person. A GitHub-backed
@@ -22,7 +22,7 @@ spec waits for its issue. A local-only spec can run in its workspace. See
 [label filters](github-workflow.md#9-labels).
 
 A spec can wait on another when a parent spec links both and lists one first.
-See [Linked specs](github-workflow.md#6-linked-specs) for the rules.
+See [Linked specs](task-format.md#6-linked-specs) for the rules.
 
 ### Handing off a spec
 
