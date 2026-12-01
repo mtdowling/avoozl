@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { itemKey, noActionReason, resultMessage, settleActionOf, withoutSettled } from '../src/conflicts-api.ts'
+import { canRetryDelivery, itemKey, noActionReason, resultMessage, settleActionOf, withoutSettled } from '../src/conflicts-api.ts'
 import type { ConflictItem } from '../src/views-api.ts'
 
 const item = (kind: string, taskId: string, extra: Partial<ConflictItem> = {}): ConflictItem => ({
@@ -22,6 +22,7 @@ test('every kind gets an action or a plain reason why it has none', () => {
     [item('stale-session', 'g', { slot: 'slot-2', authority: 'github' }), 'dismiss', null],
     [item('needs-human', 'g', { reason: 'review', authority: 'github' }), null, /github owns/],
     [item('needs-human', 'm', { reason: 'manual-ready' }), null, null],
+    [item('needs-human', 'd', { reason: 'delivery-decision', deliveryState: 'decision' }), null, null],
     [item('needs-human', 'l', { reason: 'line-stopped', authority: 'avoozl' }), null, null],
     [item('needs-human', 'p', { reason: 'plugin-approval', authority: 'avoozl' }), null, null],
   ]
@@ -31,6 +32,12 @@ test('every kind gets an action or a plain reason why it has none', () => {
     if (reason) assert.match(why ?? '', reason)
     else assert.equal(why, null, `${entry.kind} ${entry.taskId}: ${why}`)
   }
+})
+
+test('a delivery decision and its older ended-session shape can retry', () => {
+  assert.equal(canRetryDelivery(item('needs-human', 'new', { reason: 'delivery-decision', deliveryState: 'decision' })), true)
+  assert.equal(canRetryDelivery(item('stale-session', 'old', { deliveryState: 'decision' })), true)
+  assert.equal(canRetryDelivery(item('stale-session', 'running', { deliveryState: 'running' })), false)
 })
 
 test('settled items leave the list at once; refused ones stay and say why', () => {
