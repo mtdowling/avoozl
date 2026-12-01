@@ -286,6 +286,38 @@ test("a held validation lock makes the landing wait without losing its place", a
   assert.equal((await landNext(store, Q, s)).state, "landed");
 });
 
+test("a landing lock waits for integration but not for a check run", async (t) => {
+  const { root, store } = fixture(t),
+    r = await repos(root);
+  const one = await r.portion("one", "one.txt", "1\n");
+  enqueueLanding(store, { ...Q, key: "one", commit: one });
+  const hold = (kind: string) => {
+    let release: (value?: unknown) => void = () => {};
+    const held = withWorkLock(
+      store,
+      { id: `held-${kind}`, repositoryId: "fixture", kind },
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    return async () => {
+      release();
+      await held;
+    };
+  };
+  const s = steps(r),
+    integration = hold("integration");
+  assert.equal(
+    (await landNext(store, Q, s, { lockKind: "landing" })).state,
+    "busy",
+  );
+  await integration();
+  const checks = hold("checks");
+  assert.equal(
+    (await landNext(store, Q, s, { lockKind: "landing" })).state,
+    "landed",
+  );
+  await checks();
+});
+
 test("a concurrent base move cannot land an unchecked candidate", async (t) => {
   const { root, store } = fixture(t),
     r = await repos(root);

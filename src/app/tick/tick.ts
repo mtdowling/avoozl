@@ -181,6 +181,7 @@ const attemptsFor =
     landingSettings(config || {}, repository.github ?? "", repository)
       .maxAttempts;
 import { noteTickRun } from "./tick-activity.ts";
+import { deferredLineRun } from "../flow/line-runs.ts";
 import {
   idleClaims,
   idleNotice,
@@ -849,7 +850,12 @@ async function runTick(
           planned.notify.push(
             ...(await judgeBaseFailures(store, config)).notify,
             ...blockedNaming(store, config).notify,
-            ...(await watchLine(store, config)).notify,
+            // The line's suites run in the detached check runner.
+            ...(
+              await watchLine(store, config, {
+                run: deferredLineRun(store),
+              })
+            ).notify,
           );
         }
         // Dependents are released by readiness below, in this same tick.

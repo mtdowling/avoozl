@@ -258,8 +258,10 @@ const listBindingsOf = (lane: LaneRow) => lane.taskBindings ?? [lane.binding];
 
 // Pause each lane whose session a person closed, once. A close
 // read before the lane's last Resume does not pause it again. A process
-// child closes its session itself when its run ends, so only a chat's close
-// pauses a lane. Returns the lanes paused now.
+// child closes its session itself when its run ends, and Avoozl closes a
+// binding itself when its task is gone or a newer one replaced it
+// (`closedFor`), so only a chat's close by someone else pauses a lane.
+// Returns the lanes paused now.
 export function observeLanes(
   store: Store,
   policy: LanePolicy,
@@ -276,6 +278,7 @@ export function observeLanes(
     if (
       !binding ||
       binding.executor === "process" ||
+      (binding as { closedFor?: string }).closedFor ||
       !CLOSED.has(String(binding.status)) ||
       saved.paused
     )

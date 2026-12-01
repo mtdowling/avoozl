@@ -1567,7 +1567,9 @@ pressing merge.
    never force push, never use `--admin`, and never bypass a required
    review or check.
 5. Landing SHALL be serialized per base branch through one queue, using the
-   work lock (`withWorkLock`, `src/app/git/git.ts`). Stop the line SHALL
+   work lock (`withWorkLock`, `src/app/git/git.ts`). A merge GitHub makes
+   for `pr` landing SHALL wait only for integration and another landing of
+   that base, never for a check run. Stop the line SHALL
    pause the queue; a paused queue SHALL keep its order.
 6. WHEN a merge of the base into the task branch conflicts THEN Avoozl SHALL
    send the conflict to the same worker with the list of conflicted files.
@@ -1912,6 +1914,19 @@ issue per task or exposing private planning information.
     and username. A hit SHALL name the rule and line, never the text. In a
     pushed diff's added lines only this machine's own names and the private
     domain list SHALL apply.
+19. No spec issue SHALL be made for a spec whose tasks are all done, at
+    approval or later (workflow v1 rule 8.1).
+20. A spec issue's body SHALL link the spec on the specs branch and count
+    its open tasks, manual tasks included, and the tick SHALL keep both
+    current, keeping the `<!-- avoozl-spec:NAME -->` line (rule 8.5). A
+    reused input issue SHALL keep its author's body.
+21. A task pull request in the spec issue's repository SHALL say
+    `Part of #N`, and the one that lands the spec's last open task SHALL say
+    `Closes #N` (rule 8.6). A labeled issue's pull request SHALL also keep
+    `Closes` for its own issue. A spec issue in another repository SHALL NOT
+    be named.
+22. WHEN every task of a spec is done and its spec issue is still open THEN
+    the tick SHALL close it as completed (rule 8.7).
 
 #### Requirement 106: Task timeline
 

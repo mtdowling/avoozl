@@ -9,9 +9,18 @@
 // Counted authors (pf-3.1, PF2, §D4): only a writer's, an approver's or a
 // listed bot's item waits for delivery. Avoozl's own posts get no row, and
 // a hidden item or anyone else's is `shown` with the reason.
+//
+// Routing (pf-3.2, PF1, PF6, §D5): an item on a task's pull request goes to
+// that task, a labeled issue's comment to `issue-<n>`, and a spec issue
+// comment to each task of that spec it names in a code span. A spec issue
+// comment that names none stays on the spec, state `spec`. An item on a done
+// task is `after-done`: it never reopens the task or starts a worker.
+import { statusComplete } from "../../query.ts";
+import { taskDone } from "../../work-model.ts";
 import type { IssueFeedback, PullFeedback } from "../github/github.ts";
 import { isPosted } from "../github/github-posted.ts";
 import type { Store } from "../store/store.ts";
+import { claimOfBranch } from "../workers/claims.ts";
 
 export type FeedbackKind = "review" | "line" | "comment";
 export type FeedbackState =
@@ -126,11 +135,12 @@ export function authorCounter({
   };
 }
 
-// The task and spec an item belongs to, as far as the caller knows.
-interface Owner {
-  taskId?: string | null;
-  spec?: string | null;
-}
+// Where a source's items go (§D5): the open pull request whose head is
+// `branch`, a labeled issue (the source's number), or the issue of `spec`.
+export type FeedbackRoute =
+  | { kind: "pull"; branch: string }
+  | { kind: "labeled" }
+  | { kind: "spec"; spec: string };
 // What one item contributes from the read, before its delivery state.
 type Read = Pick<
   FeedbackRow,
@@ -203,60 +213,260 @@ export function feedbackItems(feedback: PullFeedback | IssueFeedback): Read[] {
   );
 }
 
-// Keeps a source's items in `pr_feedback`: an item is `pending` when `count`
-// counts its author, and `shown` with the reason when it is hidden or its
-// author does not count. A known item is refreshed in place; a delivered,
+// Markdown block structure, read line by line as CommonMark 5 and 4 do:
+// quotes and list items hold blocks, a fence or an indented block is code,
+// and anything else is prose. A tab moves to the next multiple of 4.
+type Container = { quote: true } | { quote: false; indent: number };
+type Leaf =
+  | { kind: "fence"; mark: string }
+  | { kind: "indented" }
+  | { kind: "paragraph" }
+  | null;
+const QUOTE = /^ {0,3}> ?/;
+const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])( {1,4}(?! )| *$| {5,})/;
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
+const CLOSE = /^ {0,3}(`{3,}|~{3,}) *$/;
+// A line that starts a block, so it is never a lazy paragraph line.
+const STARTS = /^ {0,3}(?:>|[-*+]( |$)|\d{1,9}[.)]( |$)|`{3,}|~{3,})/;
+const SPAN = /(?<!`)(`+)(?!`)([^`][\s\S]*?)(?<!`)\1(?!`)/g;
+const untab = (line: string) => {
+  let out = "";
+  for (const char of line)
+    out += char === "\t" ? " ".repeat(4 - (out.length % 4)) : char;
+  return out;
+};
+const indentOf = (text: string) => /^ */.exec(text)?.[0].length ?? 0;
+
+// An HTML comment, which GitHub does not show.
+const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+
+// The paragraphs of `body`, each as its lines outside fenced and indented
+// code with quote and list markers dropped. A code span never crosses a
+// paragraph (CommonMark 6.1), so each is read on its own.
+// shortcut: a line parser, not a full CommonMark one; HTML blocks other than
+// comments, setext headings and link definitions read as prose. Parse the
+// body if that misroutes.
+function proseOf(body: string) {
+  const open: Container[] = [],
+    prose: string[][] = [];
+  let leaf: Leaf = null;
+  // A comment's lines stay as blank lines, so the blocks around it keep
+  // their shape.
+  const shown = body.replace(HTML_COMMENT, (comment) =>
+    comment.replace(/[^\n]/g, ""),
+  );
+  for (const raw of shown.split("\n")) {
+    let text = untab(raw.replace(/\r$/, "")),
+      matched = 0;
+    for (const container of open) {
+      if (container.quote) {
+        const marker = QUOTE.exec(text);
+        if (!marker) break;
+        text = text.slice(marker[0].length);
+      } else if (text.trim() && indentOf(text) < container.indent) break;
+      else text = text.slice(Math.min(container.indent, indentOf(text)));
+      matched += 1;
+    }
+    if (matched < open.length) {
+      // A paragraph line may leave its containers' markers off.
+      if (leaf?.kind === "paragraph" && text.trim() && !STARTS.test(text)) {
+        prose[prose.length - 1].push(text);
+        continue;
+      }
+      open.length = matched;
+      leaf = null;
+    }
+    if (leaf?.kind === "fence") {
+      const mark = CLOSE.exec(text)?.[1];
+      if (mark?.[0] === leaf.mark[0] && mark.length >= leaf.mark.length)
+        leaf = null;
+      continue;
+    }
+    if (leaf?.kind === "indented") {
+      if (!text.trim() || indentOf(text) >= 4) continue;
+      leaf = null;
+    }
+    for (;;) {
+      if (!text.trim()) {
+        leaf = null;
+        break;
+      }
+      if (indentOf(text) >= 4) {
+        if (leaf?.kind === "paragraph") prose[prose.length - 1].push(text);
+        else leaf = { kind: "indented" };
+        break;
+      }
+      const quote = QUOTE.exec(text);
+      if (quote) {
+        open.push({ quote: true });
+        text = text.slice(quote[0].length);
+        leaf = null;
+        continue;
+      }
+      const item = ITEM.exec(text);
+      if (item) {
+        const gap = item[3].length >= 5 || !text.slice(item[0].length).trim();
+        open.push({
+          quote: false,
+          indent: item[1].length + item[2].length + (gap ? 1 : item[3].length),
+        });
+        text = text.slice(
+          item[1].length +
+            item[2].length +
+            (gap ? Math.min(1, item[3].length) : item[3].length),
+        );
+        leaf = null;
+        continue;
+      }
+      const fence = FENCE.exec(text);
+      if (fence) {
+        leaf = { kind: "fence", mark: fence[1] };
+        break;
+      }
+      if (leaf?.kind === "paragraph") prose[prose.length - 1].push(text);
+      else {
+        leaf = { kind: "paragraph" };
+        prose.push([text]);
+      }
+      break;
+    }
+  }
+  return prose;
+}
+
+// The task IDs `body` names: each code span in its prose whose whole text
+// is one of `ids`. A numbered ID may be written without its spec prefix, as
+// a claim branch writes it. A bare ID is no ID.
+export function namedTasks(body: string, spec: string, ids: Set<string>) {
+  const named = proseOf(body)
+    .flatMap((paragraph) => [...paragraph.join("\n").matchAll(SPAN)])
+    .map((match) => match[2].trim())
+    .map((text) => (ids.has(text) ? text : `${spec}.${text}`))
+    .filter((id) => ids.has(id));
+  return [...new Set(named)];
+}
+
+// The tasks an item goes to under `route`, each with its spec and whether
+// it is done, as a function of the item's text.
+function routeOf(store: Store, source: FeedbackSource, route: FeedbackRoute) {
+  const data = store.read(),
+    tasks = new Map(data.tasks.map((task) => [task.id, task])),
+    // A task this workspace does not hold gets no row.
+    owner = (taskId: string) => {
+      const task = tasks.get(taskId);
+      return task
+        ? [
+            {
+              taskId,
+              spec: task.planId ?? null,
+              done: taskDone(task, (status) => statusComplete(data, status)),
+            },
+          ]
+        : [];
+    };
+  if (route.kind === "pull") {
+    const claim = claimOfBranch(route.branch);
+    return () => (claim ? owner(claim.task) : []);
+  }
+  if (route.kind === "labeled") return () => owner(`issue-${source.number}`);
+  const ids = new Set(
+    data.tasks
+      .filter((task) => task.planId === route.spec)
+      .map((task) => task.id),
+  );
+  return (body: string) => namedTasks(body, route.spec, ids).flatMap(owner);
+}
+
+// Keeps a source's items in `pr_feedback`, one row for each task an item
+// goes to (`routeOf`). A spec issue comment's row for a task is keyed
+// `<item>@<task>`, because one comment may name several tasks; one that
+// names none keeps the item's own key with state `spec` until an edit names
+// a task. A pull request whose head is no claim branch, or an item for a task
+// this workspace does not hold, keeps nothing. An
+// item is `pending` when `count` counts its author, `after-done` when its
+// task is done, and `shown` with the reason when it is hidden or its author
+// does not count. A known item is refreshed in place; a delivered,
 // after-done or spec row keeps its state. Returns the rows kept.
+// shortcut: an edit that stops naming a task leaves that task's row; drop
+// it when edits must move work between tasks.
 export async function keepFeedback(
   store: Store,
   repository: string,
   source: FeedbackSource,
   feedback: PullFeedback | IssueFeedback,
   count: AuthorCount,
-  owner: Owner = {},
+  route: FeedbackRoute,
 ): Promise<FeedbackRow[]> {
   const items = feedbackItems(feedback),
+    owners = routeOf(store, source, route),
     roles = await Promise.all(
       items.map((item) =>
         item.minimized ? null : count(item.author, item.authorType),
       ),
     );
   return store.transaction(() =>
-    items.map(({ key, editedAt, authorType, minimized, ...item }, index) => {
-      const id = `${repository}#${key}`,
-        known = store.get<FeedbackRow>("pr_feedback", id),
-        role = roles[index] ?? null,
-        reason = minimized ? HIDDEN : role ? null : NOT_COUNTED,
-        counted =
-          known && !["pending", "shown"].includes(known.state)
-            ? { role: known.role, state: known.state, reason: known.reason }
-            : { role, state: reason ? "shown" : "pending", reason },
-        base = known || {
-          id,
-          taskId: owner.taskId ?? null,
-          spec: owner.spec ?? null,
-          source,
-          deliveredAt: null,
-          editedAfter: false,
-          answer: null,
-        };
-      if (known?.state === "delivered")
-        return store.put("pr_feedback", {
-          ...known,
-          editedAfter:
-            known.editedAfter ||
-            Boolean(
-              editedAt &&
-                known.deliveredAt &&
-                Date.parse(editedAt) > Date.parse(known.deliveredAt),
-            ),
+    items.flatMap(
+      ({ key, editedAt, authorType, minimized, ...item }, index) => {
+        const itemId = `${repository}#${key}`,
+          tasks = owners(item.body),
+          role = roles[index] ?? null,
+          reason = minimized ? HIDDEN : role ? null : NOT_COUNTED,
+          spec = route.kind === "spec" ? route.spec : null;
+        if (!spec && !tasks.length) return [];
+        // An edit named a task: the comment leaves the spec's view.
+        if (
+          spec &&
+          tasks.length &&
+          store.get<FeedbackRow>("pr_feedback", itemId)?.state === "spec"
+        )
+          store.remove("pr_feedback", itemId);
+        const targets = tasks.length
+          ? tasks.map((task) => ({
+              ...task,
+              id: spec ? `${itemId}@${task.taskId}` : itemId,
+            }))
+          : [{ id: itemId, taskId: null, spec, done: false }];
+        return targets.map(({ id, taskId, spec, done }) => {
+          const known = store.get<FeedbackRow>("pr_feedback", id),
+            state: FeedbackState = reason
+              ? "shown"
+              : !taskId
+                ? "spec"
+                : done
+                  ? "after-done"
+                  : "pending",
+            counted =
+              known && !["pending", "shown"].includes(known.state)
+                ? { role: known.role, state: known.state, reason: known.reason }
+                : { role, state, reason },
+            base = known || {
+              id,
+              taskId,
+              spec,
+              source,
+              deliveredAt: null,
+              editedAfter: false,
+              answer: null,
+            };
+          if (known?.state === "delivered")
+            return store.put("pr_feedback", {
+              ...known,
+              editedAfter:
+                known.editedAfter ||
+                Boolean(
+                  editedAt &&
+                    known.deliveredAt &&
+                    Date.parse(editedAt) > Date.parse(known.deliveredAt),
+                ),
+            });
+          return store.put<FeedbackRow>("pr_feedback", {
+            ...base,
+            ...item,
+            ...counted,
+          } as FeedbackRow);
         });
-      return store.put<FeedbackRow>("pr_feedback", {
-        ...base,
-        ...item,
-        ...counted,
-      } as FeedbackRow);
-    }),
+      },
+    ),
   );
 }
 

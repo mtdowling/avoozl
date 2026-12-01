@@ -266,7 +266,7 @@ design F129); a wider grant would reach every chat the person opened.
 
 `scripts/proofs/proof-ms-roles-live.ts --harness NAME` drives the rows of
 `ms-roles-rows.ts` on a scratch repository, running `avoozl tick` every 10
-seconds as its own process; `run-ms-owner-proofs.ts` runs ms-p2 and ms-p3.
+seconds as its own process; `run-ms-owner-proofs.ts` runs ms-p3.
 The machine's `loop` is on. Rows: a worker commit lands, a reviewer verdict,
 a responder reply to a new discussion in the category the policy names, an
 assist answer with no file, check decide not driven (no plugin check
@@ -322,9 +322,8 @@ Other specs cite these by number.
 
 1. MS7.1, checked by MS8.
 2. D1.
-3. **The proof of `without-kirocrew`.** ms-p2 and ms-p3 run every role
-   with no Kiro Crew on both harnesses, and ms-p2 includes NK7's command
-   sink step.
+3. **The proof of `without-kirocrew`.** ms-p3 runs every role with no
+   Kiro Crew on Codex.
 4. MS5.2.
 
 ## Tasks
@@ -374,26 +373,11 @@ Other specs cite these by number.
 
 ### Phase 6: Live proofs
 
-- [ ] `ms-live-proofs` Validate the harnesses and the Kiro Crew cron (**PARALLEL**)
+- [ ] `ms-live-proofs` Validate the harnesses
   - [ ] `ms-harness-proofs` Validate the process harnesses
-    - [ ] `ms-p2` Proof: every role on Claude Code with no front end, after ms-1.6 [MS5, MS6] (§D6) (**MANUAL**)
-      - Expected: (1) the worker, reviewer, responder and assist rows reach their result kinds, the check decide row is named as not driven, and every session has executor `process`; (2) no watch session request exists and the line stops on the red head; (3) the sink file holds one line per decision; (4) the receipt lists each row with its harness version.
-      - Record the observed result in a receipt under `docs/evidence/`.
-      - Setup: an isolated Avoozl home and workspace, a private scratch GitHub repository, an approved Claude Code definition, model access from `machine.env` or a model proxy, every role's harness set to `claude-code`, the machine's `loop` on, and a `command` sink to a file. Only `avoozl tick` run as its own process drives the run: no interactive Claude Code or Codex session is open, and the run's isolated home has no Kiro Crew in it. A Kiro Crew running for other work may stay open. The owner runs it from his own terminal, because Kiro Crew's sandbox refuses a nested `sandbox-exec`.
-      - Action: (1) `node scripts/proofs/run-ms-owner-proofs.ts --only ms-p2`, which makes a private scratch repository, pushes the failing commit, reads the sink file, and deletes the repository at the end; (2) correct and commit the receipt it drafts.
-      - Failure means: some role still needs a front end open.
-      - Next decision: whether `claude-code` becomes the default harness for new workspaces.
-
-    - [ ] `ms-p3` Proof: every role on Codex, and the sandbox contains it, after ms-2.1, ms-2.2, ms-p2 [MS7, MS8] (§D7) (**MANUAL**)
+    - [ ] `ms-p3` Proof: every role on Codex, and the sandbox contains it, after ms-2.1, ms-2.2 [MS7, MS8] (§D7) (**MANUAL**)
       - Expected: (1) every row reaches its result kind or the receipt names why it cannot; (2) every probe is refused on both systems, each with its error text; (3) `codex.json`'s `proved` matches the receipt.
       - Record the observed result in a receipt under `docs/evidence/`.
-      - Setup: as ms-p2 with every role on `codex`, its own `CODEX_HOME`, and the model reached through the repository's model proxy. On macOS and on Linux. The owner runs it from his own terminal.
+      - Setup: an isolated Avoozl home and workspace, a private scratch GitHub repository, an approved Codex definition, every role's harness set to `codex` with its own `CODEX_HOME`, the model reached through the repository's model proxy, the machine's `loop` on, and a `command` sink to a file. Only `avoozl tick` run as its own process drives the run. On macOS and on Linux. The owner runs it from his own terminal.
       - Action: (1) `node scripts/proofs/run-ms-owner-proofs.ts --only ms-p3`; (2) read Codex's transcript and the probe log; (3) update `proved` in `codex.json` in the receipt's commit.
       - Failure means: Codex cannot run unattended here; it stays off the failing roles.
-
-  - [ ] `ms-p7` Proof: the cron on a throwaway Kiro Crew, after ms-5.1 [MS12] (§D5) (**MANUAL**)
-    - Expected: (1) the chat opens, gets the message and keeps trust mode; (2) the cron history shows only open, send and trust calls besides the pass; (3) the task lands.
-    - Record the observed result from the current cron in a receipt under `docs/evidence/`.
-    - Setup: the throwaway test Kiro Crew with its own home and this machine's `loop` on, an isolated workspace with one `kirocrew` task, its worker and reviewer lanes, and a private scratch repository; the cron is the only thing that runs the tick; `scripts/proofs/proof-ms-p7-live.ts` sets it up and acts as the person. The chat drives the test crew's clicks itself.
-    - Action: (1) approve the task; (2) restart the test crew's gateway while the worker's chat has a turn running, so the pass nudges the quiet chat, which sends a message to it; (3) read the cron's run history.
-    - Failure means: the cron does work the pass should own, or a Kiro Crew machine needs another timer.
