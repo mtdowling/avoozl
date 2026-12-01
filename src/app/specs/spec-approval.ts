@@ -188,7 +188,7 @@ function untouchedRefusal(
 // A spec split (design §4.42): each item of `plan` that another spec's
 // stored revision no longer lists, and whose task there has the same key
 // and title, moves here with its state and history. A numbered task takes
-// this spec's ID: its old ID becomes an alias, and its records follow
+// this spec's ID, its old ID gone, and its records follow
 // (Store.renameTask). The other spec's edges into it go; this approval
 // adds its own. Returns the moved task IDs.
 function moveInto(
@@ -251,7 +251,6 @@ function moveInto(
             .map((end) => (end === from ? id : end))
             .join(":");
       replaceValue(data, from, id);
-      data.taskAliases = { ...data.taskAliases, [from]: id };
       store.renameTask(from, id);
     }
     data.edges = data.edges.filter(
@@ -354,9 +353,7 @@ export function approvePlan(
       dropped = new Set<string>();
     for (const oldId of Object.keys(oldMapping)) {
       if (mapping[oldId]) continue;
-      const task = data.tasks.find(
-        (t) => t.id === resolveTaskId(data, oldMapping[oldId]),
-      );
+      const task = data.tasks.find((t) => t.id === oldMapping[oldId]);
       // A task another spec took in a split is that spec's now.
       if (!task || task.github?.number || task.planId !== id) continue;
       const touched = untouchedRefusal(store, data, task, claimed);
