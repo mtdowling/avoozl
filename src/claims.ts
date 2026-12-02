@@ -4,8 +4,9 @@ export function leasePrefix(a: { lease: string }) {
   return a.lease.slice(0, a.lease.lastIndexOf("/") + 1);
 }
 export function newestLease(h: GitHub, repo: string, prefix: string) {
+  // GitHub returns all matching refs in a single, unpaginated response.
   const refs = h
-    .list<{ ref: string; object: { sha: string } }>(
+    .api<{ ref: string; object: { sha: string } }[]>(
       `repos/${repo}/git/matching-refs/heads/${prefix}`,
     )
     .map((r) => ({

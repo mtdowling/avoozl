@@ -112,15 +112,16 @@ avoozl activity --repo example/sdk --issue 7 --pr 18 --cursor "$cursor" \
 ```
 
 Omit `--cursor` on the first read. It returns existing conversations and
-sets the starting point for issue openings. On success with empty stdout,
-keep the current cursor and continue the sweep silently. For a report,
-compare `openedIssues` with
-the watched epics. Look for references to tracking issues, PRs or specs,
-and read the title, labels and body for a concrete connection to a task.
-Link a related opening, explain how it affects the epic and include its
-number in future reads. Retain known targets if an epic pass fails. Keep
-unrelated openings quiet. Bring proposed work outside the approved task
-to the user for a scope decision.
+sets the starting point for new issues and PRs. On success with empty
+stdout, keep the cursor and continue the sweep silently.
+
+Match `openedIssues` and `openedPulls` to the watched epics using their
+references, titles, labels and descriptions. On a repo watch, also flag
+new spec PRs that need review. Link each relevant opening and explain how
+it affects the work. Include its `--issue` or `--pr` number on future
+reads. Retain known targets if a pass fails. Keep unrelated openings
+quiet. Bring proposed work outside the approved task to the user for a
+scope decision.
 
 Read `changes` for new or edited comments, inline replies and reviews.
 Send actionable feedback to the worker that owns the task. When the user
@@ -167,8 +168,8 @@ including event wakes and status retries. Resume with the same cursors.
    a related issue, PR, comment, review or merge when the host delivers events.
    Use the host's timer or wake tool when available. Schedule one wake for
    the next check and continue in the same session. If the host cannot
-   wake or wait, give the next check time
-   and exact resume command, including the session ID and its options.
+   wake or wait, give the next check time and exact resume command,
+   including the session ID and its options.
 
 ## Investigate and recover a slow loop
 

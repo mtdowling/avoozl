@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { PollCache } from "./poll-cache.ts";
+import { GitHubApi } from "./github-api.ts";
+export { SetupNeeded } from "./github-api.ts";
 import type { Destination } from "./policy.ts";
 export interface Commit {
   sha: string;
@@ -80,121 +80,7 @@ export interface PullFact {
   finishAt: string | null;
   reviewAt: string | null;
 }
-export class SetupNeeded extends Error {
-  kind: "github-cli" | "github-login" | "tracker-policy";
-  constructor(kind: SetupNeeded["kind"], message: string) {
-    super(message);
-    this.kind = kind;
-  }
-}
-function parseResponse(raw: string) {
-  const boundary = /\r?\n\r?\n/.exec(raw);
-  const header = boundary ? raw.slice(0, boundary.index) : raw;
-  const text = boundary ? raw.slice(boundary.index + boundary[0].length) : "";
-  const [statusLine, ...fields] = header.split(/\r?\n/);
-  const status = Number(/^HTTP\/[\d.]+ (\d{3})/.exec(statusLine)?.[1]);
-  const headers = new Map(
-    fields.map((line) => {
-      const separator = line.indexOf(":");
-      return [
-        line.slice(0, separator).toLowerCase(),
-        line.slice(separator + 1).trim(),
-      ];
-    }),
-  );
-  return { status, headers, text };
-}
-export class GitHub {
-  private cache?: PollCache;
-  private viewer?: string;
-  constructor(cache?: PollCache) {
-    this.cache = cache;
-  }
-  get pollCache() {
-    return (this.cache ??= new PollCache());
-  }
-
-  gh(args: string[], input?: unknown) {
-    try {
-      return execFileSync("gh", args, {
-        input: input === undefined ? undefined : JSON.stringify(input),
-        stdio: ["pipe", "pipe", "pipe"],
-        encoding: "utf8",
-        maxBuffer: 32 * 1024 * 1024,
-        timeout: 60000,
-      }).trim();
-    } catch (err) {
-      const e = err as NodeJS.ErrnoException & {
-        stderr?: string;
-        stdout?: string;
-        status?: number;
-      };
-      const message = String(e.stderr || e.message).trim();
-      if (e.code === "ENOENT")
-        throw new SetupNeeded(
-          "github-cli",
-          "Avoozl needs the GitHub CLI (gh) on PATH.",
-        );
-      if (e.status === 4 || /\bHTTP 401\b/.test(message))
-        throw new SetupNeeded(
-          "github-login",
-          "Avoozl needs a working GitHub login. Sign in with gh auth login.",
-        );
-      throw Object.assign(new Error(message), {
-        response: e.stdout?.toString(),
-      });
-    }
-  }
-  api<T>(endpoint: string, method = "GET", body?: unknown): T {
-    const key =
-      method === "GET" && body === undefined
-        ? `GET ${this.login()} ${endpoint}`
-        : undefined;
-    const cache = this.pollCache;
-    const previousDelay = cache.checkLimit(Date.now());
-    const cached = key
-      ? cache.read<{ etag: string; value: T }>(key)
-      : undefined;
-    const args = ["api", "--include", "-X", method, endpoint];
-    if (cached) args.push("-H", `If-None-Match: ${cached.etag}`);
-    if (body !== undefined) args.push("--input", "-");
-    let raw: string, failure: unknown;
-    try {
-      raw = this.gh(args, body);
-    } catch (error) {
-      raw = (error as { response?: string }).response || "";
-      failure = error;
-    }
-    const { status, headers, text } = parseResponse(raw);
-    cache.observeLimit(status, headers, text, failure, previousDelay);
-    if (status === 304 && cached) return cached.value;
-    if (failure) throw failure;
-    if (!(status >= 200 && status < 300))
-      throw Error(`Unexpected GitHub HTTP status for ${endpoint}.`);
-    const value = JSON.parse(text || "null") as T;
-    const etag = headers.get("etag");
-    if (key && etag && etag !== cached?.etag) cache.write(key, { etag, value });
-    return value;
-  }
-  optional<T>(endpoint: string): T | null {
-    try {
-      return this.api<T>(endpoint);
-    } catch (e) {
-      if (/HTTP 404\b/.test(String(e))) return null;
-      throw e;
-    }
-  }
-  list<T>(endpoint: string, key?: string): T[] {
-    const out: T[] = [];
-    for (let page = 1; ; page++) {
-      const part = this.api<T[] | Record<string, T[]>>(
-        `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
-      );
-      const rows = Array.isArray(part) ? part : part[key!];
-      out.push(...rows);
-      if (rows.length < 100) return out;
-    }
-  }
+export class GitHub extends GitHubApi {
   ref(repo: string, branch: string) {
     return (
       this.optional<{ object: { sha: string } }>(
@@ -224,19 +110,6 @@ export class GitHub {
       `repos/${repo}/compare/${ancestor}...${tip}`,
     );
     return result.status === "ahead" || result.status === "identical";
-  }
-  login(): string {
-    if (this.viewer) return this.viewer;
-    const result = this.api<{ data: { viewer: { login: string } } }>(
-      "graphql",
-      "POST",
-      { query: "query { viewer { login } }" },
-    );
-    const login = result.data?.viewer?.login;
-    if (!login)
-      throw Error("GitHub did not identify the authenticated account.");
-    this.viewer = login;
-    return login;
   }
   writer(repo: string, login: string) {
     const data = this.optional<{

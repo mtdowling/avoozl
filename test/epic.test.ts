@@ -106,6 +106,14 @@ class Forge extends GitHub {
     this.branches.set(name, sha);
   }
   override api<T>(endpoint: string, method = "GET", input?: unknown): T {
+    const prefix = endpoint.split("/git/matching-refs/heads/")[1];
+    if (prefix)
+      return [...this.branches.entries()]
+        .filter(([branch]) => branch.startsWith(prefix))
+        .map(([branch, sha]) => ({
+          ref: "refs/heads/" + branch,
+          object: { sha },
+        })) as T;
     if (method === "GET" && /\/issues\/\d+$/.test(endpoint))
       return structuredClone(
         this.tickets[Number(endpoint.split("/").at(-1)) - 1],
@@ -132,11 +140,7 @@ class Forge extends GitHub {
   override list<T>(endpoint: string): T[] {
     if (endpoint.endsWith("/events")) return [];
     if (endpoint.endsWith("/comments")) return this.comments as T[];
-    const prefix = endpoint.split("/git/matching-refs/heads/")[1];
-    assert.ok(prefix);
-    return [...this.branches.keys()]
-      .filter((b) => b.startsWith(prefix))
-      .map((b) => ({ ref: "refs/heads/" + b })) as T[];
+    throw Error(endpoint);
   }
   override writer() {
     return true;
@@ -283,6 +287,25 @@ test("a build improvement waits for spec approval and independent review, then l
     active.trackingIssues.some(
       (i) => i.task === task && i.number === assignment.issue,
     ),
+  );
+  const invalid = {
+    ...c,
+    plan: {
+      ...c.plan,
+      diagnostics: [
+        {
+          spec: assignment.spec,
+          file: "compiler-build.md",
+          line: 1,
+          code: "test.invalid",
+          message: "Plan needs correction",
+        },
+      ],
+    },
+  };
+  assert.deepEqual(
+    runPass(invalid, false).trackingIssues,
+    active.trackingIssues,
   );
   assert.equal(assignment.task, task);
   const pr = pull(task, { missing: ["test"], reviewed: false });

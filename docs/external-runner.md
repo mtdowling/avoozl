@@ -34,10 +34,10 @@ avoozl activity --repo example/sdk --issue 7 --pr 18 --json
 ```
 
 The first read returns current discussions and establishes a baseline for
-new issues. Pass the returned `cursor` as `--cursor` after handling the
-results. Subsequent reads return changed discussions and newly opened
-issues for the host to match to its epics. Include related issues in the
-next sweep. Reusing the old cursor replays changes after a failed delivery.
+new issues and PRs. Pass the returned `cursor` as `--cursor` after handling
+the results. Match `openedIssues` and `openedPulls` to the watched epics.
+Include related issue and PR numbers on the next sweep to follow their
+discussions. Reuse the old cursor to replay changes after a failed delivery.
 
 Add `--quiet` to scheduled reads. An unchanged poll exits successfully
 with empty stdout. Keep the previous cursor in that case. The first read,

@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { activity } from "../src/activity.ts";
 import { GitHub } from "../src/github.ts";
+import { newestLease } from "../src/claims.ts";
+import { hash } from "../src/plan.ts";
 import { PollCache, RateLimited } from "../src/poll-cache.ts";
 import { policy } from "../src/policy.ts";
 
@@ -117,6 +125,39 @@ test("rate limits stop all processes and writes until the later deadline", (t) =
   assert.throws(() => a.api("a"), until(retry + 60000));
 });
 
+test("optional reads distinguish an HTTP 404 from an error message quoting one", (t) => {
+  const hub = fixture(t)();
+  hub.gh = () => {
+    throw failed(http(404, {}));
+  };
+  assert.equal(hub.optional("missing"), null);
+  hub.gh = () => {
+    throw Object.assign(Error("proxy failed after HTTP 404"), {
+      response: http(502, {}),
+    });
+  };
+  assert.throws(() => hub.optional("unavailable"), /proxy failed/);
+});
+
+test("a full set of matching lease refs needs only one request", (t) => {
+  const hub = fixture(t)();
+  const prefix = "avoozl-lease/sdk/task/";
+  let reads = 0;
+  hub.gh = (args) => {
+    assert.equal(++reads, 1);
+    assert.ok(args.includes(`repos/org/sdk/git/matching-refs/heads/${prefix}`));
+    return http(
+      200,
+      {},
+      Array.from({ length: 100 }, (_, i) => ({
+        ref: `refs/heads/${prefix}${i + 1}`,
+        object: { sha: `commit-${i + 1}` },
+      })),
+    );
+  };
+  assert.equal(newestLease(hub, "org/sdk", prefix)?.generation, 100);
+});
+
 test("secondary limits without a reset back off across repeated sweeps", (t) => {
   const fresh = fixture(t),
     hub = fresh(),
@@ -134,6 +175,21 @@ test("secondary limits without a reset back off across repeated sweeps", (t) => 
     (e: unknown) =>
       e instanceof RateLimited && Date.parse(e.retryAt) === now + 180000,
   );
+});
+
+test("a GraphQL secondary limit with HTTP 200 defers the REST watch", (t) => {
+  const fresh = fixture(t);
+  const hub = fresh();
+  hub.gh = () => {
+    const message = "You have exceeded a secondary rate limit";
+    throw Object.assign(Error(`gh: ${message}`), {
+      response: http(200, {}, { errors: [{ message }] }),
+    });
+  };
+  assert.throws(() => hub.api("graphql", "POST", {}), RateLimited);
+  const next = fresh();
+  next.gh = () => assert.fail("REST read during a cooldown");
+  assert.throws(() => next.api("repos/org/sdk"), RateLimited);
 });
 
 test("activity replays new issues and edited tracking and PR conversations after a partial read", (t) => {
@@ -187,7 +243,10 @@ test("activity replays new issues and edited tracking and PR conversations after
   ]);
   entries.set("pulls/18/comments", [comment("inline", "fixed")]);
   const sameSecond = issue(4, start),
-    pull = { ...issue(5, start + 1000), pull_request: {} },
+    pull = {
+      ...issue(5, start + 1000),
+      pull_request: { html_url: "https://github.com/org/sdk/pull/5" },
+    },
     newer = Array.from({ length: 102 }, (_, i) => issue(109 - i, start + 2000));
   history = [...newer, pull, sameSecond, ...history];
   unavailable = true;
@@ -203,10 +262,62 @@ test("activity replays new issues and edited tracking and PR conversations after
     [...newer.map((v) => v.number), 4],
   );
   assert.deepEqual(poll(baseline.cursor), next);
+  assert.deepEqual(
+    next.openedPulls.map(({ number, url }) => [number, url]),
+    [[5, pull.pull_request.html_url]],
+  );
   assert.deepEqual(poll(next.cursor), {
     cursor: next.cursor,
     resynced: false,
     changes: [],
     openedIssues: [],
+    openedPulls: [],
   });
+});
+
+test("overlapping discussion pages deliver each change once and preserve idle cursors", (t) => {
+  const hub = fixture(t)();
+  const comments = Array.from({ length: 101 }, (_, i) => ({
+    html_url: `https://github.com/org/sdk/issues/1#issuecomment-${i}`,
+    user: { login: "dev" },
+    body: `Comment ${i}`,
+  }));
+  // The same entry straddles two pages when the collection changes mid-read.
+  comments.splice(100, 0, comments[99]);
+  let state = "PENDING";
+  hub.api = <T>(endpoint: string) => {
+    const url = new URL(endpoint, "https://api.github.com");
+    if (url.pathname.endsWith("/issues/1/comments")) {
+      const page = Number(url.searchParams.get("page"));
+      return comments.slice((page - 1) * 100, page * 100) as T;
+    }
+    if (url.pathname.endsWith("/reviews"))
+      return [{ html_url: "review", user: null, body: "Review", state }] as T;
+    return [] as T;
+  };
+  const poll = (cursor?: string) => activity(hub, "org/sdk", [1], [1], cursor);
+  const initial = poll();
+  assert.equal(initial.changes.length, 101);
+  const path = join(
+    hub.pollCache.directory,
+    hash(`activity ${initial.cursor}`),
+  );
+  const recent = new Date(Date.now() - 5000);
+  utimesSync(path, recent, recent);
+  const stat = statSync(path);
+  comments.reverse();
+  const idle = poll(initial.cursor);
+  assert.equal(idle.cursor, initial.cursor);
+  assert.deepEqual(idle.changes, []);
+  assert.equal(statSync(path).mtimeMs, stat.mtimeMs);
+  comments.at(-1)!.body = "Edited on the last page";
+  state = "APPROVED";
+  assert.deepEqual(
+    poll(idle.cursor).changes.map((v) => v.body),
+    ["Edited on the last page", "Review"],
+  );
+  writeFileSync(path, "{");
+  const recovered = poll(initial.cursor);
+  assert.equal(recovered.resynced, true);
+  assert.equal(recovered.changes.length, 102);
 });

@@ -193,9 +193,7 @@ const commands = [
       if (
         a.values.quiet &&
         report.cursor === a.values.cursor &&
-        !report.resynced &&
-        !report.changes.length &&
-        !report.openedIssues.length
+        !report.resynced
       )
         return;
       return report;

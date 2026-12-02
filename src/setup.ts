@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GitHub, SetupNeeded } from "./github.ts";
 import { repository } from "./policy.ts";
+import { RateLimited } from "./poll-cache.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
 
 const harnessDirs = { codex: ".agents", claude: ".claude" } as const;
@@ -67,6 +68,7 @@ interface TrackerSetup {
     | "error";
   repo?: string;
   login?: string;
+  retryAt?: string;
   detail: string;
   next: string;
 }
@@ -124,6 +126,15 @@ function inspectTracker(
       next: `Show me the approved epics I can drive in ${repo}. If the list is empty, ask what I want to ship and help me draft a spec PR.`,
     };
   } catch (error) {
+    if (error instanceof RateLimited)
+      return {
+        state: "error",
+        repo,
+        login,
+        retryAt: error.retryAt,
+        detail: error.message,
+        next: `Resume setup at ${error.retryAt}.`,
+      };
     const state = error instanceof SetupNeeded ? error.kind : "error";
     return {
       state,

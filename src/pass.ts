@@ -13,7 +13,12 @@ import {
   held as hasLease,
   recordedLease,
 } from "./claims.ts";
-import type { GitHub, Issue, RepairSource } from "./github.ts";
+import {
+  SetupNeeded,
+  type GitHub,
+  type Issue,
+  type RepairSource,
+} from "./github.ts";
 import { type Leaf, type Plan } from "./plan.ts";
 import { type Policy, target } from "./policy.ts";
 import { type Approval } from "./source.ts";
@@ -92,6 +97,14 @@ export interface Report {
   diagnostics: Plan["diagnostics"];
 }
 const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
+function trackingIssues(state: Journal): Report["trackingIssues"] {
+  const issues: Report["trackingIssues"] = [];
+  for (const [spec, { number }] of Object.entries(state.specIssues))
+    if (number) issues.push({ spec, number });
+  for (const [task, { issue }] of Object.entries(state.tasks))
+    if (issue) issues.push({ task, number: issue });
+  return issues;
+}
 export function runPass(c: Context, write: boolean): Report {
   if (write) authorize(c);
   const { hub, policy, plan, repo, now } = c;
@@ -131,7 +144,8 @@ export function runPass(c: Context, write: boolean): Report {
   state.specIssues = Object.assign(Object.create(null), state.specIssues);
   const canWrite = write && !state.paused;
   state.activatedAt ??= now;
-  if (plan.diagnostics.length) return report;
+  if (plan.diagnostics.length)
+    return { ...report, trackingIssues: trackingIssues(state) };
   const publicationTask =
     state.publicationTask ??
     plan.tasks.find((t) => t.id === policy.publicationTask)?.id;
@@ -1110,6 +1124,7 @@ export function runPass(c: Context, write: boolean): Report {
       if (
         e === saveError ||
         e instanceof Contention ||
+        e instanceof SetupNeeded ||
         e instanceof RateLimited
       )
         throw e;
@@ -1224,9 +1239,6 @@ export function runPass(c: Context, write: boolean): Report {
     if (c.scheduled) state.lastSweep = now;
     flush();
   }
-  for (const [spec, slot] of Object.entries(state.specIssues))
-    if (slot.number) report.trackingIssues.push({ spec, number: slot.number });
-  for (const [task, slot] of Object.entries(state.tasks))
-    if (slot.issue) report.trackingIssues.push({ task, number: slot.issue });
+  report.trackingIssues = trackingIssues(state);
   return report;
 }

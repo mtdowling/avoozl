@@ -1,7 +1,7 @@
 import type { GitHub } from "./github.ts";
 import { hash } from "./plan.ts";
 
-interface Entry {
+interface DiscussionEntry {
   html_url: string;
   user: { login: string } | null;
   body: string | null;
@@ -9,82 +9,126 @@ interface Entry {
   path?: string;
   in_reply_to_id?: number;
 }
-interface OpenedIssue extends Entry {
+interface DiscussionChange {
+  kind: "comment" | "inline" | "review";
+  number: number;
+  url: string;
+  author: string | null;
+  body: string | null;
+  state?: string;
+  path?: string;
+  replyTo?: number;
+}
+interface RepositoryIssue {
   number: number;
   title: string;
+  body: string | null;
+  state: string;
   created_at: string;
-  pull_request?: unknown;
+  html_url: string;
+  pull_request?: { html_url: string };
   labels: { name: string }[];
 }
-interface Seen {
+interface Opening {
+  number: number;
+  url: string;
+  title: string;
+  body: string | null;
+  labels: string[];
+  state: string;
+}
+interface Snapshot {
   items: Record<string, string>;
+  // IDs already seen in the newest second. GitHub timestamps can tie.
   boundary: number[];
 }
 
-function issueOpenings(
+function readOpenings(
   hub: GitHub,
   root: string,
   since: number | undefined,
-  previous: number[] | undefined,
+  previous: number[] = [],
 ) {
-  // Created order keeps page one stable between openings. Include ties at
-  // the boundary and use state=all so a quick close cannot hide an opening.
   let newest = since ?? 0;
-  const priorBoundary = new Set(previous),
-    boundary = new Set(previous);
-  const openings = new Map<
-    number,
-    {
-      number: number;
-      url: string;
-      title: string;
-      body: string | null;
-      labels: string[];
-      state?: string;
+  const known = new Set(previous);
+  const boundary = new Set(previous);
+  const issues = new Map<number, Opening>();
+  const pulls = new Map<number, Opening>();
+  const endpoint = `${root}/issues?state=all&sort=created&direction=desc`;
+  for (const row of hub.paginate<RepositoryIssue>(endpoint)) {
+    const created = Date.parse(row.created_at);
+    // On startup only collect the newest second. On resume scan back
+    // through the previous boundary, including items already closed.
+    if (created < (since ?? newest)) break;
+    if (created > newest) {
+      newest = created;
+      boundary.clear();
     }
-  >();
-  for (let page = 1; ; page++) {
-    const rows = hub.api<OpenedIssue[]>(
-      `${root}/issues?state=all&sort=created&direction=desc&per_page=100&page=${page}`,
-    );
-    let finished = false;
-    for (const issue of rows) {
-      const created = Date.parse(issue.created_at);
-      if (created < (since ?? newest)) {
-        finished = true;
-        break;
-      }
-      if (created > newest) {
-        newest = created;
-        boundary.clear();
-      }
-      if (created === newest) boundary.add(issue.number);
-      if (
-        since !== undefined &&
-        !issue.pull_request &&
-        (created > since || !priorBoundary.has(issue.number))
-      ) {
-        openings.set(issue.number, {
-          number: issue.number,
-          url: issue.html_url,
-          title: issue.title,
-          body: issue.body,
-          labels: issue.labels.map((l) => l.name),
-          state: issue.state,
-        });
-      }
-    }
-    if (finished || rows.length < 100) break;
+    if (created === newest) boundary.add(row.number);
+    if (since === undefined || (created === since && known.has(row.number)))
+      continue;
+    const openings = row.pull_request ? pulls : issues;
+    openings.set(row.number, {
+      number: row.number,
+      url: row.pull_request?.html_url ?? row.html_url,
+      title: row.title,
+      body: row.body,
+      labels: row.labels.map((label) => label.name),
+      state: row.state,
+    });
   }
   return {
     newest,
     boundary: [...boundary].sort((a, b) => a - b),
-    openedIssues: [...openings.values()],
+    openedIssues: [...issues.values()],
+    openedPulls: [...pulls.values()],
   };
 }
 
-// Advance the caller's cursor only after all pages and targets succeeded.
-// Separate watches can consume or replay the same snapshot independently.
+const uniqueNumbers = (values: number[]) =>
+  [...new Set(values)].sort((a, b) => a - b);
+function* discussions(
+  hub: GitHub,
+  root: string,
+  issues: number[],
+  pulls: number[],
+) {
+  function* read(
+    number: number,
+    kind: DiscussionChange["kind"],
+    endpoint: string,
+  ): Generator<DiscussionChange> {
+    for (const entry of hub.list<DiscussionEntry>(`${root}/${endpoint}`)) {
+      if (kind === "review" && entry.state === "PENDING") continue;
+      yield {
+        kind,
+        number,
+        url: entry.html_url,
+        author: entry.user?.login ?? null,
+        body: entry.body,
+        state: entry.state,
+        path: entry.path,
+        replyTo: entry.in_reply_to_id,
+      };
+    }
+  }
+  for (const number of uniqueNumbers([...issues, ...pulls]))
+    yield* read(number, "comment", `issues/${number}/comments`);
+  for (const number of uniqueNumbers(pulls)) {
+    yield* read(number, "review", `pulls/${number}/reviews`);
+    yield* read(number, "inline", `pulls/${number}/comments`);
+  }
+}
+
+function cursorTime(cursor: string, scope: string) {
+  const match = /^([a-f0-9]{20})\.(\d{1,15})\.([a-f0-9]{64})$/.exec(cursor);
+  if (match?.[1] !== scope)
+    throw Error("Use the activity cursor from this repository and login.");
+  return Number(match[2]);
+}
+
+// Advance only after every page succeeds. The caller can replay a cursor
+// until the host has delivered all changes.
 export function activity(
   hub: GitHub,
   repo: string,
@@ -95,70 +139,47 @@ export function activity(
   const scope = hash(
     `${repo.toLowerCase()}/${hub.login().toLowerCase()}`,
   ).slice(0, 20);
-  const parts = cursor?.split(".");
-  if (
-    parts &&
-    (parts.length !== 3 ||
-      parts[0] !== scope ||
-      !/^\d{1,15}$/.test(parts[1]) ||
-      !/^[a-f0-9]{64}$/.test(parts[2]))
-  )
-    throw Error("Use the activity cursor from this repository and login.");
-  const before = cursor
-    ? hub.pollCache.read<Seen>(`activity ${cursor}`)
+  const since = cursor === undefined ? undefined : cursorTime(cursor, scope);
+  const cached = cursor
+    ? hub.pollCache.read<Snapshot>(`activity ${cursor}`)
     : undefined;
-  const since = parts ? Number(parts[1]) : undefined;
+  const before =
+    cached?.items && Array.isArray(cached.boundary) ? cached : undefined;
   const root = `repos/${repo}`;
-  const issueNumbers = [...new Set([...issues, ...pulls])].sort(
-    (a, b) => a - b,
-  );
-  const seen: Seen = { items: {}, boundary: [] };
-  const changes: {
-    kind: string;
-    number: number;
-    url: string;
-    author: string | null;
-    body: string | null;
-    state?: string;
-    path?: string;
-    replyTo?: number;
-  }[] = [];
-  function read(number: number, kind: string, endpoint: string) {
-    for (const entry of hub.list<Entry>(`${root}/${endpoint}`)) {
-      const item = {
-        kind,
-        number,
-        url: entry.html_url,
-        author: entry.user?.login ?? null,
-        body: entry.body,
-        state: entry.state,
-        path: entry.path,
-        replyTo: entry.in_reply_to_id,
-      };
-      const fingerprint = hash(JSON.stringify(item));
-      seen.items[item.url] = fingerprint;
-      if (before?.items[item.url] !== fingerprint) changes.push(item);
-    }
+  const items: Snapshot["items"] = {};
+  const changes = new Map<string, DiscussionChange>();
+  for (const item of discussions(hub, root, issues, pulls)) {
+    const fingerprint = hash(JSON.stringify(item));
+    items[item.url] = fingerprint;
+    if (before?.items[item.url] === fingerprint) changes.delete(item.url);
+    else changes.set(item.url, item);
   }
-  for (const number of issueNumbers)
-    read(number, "comment", `issues/${number}/comments`);
-  for (const number of [...new Set(pulls)].sort((a, b) => a - b)) {
-    read(number, "review", `pulls/${number}/reviews`);
-    read(number, "inline", `pulls/${number}/comments`);
-  }
-  const { newest, boundary, openedIssues } = issueOpenings(
+  const { newest, boundary, openedIssues, openedPulls } = readOpenings(
     hub,
     root,
     since,
     before?.boundary,
   );
-  seen.boundary = boundary;
-  const next = `${scope}.${newest}.${hash(JSON.stringify(seen))}`;
-  hub.pollCache.write(`activity ${next}`, seen);
+  // Page order can shift while a collection is paginated. Identical data
+  // keeps the supplied cursor (including cursors made by older versions).
+  let next = cursor;
+  if (
+    next === undefined ||
+    !before ||
+    changes.size ||
+    openedIssues.length ||
+    openedPulls.length ||
+    Object.keys(items).length !== Object.keys(before.items).length
+  ) {
+    const snapshot: Snapshot = { items, boundary };
+    next = `${scope}.${newest}.${hash(JSON.stringify(snapshot))}`;
+    hub.pollCache.write(`activity ${next}`, snapshot);
+  }
   return {
     cursor: next,
     resynced: !!cursor && !before,
-    changes,
+    changes: [...changes.values()],
     openedIssues,
+    openedPulls,
   };
 }

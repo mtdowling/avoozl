@@ -183,7 +183,7 @@ const fs = require("node:fs");
 const replies = JSON.parse(fs.readFileSync(process.env.PILOT_API, "utf8"));
 const path = process.argv[process.argv.indexOf("-X") + 2];
 if (!(path in replies)) throw Error(path);
-if (replies[path] === null) { console.error("HTTP 404"); process.exit(1); }
+if (replies[path] === null) { console.log("HTTP/2.0 404 Not Found\\r\\n\\r\\n{}"); console.error("HTTP 404"); process.exit(1); }
 if (replies[path].exit) { console.error(replies[path].message); process.exit(replies[path].exit); }
 console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
 `,
@@ -279,6 +279,23 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
   assert.notEqual(checkpoint.cursor, update.cursor);
   assert.deepEqual(checkpoint.changes, []);
   assert.deepEqual(checkpoint.openedIssues, []);
+  const pullUrl = "https://github.com/example/sdk-pilot/pull/9";
+  overrides[openings] = [
+    {
+      number: 9,
+      title: "Review the mapping spec",
+      body: "Related to #7",
+      created_at: "2026-01-03T10:00:00Z",
+      state: "open",
+      labels: [],
+      html_url: pullUrl,
+      pull_request: { html_url: pullUrl },
+    },
+  ];
+  const opened = invoke(...watch, "--cursor", checkpoint.cursor, "--quiet");
+  assert.deepEqual(opened.changes, []);
+  assert.deepEqual(opened.openedIssues, []);
+  assert.equal(opened.openedPulls[0].url, pullUrl);
   const configured = run();
   assert.equal(configured.status, 0);
   assert.equal(configured.stderr, "");
@@ -423,6 +440,18 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
     JSON.parse(run("setup", "--repo", "example/sdk-pilot", "--json").stdout)
       .state,
     "github-login",
+  );
+  overrides.graphql = {
+    exit: 1,
+    message: "gh: You have exceeded a secondary rate limit",
+  };
+  const limited = run("setup", "--repo", "example/sdk-pilot", "--json");
+  assert.equal(limited.status, 1);
+  const { retryAt } = JSON.parse(limited.stdout);
+  assert.ok(Date.parse(retryAt) > Date.now());
+  assert.equal(
+    failure("activity", "--repo", "example/sdk-pilot", "--quiet").retryAt,
+    retryAt,
   );
   console.log("Installed CLI, external runner and SDK pilot passed offline.");
 } finally {

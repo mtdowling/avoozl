@@ -6,15 +6,17 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { hash } from "./plan.ts";
 
-const day = 86400000;
+const minute = 60_000;
+const day = 24 * 60 * minute;
 export class RateLimited extends Error {
-  retryAt: string;
+  readonly retryAt: string;
   constructor(until: number) {
     const retryAt = new Date(until).toISOString();
     super(`GitHub rate limit reached. Resume the watch at ${retryAt}.`);
@@ -25,7 +27,7 @@ export class RateLimited extends Error {
 // GitHub must confirm each ETag before a cached response can be used.
 // Cursor snapshots hold fingerprints. The caller chooses when to advance.
 export class PollCache {
-  directory: string;
+  readonly directory: string;
   constructor(
     directory = join(
       process.env.XDG_CACHE_HOME || join(homedir(), ".cache"),
@@ -51,10 +53,21 @@ export class PollCache {
     }
   }
   read<T>(key: string): T | undefined {
+    const path = join(this.directory, hash(key));
     try {
-      return JSON.parse(readFileSync(join(this.directory, hash(key)), "utf8"));
+      const value = JSON.parse(readFileSync(path, "utf8")) as T;
+      // Keep active entries through cleanup without rewriting their contents
+      // on each quiet sweep.
+      const now = new Date();
+      if (now.getTime() - statSync(path).mtimeMs > day)
+        utimesSync(path, now, now);
+      return value;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (
+        !(error instanceof SyntaxError) &&
+        (error as NodeJS.ErrnoException).code !== "ENOENT"
+      )
+        throw error;
     }
   }
   write(key: string, value: unknown) {
@@ -76,7 +89,7 @@ export class PollCache {
     for (const name of readdirSync(directory)) {
       const [end, delay] = name.split("-").map(Number);
       if (end > now) until = Math.max(until, end);
-      else if (end > now - 5 * 60000)
+      else if (end > now - 5 * minute)
         previousDelay = Math.max(previousDelay, delay);
       else rmSync(join(directory, name), { force: true });
     }
@@ -84,42 +97,48 @@ export class PollCache {
     return previousDelay;
   }
   observeLimit(
-    status: number,
-    headers: Map<string, string>,
-    text: string,
+    {
+      status,
+      headers,
+      text,
+    }: { status: number; headers: Map<string, string>; text: string },
+    endpoint: string,
     failure: unknown,
     previousDelay: number,
   ) {
     const exhausted = headers.get("x-ratelimit-remaining") === "0";
     const limited =
       status === 429 ||
-      (!!failure && /"type"\s*:\s*"RATE_LIMITED"/.test(text)) ||
+      (endpoint === "graphql" &&
+        !!failure &&
+        (/"type"\s*:\s*"RATE_LIMITED"/.test(text) ||
+          /rate limit/i.test(String(failure)))) ||
       (status === 403 &&
         (exhausted ||
           headers.has("retry-after") ||
           /rate limit|abuse detection/i.test(text + String(failure))));
+    if (!limited && !exhausted) return;
     const now = Date.now();
-    if (limited || exhausted) {
-      const hint = headers.get("retry-after") ?? "";
-      const retry = /^\d+$/.test(hint)
-        ? now + Number(hint) * 1000
-        : Date.parse(hint);
-      const reset = exhausted
-        ? Number(headers.get("x-ratelimit-reset")) * 1000
-        : 0;
-      const fallback = Math.min(3600000, Math.max(60000, previousDelay * 2));
-      const until = Math.max(
-        Number.isFinite(retry) ? retry : 0,
-        Number.isFinite(reset) ? reset : 0,
-      );
-      const resume = until > now ? until : now + fallback;
-      this.defer(resume, resume - now);
-      if (limited) throw new RateLimited(resume);
-    }
-  }
-  private defer(until: number, delay: number) {
-    writeFileSync(join(this.directory, "limits", `${until}-${delay}`), "", {
-      mode: 0o600,
-    });
+    const hint = headers.get("retry-after") ?? "";
+    const retry = /^\d+$/.test(hint)
+      ? now + Number(hint) * 1000
+      : Date.parse(hint);
+    const reset = exhausted
+      ? Number(headers.get("x-ratelimit-reset")) * 1000
+      : 0;
+    const fallback = Math.min(60 * minute, Math.max(minute, previousDelay * 2));
+    const until = Math.max(
+      Number.isFinite(retry) ? retry : 0,
+      Number.isFinite(reset) ? reset : 0,
+    );
+    const resume = until > now ? until : now + fallback;
+    writeFileSync(
+      join(this.directory, "limits", `${resume}-${resume - now}`),
+      "",
+      {
+        mode: 0o600,
+      },
+    );
+    if (limited) throw new RateLimited(resume);
   }
 }
