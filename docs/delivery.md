@@ -329,7 +329,7 @@ confirms it ended. Only a person can press it.
 
 ### Stalled work
 
-Work can stop moving while nothing fails. Avoozl shows two such stalls in
+Work can stop moving while nothing fails. Avoozl shows these stalls in
 **Needs you**, sends a notice for each, and writes `"outcome": "stalled"` in
 the tick's receipt instead of `"ok"`:
 
@@ -350,6 +350,18 @@ the tick's receipt instead of `"ok"`:
   was asked for, the row names the task and role. The usual cause is an
   installed Avoozl app older than the repository's `.avoozl.json`; press Sync
   on the Avoozl app page.
+- **A worker that cannot report.** Avoozl refused the worker's
+  `avoozl runner report` for who sent it, or a chat's turn ended after two
+  continues and it never reported. The row names the attempt and why.
+  Avoozl keeps the worker, its session and its worktree, and the row clears
+  once the same attempt sends a report Avoozl accepts.
+- **A Kiro Crew version whose report canary failed.** When the Kiro Crew
+  version changes, Avoozl opens one throwaway chat. The chat reads the
+  report line in its brief and reports. Until Avoozl accepts that report,
+  new Kiro Crew starts wait; `process` starts go on. A canary that does not
+  report within 15 minutes fails, and a new one runs 30 minutes later. The
+  canary tests only the report path, not Chrome or other tools in the
+  sandbox.
 
 The tick's receipts stay in `tick-log.jsonl` beside the workspace database.
 The file rotates at 2,000 lines to `tick-log.1.jsonl`, `.2` and `.3`, which
