@@ -51,6 +51,8 @@ that destination only if the team intends to share its task text there.
    active claim with changed terms waits for reconciliation.
 2. Start a laptop watch or wake the [external runner](external-runner.md).
    `status --list` discovers root epics with approval or recorded work.
+   It skips completed epics while the specs directory is unchanged. Use
+   `status SPEC` or `graph SPEC` to inspect a completed epic by name.
    `status` reads the evidence. `advance` opens or adopts the spec issue
    and a tracker issue for each ready worker task. Preserve the identifying
    marker in the issue body. A writer can pause the spec by adding
@@ -76,10 +78,13 @@ flight. An idle or disconnected holder keeps its claim.
 
 The worker opens a PR from the claim branch to the assigned base. Before
 releasing dependent work, Avoozl SHALL verify that the candidate descends
-from the claim start, includes the relevant base, passed the named checks,
-and has the required independent approvals on that head. The merge commit
-must be present on the destination. `rows[].artifact` records the PR URL,
-head, base, merge commit, check results and review evidence for that task.
+from the claim start, includes the relevant base, and earned the configured
+checks and approvals on that head by merge time. Each required check or
+status context must report `success`. A counted reviewer must have write
+access to the destination, be someone other than the PR author and meet
+the configured reviewer rules. The merge commit must be present on the
+destination. `rows[].artifact` records the PR URL, head, base, merge
+commit, check results and review evidence for that worker task.
 
 With `landing` set to `human`, a person merges the PR in GitHub. With
 `auto`, the owning laptop session can pass `--land TASK` or `--land '*'`.
@@ -98,16 +103,21 @@ epic complete. Dependent work can start from verified task merges while
 that progress PR awaits review.
 
 For a manual task, a person records completion by ticking its checkbox in
-a PR. An eligible human merges the PR or approves its head before merge.
-The optional `approvers` list restricts who can sign manual steps. A worker
+a PR. Avoozl accepts an eligible human who merges the PR or approves its
+head before merge. The `approvers` list limits sign-off to those GitHub
+users. With no list, a human merger or a human reviewer with tracker
+write access can sign. The configured runner login cannot sign. A worker
 may write the design and still need a person to review its ordinary task PR.
 
 For a coordinated release, use `repositories.<key>.base` as each SDK's
 integration branch and `integrations.<key>.base` as its final branch. Once
-implementation lands, Avoozl freezes the set of integration heads, verifies
-each final PR against that set, and retains proof of each completed merge.
-Set `publicationTask` to a final manual leaf to require fresh human sign-off
-after all verified integrations. The release owner then publishes the SDK.
+implementation lands, `advance` freezes the participating integration
+heads and opens a final PR for each destination. Avoozl verifies each
+merge against those commits. In a laptop session, `--land '*'` also
+authorizes eligible automatic final merges. `--land TASK` applies only
+to that task's PR. Set `publicationTask` to the ID of a final manual
+leaf so sign-off must follow all verified integrations. The release
+owner then publishes the SDK.
 
 ## Recover a stalled epic
 

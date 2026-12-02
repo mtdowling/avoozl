@@ -27,8 +27,9 @@ An older SDK can read a response containing a new union variant.
   - The release owner records sign-off after reviewing the test result.
 ```
 
-`avoozl validate mapping --json` reads the checkout. `tasks[].requires` gives
-the prerequisites of each leaf and `checked` records the mark in the file.
+`avoozl validate mapping --json` reads the checkout. `tasks[].requires`
+gives the prerequisites of each leaf. `checked` is true for a box marked
+`[x]` or `[X]`.
 `diagnostics` gives the file, line and reason for an invalid spec (exit 1).
 
 The files alone tell a reader which open leaves have all their prerequisites
@@ -97,10 +98,13 @@ produce `link.ambiguous`. Give each child its own inclusion. A future
 child can use `runtime.md`, `runtime/tasks.md` or `runtime/runtime.md`
 while an earlier authoring task is open.
 
-Merge the child spec PR into the tracker's specs branch. On the next pass,
-its first tasks inherit `runtime-plan` as a prerequisite and `sdk-compat`
-waits for the child's work to land. Drive the parent epic so its ordering
-and each spec's approved revision apply.
+Run `avoozl validate PARENT --json` with the parent spec's name to check
+the whole plan. Validating the included child on its own produces an
+`epic.parent` diagnostic. Merge the child spec PR into the tracker's
+specs branch. On the next pass, its first tasks inherit `runtime-plan`
+as a prerequisite and `sdk-compat` waits for the child's work to land.
+Drive the parent epic so its ordering and each spec's approved revision
+apply.
 
 ## Use the format with Avoozl
 
@@ -111,9 +115,11 @@ checkout, `specs.path` in `.avoozl.json` can select it. The default is
 Avoozl accepts `repo` and `category` in front matter at the start of the
 task file. `category` is descriptive. `repo` selects a destination key in
 the tracker policy and can be omitted for a single destination. When a
-parent task writes a child spec, target the tracker for that authoring PR.
-In the example, the SDK repo can hold the specs and compatibility test
-while the child selects the runtime repo.
+parent task writes a child spec, choose a destination whose repository
+is the tracker and whose base is the tracker's `specsBranch`. That puts
+the new spec on the branch Avoozl reads for approval. In the example,
+the SDK repo can hold the specs and compatibility test while the child
+selects the runtime repo.
 
 A worker task's ID becomes part of its Git claim branch. Choose an ID that
 Git accepts in a ref. `avoozl validate` reports `claim.invalid-id` for

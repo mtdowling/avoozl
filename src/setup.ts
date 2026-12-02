@@ -121,7 +121,7 @@ function inspectTracker(
       repo,
       login,
       detail: `${repo} already has rules for checking and merging task PRs.`,
-      next: `Show me the approved epics in ${repo}. If there are none, ask what I want to ship and help me draft my first spec PR.`,
+      next: `Show me the approved epics I can drive in ${repo}. If the list is empty, ask what I want to ship and help me draft a spec PR.`,
     };
   } catch (error) {
     const state = error instanceof SetupNeeded ? error.kind : "error";
