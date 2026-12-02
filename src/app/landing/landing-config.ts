@@ -45,6 +45,8 @@ interface RepositoryRow {
   github?: string | null;
   landing?: string;
   commitPrefix?: string;
+  // True when early review is on and the repository lands by pull request.
+  earlyReview?: boolean;
   [key: string]: unknown;
 }
 
@@ -105,19 +107,34 @@ export function applyLandingModes(
           ? config?.github?.repositories?.[repository.github]?.landing
           : null
       ) as LandingBlock | null | undefined,
+      // Early review reaches the row when the repository lands by pull
+      // request and the setting is on (PF9.3), so reports and briefs read it
+      // from the repository.
       mode =
         block?.mode && LANDING_MODES.includes(block.mode)
           ? block.mode
           : repository.landing,
-      commitPrefix = block ? block.commitPrefix || undefined : undefined;
-    if (!block) continue;
-    if (repository.landing === mode && repository.commitPrefix === commitPrefix)
+      earlyReview =
+        mode === "pr" &&
+        Boolean(repository.github) &&
+        landingSettings(config, String(repository.github), repository)
+          .earlyReview === true;
+    const commitPrefix = block
+      ? block.commitPrefix || undefined
+      : repository.commitPrefix;
+    if (
+      repository.landing === mode &&
+      repository.commitPrefix === (commitPrefix || undefined) &&
+      (repository.earlyReview === true) === earlyReview &&
+      (earlyReview || repository.earlyReview === undefined)
+    )
       continue;
-    const { commitPrefix: _old, ...rest } = repository,
+    const { commitPrefix: _old, earlyReview: _early, ...rest } = repository,
       next = {
         ...rest,
         landing: mode,
         ...(commitPrefix ? { commitPrefix } : {}),
+        ...(earlyReview ? { earlyReview } : {}),
       };
     store.put("repositories", next);
     changed.push(next);
@@ -145,7 +162,6 @@ export function applyRunnerSettings(
     for (const key of RUNNER_KEYS)
       if (isRecord(entry[key])) next[key] = structuredClone(entry[key]);
       else delete next[key];
-    if (JSON.stringify(next) === JSON.stringify(repository)) continue;
     store.put("repositories", next);
     changed.push(next);
   }

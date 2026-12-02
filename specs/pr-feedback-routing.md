@@ -1135,7 +1135,7 @@ specs.
       - The Autopilot page and a repository's **Landing** tab show **Open the pull request early** with its hint, and the toggle is disabled with its line in a repository that does not land in `pr` mode
       - `npm run test:ui` passes
       - Phone and desktop screenshots in light and dark, kept outside git, were shown to the owner before merge
-    - [ ] `pf-6.2` Take checkpoint reports [PF10] (§D11)
+    - [x] `pf-6.2` Take checkpoint reports [PF10] (§D11)
       - Tests: `plans_report` kind `checkpoint` with a commit, `ready`, `underway` and `criteria` records a `pending` row in `task_checkpoints` and leaves the attempt open
       - Each refusal in D11 is refused with its message: no early review, delivery not running, a commit outside the task's history, a repeat of the newest checkpoint, and a criterion that is not a position of the task's acceptance
       - `avoozl runner report TASK checkpoint --commit SHA --checkpoint FILE` records the same row, and `runner report` help lists it
