@@ -249,7 +249,7 @@ shows as a failed probe.
 | `takeOver` | `task`, `afterHours` | Takes the next lease of a claim on a spec assigned to its login, which the clock `afterHours` after its last commit makes stale, and pushes its takeover commit (15.7, 15.8) | `holder`, whether it took the lease, and `lease` |
 | `push` | `task` or `branch`, `files` | Pushes a commit to the task's claim branch, or to `branch`, never forced | `push`, `accepted` or `rejected` |
 | `land` | `task`, `mode`, `pr`, `checks`, `interrupt` | Decides the landing from the mode and the checks, ticks, and lands (16, 17). `interrupt: "before-tick"` stops after the work reaches the base and before the tick | `action`, and `landed` or `pull` |
-| `recover` | `task` | Reads whether the claim holds landed work, then ticks it on its done branch and deletes the claim branch and leases (16.5) | `action` and `landed` |
+| `recover` | `task` | Reads whether the claim holds landed work, then ticks it on its done branch and deletes the claim branch and leases (16.5). Run again, it finds nothing left to do | `action`, `landed`, and `writes`, how many branches it made, moved or deleted and pull requests it opened or merged on GitHub |
 | `mergePr` | `task` | Merges the task's open pull request at its head, as the step's runner (a person, in the scenarios) | `merged` |
 | `deleteBranch` | `task` or `branch` | Deletes a claim branch with its leases, as a person does (15.4) | `deleted` |
 | `restart` | | Starts again with an empty cache, reads the claim branches and leases back from GitHub, and knows its own claims by their leases (15.7) | `claims`, the tasks it holds |

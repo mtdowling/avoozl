@@ -145,6 +145,10 @@ const tools: Record<string, GroupedTool> = {
         "executor.kirocrew.release",
         "release only after a definitive before-open refusal",
       ],
+      opening: [
+        "executor.kirocrew.opening",
+        "mark a claimed start before opening anything for it",
+      ],
       complete: [
         "executor.kirocrew.complete",
         "complete a claimed message as sent or refused",

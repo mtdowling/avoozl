@@ -350,6 +350,12 @@ the tick's receipt instead of `"ok"`:
   was asked for, the row names the task and role. The usual cause is an
   installed Avoozl app older than the repository's `.avoozl.json`; press Sync
   on the Avoozl app page.
+- **A start whose session may have opened.** When a session opened but
+  Avoozl never recorded it, as across a restart, Avoozl keeps the attempt
+  and asks its host every 5 minutes. A session that turns up is bound once,
+  and a review's verdict counts; no second session of that task and role
+  opens meanwhile. After 6 checks with no answer the row appears, and
+  **Never opened** starts it again.
 
 The tick's receipts stay in `tick-log.jsonl` beside the workspace database.
 The file rotates at 2,000 lines to `tick-log.1.jsonl`, `.2` and `.3`, which

@@ -6,8 +6,12 @@ import { canonical, fail, type Store } from "../store/store.ts";
 import { recordActivity } from "../store/activity-log.ts";
 
 // Opening a session takes seconds; a start claimed this long ago that bound
-// nothing was lost by its consumer (a restart, a dropped call).
+// nothing lost its acknowledgement (a restart, a dropped call).
 export const CLAIM_EXPIRY_MS = 10 * 60_000;
+// A start whose session may have opened is asked about again this often,
+// and shows in Needs you after this many checks no host answered.
+export const RECHECK_MS = 5 * 60_000;
+export const RECHECKS = 6;
 
 // A start or send as the executor reads it.
 export type SessionRequest = {
@@ -44,6 +48,12 @@ export type RequestRow = {
   reason?: string;
   // How many times a claim on this start expired unbound.
   expired?: number;
+  // The host's mark, made before it opens anything: the open began, in
+  // this slot when the host knew it.
+  opening?: { at: string; slot?: string | null };
+  // A start whose acknowledgement was lost while its session may be open:
+  // since when, how many checks went unanswered, and when the next is due.
+  unconfirmed?: { since: string; checks: number; checkAt: string };
   slot?: string;
   completedAt?: string;
   [key: string]: unknown;
@@ -185,7 +195,9 @@ export function enqueueSessionRequests(
         fail("A start request ID cannot change target.", 409);
       if (
         current &&
-        ["claimed", "bound", "sent", "refused"].includes(String(current.state))
+        ["claimed", "unconfirmed", "bound", "sent", "refused"].includes(
+          String(current.state),
+        )
       )
         return view(current);
       const intent =
@@ -231,10 +243,27 @@ export function enqueueSessionRequests(
   });
 }
 
-// Put back each start claimed over CLAIM_EXPIRY_MS ago that bound no
-// session, so the next consumer takes it, with an Activity row saying why.
-// A start whose session is bound after all is marked bound. Its old claim
-// token stops working. Returns the IDs put back.
+const note = (store: Store, kind: string, summary: string, key: string) => {
+  try {
+    recordActivity(store, {
+      source: "tick",
+      actor: "avoozl",
+      kind,
+      summary,
+      key,
+    });
+  } catch {
+    // Activity is advisory; the request's state is saved either way.
+  }
+};
+
+// A start claimed over CLAIM_EXPIRY_MS ago that bound no session lost its
+// acknowledgement. A start whose session is bound after all is marked bound.
+// A Kiro Crew start with no opening mark never began to open (the cron marks
+// each one first), so it goes back to pending for the next consumer. Any
+// other start may have opened: it becomes unconfirmed and keeps its claim
+// and attempt, so no second session opens while the first may still report,
+// until its host answers (answerUnconfirmed). Returns the IDs put back.
 export function expireStuckStarts(store: Store, now = Date.now()) {
   if (store.readOnly) return [];
   const back: string[] = [];
@@ -249,6 +278,26 @@ export function expireStuckStarts(store: Store, now = Date.now()) {
         store.put("session_requests", { ...rest, state: "bound" });
         continue;
       }
+      const { task, role } = row.request;
+      if (row.executor !== "kirocrew" || row.opening) {
+        store.put("session_requests", {
+          ...row,
+          state: "unconfirmed",
+          unconfirmed: {
+            since: new Date(now).toISOString(),
+            checks: 0,
+            checkAt: new Date(now + RECHECK_MS).toISOString(),
+          },
+          reason: `${claim.consumer} claimed it at ${claim.claimedAt}${row.opening ? ` and began opening it at ${row.opening.at}` : ""}, and Avoozl never got its acknowledgement`,
+        });
+        note(
+          store,
+          "start.unconfirmed",
+          `Avoozl lost the acknowledgement of the ${role} session of ${task} and asks its host what happened.`,
+          `start.unconfirmed:${row.id}:${claim.claimedAt}`,
+        );
+        continue;
+      }
       const expired = (row.expired ?? 0) + 1,
         reason = `${claim.consumer} claimed it at ${claim.claimedAt} and opened no session`;
       store.put("session_requests", {
@@ -258,21 +307,133 @@ export function expireStuckStarts(store: Store, now = Date.now()) {
         reason,
       });
       back.push(row.id);
-      const { task, role } = row.request;
-      try {
-        recordActivity(store, {
-          source: "tick",
-          actor: "avoozl",
-          kind: "start.expired",
-          summary: `Avoozl asked again for the ${role} session of ${task}: ${reason}.`,
-          key: `start.expired:${row.id}:${expired}`,
-        });
-      } catch {
-        // Activity is advisory; the request is pending again either way.
-      }
+      note(
+        store,
+        "start.expired",
+        `Avoozl asked again for the ${role} session of ${task}: ${reason}.`,
+        `start.expired:${row.id}:${expired}`,
+      );
     }
   });
   return back;
+}
+
+// The host's mark that it is about to open the claimed start `input.id`,
+// in `slot` when it knows it. Made before anything opens.
+export function markStartOpening(
+  store: Store,
+  input: ClaimInput & { slot?: unknown },
+  owner: Owner,
+) {
+  return store.transaction(() => {
+    const row = ownedSessionRequest(store, input, owner);
+    if (row.kind !== "start") fail("Only a start opens.", 409);
+    const slot =
+      typeof input.slot === "string" && input.slot ? input.slot : null;
+    store.put("session_requests", {
+      ...row,
+      opening: { at: new Date().toISOString(), slot },
+    });
+    return { opening: true };
+  });
+}
+
+// The unconfirmed starts, oldest first; for one executor when named.
+export const unconfirmedStarts = (store: Store, executor?: string) =>
+  queued(store)
+    .filter(
+      (row) =>
+        row.kind === "start" &&
+        row.state === "unconfirmed" &&
+        (executor === undefined || row.executor === executor),
+    )
+    .sort((a, b) =>
+      String(a.unconfirmed?.since).localeCompare(String(b.unconfirmed?.since)),
+    );
+
+// The unconfirmed start of one attempt of a task's role, or null.
+export const unconfirmedStart = (
+  store: Store,
+  { task, role, attempt }: { task: string; role: string; attempt: number },
+) =>
+  unconfirmedStarts(store).find(
+    (row) =>
+      row.request.task === task &&
+      row.request.role === role &&
+      (row.request.attempt ?? 1) === attempt,
+  ) ?? null;
+
+// A host's answer for an unconfirmed start. `opened`: the session is open,
+// so the start is claimed again under its own claim and the caller binds
+// it with the returned token. `never`: the host confirms nothing opened, so
+// the start goes back to pending. Null when the start is not unconfirmed.
+export function answerUnconfirmed(
+  store: Store,
+  id: string,
+  answer: "opened" | "never",
+  why: string,
+) {
+  return store.transaction(() => {
+    const row = store.get<RequestRow>("session_requests", id);
+    if (row?.kind !== "start" || row.state !== "unconfirmed" || !row.claim)
+      return null;
+    const { task, role } = row.request;
+    const { unconfirmed, opening, claim, ...rest } = row;
+    if (answer === "never") {
+      store.put("session_requests", { ...rest, state: "pending", reason: why });
+      note(
+        store,
+        "start.retried",
+        `Avoozl asked again for the ${role} session of ${task}: ${why}.`,
+        `start.retried:${id}:${claim.claimedAt}`,
+      );
+      return { retried: true as const };
+    }
+    const again = { ...claim, claimedAt: new Date().toISOString() };
+    store.put("session_requests", {
+      ...rest,
+      ...(opening ? { opening } : {}),
+      state: "claimed",
+      claim: again,
+    });
+    note(
+      store,
+      "start.reconnected",
+      `Avoozl found the ${role} session of ${task} whose acknowledgement it lost: ${why}.`,
+      `start.reconnected:${id}:${claim.claimedAt}`,
+    );
+    return { request: view(row), claimToken: again.token, row };
+  });
+}
+
+// Each unconfirmed start whose check is due and that no host answered:
+// count the check and schedule the next. Returns the starts that just ran
+// out of checks, for a notice; they stay unconfirmed, and in Needs you.
+export function recheckUnconfirmed(store: Store, now = Date.now()) {
+  if (store.readOnly) return [];
+  const exhausted: RequestRow[] = [];
+  store.transaction(() => {
+    for (const row of unconfirmedStarts(store)) {
+      if (hasStartBinding(store, row.request)) {
+        const { claim, unconfirmed, ...rest } = row;
+        store.put("session_requests", { ...rest, state: "bound" });
+        continue;
+      }
+      const due = row.unconfirmed;
+      if (!due || Date.parse(due.checkAt) > now) continue;
+      const checks = due.checks + 1;
+      store.put("session_requests", {
+        ...row,
+        unconfirmed: {
+          ...due,
+          checks,
+          checkAt: new Date(now + RECHECK_MS).toISOString(),
+        },
+      });
+      if (checks === RECHECKS) exhausted.push(row);
+    }
+  });
+  return exhausted;
 }
 
 // The caller supplies a server-owned executor/consumer, never a request field.
@@ -328,12 +489,13 @@ function ownedSessionRequest(
   store: Store,
   input: ClaimInput,
   { executor, consumer }: Owner = {},
+  states = ["claimed"],
 ): RequestRow {
   const row = store.get<RequestRow>("session_requests", input.id);
   if (
     !row ||
     row.executor !== executor ||
-    row.state !== "claimed" ||
+    !states.includes(String(row.state)) ||
     !row.claim ||
     row.claim.token !== input.claimToken ||
     row.claim.consumer !== consumer
@@ -353,7 +515,8 @@ export function releaseSessionRequest(
     if (input.reason !== "before-open")
       fail("Only a refusal before opening may release a start claim.", 409);
     if (row.kind !== "start") fail("Only a start claim can be released.", 409);
-    const { claim, ...rest } = row;
+    // Nothing opened, so an opening mark no longer stands.
+    const { claim, opening, ...rest } = row;
     store.put("session_requests", { ...rest, state: "pending" });
     return { released: true };
   });
@@ -396,10 +559,13 @@ export function bindSessionRequest(
   },
   owner: Owner,
 ) {
-  const row = ownedSessionRequest(
+  // A bind that arrives late, after its start turned unconfirmed, is the
+  // acknowledgement Avoozl was waiting for.
+  const { unconfirmed, ...row } = ownedSessionRequest(
     store,
     { id: String(input.requestId), claimToken: input.claimToken },
     owner,
+    ["claimed", "unconfirmed"],
   );
   const request = row.request;
   if (

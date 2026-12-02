@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { createExecutor } from "./executors.ts";
 import { fail, type Store } from "../store/store.ts";
@@ -35,16 +35,19 @@ import {
 import { recordActivity } from "../store/activity-log.ts";
 import { catalogWorkspaceRoots } from "./sandbox.ts";
 import {
+  answerUnconfirmed,
   completeSessionRequest,
   enqueueSessionRequests,
   pendingSessionRequests,
   releaseSessionRequest,
   type SessionRequest,
   takeSessionRequest,
+  unconfirmedStarts,
 } from "../sessions/session-requests.ts";
 import {
   bindSession,
   ENDING_REPORTS,
+  startBinding,
   recordSessionStatus,
   type SessionBinding,
 } from "../sessions/session-bindings.ts";
@@ -185,12 +188,14 @@ export function processExecutor({
   harnessFor = () => null,
   contextFor = () => null,
   laneFor = () => null,
+  sessionIdFor = () => `process-${randomUUID()}`,
 }: {
   stateDirectory: string;
   repositoryFor?: (task: string, worktree: string) => ProcessRepository | null;
   harnessFor?: (task: string, role: string) => string | null;
   contextFor?: () => SessionContextGrant;
   laneFor?: () => RequestLane | null;
+  sessionIdFor?: () => string;
 }) {
   return createExecutor({
     start(role, task, worktree, brief, model, permissionClass) {
@@ -198,7 +203,7 @@ export function processExecutor({
       const repository = repositoryFor(task, worktree) ?? {};
       const sandbox = repository.sandbox ?? {};
       const offline = processRow(role)?.offline === true;
-      const sessionId = `process-${randomUUID()}`;
+      const sessionId = sessionIdFor();
       const context = contextFor(),
         lane = laneFor();
       return withDatabase(stateDirectory, (db) =>
@@ -1049,6 +1054,79 @@ export const requestHarness = (store: Store, request: ProcessRequest) =>
   sessionRepository(store, request)?.harness ??
   DEFAULT_HARNESS;
 
+// A process start's session ID, from its request: the supervisor's record
+// of the start is how the drain finds a session whose bind was lost. A
+// version 4 shape, since a harness may take it as its own session ID.
+export function processSessionId(requestId: string) {
+  const hex = createHash("sha256").update(requestId).digest("hex");
+  return `process-${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+// Bind the session a claimed process start opened.
+function bindProcessStart(
+  store: Store,
+  request: ProcessRequest,
+  sessionId: string,
+  claimToken: string,
+) {
+  bindSession(
+    store,
+    {
+      ...startBinding(request, sessionId, claimToken),
+      executor: PROCESS_EXECUTOR,
+      // Its lane, and the harness session a review round resumes there.
+      ...(request.lane
+        ? {
+            lane: request.lane.id,
+            harnessSession:
+              (request.lane.resume && request.lane.session) ||
+              sessionId.slice("process-".length),
+          }
+        : {}),
+    },
+    { consumer: CONSUMER },
+  );
+}
+
+// The supervisor answers for each process start whose bind was lost: its
+// children table has the start's session (bind it now, once) or not (start
+// it again). A database it cannot open answers nothing, so the start stays
+// unconfirmed and the tick asks again later.
+// shortcut: a reconnected session keeps no epic context or fallback marks;
+// add them if a lost bind ever meets those.
+function answerLostStarts(
+  store: Store,
+  stateDirectory: string,
+  errors: { id: string; error: string }[],
+) {
+  for (const row of unconfirmedStarts(store, PROCESS_EXECUTOR)) {
+    const sessionId = processSessionId(row.id);
+    let opened: boolean;
+    try {
+      opened = Boolean(
+        withDatabase(stateDirectory, (db) => childRecord(db, sessionId)),
+      );
+    } catch (error) {
+      errors.push({ id: row.id, error: messageOf(error) });
+      continue;
+    }
+    const answer = answerUnconfirmed(
+      store,
+      row.id,
+      opened ? "opened" : "never",
+      opened
+        ? `the supervisor has its session ${sessionId}`
+        : "the supervisor never started it",
+    );
+    if (answer?.request && answer.claimToken)
+      try {
+        bindProcessStart(store, answer.request, sessionId, answer.claimToken);
+      } catch (error) {
+        errors.push({ id: row.id, error: messageOf(error) });
+      }
+  }
+}
+
 // `blocked` maps a harness name to why it cannot start here (MS5.3); a start
 // for one stays queued, so a failed start is not repeated.
 export async function drainProcessRequests(
@@ -1072,6 +1150,7 @@ export async function drainProcessRequests(
   const executor = processExecutor({ stateDirectory });
   const owner = { executor: PROCESS_EXECUTOR, consumer: CONSUMER };
   const errors: { id: string; error: string }[] = [];
+  answerLostStarts(store, stateDirectory, errors);
   for (const pending of pendingSessionRequests(store, PROCESS_EXECUTOR)) {
     if (
       pending.operation === "start" &&
@@ -1273,6 +1352,7 @@ export async function drainProcessRequests(
           harnessFor: () => request.harness ?? null,
           contextFor: () => context,
           laneFor: () => request.lane ?? null,
+          sessionIdFor: () => processSessionId(request.id),
         }).start(
           role,
           task,
@@ -1291,36 +1371,7 @@ export async function drainProcessRequests(
         );
         throw error;
       }
-      bindSession(
-        store,
-        {
-          slot: sessionId,
-          taskId: request.task,
-          role: request.role,
-          attempt: request.attempt ?? 1,
-          ...(request.title ? { title: request.title } : {}),
-          source: "tick",
-          ...(request.model ? { model: request.model } : {}),
-          ...(request.commit ? { commit: request.commit } : {}),
-          ...(request.batch ? { batch: request.batch } : {}),
-          ...(request.worktree ? { worktree: request.worktree } : {}),
-          ...(request.context ? { context: request.context } : {}),
-          // Its lane, and the harness session a review round resumes there.
-          ...(request.lane
-            ? {
-                lane: request.lane.id,
-                harnessSession:
-                  (request.lane.resume && request.lane.session) ||
-                  sessionId.slice("process-".length),
-              }
-            : {}),
-          permissionClass: request.permissionClass,
-          executor: PROCESS_EXECUTOR,
-          requestId: request.id,
-          claimToken,
-        },
-        { consumer: CONSUMER },
-      );
+      bindProcessStart(store, request, sessionId, claimToken);
       // What epic context this session got, for its chip and Settings (EC9).
       if (context?.binding)
         store.put("session_bindings", {

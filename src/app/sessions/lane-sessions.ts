@@ -112,7 +112,7 @@ function laneRequests(store: Store, bindings: SessionBinding[]) {
   }>("session_requests"))
     if (
       row.kind === "start" &&
-      ["pending", "claimed"].includes(String(row.state)) &&
+      ["pending", "claimed", "unconfirmed"].includes(String(row.state)) &&
       row.request?.lane?.id &&
       !bound.has(row.id)
     )

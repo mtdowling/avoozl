@@ -66,6 +66,7 @@ import {
   idleNeedsYou,
   unreadNeedsYou,
   untakenNeedsYou,
+  unconfirmedNeedsYou,
 } from "../tick/stalled-work.ts";
 import { needsHarnessItems } from "../tick/needs-harness.ts";
 import { engineNeedsYou } from "../tick/engine.ts";
@@ -408,6 +409,7 @@ export const entries = [
         ...unreadNeedsYou(store),
         ...idleNeedsYou(store),
         ...untakenNeedsYou(store),
+        ...unconfirmedNeedsYou(store),
         ...droppedBriefNeedsYou(store),
         ...scopeNeedsYou(store),
       );

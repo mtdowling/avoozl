@@ -12,6 +12,11 @@ import { statusComplete } from "../../model.ts";
 import type { Task } from "../../types.ts";
 import type { Notice } from "./notifications.ts";
 import { DEFAULT_STALE_HOURS, claimsView } from "../workers/claims.ts";
+import {
+  RECHECKS,
+  unconfirmedStarts,
+  type RequestRow,
+} from "../sessions/session-requests.ts";
 
 // After a restart the first reads land within a tick or two. Past this an
 // unread session holds only its own lane and task, not every new start.
@@ -149,6 +154,45 @@ export const untakenNeedsYou = (store: Store, now = Date.now()) =>
     detail: `Avoozl asked for it ${Math.floor((now - Date.parse(s.requestedAt)) / 60_000)} minutes ago. ${UNTAKEN_RESUME}`,
     openedAt: s.requestedAt,
   }));
+
+// A start whose acknowledgement was lost and whose host has not said what
+// happened to it in RECHECKS checks. It keeps its attempt: no second session
+// opens while the first may still report, and other work goes on.
+const unconfirmedTitle = (row: RequestRow) =>
+  `Avoozl cannot tell whether the ${row.request.role ?? "worker"} session for ${row.request.task} opened`;
+const unconfirmedText = (row: RequestRow) =>
+  `${row.reason ?? "Its acknowledgement was lost"}. Avoozl keeps this attempt and opens no second session while this one may still report; other work goes on. It asks again at ${row.unconfirmed?.checkAt}.`;
+const UNCONFIRMED_RESUME =
+  "If the session is open, it can still report with the token in its brief, and Avoozl takes that verdict once. If you know no session opened, press Never opened to start it again.";
+
+export const unconfirmedNotice = (row: RequestRow): Notice => ({
+  channel: "failure",
+  task: row.request.task,
+  title: unconfirmedTitle(row),
+  text: unconfirmedText(row),
+  resume: UNCONFIRMED_RESUME,
+});
+
+// One Needs you row per start past its checks, with Never opened.
+export const unconfirmedNeedsYou = (store: Store) =>
+  unconfirmedStarts(store)
+    .filter((row) => (row.unconfirmed?.checks ?? 0) >= RECHECKS)
+    .map((row) => ({
+      kind: "needs-human",
+      reason: "unconfirmed-start",
+      id: `unconfirmed-start:${row.id}`,
+      taskId: row.request.task,
+      title: unconfirmedTitle(row),
+      detail: `${unconfirmedText(row)} ${UNCONFIRMED_RESUME}`,
+      openedAt: row.unconfirmed?.since,
+      actions: [
+        {
+          label: "Never opened",
+          operation: "session.start.retry",
+          input: { id: row.id },
+        },
+      ],
+    }));
 
 // The receipt's words for a stall.
 export const stalledText = (stalled: {

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { digest } from "../../../model.ts";
-import { Store } from "../../store/store.ts";
+import type { Store } from "../../store/store.ts";
 import {
   deliveryPolicy,
   integrateVerified,
@@ -25,7 +25,7 @@ import {
 } from "../../workers/claims.ts";
 import { addItemContext } from "../../api/needs-you-context.ts";
 import { taskLinks } from "../../tasks/scm-links.ts";
-import { seedClaims, snapshot, verifiedTask } from "../../test/fixtures.ts";
+import { seedClaims, verifiedTask } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { git, leaf as fixtureLeaf } from "../../test/delivery-fixture.ts";
 import { found, storedRow } from "../../test/view-shapes.ts";
@@ -36,6 +36,8 @@ import {
   type Extras,
   fakeGithub,
   type FakePull,
+  landingStore,
+  mergeOnGitHub,
   type Github,
 } from "../../test/fake-pull-github.ts";
 // A task's delivery record, for the fields these tests read.
@@ -79,27 +81,15 @@ async function workspace(t: TestContext, { spec = false } = {}) {
   git(checkout, "add", ".");
   git(checkout, "commit", "-qm", "Start");
   git(checkout, "push", "-q", "origin", "main");
-  const store = new Store(path.join(root, "workspace.sqlite"));
+  const store = landingStore(
+    path.join(root, "workspace.sqlite"),
+    { root, checkout },
+    {
+      tasks: [leaf("t1"), leaf("t2"), leaf("t3")],
+      plan: spec ? { mapping: { "s.1.1": "t1" } } : {},
+    },
+  );
   t.after(() => store.close());
-  store.initialize({
-    ...snapshot(),
-    tasks: [leaf("t1"), leaf("t2"), leaf("t3")],
-    edges: [],
-  });
-  store.put("repositories", {
-    id: "app",
-    root: fs.realpathSync.native(checkout),
-    baseBranch: "main",
-    landing: "pr",
-    github: "acme/app",
-    worktreeRoot: path.join(root, "wt"),
-  });
-  store.put("plans", {
-    id: "s",
-    spec: "s",
-    hash: digest("plan s"),
-    ...(spec ? { mapping: { "s.1.1": "t1" } } : {}),
-  });
   return { root, origin, checkout: fs.realpathSync.native(checkout), store };
 }
 
@@ -481,17 +471,6 @@ test("a base merge that changes the queued change withdraws it to be judged agai
     0,
   );
 });
-
-// A person merges the pull request on GitHub: origin's main moves to its head.
-const mergeOnGitHub = (w: World, pull: FakePull) => {
-  git(w.origin, "update-ref", "refs/heads/main", pull.head.sha);
-  Object.assign(pull, {
-    state: "closed",
-    merged_at: "2026-11-18T00:00:00Z",
-    merged_by: { login: "mona" },
-    merge_commit_sha: pull.head.sha,
-  });
-};
 
 test("the pull request carries the work commit and its tick on top, so its checks run on the tick", async (t) => {
   const w = await workspace(t, { spec: true }),
