@@ -20,6 +20,7 @@ import { draftGraph } from "../specs/graph-drafts.ts";
 import { graphItems, graphOf } from "../specs/graph.ts";
 import { specTasks } from "../specs/spec-tasks.ts";
 import { FINAL_STATUSES } from "../sessions/session-bindings.ts";
+import { stopDismissed } from "../delivery/conflict-actions.ts";
 import {
   busyTaskIds,
   decisionText,
@@ -1277,7 +1278,38 @@ export interface NeedsYouItem {
   kind?: string;
   id?: string;
   taskId?: string | null;
+  reason?: unknown;
   [key: string]: unknown;
+}
+
+// Rows whose subject is not the task they name: a stopped line names its
+// fix task, a paused lane and an unread session the task they ran. The
+// stop, the lane and the session still need a person whatever that task
+// became. An untick row asks about a done task by design.
+const NOT_ABOUT_TASK = new Set([
+  "line-stopped",
+  "lane-closed",
+  "unread-session",
+]);
+
+// The one guard every Needs you row passes, whatever made it: a row that
+// names a task shows only while that task exists and is not archived or
+// done, since nothing on a gone, archived or done task is left for a
+// person to do there. A row with no words saying what to do never shows.
+export function liveTaskRows<T extends NeedsYouItem>(
+  data: Snapshot,
+  items: T[],
+) {
+  const byId = new Map(data.tasks.map((task) => [task.id, task])),
+    complete = (status: string | undefined) => statusComplete(data, status);
+  return items.filter((item) => {
+    // Every row says what the person can do, in its detail or title.
+    if (!String(item.detail ?? item.title ?? "").trim()) return false;
+    if (!item.taskId || NOT_ABOUT_TASK.has(String(item.reason))) return true;
+    const task = byId.get(item.taskId);
+    if (!task || task.archivedAt) return false;
+    return item.kind === "untick" || !taskDone(task, complete);
+  });
 }
 
 export function conflictsView(
@@ -1390,6 +1422,7 @@ export function conflictsView(
       !task ||
       taskDone(task, complete) ||
       delivery?.state !== "decision" ||
+      stopDismissed(delivery) ||
       !(
         FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone"
       ) ||
@@ -1428,6 +1461,7 @@ export function conflictsView(
     if (
       complete(task.status) ||
       delivery?.state !== "decision" ||
+      stopDismissed(delivery) ||
       sessionRows.has(task.id) ||
       live.has(task.id) ||
       starting.has(task.id)
@@ -1495,20 +1529,7 @@ export function conflictsView(
   }
   // The tick failed three times in a row.
   items.push(...tickFailedItems(store));
-  // The one guard on every source: a row about a task shows only while the
-  // task exists (a deleted one is gone), is not archived, and is not done.
-  // Every row must also say what the person can do, in its detail or title.
-  const shown = items.filter((item) => {
-    if (!String(item.detail ?? item.title ?? "").trim()) return false;
-    if (!item.taskId) return true;
-    const task = byId.get(item.taskId);
-    // An untick row is about a done task by definition.
-    return Boolean(
-      task &&
-        !task.archivedAt &&
-        (item.kind === "untick" || !taskDone(task, complete)),
-    );
-  });
+  const shown = liveTaskRows(data, items);
   for (const item of shown) {
     const task = item.taskId ? byId.get(item.taskId) : null;
     item.planArchived = task ? archivedOf(task) : null;
