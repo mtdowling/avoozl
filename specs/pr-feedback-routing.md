@@ -1108,7 +1108,7 @@ specs.
       - `workflow-kit/README.md` lists `feedback`: the source, its items as `{key, kind, author, authorType, at, body, posted, hidden}`, the lease's `Feedback:` lines, and the expected `deliver` and `show` lists
       - `src/app/test/workflow-kit-adapter.ts` runs a feedback case through Avoozl's routing
     - [ ] `pf-5.2` Write one kit case per routing and dedupe rule (**PARALLEL**)
-      - [ ] `pf-5.2.1` Cases for pull request items [21.1]
+      - [x] `pf-5.2.1` Cases for pull request items [21.1]
         - `feedback-pull-review`, `feedback-pull-line` and `feedback-pull-comment` each deliver their item to the task, and Avoozl passes them
       - [ ] `pf-5.2.2` Case for a labeled issue comment [21.1]
         - `feedback-labeled-issue` delivers a writer's comment to `issue-<n>`, and Avoozl passes it
