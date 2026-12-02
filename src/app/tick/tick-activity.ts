@@ -67,8 +67,9 @@ function log(
 }
 
 // Called for each run the tick records, with the time of the run before it.
-// A `stalled` run is a run that worked. `locked`, `held` and `unreadable`
-// runs say nothing about whether the tick works, so they change nothing.
+// A `stalled` or `slow` run is a run that worked. `locked`, `held` and
+// `unreadable` runs say nothing about whether the tick works, so they
+// change nothing.
 export function noteTickRun(
   store: Store,
   run: { outcome?: string; at?: string; error?: unknown },
@@ -76,7 +77,7 @@ export function noteTickRun(
 ) {
   if (
     store.readOnly ||
-    !["ok", "stalled", "error"].includes(String(run.outcome))
+    !["ok", "stalled", "slow", "error"].includes(String(run.outcome))
   )
     return;
   const was = tickFailures(store),

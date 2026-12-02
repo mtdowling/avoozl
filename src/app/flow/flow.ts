@@ -4,7 +4,7 @@
 // source it came from (tool calls, phase markers, or events) so a coarse
 // number never reads as an exact one. Spans hold durations, stage names, and
 // check or command names only: no prompts, output, tokens, or cost.
-import { crossPlanEpics, taskEpic } from "../epics/epics.ts";
+import { crossPlanEpics, epicOfPlan, taskEpic } from "../epics/epics.ts";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -138,6 +138,84 @@ const ACTIVE = new Set([
   "rework",
   "merge",
 ]);
+// Waits, computed on read from the records that hold their real times and
+// never stored: `check-wait` from each check run's queuedAt to startedAt,
+// `review-wait` and `start-wait` from each review or worker start request's
+// requestedAt to its completedAt (the session opened). A start wait is the
+// end of `queued`, so the two overlap. Time no span or wait covers is
+// `unattributed`; it is never given to a stage.
+export const WAIT_STAGES = Object.freeze([
+  "check-wait",
+  "review-wait",
+  "start-wait",
+  "unattributed",
+]);
+const FLOW_STAGES = Object.freeze([...STAGES, ...WAIT_STAGES]);
+// One recorded wait; `to` is null while it still waits.
+export interface Wait {
+  taskId: string;
+  stage: string;
+  from: string;
+  to: string | null;
+  role?: string;
+  attempt?: number | null;
+}
+// A check-run flow record or a start session request, as waits read them.
+interface WaitRecord {
+  kind?: string;
+  taskId?: string;
+  state?: string;
+  queuedAt?: string;
+  startedAt?: string;
+  attempt?: number;
+  requestedAt?: string;
+  completedAt?: string;
+  request?: { task?: string; role?: string; attempt?: number };
+}
+const OPEN_REQUESTS = new Set(["pending", "claimed"]);
+
+// Every task's recorded waits, and its check runs counted from the check
+// runner's own records (never from delivery verifications, which hold
+// review verdicts too).
+export function recordedWaits(store: Pick<Store, "list">) {
+  const waits = new Map<string, Wait[]>(),
+    checkRuns = new Map<string, number>(),
+    add = (wait: Wait) =>
+      waits.set(wait.taskId, [...(waits.get(wait.taskId) ?? []), wait]);
+  for (const run of listOr<WaitRecord>(store, "flow_records")) {
+    if (run.kind !== "check-run" || !run.taskId || !run.queuedAt) continue;
+    checkRuns.set(run.taskId, (checkRuns.get(run.taskId) ?? 0) + 1);
+    if (run.startedAt || run.state === "queued")
+      add({
+        taskId: run.taskId,
+        stage: "check-wait",
+        from: run.queuedAt,
+        to: run.startedAt ?? null,
+        attempt: run.attempt ?? null,
+      });
+  }
+  for (const row of listOr<WaitRecord>(store, "session_requests")) {
+    const task = row.request?.task,
+      role = row.request?.role ?? "",
+      stage = role.startsWith("review:")
+        ? "review-wait"
+        : role === "worker"
+          ? "start-wait"
+          : null;
+    if (row.kind !== "start" || !task || !stage || !row.requestedAt) continue;
+    const open = OPEN_REQUESTS.has(row.state ?? "");
+    if (!open && !(row.state === "bound" && row.completedAt)) continue;
+    add({
+      taskId: task,
+      stage,
+      from: row.requestedAt,
+      to: open ? null : (row.completedAt ?? null),
+      role,
+      attempt: row.request?.attempt ?? null,
+    });
+  }
+  return { waits, checkRuns };
+}
 export const SOURCES = Object.freeze(["tool-calls", "markers", "events"]);
 // The phases a worker may mark with plans_report progress (R43.5).
 export const PHASES = Object.freeze(["coding", "tests", "commands", "ci-wait"]);
@@ -619,14 +697,52 @@ export function readyAt(
   return approvals[0] || null;
 }
 
+// Tool-call spans stored before reads kept only rows from the binding on: a
+// lane chat's rows from the task it ran before. An attempt's `#start` span
+// starts at its binding, so each tool span that starts earlier is dropped,
+// and the start span runs on to the attempt's first own tool call (or to
+// where the dropped spans ended). Returns whether it dropped any; a second
+// pass drops nothing.
+export function dropForeignToolSpans(store: Store, spans: Span[]) {
+  const tools = new Map<string, Span[]>();
+  for (const span of spans)
+    if (span.source === "tool-calls" && span.role === "worker") {
+      const key = `${span.taskId}\u0000${span.attempt}`;
+      tools.set(key, [...(tools.get(key) ?? []), span]);
+    }
+  let dropped = false;
+  store.transaction(() => {
+    for (const list of tools.values()) {
+      const start = list.find((s) => s.id.endsWith(":worker:start#start"));
+      if (!start) continue;
+      const bound = Date.parse(start.startedAt),
+        foreign = list.filter(
+          (s) => s !== start && Date.parse(s.startedAt) < bound,
+        );
+      if (!foreign.length) continue;
+      for (const span of foreign) telemetry.dropSpan(store, span.id);
+      dropped = true;
+      const own = list
+          .filter((s) => s !== start && !foreign.includes(s))
+          .map((s) => Date.parse(s.startedAt)),
+        ends = foreign.map((s) => Date.parse(s.endedAt ?? "")),
+        end = own.length ? Math.min(...own) : Math.max(...ends);
+      if (start.endedAt && end > Date.parse(start.endedAt))
+        recordSpan(store, { ...start, endedAt: new Date(end).toISOString() });
+    }
+  });
+  return dropped;
+}
+
 // The tick's event spans (R43.3): queued (ready to bound), each attempt's
 // start, verifier and review sessions, merge, and closing spans at the event
 // that ends them. Writes only what changed; an open span stays open across a
 // restart and closes here at its ending event (R43.8).
 export function syncSpans(store: Store, { now = Date.now() } = {}) {
-  const at = new Date(now).toISOString(),
+  const listed = listSpans(store),
+    at = new Date(now).toISOString(),
     bindings = listSessionBindings(store),
-    spans = listSpans(store),
+    spans = dropForeignToolSpans(store, listed) ? listSpans(store) : listed,
     byTask = spansByTask(spans);
   const own = (taskId: string) => byTask.get(taskId) || [];
   let data: Snapshot | null = null;
@@ -903,6 +1019,12 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
+// The nearest-rank 90th percentile.
+const p90 = (values: number[]) =>
+  values.length
+    ? [...values].sort((a, b) => a - b)[Math.ceil(0.9 * values.length) - 1]
+    : null;
+
 // When a task finished: integrated, or marked done by a person.
 export function finishedAt(task: Task | null | undefined): string | null {
   return (
@@ -925,25 +1047,46 @@ export function taskTiming(
     spans = null,
     now = Date.now(),
     deliveries = null,
+    waits = null,
   }: {
     spans?: Span[] | null;
     now?: number;
     deliveries?: Map<string, FlowDelivery> | null;
+    waits?: ReturnType<typeof recordedWaits> | null;
   } = {},
 ) {
   const own = spans || listSpans(store, { taskId: task.id }),
     end = finishedAt(task),
     until = end || new Date(now).toISOString(),
     stages: Record<string, number> = Object.fromEntries(
-      STAGES.map((s) => [s, 0]),
+      FLOW_STAGES.map((s) => [s, 0]),
     );
+  const recorded = waits ?? recordedWaits(store),
+    last = Date.parse(until),
+    stretches: [number, number][] = [];
   let first: string | null = null;
   for (const span of own) {
     const stop = span.endedAt && span.endedAt < until ? span.endedAt : until;
     if (span.startedAt >= stop) continue;
     stages[span.stage] += ms(span.startedAt, stop);
+    stretches.push([Date.parse(span.startedAt), Date.parse(stop)]);
     if (!first || span.startedAt < first) first = span.startedAt;
   }
+  for (const wait of recorded.waits.get(task.id) ?? []) {
+    const from = Date.parse(wait.from),
+      to = Math.min(wait.to ? Date.parse(wait.to) : last, last);
+    if (!(to > from)) continue;
+    stages[wait.stage] += to - from;
+    stretches.push([from, to]);
+    if (!first || from < Date.parse(first)) first = wait.from;
+  }
+  // What no span or wait covers stays unattributed.
+  let covered = first ? Date.parse(first) : last;
+  for (const [from, to] of stretches.sort((a, b) => a[0] - b[0])) {
+    if (from > covered) stages.unattributed += from - covered;
+    covered = Math.max(covered, to);
+  }
+  if (first && last > covered) stages.unattributed += last - covered;
   const lead = first ? ms(first, until) : 0,
     active = [...ACTIVE].reduce((sum, s) => sum + stages[s], 0),
     delivery = deliveries
@@ -962,6 +1105,9 @@ export function taskTiming(
     leadMs: lead,
     activeMs: active,
     stages,
+    // Check runs the check runner recorded, and worker attempts.
+    checkRuns: recorded.checkRuns.get(task.id) ?? 0,
+    attempts: new Set(workerSpans.map((s) => s.attempt)).size,
     coarse: workerSpans.some((s) => s.source !== "tool-calls"),
     sources: [...new Set(own.map((s) => s.source))],
     // A manual leaf's time is a person's: first-pass rate skips it.
@@ -987,10 +1133,14 @@ interface WindowMetrics {
   tasks: number;
   size?: number;
   leadTimeMs: number | null;
+  p90LeadTimeMs: number | null;
   flowEfficiency: number | null;
   firstPassRate: number | null;
   changeFailureRate: number | null;
   integrationsPerDay: number | null;
+  // Unattributed time over lead time; check runs per worker attempt.
+  unattributedShare: number | null;
+  checkRunsPerAttempt: number | null;
   timeToFixMs?: number | null;
 }
 function windowMetrics(
@@ -1003,24 +1153,35 @@ function windowMetrics(
     return {
       tasks: 0,
       leadTimeMs: null,
+      p90LeadTimeMs: null,
       flowEfficiency: null,
       firstPassRate: null,
       changeFailureRate: null,
       integrationsPerDay: null,
+      unattributedShare: null,
+      checkRunsPerAttempt: null,
     };
   const lead = timings.reduce((s, t) => s + t.leadMs, 0),
     active = timings.reduce((s, t) => s + t.activeMs, 0),
     times = timings.map((t) => Date.parse(t.finishedAt ?? "")),
-    days = Math.max(1, (Math.max(...times) - Math.min(...times)) / 86_400_000);
+    days = Math.max(1, (Math.max(...times) - Math.min(...times)) / 86_400_000),
+    attempts = timings.reduce((s, t) => s + t.attempts, 0);
   return {
     tasks: finished,
     size,
     leadTimeMs: median(timings.map((t) => t.leadMs)),
+    p90LeadTimeMs: p90(timings.map((t) => t.leadMs)),
     flowEfficiency: lead ? active / lead : null,
     firstPassRate: firstPassRate(timings),
     changeFailureRate:
       timings.filter((t) => culprits.has(t.taskId)).length / finished,
     integrationsPerDay: finished / days,
+    unattributedShare: lead
+      ? timings.reduce((s, t) => s + t.stages.unattributed, 0) / lead
+      : null,
+    checkRunsPerAttempt: attempts
+      ? timings.reduce((s, t) => s + t.checkRuns, 0) / attempts
+      : null,
   };
 }
 
@@ -1049,7 +1210,16 @@ export function bottleneck(timings: Timing[]) {
   const lead = timings.reduce((s, t) => s + t.leadMs, 0);
   if (!lead) return null;
   let best: { stage: string; totalMs: number } | null = null;
-  for (const stage of ["queued", "ci-wait", "review", "waiting", "rework"]) {
+  for (const stage of [
+    "queued",
+    "start-wait",
+    "check-wait",
+    "ci-wait",
+    "review-wait",
+    "review",
+    "waiting",
+    "rework",
+  ]) {
     const total = timings.reduce((s, t) => s + t.stages[stage], 0);
     if (total > 0 && (!best || total > best.totalMs))
       best = { stage, totalMs: total };
@@ -1083,7 +1253,7 @@ export function bottleneck(timings: Timing[]) {
 export function slowestStage(timings: Timing[]) {
   const lead = timings.reduce((s, t) => s + t.leadMs, 0);
   let best: { stage: string; totalMs: number } | null = null;
-  for (const stage of STAGES) {
+  for (const stage of FLOW_STAGES) {
     const total = timings.reduce((s, t) => s + (t.stages[stage] ?? 0), 0);
     if (total > 0 && (!best || total > best.totalMs))
       best = { stage, totalMs: total };
@@ -1143,8 +1313,14 @@ export function flowView(
         (!input.plan || t.planId === input.plan) &&
         (!input.phase || t.phase?.id === input.phase),
     ),
+    recorded = recordedWaits(store),
     timings = tasks.map((t) =>
-      taskTiming(store, t, { spans: byTask.get(t.id), now, deliveries }),
+      taskTiming(store, t, {
+        spans: byTask.get(t.id),
+        now,
+        deliveries,
+        waits: recorded,
+      }),
     ),
     finished = timings
       .filter((t) => t.finishedAt)
@@ -1182,6 +1358,8 @@ export function flowView(
     previous: before,
     bottleneck: bottleneck(current),
     slowest: slowestStage(current),
+    waiting: openWaits(store, data, recorded, now),
+    specs: specTimes(store, data, now),
     tasks: shown.slice(0, 200),
     stops: stops.map((stop) => ({ ...stop, who: stopWho(store, stop) })),
     flaky: records.filter((r) => r.kind === "flaky"),
@@ -1190,7 +1368,7 @@ export function flowView(
       day: flowSeries(timings, stops, "day"),
       week: flowSeries(timings, stops, "week"),
     },
-    stages: [...STAGES],
+    stages: [...FLOW_STAGES],
     repositories: [
       ...new Set(data.tasks.flatMap((t) => taskRepository(t) ?? [])),
     ].sort(),
@@ -1209,6 +1387,89 @@ export function flowView(
       typeof input.plan === "string" ? input.plan : null,
     ),
   };
+}
+
+// Every wait still open, oldest first, whether or not any task finishes:
+// a check run still queued, a start or review request no session opened
+// yet, and a review session opened with no verdict, each aged from its own
+// record.
+function openWaits(
+  store: Store,
+  data: Snapshot,
+  recorded: ReturnType<typeof recordedWaits>,
+  now: number,
+) {
+  const live = new Set(
+      data.tasks.filter((t) => !t.archived && !finishedAt(t)).map((t) => t.id),
+    ),
+    open: Wait[] = [...recorded.waits.values()]
+      .flat()
+      .filter((w) => w.to === null && live.has(w.taskId));
+  for (const b of listSessionBindings(store))
+    if (
+      b.role?.startsWith("review:") &&
+      live.has(b.taskId) &&
+      !ENDING_REPORTS.has(b.report?.kind ?? "") &&
+      !FINAL_STATUSES.has(b.status ?? "") &&
+      b.status !== "gone"
+    )
+      open.push({
+        taskId: b.taskId,
+        stage: "review",
+        from: b.boundAt,
+        to: null,
+        role: b.role,
+        attempt: b.attempt,
+      });
+  return open
+    .map(({ to, ...w }) => ({
+      ...w,
+      ageMs: Math.max(0, now - Date.parse(w.from)),
+    }))
+    .sort((a, b) => b.ageMs - a.ageMs);
+}
+
+// Each approved spec's time from its first approval until every task in it
+// finished, ready for its owner's merge; an unfinished one is aged to now.
+function specTimes(store: Store, data: Snapshot, now: number) {
+  const approved = new Map<string, string>();
+  for (const a of listOr<{ planId?: string; at?: string }>(store, "approvals"))
+    if (a.planId && a.at) {
+      const seen = approved.get(a.planId);
+      if (!seen || a.at < seen) approved.set(a.planId, a.at);
+    }
+  return [...approved]
+    .flatMap(([plan, approvedAt]) => {
+      const tasks = data.tasks.filter((t) => t.planId === plan && !t.archived),
+        ends = tasks.map(finishedAt);
+      // A spec first approved after its work finished (a rewrite) has no
+      // delivery time to show.
+      const approved = Date.parse(approvedAt);
+      if (!tasks.length || ends.every((e) => e && !(Date.parse(e) > approved)))
+        return [];
+      const done = ends.filter((e): e is string => Boolean(e)),
+        readyAt =
+          done.length === tasks.length
+            ? (done.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ??
+              null)
+            : null;
+      return [
+        {
+          plan,
+          epic: epicOfPlan(data, plan)?.id ?? null,
+          approvedAt,
+          readyAt,
+          ms: Math.max(
+            0,
+            Date.parse(readyAt ?? new Date(now).toISOString()) -
+              Date.parse(approvedAt),
+          ),
+          tasks: tasks.length,
+          finished: done.length,
+        },
+      ];
+    })
+    .sort((a, b) => (a.approvedAt < b.approvedAt ? 1 : -1));
 }
 
 // The phases of one plan, for the Phase filter; none until a plan is picked.
@@ -1262,7 +1523,7 @@ function flowSeries(timings: Timing[], stops: Stop[], unit = "day") {
       const lead = tasks.reduce((sum, t) => sum + t.leadMs, 0),
         active = tasks.reduce((sum, t) => sum + t.activeMs, 0),
         stages = Object.fromEntries(
-          STAGES.map((s) => [
+          FLOW_STAGES.map((s) => [
             s,
             tasks.reduce((sum, t) => sum + (t.stages[s] ?? 0), 0),
           ]),

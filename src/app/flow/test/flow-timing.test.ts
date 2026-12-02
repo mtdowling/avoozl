@@ -6,10 +6,13 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import {
   commandName,
+  dropForeignToolSpans,
   flowPolicy,
   ingestToolRows,
   listSpans,
+  slowestStage,
   syncSpans,
+  taskTiming,
   toolStage,
 } from "../flow.ts";
 import { Operations } from "../../api/operations.ts";
@@ -454,4 +457,201 @@ test("flow.view computes lead time, flow efficiency and first-pass rate on read"
     narrow.tasks.map((x) => x.taskId),
     ["a"],
   );
+});
+
+test("waits come from check-run and start request records; the rest is unattributed", (t) => {
+  // Nearby inputs: uncovered time just before a check wait (not given to
+  // it), a canceled request, a verifier request, a delivery verification
+  // (no check run), and the time after the last span to the finish.
+  const { store } = setup(t);
+  const at = (min: number) =>
+    new Date(Date.parse("2026-11-12T10:00:00Z") + min * 60_000).toISOString();
+  const run = (n: number, queued: number, started: number) =>
+    store.put("flow_records", {
+      id: `check-run:a:${n}`,
+      kind: "check-run",
+      taskId: "a",
+      attempt: n,
+      state: "finished",
+      queuedAt: at(queued),
+      startedAt: at(started),
+    });
+  const ask = (
+    id: string,
+    role: string,
+    attempt: number,
+    from: number,
+    to: number,
+    state = "bound",
+  ) =>
+    store.put("session_requests", {
+      id,
+      kind: "start",
+      state,
+      request: { task: "a", role, attempt },
+      requestedAt: at(from),
+      completedAt: at(to),
+    });
+  run(1, 20, 45);
+  run(2, 75, 80);
+  ask("w1", "worker", 1, 4, 5);
+  ask("r1", "review:review", 1, 55, 65);
+  ask("w2", "worker", 2, 95, 100);
+  ask("x", "worker", 3, 120, 125, "canceled");
+  ask("v", "verifier", 1, 0, 60);
+  store.put("task_deliveries", {
+    id: "a",
+    taskId: "a",
+    verifications: [{ outcome: "accepted" }, { outcome: "accepted" }],
+  });
+  const put = (
+    id: string,
+    stage: string,
+    from: number,
+    to: number,
+    attempt: number | null = 1,
+    role: string | null = "worker",
+  ) =>
+    seedSpan(store, id, "a", attempt, role, stage, at(from), at(to), "events");
+  put("q", "queued", 0, 5, 1, null);
+  put("c", "coding", 5, 15);
+  put("k", "checks", 45, 55, 1, null);
+  put("r", "review", 65, 75, 1, "review:r");
+  put("k2", "checks", 80, 90, 1, null);
+  put("w", "rework", 100, 110, 2);
+  put("m", "merge", 110, 120, null, null);
+  store.mutate("finish", (data) => {
+    found(data.tasks.find((x) => x.id === "a")).integration = { at: at(130) };
+  });
+  const timing = taskTiming(store, found(store.read().tasks[0]));
+  const min = (stage: string) => timing.stages[stage] / 60_000;
+  assert.equal(timing.leadMs, 130 * 60_000);
+  assert.equal(min("check-wait"), 30, "25 + 5 from the two runs' records");
+  assert.equal(min("review-wait"), 10);
+  assert.equal(min("start-wait"), 6, "1 + 5; canceled and verifier skipped");
+  assert.equal(min("unattributed"), 20, "15-20, 90-95 and 120-130");
+  assert.equal(timing.checkRuns, 2, "verifications are no check runs");
+  assert.equal(timing.attempts, 2);
+  assert.deepEqual(slowestStage([timing])?.stage, "check-wait");
+});
+
+test("flow.view ages every open wait and times each spec from approval to ready", async (t) => {
+  // Nearby inputs: no finished task at all, a bound request, and a review
+  // that sent its verdict.
+  const { store, ops } = setup(t, { tasks: [leaf("a"), leaf("b")] });
+  const ago = (min: number) =>
+    new Date(Date.now() - min * 60_000).toISOString();
+  store.put("flow_records", {
+    id: "check-run:a:1",
+    kind: "check-run",
+    taskId: "a",
+    state: "queued",
+    queuedAt: ago(30),
+  });
+  store.put("session_requests", {
+    id: "r",
+    kind: "start",
+    state: "claimed",
+    request: { task: "b", role: "review:review", attempt: 1 },
+    requestedAt: ago(240),
+  });
+  store.put("session_requests", {
+    id: "w",
+    kind: "start",
+    state: "bound",
+    request: { task: "b", role: "worker", attempt: 1 },
+    requestedAt: ago(300),
+    completedAt: ago(299),
+  });
+  for (const [slot, kind] of [
+    ["r1", null],
+    ["r2", "done"],
+  ] as const)
+    store.put("session_bindings", {
+      id: slot,
+      slot,
+      taskId: "a",
+      role: "review:review",
+      attempt: 1,
+      source: "tick",
+      boundAt: ago(60),
+      ...(kind ? { report: { kind, at: ago(5) } } : {}),
+    });
+  store.put("approvals", { id: "ap", planId: "p", hash: "h1", at: ago(600) });
+  store.put("approvals", { id: "ap2", planId: "p", hash: "h2", at: ago(10) });
+  store.mutate("plan", (data) => {
+    for (const task of data.tasks) task.planId = "p";
+    found(data.tasks.find((x) => x.id === "a")).integration = { at: ago(1) };
+  });
+  type View = {
+    waiting: { taskId: string; stage: string; ageMs: number }[];
+    specs: { plan: string; readyAt: string | null; ms: number }[];
+  };
+  let view = await ops.execute<View>("flow.view", { window: 10 });
+  assert.deepEqual(
+    view.waiting.map((w) => [w.taskId, w.stage, Math.round(w.ageMs / 60_000)]),
+    [["b", "review-wait", 240]],
+    "a finished task's waits are not open",
+  );
+  store.mutate("unfinish", (data) => {
+    delete found(data.tasks.find((x) => x.id === "a")).integration;
+  });
+  view = await ops.execute<View>("flow.view", { window: 10 });
+  assert.deepEqual(
+    view.waiting.map((w) => [w.taskId, w.stage, Math.round(w.ageMs / 60_000)]),
+    [
+      ["b", "review-wait", 240],
+      ["a", "review", 60],
+      ["a", "check-wait", 30],
+    ],
+  );
+  const [spec] = view.specs;
+  assert.equal(spec.plan, "p");
+  assert.equal(spec.readyAt, null);
+  assert.equal(Math.round(spec.ms / 60_000), 600, "from the first approval");
+});
+
+test("stored tool spans from before the attempt's binding are dropped once", (t) => {
+  // Nearby inputs: the attempt's own tool span, another attempt's span
+  // and a second pass.
+  const { store } = setup(t);
+  const tool = (id: string, stage: string, from: string, to: string | null) =>
+    seedSpan(store, id, "a", 1, "worker", stage, from, to, "tool-calls");
+  tool(
+    "tool-calls:a:1:worker:start#start",
+    "coding",
+    "2026-11-12T10:00:00Z",
+    "2026-11-12T10:00:00Z",
+  );
+  tool("x1", "commands", "2026-11-12T06:00:00Z", "2026-11-12T09:59:00Z");
+  tool("x2", "tests", "2026-11-12T09:59:00Z", "2026-11-12T10:05:00Z");
+  tool("own", "coding", "2026-11-12T10:05:00Z", "2026-11-12T10:20:00Z");
+  seedSpan(
+    store,
+    "other",
+    "a",
+    2,
+    "worker",
+    "rework",
+    "2026-11-12T09:00:00Z",
+    "2026-11-12T09:10:00Z",
+    "events",
+  );
+  assert.equal(dropForeignToolSpans(store, listSpans(store)), true);
+  const left = listSpans(store, { taskId: "a" });
+  assert.deepEqual(left.map((s) => s.id).sort(), [
+    "other",
+    "own",
+    "tool-calls:a:1:worker:start#start",
+  ]);
+  const start = found(left.find((s) => s.id.endsWith("#start")));
+  assert.equal(
+    Date.parse(start.endedAt ?? ""),
+    Date.parse("2026-11-12T10:05:00Z"),
+  );
+  assert.equal(dropForeignToolSpans(store, listSpans(store)), false);
+  // The tick runs the same pass.
+  tool("x3", "commands", "2026-11-12T07:00:00Z", "2026-11-12T08:00:00Z");
+  syncSpans(store);
+  assert.ok(!listSpans(store, { taskId: "a" }).some((s) => s.id === "x3"));
 });

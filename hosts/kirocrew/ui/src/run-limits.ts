@@ -80,7 +80,7 @@ export const LIMITS = [
     fallback: 120,
     min: 10,
     max: 10080,
-    help: 'Median lead time over the last 10 tasks. Past it, or under a 50% first-pass rate, Avoozl adds a Needs you row naming the slowest stage and starts a retro.',
+    help: 'Median lead time over the last 10 tasks. Past it, at a p90 of 240 minutes or more, or at a first-pass rate of 50% or less, Avoozl adds a Needs you row naming the slowest stage and starts a retro.',
   },
   {
     key: 'retroEveryTasks',

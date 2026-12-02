@@ -341,7 +341,8 @@ the tick's receipt instead of `"ok"`:
   timer, so another runner never takes them. When a claimed task has had no
   session, report or delivery change for the repository's
   `claims.staleHours` (24 by default), the row names the task and its
-  delivery state.
+  delivery state, and one notice goes out. **Release** deletes the claim
+  branch and its leases, after a confirm, so the task is ready again.
 - **A start whose brief may not be sent.** A brief that reads as asking for a
   force push is never sent. The task stays ready, and the row says why until
   a brief for it passes.

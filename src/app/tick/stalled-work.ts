@@ -11,7 +11,11 @@ import type { Store } from "../store/store.ts";
 import { statusComplete } from "../../model.ts";
 import type { Task } from "../../types.ts";
 import type { Notice } from "./notifications.ts";
-import { DEFAULT_STALE_HOURS, claimsView } from "../workers/claims.ts";
+import {
+  DEFAULT_STALE_HOURS,
+  claimsView,
+  deleteClaimAction,
+} from "../workers/claims.ts";
 
 // After a restart the first reads land within a tick or two. Past this an
 // unread session holds only its own lane and task, not every new start.
@@ -240,10 +244,11 @@ export const idleNotice = (claim: IdleClaim) => ({
   title: `${claim.task} has not moved since ${claim.since}`,
   text: `This runner holds ${claim.branch}, but ${claim.task} has had no session, report or delivery change for over ${claim.hours} hours.${claim.state ? ` Its delivery is ${claim.state}.` : ""}`,
   resume:
-    "Open Needs you: the row for the session or step it waits on says what to do.",
+    "Open Needs you: the row for the session or step it waits on says what to do, and Release deletes the claim branch so the task is ready again.",
 });
 
-// One Needs you row per idle claim.
+// One Needs you row per idle claim, with Release: delete the claim branch
+// and its leases, so the task is ready again.
 export const idleNeedsYou = (store: Store, now = Date.now()) =>
   idleClaims(store, now).map((claim) => ({
     kind: "needs-human",
@@ -254,6 +259,7 @@ export const idleNeedsYou = (store: Store, now = Date.now()) =>
     title: `${claim.task} has not moved for ${Math.floor((now - Date.parse(claim.since)) / HOUR)} hours`,
     detail: `${idleNotice(claim).text} Avoozl keeps renewing the claim's lease, so no other runner takes it. ${idleNotice(claim).resume}`,
     openedAt: claim.since,
+    actions: [deleteClaimAction("Release", claim)],
   }));
 
 // The labeled pull requests the run gate holds (labeled-pulls.ts) until a

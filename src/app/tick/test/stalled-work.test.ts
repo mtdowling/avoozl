@@ -11,9 +11,11 @@ import {
   expireStuckStarts,
   takeSessionRequest,
 } from "../../sessions/session-requests.ts";
+import { queueNotifications } from "../notifications.ts";
 import {
   idleClaims,
   idleNeedsYou,
+  idleNotice,
   untakenNeedsYou,
   untakenStarts,
 } from "../stalled-work.ts";
@@ -173,6 +175,14 @@ test("an own claim with no session, report or delivery change past the bound is 
   assert.equal(row.id, "idle-claim:o/r:avoozl/s/a");
   assert.equal(row.title, "a has not moved for 29 hours");
   assert.match(row.detail, /Its delivery is done/);
+  assert.deepEqual(
+    row.actions.map((a) => [a.label, a.operation, a.input.branch]),
+    [["Release", "claim.delete", "avoozl/s/a"]],
+  );
+  assert.equal(row.actions[0].confirm.length, 1, "it asks first");
+  // The same idle claim notifies once however many ticks see it.
+  assert.equal(queueNotifications(store, idle.map(idleNotice)), 1);
+  assert.equal(queueNotifications(store, idleClaims(store).map(idleNotice)), 0);
   store.put("repositories", {
     id: "app",
     github: "o/r",
