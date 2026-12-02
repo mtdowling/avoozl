@@ -395,6 +395,29 @@ counts as approval. `reviewers: []` turns review off for the workspace or, under
 reviewer with review roles of your own, each with an `id`, `focus`, `agent`
 and `distinctFrom` rule.
 
+### Busy repositories
+
+Patches that wait together fall behind a base that keeps moving, and each
+one then needs a merge and another round of checks. Avoozl keeps that queue
+short. When a repository holds `landingQueueLimit` finished patches that wait
+on checks, review or landing, it starts no new work there. Its ready leaves
+stay in **Ready** and show why they wait. Other repositories keep starting
+work, and the tick starts again in the busy one when a patch lands.
+
+```json
+{
+  "delivery": {
+    "landingQueueLimit": 3
+  }
+}
+```
+
+The default is 3, and 0 turns the limit off. A repository's check runs go to
+the patch nearest landing first: a run on a head that landing merged the base
+into, then the patch with the most approvals on its commit, then the oldest
+run. `avoozl take` is your own order and ignores the limit.
+[Workflow 12.3](github-workflow.md#12-ready-tasks) holds the rule.
+
 ### Taking a task by hand
 
 `avoozl take TASK` holds one task for you while the tick runs the rest. It

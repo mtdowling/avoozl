@@ -183,27 +183,18 @@ test("the detached runner reads the workspace's check timeout", async (t) => {
   assert.match(found(run.checks)[0].notRun ?? "", /timed out after 1 s/);
 });
 
-test("a landing's run on its merged head goes before first checks queued earlier", async (t) => {
-  // Nearby input: two first checks keep their arrival order.
-  const { store, ops } = setup(t, {
-    tasks: [leaf("a"), leaf("b"), leaf("c")],
-  });
-  await workerDone(ops, "a", "w-a");
-  await workerDone(ops, "b", "w-b");
-  await workerDone(ops, "c", "w-c");
-  await tick(ops, ["w-a", "w-b", "w-c"]);
+// Queued runs of tasks a, b and c arrived at 10:00, 10:01 and 10:02.
+function stampArrival(store: Store) {
   const at = { a: "10:00", b: "10:01", c: "10:02" } as Record<string, string>;
   for (const queued of checkRuns(store))
     store.put("flow_records", {
       ...queued,
       queuedAt: `2026-12-01T${at[String(queued.taskId)]}:00.000Z`,
     });
-  // c's landing merged its base: its queued run is on that merged head.
-  const c = storedRow<Delivery>(store, "task_deliveries", "c");
-  store.put("task_deliveries", {
-    ...c,
-    rebases: [{ from: "x", to: c.commit, sameChange: true }],
-  });
+}
+
+// The tasks of the queued runs, in the order the checks ran them.
+async function drainOrder(store: Store) {
   const order: string[] = [];
   await drainCheckRuns(store, {
     run: async (_dir, argv, options) => {
@@ -219,7 +210,56 @@ test("a landing's run on its merged head goes before first checks queued earlier
       };
     },
   });
+  return order;
+}
+
+// Tasks a, b and c reported done, with their first checks queued in that order.
+async function threeQueued(t: TestContext) {
+  const { store, ops } = setup(t, {
+    tasks: [leaf("a"), leaf("b"), leaf("c")],
+  });
+  for (const id of ["a", "b", "c"]) await workerDone(ops, id, `w-${id}`);
+  await tick(ops, ["w-a", "w-b", "w-c"]);
+  stampArrival(store);
+  return store;
+}
+
+test("a landing's run on its merged head goes before first checks queued earlier", async (t) => {
+  // Nearby input: two first checks keep their arrival order.
+  const store = await threeQueued(t);
+  // c's landing merged its base: its queued run is on that merged head.
+  const c = storedRow<Delivery>(store, "task_deliveries", "c");
+  store.put("task_deliveries", {
+    ...c,
+    rebases: [{ from: "x", to: c.commit, sameChange: true }],
+  });
+  const order = await drainOrder(store);
   assert.deepEqual(order, ["c", "a", "b"]);
+});
+
+test("the next check slot goes to the patch nearest landing", async (t) => {
+  // Nearby inputs: no approvals (arrival order, as above), approvals on a
+  // commit other than the run's (not counted).
+  const store = await threeQueued(t);
+  const approve = (id: string, commits: string[]) => {
+    const row = storedRow<Delivery>(store, "task_deliveries", id);
+    store.put("task_deliveries", {
+      ...row,
+      verifications: commits.map((commit, n) => ({
+        role: `review:r${n}`,
+        commit,
+        outcome: "accepted",
+        checks: [],
+      })),
+    });
+  };
+  const commitOf = (id: string) =>
+    storedRow<Delivery>(store, "task_deliveries", id).commit ?? "";
+  approve("b", [commitOf("b")]);
+  approve("c", [commitOf("c"), commitOf("c"), "stale"]);
+  approve("a", ["stale"]);
+  const order = await drainOrder(store);
+  assert.deepEqual(order, ["c", "b", "a"]);
 });
 
 test("a failing check fails the writer's attempt, with a short redacted tail", async (t) => {

@@ -1257,6 +1257,80 @@ Then
 
 - Probe `push` is `{"holder":"accepted"}`.
 
+### A full queue defers claims there and the claim goes to a repository with capacity
+
+Rules: [12.3](github-workflow.md#12-ready-tasks), [13.1](github-workflow.md#13-next-task). Case: `claim-queue-full`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `alpha` is assigned to `acme-alice`.
+- The issue of spec `beta` is assigned to `acme-alice`.
+- `repositories` is `["app","docs"]`.
+- `queueLimit` is `3`.
+- `queues` is `{"app":3,"docs":0}`.
+
+The tasks of `alpha`:
+
+```markdown
+- [ ] `a-1` Read the token table
+- [ ] `a-2` Report unknown tokens
+```
+The tasks of `beta`:
+
+```markdown
+- [ ] `b-1` Write the release notes
+```
+
+When
+
+- The runner answers `ready`, `waiting`, `claim`.
+
+Then
+
+- The ready tasks are `alpha/a-1`, `beta/b-1`.
+- The ready tasks the runner defers are `alpha/a-1`.
+- Probe `claim` is `{"branch":"avoozl/beta/b-1","base":"main","mergeBase":false}`.
+
+### A full queue defers claims there and the claim goes to a repository with capacity: a landed patch opens capacity
+
+Rules: [12.3](github-workflow.md#12-ready-tasks), [13.1](github-workflow.md#13-next-task). Case: `claim-queue-full/capacity-opens`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `alpha` is assigned to `acme-alice`.
+- The issue of spec `beta` is assigned to `acme-alice`.
+- `repositories` is `["app","docs"]`.
+- `queueLimit` is `3`.
+- `queues` is `{"app":2,"docs":0}`.
+
+The tasks of `alpha`:
+
+```markdown
+- [ ] `a-1` Read the token table
+- [ ] `a-2` Report unknown tokens
+```
+The tasks of `beta`:
+
+```markdown
+- [ ] `b-1` Write the release notes
+```
+
+When
+
+- The runner answers `ready`, `waiting`, `claim`.
+
+Then
+
+- The ready tasks are `alpha/a-1`, `beta/b-1`.
+- The runner defers no ready task.
+- Probe `claim` is `{"branch":"avoozl/alpha/a-1","base":"main","mergeBase":false}`.
+
 ### A claim does not tick when the approved task text changed after its lease
 
 Rules: [7.3](github-workflow.md#7-approval), [15.10](github-workflow.md#15-claims). Case: `claim-revision-changed`.
@@ -5075,8 +5149,15 @@ Then
 - [Landing closes a labeled issue only after the issue is checked again: labeled again after its work started](#landing-closes-a-labeled-issue-only-after-the-issue-is-checked-again-labeled-again-after-its-work-started)
 - [A runner claims only a ready task](#a-runner-claims-only-a-ready-task)
 
+### Rule 12.3
+
+- [A full queue defers claims there and the claim goes to a repository with capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity)
+- [A full queue defers claims there and the claim goes to a repository with capacity: a landed patch opens capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity-a-landed-patch-opens-capacity)
+
 ### Rule 13.1
 
+- [A full queue defers claims there and the claim goes to a repository with capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity)
+- [A full queue defers claims there and the claim goes to a repository with capacity: a landed patch opens capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity-a-landed-patch-opens-capacity)
 - [An untagged group inside a parallel group runs in order](#an-untagged-group-inside-a-parallel-group-runs-in-order)
 - [A parallel group's children are ready together, in file order](#a-parallel-groups-children-are-ready-together-in-file-order)
 - [On a tie in waiting tasks, the longer chain goes first](#on-a-tie-in-waiting-tasks-the-longer-chain-goes-first)

@@ -381,6 +381,7 @@ export interface DeliveryPolicy {
   paceLeadMinutes: number;
   retroEveryTasks: number;
   reviewRounds: number;
+  landingQueueLimit: number;
   agent: string;
   model?: string;
   reviewerLanes?: number;
@@ -466,6 +467,7 @@ export const DELIVERY_DEFAULTS = Object.freeze({
   paceLeadMinutes: 120,
   retroEveryTasks: 10,
   reviewRounds: 3,
+  landingQueueLimit: 3,
   agent: "kirocrew-worker",
 });
 
@@ -501,6 +503,7 @@ const DELIVERY_LIMITS = Object.freeze({
   paceLeadMinutes: [10, 10080],
   retroEveryTasks: [0, 1000],
   reviewRounds: [1, 10],
+  landingQueueLimit: [0, 50],
 });
 export const DELIVERY_KEYS = Object.freeze([
   ...Object.keys(DELIVERY_LIMITS),

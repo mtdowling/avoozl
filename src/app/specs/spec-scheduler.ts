@@ -17,6 +17,7 @@ import { listSessionBindings } from "../sessions/session-bindings.ts";
 import { unblockCounts } from "./ranking.ts";
 import { digest } from "../../model.ts";
 import { planningIdentity } from "../github/github-marker.ts";
+import { congestedRepositories } from "../delivery/landing-congestion.ts";
 import type { Store } from "../store/store.ts";
 import type { Snapshot, Task } from "../../types.ts";
 
@@ -42,17 +43,21 @@ const rankOf = (task: Task) => task.rank ?? task.labelRank ?? 1000;
 const plural = (n: number) => `${n} task${n === 1 ? "" : "s"}`;
 
 // `candidates`: ready tasks in dispatch order. `pinned`: ids a person put first. `baseOf(repository)`: its base branch.
-// Returns {order, held: Map(id -> reason), notes: Map(id -> reason)}.
+// `congested`: repositories whose review or landing queue is full, with the
+// reason; their ready leaves are deferred, not held: they stay ready and wait.
+// Returns {order, held, deferred, notes}, each a Map(id -> reason).
 export function scheduleReady({
   data,
   candidates,
   pinned = new Set(),
   baseOf = () => "main",
+  congested = new Map(),
 }: {
   data: Snapshot;
   candidates: Task[];
   pinned?: Set<string>;
   baseOf?: (repository: string | null) => string;
+  congested?: Map<string, string>;
 }) {
   const byId = new Map(data.tasks.map((task) => [task.id, task])),
     counts = unblockCounts(
@@ -63,6 +68,7 @@ export function scheduleReady({
     ),
     unblocks = (task: Task) => counts.get(task.id) ?? 0,
     held = new Map<string, string>(),
+    deferred = new Map<string, string>(),
     notes = new Map<string, string>();
   // Ranking: inside each run of equal rank, more unblocked first. Each
   // pinned task is a run of its own, so pins keep their order.
@@ -110,9 +116,18 @@ export function scheduleReady({
         `Waits for ${waits.map((t) => t.id).join(", ")} to land: verified on a working branch this task does not build on.`,
       );
   }
+  // Deferral (workflow v1 §12.3): a full repository takes no new claim, and
+  // the leaves of repositories taking claims keep their §13 order.
+  for (const task of order) {
+    const reason = congested.get(taskRepository(task) ?? "");
+    if (reason && !held.has(task.id)) deferred.set(task.id, reason);
+  }
   return {
-    order: order.filter((task) => !held.has(task.id)).map((task) => task.id),
+    order: order
+      .filter((task) => !held.has(task.id) && !deferred.has(task.id))
+      .map((task) => task.id),
     held,
+    deferred,
     notes,
   };
 }
@@ -124,7 +139,12 @@ export function scheduleHolds(
   {
     github = null,
     skip = new Set(),
-  }: { github?: unknown; skip?: Set<string> } = {},
+    landingQueueLimit = 0,
+  }: {
+    github?: unknown;
+    skip?: Set<string>;
+    landingQueueLimit?: number;
+  } = {},
 ) {
   const data = store.read(),
     repositories = new Map(
@@ -143,8 +163,12 @@ export function scheduleHolds(
       }),
       pinned: new Set([...lineFirstIds(store), ...startNowIds(store)]),
       baseOf: (id) => (id && repositories.get(id)?.baseBranch) || "main",
+      congested: congestedRepositories(store, landingQueueLimit),
     });
-  return { ...result, skip: new Set(result.held.keys()) };
+  return {
+    ...result,
+    skip: new Set([...result.held.keys(), ...result.deferred.keys()]),
+  };
 }
 
 // An opaque name for a task on a public surface: salted with the workspace

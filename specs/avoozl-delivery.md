@@ -23,6 +23,16 @@ isolation, recovery, who merges, the coding loop, landing and base ticks.
    its reviewer sessions (default 1). `.avoozl.json`'s `lanes` SHALL count only
    when the machine file sets none, and a host `maxConcurrentRuns` never.
 4. Each worker SHALL use its own worktree on its claim branch.
+5. Before claiming, Avoozl SHALL check each repository's downstream capacity:
+   the finished patches that wait on checks, review or landing. At
+   `delivery.landingQueueLimit` of them (default 3; 0 turns it off) the
+   repository takes no new claim. Its ready leaves SHALL stay ready and show why
+   they wait, other repositories SHALL keep starting work with the ranking of
+   workflow v1 §13 across them, and the tick SHALL reconsider a waiting leaf
+   when a patch lands. `avoozl take` is a person's order and ignores the limit.
+6. A repository's check slot SHALL go to the run nearest landing: a run on a
+   head that landing merged the base into, then the patch with the most
+   approvals on its commit, then the oldest run.
 
 #### Requirement 7: Verification, integration, and dependent release
 
