@@ -223,6 +223,25 @@ test("the tick's line watch asks the check runner for its runs and judges them o
   assert.equal(JSON.stringify(lineRuns(s.store)), before);
 });
 
+test("one line watch asks for every check of a new head at once", async (t) => {
+  const s = setup(t, [leaf("a1"), leaf("c2")]);
+  s.store.put("repositories", {
+    ...storedRow(s.store, "repositories", "app"),
+    checks: [
+      ["node", "check.mjs"],
+      ["node", "check.mjs", "again"],
+    ],
+  });
+  s.integrated(s.land("c2", "c2.txt"));
+  await watchLine(s.store, s.config, { run: deferredLineRun(s.store) });
+  const head = s.land("a1", "a1.txt");
+  await watchLine(s.store, s.config, { run: deferredLineRun(s.store) });
+  assert.deepEqual(
+    lineRuns(s.store).map((r) => [r.commit, r.wants.length]),
+    [[head, 2]],
+  );
+});
+
 test("the runner runs one line check at a time, so a task's checks are not held behind them all", async (t) => {
   // Nearby inputs: a second queued line run, left for the next call, and
   // an empty queue, which runs nothing.
@@ -529,6 +548,41 @@ function rejected(s: ReturnType<typeof setup>, taskId: string) {
   return commit;
 }
 
+test("a task's base check runs in the check runner, and the line watch keeps it queued", async (t) => {
+  const s = setup(t, [leaf("old"), leaf("a1"), leaf("c2")]);
+  s.land("old", "broken");
+  rejected(s, "a1");
+  const judge = () =>
+    judgeBaseFailures(s.store, s.config, {
+      run: deferredLineRun(s.store, Date.now(), { pinned: true }),
+    });
+  await judge();
+  type Row = { verifications: { outcome: string }[] };
+  assert.equal(
+    storedRow<Row>(s.store, "task_deliveries", "a1").verifications[0].outcome,
+    "rejected",
+    "nothing is written before the run",
+  );
+  assert.deepEqual(
+    lineRuns(s.store).map((r) => [r.state, r.pinned]),
+    [["queued", true]],
+  );
+  // The line watch asks for a newer head; the base's run stays queued.
+  s.integrated(s.land("c2", "c2.txt"));
+  await watchLine(s.store, s.config, {
+    run: deferredLineRun(s.store, Date.now() + 1000),
+  });
+  assert.equal(lineRuns(s.store).filter((r) => r.pinned).length, 1);
+  for (let pass = 0; pass < 3; pass++) {
+    await drainCheckRuns(s.store);
+    await judge();
+  }
+  assert.equal(
+    storedRow<Row>(s.store, "task_deliveries", "a1").verifications[0].outcome,
+    "held",
+  );
+});
+
 test("a base failure of a check that never passed on main holds the task and stops nothing", async (t) => {
   const s = setup(t, [leaf("old"), leaf("a1")]);
   // Integrated long ago; the check has never been seen green here.
@@ -575,6 +629,35 @@ test("a base failure of a check that never passed on main holds the task and sto
     storedRow<typeof held>(s.store, "task_deliveries", "a1").verifications[0]
       .released,
   );
+});
+
+test("a new stop makes its own fix task when the last one was archived", async (t) => {
+  const s = setup(t, [leaf("a1"), leaf("c2")]);
+  s.store.mutate("Add an archived fix task", (data) => {
+    data.tasks.push({
+      ...leaf("old.fix-1"),
+      flowFix: { stop: "s0" },
+      archivedAt: "2026-11-25T03:54:59Z",
+    });
+  });
+  s.store.put("flow_stops", {
+    id: "s0",
+    repositoryId: "app",
+    check: "node check.mjs",
+    branch: "main",
+    scope: "dependents",
+    openedAt: "2026-11-24T00:00:00Z",
+    closedAt: "2026-11-25T00:00:00Z",
+    fixTaskId: "old.fix-1",
+  });
+  s.integrated(s.land("c2", "c2.txt"));
+  await watchLine(s.store, s.config);
+  s.land("a1", "broken");
+  await watchLine(s.store, s.config);
+  const stop = s.store
+    .list<LineStop>("flow_stops")
+    .find((x) => x.id !== "s0" && !x.closedAt);
+  assert.equal(found(stop).fixTaskId, "a1.fix-1");
 });
 
 test("an open stop on a check that never passed on main closes, and its unstarted fix task goes", async (t) => {

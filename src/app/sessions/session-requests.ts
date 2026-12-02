@@ -1,6 +1,13 @@
-// Durable, executor-neutral starts and messages. A claim never expires by age.
+// Durable, executor-neutral starts and messages. A start claim that never
+// binds a session goes back to pending after CLAIM_EXPIRY_MS
+// (expireStuckStarts); a send claim never expires by age.
 import { createHash, randomUUID } from "node:crypto";
 import { canonical, fail, type Store } from "../store/store.ts";
+import { recordActivity } from "../store/activity-log.ts";
+
+// Opening a session takes seconds; a start claimed this long ago that bound
+// nothing was lost by its consumer (a restart, a dropped call).
+export const CLAIM_EXPIRY_MS = 10 * 60_000;
 
 // A start or send as the executor reads it.
 export type SessionRequest = {
@@ -35,6 +42,8 @@ export type RequestRow = {
   intent?: unknown;
   claim?: { token: string; consumer: string; claimedAt: string };
   reason?: string;
+  // How many times a claim on this start expired unbound.
+  expired?: number;
   slot?: string;
   completedAt?: string;
   [key: string]: unknown;
@@ -220,6 +229,50 @@ export function enqueueSessionRequests(
       }),
     };
   });
+}
+
+// Put back each start claimed over CLAIM_EXPIRY_MS ago that bound no
+// session, so the next consumer takes it, with an Activity row saying why.
+// A start whose session is bound after all is marked bound. Its old claim
+// token stops working. Returns the IDs put back.
+export function expireStuckStarts(store: Store, now = Date.now()) {
+  if (store.readOnly) return [];
+  const back: string[] = [];
+  store.transaction(() => {
+    for (const row of queued(store)) {
+      if (row.kind !== "start" || row.state !== "claimed" || !row.claim)
+        continue;
+      const since = Date.parse(row.claim.claimedAt);
+      if (!(now - since > CLAIM_EXPIRY_MS)) continue;
+      const { claim, ...rest } = row;
+      if (hasStartBinding(store, row.request)) {
+        store.put("session_requests", { ...rest, state: "bound" });
+        continue;
+      }
+      const expired = (row.expired ?? 0) + 1,
+        reason = `${claim.consumer} claimed it at ${claim.claimedAt} and opened no session`;
+      store.put("session_requests", {
+        ...rest,
+        state: "pending",
+        expired,
+        reason,
+      });
+      back.push(row.id);
+      const { task, role } = row.request;
+      try {
+        recordActivity(store, {
+          source: "tick",
+          actor: "avoozl",
+          kind: "start.expired",
+          summary: `Avoozl asked again for the ${role} session of ${task}: ${reason}.`,
+          key: `start.expired:${row.id}:${expired}`,
+        });
+      } catch {
+        // Activity is advisory; the request is pending again either way.
+      }
+    }
+  });
+  return back;
 }
 
 // The caller supplies a server-owned executor/consumer, never a request field.

@@ -88,6 +88,13 @@ function workingTasks(root: string, name: string) {
   );
 }
 
+// The IDs ticked [x] in the spec's task list as the checkout at `root`
+// holds it, or null when it has none.
+export function tickedIn(root: string, name: string) {
+  const found = workingTasks(root, name);
+  return found && new Set(ticksOf(name, found.text).ticked.keys());
+}
+
 async function writeTick(root: string, relative: string, text: string) {
   fs.writeFileSync(path.join(root, relative), text);
   await git(root, ["add", relative]);

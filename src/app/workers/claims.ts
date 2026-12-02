@@ -92,6 +92,15 @@ export interface Lease {
   // lines, or null when the message names none.
   task?: string | null;
   done?: string[];
+  // The later members of a serial run (workflow rule 23.5), in order.
+  members?: LeaseMember[];
+}
+// One later member of a serial run, as its `Member:` block records it: the
+// ID as the spec writes it, the task text and its done bullets.
+export interface LeaseMember {
+  id: string;
+  task: string;
+  done: string[];
 }
 // The `Wait:` and `Reason:` lines of a lease commit (stalled-workers
 // §D9.2): a timed wait's wake time in UTC and what it waits for.
@@ -127,6 +136,8 @@ type ClaimTask = { id: string; planId?: string };
 type LeaseTask = ClaimTask &
   Partial<Pick<Task, "title" | "labeledIssue" | "labeledPull">> & {
     acceptance?: unknown;
+    // The run's later members, in order (rule 23.5).
+    members?: LeaseTask[];
   };
 // A repository, as far as claims read it.
 type ClaimRepository = Pick<Repository, "id"> & {
@@ -163,7 +174,7 @@ const refTask = (task: ClaimTask) => {
     written = task.id.slice(prefix.length);
   return task.id.startsWith(prefix) && namespaced(written) ? written : task.id;
 };
-const taskOfRef = (spec: string, written: string) =>
+export const taskOfRef = (spec: string, written: string) =>
   namespaced(written) ? `${spec}.${written}` : written;
 
 export const claimBranch = (task: ClaimTask) =>
@@ -703,6 +714,7 @@ export async function claimFirst<
       lease = await takeLease(github, repository.github, task, generation, {
         head,
         start: head,
+        members: membersOf(task),
         signer: await leaseSigner(repository.root),
       });
     if (!lease) fail(`Another runner took the lease on ${branch} first.`, 409);
@@ -802,6 +814,16 @@ function feedbackOf(lines: string[]) {
       : [];
   });
 }
+// A lease message's lines as the first member's, then one block per later
+// member, each starting at its `Member:` line (rule 23.5).
+function splitMembers(lines: string[]) {
+  const blocks: string[][] = [[]];
+  for (const line of lines) {
+    if (line.startsWith("Member: ")) blocks.push([]);
+    blocks[blocks.length - 1].push(line);
+  }
+  return blocks;
+}
 // `message` with its lines that `kind` matches replaced by `added`, where
 // the old ones stood, or after the rule 15.1 lines (start and task text),
 // or after the line `after` matches when there is one.
@@ -811,15 +833,15 @@ function withLines(
   added: string[],
   after = /^(Start|Task|Done): /,
 ) {
-  const lines = message.trimEnd().split("\n"),
-    first = lines.findIndex((line) => kind.test(line)),
-    kept = lines.filter((line) => !kind.test(line)),
+  const [head, ...members] = splitMembers(message.trimEnd().split("\n")),
+    first = head.findIndex((line) => kind.test(line)),
+    kept = head.filter((line) => !kind.test(line)),
     at =
       first >= 0
         ? first
         : kept.findLastIndex((line) => after.test(line)) + 1 || kept.length;
   kept.splice(at, 0, ...added);
-  return kept.join("\n");
+  return [...kept, ...members.flat()].join("\n");
 }
 const FEEDBACK_LINE = /^Feedback: /;
 const WAIT_LINE = /^(Wait|Reason): /;
@@ -866,7 +888,13 @@ export function leaseMessage(
     start,
     runner,
     feedback = [],
-  }: { start: string; runner?: string | null; feedback?: FeedbackMark[] },
+    members = [],
+  }: {
+    start: string;
+    runner?: string | null;
+    feedback?: FeedbackMark[];
+    members?: LeaseMember[];
+  },
 ) {
   const issue = task.labeledIssue,
     pull = task.labeledPull;
@@ -886,8 +914,24 @@ export function leaseMessage(
           `Pull #${pull.number} label event ${pull.event.id} head ${pull.head.sha}`,
         ]
       : []),
+    ...memberLines(members),
   ].join("\n");
 }
+
+const memberLines = (members: LeaseMember[]) =>
+  members.flatMap((member) => [
+    `Member: ${member.id}`,
+    `Task: ${member.task}`,
+    ...member.done.map((done) => `Done: ${done}`),
+  ]);
+
+// The `Member:` blocks a run's later members write (rule 23.5).
+const membersOf = (task: LeaseTask): LeaseMember[] =>
+  (task.members ?? []).map((member) => ({
+    id: refTask(member),
+    task: leaseTitle(member),
+    done: leaseDone(member),
+  }));
 
 // The task text a lease records (rule 15.10): its title and acceptance
 // bullets, each on one line.
@@ -906,7 +950,7 @@ export const leaseTextChanged = (
 
 // What a lease or release commit's message names.
 export function parseLease(message: string | null | undefined) {
-  const lines = String(message ?? "").split("\n"),
+  const [lines, ...blocks] = splitMembers(String(message ?? "").split("\n")),
     value = (key: string) =>
       lines
         .find((line) => line.startsWith(`${key}: `))
@@ -924,11 +968,25 @@ export function parseLease(message: string | null | undefined) {
       .filter((line) => line.startsWith("Done: "))
       .map((line) => line.slice(6).trim()),
     ...(feedback.length ? { feedback } : {}),
+    ...(blocks.length ? { members: blocks.map(memberOfBlock) } : {}),
     ...(until && reason && Number.isFinite(Date.parse(until))
       ? { wait: { until, reason } }
       : {}),
   };
 }
+
+// One `Member:` block as a run member.
+const memberOfBlock = (block: string[]): LeaseMember => ({
+  id: block[0].slice(8).trim(),
+  task:
+    block
+      .find((line) => line.startsWith("Task: "))
+      ?.slice(6)
+      .trim() ?? "",
+  done: block
+    .filter((line) => line.startsWith("Done: "))
+    .map((line) => line.slice(6).trim()),
+});
 
 // A child of `parent` with the same tree and `message(parent's message)`:
 // a lease, renewal, release or takeover commit. Returns its sha.
@@ -966,11 +1024,13 @@ export async function takeLease(
     start,
     signer,
     feedback,
+    members,
   }: {
     head: string;
     start: string;
     signer?: Signer;
     feedback?: FeedbackMark[];
+    members?: LeaseMember[];
   },
 ) {
   const ref = leaseRef(task, generation),
@@ -984,6 +1044,7 @@ export async function takeLease(
               start,
               runner: signer?.runner,
               feedback,
+              members,
             }),
           signer?.author,
         )
@@ -1103,6 +1164,33 @@ export async function renewWait(
   return lease;
 }
 
+// Shorten a run (rule 23.10): renew this runner's lease on `taskId` with the
+// `Member:` blocks of `members` only, so the lease ref still moves as a
+// fast-forward. Refuses as renewFeedback does.
+export async function renewMembers(
+  store: ReadStore,
+  github: ClaimGitHub,
+  repository: string,
+  taskId: string,
+  members: LeaseMember[],
+  now = Date.now(),
+) {
+  await renewOwnLease(
+    store,
+    github,
+    repository,
+    taskId,
+    (message) => ({
+      message: [
+        ...splitMembers(message.trimEnd().split("\n"))[0],
+        ...memberLines(members),
+      ].join("\n"),
+      cached: { members },
+    }),
+    now,
+  );
+}
+
 // Renew this runner's newest lease on `taskId` with the message `edit`
 // makes from the old one, and cache the lease with `edit`'s fields.
 async function renewOwnLease(
@@ -1181,11 +1269,13 @@ export async function resumeClaim(
   const generation = (newest?.generation ?? 0) + 1,
     start = claim.lease?.start ?? head,
     feedback = claim.lease?.feedback ?? [],
+    members = claim.lease?.members ?? [],
     ref = await takeLease(github, repository, task, generation, {
       head,
       start,
       signer,
       feedback,
+      members,
     });
   if (!ref) return null;
   return {
@@ -1197,6 +1287,7 @@ export async function resumeClaim(
       runner: signer.runner,
       start,
       ...(feedback.length ? { feedback } : {}),
+      ...(members.length ? { members } : {}),
     },
     head: await pushTakeover(github, repository, claim.branch, signer.author),
   };

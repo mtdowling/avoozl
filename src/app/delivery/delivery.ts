@@ -6,8 +6,13 @@ import { commitSubject } from "../landing/landing-config.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
 import { briefCell } from "../workers/worker-briefs.ts";
 import { cliCommand } from "../workers/report-command.ts";
-import { repositoryExecutor } from "../executors/process.ts";
-import { allowedShell, resolveRoles, roleRun } from "../agents/role-table.ts";
+import { type BindingQuota, repositoryExecutor } from "../executors/process.ts";
+import {
+  allowedShell,
+  harnessExecutor,
+  resolveRoles,
+  roleRun,
+} from "../agents/role-table.ts";
 import { feedbackHead, PERSON_MESSAGE_HEAD } from "../sessions/session-send.ts";
 import {
   kirocrewDetachedSession,
@@ -19,7 +24,21 @@ import { hasPendingSpecDependencies } from "../../spec-dependencies.ts";
 // messages sessions. Nothing here opens a session or replaces one.
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { claimBranch, claimOf, heldTaskIds } from "../workers/claims.ts";
+import { issueReportToken } from "../workers/report-match.ts";
+import {
+  claimBranch,
+  claimOf,
+  heldTaskIds,
+  type ClaimGitHub,
+  type LeaseMember,
+} from "../workers/claims.ts";
+import { reportRun } from "../workers/serial-run-report.ts";
+import {
+  boxStart,
+  runHold,
+  runMembers,
+  runNotes,
+} from "../workers/serial-runs.ts";
 import { fail } from "../store/store.ts";
 import type { Store } from "../store/store.ts";
 import type { Snapshot, Task } from "../../types.ts";
@@ -71,7 +90,8 @@ import {
   syncBase,
 } from "../landing/pr-landing.ts";
 import { isDirectLanding, queueDirect } from "../landing/direct-landing.ts";
-import { withdrawLanding } from "../landing/landing-queue.ts";
+import { landingSpecOf } from "../specs/labeled-issues.ts";
+import { landingQueue, withdrawLanding } from "../landing/landing-queue.ts";
 import { integrationBranchOf } from "../epics/integration-branch.ts";
 import { specBase } from "../specs/spec-base.ts";
 import { labelHolds, stoppedSpecIds } from "../specs/label-filters.ts";
@@ -117,12 +137,17 @@ const planLanes = (
       }
     : null;
 // A start's lane fields: its lane, and the lane's Kiro Crew folder.
+// `fresh` starts a new session even on the lane's own task.
 const laneFields = (
   lane: ReturnType<typeof pickLane> | null,
   work: { task: string; role?: string },
+  fresh = false,
 ) =>
   lane
-    ? { lane: laneRequest(lane, work), ...kirocrewLaneSession(lane.workspace) }
+    ? {
+        lane: laneRequest(lane, work, fresh),
+        ...kirocrewLaneSession(lane.workspace),
+      }
     : {};
 
 const REPORT_KINDS = ["progress", "done", "blocked", "question", "wait"];
@@ -209,6 +234,24 @@ export interface Woken {
   at: string;
   by: "person" | "time";
 }
+// An attempt that runs on the fallback harness because `from` hit its usage
+// limit (stalled-workers §D8).
+export interface Fallback {
+  from: string;
+  harness: string;
+  at: string;
+}
+export interface DeliveryQuota {
+  at: string;
+  slot: string;
+  attempt: number;
+  primary: string;
+  resetAt?: string;
+  onFallback?: boolean;
+  head?: string;
+  fallback?: string;
+  refusal?: string;
+}
 export interface DeliveryAttempt {
   attempt: number;
   slot?: string;
@@ -269,6 +312,16 @@ export interface Delivery {
   // The last wake (§D9.3): the wait it ended, when, and whether a person or
   // the wake time woke it. The woken attempt's brief quotes it.
   woken?: Woken;
+  // A quota limit that ended the newest attempt (stalled-workers §D8): when,
+  // its session, the worker's own harness, the reset time, whether the
+  // attempt already ran on the fallback, the worktree's head, and for the
+  // view the fallback and why it may not run.
+  quota?: DeliveryQuota;
+  // Quota retries and fallbacks since the last progress (SW7.6): how many,
+  // and when the last opened with which head and the primary's reset time.
+  quotaTries?: { count: number; at?: string; head?: string; resetAt?: string };
+  // The fallback attempt the planner opens next (§D8).
+  fallbackNext?: Fallback & { attempt: number; head?: string };
   rebases?: unknown[];
   updatedAt?: string;
   [key: string]: unknown;
@@ -1132,16 +1185,19 @@ async function checkReview(
 
 // plans_report: progress, done (with its commit), blocked, or question, from
 // the session bound to the task's newest attempt and from no one else.
-export async function reportSession(
+async function reportOne(
   store: Store,
   input: Record<string, unknown> = {},
   caller: unknown = null,
-  {
-    flow = null,
-    policy = null,
-  }: { flow?: unknown; policy?: unknown; local?: boolean } = {},
+  options: {
+    flow?: unknown;
+    policy?: unknown;
+    local?: boolean;
+    github?: ClaimGitHub | null;
+  } = {},
 ) {
-  const own = callerSlot(caller);
+  const { policy = null } = options,
+    own = callerSlot(caller);
   if (!own) {
     // Kept so the quiet notice can name the cause: a worker that reports
     // without an identity reads as quiet to the tick.
@@ -1183,8 +1239,6 @@ export async function reportSession(
     binding = bindings.find((b) => slotKey(b.slot) === own);
   if (!binding || binding.taskId !== task.id)
     fail("Only the session bound to this task may report on it.", 403);
-  if (kind === "wait" && binding.role !== "worker")
-    fail("Only a worker reports wait.");
   // A done report stands for one commit (doneCommit).
   const commit =
     kind === "done"
@@ -1284,6 +1338,30 @@ export async function reportSession(
     return { binding: next, report, changed: true };
   });
   return result;
+}
+
+// plans_report, or a report for a member of the run its task starts (rule
+// 23.9).
+export async function reportSession(
+  store: Store,
+  input: Record<string, unknown> = {},
+  caller: unknown = null,
+  options: Parameters<typeof reportOne>[3] = {},
+) {
+  if (input.member === undefined)
+    return reportOne(store, input, caller, options);
+  const own = callerSlot(caller),
+    task = findTask(store, input.taskId),
+    binding = listSessionBindings(store).find((b) => slotKey(b.slot) === own);
+  if (!binding || binding.taskId !== task.id)
+    fail("Only the session bound to this task may report on it.", 403);
+  if (binding.role !== "worker")
+    fail("Only a worker reports on a run's members.", 403);
+  return reportRun(store, options.github, input, {
+    task,
+    attempt: binding.attempt,
+    report: (next) => reportOne(store, next, caller, options),
+  });
 }
 
 // A wait report's wake time (SW6.1, §D9.1), in UTC: an ISO 8601 time with a
@@ -1388,6 +1466,13 @@ export const previousAttemptEnded = (
 export const statusRead = (binding: { source?: string; relay?: unknown }) =>
   binding.source === "tick" && !binding.relay;
 
+// Whether a task's newest worker attempt passed the guard (§D2): a session
+// the tick reads must have ended before another attempt opens.
+export function newestAttemptEnded(store: Store, taskId: string, now: number) {
+  const binding = lastWorker(store, taskId);
+  return !binding || !statusRead(binding) || previousAttemptEnded(binding, now);
+}
+
 export const liveAttempt = (
   binding: Pick<SessionBinding, "interrupted" | "status" | "report">,
 ) =>
@@ -1409,6 +1494,14 @@ function outcomeOf(binding: SessionBinding) {
       cause: "waiting: " + binding.report.text,
       until: binding.report.until,
     };
+  // A quota limit ended it (SW7.4): it counts against no retry (SW7.6).
+  const quota = binding.quota as BindingQuota | undefined;
+  if (quota && !quota.running && FINAL_STATUSES.has(binding.status ?? ""))
+    return {
+      outcome: "quota",
+      cause: `quota: ${quota.harness} hit its usage limit`,
+      ...(quota.resetAt ? { resetAt: quota.resetAt } : {}),
+    };
   if (FINAL_STATUSES.has(binding.status ?? ""))
     return {
       outcome: "failed",
@@ -1419,7 +1512,9 @@ function outcomeOf(binding: SessionBinding) {
 
 // Failed attempts since the last time a person chose to retry (retryDelivery).
 // A resume of a vanished chat (R88.4) costs nothing: it has its own bound,
-// and so does a review round (`reviewRounds`).
+// and so does a review round (`reviewRounds`). An attempt a quota limit
+// ended is `quota`, not `failed`, and counts against `continueAttempts`
+// instead (SW7.6).
 const failuresSince = (delivery: Delivery, attempts: DeliveryAttempt[]) =>
   attempts
     .slice(delivery.retryFrom || 0)
@@ -1434,7 +1529,7 @@ const reviewRoundsSince = (delivery: Delivery, attempts: DeliveryAttempt[]) =>
 // `dismiss: [{finding, reason}]` closes open review findings by reference
 // (R37.6), recorded with who dismissed them.
 // HEAD of the task's worktree, or null when it is gone or unreadable.
-async function worktreeHead(store: Store, taskId: string) {
+export async function worktreeHead(store: Store, taskId: string) {
   const worktree = store.get<Worktree>("task_worktrees", taskId),
     task = store.read().tasks.find((t) => t.id === taskId),
     repository = store.get<Repository>(
@@ -1515,6 +1610,9 @@ export async function retryDelivery(
         continues,
         checkpoint,
         timebox,
+        quota,
+        quotaTries,
+        fallbackNext,
         ...rest
       } = delivery,
       next = {
@@ -1601,10 +1699,70 @@ export function decisionText(delivery: Delivery, now: number) {
 
 // The continue a session whose turn ended gets (stalled-workers §D4): a
 // chat's message, or a child's resume prompt.
-const continueText = (binding: SessionBinding, taskId: string) =>
+export const continueText = (
+  binding: Pick<SessionBinding, "executor">,
+  taskId: string,
+) =>
   binding.executor === "process"
     ? `Avoozl task ${taskId}: your run ended before you wrote .avoozl/result.json. Continue in the same folder, then write the result file as your brief says.`
     : `Avoozl task ${taskId}: your turn ended before a done report. Continue in the same worktree. When you reach a stopping point, report done, blocked, question or wait.`;
+
+// The delivery after a quota limit ended `binding`'s attempt (stalled-workers
+// SW7.4-SW7.6, §D8): it waits in `quota` until the quota step falls back or
+// retries. Progress since the last quota retry or fallback (a report after
+// it, or a new head) resets their count; without it each counts against
+// `continueAttempts`, and past it a person decides, as after turns (§D4).
+function quotaEnded(
+  delivery: Delivery,
+  binding: SessionBinding,
+  head: string | null,
+  continueAttempts: number,
+  at: string,
+): Delivery {
+  const quota = binding.quota as BindingQuota,
+    fallback = binding.fallback as Fallback | undefined,
+    tries = delivery.quotaTries,
+    progress =
+      !tries ||
+      Date.parse(binding.report?.at ?? "") > Date.parse(tries.at ?? "") ||
+      Boolean(head && tries.head && head !== tries.head),
+    count = progress ? 0 : tries.count,
+    primary = fallback?.from ?? quota.harness,
+    // A fallback that hits its own limit retries the primary, at the
+    // primary's own reset time when it gave one.
+    resetAt = fallback ? tries?.resetAt : quota.resetAt;
+  if (count >= continueAttempts)
+    return {
+      ...delivery,
+      state: "decision",
+      decisionStage: "turns",
+      cause: `${primary} hit its usage limit ${count} times without progress`,
+      checkpoint: checkpointOf(head, binding),
+      continues: {
+        slot: binding.slot,
+        count,
+        at,
+        ...(head ? { head } : {}),
+      },
+      quotaTries: { ...tries, count },
+      updatedAt: at,
+    };
+  return {
+    ...delivery,
+    state: "quota",
+    quota: {
+      at: quota.at,
+      slot: binding.slot,
+      attempt: binding.attempt,
+      primary,
+      ...(resetAt ? { resetAt } : {}),
+      ...(fallback ? { onFallback: true } : {}),
+      ...(head ? { head } : {}),
+    },
+    quotaTries: { ...tries, count },
+    updatedAt: at,
+  };
+}
 
 // Record each attempt's outcome once, and plan continues, time boxes and
 // notifications for the script. Writes only on a new outcome or an intent the
@@ -1636,8 +1794,10 @@ export async function reconcileDeliveries(
     let next = delivery;
     // A recorded outcome is final: a closed session that reads live again
     // (its tab reopened) neither undoes the failure nor gets nudged.
+    // A quota retry that resumed the same session (SW7.5) left its quota
+    // outcome behind: the session's next end is recorded again.
     const recorded = delivery.attempts.some(
-        (a) => a.attempt === binding.attempt,
+        (a) => a.attempt === binding.attempt && !a.resumed,
       ),
       reported = outcomeOf(binding),
       // A timed wait keeps its attempt, and so its lane, until the guard
@@ -1659,7 +1819,11 @@ export async function reconcileDeliveries(
       // it for a second vanish's checkpoint.
       turnEnded =
         open && binding.status === "idle" && binding.source === "tick",
-      head = turnEnded || vanished ? await worktreeHead(store, taskId) : null,
+      quotaEnd = result?.outcome === "quota" && !recorded,
+      head =
+        turnEnded || vanished || quotaEnd
+          ? await worktreeHead(store, taskId)
+          : null,
       continues =
         delivery.continues?.slot === binding.slot ? delivery.continues : null;
     if (result && !recorded) {
@@ -1673,6 +1837,7 @@ export async function reconcileDeliveries(
           ...(binding.skills ? { skills: binding.skills } : {}),
           ...result,
           ...(binding.report?.text ? { lastReport: binding.report.text } : {}),
+          ...(binding.fallback ? { fallback: binding.fallback } : {}),
           at,
         },
       ];
@@ -1701,6 +1866,8 @@ export async function reconcileDeliveries(
           : {}),
         updatedAt: at,
       };
+      if (result.outcome === "quota")
+        next = quotaEnded(next, binding, head, policy.continueAttempts, at);
     } else if (
       vanished &&
       !delivery.attempts.slice(delivery.retryFrom || 0).some((a) => a.vanished)
@@ -1752,7 +1919,7 @@ export async function reconcileDeliveries(
     } else if (
       open &&
       binding.source === "tick" &&
-      now - Date.parse(binding.boundAt) >= policy.timeboxMinutes * 60_000
+      now - boxStart(store, binding) >= policy.timeboxMinutes * 60_000
     ) {
       // A time box is wall-clock time from the start of this attempt. Progress
       // reports satisfy check-ins but do not buy more time. Keep the session
@@ -1819,6 +1986,21 @@ export async function reconcileDeliveries(
           title: `${taskId}: its session is gone`,
           text: `${next.cause}. Avoozl cannot tell whether it finished or was lost, so it has not started another.${next.decisionStage === "vanished" ? ` ${decisionText(next, now)?.next}` : ""}`,
           resume: `Open the session to check its worktree. To start a new attempt, retry ${taskId} from Conflicts (plans_task (action: retry)).`,
+        });
+        next = { ...next, decisionNotifiedAt: at };
+      }
+      if (
+        next.state === "decision" &&
+        !next.decisionNotifiedAt &&
+        result?.outcome === "quota"
+      ) {
+        notify.push({
+          channel: "decision",
+          task: taskId,
+          slot: binding.slot,
+          title: `${taskId}: its usage limit came back without progress`,
+          text: `${next.cause}. ${decisionText(next, now)?.next ?? ""}`.trim(),
+          resume: `Retry ${taskId} (plans_task (action: retry)) once the limit resets, or set a fallback in Settings › Models.`,
         });
         next = { ...next, decisionNotifiedAt: at };
       }
@@ -2477,6 +2659,16 @@ function workerExecutor(
   return roleRun("worker", { config, task, repository });
 }
 
+// A fallback attempt starts from the worktree's head as the quota step read
+// it (§D8).
+function fallbackNotes(leaf: BriefLeaf) {
+  const fallback = fallbackOf(leaf);
+  if (!fallback) return [];
+  return [
+    `This attempt runs on ${fallback.harness} because ${fallback.from} hit its usage limit. Start from the worktree's HEAD${fallback.head ? `, commit ${fallback.head}` : ""}: read \`git log\` and \`git status\` there first.`,
+  ];
+}
+
 function composeLeafBrief(
   store: Store,
   data: Snapshot,
@@ -2494,9 +2686,20 @@ function composeLeafBrief(
       notes: [
         ...blockerNotes(data, task),
         ...specTextNotes(store, task, repository),
+        ...fallbackNotes(leaf),
       ],
       findings: openFindings(delivery),
     };
+  const where = contentBinding(store)?.workspaceRoot;
+  // The members of a serial run (rule 23.9), each with its report command.
+  options.notes.push(
+    ...runNotes(
+      task,
+      runMembers(store, repository, task),
+      (id) =>
+        `${cliCommand()} runner report ${id} done${where ? ` --workspace ${JSON.stringify(where)}` : ""}`,
+    ),
+  );
   // The pair table (worker-briefs.mjs) picks the steps; a declined pair runs
   // as the kind its cell names.
   const via = executor,
@@ -2593,6 +2796,13 @@ export function roundStarts(
   );
 }
 
+// The fallback this leaf's attempt runs on, or null: only the attempt the
+// quota step opened it for (§D8).
+const fallbackOf = (leaf: Pick<ReadyLeaf, "attempt" | "delivery">) => {
+  const next = leaf.delivery?.fallbackNext;
+  return next?.attempt === leaf.attempt ? next : null;
+};
+
 // One worker start per leaf that gets a free worker lane and whose brief the
 // content rules allow. `round` adds text after a leaf's brief.
 function leafStarts(
@@ -2615,7 +2825,12 @@ function leafStarts(
         lanes.taken,
       );
     if (lanes && !lane) return [];
-    const run = workerExecutor(leaf.task, leaf.repository, options.config),
+    // After a quota limit, the attempt the quota step opened runs on the
+    // fallback harness (§D8).
+    const fallback = fallbackOf(leaf),
+      run = fallback
+        ? harnessExecutor(fallback.harness)
+        : workerExecutor(leaf.task, leaf.repository, options.config),
       added = round(leaf, run.executor);
     const brief = [
       leafBrief(store, data, leaf, { executor: run.executor }),
@@ -2643,11 +2858,28 @@ function leafStarts(
         // harness its pin or Settings › Models names, else its repository's
         // (R98.3, R98.4); other roles move in Phase 49.
         ...run,
+        ...(fallback
+          ? {
+              fallback: {
+                from: fallback.from,
+                harness: fallback.harness,
+                at: fallback.at,
+              },
+            }
+          : {}),
         // A local worker opens with `project: false` (R88.2, §4.26 Work): its
         // brief names the worktree, so the sidebar folder needs no project
         // directory.
         ...kirocrewDetachedSession(leaf.repository.id),
-        ...laneFields(lane, { task: leaf.task.id, role: "worker" }),
+        // A start on another harness than the lane's last session never
+        // resumes that session (§D8): a fallback, or the primary after one.
+        ...laneFields(
+          lane,
+          { task: leaf.task.id, role: "worker" },
+          (fallback?.harness ?? null) !==
+            ((lane?.binding?.fallback as Fallback | undefined)?.harness ??
+              null),
+        ),
         agent,
         ...(model ? { model } : {}),
         worktree: worktreePath(leaf.task, leaf.repository),
@@ -3302,10 +3534,12 @@ export function reviewBrief(
     claim = null,
     since = null,
     cliReport = null,
+    members = [],
   }: {
     claim?: string | null;
     since?: string | null;
     cliReport?: CliReport | null;
+    members?: LeaseMember[];
   } = {},
 ) {
   const worktree = detachedWorktree(
@@ -3342,6 +3576,12 @@ export function reviewBrief(
     `Focus: ${role.focus}`,
     ...own.text,
     checksLine(repository),
+    ...(members.length
+      ? [
+          "",
+          `This commit is a serial run of ${members.length + 1} tasks: ${task.id} and ${members.map((m) => `${m.id} (${m.task})`).join(", ")}. Review the whole diff as one, and begin each finding's text with the ID of the task it concerns.`,
+        ]
+      : []),
     "",
     `1. Run \`git -C ${repository.root} worktree add --detach ${worktree} ${commit}\`, and work only there. Confirm \`git rev-parse HEAD\` prints ${commit}.`,
     `2. Review the task's change (\`git diff $(git merge-base ${base} HEAD) HEAD\`) with the code around it and its callers, and try to defeat it.${since ? ` You last reviewed ${since}: read \`git log ${since}..HEAD --stat\` and judge each open finding below against what changed.` : ""} Run only the tests a finding needs; Avoozl runs the repository's checks on this commit itself. Edit, commit, merge, and push nothing.`,
@@ -3538,6 +3778,7 @@ export function planReviewDispatches(
                     workspace: contentBinding(store)?.workspaceRoot ?? null,
                   }
                 : null,
+              members: runMembers(store, repository, task),
             },
           ),
           "brief.review",
@@ -3604,7 +3845,17 @@ export async function rebaseForIntegration(
       "The task's worktree has uncommitted changes; it was not rebased.",
       409,
     );
-  if ((await inTask(["rev-parse", "HEAD"])) !== commit)
+  const current = await inTask(["rev-parse", "HEAD"]);
+  // A pass that merged the base here but stopped before it recorded the
+  // new head left that clean merge: it is this round's head.
+  if (current !== commit && (await cleanBaseMerge(inTask, commit, current)))
+    return {
+      head: current,
+      onto: target,
+      how: "merge",
+      sameChange: await sameChange(repository.root, target, commit, current),
+    };
+  if (current !== commit)
     fail(
       "The task's worktree is not at the reviewed commit; it was not rebased.",
       409,
@@ -3736,6 +3987,28 @@ async function keepQueuePlace(
   return true;
 }
 
+// Whether `head` is a two-parent merge onto `commit` whose tree is exactly
+// git's own merge of its two parents: nothing was added by hand.
+async function cleanBaseMerge(
+  inTask: (args: string[]) => Promise<string>,
+  commit: string,
+  head: string,
+) {
+  try {
+    const parents = (await inTask(["rev-list", "--parents", "-n", "1", head]))
+      .split(" ")
+      .slice(1);
+    if (parents.length !== 2 || parents[0] !== commit) return false;
+    const merged = (
+        await inTask(["merge-tree", "--write-tree", parents[0], parents[1]])
+      ).split("\n")[0],
+      tree = await inTask(["rev-parse", `${head}^{tree}`]);
+    return merged === tree;
+  } catch {
+    return false;
+  }
+}
+
 // Whether a clean merge of `target` into `commit` left the task's own change
 // as it was: its diff from where it forked equals the new head's diff from
 // `target`, hunk positions aside. Any doubt reads as changed.
@@ -3760,6 +4033,25 @@ async function sameChange(
   } catch {
     return false;
   }
+}
+
+// An archived task asks nothing of a person. Its delivery stop (a decision)
+// is removed on the next tick; restoring the task starts a fresh delivery.
+export function clearArchivedStops(store: Store) {
+  const archived = new Set(
+      store
+        .read()
+        .tasks.filter((task) => task.archivedAt)
+        .map((task) => task.id),
+    ),
+    stops = store
+      .list<Delivery>("task_deliveries")
+      .filter((row) => row.state === "decision" && archived.has(row.taskId));
+  if (!stops.length) return 0;
+  store.transaction(() => {
+    for (const row of stops) store.remove("task_deliveries", row.id);
+  });
+  return stops.length;
 }
 
 // Integrate each verified commit into the repository's integration branch (its
@@ -3791,6 +4083,16 @@ export async function integrateVerified(
       task = store.read().tasks.find((t) => t.id === delivery.taskId),
       id = `avoozl:${delivery.taskId}:${delivery.commit}`;
     if (task?.planId && stopped.has(task.planId)) continue;
+    // An archived task is not delivered. A flow-fix task has no spec, and
+    // only a spec's task lands on a `pr` or `direct` repository.
+    if (task?.archivedAt) continue;
+    if (task?.flowFix && !landingSpecOf(task)) {
+      const via = store.get<Repository>(
+        "repositories",
+        worktree?.repository || taskRepository(task) || "",
+      );
+      if (via && (isPullRequestLanding(via) || isDirectLanding(via))) continue;
+    }
     let next: { id: string; [key: string]: unknown };
     try {
       if (!worktree?.path)
@@ -3807,9 +4109,28 @@ export async function integrateVerified(
       // A `pr` repository lands on GitHub (task 42.6) and a `direct` one on its
       // remote (41.9): bring the remote base here first; a queued task
       // waits unless its base moved.
+      // Only the landing queue's head (or a task that would be it) merges
+      // a moved base and is checked again. A task behind the head keeps
+      // its verified commit: queued, it waits; not yet queued, it joins
+      // the queue as it is. Each base move then costs one recheck, not one
+      // per waiting task.
+      const [queueHead] = viaPullRequest
+          ? landingQueue(store, {
+              repositoryId: repository.id,
+              base: repository.baseBranch || "main",
+            })
+          : [],
+        behindHead = Boolean(queueHead && queueHead.key !== delivery.taskId);
+      if (
+        behindHead &&
+        (delivery.landing as { commit?: string } | undefined)?.commit ===
+          delivery.commit
+      )
+        continue;
       if (viaPullRequest || viaDirect) {
         await syncBase(repository).catch(() => null);
         if (
+          !behindHead &&
           viaPullRequest &&
           (await keepQueuePlace(store, {
             delivery,
@@ -3822,11 +4143,9 @@ export async function integrateVerified(
           continue;
         if (await stillQueued(store, { delivery, repository })) continue;
       }
-      const rebased = await rebaseForIntegration(
-        repository,
-        worktree,
-        delivery.commit,
-      );
+      const rebased = behindHead
+        ? null
+        : await rebaseForIntegration(repository, worktree, delivery.commit);
       if (rebased) {
         const moved = {
           ...delivery,
@@ -3876,6 +4195,28 @@ export async function integrateVerified(
           );
           continue;
         }
+      }
+      // A run whose member text changed, or whose member was ticked or
+      // claimed outside it, waits for a person (rules 23.6 and 23.7).
+      const hold = runHold(store, repository, task);
+      if (hold) {
+        notify.push({
+          channel: "decision",
+          task: task.id,
+          title: `Avoozl holds the run of ${task.id}`,
+          text: `${hold}. Show it to the spec's assignee.`,
+          resume: `Fix the spec or the claim, then retry ${task.id}.`,
+        });
+        store.transaction(() =>
+          store.put("task_deliveries", {
+            ...delivery,
+            state: "decision",
+            cause: hold,
+            decisionNotifiedAt: at,
+            updatedAt: at,
+          }),
+        );
+        continue;
       }
       // A fix of a landing conflict keeps every line the base added, or
       // says why, before anything is pushed (workflow rule 16.6).

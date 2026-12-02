@@ -2,6 +2,7 @@
 // Each one reads the store and writes nothing, so all three classify as
 // `observe`. Old or read-only workspaces may lack newer tables; those read as
 // empty rather than failing the view.
+import { runView } from "../workers/serial-runs.ts";
 import { tickFailedItems } from "../tick/tick-activity.ts";
 import { queryTasks, reviewSettled, statusComplete } from "../../model.ts";
 import {
@@ -19,6 +20,7 @@ import { draftGraph } from "../specs/graph-drafts.ts";
 import { graphItems, graphOf } from "../specs/graph.ts";
 import { specTasks } from "../specs/spec-tasks.ts";
 import { FINAL_STATUSES } from "../sessions/session-bindings.ts";
+import { stopDismissed } from "../delivery/conflict-actions.ts";
 import {
   busyTaskIds,
   decisionText,
@@ -40,6 +42,7 @@ import { fail } from "../store/store.ts";
 import { linkSets } from "../tasks/scm-links.ts";
 import { epicRows } from "../epics/epic-rows.ts";
 import { taskLinks } from "../tasks/scm-links.ts";
+import { feedbackShown } from "../delivery/feedback-routing.ts";
 import type { Store } from "../store/store.ts";
 import type { Edge, Snapshot, Task } from "../../types.ts";
 import type { StoredRecord } from "../store/store.ts";
@@ -143,18 +146,19 @@ function taskExecution(
         !FINAL_STATUSES.has(binding.status ?? ""),
     ),
     // A task woken from a wait (stalled-workers §D9.3) sits `failed` for the
-    // planner until its next attempt opens; it is waiting, not failed.
+    // planner until its next attempt opens; it is waiting, not failed. So
+    // does a task the quota step handed to the planner (§D8).
     attempts = delivery?.attempts as { outcome?: string }[] | undefined,
-    woken =
+    reopens =
       state === "failed" &&
-      Boolean(delivery?.woken) &&
-      attempts?.at(-1)?.outcome === "waiting";
+      ((Boolean(delivery?.woken) && attempts?.at(-1)?.outcome === "waiting") ||
+        attempts?.at(-1)?.outcome === "quota");
   const worker: ExecutionState =
       complete || state === "integrated" || Boolean(commit)
         ? "done"
         : state === "decision" && delivery?.decisionStage === "timebox"
           ? "needs-you"
-          : !woken && (state === "failed" || state === "decision")
+          : !reopens && (state === "failed" || state === "decision")
             ? "failed"
             : liveWorker || state === "running"
               ? "running"
@@ -373,17 +377,22 @@ function graphStates(store: Store, data: Snapshot) {
       }).map((task) => task.id),
     ),
     complete = (status: string | undefined) => statusComplete(data, status),
+    archivedTaskIds = new Set(
+      data.tasks.filter((task) => task.archivedAt).map((task) => task.id),
+    ),
     live = liveSessions(store),
     manual = manualWaitingIds(data, registered),
     deliveryDecisions = new Set(
       optionalList<DeliveryRow>(store, "task_deliveries")
         .filter((delivery) => delivery.state === "decision")
-        .map((delivery) => delivery.taskId),
+        .map((delivery) => delivery.taskId)
+        .filter((id) => !archivedTaskIds.has(id)),
     );
   // One state per node for the Graph drawing. Needs-you comes first among
   // open tasks so a person sees it even on a running or deferred task.
   const state = (task: Task) => {
     if (complete(task.status)) return "done";
+    if (task.archivedAt) return "deferred";
     if (
       task.decision ||
       deliveryDecisions.has(task.id) ||
@@ -1085,6 +1094,17 @@ export function deliveryView(
         .sort((a, b) => a.attempt - b.attempt || a.role.localeCompare(b.role)),
       // A worker start queued and not bound yet: Waiting for worker chat.
       starting: starting.has(id),
+      // The serial run this task starts: its members and how many are done.
+      run: runView(
+        store,
+        task,
+        Math.max(
+          1,
+          ...(bindings.get(id) || [])
+            .filter((b) => b.role === "worker")
+            .map((b) => b.attempt ?? 1),
+        ),
+      ),
       evidence: [
         ...links.map((text) => ({ text: String(text) })),
         ...(evidence.get(id) || []).map((record) => ({
@@ -1258,7 +1278,38 @@ export interface NeedsYouItem {
   kind?: string;
   id?: string;
   taskId?: string | null;
+  reason?: unknown;
   [key: string]: unknown;
+}
+
+// Rows whose subject is not the task they name: a stopped line names its
+// fix task, a paused lane and an unread session the task they ran. The
+// stop, the lane and the session still need a person whatever that task
+// became. An untick row asks about a done task by design.
+const NOT_ABOUT_TASK = new Set([
+  "line-stopped",
+  "lane-closed",
+  "unread-session",
+]);
+
+// The one guard every Needs you row passes, whatever made it: a row that
+// names a task shows only while that task exists and is not archived or
+// done, since nothing on a gone, archived or done task is left for a
+// person to do there. A row with no words saying what to do never shows.
+export function liveTaskRows<T extends NeedsYouItem>(
+  data: Snapshot,
+  items: T[],
+) {
+  const byId = new Map(data.tasks.map((task) => [task.id, task])),
+    complete = (status: string | undefined) => statusComplete(data, status);
+  return items.filter((item) => {
+    // Every row says what the person can do, in its detail or title.
+    if (!String(item.detail ?? item.title ?? "").trim()) return false;
+    if (!item.taskId || NOT_ABOUT_TASK.has(String(item.reason))) return true;
+    const task = byId.get(item.taskId);
+    if (!task || task.archivedAt) return false;
+    return item.kind === "untick" || !taskDone(task, complete);
+  });
 }
 
 export function conflictsView(
@@ -1371,6 +1422,7 @@ export function conflictsView(
       !task ||
       taskDone(task, complete) ||
       delivery?.state !== "decision" ||
+      stopDismissed(delivery) ||
       !(
         FINAL_STATUSES.has(binding.status ?? "") || binding.status === "gone"
       ) ||
@@ -1391,7 +1443,7 @@ export function conflictsView(
       title: task.title ?? task.id,
       detail:
         checkpointDetail(delivery) ??
-        `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
+        `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause.replace(/\.+$/, "")}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
       slot: binding.slot,
       link: sessionUrl(binding.slot),
       deliveryState: delivery.state,
@@ -1409,6 +1461,7 @@ export function conflictsView(
     if (
       complete(task.status) ||
       delivery?.state !== "decision" ||
+      stopDismissed(delivery) ||
       sessionRows.has(task.id) ||
       live.has(task.id) ||
       starting.has(task.id)
@@ -1476,11 +1529,12 @@ export function conflictsView(
   }
   // The tick failed three times in a row.
   items.push(...tickFailedItems(store));
-  for (const item of items) {
+  const shown = liveTaskRows(data, items);
+  for (const item of shown) {
     const task = item.taskId ? byId.get(item.taskId) : null;
     item.planArchived = task ? archivedOf(task) : null;
   }
-  return { revision: data.revision, items };
+  return { revision: data.revision, items: shown };
 }
 
 // Everything the page's task drawer shows for one task, from the reads the
@@ -1637,6 +1691,8 @@ export function taskDetailView(
     // The Links box (R92.5): branch, PR, checks, landed commit and issue,
     // from stored records only. No GitHub call.
     links: taskLinks(store, id),
+    // Each feedback item routed to the task, and what became of it (PF6).
+    feedback: feedbackShown(store, (row) => row.taskId === id),
   };
 }
 

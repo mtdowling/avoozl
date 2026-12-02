@@ -1,6 +1,7 @@
 import { withGitHubReadSnapshots } from "../github/github-read-snapshot.ts";
 import {
   enqueueSessionRequests,
+  expireStuckStarts,
   pendingSessionRequests,
 } from "../sessions/session-requests.ts";
 import {
@@ -44,6 +45,7 @@ import {
   deliveryPolicy,
   holdUnprovenReviews,
   integrateVerified,
+  clearArchivedStops,
   liveAttempt,
   planCheckRuns,
   planReadyDispatches,
@@ -81,6 +83,7 @@ import { refreshOpenItems } from "../github/github-open-read.ts";
 import { claimsDue, refreshClaims, renewLeases } from "../workers/claims.ts";
 import { renewWaits } from "../delivery/lease-waits.ts";
 import { wakeWaiting } from "../delivery/wake.ts";
+import { quotaStep } from "../delivery/quota.ts";
 import { claimDispatches } from "../workers/runner.ts";
 import { readLabelFilters } from "../specs/label-filters.ts";
 import { readSpecAssignees } from "../specs/spec-assignee.ts";
@@ -157,6 +160,9 @@ interface TickOptions {
   github?: GitHubClient | null;
   plugins?: unknown;
   folders?: unknown;
+  // This machine's config folder, where harness definitions and their
+  // approvals live (a quota fallback, stalled-workers §D8).
+  configDirectory?: string | null;
   // `contextBrief(entry)`: the epic context section for a Kiro Crew
   // worker's brief, or "" (epic-context EC8).
   contextBrief?:
@@ -717,6 +723,7 @@ async function runTick(
     github: client,
     folders = null,
     contextBrief = null,
+    configDirectory = null,
   }: TickOptions,
 ) {
   const at = new Date().toISOString();
@@ -787,6 +794,7 @@ async function runTick(
             resume: `Press Resume on the lane's row in Needs you, or run avoozl lane resume ${lane.id}.`,
           });
       if (delivery) {
+        clearArchivedStops(store);
         // Verdicts first, so a rejection is retried or decided below.
         const verifying = reconcileVerifications(store, delivery, {
           script,
@@ -853,7 +861,13 @@ async function runTick(
         if (script) {
           const config = memory.value || {};
           planned.notify.push(
-            ...(await judgeBaseFailures(store, config)).notify,
+            // A task's base runs in the detached check runner too, so a
+            // long suite never holds the tick's lock.
+            ...(
+              await judgeBaseFailures(store, config, {
+                run: deferredLineRun(store, Date.now(), { pinned: true }),
+              })
+            ).notify,
             ...blockedNaming(store, config).notify,
             // The line's suites run in the detached check runner.
             ...(
@@ -1014,6 +1028,18 @@ async function runTick(
             title: `Avoozl could not end a wait in its lease in ${failed.repository}`,
             text: failed.error,
           });
+      // A task a quota limit stopped falls back or retries (stalled-workers
+      // SW7.4, SW7.5), before the planner opens its attempt.
+      if (script && delivery)
+        planned.messages.push(
+          ...(
+            await quotaStep(store, {
+              config: memory.value || {},
+              configDirectory,
+              quotaRetryMinutes: delivery.quotaRetryMinutes,
+            })
+          ).messages,
+        );
       // Review rounds and failing checks as comments (workflow v1 rule 19).
       if (script && github)
         for (const failed of await under(
@@ -1057,8 +1083,10 @@ async function runTick(
             .filter((b) => !observed(b)),
           Date.parse(at),
         ),
-        idle = script ? idleClaims(store, Date.parse(at)) : [],
-        untaken = script ? untakenStarts(store, Date.parse(at)) : [];
+        idle = script ? idleClaims(store, Date.parse(at)) : [];
+      // A start its consumer claimed but never opened goes back to pending.
+      if (script) expireStuckStarts(store, Date.parse(at));
+      const untaken = script ? untakenStarts(store, Date.parse(at)) : [];
       if (script) {
         recordUnread(store, unread);
         planned.notify.push(

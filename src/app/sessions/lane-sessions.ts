@@ -228,8 +228,13 @@ const sameWork = (binding: SessionBinding | null, { task, role }: Work) =>
 // `resume` when the lane's last session worked this same task, so a review
 // round continues it; else `keepSince`, the start of the lane's last task,
 // whose sessions a process lane keeps until this one starts (§D22.2).
-export function laneRequest(lane: LaneRow, { task, role }: Work = {}) {
-  const resume = sameWork(lane.binding, { task, role }),
+// `fresh` never resumes: the start runs on another harness (§D8).
+export function laneRequest(
+  lane: LaneRow,
+  { task, role }: Work = {},
+  fresh = false,
+) {
+  const resume = !fresh && sameWork(lane.binding, { task, role }),
     since = lane.binding ? firstBound(lane) : null;
   return {
     id: lane.id,

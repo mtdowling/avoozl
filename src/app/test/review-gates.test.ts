@@ -23,6 +23,7 @@ import { gitCheckout } from "./delivery-fixture.ts";
 import { commitIn, git } from "./fake-crew.ts";
 import { loopOn } from "./fixtures.ts";
 import { found, type GraphView } from "./view-shapes.ts";
+import { cacheClaim } from "../workers/claims.ts";
 
 // One session a tick asked for.
 interface Dispatched {
@@ -809,4 +810,72 @@ test("a later review brief quotes the worker's claim and names the commit last r
     review.brief,
     /The worker's done report, a claim you have not verified[^\n]*\n```text\nFixed F1; tests pass\.\n```/,
   );
+});
+
+test("a run goes back to its one worker whole after a changes-requested review, and counts as one round", async (t) => {
+  const env = setup(t, {
+    tasks: [leaf("w1")],
+    edges: [],
+    delivery: { reviewers: [REVIEWERS[1]] },
+  });
+  env.store.put("repositories", {
+    ...found(
+      env.store.get<{ id: string; [key: string]: unknown }>(
+        "repositories",
+        "app",
+      ),
+    ),
+    github: "o/app",
+  });
+  cacheClaim(env.store, "o/app", {
+    spec: "w1",
+    task: "w1",
+    branch: "avoozl/w1/w1",
+    sha: "a".repeat(40),
+    own: true,
+    lease: {
+      ref: "avoozl-lease/w1/w1/1",
+      generation: 1,
+      sha: "b".repeat(40),
+      members: [
+        { id: "m-2", task: "Second task", done: ["Works."] },
+        { id: "m-3", task: "Third task", done: ["Works."] },
+      ],
+    },
+  });
+  await env.tick();
+  const c1 = await writer(env, "w1", "w-1", 1, "src/a.txt", "a1\n");
+  const review = found(
+    (await env.tick()).dispatch.find((d) => d.role === "review:correctness"),
+  );
+  assert.match(
+    review.brief,
+    /serial run of 3 tasks: w1 and m-2 \(Second task\), m-3/,
+  );
+  assert.match(review.brief, /begin each finding's text with the ID/);
+  await env.bind("w1", "rr-1", "review:correctness", 1, {
+    model: "fake-c",
+    commit: c1,
+  });
+  await report(env.ops, "rr-1", {
+    taskId: "w1",
+    commit: c1,
+    verdict: "changes-requested",
+    findings: [
+      { id: "F1", kind: "defect", paths: ["src/a.txt"], text: "m-2: Wrong." },
+    ],
+  });
+  const again = found(
+    (await env.tick()).dispatch.find((d) => d.role === "worker"),
+  );
+  // The same task and worker role get the whole run back, not one member.
+  assert.equal(again.task, "w1");
+  assert.match(again.brief, /serial run of 3 tasks/);
+  assert.match(again.brief, /1\. w1: Task w1/);
+  assert.match(again.brief, /3\. m-3: Third task/);
+  assert.match(again.brief, /m-2: Wrong\./);
+  const delivery = found(
+    env.store.get<{ attempts: { review?: string }[] }>("task_deliveries", "w1"),
+  );
+  assert.equal(delivery.attempts.filter((a) => a.review).length, 1);
 });

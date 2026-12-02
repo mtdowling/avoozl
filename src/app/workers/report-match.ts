@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fail } from "../store/store.ts";
 import { listSessionBindings } from "../sessions/session-bindings.ts";
+import { runClaim } from "./serial-runs.ts";
 import type { SessionBinding } from "../sessions/session-bindings.ts";
 import type { Store } from "../store/store.ts";
 import type { Operations } from "../api/operations.ts";
@@ -194,14 +195,22 @@ export async function reportByToken(
     fail("--role is worker or review:<id>.");
   if (review && (role === "worker" || state !== "done"))
     fail("--review goes with --role review:<id> and done.");
-  const binding =
+  // A member of a serial run reports through the session of the run's first
+  // member (rule 23.9), which holds the token and the worktree.
+  const run =
+      role === "worker" && typeof taskId === "string"
+        ? runClaim(store, taskId)
+        : null,
+    leadId = run?.task ?? taskId,
+    binding =
       token === undefined
-        ? matchWorktreeReport(store, { taskId, cwd, role })
-        : matchCliReport(store, { taskId, token, cwd, role }),
+        ? matchWorktreeReport(store, { taskId: leadId, cwd, role })
+        : matchCliReport(store, { taskId: leadId, token, cwd, role }),
     input =
       state === "done"
         ? {
-            taskId,
+            taskId: leadId,
+            ...(run ? { member: taskId } : {}),
             kind: "done",
             // A review's verdict, findings and closures (reviewBrief); the
             // commit is still read from the cwd's HEAD.
@@ -223,7 +232,8 @@ export async function reportByToken(
           ? // session.report checks the wake time and the reason (SW6.1).
             { taskId, kind: "wait", until, text }
           : {
-              taskId,
+              taskId: leadId,
+              ...(run ? { member: taskId } : {}),
               kind: "blocked",
               text: text || "The worker reported blocked.",
             };

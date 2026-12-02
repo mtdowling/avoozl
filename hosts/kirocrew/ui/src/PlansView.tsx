@@ -59,6 +59,7 @@ import { Tabs } from './ui/Tabs.tsx'
 import { urlBase } from './focus-tree.ts'
 import { pageStorage } from './columns.ts'
 import { DiffBlock } from './DiffBlock.tsx'
+import { FeedbackList } from './FeedbackList.tsx'
 import {
   UNCATEGORIZED,
   approveBlocker,
@@ -450,6 +451,15 @@ function SpecDetail(props: {
           </SpecCard>
 
           {props.details}
+
+          {(plan?.feedback?.length ?? 0) > 0 && (
+            <SpecCard title={`Spec issue comments (${plan!.feedback!.length})`} id="avoozl-spec-feedback">
+              <Hint as="p" mb="2" size="xs">
+                These name no task of this spec, so no worker got them. A comment that names a task in backticks goes to that task.
+              </Hint>
+              <FeedbackList items={plan!.feedback!} />
+            </SpecCard>
+          )}
 
           {plan && (
             <SpecCard title="Task graph">

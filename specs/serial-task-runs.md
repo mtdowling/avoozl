@@ -173,30 +173,30 @@ GitHub API. Task IDs start with `str-`.
   - A test per SR1 criterion runs on a tree like §D1's
   - The schema, `DELIVERY_LIMITS` and `DELIVERY_REPOSITORY_KEYS` in `src/app/delivery/delivery.ts` hold `runTasks` from 1 to 20
   - **Settings › Autopilot › Run limits** edits `runTasks`
-- [ ] `str-2.2` Claim a run with one lease [SR2.1, SR2.2, SR2.3] (§D2)
+- [x] `str-2.2` Claim a run with one lease [SR2.1, SR2.2, SR2.3] (§D2)
   - `claimFirst` in `src/app/workers/claims.ts` writes the §D2 message, and `renewLeases` and `resumeClaim` keep its member lines
   - `avoozl rebuild` restores the run from the lease
 
 ### Phase 3: Working and reviewing a run
 
-- [ ] `str-3.1` Brief and report each member [SR3] (§D3)
+- [x] `str-3.1` Brief and report each member [SR3] (§D3)
   - `leafBrief` lists the members, and each member's report checks its commit holds its tick
   - Tests cover a time box restart, a shortened run and a held run
-- [ ] `str-3.2` Review the run as one [SR4] (§D3)
+- [x] `str-3.2` Review the run as one [SR4] (§D3)
   - A test sends a `changes-requested` run back whole and counts one round
 
 ### Phase 4: Landing a run
 
-- [ ] `str-4.1` Land a run as one pull request [SR2.4, SR2.5, SR5] (§D4)
+- [x] `str-4.1` Land a run as one pull request [SR2.4, SR2.5, SR5] (§D4)
   - `landingTitle` in `src/app/landing/landing-pulls.ts` returns the SR5.3 title, and the body lists the members
   - Tests cover a changed member, a mid-run tick, early review and feedback naming a later member
-- [ ] `str-4.2` Show a run in In flight [SR6]
+- [x] `str-4.2` Show a run in In flight [SR6]
   - A UI test finds one row with the member count and a drawer link to the pull request
   - `docs/delivery.md` has a Serial runs section linking section 23
 
 ### Phase 5: Workflow kit
 
-- [ ] `str-5.1` Add the serial run cases [SR7.4]
+- [x] `str-5.1` Add the serial run cases [SR7.4]
   - Kit cases cover members, the lease, a shortened run, a mid-run tick and a resume without runs, and pass through Avoozl's adapter
   - `npm run kit:docs` regenerates the scenarios page
 

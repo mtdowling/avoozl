@@ -114,6 +114,7 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 | `approved` | For each spec name, whether its current text is approved |
 | `ready` | The ready tasks as `spec/task`, the one to take first at the front |
 | `claim` | The claim branch for the first ready task, the branch it starts from, and whether the default branch is merged in first, or `null` when nothing is claimed |
+| `run` | The run a claim of the first ready task takes, as `spec/task`, first member first (23.1) |
 | `claimEach` | The claim `branches` of each ready task claimed in turn, and `baseMerges`, how many times the default branch was merged into an integration branch for them |
 | `resume` | For the `resume` task, the `holder` runner that gets the lease or `null`, the `lease` ref it creates or `null`, and the runners that `stopped` |
 | `landed` | Whether the `land` claim holds landed work, from its graph |
@@ -204,7 +205,7 @@ probe, and `expectFail` can mark one.
 | `claims` | For each runner that claimed, the task it holds or `null` |
 | `leaseHolder` | For each listed task, the runner that made its newest lease |
 | `leases` | For each listed task, the lease generations on origin |
-| `lease` | For each listed task, its newest lease commit's `subject`, whether its `Start:` line is the default branch's head (`startsAtBase`), its `Task:` line and its `Done:` lines |
+| `lease` | For each listed task, its newest lease commit's `subject`, whether its `Start:` line is the default branch's head (`startsAtBase`), its `Task:` line and its `Done:` lines, and for a serial run `members`, the IDs of its `Member:` lines |
 | `branches` | The claim branches on origin, sorted |
 | `rejectedPushes` | The runners with a push that GitHub rejected, sorted |
 | `ticked` | The tasks ticked on their done branches, sorted |
@@ -226,7 +227,7 @@ shows as a failed probe.
 | `do` | Arguments | The runner | Returns |
 | --- | --- | --- | --- |
 | `next` | | Reads the specs and GitHub, and ranks the ready tasks (13) | `ready` |
-| `claim` | `task` (default: the first of `next`) | Creates the claim branch and the first lease (15.1), for a task that is ready (12.2) | `claimed`, the branch or `null`, and `base` and `lease` |
+| `claim` | `task` (default: the first of `next`), `members` | Creates the claim branch and the first lease (15.1), for a task that is ready (12.2). With `members`, the later members of a serial run as `spec/task`, the lease gains their `Member:` blocks (23.5) | `claimed`, the branch or `null`, and `base` and `lease` |
 | `readLeases` | `task` | Reads the generations of the task's leases (15.3) | `generations` |
 | `renew` | `task`, `afterHours`, `wait` | Renews its lease on the task `afterHours` after the scenario starts (15.6). With `wait`, `{until, reason}`, the lease commit gains `Wait:` and `Reason:` lines after the `Done:` lines | `wait`, the `Wait:` time the newest lease commit carries, or `null` |
 | `takeOver` | `task`, `afterHours` | Takes the next lease of a claim on a spec assigned to its login, which the clock `afterHours` after its last commit makes stale, and pushes its takeover commit (15.7, 15.8) | `holder`, whether it took the lease, and `lease` |
@@ -236,11 +237,15 @@ shows as a failed probe.
 | `mergePr` | `task` | Merges the task's open pull request at its head, as the step's runner (a person, in the scenarios) | `merged` |
 | `deleteBranch` | `task` or `branch` | Deletes a claim branch with its leases, as a person does (15.4) | `deleted` |
 | `restart` | | Starts again with an empty cache, reads the claim branches and leases back from GitHub, and knows its own claims by their leases (15.7) | `claims`, the tasks it holds |
+| `shorten` | `task`, `keep` | Renews its lease on the run's first member with only the first `keep` later members' `Member:` blocks, as a `blocked` member with no commit does (23.10) | `members`, the later members kept |
 
 A `push` with `branch` and `files` writes each file, so a scenario changes
 an approved task text this way. A `land` step first compares the task text its
 lease recorded with the text now approved (15.10), and returns `action: "none"`
-with `revision: "redo-or-stop"` when they differ.
+with `revision: "redo-or-stop"` when they differ. For a serial run it returns
+`action: "hold"` when a later member changed, was ticked on its done branch
+or has a claim branch of its own (23.6, 23.7), and otherwise ticks every
+member.
 
 ### Avoozl's adapter
 
