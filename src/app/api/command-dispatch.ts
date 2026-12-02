@@ -142,6 +142,8 @@ export const APP_OPERATIONS = new Set([
   "delivery.retry",
   // Wake now on a waiting task (stalled-workers SW6.7).
   "delivery.wake",
+  // Stop and fall back on a quota-running task (stalled-workers SW7.7).
+  "delivery.fallBack",
   "verify.allow",
   "pull.runAnyway",
   "task.start",
