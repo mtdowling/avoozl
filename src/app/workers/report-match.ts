@@ -184,6 +184,37 @@ function matchWorktreeReport(
   return binding;
 }
 
+// A worker report refused for who sent it (403) is noted on the task's
+// newest worker binding, so the tick ends that attempt as blocked instead of
+// waiting on a report that cannot come (COE N1). A refusal of what the report
+// says (400, 409) is the worker's to fix and is not noted.
+async function noting<T>(
+  store: Store,
+  taskId: unknown,
+  role: string,
+  step: () => T | Promise<T>,
+) {
+  try {
+    return await step();
+  } catch (error) {
+    const binding =
+      role === "worker" &&
+      typeof taskId === "string" &&
+      (error as { status?: number })?.status === 403
+        ? latestBinding(store, taskId, role)
+        : null;
+    if (binding && !["done", "blocked"].includes(binding.report?.kind ?? ""))
+      store.put("session_bindings", {
+        ...binding,
+        reportRefused: {
+          at: new Date().toISOString(),
+          reason: String((error as Error).message).slice(0, 300),
+        },
+      });
+    throw error;
+  }
+}
+
 // The caller identity reportSession reads, built from the matched binding.
 export const cliReportCaller = (binding: { slot: string }) => ({
   sessionKey: `dashboard:${slotKey(binding.slot)}`,
@@ -248,10 +279,11 @@ export async function reportByToken(
         ? runClaim(store, taskId)
         : null,
     leadId = run?.task ?? taskId,
-    binding =
+    binding = await noting(store, leadId, role, () =>
       token === undefined
         ? matchWorktreeReport(store, { taskId: leadId, cwd, role })
         : matchCliReport(store, { taskId: leadId, token, cwd, role }),
+    ),
     input =
       state === "done"
         ? {
@@ -303,7 +335,9 @@ export async function reportByToken(
               };
   // session.report checks each answer against what was delivered (§D8).
   if (feedback !== undefined) Object.assign(input, { feedback });
-  return ops.execute("session.report", input, undefined, {
-    caller: cliReportCaller(binding),
-  });
+  return noting(store, leadId, role, () =>
+    ops.execute("session.report", input, undefined, {
+      caller: cliReportCaller(binding),
+    }),
+  );
 }

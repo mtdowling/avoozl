@@ -2132,6 +2132,10 @@ export async function reconcileDeliveries(
               count: unanswered + 1,
               at,
               ...(head ? { head } : {}),
+              // Continues sent while the attempt never reported (COE N1).
+              ...(binding.report
+                ? {}
+                : { silent: (continues?.silent ?? 0) + 1 }),
             },
           };
         } else if (step === "exhausted") {

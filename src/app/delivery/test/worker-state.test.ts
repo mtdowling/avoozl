@@ -6,6 +6,7 @@
 // nearby inputs it checks.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { Operations } from "../../api/operations.ts";
@@ -39,6 +40,8 @@ import {
   type Checkpoint,
   type WorkerState,
 } from "../worker-state.ts";
+import { tickHealth } from "../../tick/tick.ts";
+import { reportByToken } from "../../workers/report-match.ts";
 import { clock as clockAt, workerStateText } from "../worker-state-text.ts";
 
 // The tick starts and lands work only with the server loop on.
@@ -210,6 +213,17 @@ function shown(store: Store, slot: string) {
   return { state, text: workerStateText(state, { now: Date.now() }) };
 }
 
+// The ids of Needs you's cannot-report rows.
+const cannotReportRows = async (ops: Operations) =>
+  (
+    await ops.execute<{ items: { id?: string; reason?: string }[] }>(
+      "conflicts.view",
+      {},
+    )
+  ).items
+    .filter((item) => item.reason === "cannot-report")
+    .map((item) => item.id);
+
 const clock = (at: string | undefined) =>
   clockAt(found(at, "a time"), { now: Date.now() });
 
@@ -339,6 +353,16 @@ for (const kind of EXECUTORS) {
     await quiet(ops, store, "the delay doubles");
     moveContinue(15);
     assert.equal((await tick(ops, store)).sends.length, 1, "continue 2");
+    // A chat with two continues and no report shows in Needs you and the
+    // receipt, and is not ended or replaced (COE N1). A child reports by
+    // its result file, which its own continue asks for.
+    assert.deepEqual(
+      [await cannotReportRows(ops), tickHealth(store).lastRun?.stalled],
+      kind === "kirocrew"
+        ? [["cannot-report:w1"], { reports: ["a"] }]
+        : [[], undefined],
+    );
+    assert.equal(binding(store, "w1").interrupted, undefined, "not ended");
     moveContinue(15);
     const spent = await tick(ops, store);
     assert.deepEqual([spent.sends, spent.starts], [[], []]);
@@ -804,3 +828,39 @@ for (const fallback of ["fake-two", null])
     assert.deepEqual(planReadyDispatches(store, policy), []);
     assert.equal(rowOf(store).state, "running");
   });
+
+test("kirocrew: a refused report shows on its attempt until a corrected report clears it", async (t) => {
+  // Nearby inputs: a report from outside the worktree (refused), the tick
+  // after it, and the same attempt's report from its worktree.
+  const { store, ops } = await running(t, "kirocrew", 5),
+    tree = (
+      await ops.execute<{ path: string }>("worktree.prepare", { taskId: "a" })
+    ).path;
+  update(store, "w1", { executor: "kirocrew" });
+  const report = (cwd: string) =>
+    reportByToken(store, ops, { taskId: "a", state: "done", cwd });
+  await assert.rejects(report(os.tmpdir()), { status: 403 });
+  const refused = await tick(ops, store);
+  assert.deepEqual(await cannotReportRows(ops), ["cannot-report:w1"]);
+  assert.equal(tickHealth(store).lastRun?.outcome, "stalled");
+  assert.deepEqual(tickHealth(store).lastRun?.stalled, { reports: ["a"] });
+  assert.deepEqual(
+    refused.notify
+      .filter((n) => n.title === "The worker on a cannot report")
+      .map((n) => n.text),
+    [
+      `The worker session avoozl:a worker: Avoozl refused its report: Run the report from this task's worktree. (since ${(binding(store, "w1").reportRefused as { at: string }).at}).`,
+    ],
+  );
+  assert.deepEqual([refused.sends, refused.starts], [[], []], "kept");
+  assert.equal(binding(store, "w1").interrupted, undefined, "not ended");
+  // The same attempt reports again from its worktree, and Avoozl takes it.
+  fs.writeFileSync(path.join(tree, "a.txt"), "work\n");
+  git(tree, "add", "a.txt");
+  git(tree, "commit", "-qm", "Work");
+  await report(tree);
+  assert.equal(binding(store, "w1").report?.kind, "done");
+  await tick(ops, store);
+  assert.deepEqual(await cannotReportRows(ops), []);
+  assert.notEqual(tickHealth(store).lastRun?.outcome, "stalled");
+});
