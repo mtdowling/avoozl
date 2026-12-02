@@ -24,7 +24,8 @@
   "agents": [
     "agents/avoozl-reviewer.json",
     "agents/avoozl-responder.json",
-    "agents/avoozl-check-decide.json"
+    "agents/avoozl-check-decide.json",
+    "agents/avoozl-retro.json"
   ],
   "mcpServers": {
     "avoozl": {

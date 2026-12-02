@@ -21,7 +21,11 @@ const agents: Agent[] = JSON.parse(
 );
 const OWN = "@avoozl:avoozl/";
 // Agents that change no file and write nothing beyond their one report.
-const READ_ONLY = new Set(["avoozl-responder", "avoozl-reviewer"]);
+const READ_ONLY = new Set([
+  "avoozl-responder",
+  "avoozl-reviewer",
+  "avoozl-retro",
+]);
 const writes = (name: string) =>
   Object.hasOwn(GROUPED_TOOLS, name) &&
   Object.values(GROUPED_TOOLS[name].actions).some(
@@ -60,4 +64,14 @@ test("each agent names only registered tools, and read-only roles get no grouped
   assert.equal(writes("plans_plan"), true);
   assert.equal(writes("plans_session"), true);
   assert.equal(writes("plans_report"), false);
+});
+
+test("the retro agent runs unattended: every tool it has runs without asking", () => {
+  const retro = agents.find((agent) => agent.name === "avoozl-retro");
+  assert.ok(retro, "avoozl-retro ships");
+  assert.deepEqual([...retro.allowedTools].sort(), [...retro.tools].sort());
+  assert.ok(retro.allowedTools.includes(`${OWN}plans_save_retro`));
+  assert.ok(retro.allowedTools.includes(`${OWN}plans_retro`));
+  assert.equal(writes("plans_retro"), false, "plans_retro only reads");
+  assert.equal(retro.tools.includes("execute_bash"), false);
 });

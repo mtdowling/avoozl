@@ -41,5 +41,27 @@
     "tools": ["thinking", "@avoozl:avoozl/plans_submit_decide"],
     "allowedTools": ["@avoozl:avoozl/plans_submit_decide"],
     "includeMcpJson": false
+  },
+  {
+    "name": "avoozl-retro",
+    "model": "auto",
+    "description": "Avoozl Retro: an automatic retro that reads the flow numbers, proposes changes and saves one report. Its tools run without asking. Changes nothing else.",
+    "tools": [
+      "fs_read",
+      "grep",
+      "glob",
+      "thinking",
+      "@avoozl:avoozl/plans_retro",
+      "@avoozl:avoozl/plans_save_retro"
+    ],
+    "allowedTools": [
+      "fs_read",
+      "grep",
+      "glob",
+      "thinking",
+      "@avoozl:avoozl/plans_retro",
+      "@avoozl:avoozl/plans_save_retro"
+    ],
+    "includeMcpJson": false
   }
 ]
