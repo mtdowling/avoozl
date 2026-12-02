@@ -5,8 +5,10 @@
 // a `stalled` tick receipt, so a stall is never silent.
 import {
   listSessionBindings,
+  type Continues,
   type SessionBinding,
 } from "../sessions/session-bindings.ts";
+import { liveAttempt } from "../delivery/delivery.ts";
 import type { Store } from "../store/store.ts";
 import { statusComplete } from "../../model.ts";
 import type { Task } from "../../types.ts";
@@ -150,13 +152,100 @@ export const untakenNeedsYou = (store: Store, now = Date.now()) =>
     openedAt: s.requestedAt,
   }));
 
+// A worker attempt whose report Avoozl refused, or that has had two
+// continues and never reported (COE N1). It is only shown: the attempt keeps
+// its session, worktree and lane, and a report Avoozl accepts from it later
+// clears it. A `process` child reports by its result file, which its own
+// continue asks for, so only a refusal counts for one.
+export interface UnreportedAttempt {
+  slot: string;
+  taskId: string;
+  title: string | null;
+  reason: string;
+  since: string;
+}
+
+export function unreportedAttempts(store: Store): UnreportedAttempt[] {
+  const deliveries = new Map(
+    store
+      .list<{ taskId: string; state?: string; continues?: Continues }>(
+        "task_deliveries",
+      )
+      .map((d) => [d.taskId, d]),
+  );
+  const rows: UnreportedAttempt[] = [];
+  for (const b of listSessionBindings(store)) {
+    const delivery = deliveries.get(b.taskId);
+    // A delivery that stopped for a decision already asks a person.
+    if (
+      b.role !== "worker" ||
+      !liveAttempt(b) ||
+      delivery?.state === "decision"
+    )
+      continue;
+    const refused = b.reportRefused as
+        | { at: string; reason: string }
+        | undefined,
+      sent = delivery?.continues,
+      base = { slot: b.slot, taskId: b.taskId, title: b.title ?? null };
+    if (refused && !(Date.parse(b.report?.at ?? "") > Date.parse(refused.at)))
+      rows.push({
+        ...base,
+        reason: `Avoozl refused its report: ${refused.reason}`,
+        since: refused.at,
+      });
+    else if (
+      b.executor !== "process" &&
+      !b.report &&
+      sent?.slot === b.slot &&
+      (sent.silent ?? 0) >= 2 &&
+      (sent.at ?? "") >= b.boundAt
+    )
+      rows.push({
+        ...base,
+        reason: "its turn ended after two continues and it never reported",
+        since: b.boundAt,
+      });
+  }
+  return rows;
+}
+
+const UNREPORTED_RESUME =
+  "Avoozl keeps the session and worktree and does not replace the worker. Open the session to see the report it tried. Once it reports and Avoozl accepts the report, this clears.";
+
+// One notice per attempt and cause: its text names the time it began, so
+// the same one queues once (notifications.ts).
+export const unreportedNotice = (u: UnreportedAttempt) => ({
+  channel: "failure",
+  task: u.taskId,
+  slot: u.slot,
+  title: `The worker on ${u.taskId} cannot report`,
+  text: `The worker session ${u.title || u.slot}: ${u.reason} (since ${u.since}).`,
+  resume: UNREPORTED_RESUME,
+});
+
+export const unreportedNeedsYou = (store: Store) =>
+  unreportedAttempts(store).map((u) => ({
+    kind: "needs-human",
+    reason: "cannot-report",
+    id: `cannot-report:${u.slot}`,
+    taskId: u.taskId,
+    title: `The worker on ${u.taskId} cannot report`,
+    detail: `${unreportedNotice(u).text} ${UNREPORTED_RESUME}`,
+    openedAt: u.since,
+  }));
+
 // The receipt's words for a stall.
 export const stalledText = (stalled: {
   sessions?: string[];
   claims?: string[];
   starts?: string[];
+  reports?: string[];
 }) =>
   [
+    stalled.reports?.length
+      ? `stalled: the worker cannot report on ${stalled.reports.join(", ")}`
+      : null,
     stalled.starts?.length
       ? `stalled: Kiro Crew has not opened ${stalled.starts.join(", ")}`
       : null,
