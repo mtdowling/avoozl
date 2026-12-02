@@ -897,6 +897,88 @@ test("final integration retains the first merge during a partial multi-repositor
   assert.equal(state.integrated?.one.commit, "final-one");
 });
 
+test("an integration names its final repository, whose checks and reviews govern the final PR", () => {
+  const shadow = (integration: Record<string, unknown>) =>
+    policy({
+      ...settings,
+      repositories: {
+        sdk: { repository: "team/sdk-next", base: "main", checks: ["test"] },
+      },
+      integrations: { sdk: { base: "main", checks: ["ci"], ...integration } },
+    });
+  assert.throws(() => shadow({}), /branches must differ/);
+  assert.throws(
+    () => shadow({ repository: "TEAM/sdk-next" }),
+    /branches must differ/,
+  );
+  assert.equal(
+    shadow({ base: "stable" }).integrations.sdk.repository,
+    "team/sdk-next",
+  );
+  assert.throws(() => shadow({ repository: "bad" }), /owner\/repository/);
+  const p = shadow({
+    repository: "team/sdk",
+    reviews: 1,
+    reviewers: ["maintainer"],
+    landing: "human",
+    shareTaskText: true,
+  });
+  const final = p.integrations.sdk;
+  assert.deepEqual(
+    [final.repository, final.base, final.checks, final.reviews],
+    ["team/sdk", "main", ["ci"], 1],
+  );
+  assert.equal(final.shareTaskText, true);
+  assert.equal(p.repositories.sdk.repository, "team/sdk-next");
+
+  const { c, hub } = setup();
+  const [assignment] = runPass(c, true).assignments;
+  const state = c.ledger.read().state;
+  const proof = {
+    task: "design",
+    head: "task-design",
+    repository: "team/sdk-next",
+    commit: "merged-design",
+    url: "url",
+    at: now,
+  };
+  state.tasks = {
+    design: {
+      finished: proof,
+      attempt: {
+        assignment: { ...assignment, destination: p.repositories.sdk },
+        session: "one",
+        host: "local",
+      },
+    },
+  };
+  const done = new Map([["design", proof]]);
+  hub.ref = (repo) => (repo === "team/sdk-next" ? "shadow-head" : "final-base");
+  hub.compare = () => true;
+  const facts = pull("integrate", { head: "shadow-head", missing: ["ci"] });
+  const seen: Destination[] = [];
+  hub.observe = (d) => (seen.push(d), facts);
+  const run = () => integrate(hub, p, state, done, true, () => {})[0];
+  let row = run();
+  assert.equal(seen[0], final);
+  assert.deepEqual(
+    [row.repository, row.wait, row.owner],
+    ["team/sdk", "checks", "CI"],
+  );
+  facts.missing = [];
+  facts.reviewed = false;
+  row = run();
+  assert.deepEqual([row.wait, row.owner], ["human-review", "maintainer"]);
+  facts.reviewed = true;
+  row = run();
+  assert.deepEqual([row.state, row.wait], ["ready", "human-merge"]);
+  Object.assign(facts, { merged: now, contained: true, commit: "landed" });
+  row = run();
+  assert.equal(row.state, "merged");
+  assert.equal(row.artifact?.repository, "team/sdk");
+  assert.equal(state.integrated?.sdk.commit, "landed");
+});
+
 test("discovery enrolls root task specs and leaves linked children under their parent", () => {
   const parent = {
     name: "parent",

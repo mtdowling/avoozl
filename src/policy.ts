@@ -152,12 +152,11 @@ export function policy(input: unknown): Policy {
     Object.entries(record(p.integrations ?? {})).map(([k, value]) => {
       if (!Object.hasOwn(repos, k))
         throw Error(`Unknown integration destination ${k}.`);
-      const final = destination({
-        ...repos[k],
-        ...record(value),
-        repository: repos[k].repository,
-      });
-      if (final.base === repos[k].base)
+      const final = destination({ ...repos[k], ...record(value) });
+      if (
+        final.repository.toLowerCase() === repos[k].repository.toLowerCase() &&
+        final.base === repos[k].base
+      )
         throw Error("The final and integration branches must differ.");
       return [k, final];
     }),
