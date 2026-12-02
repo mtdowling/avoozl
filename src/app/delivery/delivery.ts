@@ -3679,7 +3679,17 @@ export async function rebaseForIntegration(
       "The task's worktree has uncommitted changes; it was not rebased.",
       409,
     );
-  if ((await inTask(["rev-parse", "HEAD"])) !== commit)
+  const current = await inTask(["rev-parse", "HEAD"]);
+  // A pass that merged the base here but stopped before it recorded the
+  // new head left that clean merge: it is this round's head.
+  if (current !== commit && (await cleanBaseMerge(inTask, commit, current)))
+    return {
+      head: current,
+      onto: target,
+      how: "merge",
+      sameChange: await sameChange(repository.root, target, commit, current),
+    };
+  if (current !== commit)
     fail(
       "The task's worktree is not at the reviewed commit; it was not rebased.",
       409,
@@ -3809,6 +3819,28 @@ async function keepQueuePlace(
     store.transaction(() => store.put("task_deliveries", moved));
   }
   return true;
+}
+
+// Whether `head` is a two-parent merge onto `commit` whose tree is exactly
+// git's own merge of its two parents: nothing was added by hand.
+async function cleanBaseMerge(
+  inTask: (args: string[]) => Promise<string>,
+  commit: string,
+  head: string,
+) {
+  try {
+    const parents = (await inTask(["rev-list", "--parents", "-n", "1", head]))
+      .split(" ")
+      .slice(1);
+    if (parents.length !== 2 || parents[0] !== commit) return false;
+    const merged = (
+        await inTask(["merge-tree", "--write-tree", parents[0], parents[1]])
+      ).split("\n")[0],
+      tree = await inTask(["rev-parse", `${head}^{tree}`]);
+    return merged === tree;
+  } catch {
+    return false;
+  }
 }
 
 // Whether a clean merge of `target` into `commit` left the task's own change
