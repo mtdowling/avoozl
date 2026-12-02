@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { Operations } from "../../api/operations.ts";
+import { approveHarnessByName } from "../../executors/harness-definitions.ts";
 import type { RequestRow } from "../../sessions/session-requests.ts";
 import {
   GONE_GRACE_MS,
@@ -16,10 +17,24 @@ import {
 } from "../../sessions/session-bindings.ts";
 import { Store } from "../../store/store.ts";
 import { git, leaf, originCheckout } from "../../test/delivery-fixture.ts";
+import { git as gitIn, testRepository } from "../../test/git-repository.ts";
 import { loopOn, snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
+import { hit, quotaRoot } from "../../test/quota-fixture.ts";
 import { found, type TickResult } from "../../test/view-shapes.ts";
-import { workerState, type Checkpoint } from "../worker-state.ts";
+import {
+  busyTaskIds,
+  deliveryPolicy,
+  planReadyDispatches,
+  reconcileDeliveries,
+  type Delivery as DeliveryRow,
+} from "../delivery.ts";
+import { quotaStep } from "../quota.ts";
+import {
+  workerState,
+  type Checkpoint,
+  type WorkerFacts,
+} from "../worker-state.ts";
 import { clock as clockAt, workerStateText } from "../worker-state-text.ts";
 
 // The tick starts and lands work only with the server loop on.
@@ -391,3 +406,279 @@ for (const kind of EXECUTORS) {
     await quiet(ops, store, "no third attempt");
   });
 }
+
+// Task stall-3.4: each quota state of §D3, reached the way the tick reaches
+// it. A process child's quota exit closes its session and the tick's quota
+// step moves the task on; the state is read from what the step left.
+const policy = deliveryPolicy({
+  lanes: { local: 4 },
+  delivery: { retries: 0, timeboxMinutes: 600, continueAttempts: 2 },
+});
+const definition = (
+  name: string,
+  writeRoots: string[] | null = ["{worktree}", "{tmp}"],
+) => ({
+  name,
+  start: ["node", "{worktree}/agent.mjs", "start"],
+  // Only the fallbacks resume: the primary retries as a new attempt.
+  ...(name === "fake-cli"
+    ? {}
+    : { resume: ["node", "{worktree}/agent.mjs", "resume"] }),
+  promptFrom: "stdin",
+  permission: { write: "workspace-write", read: "read-only" },
+  ...(writeRoots ? { writeRoots } : {}),
+});
+
+// Task `a` ran attempt 1 on `fake-cli` until a quota limit closed it.
+// `fake-two` is approved and the same as `fake-cli`; `loose` is approved
+// with no write roots; `stale` is approved, then changed.
+async function quotaWorkspace(t: TestContext) {
+  const { root, configDirectory, store, now } = quotaRoot(
+    t,
+    "avoozl-worker-quota-",
+  );
+  const write = (name: string, roots?: string[] | null) =>
+    fs.writeFileSync(
+      path.join(configDirectory, "harnesses", `${name}.json`),
+      JSON.stringify(definition(name, roots)),
+    );
+  for (const name of ["fake-cli", "fake-two", "stale"]) write(name);
+  // No write roots: wider than the primary (§D8).
+  write("loose", null);
+  for (const name of ["fake-cli", "fake-two", "stale", "loose"])
+    approveHarnessByName({ configDirectory, name });
+  fs.writeFileSync(
+    path.join(configDirectory, "harnesses", "stale.json"),
+    JSON.stringify({ ...definition("stale"), start: ["node", "other.mjs"] }),
+  );
+  store.initialize({
+    ...snapshot(),
+    tasks: [leaf("a", { repository: "r1" })],
+    edges: [],
+  });
+  const checkout = path.join(root, "r1"),
+    worktree = path.join(root, "wt-a");
+  testRepository(checkout);
+  gitIn(checkout, ["worktree", "add", "-b", "avoozl/a", worktree]);
+  store.put("repositories", {
+    id: "r1",
+    root: checkout,
+    executor: "process",
+    harness: "fake-cli",
+  });
+  store.put("task_worktrees", {
+    id: "a",
+    taskId: "a",
+    repository: "r1",
+    path: worktree,
+  });
+  return { store, configDirectory, now };
+}
+
+const rowOf = (store: Store) =>
+  store.get<DeliveryRow>("task_deliveries", "a") as DeliveryRow;
+
+// The facts In flight reads from the delivery's quota, or from a running
+// session's own (§D3), and the state's words.
+function quotaShown(store: Store, slot: string, now: number) {
+  const quota = rowOf(store).quota,
+    bound = store.get<SessionBinding>("session_bindings", slot),
+    facts: WorkerFacts = quota
+      ? {
+          quota: {
+            at: quota.at,
+            primary: quota.primary,
+            ...(quota.resetAt ? { resetAt: quota.resetAt } : {}),
+            ...(quota.fallback ? { fallback: quota.fallback } : {}),
+            ...(quota.refusal ? { refusal: quota.refusal } : {}),
+          },
+        }
+      : {};
+  const state = found(workerState(facts, LIMITS, now), "a state");
+  return { state, text: workerStateText(state, { now }), bound };
+}
+
+async function settle(
+  store: Store,
+  configDirectory: string,
+  now: number,
+  fallback: string | null,
+) {
+  await reconcileDeliveries(store, policy, { now });
+  return quotaStep(store, {
+    config: fallback ? { roles: { worker: { fallback } } } : {},
+    configDirectory,
+    quotaRetryMinutes: LIMITS.quotaRetryMinutes,
+    now,
+  });
+}
+
+test("quota-fallback: the state names the fallback, and the next tick opens one fallback attempt and one active worker", async (t) => {
+  const { store, configDirectory, now } = await quotaWorkspace(t);
+  const slot = hit(store, 1, now),
+    closed = store.get<SessionBinding>("session_bindings", slot);
+  // The status is not yet confirmed as an end, so the guard holds (§D2) and
+  // the state shows the fallback it will start.
+  await reconcileDeliveries(store, policy, { now });
+  store.put("session_bindings", { ...closed, id: slot, status: "idle" });
+  const held = await settle(store, configDirectory, now, "fake-two");
+  assert.deepEqual([held.started, held.messages], [[], []]);
+  assert.deepEqual(planReadyDispatches(store, policy), []);
+  const shown = quotaShown(store, "process-s1", now);
+  assert.equal(shown.state.state, "quota-fallback");
+  assert.deepEqual(shown.text, {
+    label: "Quota limit",
+    cause: "fake-cli hit its usage limit.",
+    next: `Starting fake-two in the same worktree at ${clockAt(shown.state.nextAt as string, { now })}.`,
+  });
+  store.put("session_bindings", { ...closed, id: slot });
+  const acted = await settle(store, configDirectory, now, "fake-two");
+  assert.deepEqual([acted.started, acted.messages], [["a"], []]);
+  const [start] = planReadyDispatches(store, policy);
+  assert.deepEqual(
+    [start?.task, start?.attempt, start?.harness],
+    ["a", 2, "fake-two"],
+  );
+  // Exactly one active worker: the closed primary and the fallback's
+  // session, and the planner offers nothing more.
+  store.put("session_bindings", {
+    id: "process-s2",
+    slot: "process-s2",
+    taskId: "a",
+    role: "worker",
+    attempt: 2,
+    source: "tick",
+    executor: "process",
+    status: "working",
+    boundAt: new Date(now).toISOString(),
+    fallback: {
+      from: "fake-cli",
+      harness: "fake-two",
+      at: new Date(now).toISOString(),
+    },
+  });
+  await reconcileDeliveries(store, policy, { now: now + MINUTE });
+  const active = store
+    .list<SessionBinding>("session_bindings")
+    .filter(
+      (b) =>
+        b.taskId === "a" &&
+        b.role === "worker" &&
+        !["closed", "gone"].includes(b.status ?? ""),
+    );
+  assert.deepEqual(
+    active.map((b) => b.slot),
+    ["process-s2"],
+  );
+  assert.deepEqual(planReadyDispatches(store, policy), []);
+  assert.ok(busyTaskIds(store).has("a"));
+});
+
+test("quota-retry: with no fallback the state names the reset time, and nothing opens before it", async (t) => {
+  const { store, configDirectory, now } = await quotaWorkspace(t);
+  const resetAt = new Date(now + 20 * MINUTE).toISOString();
+  hit(store, 1, now, { resetAt });
+  const early = await settle(store, configDirectory, now + MINUTE, null);
+  assert.deepEqual([early.started, early.messages], [[], []]);
+  const shown = quotaShown(store, "process-s1", now + MINUTE);
+  assert.equal(shown.state.state, "quota-retry");
+  assert.deepEqual(shown.text, {
+    label: "Quota limit",
+    cause: "fake-cli hit its usage limit. No fallback is set.",
+    next: `Retrying fake-cli at ${clockAt(resetAt, { now })}.`,
+  });
+  assert.deepEqual(planReadyDispatches(store, policy), []);
+});
+
+for (const [name, refusal, fix] of [
+  [
+    "missing",
+    "is not approved on this machine",
+    "Approve it in Settings › Models.",
+  ],
+  [
+    "stale",
+    "changed since it was approved",
+    "Approve the new version in Settings › Models.",
+  ],
+  [
+    "loose",
+    "would loosen permissions",
+    "Choose a fallback with the same sandbox.",
+  ],
+] as const)
+  test(`quota-refused: a fallback that ${refusal} is named, and the primary retries`, async (t) => {
+    const { store, configDirectory, now } = await quotaWorkspace(t);
+    hit(store, 1, now);
+    const acted = await settle(store, configDirectory, now, name);
+    assert.deepEqual([acted.started, acted.messages.length], [[], 0]);
+    const shown = quotaShown(store, "process-s1", now),
+      time = clockAt(shown.state.nextAt as string, { now });
+    assert.equal(shown.state.state, "quota-refused");
+    assert.ok(shown.state.refusal?.startsWith(refusal), shown.state.refusal);
+    assert.equal(shown.text.label, "Quota limit");
+    assert.ok(
+      shown.text.cause.startsWith(
+        `fake-cli hit its usage limit. Fallback ${name} ${refusal}`,
+      ),
+      shown.text.cause,
+    );
+    assert.equal(shown.text.next, `${fix} Retrying fake-cli at ${time}.`);
+    // Nothing opens before the retry time; the primary retries at it.
+    assert.deepEqual(planReadyDispatches(store, policy), []);
+    const due = now + (LIMITS.quotaRetryMinutes + 1) * MINUTE,
+      retried = await settle(store, configDirectory, due, name);
+    assert.deepEqual(retried.started, ["a"]);
+    assert.equal(planReadyDispatches(store, policy)[0]?.harness, undefined);
+  });
+
+for (const fallback of ["fake-two", null])
+  test(`quota-running: a session waiting through its limit ${fallback ? "with" : "without"} a fallback is not replaced`, async (t) => {
+    const { store, configDirectory, now } = await quotaWorkspace(t);
+    const slot = hit(store, 1, now);
+    const iso = new Date(now).toISOString();
+    store.put("session_bindings", {
+      ...store.get<SessionBinding>("session_bindings", slot),
+      id: slot,
+      status: "working",
+      quota: { at: iso, harness: "fake-cli", running: true },
+    });
+    store.put("task_deliveries", {
+      id: "a",
+      taskId: "a",
+      state: "running",
+      attempts: [],
+    });
+    const acted = await settle(
+      store,
+      configDirectory,
+      now + 5 * MINUTE,
+      fallback,
+    );
+    assert.deepEqual([acted.started, acted.messages], [[], []]);
+    const state = found(
+      workerState(
+        {
+          quota: {
+            at: iso,
+            primary: "fake-cli",
+            running: true,
+            ...(fallback ? { fallback } : {}),
+          },
+        },
+        LIMITS,
+        now,
+      ),
+      "a state",
+    );
+    assert.equal(state.state, "quota-running");
+    assert.deepEqual(workerStateText(state, { now }), {
+      label: "Quota limit",
+      cause: "fake-cli is waiting for its usage limit to reset.",
+      next: fallback
+        ? "Avoozl will not replace it while it runs. Stop and fall back to fake-two, or let it wait."
+        : "Avoozl will not replace it while it runs.",
+    });
+    assert.deepEqual(planReadyDispatches(store, policy), []);
+    assert.equal(rowOf(store).state, "running");
+  });

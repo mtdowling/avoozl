@@ -781,7 +781,7 @@ specs.
 ### Phase 4: Quota tests, the view and the docs
 
 - [ ] `stall-4` Test the quota states, show them and document them (**PARALLEL**)
-  - [ ] `stall-3.4` Test the quota states [SW9.1] (§D12)
+  - [x] `stall-3.4` Test the quota states [SW9.1] (§D12)
     - `worker-state.test.ts` reaches `quota-fallback`, `quota-retry`, each `quota-refused` refusal, and `quota-running` with and without a fallback
     - Each test reads the state's text and asserts the tick's action, and one test finds exactly one active worker through a fallback
   - [ ] `stall-view` Show the states in In flight, `avoozl lanes` and Needs you

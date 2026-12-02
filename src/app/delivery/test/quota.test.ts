@@ -23,11 +23,11 @@ import { temporaryDirectory } from "../../test/temporary.ts";
 import { leaf } from "../../test/delivery-fixture.ts";
 import type { RequestRow } from "../../sessions/session-requests.ts";
 import { git, testRepository } from "../../test/git-repository.ts";
+import { hit, MINUTE, quotaRoot } from "../../test/quota-fixture.ts";
 
 // The cron tick starts work only with the server loop on.
 loopOn();
 
-const MINUTE = 60_000;
 // `retries: 0`: one failed attempt would open a decision, so a quota
 // attempt that counted as one would show.
 const policy = deliveryPolicy({
@@ -53,12 +53,7 @@ async function quotaWorkspace(
   t: TestContext,
   { resume = true, resetAt }: { resume?: boolean; resetAt?: string } = {},
 ) {
-  const root = temporaryDirectory("avoozl-quota-"),
-    configDirectory = path.join(root, "config"),
-    store = new Store(path.join(root, "workspace.sqlite")),
-    now = Date.now();
-  t.after(() => store.close());
-  fs.mkdirSync(path.join(configDirectory, "harnesses"), { recursive: true });
+  const { root, configDirectory, store, now } = quotaRoot(t, "avoozl-quota-");
   for (const [name, again] of [
     ["fake-cli", resume],
     ["fake-two", true],
@@ -99,53 +94,6 @@ async function quotaWorkspace(
     sessionStopper: async () => {},
   });
   return { store, ops, configDirectory, now, worktree, head, root };
-}
-
-// Attempt `attempt`'s session, closed by a quota limit at `at` (as the drain
-// records it), on the fallback when `fallback` names it.
-function hit(
-  store: Store,
-  attempt: number,
-  at: number,
-  {
-    resetAt,
-    report,
-    fallback,
-  }: { resetAt?: string; report?: number; fallback?: string } = {},
-) {
-  const iso = new Date(at).toISOString(),
-    slot = `process-s${attempt}`;
-  store.put("session_bindings", {
-    id: slot,
-    slot,
-    taskId: "a",
-    role: "worker",
-    attempt,
-    source: "tick",
-    executor: "process",
-    title: `avoozl:a attempt ${attempt}`,
-    boundAt: new Date(at - 60 * MINUTE).toISOString(),
-    statusAt: iso,
-    status: "closed",
-    ...(report
-      ? {
-          report: {
-            kind: "progress",
-            text: REPORT,
-            at: new Date(report).toISOString(),
-          },
-        }
-      : {}),
-    quota: {
-      at: iso,
-      harness: fallback ?? "fake-cli",
-      ...(resetAt ? { resetAt } : {}),
-    },
-    ...(fallback
-      ? { fallback: { from: "fake-cli", harness: fallback, at: iso } }
-      : {}),
-  });
-  return slot;
 }
 
 const deliveryOf = (store: Store) =>
