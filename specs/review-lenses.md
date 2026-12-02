@@ -5,9 +5,9 @@ category: Delivery
 
 # Review lenses
 
-A team can require agent reviews with a named focus on every task PR. Each
-lens reviews the current head in a session other than the writer's and
-reports a commit status that gates the landing like any other check.
+A lens is an agent review with a named focus. A team can require lenses on
+task PRs. Each lens reviews the current head in a session other than the
+writer's, and its result gates landing like a required check.
 
 ```json
 {
@@ -35,159 +35,129 @@ reports a commit status that gates the landing like any other check.
 }
 ```
 
-With this policy, a task PR in `example/widget-sdk` lands only after `test`
-passes, both lenses approve its head and its human review is satisfied.
+Here a task PR lands once `test` passes, both lenses approve its head and
+its human review is done.
 
 ## Requirements
 
-Today Avoozl counts GitHub approvals from accounts with write access, and
-the `avoozl-review` skill leaves comment-only reviews that never count. A
-team that wants every head reviewed for specific concerns by an agent
-independent of the writer has to run that outside Avoozl, with no record of
-which head each review covered.
+Today only GitHub approvals count, and the `avoozl-review` skill posts
+comments that never count. A team that wants focused agent reviews of every
+head has to run them outside Avoozl, with no record of which head each one
+covered or who wrote it.
 
 ### Requirement RL1: Configure lenses
 
-1. The tracker policy SHALL accept `lenses`, a map from a lens ID to an
-   object with `brief`, a path relative to the tracker root.
-2. A destination and `tasks.<id>` SHALL accept `lenses`, a list of lens IDs.
-   A task's list SHALL replace its destination's list.
-3. Policy parsing SHALL reject an unknown lens ID and a lens ID outside
-   letters, digits and hyphens.
-4. Each lens SHALL add the required status context `avoozl/lens/<id>` to
-   the task's checks for verification and landing.
-5. Lenses SHALL add to the destination's `reviews` and `reviewRoles`. They
-   SHALL NOT count as GitHub approvals.
+1. The tracker policy SHALL accept `lenses`, mapping a lens ID (letters,
+   digits and hyphens) to a `brief` path in the tracker.
+2. A destination or `tasks.<id>` SHALL accept a `lenses` list. A task's
+   list SHALL replace its destination's.
+3. Parsing SHALL reject an unknown or malformed lens ID.
+4. Each lens SHALL add the required status `avoozl/lens/<id>` to the task's
+   checks.
+5. Lenses SHALL NOT count toward `reviews` or `reviewRoles`.
 
-### Requirement RL2: Request lens reviews
+### Requirement RL2: Request reviews
 
-1. `avoozl advance --json` SHALL return `reviews`, with one entry for each
-   lens a task needs on an open, non-draft PR head whose other required
-   checks succeeded and that has no lens result.
-2. Each entry SHALL give the review `attempt` ID, task ID, lens ID, brief
-   text read from the tracker at the epic's approved commit, PR URL and
-   head SHA. It SHALL also give the writer's login and session, and the URLs
-   of that lens's earlier reviews of the task.
-3. A pass SHALL record each requested review in the epic journal with its
-   attempt, task, lens and head, and SHALL return the same attempt until a
+1. `avoozl advance --json` SHALL return a `reviews` entry for each lens a
+   task still needs on its open, non-draft PR head, once the head's other
+   required checks pass.
+2. Each entry SHALL give the review `attempt` ID, task, lens, brief text at
+   the epic's approved commit, PR URL, head SHA, the writer's login and
+   session, and the lens's earlier reviews of the task.
+3. A pass SHALL journal each request and return the same attempt until a
    result arrives or the head changes.
-4. A requested review with no result after 20 minutes SHALL produce a
+4. A request without a result after 20 minutes SHALL show a
    `dispatch-unknown` row naming the lens and head.
-5. An external runner SHALL receive operation `review` with the entry under
-   `review`, and SHALL reply with the existing result states. A `failed`
-   reply to an unknown operation SHALL produce a `configuration` row.
+5. An external runner SHALL receive operation `review`. A `failed` reply
+   SHALL show a `configuration` row.
 
-### Requirement RL3: Report a lens result
+### Requirement RL3: Report a result
 
 1. `avoozl review TASK --lens ID --head SHA --verdict approve|changes
-   --body FILE --session SESSION` SHALL post a comment-only PR review with
-   the body, then set `avoozl/lens/<id>` on the head to `success` or
-   `failure` with the review URL as its target.
-2. The command SHALL refuse a session equal to the writer's recorded
-   session.
-3. It SHALL refuse a session that reported another lens on the same head or
-   the same lens on an earlier head of the task.
-4. It SHALL refuse a head other than the PR's current head and a lens the
-   task does not need.
-5. It SHALL record the result in the journal with its session, verdict,
-   review URL and time.
+   --body FILE --session SESSION` SHALL post the body as a comment review
+   and set `avoozl/lens/<id>` on the head to `success` or `failure`, linked
+   to that review.
+2. It SHALL refuse the writer's session, a session that already reported a
+   different lens or an earlier head of the task, a stale head and a lens
+   the task doesn't need.
+3. It SHALL journal the session, verdict, review URL and time.
 
-### Requirement RL4: Verify lens results
+### Requirement RL4: Verify results
 
-1. A lens SHALL count on a head only when its status is `success`, the
-   journal holds a matching result and that result's session meets RL3.2
-   and RL3.3.
-2. For an unattended tracker, a lens status SHALL count only when the
-   `runner` login created it.
-3. The verified artifact SHALL record each lens with its head, verdict,
-   session and review URL under `lenses`.
-4. Automatic landing SHALL require the destination's branch protection or
-   ruleset to require every lens context. Otherwise the row SHALL report
-   `configuration`.
+1. A lens SHALL count only when its status is `success` and the journal
+   holds a matching result from RL3.
+2. On an unattended tracker, only statuses the `runner` created SHALL count.
+3. The verified artifact SHALL list each lens's head, verdict, session and
+   review URL under `lenses`.
+4. Automatic landing SHALL require branch protection to require every lens
+   status, and SHALL show `configuration` otherwise.
 
-### Requirement RL5: Repair from a lens
+### Requirement RL5: Repair and wait
 
-1. A `failure` lens status SHALL put the task in `repair` with a
-   `feedback.sources` entry of `kind` `lens`, its lens ID, head and review
-   URL.
-2. A new head SHALL need fresh results from every lens. Its review entries
-   SHALL list the earlier reviews so the reviewer can check each prior
-   finding.
-3. While a task waits for lens results, its row SHALL have phase
-   `lens-review` with owner `driver` and the pending lens IDs in its next
-   action.
+1. A `failure` SHALL put the task in `repair` with a `feedback.sources`
+   entry of `kind: "lens"` naming the lens, head and review URL.
+2. A new head SHALL need a fresh result from every lens.
+3. While results are pending, the row SHALL have phase `lens-review`, owner
+   `driver` and the pending lenses in its next action.
 
 ## Design
 
-### D1 Lenses as status contexts
+### D1 Lenses as statuses
 
-A lens result is a commit status, so the existing check path in
-`GitHub.pull` (`src/github.ts`) reads it, binds it to the head, reports it
-in `missing` or `failed` and feeds repair. `policy.ts` resolves each task's
-lens list and appends `avoozl/lens/<id>` to its checks. The journal record
-is what makes a status count. It ties the result to a session that differs
-from the writer's, which a commit status cannot show on its own.
+A commit status already flows through `GitHub.pull` (`src/github.ts`): it
+binds to the head, shows as missing or failed and feeds repair. The journal
+entry is what makes a status count, because a status alone can't show that
+someone other than the writer reviewed the head.
 
-### D2 Requests in the pass
+### D2 Requests
 
-`runPass` builds `reviews` next to `assignments` from the open PRs it
-already observes. Requests wait for the other required checks because a
-failing check produces a new head, which discards any review of the old
-one. The attempt ID is `<task attempt>/lens/<lens>/<head>`, so a repeated
-pass returns the same ID and the driver can match it to a running reviewer.
+`runPass` builds `reviews` from the PRs it already observes. Requests wait
+for the other checks because a failing check means a new head, which
+discards the review. The attempt ID is `<task attempt>/lens/<lens>/<head>`,
+so the driver can match a repeated request to a running reviewer.
 
 ### D3 Driver and runner
 
-The driver skill hands each `reviews` entry to a new subagent, never to the
-task's writer, and gives it the brief, the PR and the earlier review URLs.
-The subagent reads the diff, writes its findings and runs `avoozl review`.
-It never pushes or approves. `externalWorker` (`src/host.ts`) adds the
-`review` operation with the same JSON contract.
+The driver skill gives each entry to a new subagent, never the writer. The
+subagent reads the diff, checks the earlier findings, writes its own and
+runs `avoozl review`. It never pushes or approves. `externalWorker`
+(`src/host.ts`) adds `review` with the same JSON contract.
 
-### D4 Independence limits
+### D4 Limits
 
-On a laptop the writer and its reviewers share one GitHub login, so only the
-recorded sessions show that a different session reviewed each head. An
-unattended tracker narrows the status creator to the runner login (RL4.2).
-A team that needs proof beyond its own host can keep a human review in
-`reviews` alongside the lenses.
+On a laptop, the writer and reviewers share one GitHub login, so only the
+recorded sessions show that a different session reviewed each head. Teams
+that need stronger proof can keep a human review alongside the lenses.
 
 ## Tasks
 
-- [ ] `lens-policy` Parse lens settings and add their contexts to task checks [RL1.1, RL1.2, RL1.3, RL1.4, RL1.5] (§D1)
-  - A destination with two lenses verifies a task only when `test` and both
-    `avoozl/lens/<id>` contexts succeed on the head.
-  - A task-level `lenses` list replaces the destination's list.
-  - An unknown lens ID and an ID containing `/` fail to parse.
-  - A lens success does not satisfy `reviews: 1`.
-- [ ] `lens-requests` Return and journal lens review requests from advance [RL2.1, RL2.2, RL2.3, RL2.4, RL5.3] (§D2)
-  - `advance --json` returns one `reviews` entry per needed lens once the
-    head's other required checks pass, and none for a draft PR.
-  - Each entry carries the RL2.2 fields, with the brief read at the
-    approved commit.
-  - A second pass on the same head returns the same attempt IDs.
-  - A request with no result after 20 minutes yields `dispatch-unknown`.
-  - A waiting task's row has phase `lens-review` listing the pending lenses.
-- [ ] `lens-report` Add the review command that posts and records a lens result [RL3.1, RL3.2, RL3.3, RL3.4, RL3.5]
-  - `avoozl review` posts a comment review and a `success` or `failure`
-    status linked to it.
-  - It refuses the writer's session, a session reused across lenses or
-    heads, a stale head and an unneeded lens, each with a distinct message.
-  - The journal holds the result with its session, verdict, URL and time.
-- [ ] `lens-verify` Count only journaled lens results and repair from failures [RL4.1, RL4.2, RL4.3, RL4.4, RL5.1, RL5.2] (§D1)
-  - A `success` status with no journal result, or one set by a login other
-    than the runner on an unattended tracker, leaves the lens missing.
-  - A `failure` status sends the task to `repair` with a `lens` feedback
-    source.
-  - After a repair push, the new head needs both lenses again and the
-    entries list the earlier review URLs.
-  - The verified artifact lists both lens results.
-  - Automatic landing without the lens contexts in branch protection
-    reports `configuration`.
-- [ ] `lens-hosts` Dispatch lens reviews from the driver and external runners [RL2.5] (§D3, §D4)
-  - The external runner receives `review` requests in the documented JSON
-    shape, and a `failed` reply yields a `configuration` row.
-  - The driver skill tells the driver to give each review entry to a new
-    subagent that is not the writer and that runs `avoozl review`.
-  - `docs/github-workflow.md` and `docs/external-runner.md` describe lens
+- [ ] `lens-policy` Parse lens settings and add their statuses to task checks [RL1.1, RL1.2, RL1.3, RL1.4, RL1.5] (§D1)
+  - A task verifies only when `test` and both lens statuses succeed.
+  - A task-level list replaces the destination's.
+  - Unknown and malformed lens IDs fail to parse.
+  - A lens success doesn't satisfy `reviews: 1`.
+- [ ] `lens-requests` Return and journal review requests from advance [RL2.1, RL2.2, RL2.3, RL2.4, RL5.3] (§D2)
+  - Entries appear once the other checks pass, with every RL2.2 field, and
+    never for a draft.
+  - A repeated pass on the same head returns the same attempt IDs.
+  - A request unanswered for 20 minutes shows `dispatch-unknown`.
+  - A waiting row shows `lens-review` and the pending lenses.
+- [ ] `lens-report` Add the review command [RL3.1, RL3.2, RL3.3]
+  - `avoozl review` posts a comment review and a linked status.
+  - Each RL3.2 refusal has its own message.
+  - The journal holds the result.
+- [ ] `lens-verify` Count journaled results and repair from failures [RL4.1, RL4.2, RL4.3, RL4.4, RL5.1, RL5.2] (§D1)
+  - A success with no journal entry, or from a non-runner on an unattended
+    tracker, doesn't count.
+  - A failure sends the task to `repair` with a `lens` source.
+  - After a repair push, both lenses run again with the earlier reviews
+    listed.
+  - The artifact lists both results.
+  - Automatic landing without the lens statuses in branch protection shows
+    `configuration`.
+- [ ] `lens-hosts` Dispatch reviews from the driver and external runners [RL2.5] (§D3, §D4)
+  - The runner receives `review` requests in the documented shape.
+  - The driver skill hands each entry to a new subagent that isn't the
+    writer.
+  - `docs/github-workflow.md` and `docs/external-runner.md` cover lens
     policy, results, repair and the D4 limits.
