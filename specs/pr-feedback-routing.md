@@ -1171,7 +1171,7 @@ specs.
   - `workflow-kit/README.md` lists `early`: the repository's setting, `landing.pr`, the claim's leases, each checkpoint `{commit, ready, criteria}`, the content hits, the open pull request, and the expected `push`, `open`, `edit`, `ready` and `refuse` results
   - `src/app/test/workflow-kit-adapter.ts` runs an early case through Avoozl's early review
 - [ ] `pf-6.7` Write the early review kit cases (**PARALLEL**)
-  - [ ] `pf-6.7.1` Case for a first checkpoint [22.1, 22.2]
+  - [x] `pf-6.7.1` Case for a first checkpoint [22.1, 22.2]
     - `early-first-checkpoint` pushes the claim branch and opens one draft pull request to the task's base, and Avoozl passes it
   - [ ] `pf-6.7.2` Case for a later checkpoint [22.3, 22.4]
     - `early-later-checkpoint` pushes a fast-forward and edits the same pull request without marking it ready, and Avoozl passes it
