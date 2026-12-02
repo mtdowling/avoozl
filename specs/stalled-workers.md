@@ -108,6 +108,15 @@ that two sessions never write the same worktree.
    continue or its activity lease expired.
 4. Every recovery path in this spec (continue, vanished resume, wake, quota
    retry and fallback) SHALL pass the same guard, `previousAttemptEnded`.
+5. WHEN a start's host may have opened its session but Avoozl lost the
+   acknowledgement (a restart, a dropped bind) THEN Avoozl SHALL keep the
+   attempt and ask the host about that start: an open session is bound and
+   its report accepted once, a start the host confirms never opened starts
+   again, and an unanswered question is asked again at a set time.
+6. While such a start may still report, Avoozl SHALL open no other session
+   of its task and role, and other tasks SHALL go on.
+7. A start whose host has not answered after `RECHECKS` checks SHALL show in
+   Needs you with **Never opened**, which starts it again.
 
 #### Requirement SW3: A turn that ends before done continues
 
@@ -336,6 +345,34 @@ tick after that read.
 A table test lists each path and drives it with a fake executor that reads
 `working`, then `idle` with no report, then a failed read. The path must
 start nothing in all three.
+
+**Lost acknowledgement** (SW2.5 to SW2.7). A start is acknowledged when its
+session is bound (`bindSessionRequest`). `expireStuckStarts` in
+`src/app/sessions/session-requests.ts` reads each start claimed over
+`CLAIM_EXPIRY_MS` (10 minutes) ago with no binding:
+
+| Start | Next state |
+| --- | --- |
+| Kiro Crew, no opening mark | `pending`: the cron marks every start (`executor.kirocrew.opening`) before it opens anything, so none opened |
+| Kiro Crew with a mark, or `process` | `unconfirmed`, keeping its claim and attempt |
+
+The host answers for an `unconfirmed` start through `answerUnconfirmed`:
+
+- The supervisor names each child by `processSessionId(request)`, so the
+  drain looks the child up: found, it binds that session; not found, the
+  start is `pending` again; a database it cannot open answers nothing.
+- A Kiro Crew review proves its chat opened by reporting with the token its
+  brief names: `matchCliReport` binds it then (`reconnectStart`), in the
+  marked slot or `lost:<request>`, and the report counts.
+- The cron's own bind, arriving late, is still accepted.
+
+`recheckUnconfirmed` counts each check that falls due unanswered and sets
+the next `RECHECK_MS` (5 minutes) later; at `RECHECKS` (6) the start sends
+one notice and shows in Needs you, and the checks go on. **Never opened**
+runs `session.start.retry`. `sessionStartHold` refuses any other start of
+the same task and role, and `planReviewDispatches` plans none, so other
+tasks' starts and lanes are untouched. A verdict is recorded once per role
+and attempt, so a second report of it changes nothing.
 
 ### D3. States and their words
 
@@ -702,7 +739,15 @@ The workflow kit gets two cases under `workflow-kit/cases/`:
 the stale hours is not stale and a second runner's resume stops (15.6,
 15.7), and `claim-wait-stale`, where the same lease left unrenewed past the
 stale hours is taken over (15.7, 15.8). Both run through the adapter's
-`readLeases` and `takeOver` steps.
+`readLeases` and `takeOver` steps. `scenario-integration-interrupted` runs
+`recover` twice, and the second run makes no GitHub write (16.5).
+
+`src/app/test/lost-review-ack.test.ts` runs SW2.5 to SW2.7 end to end: the
+review's bind is lost and Avoozl restarts, the reviewer's verdict counts
+once, GitHub merges the pull request before Avoozl records it and Avoozl
+restarts again, and the task lands with one tick and its dependent starts.
+`src/app/executors/test/process-lost-start.test.ts` covers the supervisor's
+answers.
 
 ## Tasks
 
@@ -736,6 +781,10 @@ specs.
   - A file with `checkInMinutes` or `missedCheckIns` is refused, naming the key and its replacement
   - A `continueMaxMinutes` below `continueMinutes` is refused by name
   - **Settings › Autopilot › Run limits** edits the six settings
+- [x] `stall-1.4` Recover a start whose acknowledgement was lost [SW2.5, SW2.6, SW2.7] (§D2)
+  - A Kiro Crew start with no opening mark starts again at expiry; one with a mark, and a `process` start, waits as `unconfirmed`
+  - The supervisor's child, a review's token report or a late bind binds the session once; a start no host answers for shows in Needs you with **Never opened**
+  - No second session of the task and role opens meanwhile, and other tasks start
 
 ### Phase 2: Turns that end, sessions that go, workers that go quiet
 

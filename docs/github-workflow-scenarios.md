@@ -176,7 +176,7 @@ Then
 - `parser/p-2` has the lease generations `1`.
 - No task is ready.
 
-### Landing on an integration branch is interrupted before the tick
+### Landing on an integration branch is interrupted before the tick, and recovery runs twice
 
 Rules: [14.6](github-workflow.md#14-integration-branches), [15.1](github-workflow.md#15-claims), [16.2](github-workflow.md#16-landing), [16.5](github-workflow.md#16-landing), [18.1](github-workflow.md#18-done-tasks). Case: `scenario-integration-interrupted`.
 
@@ -205,7 +205,8 @@ When
 4. `A` lands `parser/p-2`, interrupted before tick, and expects action `fast-forward-base`, landed `true` and then waits.
 5. `B` reads the ready tasks, and expects ready `[]`.
 6. `A` recovers `parser/p-2` after an interruption, and expects action `tick-landed-work`, landed `true`.
-7. `B` reads the ready tasks, and expects ready `["parser/p-3"]`.
+7. `A` recovers `parser/p-2` after an interruption, and expects action `none`, writes `0`.
+8. `B` reads the ready tasks, and expects ready `["parser/p-3"]`.
 
 Then
 
@@ -5200,7 +5201,7 @@ Then
 - [A linked spec held by its parent's integration branch is ticked there](#a-linked-spec-held-by-its-parents-integration-branch-is-ticked-there)
 - [A linked spec its parent's integration branch does not hold is ticked on the specs branch](#a-linked-spec-its-parents-integration-branch-does-not-hold-is-ticked-on-the-specs-branch)
 - [Landed work with no tick on an integration branch is ticked there](#landed-work-with-no-tick-on-an-integration-branch-is-ticked-there)
-- [Landing on an integration branch is interrupted before the tick](#landing-on-an-integration-branch-is-interrupted-before-the-tick)
+- [Landing on an integration branch is interrupted before the tick, and recovery runs twice](#landing-on-an-integration-branch-is-interrupted-before-the-tick-and-recovery-runs-twice)
 
 ### Rule 15.1
 
@@ -5208,7 +5209,7 @@ Then
 - [A fresh claim after a restart holds no landed work](#a-fresh-claim-after-a-restart-holds-no-landed-work-1)
 - [A runner claims only a ready task](#a-runner-claims-only-a-ready-task)
 - [A fresh claim after a restart holds no landed work](#a-fresh-claim-after-a-restart-holds-no-landed-work)
-- [Landing on an integration branch is interrupted before the tick](#landing-on-an-integration-branch-is-interrupted-before-the-tick)
+- [Landing on an integration branch is interrupted before the tick, and recovery runs twice](#landing-on-an-integration-branch-is-interrupted-before-the-tick-and-recovery-runs-twice)
 - [Two runners race for one claim](#two-runners-race-for-one-claim)
 - [Two runners race for one claim: the second runner is not the assignee](#two-runners-race-for-one-claim-the-second-runner-is-not-the-assignee)
 - [A runner that restarts with an empty cache keeps its own claim](#a-runner-that-restarts-with-an-empty-cache-keeps-its-own-claim)
@@ -5299,7 +5300,7 @@ Then
 - [Landed work with no tick on an integration branch is ticked there](#landed-work-with-no-tick-on-an-integration-branch-is-ticked-there)
 - [A merged pull request whose branch GitHub deleted is landed work awaiting its tick](#a-merged-pull-request-whose-branch-github-deleted-is-landed-work-awaiting-its-tick)
 - [Landed work with no tick is ticked on the specs branch, then the claim branch goes](#landed-work-with-no-tick-is-ticked-on-the-specs-branch-then-the-claim-branch-goes)
-- [Landing on an integration branch is interrupted before the tick](#landing-on-an-integration-branch-is-interrupted-before-the-tick)
+- [Landing on an integration branch is interrupted before the tick, and recovery runs twice](#landing-on-an-integration-branch-is-interrupted-before-the-tick-and-recovery-runs-twice)
 - [A pull request merges and GitHub deletes its branch before the tick](#a-pull-request-merges-and-github-deletes-its-branch-before-the-tick)
 - [An approved task text changes during a claim](#an-approved-task-text-changes-during-a-claim)
 - [An approved task text changes during a claim: another task's text changes](#an-approved-task-text-changes-during-a-claim-another-tasks-text-changes)
@@ -5322,7 +5323,7 @@ Then
 - [A merged pull request whose branch GitHub deleted is landed work awaiting its tick](#a-merged-pull-request-whose-branch-github-deleted-is-landed-work-awaiting-its-tick)
 - [Landed work with no tick is ticked on the specs branch, then the claim branch goes](#landed-work-with-no-tick-is-ticked-on-the-specs-branch-then-the-claim-branch-goes)
 - [A fresh claim after a restart holds no landed work](#a-fresh-claim-after-a-restart-holds-no-landed-work)
-- [Landing on an integration branch is interrupted before the tick](#landing-on-an-integration-branch-is-interrupted-before-the-tick)
+- [Landing on an integration branch is interrupted before the tick, and recovery runs twice](#landing-on-an-integration-branch-is-interrupted-before-the-tick-and-recovery-runs-twice)
 - [A pull request merges and GitHub deletes its branch before the tick](#a-pull-request-merges-and-github-deletes-its-branch-before-the-tick)
 
 ### Rule 17.1
@@ -5362,7 +5363,7 @@ Then
 - [Landed work with no tick on an integration branch is ticked there](#landed-work-with-no-tick-on-an-integration-branch-is-ticked-there)
 - [A manual task on an integration branch is ticked on that branch](#a-manual-task-on-an-integration-branch-is-ticked-on-that-branch)
 - [A manual task is ticked on the specs branch when the base is the default branch](#a-manual-task-is-ticked-on-the-specs-branch-when-the-base-is-the-default-branch)
-- [Landing on an integration branch is interrupted before the tick](#landing-on-an-integration-branch-is-interrupted-before-the-tick)
+- [Landing on an integration branch is interrupted before the tick, and recovery runs twice](#landing-on-an-integration-branch-is-interrupted-before-the-tick-and-recovery-runs-twice)
 - [A spec in one file keeps its tasks under ## Tasks](#a-spec-in-one-file-keeps-its-tasks-under--tasks)
 
 ### Rule 19.1
