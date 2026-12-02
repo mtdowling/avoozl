@@ -9,6 +9,7 @@ import path from "node:path";
 import { fail } from "../store/store.ts";
 import { listSessionBindings } from "../sessions/session-bindings.ts";
 import { runClaim } from "./serial-runs.ts";
+import { canaryReport } from "../tick/canary.ts";
 import type { SessionBinding } from "../sessions/session-bindings.ts";
 import type { Store } from "../store/store.ts";
 import type { Operations } from "../api/operations.ts";
@@ -268,8 +269,11 @@ export async function reportByToken(
     fail("State is done, blocked, wait or checkpoint.");
   if (state === "checkpoint" && role !== "worker")
     fail("Only a worker reports a checkpoint.");
+  // A report canary (tick/canary.ts) reports done from its folder.
+  if (role === "canary" && state === "done")
+    return canaryReport(store, taskId, cwd, inside);
   if (role !== "worker" && !/^review:[A-Za-z0-9._-]+$/.test(role))
-    fail("--role is worker or review:<id>.");
+    fail("--role is worker, canary or review:<id>.");
   if (review && (role === "worker" || state !== "done"))
     fail("--review goes with --role review:<id> and done.");
   // A member of a serial run reports through the session of the run's first

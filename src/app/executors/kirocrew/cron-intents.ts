@@ -16,6 +16,7 @@ import {
   listSessionBindings,
 } from "../../sessions/session-bindings.ts";
 import { readReleased, recordRoster, sessionList } from "../../tick/tick.ts";
+import { recordKirocrewVersion } from "../../tick/canary.ts";
 import type { Store } from "../../store/store.ts";
 
 // The script cron serves every enabled workspace in one run. This private
@@ -29,11 +30,13 @@ const fromWorkspace = (request: SessionRequest, workspaceId?: string | null) =>
 
 export function cronIntents(
   store: Store,
-  input: { sessions?: unknown } = {},
+  input: { sessions?: unknown; kirocrewVersion?: unknown } = {},
   workspaceId: string | null = null,
 ) {
   const roster = sessionList(input.sessions);
   if (roster) recordRoster(store, roster);
+  // The Kiro Crew version the cron runs in, for the report canary.
+  recordKirocrewVersion(store, input.kirocrewVersion);
   const released = readReleased(store);
   const pending = pendingSessionRequests(store, "kirocrew");
   return {

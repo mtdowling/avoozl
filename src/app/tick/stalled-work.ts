@@ -241,8 +241,12 @@ export const stalledText = (stalled: {
   claims?: string[];
   starts?: string[];
   reports?: string[];
+  canaries?: string[];
 }) =>
   [
+    stalled.canaries?.length
+      ? `stalled: the report canary failed on ${stalled.canaries.join(", ")}`
+      : null,
     stalled.reports?.length
       ? `stalled: the worker cannot report on ${stalled.reports.join(", ")}`
       : null,

@@ -158,6 +158,7 @@ interface Run {
     claims?: string[];
     starts?: string[];
     reports?: string[];
+    canaries?: string[];
   };
 }
 // What one tick is given: its workspace, the policy memory, the script's
@@ -201,6 +202,7 @@ const attemptsFor =
       .maxAttempts;
 import { noteTickRun } from "./tick-activity.ts";
 import { paceNotices, planRetros } from "../flow/pace.ts";
+import { planCanaries, requestHarness } from "./canary.ts";
 import { deferredLineRun } from "../flow/line-runs.ts";
 import {
   heldPullNotices,
@@ -1232,13 +1234,26 @@ async function runTick(
               now: Date.parse(at),
             })
           : [];
+      // The report canary (canary.ts): a harness that changed waits for
+      // its canary, and only its own starts wait.
+      const canaries =
+        script && !unobserved.length && delivery && !delivery.crewModeHeld
+          ? planCanaries(store, {
+              workspace: workspaceRoot ?? null,
+              now: Date.parse(at),
+            })
+          : null;
+      if (canaries) planned.notify.push(...canaries.notify);
       let dispatch = [
-        ...requested,
-        ...ready,
-        ...verify,
-        ...responders,
-        ...reviews,
-        ...retros,
+        ...(canaries?.dispatch ?? []),
+        ...[
+          ...requested,
+          ...ready,
+          ...verify,
+          ...responders,
+          ...reviews,
+          ...retros,
+        ].filter((d) => !canaries?.held.has(requestHarness(d) ?? "")),
       ];
       if (contextBrief)
         dispatch = await Promise.all(
@@ -1404,9 +1419,16 @@ async function runTick(
         ...(unobserved.length
           ? { held: { reason: "unobserved", slots: unobserved } }
           : {}),
-        ...(unread.length || idle.length || untaken.length || unreported.length
+        ...(unread.length ||
+        idle.length ||
+        untaken.length ||
+        unreported.length ||
+        canaries?.failed.length
           ? {
               stalled: {
+                ...(canaries?.failed.length
+                  ? { canaries: canaries.failed }
+                  : {}),
                 ...(unreported.length
                   ? { reports: unreported.map((u) => u.taskId) }
                   : {}),
