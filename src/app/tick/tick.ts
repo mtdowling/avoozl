@@ -149,6 +149,8 @@ interface Run {
   error?: string;
   held?: { reason: string; slots?: string[] };
   stalled?: { sessions?: string[]; claims?: string[]; starts?: string[] };
+  // Why the pace is slow, while the pace alert holds.
+  slow?: string[];
 }
 // What one tick is given: its workspace, the policy memory, the script's
 // roster and folders, the GitHub client, and the epic context brief.
@@ -190,7 +192,7 @@ const attemptsFor =
     landingSettings(config || {}, repository.github ?? "", repository)
       .maxAttempts;
 import { noteTickRun } from "./tick-activity.ts";
-import { paceNotices, planRetros } from "../flow/pace.ts";
+import { paceBreach, paceNotices, planRetros } from "../flow/pace.ts";
 import { deferredLineRun } from "../flow/line-runs.ts";
 import {
   heldPullNotices,
@@ -487,6 +489,7 @@ export function tickLogEntry(run: Run) {
       : run.outcome === "locked" ||
           run.outcome === "held" ||
           run.outcome === "stalled" ||
+          run.outcome === "slow" ||
           run.held
         ? "warn"
         : "info";
@@ -500,6 +503,7 @@ export function tickLogEntry(run: Run) {
             run.policy ? `policy ${run.policy}` : null,
             run.held ? `held: ${run.held.reason}` : null,
             run.stalled ? stalledText(run.stalled) : null,
+            run.slow?.length ? `slow: ${run.slow.join("; ")}` : null,
             run.error ? run.error : null,
           ]
             .filter(Boolean)
@@ -1329,15 +1333,18 @@ async function runTick(
           : {}),
       };
     });
+    const slow = paceBreach(store);
     recordRun(store, {
       at,
-      // The tick ran, but work it holds has stopped moving.
-      outcome: result.stalled ? "stalled" : "ok",
+      // The tick ran, but work it holds has stopped moving, or the last
+      // tasks broke a pace target (flow/pace.ts).
+      outcome: result.stalled ? "stalled" : slow ? "slow" : "ok",
       policy: result.policy.status,
       ...observerOf(store, script, roster),
       ...(result.policy.error ? { error: result.policy.error } : {}),
       ...(result.held ? { held: result.held } : {}),
       ...(result.stalled ? { stalled: result.stalled } : {}),
+      ...(slow ? { slow: slow.reasons } : {}),
     });
     return result;
   } catch (error) {

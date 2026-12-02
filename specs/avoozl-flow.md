@@ -43,6 +43,25 @@ Timeline. Checks and landing are in [avoozl-delivery](avoozl-delivery.md).
    and `avoozl insights`.
 8. Timing SHALL survive gateway and backend restarts; a span open at a
    backend stop SHALL close at the next event that ends it.
+9. Avoozl SHALL compute each task's waits on read from the records that
+   hold their times: `check-wait` from each check run's `queuedAt` to its
+   `startedAt`, `review-wait` from each review start request's
+   `requestedAt` to its `completedAt`, and `start-wait` the same for each
+   worker start request. Lead time no span or wait covers SHALL show as
+   `unattributed` and SHALL NOT be given to any stage.
+10. A task's check runs SHALL be counted from the check runner's
+    `check-run` records, never from delivery verifications, which also hold
+    review verdicts.
+11. `flow.view` SHALL list every wait still open, whether or not any task
+    finished: a queued check run, a start or review request no session
+    opened, and a review session bound with no verdict, each aged from its
+    own record.
+12. `flow.view` SHALL give each approved spec its time from its first
+    approval until every task in it finished, ready for its owner's merge;
+    an unfinished spec is aged to now. A spec first approved after its work
+    finished has no time.
+13. The tick SHALL drop a stored tool-call span that starts before its
+    attempt's binding, so stored timing is right without a rebuild.
 
 #### Requirement 44: Stop the line
 
@@ -217,6 +236,10 @@ source `tool-calls`, `markers` or `events`, preferred in that order.
 | `rework` | Attempt 2 or later starts after a rejection or failed verification | That attempt's `done` | events |
 | `merge` | Verified, or pull request approved | Integrated, or merged | events |
 | `waiting` | `question`, or `blocked` on another task or a person | The answer arrives | events |
+| `check-wait` | A check run's `queuedAt` | Its `startedAt` | `check-run` record, on read |
+| `review-wait` | A review start request's `requestedAt` | Its `completedAt` | session request, on read |
+| `start-wait` | A worker start request's `requestedAt` | Its `completedAt` | session request, on read |
+| `unattributed` | Lead time no span or wait covers | | computed on read |
 
 A marker is stamped when Avoozl receives it. The backend reads each live
 tick-opened worker with the incremental cursor beside the status read

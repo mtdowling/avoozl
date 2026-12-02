@@ -621,23 +621,28 @@ export function claimsNeedsYou(store: Store, now = Date.now()) {
       title: `${claim.branch} has had no commit for ${claim.ageHours} hours`,
       detail: `For the spec issue's assignee: the claim on ${claim.task} in ${claim.repository} has had no new commit for over ${claim.hours} hours. Ask whoever holds it, or delete the branch so the task is ready again. Avoozl deletes no other runner's claim branch.`,
       openedAt: claim.staleAt,
-      actions: [
-        {
-          label: "Delete branch",
-          operation: "claim.delete",
-          input: { repository: claim.repository, branch: claim.branch },
-          confirm: [
-            confirmStep({
-              job: "claim-delete",
-              target: claim.repository,
-              action: `Delete ${claim.branch}`,
-            }),
-          ],
-        },
-      ],
+      actions: [deleteClaimAction("Delete branch", claim)],
     };
   });
 }
+
+// A Needs you action that deletes one claim branch with its leases, so its
+// task is ready again: the high-risk claim-delete job, after the confirm.
+export const deleteClaimAction = (
+  label: string,
+  claim: { repository: string; branch: string },
+) => ({
+  label,
+  operation: "claim.delete",
+  input: { repository: claim.repository, branch: claim.branch },
+  confirm: [
+    confirmStep({
+      job: "claim-delete",
+      target: claim.repository,
+      action: `Delete ${claim.branch}`,
+    }),
+  ],
+});
 
 // A person's Delete branch: the claim branch only, in a registered
 // repository, as the high-risk claim-delete job.

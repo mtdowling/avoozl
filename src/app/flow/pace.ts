@@ -1,8 +1,10 @@
 // The pace alert and automatic retros. The tick reads the last
 // PACE_WINDOW finished tasks from flow.view at most every CHECK_MINUTES.
-// When their median lead time passes `delivery.paceLeadMinutes` or their
-// first-pass rate drops under PACE_FIRST_PASS, it raises one notice and one
-// Needs you row naming the slowest stage, and starts one retro. It also
+// When their median lead time passes `delivery.paceLeadMinutes`, their p90
+// lead time reaches PACE_P90_MINUTES, or their first-pass rate is not over
+// PACE_FIRST_PASS, it raises one notice and one
+// Needs you row naming the slowest stage, waits included, and starts one
+// retro; the tick's receipt says `slow` while it holds. It also
 // starts one after every `delivery.retroEveryTasks` landed tasks (0 turns
 // that off). A retro is one read-only session that follows the avoozl-retro
 // skill, saves its report with retro.save and changes nothing else. At most
@@ -26,6 +28,8 @@ import { finishedAt, flowView } from "./flow.ts";
 
 export const PACE_WINDOW = 10;
 export const PACE_FIRST_PASS = 0.5;
+// The p90 lead time target, in minutes.
+export const PACE_P90_MINUTES = 240;
 const CHECK_MINUTES = 10;
 // A retro session that never saved a report stops holding the next one.
 const RETRO_HOURS = 6;
@@ -84,12 +88,27 @@ export function paceReading(
     reasons.push(
       `median lead time is ${minutes(metrics.leadTimeMs)} min, over ${leadMinutes} min`,
     );
-  if (metrics.firstPassRate !== null && metrics.firstPassRate < PACE_FIRST_PASS)
+  if (
+    metrics.p90LeadTimeMs !== null &&
+    metrics.p90LeadTimeMs >= PACE_P90_MINUTES * 60_000
+  )
     reasons.push(
-      `first-pass rate is ${Math.round(100 * metrics.firstPassRate)}%, under ${100 * PACE_FIRST_PASS}%`,
+      `p90 lead time is ${minutes(metrics.p90LeadTimeMs)} min, not under ${PACE_P90_MINUTES} min`,
+    );
+  if (
+    metrics.firstPassRate !== null &&
+    metrics.firstPassRate <= PACE_FIRST_PASS
+  )
+    reasons.push(
+      `first-pass rate is ${Math.round(100 * metrics.firstPassRate)}%, not over ${100 * PACE_FIRST_PASS}%`,
     );
   return { view, reasons };
 }
+
+// The breach the last pace read kept, or null while the pace holds. The
+// tick's receipt says `slow` while one holds.
+export const paceBreach = (store: Pick<Store, "getMeta">) =>
+  store.getMeta<PaceState>(PACE)?.breach ?? null;
 
 const slowestText = (slowest: Breach["slowest"]) =>
   slowest

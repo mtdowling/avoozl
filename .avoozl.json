@@ -68,5 +68,7 @@
       }
     }
   },
-  "delivery": {}
+  "delivery": {
+    "paceLeadMinutes": 90
+  }
 }
