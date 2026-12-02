@@ -4283,7 +4283,7 @@ When
 Then
 
 - The ready tasks are `parser/p-1`.
-- A claim of the first ready task takes the run `parser/p-1`, `parser/p-2`, `parser/p-3`. Avoozl does not pass this yet.
+- A claim of the first ready task takes the run `parser/p-1`, `parser/p-2`, `parser/p-3`.
 
 ### A spec holds its tasks in tasks.md or one ## Tasks section, not both
 
