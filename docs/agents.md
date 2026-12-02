@@ -80,7 +80,8 @@ Access differs by tool:
   `plans_session`, `plans_conflicts`, `plans_intake`, `plans_document`,
   `plans_github` and `plans_content` read and write.
 - `plans_executor` is the Kiro Crew executor's private transport: it takes,
-  releases and completes the requests that open and message chats.
+  marks as opening, releases and completes the requests that open and message
+  chats.
 
 Each tool's description lists its actions.
 
