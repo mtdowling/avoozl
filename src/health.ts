@@ -1,6 +1,7 @@
 import type { Journal, Phase, TaskState } from "./state.ts";
 import type { Policy } from "./policy.ts";
 const minute = 60000;
+const prWaits = new Set(["checks", "base-update", "repair", "landing"]);
 export function phase(
   existing: Phase | undefined,
   kind: string,
@@ -18,6 +19,7 @@ export function phase(
     owner,
     next,
     since,
+    prWaitSince: prWaits.has(kind) ? (existing?.prWaitSince ?? now) : undefined,
     head,
     last: observed ?? (same ? existing.last : since),
     until: new Date(Date.parse(now) + interval * minute).toISOString(),
@@ -27,6 +29,13 @@ export const minutes = (from: string, to: string) =>
   Math.max(0, Date.parse(to) - Date.parse(from)) / minute;
 export function alarm(p: Phase, now: string, policy: Policy) {
   const age = minutes(p.since, now);
+  const stalled = 30 + policy.sweepMinutes;
+  if (
+    p.prWaitSince &&
+    Date.parse(p.prWaitSince) < Date.parse(p.since) &&
+    minutes(p.prWaitSince, now) >= stalled
+  )
+    return `PR stalled across phase or head changes since ${p.prWaitSince}`;
   switch (p.kind) {
     case "ready":
     case "dispatch-unknown":
@@ -36,7 +45,7 @@ export function alarm(p: Phase, now: string, policy: Policy) {
     case "repair":
     case "landing":
     case "claim":
-      return age >= 30 + policy.sweepMinutes ? `${p.kind} stalled` : null;
+      return age >= stalled ? `${p.kind} stalled` : null;
     case "human-host":
     case "human-review":
     case "manual":
@@ -129,6 +138,16 @@ function waitSummary(tasks: TaskState[]) {
     review: observed("human-review"),
   };
 }
+function machineTimes(tasks: TaskState[]) {
+  return tasks
+    .map((t) =>
+      Math.max(
+        0,
+        minutes(t.ready!, t.finished!.at) - (t.humanMs ?? 0) / minute,
+      ),
+    )
+    .sort((a, b) => a - b);
+}
 export function performance(s: Journal, policy: Policy) {
   const rows = Object.values(s.tasks)
       .filter((t) => t.ready && t.finished && t.attempt)
@@ -150,15 +169,18 @@ export function performance(s: Journal, policy: Policy) {
   return [...groups.values()].map((all) => {
     const d = all[0].attempt!.assignment.destination;
     const recent = all.slice(-10),
-      machine = recent
-        .map((t) =>
-          Math.max(
-            0,
-            minutes(t.ready!, t.finished!.at) - (t.humanMs ?? 0) / minute,
-          ),
-        )
-        .sort((a, b) => a - b),
-      median = quantile(machine, 0.5);
+      previous = all.slice(-20, -10),
+      machine = machineTimes(recent),
+      median = quantile(machine, 0.5)!;
+    const baseline =
+      policy.baselineMinutes !== undefined
+        ? { source: "policy", minutes: policy.baselineMinutes }
+        : previous.length === 10
+          ? {
+              source: "previous window",
+              minutes: quantile(machineTimes(previous), 0.5)!,
+            }
+          : null;
     const waits = recent
       .flatMap((t) =>
         (t.history ?? [])
@@ -180,8 +202,9 @@ export function performance(s: Journal, policy: Policy) {
       samples: recent.length,
       waitWindows: {
         recent: waitSummary(recent),
-        previous: waitSummary(all.slice(-20, -10)),
+        previous: waitSummary(previous),
       },
+      baseline,
       longestWait: waits[0] ?? null,
       machineMedianMinutes: median,
       machineP90Minutes: quantile(machine, 0.9),
@@ -196,8 +219,18 @@ export function performance(s: Journal, policy: Policy) {
         recent.filter((t) => !t.attempt!.repair).length / recent.length,
       investigate:
         recent.length === 10 &&
-        !!policy.baselineMinutes &&
-        median! > 2 * policy.baselineMinutes,
+        baseline !== null &&
+        median > 2 * baseline.minutes &&
+        (baseline.source === "policy" ||
+          median - baseline.minutes >= policy.sweepMinutes),
     };
   });
+}
+export function performanceNotices(groups: ReturnType<typeof performance>) {
+  return groups
+    .filter((p) => p.investigate)
+    .map((p) => {
+      const wait = p.longestWait;
+      return `Investigate ${p.cohort}. Machine median ${p.machineMedianMinutes} minutes over ${p.samples} tasks, compared with ${p.baseline!.minutes} minutes (${p.baseline!.source}). Longest observed wait: ${wait ? `${wait.task} ${wait.phase} (${wait.minutes} minutes)` : "unknown"}.`;
+    });
 }

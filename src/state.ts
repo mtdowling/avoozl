@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Approval } from "./source.ts";
 import type { Destination } from "./policy.ts";
-import type { GitHub, RepairSource } from "./github.ts";
+import type { CheckEvidence, GitHub, RepairSource } from "./github.ts";
 export interface Evidence {
   task: string;
   repository: string;
@@ -10,7 +10,7 @@ export interface Evidence {
   url: string;
   at: string;
   base?: string;
-  checks?: { name: string; head: string; at: string | null }[];
+  checks?: CheckEvidence[];
   reviews?: { login: string; head: string; at: string; role?: string }[];
 }
 export interface Assignment {
@@ -62,6 +62,7 @@ export interface Attempt {
 export interface Phase {
   kind: string;
   since: string;
+  prWaitSince?: string;
   owner: string;
   next: string;
   head?: string;

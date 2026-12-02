@@ -16,6 +16,9 @@ exits with status 1 for plan diagnostics, an active notice or a flagged
 performance investigation. Read stdout even on that exit. A sweep can
 include an `error` for one epic alongside reports for others. The host
 supplies credentials and controls its own event delivery and schedule.
+On a new stall or performance alert, inspect the bound run or PR, take
+the recovery action its owner can perform, and verify it on the next
+pass. See [Recover a stalled epic](github-workflow.md#recover-a-stalled-epic).
 Use `sweepMinutes` for the expected interval (default 10). Run `avoozl
 monitor SPEC --repo OWNER/TRACKER` from an independent monitor. It exits
 with status 2 when an active unattended epic has missed two intervals or
@@ -71,6 +74,11 @@ Avoozl request those operations. For a fork PR, report its upstream GitHub
 source, destination, ancestry and eventual merge. Each epic's report has
 the same task rows and waits that a laptop session reads. The host
 decides where to show the PR or ask for a human decision.
+
+For repeated build costs, the host can read successful check timings from
+those rows, show the team a measured proposal and drive an accepted fix
+through the same spec and task PRs. See the
+[driver's measurement and landing steps](../skill/avoozl-epic/references/build-savings.md).
 
 Programs that embed the toolkit can import `compile`, `runPass` and
 `externalWorker` from `avoozl`. The package exports the `Assignment`,

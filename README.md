@@ -47,6 +47,16 @@ If "What needs me on `union-mapping`?" discovers missing setup, the chat
 offers to handle it and return to your question. See the
 [setup instructions](skill/avoozl-epic/references/setup.md).
 
+The slow-loop recovery and build-savings workflow described below was
+added after v0.2.3. To use it now, run these commands in an Avoozl
+checkout on `main`, replacing the path with your SDK checkout.
+
+```sh
+npm ci
+npm run build
+node dist/cli.js setup --root /path/to/your/sdk
+```
+
 ## Drive an epic from a laptop
 
 1. **Propose the work.** Ask the harness to draft `union-mapping.md` in
@@ -64,8 +74,15 @@ offers to handle it and return to your question. See the
 
    Ask "what needs me?" or "what landed since I left?" at any time. The
    driver reads fresh status for those answers. During the watch it links
-   new PRs, reports what each verified merge unlocked, and speaks up when
-   work stalls. Routine polls stay quiet.
+   new PRs and reports what each verified merge unlocked. When work stalls,
+   the driver inspects the affected PR or worker, acts within the approved
+   task, and checks whether the fix worked. It also looks for repeated work
+   in successful builds. If frontend edits keep recompiling unchanged C
+   dependencies, it can show the runs, estimate the time a cache would save
+   and ask, "Want me to land this fix?" Say yes and it drives the spec PR,
+   implementation PR and checks, then reports the verified merge and
+   measured savings. Required human reviews still come to their owners.
+   See [how the driver measures savings and lands the fix](skill/avoozl-epic/references/build-savings.md).
 
 3. **Review the PR.** The chat returns its GitHub link. Review and merge
    there. To let the harness land eligible routine PRs, tell it to

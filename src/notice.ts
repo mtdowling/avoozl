@@ -2,6 +2,7 @@ import type { GitHub } from "./github.ts";
 import type { Journal } from "./state.ts";
 import type { Report } from "./pass.ts";
 import { hash } from "./plan.ts";
+import { performanceNotices } from "./health.ts";
 export function updateNotices(
   hub: GitHub,
   state: Journal,
@@ -13,13 +14,11 @@ export function updateNotices(
     .filter((r) => r.notice)
     .map(
       (r) =>
-        `- ${r.task}: ${r.notice}. ${r.phase.next} Owner: ${r.phase.owner}. Since ${r.phase.since}.`,
+        `- ${r.task}: ${r.notice}. ${r.phase.next} Owner: ${r.phase.owner}. Current phase since ${r.phase.since}.`,
     );
-  for (const p of report.performance)
-    if (p.investigate)
-      lines.push(
-        `- Investigate ${p.cohort}. Machine median ${p.machineMedianMinutes} minutes over ${p.samples} tasks. Longest observed wait: ${p.longestWait ? `${p.longestWait.task} ${p.longestWait.phase} (${p.longestWait.minutes} minutes)` : "unknown"}.`,
-      );
+  lines.push(
+    ...performanceNotices(report.performance).map((text) => `- ${text}`),
+  );
   const spec = state.specIssues[state.epic];
   if (!spec?.number || (!lines.length && !state.incident)) return;
   const key = `<!-- avoozl-attention:${state.epic} -->`,

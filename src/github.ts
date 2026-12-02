@@ -44,13 +44,23 @@ export interface RepairSource {
   head: string;
   url: string;
 }
+export interface CheckEvidence {
+  name: string;
+  head: string;
+  at: string | null;
+  runs?: {
+    url: string;
+    startedAt: string | null;
+    completedAt: string | null;
+  }[];
+}
 export interface PullFact {
   sources?: RepairSource[];
   number: number;
   url: string;
   head: string;
   baseHead?: string;
-  checkEvidence?: { name: string; head: string; at: string | null }[];
+  checkEvidence?: CheckEvidence[];
   reviewEvidence?: { login: string; head: string; at: string; role?: string }[];
   created: string;
   merged: string | null;
@@ -428,6 +438,8 @@ export class GitHub {
       created_at: string;
     }>(`${path}/commits/${head}/statuses`);
     const sources: RepairSource[] = [];
+    const checkEvidence: CheckEvidence[] = [];
+    const runUrl = (id: number) => `https://github.com/${repo}/runs/${id}`;
     const missing: string[] = [],
       failed: string[] = [];
     for (const key of d.checks) {
@@ -436,7 +448,7 @@ export class GitHub {
       const observations = [
         ...found.map((r) => ({
           state: r.status === "completed" ? r.conclusion : "pending",
-          url: `https://github.com/${repo}/runs/${r.id}`,
+          url: runUrl(r.id),
         })),
         ...(status
           ? [{ state: status.state, url: `${p.html_url}/checks?sha=${head}` }]
@@ -460,6 +472,17 @@ export class GitHub {
           ].some((t) => !t || t > p.merged_at!))
       )
         missing.push(key);
+      else
+        checkEvidence.push({
+          name: key,
+          head,
+          at: found[0]?.completed_at ?? status?.created_at ?? null,
+          runs: found.map((r) => ({
+            url: runUrl(r.id),
+            startedAt: r.started_at ?? null,
+            completedAt: r.completed_at ?? null,
+          })),
+        });
     }
     const reviews = this.list<Review>(`${path}/pulls/${p.number}/reviews`).sort(
         (a, b) => a.id - b.id,
@@ -516,16 +539,7 @@ export class GitHub {
       url: p.html_url,
       head,
       baseHead: previous,
-      checkEvidence: d.checks
-        .filter((n) => !missing.includes(n) && !failed.includes(n))
-        .map((name) => ({
-          name,
-          head,
-          at:
-            runs.find((r) => r.name === name)?.completed_at ??
-            statuses.find((s) => s.context === name)?.created_at ??
-            null,
-        })),
+      checkEvidence,
       reviewEvidence: eligible.map((r) => ({
         login: r.user.login,
         role: Object.entries(d.reviewRoles).find(([, names]) =>

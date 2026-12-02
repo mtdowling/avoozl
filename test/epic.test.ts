@@ -11,14 +11,17 @@ import { tmpdir } from "node:os";
 import { GitHub, type PullFact } from "../src/github.ts";
 import { git, loadApproved, mergedEpics } from "../src/source.ts";
 import { compile, epicRoots, revision } from "../src/plan.ts";
+import type { SpecFolder } from "../src/spec/folders.ts";
 import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { Contention, Ledger } from "../src/state.ts";
-import { heartbeat, performance } from "../src/health.ts";
+import { heartbeat, performance, performanceNotices } from "../src/health.ts";
 import type { Destination } from "../src/policy.ts";
 
 const slug = "test/sdk",
   now = "2026-01-01T12:00:00.000Z";
+const atMinute = (n: number) =>
+  new Date(Date.parse(now) + n * 60000).toISOString();
 const markdown = [
   "---",
   "repo: sdk",
@@ -195,14 +198,14 @@ class Forge extends GitHub {
     p.open = false;
   }
 }
-function setup() {
+function setup(spec: SpecFolder = folder) {
   const hub = new Forge(),
-    plan = compile("mapping", [folder]),
+    plan = compile(spec.name, [spec]),
     approval = {
       sha: "approved",
       actor: "owner",
       via: "merged PR",
-      revision: revision(folder),
+      revision: revision(spec),
       pull: 11,
       at: now,
     };
@@ -210,10 +213,10 @@ function setup() {
   const c: Context = {
     repo: slug,
     hub,
-    ledger: new Ledger(hub, slug, "mapping"),
+    ledger: new Ledger(hub, slug, spec.name),
     policy: settings,
     plan,
-    approvals: { mapping: approval },
+    approvals: { [spec.name]: approval },
     tip: "base",
     login: "driver",
     now,
@@ -249,6 +252,59 @@ function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   };
 }
 const branch = (id: string) => `avoozl/mapping/${id}`;
+test("a build improvement waits for spec approval and independent review, then lands with its run evidence", () => {
+  const task = "cache-c-objects";
+  const { c, hub } = setup({
+    ...folder,
+    name: "compiler-build",
+    files: {
+      "compiler-build.md":
+        `---\nrepo: sdk\n---\n# Compiler builds\n## Tasks\n- [ ] \`${task}\` Reuse unchanged C objects\n` +
+        "  - Frontend-only builds avoid repeated C compilations and finish sooner.\n" +
+        "  - A change to a C header or compiler flags rebuilds affected objects.\n",
+    },
+  });
+  c.land = task;
+  c.policy = {
+    ...settings,
+    tasks: { [task]: { checks: ["build", "test"], reviews: 1 } },
+  };
+  const proposed = runPass({ ...c, approvals: {} }, true);
+  assert.equal(proposed.rows[0].phase.kind, "approval");
+  assert.equal(proposed.assignments.length, 0);
+  const [assignment] = runPass(c, true).assignments;
+  assert.equal(assignment.task, task);
+  const pr = pull(task, { missing: ["test"], reviewed: false });
+  const build = {
+    name: "build",
+    head: pr.head,
+    at: now,
+    runs: [
+      {
+        url: `https://github.com/${slug}/runs/18`,
+        startedAt: atMinute(-6),
+        completedAt: now,
+      },
+    ],
+  };
+  pr.checkEvidence = [build];
+  hub.pulls.set(assignment.branch, pr);
+  const open = runPass(c, false).rows[0];
+  assert.equal(open.phase.kind, "checks");
+  assert.deepEqual(open.checks, [build]);
+  pr.missing = [];
+  const statusOnly = { name: "test", head: pr.head, at: now, runs: [] };
+  pr.checkEvidence.push(statusOnly);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "human-review");
+  assert.equal(pr.merged, null);
+  pr.reviewed = true;
+  assert.equal(runPass(c, true).rows[0].phase.kind, "landing");
+  runPass(c, true);
+  const resumed = runPass({ ...c, session: "resumed" }, false);
+  assert.equal(resumed.done, true);
+  assert.equal(resumed.rows[0].artifact?.commit, "landed-" + pr.head);
+  assert.deepEqual(resumed.rows[0].artifact?.checks, [build, statusOnly]);
+});
 test("a second harness recovers an issue, respects the active claim and releases parallel tasks after a missed merge", () => {
   const { c, hub } = setup();
   c.policy = {
@@ -386,6 +442,60 @@ test("one failed repair opens one incident and read-only passes leave Git untouc
   assert.equal(heartbeat(now, "2026-01-01T12:19:00Z", settings).overdue, false);
   assert.equal(heartbeat(now, "2026-01-01T12:20:00Z", settings).overdue, true);
 });
+test("cycling CI and base updates alert on one PR and clear on recovery", () => {
+  const { c, hub } = setup();
+  const [assignment] = runPass(c, true).assignments;
+  const pr = pull("design", { missing: ["test"] });
+  hub.pulls.set(assignment.branch, pr);
+  const observe = (minute: number, write = true) => {
+    c.now = atMinute(minute);
+    return runPass(c, write).rows[0];
+  };
+  assert.equal(observe(0).phase.kind, "checks");
+  pr.incorporated = false;
+  assert.equal(observe(16).phase.kind, "base-update");
+  Object.assign(pr, { head: "new-base", incorporated: true });
+  assert.equal(observe(25).phase.kind, "checks");
+  assert.equal(observe(39).notice, null);
+  const sha = c.ledger.read().sha;
+  const slow = observe(40, false);
+  assert.equal(
+    slow.notice,
+    `PR stalled across phase or head changes since ${atMinute(0)}`,
+  );
+  assert.equal(slow.pullUrl, pr.url);
+  assert.equal(slow.claim?.attempt, assignment.attempt);
+  assert.equal(c.ledger.read().sha, sha);
+  assert.equal(hub.comments.length, 0);
+  observe(40);
+  observe(41);
+  assert.equal(hub.comments.length, 1);
+  assert.ok(hub.comments[0].body.includes(slow.notice));
+  Object.assign(pr, { missing: [], failed: ["test"] });
+  const repair = observe(42);
+  assert.equal(repair.phase.kind, "repair");
+  assert.equal(repair.claim?.attempt, assignment.attempt);
+  Object.assign(pr, { head: "fixed", failed: [], reviewed: false });
+  assert.equal(observe(43).phase.kind, "human-review");
+  assert.match(hub.comments[0].body, /cleared/);
+  Object.assign(pr, { missing: ["test"], head: "after-review" });
+  assert.equal(observe(120).notice, null);
+  handoff(c, "pause");
+  c.now = atMinute(240);
+  handoff(c, "resume");
+  pr.head = "after-pause";
+  assert.equal(observe(241).notice, null);
+  Object.assign(pr, {
+    missing: [],
+    reviewed: true,
+    open: false,
+    merged: atMinute(242),
+    contained: true,
+    commit: "landed",
+  });
+  assert.equal(observe(243).artifact?.commit, "landed");
+  assert.equal(hub.comments.length, 1);
+});
 test("approval reads real Git history; progress cannot approve a material edit", (t) => {
   const root = mkdtempSync(join(tmpdir(), "avoozl-authority-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -501,6 +611,7 @@ test("the real GitHub reader binds each required role and check to the same head
     reviewSha = head,
     reviewState = "APPROVED",
     conclusion = "success",
+    statusOnly = false,
     previous = "before";
   hub.api = <T>(path: string) => {
     assert.ok(path.endsWith("/pulls/17"));
@@ -509,7 +620,7 @@ test("the real GitHub reader binds each required role and check to the same head
   hub.list = <T>(endpoint: string) => {
     const rows = endpoint.includes("/pulls?")
       ? [pr]
-      : endpoint.includes("check-runs")
+      : endpoint.includes("check-runs") && !statusOnly
         ? [
             {
               name: "test",
@@ -517,20 +628,23 @@ test("the real GitHub reader binds each required role and check to the same head
               id: 137,
               status: "completed",
               conclusion,
+              started_at: atMinute(-6),
               completed_at: now,
             },
           ]
-        : endpoint.endsWith("/reviews/2/comments")
-          ? [{ id: 42 }]
-          : endpoint.endsWith("/reviews")
-            ? ["lang", "perf"].map((login, i) => ({
-                id: i + 1,
-                user: { login },
-                commit_id: login === "perf" ? reviewSha : head,
-                state: login === "perf" ? reviewState : "APPROVED",
-                submitted_at: now,
-              }))
-            : [];
+        : endpoint.endsWith("/statuses") && statusOnly
+          ? [{ context: "test", state: "success", created_at: now }]
+          : endpoint.endsWith("/reviews/2/comments")
+            ? [{ id: 42 }]
+            : endpoint.endsWith("/reviews")
+              ? ["lang", "perf"].map((login, i) => ({
+                  id: i + 1,
+                  user: { login },
+                  commit_id: login === "perf" ? reviewSha : head,
+                  state: login === "perf" ? reviewState : "APPROVED",
+                  submitted_at: now,
+                }))
+              : [];
     return rows as T[];
   };
   hub.ref = () => "current";
@@ -546,13 +660,31 @@ test("the real GitHub reader binds each required role and check to the same head
   assert.equal(read().reviewed, true);
   assert.equal(read().reviewEvidence?.length, 2);
   assert.equal(read().contained, true);
+  const check = { name: "test", head, at: now };
+  assert.deepEqual(read().checkEvidence, [
+    {
+      ...check,
+      runs: [
+        {
+          url: `https://github.com/${slug}/runs/137`,
+          startedAt: atMinute(-6),
+          completedAt: now,
+        },
+      ],
+    },
+  ]);
+  statusOnly = true;
+  assert.deepEqual(read().checkEvidence, [{ ...check, runs: [] }]);
+  statusOnly = false;
   checkSha = "old";
   assert.deepEqual(read().missing, ["test"]);
+  assert.deepEqual(read().checkEvidence, []);
   reviewSha = "old";
   assert.equal(read().reviewed, false);
   checkSha = head;
   conclusion = "failure";
   reviewState = "CHANGES_REQUESTED";
+  assert.deepEqual(read().checkEvidence, []);
   assert.deepEqual(read().sources, [
     {
       kind: "check",
@@ -986,28 +1118,27 @@ test("a resumed worker receives each new review once on the same PR", () => {
   assert.equal(inspect().pullUrl, pr.url);
 });
 
-test("ten-landing windows report observed waits and exclude missing samples", () => {
+function comparableLandings() {
   const { c } = setup();
   runPass(c, true);
   const journal = c.ledger.read().state;
   const template = journal.tasks.design;
   journal.tasks = {};
-  const at = (n: number) => new Date(Date.parse(now) + n * 60000).toISOString();
   for (let i = 0; i < 20; i++) {
     const id = String(i),
       start = i * 50,
       wait = i < 10 ? 12 : 4;
     journal.tasks[id] = {
       ...template,
-      ready: at(start),
-      firstDispatch: at(start + wait),
+      ready: atMinute(start),
+      firstDispatch: atMinute(start + wait),
       finished: {
         task: id,
         repository: slug,
         head: id,
         commit: id,
         url: "pr",
-        at: at(start + 40),
+        at: atMinute(start + 40),
       },
       history:
         i === 19
@@ -1015,15 +1146,42 @@ test("ten-landing windows report observed waits and exclude missing samples", ()
           : [
               {
                 kind: "checks",
-                since: at(start + wait),
-                end: at(start + wait * 2),
+                since: atMinute(start + wait),
+                end: atMinute(start + wait * 2),
               },
             ],
     };
   }
+  return journal;
+}
+test("ten-landing windows report observed waits and exclude missing samples", () => {
+  const journal = comparableLandings();
   const { recent, previous } = performance(journal, settings)[0].waitWindows;
   assert.deepEqual(recent.readyToDispatch, { samples: 10, medianMinutes: 4 });
   assert.deepEqual(previous.checks, { samples: 10, medianMinutes: 12 });
   assert.deepEqual(recent.checks, { samples: 9, medianMinutes: 4 });
   assert.deepEqual(recent.review, { samples: 0, medianMinutes: null });
+});
+test("pace uses comparable machine time by default and respects explicit targets", () => {
+  const journal = comparableLandings();
+  const pace = (baselineMinutes?: number) =>
+    performance(journal, { ...settings, baselineMinutes })[0];
+  assert.equal(pace().investigate, false);
+  // Both windows averaged 40 elapsed minutes. In the earlier window each
+  // task spent 28 of those waiting for people.
+  for (let i = 0; i < 10; i++) journal.tasks[String(i)].humanMs = 28 * 60000;
+  assert.deepEqual(pace().baseline, { source: "previous window", minutes: 12 });
+  assert.equal(pace().investigate, true);
+  assert.match(
+    performanceNotices([pace()])[0],
+    /40 minutes over 10 tasks, compared with 12 minutes/,
+  );
+  assert.equal(pace(20).investigate, false);
+  assert.equal(pace(19).investigate, true);
+  for (let i = 0; i < 20; i++)
+    journal.tasks[String(i)].humanMs = (i < 10 ? 38 : 35) * 60000;
+  assert.equal(pace().investigate, false); // From 2 to 5 minutes is below one sweep.
+  delete journal.tasks["0"];
+  assert.equal(pace().baseline, null);
+  assert.equal(pace().investigate, false);
 });

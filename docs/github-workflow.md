@@ -131,7 +131,10 @@ issue as blockers appear or clear.
 - `running` means the worker has the task. Reconnect to that worker after
   30 minutes or three sweeps, whichever is longer.
 - For `checks`, inspect CI on the named head. For `base-update`, update
-  the existing PR. Both waits alert after 30 minutes plus one sweep.
+  the existing PR. A pass alerts after 30 minutes plus one sweep in the
+  same phase or continuously observed across checks, base updates,
+  repairs and landing on a PR. A new head keeps that elapsed time. An
+  observed human gate or explicit pause ends the continuous wait.
 - `repair` gives the worker the failed check or change request on the
   existing PR. Each entry in `feedback` names the check or reviewer, links
   to GitHub and identifies the affected commit. When the same check fails
@@ -170,8 +173,29 @@ per task for CI and for review. Each metric includes its own sample count.
 A pass can miss an entire wait between observations. A missing wait adds
 no sample, and an empty sample has a `null` median.
 
-Use the two windows to compare pickup, CI and review separately. If you
-set `baselineMinutes`, `investigate` also flags a full recent window whose
-median machine time exceeds twice that baseline. The longest observed
-machine wait identifies a task to inspect. Propose a CI or process fix
-through an ordinary PR.
+`investigate` flags ten comparable landings whose median ready-to-merge
+time, excluding observed human waits, exceeds twice `baselineMinutes`.
+Without that setting, a pass uses the previous ten comparable landings
+as its baseline. The median must more than double and increase by at
+least one `sweepMinutes` interval. A single stalled PR can alert before
+anything lands.
+
+On an active watch, the driver inspects the affected PR or run, takes
+an in-scope recovery action on the existing claim, and checks its outcome
+on the next pass. A performance alert includes the baseline and longest
+observed machine wait. Compare the pickup, CI and review medians to locate
+the delay. A fix to shared CI goes through the team's ordinary review
+process, with a timing target that later runs can verify.
+
+During a watch, the driver also samples successful builds for repeated
+costs. `rows[].checks` gives the successful required checks on an open
+task PR. Each check names its head and its `runs` give the check URLs and
+start and finish times when available. Verified merges retain those entries
+in `rows[].artifact.checks`. A status context has no timed run. Older
+receipts can omit `runs`. Use the PR or worker logs for step-level evidence.
+
+The driver compares equivalent runs before quoting savings. A team's yes
+delegates the proposed fix. When the change needs new scope, the driver
+opens a one-task spec PR and waits for its merge before implementation. It
+reports the verified fix PR and measured result under the existing policy.
+See [Measure and fix repeated build work](../skill/avoozl-epic/references/build-savings.md).

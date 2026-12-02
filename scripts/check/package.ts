@@ -50,6 +50,7 @@ try {
   for (const file of [
     "skill/avoozl-epic/SKILL.md",
     "skill/avoozl-epic/references/setup.md",
+    "skill/avoozl-epic/references/build-savings.md",
     "pilot/.github/avoozl-toolkit.json",
     "pilot/.github/workflows/pilot-checks.yml",
   ])
@@ -287,6 +288,21 @@ console.log(JSON.stringify(replies[path]));
   assert.equal(
     realpathSync(join(claude, "SKILL.md")),
     realpathSync(ready.skill),
+  );
+  const buildGuide = join(codex, "references/build-savings.md");
+  rmSync(buildGuide);
+  const fromCheckout = JSON.parse(
+    execFileSync(
+      process.execPath,
+      ["dist/cli.js", "setup", "--root", tracker, "--json"],
+      { env, encoding: "utf8" },
+    ),
+  );
+  assert.equal(fromCheckout.state, "ready");
+  assert.equal(fromCheckout.repo, ready.repo);
+  assert.equal(
+    readFileSync(buildGuide, "utf8"),
+    readFileSync("skill/avoozl-epic/references/build-savings.md", "utf8"),
   );
   const welcome = run("setup").stdout;
   assert.match(welcome, /Driver available in Codex and Claude Code\./);

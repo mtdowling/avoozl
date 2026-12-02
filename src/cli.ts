@@ -12,7 +12,7 @@ import { checkoutRepo, trackerPolicy } from "./tracker.ts";
 import { introduction, setup, setupText, type SetupReport } from "./setup.ts";
 import { Contention, Ledger } from "./state.ts";
 import { runPass, type Report } from "./pass.ts";
-import { heartbeat } from "./health.ts";
+import { heartbeat, performanceNotices } from "./health.ts";
 import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 
@@ -279,6 +279,7 @@ function human(value: unknown) {
           ]
         : []),
       ...r.actions,
+      ...performanceNotices(r.performance),
       ...r.assignments.map((a) => JSON.stringify(a, null, 2)),
       `Next wake: ${r.wake}`,
     ].join("\n");

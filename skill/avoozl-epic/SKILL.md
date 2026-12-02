@@ -1,7 +1,8 @@
 ---
 name: avoozl-epic
 description: Set up Avoozl for an SDK or a laptop, drive an epic in this chat,
-  show a dependency graph, report progress and decisions, execute a task assignment, or draft a spec PR.
+  show a dependency graph, investigate slow builds, land approved fixes,
+  report progress and decisions, execute a task assignment, or draft a spec PR.
 ---
 
 # Drive an Avoozl epic
@@ -86,15 +87,21 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 ## Act on each pass
 
 1. Run one `advance SPEC --session ID --json` at a time in the driver.
+   Inspect new stall notices in `rows` and `waits` and any
+   `performance[].investigate` before repeating a recovery action. Do
+   this even when the pass has no assignments. On a newly completed build
+   or a worker's report of repeated local work, follow
+   [Measure and fix repeated build work](references/build-savings.md).
+   Successful builds can spend the same unnecessary time on every run.
    Use the returned `assignments` for task pickup. For each new `attempt`,
    hand the assignment to one available subagent in its own worktree when
    delegation is enabled, or execute it yourself. Keep the attempt ID with
    its worker. A later pass can return the same attempt while work is in
    flight. Check on that worker before dispatching again.
-2. Read `rows` even when `assignments` is empty. For `repair`, send the
-   matching row's `feedback`, `phase.head` and `pullUrl` to the worker on
-   the existing claim. Open each failed check or review at its listed
-   `head`. Push the repair to that PR. For `base-update` on a claim this
+2. For `repair` on a claim this session owns, send the row's `feedback`,
+   `phase.head` and `pullUrl` to its worker. Open each failed check or
+   review at its listed `head`. Push the repair to that PR. For
+   `base-update` on a claim this
    session owns, have its worker update the existing PR against its
    destination base and rerun checks. This phase can arrive without an
    assignment. Advance again after the worker pushes.
@@ -105,12 +112,36 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 4. Read `waits` for final integration and progress PRs. Inspect the existing
    run or PR for `dispatch-unknown`. Honor a `paused` row. After a CLI
    error, read status before retrying with the same session.
-5. When `done` is `true`, report the verified PRs and merge commits and end
-   the watch. Otherwise use the harness to wake on worker completion, a
+5. When `done` is `true`, report the verified PRs and merge commits for
+   that epic. Continue any separate fix the user asked you to land.
+   For unfinished work, use the harness to wake on worker completion, a
    review or merge, or the earliest `phase.until` among unfinished rows and
    final waits. If the harness cannot wake, tell the user when to check and
    give the exact resume command, including the session ID and its options.
    End the watch if the user stops it.
+
+## Investigate and recover a slow loop
+
+- Inspect the affected PR, head, check run or bound worker. For a PR
+  cycling between CI and base updates, compare the heads and the job
+  timestamps. Distinguish time queued from time spent executing. For a
+  performance alert, compare `waitWindows.recent` with `previous`, read
+  their sample counts, and inspect the PR behind `longestWait`. A long
+  wait is a lead. Confirm the cause before acting.
+- Take the next action within the approved task. Reconnect to a stalled
+  worker on its existing claim, or send a diagnosed repair or base update
+  to the owner of that PR. If a healthy job is still running, watch the
+  same run. If two PRs you control keep invalidating each other's checks,
+  let the first eligible PR land under its policy, then update the second
+  once against the new base. For a human gate, bring its owner the decision
+  and continue independent work. Preserve other sessions' claims.
+- At the next wake, read fresh status. Verify the check finished on the
+  intended head, the worker made progress, or the PR landed. Reuse the
+  existing attempt and PR. If the same intervention failed or its outcome
+  is unknown, inspect its result before taking another action.
+- If the fix belongs in shared CI or falls outside the approved task,
+  propose the measured change and carry an accepted fix through its own
+  spec, PR and verification. Use the [follow-up steps](references/build-savings.md#land-the-accepted-fix).
 
 ## Keep the user informed
 
@@ -123,9 +154,8 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   verified `artifact`. Link the PR, give the merge SHA and name any work
   it made eligible. Check the other prerequisites before saying a task can
   start. Say a worker started only after confirming pickup.
-- For a `notice`, `repair-failed`, `conflict`, persistent diagnostic or
-  `performance[].investigate`, give the owner, evidence, action already
-  taken and next step. Give a next check time when the harness can wake.
+- For a stall, `repair-failed`, `conflict` or persistent diagnostic, report
+  the evidence, action taken, owner and next check.
   For example, "The fixture PR fell behind main. Its worker updated the
   same PR and CI is running again. Nothing needs you."
 - Keep unchanged polls quiet. Update the chat when a PR, verified merge,
@@ -137,6 +167,9 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 - Use the assignment's destination repository, claim `branch`, `lease`,
   `start`, pinned `approval.sha`, and prerequisite commits. Read the task
   in the approved spec, then implement and test its acceptance criteria.
+- If ordinary development builds repeatedly run the same expensive step,
+  tell the driver what ran, which inputs changed and how long it took.
+  Give it a run link or a reproducible local command with timings.
 - Fetch the claim and newest lease before pushing. Stop on a changed lease
   or material spec change. When the tracker uses worker-recorded progress
   and the spec lives in the destination, tick the task in its claim PR.
