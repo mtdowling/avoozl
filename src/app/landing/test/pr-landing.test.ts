@@ -14,10 +14,10 @@ import {
 } from "../../delivery/delivery.ts";
 import { landingQueue } from "../landing-queue.ts";
 import { landPullRequests, registryOf } from "../pr-landing.ts";
-import type { LandOptions } from "../direct-landing.ts";
 import { approveMerge, landingTitle, releaseDraft } from "../landing-pulls.ts";
 import { type EarlyGitHub, takeCheckpoints } from "../early-review.ts";
 import { listCheckpoints } from "../../delivery/checkpoints.ts";
+import { earlyWorld } from "../../test/early-world.ts";
 import {
   cacheClaim,
   claimOf,
@@ -28,43 +28,16 @@ import { taskLinks } from "../../tasks/scm-links.ts";
 import { seedClaims, snapshot, verifiedTask } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { git, leaf as fixtureLeaf } from "../../test/delivery-fixture.ts";
-import { partialFake } from "../../test/partial-fake.ts";
 import { found, storedRow } from "../../test/view-shapes.ts";
 import type { QueueEntry } from "../landing-queue.ts";
 import type { Task } from "../../../types.ts";
 
-type Github = NonNullable<LandOptions["github"]>;
-// A pull request on the fake.
-interface FakePull {
-  number: number;
-  state: string;
-  head: { ref: string; sha: string };
-  base: { sha: string };
-  mergeable: boolean;
-  draft: boolean;
-  merged_at?: string;
-  merged_by?: { login: string };
-  merge_commit_sha?: string;
-  node_id?: string;
-  title?: string;
-  body?: string;
-}
-// What the fake records, its pull requests, and how a test sets the check.
-interface Extras {
-  calls: {
-    created: number;
-    merged: { number: number; sha: string; method?: string }[];
-    statuses: Record<string, unknown>[];
-    deleted: string[];
-    ready: number[];
-    updated: string[];
-  };
-  pulls: FakePull[];
-  setChecks: (value: string) => void;
-  // When check runs began, and when the pull request left draft (early
-  // review's D14 reads both).
-  setTimes: (times: { started?: string; readyAt?: string | null }) => void;
-}
+import {
+  type Extras,
+  fakeGithub,
+  type FakePull,
+  type Github,
+} from "../../test/fake-pull-github.ts";
 // A task's delivery record, for the fields these tests read.
 interface Delivery {
   id: string;
@@ -145,141 +118,6 @@ const verified = (w: World, taskId: string, file?: string) =>
       boundAt: "2026-11-17T00:00:00Z",
     }),
   }).commit;
-
-// GitHub as far as pull request landing reads and writes it. A merge moves
-// the bare origin's main to the head (a fast-forward stands in for it).
-function fakeGithub(w: World) {
-  const pulls: FakePull[] = [],
-    calls: Extras["calls"] = {
-      created: 0,
-      merged: [],
-      statuses: [],
-      deleted: [],
-      ready: [],
-      updated: [],
-    };
-  let conclusion = "pending",
-    started: string | undefined,
-    readyAt: string | null = null;
-  const pullOf = (n: number) => found(pulls.find((p) => p.number === n));
-  const github = partialFake<Github & Extras>({
-    calls,
-    pulls,
-    setChecks: (value) => (conclusion = value),
-    setTimes: (times) => {
-      if ("started" in times) started = times.started;
-      if ("readyAt" in times) readyAt = times.readyAt ?? null;
-    },
-    pullRequestHeads: async (_repo: string, branches: string[]) =>
-      Object.fromEntries(
-        branches.map((branch) => {
-          const open = pulls.find(
-            (p) => p.state === "open" && p.head.ref === branch,
-          );
-          return [branch, open ? { number: open.number } : null];
-        }),
-      ),
-    updatePullRequest: async (
-      _repo: string,
-      n: number,
-      { body }: { body: string },
-    ) => {
-      pullOf(n).body = body;
-      calls.updated.push(body);
-    },
-    markPullRequestReadyForReview: async (nodeId: string) => {
-      const pull = pulls.find((p) => p.node_id === nodeId);
-      if (pull) pull.draft = false;
-      calls.ready.push(Number(pull?.number));
-    },
-    pullRequestReadyAt: async () => readyAt,
-    currentUser: async () => ({ login: "bot" }),
-    branchHead: async () => ({ oid: git(w.origin, "rev-parse", "main") }),
-    listPullRequests: async (_repo, { head }) =>
-      pulls.filter((p) => `acme:${p.head.ref}` === head),
-    pullRequest: async (_repo, n) => {
-      const pull = pullOf(n);
-      // GitHub reads the head from the pushed branch.
-      if (pull.state === "open")
-        pull.head.sha = git(w.origin, "rev-parse", pull.head.ref);
-      return structuredClone(pull);
-    },
-    createPullRequest: async (_repo, input) => {
-      calls.created += 1;
-      const pull: FakePull = {
-        number: pulls.length + 1,
-        state: "open",
-        head: {
-          ref: String(input.head),
-          sha: git(w.origin, "rev-parse", String(input.head)),
-        },
-        base: { sha: git(w.origin, "rev-parse", "main") },
-        mergeable: true,
-        draft: Boolean(input.draft),
-        node_id: `N${pulls.length + 1}`,
-        title: String(input.title),
-        body: String(input.body),
-      };
-      pulls.push(pull);
-      return structuredClone(pull);
-    },
-    // Only the signed-in login has rights; the local operator is not a
-    // GitHub login.
-    permission: async (_repo, login) => ({
-      permission: login === "bot" ? "write" : "none",
-    }),
-    branchRules: async () => [
-      {
-        type: "required_status_checks",
-        parameters: { required_status_checks: [{ context: "build" }] },
-      },
-    ],
-    branch: async () => ({ protection: { enabled: false } }),
-    branchProtection: async () => null,
-    checkRuns: async () => [
-      {
-        name: "build",
-        status: conclusion === "pending" ? "in_progress" : "completed",
-        conclusion: conclusion === "pending" ? null : conclusion,
-        started_at: started,
-        output:
-          conclusion === "failure"
-            ? {
-                title: "build failed",
-                summary: "Running 12 tests\nError: expected 3 rows, got 2",
-              }
-            : { title: null, summary: null },
-      },
-    ],
-    commitStatus: async () => ({ statuses: [] }),
-    createCommitStatus: async (
-      _repo: string,
-      sha: string,
-      input: Record<string, unknown>,
-    ) => calls.statuses.push({ sha, ...input }),
-    pullRequestReviews: async () => [],
-    deleteBranch: async (_repo: string, branch: string) =>
-      calls.deleted.push(branch),
-    mergePullRequest: async (
-      _repo: string,
-      n: number,
-      { sha, method }: { sha: string; method?: string },
-    ) => {
-      const pull = pullOf(n);
-      if (pull.head.sha !== sha) return { merged: false };
-      git(w.origin, "update-ref", "refs/heads/main", sha);
-      Object.assign(pull, {
-        state: "closed",
-        merged_at: "2026-11-17T00:00:00Z",
-        merged_by: { login: "bot" },
-        merge_commit_sha: sha,
-      });
-      calls.merged.push({ number: n, sha, method });
-      return { merged: true };
-    },
-  });
-  return github;
-}
 
 const step = (w: World, github: Github) =>
   landPullRequests(w.store, { github, workspaceRoot: w.root, rounds: 2 });
@@ -1004,77 +842,34 @@ test("a run whose member changed, was ticked outside it or holds its own claim b
 // Early review (pf-6.4, PF13, feedback routing §D14): a task with an early
 // review pull request lands in that same pull request.
 async function earlyStart(t: TestContext) {
-  const w = await workspace(t),
-    github = fakeGithub(w),
-    repository = storedRow<Record<string, unknown> & { id: string }>(
-      w.store,
-      "repositories",
-      "app",
-    );
-  w.store.put("repositories", { ...repository, earlyReview: true });
+  const w = earlyWorld({ branch: "avoozl/t1" }),
+    github = fakeGithub(w);
+  t.after(w.close);
   // The worker commits once and reports a checkpoint; a tick opens the pull
   // request as a draft.
-  const first = verifiedTask(w, "t1", "t1.txt", {
-    delivery: () => ({ state: "running", attempts: [] }),
-  });
-  w.store.put("task_checkpoints", {
-    id: "t1#1",
-    taskId: "t1",
-    attempt: 1,
-    number: 1,
-    commit: first.commit,
-    ready: "The first part.",
-    underway: "",
-    criteria: [1],
-    state: "pending",
-    reason: null,
-    at: "2026-11-25T10:00:00Z",
-  });
+  w.checkpoint({ ready: "The first part." });
   await takeCheckpoints(w.store, {
     github: github as unknown as EarlyGitHub,
     workspaceRoot: w.root,
   });
-  return { w, github, first };
+  return { w, github };
 }
 
 // The same task done: verified at a newer head, landing under `pr`.
 async function earlyLanding(t: TestContext, pr: "draft" | "ready" | "auto") {
-  const { w, github, first } = await earlyStart(t),
-    config = { landing: { pr } };
-  // More work, then done: the delivery is verified at the new head.
-  fs.writeFileSync(path.join(first.wt, "more.txt"), "more\n");
-  git(first.wt, "add", ".");
-  git(first.wt, "commit", "-qm", "More");
-  const commit = git(first.wt, "rev-parse", "HEAD");
-  w.store.put("task_deliveries", {
-    id: "t1",
-    taskId: "t1",
-    state: "verified",
-    commit,
-    attempts: [{ attempt: 1, outcome: "done", commit }],
-    verifications: [],
-  });
-  w.store.put("session_bindings", {
-    ...storedRow<Record<string, unknown> & { id: string }>(
-      w.store,
-      "session_bindings",
-      "slot-t1",
-    ),
-    report: { kind: "done", text: "", commit, at: "2026-11-25T11:00:00Z" },
-    source: "conductor",
-    conductor: "cli",
-    boundAt: "2026-11-25T09:00:00Z",
-  });
-  const land = () =>
-    landPullRequests(w.store, {
-      github,
-      workspaceRoot: w.root,
-      rounds: 2,
-      config,
-    });
-  return { w, github, commit, land, first };
+  const { w, github } = await earlyStart(t),
+    commit = w.done(),
+    config = { landing: { pr } },
+    land = () =>
+      landPullRequests(w.store, {
+        github,
+        workspaceRoot: w.root,
+        rounds: 2,
+        config,
+      });
+  return { w, github, commit, land };
 }
-const waiting = (w: World) =>
+const waiting = (w: { store: Store }) =>
   landingQueue(w.store, { repositoryId: "app", base: "main" })[0]?.waiting
     ?.reason;
 

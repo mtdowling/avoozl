@@ -78,6 +78,7 @@ workflow-kit/cases/serial-list-next/
 | `publish` | Present on publishing cases: the approved `spec`, its approving `commit`, who merged its pull request (`mergedBy`), that pull request's `assignees`, and `existing`, a writer's open spec issue |
 | `autoMerge` | Present on auto-merge cases: what the pull request `waiting` for (`checks` or `review`), and how many commits its head is `behind` the base |
 | `feedback` | Present on feedback routing cases (21): the `source` as `{kind, number}` with `task` for a `pull` request, `labeled: true` for a labeled issue, or `spec` for a spec issue; the `items` as `{key, kind, author, authorType, at, body, posted, hidden}`, where `key` is `kind:id`, `kind` is `review`, `line` or `comment`, `authorType` is `User` (unset) or `Bot`, and `posted` and `hidden` are unset or true; the `claims`, the tasks with a claim as `spec/task` or `issue-<n>`; `lease`, the `Feedback:` lines of the lease commits as `pull 41 through T key key`; `holder` false when another runner of the login holds the newest lease; `handoff` true when the runner takes the next lease first; `done` true when every claimed task is done; `bots`, the repository's listed bots; `ticks`, how often the runner reads and delivers (1 unset); and `answers`, the worker's `{item, answer, note, suggestion}` for the first claim. A stopped spec uses `stops` and `issues` |
+| `early` | Present on early review cases (22): `setting`, the repository's `landing.earlyReview` (true unset), and `pr`, its `landing.pr` (`draft` unset); `holder` false when another runner holds the newest lease; the `checkpoints` as `{commit, ready, underway, criteria, taken}`, where `commit` is a name the case gives the commit, `criteria` are the positions of the task's acceptance and `taken` says an earlier tick already took the checkpoint; the content `hits` as `{checkpoint, file, line, rule}`; `done` true when the worker then reports done and verification passes; and `checks`, the required check's `conclusion` and whether it `started` `before` or `after` the pull request left draft |
 | `review` | Present on review output cases: the `task`, the reviewed `commit` and the spec issue's number, `issue` |
 | `approvers` | The logins that may approve a spec, with `history` |
 | `approvalTrust` | `github` (unset) or `branch-protection`, the repository's setting for rule 7.2 |
@@ -138,6 +139,13 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 | `show` | Each key the runner shows and does not deliver, as `{key, why}`, sorted by key, where `why` is `hidden`, `not-counted`, `after-done` or `spec`. Items still waiting for delivery are not listed |
 | `scope` | After the worker's `answers`: `decisions`, the number of decisions for a person, and `specChanged`, whether the runner changed any spec text |
 | `done` | The claimed tasks that are done after the feedback, as `spec/task` |
+| `earlyPush` | The checkpoint commits that reached the claim branch in the case's tick, each `{commit, fastForward}` |
+| `earlyOpen` | The pull requests the runner opened in the tick, each `{draft, base}` |
+| `earlyEdit` | The checkpoint each body edit of the tick names, as the case's commit name |
+| `earlyReady` | Whether the runner marked a pull request ready for review |
+| `earlyRefuse` | Each refused checkpoint as `{checkpoint, rules}`, with no matched text |
+| `earlyWaiting` | After a done task's landing step, what it waits for (`draft`, `checks` or `merge`), or `null` |
+| `earlyMerged` | Whether the runner merged the pull request in that step |
 
 A case checks only the probes in its `expect`. `landing.action` is one of
 `fast-forward-base`, `open-draft-pull-request`, `open-pull-request`,

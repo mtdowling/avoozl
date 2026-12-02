@@ -1,21 +1,11 @@
 // Early review (pf-6.3, PF11, PF12, feedback routing §D12, §D13). Real git
 // (a bare "origin" and a checkout), a fake GitHub; nothing live.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { listCheckpoints } from "../../delivery/checkpoints.ts";
-import type { Checkpoint } from "../../delivery/checkpoints.ts";
-import {
-  git,
-  leaf as fixtureLeaf,
-  originCheckout,
-} from "../../test/delivery-fixture.ts";
-import { snapshot } from "../../test/fixtures.ts";
-import { temporaryDirectory } from "../../test/temporary.ts";
-import { Store } from "../../store/store.ts";
-import { digest } from "../../../model.ts";
-import { seedClaims, verifiedTask } from "../../test/fixtures.ts";
+import { git } from "../../test/delivery-fixture.ts";
+import { earlyWorld } from "../../test/early-world.ts";
+import { seedClaims } from "../../test/fixtures.ts";
 import { POSTED } from "../../github/github-posted.ts";
 import {
   earlyPull,
@@ -36,41 +26,15 @@ interface FakePull {
   closedBy?: string;
 }
 
-const leaf = (id: string) =>
-  fixtureLeaf(id, {
-    acceptance: ["It reports an unknown token.", "It goes on after it."],
-    planId: "s",
-  });
-
-// The workspace: task t1 running in `pr` landing with early review on, and
-// a worktree with its first commit.
+// The workspace: task t1 running in `pr` landing with early review on.
 async function early(t: TestContext) {
-  const root = temporaryDirectory("avoozl-early-"),
-    { origin, checkout } = originCheckout(root),
-    store = new Store(path.join(root, "workspace.sqlite"));
-  t.after(() => store.close());
-  store.initialize({ ...snapshot(), tasks: [leaf("t1")], edges: [] });
-  for (const [table, row] of [
-    [
-      "repositories",
-      {
-        id: "app",
-        root: checkout,
-        baseBranch: "main",
-        landing: "pr",
-        earlyReview: true,
-        github: "acme/app",
-        worktreeRoot: path.join(root, "wt"),
-      },
-    ],
-    ["plans", { id: "s", spec: "s", hash: digest("plan s") }],
-  ] as const)
-    store.put(table, row);
-  const w = { root, origin, checkout, store },
-    work = verifiedTask(w, "t1", "t1.txt", {
-      delivery: () => ({ state: "running" }),
-    });
-  return { ...w, ...work };
+  const w = earlyWorld({
+    title: "Task t1",
+    acceptance: ["It reports an unknown token.", "It goes on after it."],
+    spec: "s",
+  });
+  t.after(w.close);
+  return w;
 }
 type World = Awaited<ReturnType<typeof early>>;
 
@@ -81,30 +45,22 @@ function checkpoint(
   {
     file = `f${++numbers}.txt`,
     text = "work\n",
-    ready = "The first part is ready.",
-    underway = "The rest.",
-    criteria = [1],
-  } = {},
-) {
-  fs.mkdirSync(path.dirname(path.join(w.wt, file)), { recursive: true });
-  fs.writeFileSync(path.join(w.wt, file), text);
-  git(w.wt, "add", ".");
-  git(w.wt, "commit", "-qm", `Change ${file}`);
-  const commit = git(w.wt, "rev-parse", "HEAD"),
-    rows = listCheckpoints(w.store, "t1"),
-    number = (rows.at(-1)?.number ?? 0) + 1;
-  return w.store.put<Checkpoint>("task_checkpoints", {
-    id: `t1#${number}`,
-    taskId: "t1",
-    attempt: 1,
-    number,
-    commit,
     ready,
     underway,
     criteria,
-    state: "pending",
-    reason: null,
-    at: "2026-11-25T10:00:00Z",
+  }: {
+    file?: string;
+    text?: string;
+    ready?: string;
+    underway?: string;
+    criteria?: number[];
+  } = {},
+) {
+  return w.checkpoint({
+    commit: w.commit(file, text),
+    ...(ready === undefined ? {} : { ready }),
+    ...(underway === undefined ? {} : { underway }),
+    ...(criteria === undefined ? {} : { criteria }),
   });
 }
 

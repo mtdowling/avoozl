@@ -94,6 +94,8 @@ export interface EarlyOptions {
   env?: NodeJS.ProcessEnv;
   machine?: { hostname?: string; username?: string } | null;
   configFile?: string;
+  // The content scan of a push, replaced by a test or the workflow kit.
+  scan?: typeof privacyScan;
   now?: number;
 }
 
@@ -254,7 +256,7 @@ async function takeOne(
   // Only the holder of the newest lease pushes (rule 15.3).
   if (claim && !claim.own) return;
   const newest = pending[pending.length - 1],
-    { env, machine, configFile, workspaceRoot } = options;
+    { env, machine, configFile, workspaceRoot, scan } = options;
   for (const older of pending.slice(0, -1))
     store.put<Checkpoint>(CHECKPOINT_TABLE, {
       ...older,
@@ -316,7 +318,7 @@ async function takeOne(
       repository.root,
       { repository: target, branch, commit: newest.commit },
       registry,
-      { since, env, machine, configFile, store, scan: privacyScan },
+      { since, env, machine, configFile, store, scan: scan ?? privacyScan },
     );
   } catch (error) {
     const failure = error as Error & {

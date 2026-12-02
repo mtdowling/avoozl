@@ -60,13 +60,14 @@ import {
   roleOf,
   STOPPER,
 } from "./workflow-kit-github.ts";
+import { type EarlyCase, earlyProbes } from "./workflow-kit-early.ts";
 import { type FeedbackCase, feedbackProbes } from "./workflow-kit-feedback.ts";
 import type { World } from "./workflow-kit-world.ts";
 
 type Files = Record<string, string>;
 // A case as its case.json reads, for the fields this adapter and the
 // scenario runner use (workflow-kit/README.md documents each).
-export interface KitCase extends Case, GitHubCase, FeedbackCase {
+export interface KitCase extends Case, GitHubCase, FeedbackCase, EarlyCase {
   runner: {
     login: string;
     defaultBranch: string;
@@ -879,6 +880,7 @@ export async function avoozl(read: Case) {
   if (testCase.expect.reviewOutput)
     got.reviewOutput = await reviewOutput(testCase);
   if (testCase.feedback) Object.assign(got, await feedback(testCase, specs));
+  if (testCase.early) Object.assign(got, await earlyProbes(testCase));
   if (testCase.expect.groupTicks)
     got.groupTicks = Object.fromEntries(
       Object.entries(specs).map(([name, files]) => [
