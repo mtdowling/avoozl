@@ -1,0 +1,14 @@
+{
+  "specsPath": "specs",
+  "repositories": {
+    "self": {
+      "repository": "mtdowling/avoozl",
+      "base": "main",
+      "checks": [
+        "test (ubuntu-latest)",
+        "test (macos-latest)",
+        "test (windows-latest)"
+      ]
+    }
+  }
+}
