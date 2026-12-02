@@ -206,9 +206,10 @@ test("the tick binds the worktree and sends no report token", async (t) => {
   assert.equal(request.worktree, worktreePath({ id: "a" }, repository));
 });
 
-test("a review reports its verdict from its bound detached worktree", async (t) => {
+test("a review reports its verdict with the token file its brief names", async (t) => {
   // Nearby inputs: the worker's token on the review, the review's token
-  // without --role, and a verdict file that is not JSON.
+  // without --role, a verdict file that is not JSON, and a report from the
+  // review worktree with no token file, which a worker could also send.
   const { root, store, repository, binding } = await setup(t, {
       bind: false,
       lanes: { local: 1, reviewers: 1 },
@@ -253,8 +254,19 @@ test("a review reports its verdict from its bound detached worktree", async (t) 
     );
   assert.ok(review, "the review starts");
   const reviewBrief = String(review.brief);
-  assert.ok(reviewBrief.includes("runner report a done --role review:review"));
-  assert.doesNotMatch(reviewBrief, /--token/);
+  const tokenFile = found(
+    /runner report a done --token-file "([^"]+)" --role review:review/.exec(
+      reviewBrief,
+    )?.[1],
+  );
+  assert.equal(fs.readFileSync(tokenFile, "utf8"), token);
+  assert.ok(!reviewBrief.includes(token), "the token is not in the brief");
+  if (process.platform !== "win32")
+    assert.throws(
+      () => fs.readdirSync(path.dirname(tokenFile)),
+      /EACCES/,
+      "the token directory cannot be listed",
+    );
   assert.doesNotMatch(reviewBrief, /Call plans_report/);
   await ops.execute("session.bind", {
     taskId: "a",
@@ -299,7 +311,18 @@ test("a review reports its verdict from its bound detached worktree", async (t) 
     file,
   ]);
   assert.notEqual(wrongWorktree.status, 0);
-  const ok = report(["--role", "review:review", "--review", file]);
+  const pathOnly = report(["--role", "review:review", "--review", file]);
+  assert.notEqual(pathOnly.status, 0, "a worktree path is not a review");
+  assert.match(pathOnly.stderr, /--token-file/);
+  assert.equal(binding("slot-r")?.report, undefined);
+  const ok = report([
+    "--token-file",
+    tokenFile,
+    "--role",
+    "review:review",
+    "--review",
+    file,
+  ]);
   assert.equal(ok.status, 0, ok.stderr);
   const saved = found(binding("slot-r")?.report);
   assert.deepEqual(
