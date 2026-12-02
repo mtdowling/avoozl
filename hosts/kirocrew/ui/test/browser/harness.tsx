@@ -1263,6 +1263,77 @@ if (query.get('page') === 'app' && query.get('run') === '1') {
     contentReports: [],
   }))
 }
+// &states=1: Home's In flight with one row for each worker state stalled-
+// workers §D3 shows there: working, no recent progress, turn ended, session
+// not listed, session gone, and each quota state, one on a fallback.
+if (query.get('page') === 'app' && query.get('states') === '1') {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
+  const soon = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
+  type Seed = { id: string; status: string; state?: Record<string, unknown>; quota?: Record<string, unknown>; executor?: string }
+  const seeds: Seed[] = [
+    { id: 's-working', status: 'working', state: { state: 'working', since: ago(12), reportAt: ago(3) } },
+    { id: 's-stalled', status: 'working', state: { state: 'stalled', since: ago(20), reportAt: ago(50) } },
+    { id: 's-turn', status: 'idle', state: { state: 'turn-ended', since: ago(2), nextAt: soon(2), try: 1, tries: 3 } },
+    { id: 's-notlisted', status: 'gone', state: { state: 'not-listed', since: ago(1), nextAt: soon(1) } },
+    { id: 's-gone', status: 'gone', executor: 'process', state: { state: 'gone', since: ago(1), nextAt: soon(1), executor: 'process', harness: 'claude-code' } },
+    { id: 's-qrunning', status: 'working', executor: 'process', state: { state: 'quota-running', since: ago(9), primary: 'claude-code', fallback: 'claude-code-bedrock' } },
+    { id: 's-qrunning2', status: 'working', executor: 'process', state: { state: 'quota-running', since: ago(9), primary: 'claude-code' } },
+    { id: 's-qfallback', status: 'closed', quota: { state: 'quota-fallback', since: ago(1), nextAt: soon(1), primary: 'claude-code', fallback: 'claude-code-bedrock' } },
+    { id: 's-qretry', status: 'closed', quota: { state: 'quota-retry', since: ago(30), nextAt: soon(30), primary: 'claude-code' } },
+    {
+      id: 's-qrefused',
+      status: 'closed',
+      quota: { state: 'quota-refused', since: ago(30), nextAt: soon(30), primary: 'claude-code', fallback: 'codex', refusal: 'would loosen permissions: allowed commands' },
+    },
+    {
+      id: 's-onfallback',
+      status: 'working',
+      executor: 'process',
+      state: { state: 'working', since: ago(5), reportAt: ago(1), ranOnFallback: { from: 'claude-code', harness: 'claude-code-bedrock', at: ago(6) } },
+    },
+  ]
+  answer('graph.view', () => mealPlannerGraph(seeds.map((seed) => meal(seed.id, `Task ${seed.id} with a long title that must wrap on a phone`))))
+  answer('delivery.view', () => ({
+    revision: 1,
+    items: seeds.map((seed) => ({
+      id: seed.id,
+      title: `Task ${seed.id} with a long title that must wrap on a phone`,
+      status: 'running',
+      complete: false,
+      repository: 'recipe-box',
+      authority: 'local',
+      evidence: [],
+      integration: null,
+      pullRequests: [],
+      deliveries: [{ state: 'running', updatedAt: ago(5) }],
+      worktrees: [],
+      issue: null,
+      quota: seed.quota ?? null,
+      sessions: [
+        {
+          slot: `chat-${seed.id}`,
+          role: 'worker',
+          attempt: 1,
+          title: null,
+          status: seed.status,
+          statusAt: ago(5),
+          boundAt: ago(30),
+          agent: 'kirocrew-worker',
+          model: 'claude-sonnet',
+          crew: 'local',
+          executor: seed.executor ?? 'kirocrew',
+          link: seed.executor === 'process' ? null : `/chat?sid=chat-${seed.id}`,
+          workerState: seed.state ?? null,
+          ...(seed.executor === 'process'
+            ? { process: { harness: 'claude-code', state: 'running', exitCode: null, run: 1, logTail: 'Running npm test', cost: null, attach: null } }
+            : {}),
+        },
+      ],
+      links: null,
+    })),
+    contentReports: [],
+  }))
+}
 // ?page=app&direct=1: direct links (spec direct-links). In flight holds a
 // local chat, a Remote Crew chat, a crew that does not answer, a `process`
 // worker's log and a start not bound yet. Needs you answers a notice's link: &decision=LinkedDecision01

@@ -785,7 +785,7 @@ specs.
     - `worker-state.test.ts` reaches `quota-fallback`, `quota-retry`, each `quota-refused` refusal, and `quota-running` with and without a fallback
     - Each test reads the state's text and asserts the tick's action, and one test finds exactly one active worker through a fallback
   - [ ] `stall-view` Show the states in In flight, `avoozl lanes` and Needs you
-    - [ ] `stall-4.1` Show each state in In flight [SW1.1, SW1.5, SW1.6] (§D3, §D10)
+    - [x] `stall-4.1` Show each state in In flight [SW1.1, SW1.5, SW1.6] (§D3, §D10)
       - `deliveryView` sends `workerState` on each session, and a row for each task in `quota` with no live session
       - `InFlightRow` shows the chip, `{label} · {elapsed}`, and the cause and next action, with the fallback line on a row that ran on a fallback
       - **Stop and fall back** shows on `quota-running` rows with a usable fallback

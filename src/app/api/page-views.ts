@@ -31,7 +31,11 @@ import {
   startNowIds,
 } from "../delivery/delivery.ts";
 import type { Closure, Delivery, Finding } from "../delivery/delivery.ts";
-import { quotaState } from "../delivery/worker-facts.ts";
+import {
+  quotaState,
+  sessionState,
+  type StateContext,
+} from "../delivery/worker-facts.ts";
 import { workerStateText } from "../delivery/worker-state-text.ts";
 import { sessionUrl } from "../tick/notifications.ts";
 import { processSessionDetails } from "../executors/process-view.ts";
@@ -963,10 +967,22 @@ export function reviewRounds(delivery: DeliveryRow | null | undefined) {
 
 // `destinations` says where a chat opens: {standalone, links} (direct-links
 // D2).
+// The newest worker attempt of a task's bindings.
+const newestAttempt = (rows: SessionBinding[]) =>
+  Math.max(
+    0,
+    ...rows
+      .filter((row) => row.role === "worker")
+      .map((row) => row.attempt ?? 1),
+  );
+
 export function deliveryView(
   store: Store,
   data: Snapshot,
-  { destinations = {} }: { destinations?: Destinations } = {},
+  {
+    destinations = {},
+    state = { limits: DELIVERY_DEFAULTS },
+  }: { destinations?: Destinations; state?: StateContext } = {},
 ) {
   const byTask = <T extends { taskId?: unknown }>(rows: T[]) => {
     const map = new Map<string, T[]>();
@@ -1059,6 +1075,10 @@ export function deliveryView(
       complete: taskDone(task, (status) => statusComplete(data, status)),
       repository: taskRepository(task),
       ...ownership(task),
+      // A task in a quota limit with no live session (§D10): its state.
+      quota: live.has(id)
+        ? null
+        : quotaState(deliveries.get(id)?.[0] as Delivery | undefined, state),
       sessions: (bindings.get(id) || [])
         .map((binding) => ({
           slot: binding.slot,
@@ -1088,6 +1108,13 @@ export function deliveryView(
           ...(processDetails.has(binding.slot)
             ? { process: processDetails.get(binding.slot) }
             : {}),
+          // The worker's state and words (§D3, §D10); null once it ended.
+          workerState: sessionState(
+            binding,
+            deliveries.get(id)?.[0] as Delivery | undefined,
+            (binding.attempt ?? 1) >= newestAttempt(bindings.get(id) || []),
+            state,
+          ),
         }))
         .map((session) => ({
           ...session,

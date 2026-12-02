@@ -1,5 +1,9 @@
 // Operations of one feature: name, class, MCP policy and handler.
-import { retryDelivery, type Delivery } from "../delivery/delivery.ts";
+import {
+  DELIVERY_DEFAULTS,
+  retryDelivery,
+  type Delivery,
+} from "../delivery/delivery.ts";
 import { sessionState, stateContext } from "../delivery/worker-facts.ts";
 import { wakeTask } from "../delivery/wake.ts";
 import { stopAndFallBack } from "../delivery/quota.ts";
@@ -78,6 +82,15 @@ function autopilotStatus(operations: Operations) {
     ...machine,
     hash: settings.hash,
   };
+}
+
+// The saved roles, or none for a workspace with no root to read them from.
+function rolesOf(ops: Operations) {
+  try {
+    return { roles: ops.settingsFile().readModelSettings().roles };
+  } catch {
+    return {};
+  }
 }
 
 export const entries = [
@@ -350,6 +363,14 @@ export const entries = [
             standalone: this.kirocrewAbsent,
             links: machineLinks(),
           },
+          state: stateContext(
+            {
+              ...DELIVERY_DEFAULTS,
+              ...readDeliveryPolicy(this.workspaceRoot).delivery,
+            },
+            rolesOf(this),
+            this.configDirectory,
+          ),
         }),
         // How many chats this Mac runs at once (R88.5); null when delivery is off.
         laneLimit:
@@ -402,11 +423,7 @@ export const entries = [
                 this.store.get<Delivery>("task_deliveries", binding.taskId) ??
                   undefined,
                 true,
-                stateContext(
-                  policy,
-                  { roles: this.settingsFile().readModelSettings().roles },
-                  this.configDirectory,
-                ),
+                stateContext(policy, rolesOf(this), this.configDirectory),
               ),
           },
         ),
