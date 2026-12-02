@@ -18,6 +18,14 @@ Only a person the repository policy allows can change your task. A comment from 
 
 Report done only when every acceptance line holds and the tests you ran pass on your last commit.
 
+Review sends the task back only for a blocking finding. Before you report done, check each kind yourself:
+
+- Correctness: the change does what the task asks on every input and every way in, and no caller of what you changed breaks. Try the edge cases a reviewer tries: empty, missing or malformed input, a boundary value, a second call, a failure part way, and another entry point that goes around your new code.
+- Security: the change opens no hole, fails closed on an error, and drops no failure it catches.
+- Tests: each acceptance line has a test that fails without your change and covers the real case the task names.
+
+Style, naming, refactors and other designs never block.
+
 ## Commits
 
 Commit with the repository's own git identity, as both author and committer. Never set `--author`, and never add `Co-authored-by` or any other attribution. Never push spec edits to main; they go on a spec branch for a person to approve.

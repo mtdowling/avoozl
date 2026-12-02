@@ -4,6 +4,7 @@
 import type { AppApi } from '@kirocrew/app-sdk'
 import { COMMAND_PATH } from './workspace-api.ts'
 import type { HighRiskStep } from './settings-api.ts'
+import type { WorkerState } from '../../../../src/app/delivery/worker-state.ts'
 
 // A task's owner as every view reports it (R28.5).
 export interface TaskOwner {
@@ -204,6 +205,8 @@ export interface DeliverySession {
   process?: ProcessDetails
   // Where this exact attempt opens (direct-links D2); older backends omit it.
   open?: AttemptDestination
+  // The worker's state (stalled-workers §D3); null once the attempt ended.
+  workerState?: WorkerState | null
 }
 
 export interface ProcessDetails {
@@ -252,6 +255,12 @@ export interface TaskLinks {
   checks: { state: 'pass' | 'fail' | 'pending'; dot: 'pass' | 'fail' | 'pending' | 'stale'; head: string; ageMs: number | null; current: boolean; url: string | null } | null
 }
 
+// A serial run's members and how many the worker reported done.
+export interface RunProgress {
+  members: { id: string; done: boolean }[]
+  done: number
+}
+
 export interface DeliveryItem extends TaskOwner {
   id: string
   title: string
@@ -267,6 +276,9 @@ export interface DeliveryItem extends TaskOwner {
   sessions: DeliverySession[]
   // A worker start queued and not bound yet (direct-links DL1.3).
   starting?: boolean
+  // The serial run this task starts: its members in order, each done or not
+  // (workflow rule 23); null for a task that starts no run.
+  run?: RunProgress | null
   evidence: {
     id?: string
     kind?: string | null
@@ -278,6 +290,8 @@ export interface DeliveryItem extends TaskOwner {
   integration: { commit: string | null; branch: string | null; at: string | null } | null
   pullRequests: { number: number | null; url: string | null; merged: boolean }[]
   deliveries: Record<string, unknown>[]
+  // A quota limit with no live session (stalled-workers §D10).
+  quota?: WorkerState | null
   rounds?: ReviewRound[]
   worktrees: Record<string, unknown>[]
   // Branch, pull request, checks and landed commit from stored records
@@ -372,6 +386,8 @@ export interface ConflictItem extends TaskOwner {
     | 'blocked'
     | 'crew-mode'
     | 'delivery-decision'
+    // A quota limit whose fallback is refused: fixed in Settings › Models.
+    | 'fallback-refused'
     | 'hand-set-review'
     | 'manual-ready'
     | 'approval'
@@ -559,6 +575,9 @@ export function viewsClient(api: AppApi) {
       run<{ pr: number; commit: string }>('landing.merge', at, workspaceId),
     // Retry a delivery waiting on a decision, dismissing the named findings.
     retry: (workspaceId: string, taskId: string, dismiss: { finding: string; reason: string }[] = []) => run<unknown>('delivery.retry', { taskId, dismiss }, workspaceId),
+    // Stop and fall back (stalled-workers SW7.7): a person's; the quota step
+    // opens the fallback once a later status read confirms the stop.
+    fallBack: (workspaceId: string, taskId: string) => run<unknown>('delivery.fallBack', { taskId }, workspaceId),
     // Content rules (design §4.9): read the matched line again from its
     // source (never stored), and allow one blocked write once, with a reason.
     showContentLine: (workspaceId: string, id: string) => run<{ id: string; line: number | null; text: string | null; reason?: string }>('content.show', { id }, workspaceId),

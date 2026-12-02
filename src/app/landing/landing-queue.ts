@@ -64,6 +64,9 @@ export interface QueueEntry {
   commit: string;
   tasks: QueuedTask[];
   spec: string | null;
+  // A serial run (workflow rule 23.13): `tasks` are its members in order,
+  // the first being the key's task.
+  run?: boolean;
   // A pull request portion's head: its repository and branch.
   source?: { repository: string; branch: string } | null;
   pr?: number;
@@ -198,6 +201,7 @@ export function enqueueLanding(
     commit,
     tasks = [],
     spec = null,
+    run = false,
     source = null,
     pr = null,
     keepPlace = false,
@@ -206,6 +210,7 @@ export function enqueueLanding(
     commit: string;
     tasks?: QueuedTask[];
     spec?: string | null;
+    run?: boolean;
     source?: QueueEntry["source"];
     pr?: number | null;
     // A queued key takes the new commit and keeps its place, as when its
@@ -242,6 +247,7 @@ export function enqueueLanding(
       commit,
       tasks: [...tasks],
       spec,
+      ...(run ? { run } : {}),
       ...(source ? { source } : {}),
       ...(pr ? { pr } : {}),
       seq,

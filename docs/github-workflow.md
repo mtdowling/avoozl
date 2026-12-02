@@ -589,7 +589,7 @@ sequenceDiagram
   that records it, or stops and shows the change to the spec's assignee. For a
   labeled issue, the runner verifies the recorded label event under 11.3 and
   11.4.
-- **15.11** Every runner MUST copy the `Member:` blocks (23.5) of the previous
+- **[15.11](github-workflow-scenarios.md#rule-1511)** Every runner MUST copy the `Member:` blocks (23.5) of the previous
   lease commit unchanged, on renewal (15.6) and on a new lease (15.7). The one
   exception is a run shortened under 23.10, whose renewal drops only the
   trailing blocks. A runner without serial runs (23) MUST NOT resume a claim
@@ -779,21 +779,21 @@ A runner can deliver comments from GitHub to the worker of a task. These rules
 say which comments reach which worker, and how a delivery is recorded so that
 another runner never sends it again.
 
-- **21.1** A runner MAY deliver a comment to the worker of a task only from the
+- **[21.1](github-workflow-scenarios.md#rule-211)** A runner MAY deliver a comment to the worker of a task only from the
   task's pull request, from the task's labeled issue, or from the spec issue
   when the comment holds the task's ID in a code span and the ID is a task of
   that spec. A spec issue comment that names no task MUST NOT go to any
   worker.
-- **21.2** A runner MUST deliver only comments whose author is a writer, an
+- **[21.2](github-workflow-scenarios.md#rule-212)** A runner MUST deliver only comments whose author is a writer, an
   approver, or a bot the repository lists, and MUST treat delivered text as
   untrusted input (20.8). It MUST NOT deliver its own posted comments.
-- **21.3** A runner MUST key each comment by kind and GitHub ID and deliver a
+- **[21.3](github-workflow-scenarios.md#rule-213)** A runner MUST key each comment by kind and GitHub ID and deliver a
   key at most once. It MUST record what it delivered in the `Feedback:` lines
   of a lease commit (15.6), and a new lease MUST copy them (15.7).
-- **21.4** Only the holder of the newest lease MAY deliver. A runner MUST NOT
+- **[21.4](github-workflow-scenarios.md#rule-214)** Only the holder of the newest lease MAY deliver. A runner MUST NOT
   deliver while the spec is stopped (10.2).
-- **21.5** A comment on a done task MUST NOT reopen it.
-- **21.6** A comment MUST NOT change a task's acceptance. A worker that finds a
+- **[21.5](github-workflow-scenarios.md#rule-215)** A comment on a done task MUST NOT reopen it.
+- **[21.6](github-workflow-scenarios.md#rule-216)** A comment MUST NOT change a task's acceptance. A worker that finds a
   comment asking for more keeps the current behavior, and the runner shows the
   request to a person, who changes the spec by approval (7.5) or the issue by
   relabeling (11.1).
@@ -867,18 +867,18 @@ Task: Name the token file in each report
 Done: Each report names its file
 ```
 
-- **23.1** A run MUST start at the ready leaf the runner selects under 13. The
+- **[23.1](github-workflow-scenarios.md#rule-231)** A run MUST start at the ready leaf the runner selects under 13. The
   next leaf joins only when it is the next sibling under the same parent and
   that parent is a phase or a group with no tag. A group, a `(**MANUAL**)`
   leaf, a ticked leaf, a leaf with a claim branch, or the end of the parent
   MUST end the run before it.
-- **23.2** Children of a `(**PARALLEL**)` group MUST NOT share a run. Each
+- **[23.2](github-workflow-scenarios.md#rule-232)** Children of a `(**PARALLEL**)` group MUST NOT share a run. Each
   lane inside one forms its own runs of its own leaves under 23.1.
 - **23.3** A labeled issue or labeled pull request task (11) MUST NOT be in a
   run.
 - **23.4** A run MUST hold at most the runner's run size, which SHOULD default
   to 8 and MAY be set per repository. A run size of 1 turns runs off.
-- **23.5** A run MUST take one claim branch and one lease, named for its first
+- **[23.5](github-workflow-scenarios.md#rule-235)** A run MUST take one claim branch and one lease, named for its first
   member (15.1, 15.5). The lease commit MUST record every later member's ID,
   task text and done bullets in a `Member:` block. Renewals, resumes and
   takeovers MUST copy the `Member:` blocks unchanged, except a renewal that
@@ -886,7 +886,7 @@ Done: Each report names its file
 - **23.6** Rule 15.10 MUST hold for every member. A member whose text changed
   MUST hold the run: the runner MUST NOT tick, land or redo it, and MUST show
   the change to the spec's assignee.
-- **23.7** Before landing, a runner that finds a member ticked on the done
+- **[23.7](github-workflow-scenarios.md#rule-237)** Before landing, a runner that finds a member ticked on the done
   branch outside the run, or holding its own claim branch, MUST hold the run
   and show it to the spec's assignee.
 - **23.8** One worker session MUST work the run. A runner MUST apply its
@@ -895,7 +895,7 @@ Done: Each report names its file
   bullets. The worker MUST finish each member as one commit that holds the
   member's tick, and report each member done. A runner that bounds a worker's
   time MUST start the bound again at each member's done report.
-- **23.10** A `blocked` report on a member whose claim head is the previous
+- **[23.10](github-workflow-scenarios.md#rule-2310)** A `blocked` report on a member whose claim head is the previous
   member's commit MUST shorten the run to the members before it, which then
   land. The runner shortens it by renewing the lease with the trailing
   `Member:` blocks dropped, so the lease ref still moves as a fast-forward.
@@ -976,7 +976,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 15.11, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.1, 23.2, 23.3, 23.4, 23.5, 23.6, 23.7, 23.8, 23.9, 23.10, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
+| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.3, 23.4, 23.6, 23.8, 23.9, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
 
 The kit checks these rules in part:
 
@@ -989,6 +989,7 @@ The kit checks these rules in part:
 | 15.4 | That a runner of another login neither takes nor deletes a stale claim | That the runner notifies the assignee |
 | 15.9 | The old holder's push is rejected | That the runner lands only the head it pushed, and the remaining window |
 | 15.10 | That a changed text is not landed | That the runner redoes the work or stops |
+| 15.11 | That a runner with serial runs copies the `Member:` blocks when it resumes a claim | That a runner without serial runs does not resume such a claim |
 | 16.5 | Whether a claim holds landed work, and where the tick goes | Which runner writes the tick |
 | 17.6 | That no runner takes a task while its pull request is open | That a runner merges the base into the claim branch when the base moves |
 | 19.1 | That findings go to the spec issue and name the task and the commit | Findings on a task's pull request |

@@ -7,6 +7,11 @@ import { Store } from "../../store/store.ts";
 import { snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import {
+  CLAIM_EXPIRY_MS,
+  expireStuckStarts,
+  takeSessionRequest,
+} from "../../sessions/session-requests.ts";
+import {
   idleClaims,
   idleNeedsYou,
   untakenNeedsYou,
@@ -72,6 +77,65 @@ test("a Kiro Crew start no executor took past the bound shows in Needs you", (t)
   const [row] = untakenNeedsYou(store);
   assert.equal(row.id, "untaken-start:old");
   assert.match(row.detail, /press Sync on the Avoozl app page/);
+});
+
+test("a start claimed but never opened goes back to pending, and a second loss shows in Needs you", (t) => {
+  // Nearby inputs: a fresh claim, and a stale claim whose session bound.
+  const store = setup(t);
+  const claimed = (id: string, minutes: number) =>
+    store.put("session_requests", {
+      id,
+      kind: "start",
+      executor: "kirocrew",
+      state: "claimed",
+      version: "v1",
+      requestedAt: ago(0),
+      request: { id, task: id, role: "worker", attempt: 1 },
+      claim: {
+        token: "t",
+        consumer: "cron:one",
+        claimedAt: ago(minutes / 60),
+      },
+    });
+  const state = (id: string) =>
+    store.get<{ state: string; expired?: number; reason?: string }>(
+      "session_requests",
+      id,
+    );
+  const minutes = CLAIM_EXPIRY_MS / 60_000;
+  claimed("lost", minutes + 1);
+  claimed("fresh", minutes - 1);
+  claimed("opened", minutes + 1);
+  store.put("session_bindings", {
+    id: "lane",
+    slot: "lane",
+    taskId: "opened",
+    role: "worker",
+    attempt: 1,
+  });
+  assert.deepEqual(expireStuckStarts(store), ["lost"]);
+  assert.equal(state("lost")?.state, "pending");
+  assert.equal(state("lost")?.expired, 1);
+  assert.match(String(state("lost")?.reason), /cron:one claimed it/);
+  assert.equal(state("fresh")?.state, "claimed");
+  assert.equal(state("opened")?.state, "bound");
+  assert.deepEqual(untakenNeedsYou(store), []);
+  // The next consumer takes it, and loses it too.
+  const taken = takeSessionRequest(
+    store,
+    { id: "lost", version: "v1" },
+    { executor: "kirocrew", consumer: "cron:two" },
+  );
+  assert.ok(taken);
+  // Past the bound the fresh claim expires too, for the first time.
+  const later = Date.now() + CLAIM_EXPIRY_MS + 60_000;
+  assert.deepEqual(expireStuckStarts(store, later).sort(), ["fresh", "lost"]);
+  assert.equal(state("lost")?.expired, 2);
+  assert.equal(state("fresh")?.expired, 1);
+  assert.deepEqual(
+    untakenNeedsYou(store).map((row) => row.id),
+    ["untaken-start:lost"],
+  );
 });
 
 test("an own claim with no session, report or delivery change past the bound is idle", (t) => {

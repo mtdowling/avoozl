@@ -6,6 +6,7 @@ import { Operations } from "../operations.ts";
 import { principalAllows } from "../../executors/kirocrew/app-backend.ts";
 import { classifyOperation } from "../operation-table.ts";
 import { Store } from "../../store/store.ts";
+import { clearArchivedStops } from "../../delivery/delivery.ts";
 import { fixture, snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { found } from "../../test/view-shapes.ts";
@@ -239,6 +240,14 @@ test("a task woken from a wait shows its Worker stage waiting until its next att
     attempts: [...woken.attempts, { attempt: 2, outcome: "failed" }],
   });
   assert.equal(await worker(), "failed");
+  // So does a task the quota step handed to the planner (stall-3.3).
+  store.put("task_deliveries", {
+    id: "b",
+    taskId: "b",
+    state: "failed",
+    attempts: [{ attempt: 1, outcome: "quota" }],
+  });
+  assert.equal(await worker(), "waiting");
 });
 
 test("a leaf merged into its base is done on the Graph, in query and task.get, as next counts it", async (t) => {
@@ -561,6 +570,271 @@ test("conflicts view lists an ended session only when a person must act", async 
       assert.match(item.detail, /Open the chat.*Retry delivery/, entry.name);
     }
   }
+});
+
+test("an archived task makes no Needs you row and its stop clears on the tick", async (t) => {
+  const { store, ops } = graphFixture(t);
+  store.put("task_deliveries", {
+    id: "c",
+    taskId: "c",
+    state: "decision",
+    cause: "integration refused: Only a spec's task lands.",
+    attempts: [],
+  });
+  const rows = async () =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+      (item) => item.taskId === "c",
+    );
+  const open = await rows();
+  assert.ok(open.length);
+  assert.doesNotMatch(JSON.stringify(open), /lands\.\./);
+  store.mutate("archive c", (draft) => {
+    const task = draft.tasks.find((entry) => entry.id === "c");
+    if (task) task.archivedAt = "2026-11-25T00:00:00Z";
+  });
+  assert.deepEqual(await rows(), []);
+  assert.equal(clearArchivedStops(store), 1);
+  assert.equal(store.get("task_deliveries", "c") ?? null, null);
+});
+
+test("no Needs you row survives an archived, deleted or done task", async (t) => {
+  for (const ending of ["archived", "deleted", "done"]) {
+    const { store, ops } = graphFixture(t);
+    // Every task-bound source at once: a decision, a blocked status, an
+    // ended session behind a stopped delivery, an open content decision.
+    store.mutate("seed", (draft) => {
+      const task = draft.tasks.find((entry) => entry.id === "c");
+      if (!task) throw new Error("no task c");
+      task.decision = "choose-format";
+      task.status = "blocked";
+    });
+    store.put("task_deliveries", {
+      id: "c",
+      taskId: "c",
+      state: "decision",
+      cause: "integration refused: Only a spec's task lands.",
+      attempts: [],
+    });
+    store.put("session_bindings", {
+      id: "w1",
+      slot: "w1",
+      taskId: "c",
+      role: "worker",
+      attempt: 1,
+      source: "tick",
+      boundAt: "2026-11-30T10:00Z",
+      status: "closed",
+    });
+    store.put("content_decisions", {
+      id: "cd1",
+      taskId: "c",
+      state: "open",
+      kind: "match",
+      set: "s",
+      rules: ["r"],
+      target: "x",
+      boundary: "write",
+    });
+    const forTask = async () =>
+      (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+        (item) => item.taskId === "c",
+      );
+    assert.ok((await forTask()).length >= 3, "rows exist before");
+    store.mutate(ending, (draft) => {
+      if (ending === "deleted") {
+        draft.tasks = draft.tasks.filter((entry) => entry.id !== "c");
+        draft.edges = draft.edges.filter((edge) => edge.to !== "c");
+      } else {
+        const task = draft.tasks.find((entry) => entry.id === "c");
+        if (!task) return;
+        if (ending === "archived") task.archivedAt = "2026-11-25T00:00:00Z";
+        else task.status = "accepted";
+      }
+    });
+    assert.deepEqual(await forTask(), [], ending);
+  }
+});
+
+// Dismiss clears what made the row, so the row is gone and no other row
+// takes its place until the task stops again.
+test("Dismiss clears each Needs you row that offers it", async (t) => {
+  const { store, ops } = graphFixture(t);
+  const stop = (id: string, at: string) =>
+    store.put("task_deliveries", {
+      id,
+      taskId: id,
+      state: "decision",
+      cause: "the worker failed 3 times",
+      attempts: [],
+      decisionNotifiedAt: at,
+    });
+  // b: a stopped delivery with no session. c: a stopped delivery whose
+  // ended session's lane slot now holds a newer binding for another task.
+  stop("b", "2026-11-30T09:00:00.000Z");
+  stop("c", "2026-11-30T09:00:00.000Z");
+  store.put("session_bindings", {
+    id: "lane-1#2026-11-30T08:00Z",
+    slot: "lane-1",
+    taskId: "c",
+    role: "worker",
+    attempt: 1,
+    boundAt: "2026-11-30T08:00Z",
+    status: "closed",
+  });
+  store.put("session_bindings", {
+    id: "lane-1",
+    slot: "lane-1",
+    taskId: "a",
+    role: "worker",
+    attempt: 1,
+    boundAt: "2026-11-30T10:00Z",
+    status: "working",
+  });
+  const rows = async (id: string) =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items
+      .filter((item) => item.taskId === id)
+      .map((item) => item.reason ?? item.kind);
+  assert.deepEqual(await rows("b"), ["delivery-decision"]);
+  assert.deepEqual(await rows("c"), ["stale-session"]);
+  const settled = await ops.execute<{
+    settled: unknown[];
+    refused: { reason: string }[];
+  }>(
+    "conflicts.settle",
+    {
+      action: "dismiss",
+      items: [{ taskId: "b" }, { taskId: "c", slot: "lane-1" }],
+    },
+    ops.read().revision,
+  );
+  assert.deepEqual(settled.refused, []);
+  assert.equal(settled.settled.length, 2);
+  assert.deepEqual(await rows("b"), []);
+  assert.deepEqual(await rows("c"), []);
+  // The live binding on the reused slot is left alone.
+  assert.equal(
+    store.get<{ dismissedAt?: string }>("session_bindings", "lane-1")
+      ?.dismissedAt,
+    undefined,
+  );
+  // A task with no stop and no ended session has nothing to dismiss.
+  const again = await ops.execute<{ refused: { reason: string }[] }>(
+    "conflicts.settle",
+    { action: "dismiss", items: [{ taskId: "a", slot: "lane-1" }] },
+    ops.read().revision,
+  );
+  assert.match(found(again.refused[0]).reason, /Nothing on this task/);
+  // A new stop asks again.
+  stop("b", "2026-11-30T12:00:00.000Z");
+  assert.deepEqual(await rows("b"), ["delivery-decision"]);
+});
+
+// One guard for every row source: a row naming an archived, deleted or done
+// task never shows.
+test("no Needs you row names an archived, deleted or done task", async (t) => {
+  const { liveTaskRows } = await import("../page-views.ts");
+  const data = graphSnapshot();
+  data.tasks.push(
+    leaf("archived", { archivedAt: "2026-11-25T00:00:00Z" }),
+    leaf("done", { status: "accepted" }),
+  );
+  // Every row kind and reason that names a task.
+  const sources = [
+    { kind: "decision" },
+    { kind: "stale-session", slot: "s" },
+    { kind: "review" },
+    { kind: "content-match" },
+    { kind: "content-unavailable" },
+    ...[
+      "blocked",
+      "hand-set-review",
+      "manual-ready",
+      "delivery-decision",
+      "feedback-scope",
+      "pr-closed",
+      "required-check",
+      "untaken-start",
+      "idle-claim",
+      "dropped-brief",
+      "plugin-check",
+    ].map((reason) => ({ kind: "needs-human", reason })),
+  ];
+  for (const taskId of ["archived", "gone", "done"])
+    assert.deepEqual(
+      liveTaskRows(
+        data,
+        sources.map((row) => ({ ...row, taskId, detail: "Do it." })),
+      ),
+      [],
+      taskId,
+    );
+  // An untick row asks about a done task; a line stop, a paused lane and an
+  // unread session need a person whatever their task became. A row with no
+  // words saying what to do never shows.
+  assert.deepEqual(
+    liveTaskRows(
+      data,
+      [
+        { kind: "untick", taskId: "done" },
+        { kind: "untick", taskId: "archived" },
+        { kind: "needs-human", reason: "line-stopped", taskId: "archived" },
+        { kind: "needs-human", reason: "lane-closed", taskId: "gone" },
+        { kind: "needs-human", reason: "unread-session", taskId: "done" },
+        { kind: "decision", taskId: "d" },
+        { kind: "tick-failed", taskId: null },
+      ]
+        .map((row) => ({ ...row, detail: "Do it." }))
+        .concat([{ kind: "decision", taskId: "d", detail: " " }]),
+    ).map((row) => [row.reason ?? row.kind, row.taskId]),
+    [
+      ["untick", "done"],
+      ["line-stopped", "archived"],
+      ["lane-closed", "gone"],
+      ["unread-session", "done"],
+      ["decision", "d"],
+      ["tick-failed", null],
+    ],
+  );
+});
+
+test("conflicts.view drops rows from every source once their task is archived, deleted or done", async (t) => {
+  const { store, ops } = graphFixture(t);
+  // Rows from the page-view sources and from the operation's own sources.
+  store.put("task_deliveries", {
+    id: "b",
+    taskId: "b",
+    state: "decision",
+    attempts: [],
+  });
+  store.put("session_requests", {
+    id: "start-c",
+    kind: "start",
+    executor: "kirocrew",
+    state: "pending",
+    requestedAt: "2026-01-01T00:00:00.000Z",
+    request: { task: "c", role: "worker" },
+  });
+  const named = async () =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items
+      .filter((item) => item.taskId)
+      .map((item) => [item.reason ?? item.kind, item.taskId]);
+  assert.deepEqual(await named(), [
+    ["decision", "d"],
+    ["blocked", "e"],
+    ["delivery-decision", "b"],
+    ["untaken-start", "c"],
+  ]);
+  store.mutate("archive d, finish e, delete b and c", (draft) => {
+    for (const task of draft.tasks) {
+      if (task.id === "d") task.archivedAt = "2026-11-25T00:00:00Z";
+      if (task.id === "e") task.status = "accepted";
+    }
+    draft.tasks = draft.tasks.filter((task) => !["b", "c"].includes(task.id));
+    draft.edges = draft.edges.filter(
+      (edge) => ![edge.from, edge.to].some((id) => ["b", "c"].includes(id)),
+    );
+  });
+  assert.deepEqual(await named(), []);
 });
 
 test("delivery and conflicts views show local or the issue link", async (t) => {

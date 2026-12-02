@@ -18,14 +18,17 @@ import {
   claimsNeedsYou,
   claimsView,
   leaseSigner,
+  parseLease,
   refreshClaims,
   renewLeases,
+  renewWait,
   resumable,
   resumeClaim,
   runnerId,
   staleClaims,
 } from "../claims.ts";
 import { git } from "../../git/git.ts";
+import { hoursAgo, leaseGitHub, NOW } from "../../test/lease-github.ts";
 import { renewWaits, restoreWaits } from "../../delivery/lease-waits.ts";
 import { wakeWaiting } from "../../delivery/wake.ts";
 import { bindContentRules } from "../../content/content-rules.ts";
@@ -40,9 +43,6 @@ import { found, type ConflictsView } from "../../test/view-shapes.ts";
 type Heads = Record<string, Record<string, number>>;
 // An operation the claim command asked for, with its input.
 type Asked = [string, { steps?: { job: string }[]; [key: string]: unknown }];
-
-const NOW = Date.parse("2026-11-20T12:00:00Z");
-const hoursAgo = (h: number) => new Date(NOW - h * 3600 * 1000).toISOString();
 
 // GitHub with claim branches whose heads have the given ages, recording
 // every commit read and every delete.
@@ -300,114 +300,6 @@ test("avoozl claim delete asks Allow? first, and deletes nothing without a yes",
 
 // ---- Leases (workflow rule 15) ----
 
-// A commit the lease fake holds.
-type FakeCommit = {
-  tree: string;
-  parents: string[];
-  message: string;
-  date: string;
-};
-
-// GitHub with commits and refs: claim branches at a base 30 hours old, and
-// lease commits on them. New commits are dated `NOW`; a ref moves only as a
-// fast-forward.
-function leaseGitHub() {
-  const commits = new Map<string, FakeCommit>(),
-    refs = new Map<string, string>(),
-    moves: string[] = [];
-  let made = 0;
-  const make = (body: Omit<FakeCommit, "date">, date = hoursAgo(0)) => {
-    const sha = `c${++made}`.padEnd(40, "0");
-    commits.set(sha, { ...body, date });
-    return sha;
-  };
-  const base = make(
-    { tree: "t0", parents: [], message: "Start" },
-    hoursAgo(30),
-  );
-  refs.set("main", base);
-  return {
-    base,
-    commits,
-    refs,
-    moves,
-    // A claim on `task` of the parser spec at the base, with lease 1 of the
-    // given age naming `runner`.
-    claim(
-      task: string,
-      {
-        runner,
-        hours,
-        released = false,
-      }: {
-        runner: string;
-        hours: number;
-        released?: boolean;
-      },
-    ) {
-      refs.set(`avoozl/parser/${task}`, base);
-      refs.set(
-        `avoozl-lease/parser/${task}/1`,
-        make(
-          {
-            tree: "t0",
-            parents: [base],
-            message: `${released ? "Release" : "Lease"} parser/${task} generation 1\n\nStart: ${base}\nTask: ${task}\nRunner: ${runner}`,
-          },
-          hoursAgo(hours),
-        ),
-      );
-    },
-    async branch(_repository: string, name: string) {
-      const sha = refs.get(name);
-      if (!sha) throw Object.assign(Error("Branch not found"), { status: 404 });
-      return { commit: { sha } };
-    },
-    async branchesUnder(_repository: string, prefix: string) {
-      return [...refs]
-        .filter(([name]) => name.startsWith(prefix))
-        .map(([name, sha]) => ({ ref: `refs/heads/${name}`, object: { sha } }));
-    },
-    async commit(_repository: string, sha: string) {
-      const commit = commits.get(sha);
-      return commit
-        ? {
-            commit: {
-              committer: { date: commit.date },
-              message: commit.message,
-              tree: { sha: commit.tree },
-            },
-          }
-        : null;
-    },
-    async createCommit(_repository: string, body: Omit<FakeCommit, "date">) {
-      return { sha: make(body) };
-    },
-    async createBranch(_repository: string, name: string, sha: string) {
-      if (refs.has(name))
-        throw Object.assign(Error("Reference already exists"), {
-          status: 422,
-        });
-      refs.set(name, sha);
-    },
-    // The loop pass catches no integration branch up here.
-    async compareCommits() {
-      return { ahead_by: 0 };
-    },
-    async mergeBranch() {
-      throw Error("No integration branch merges here.");
-    },
-    async moveBranch(_repository: string, name: string, sha: string) {
-      if (!commits.get(sha)?.parents.includes(refs.get(name) ?? ""))
-        throw Object.assign(Error("Update is not a fast forward"), {
-          status: 422,
-        });
-      refs.set(name, sha);
-      moves.push(name);
-    },
-  };
-}
-
 // A parser task in the repository `app`.
 const leaf = (id: string) => ({
   id,
@@ -610,6 +502,103 @@ test("resuming a released claim takes the next lease with the same start, then m
     null,
   );
   assert.equal(github.refs.has("avoozl-lease/parser/p-4/3"), false);
+});
+
+test("a run's lease writes a Member block per later member, and a rebuild, a renewal, a wait and a resume keep them", async (t) => {
+  const { store, checkout, runner } = await leaseWorkspace(t),
+    github = leaseGitHub(),
+    later = (id: string, title: string) => ({
+      ...leaf(id),
+      title,
+      acceptance: [`${title} is done`],
+    });
+  const claimed = await claimFirst(
+    github,
+    [
+      {
+        task: {
+          ...leaf("p-1"),
+          title: "Read the token table",
+          acceptance: ["Each row defines one token kind"],
+          members: [
+            later("p-2", "Report unknown tokens"),
+            later("p-3", "Name the token file"),
+          ],
+        },
+        repository: { github: "o/app", root: checkout },
+      },
+    ],
+    { baseOf: () => "main" },
+  );
+  assert.equal(claimed?.lease, "avoozl-lease/parser/p-1/1");
+  const message = (ref: string) =>
+      found(github.commits.get(found(github.refs.get(ref)))).message,
+    members = [
+      {
+        id: "p-2",
+        task: "Report unknown tokens",
+        done: ["Report unknown tokens is done"],
+      },
+      {
+        id: "p-3",
+        task: "Name the token file",
+        done: ["Name the token file is done"],
+      },
+    ];
+  assert.equal(
+    message("avoozl-lease/parser/p-1/1"),
+    [
+      "Lease parser/p-1 generation 1",
+      "",
+      `Start: ${github.base}`,
+      "Task: Read the token table",
+      "Done: Each row defines one token kind",
+      `Runner: ${runner}`,
+      "Member: p-2",
+      "Task: Report unknown tokens",
+      "Done: Report unknown tokens is done",
+      "Member: p-3",
+      "Task: Name the token file",
+      "Done: Name the token file is done",
+    ].join("\n"),
+  );
+  const parsed = parseLease(message("avoozl-lease/parser/p-1/1"));
+  assert.deepEqual(parsed.members, members);
+  assert.deepEqual(parsed.done, ["Each row defines one token kind"]);
+  // A rebuilt cache reads the run from the lease.
+  await refreshClaims(store, github);
+  assert.deepEqual(claimOf(store, "o/app", "p-1")?.lease?.members, members);
+  // A renewal copies the message, and a wait lands before the blocks.
+  const first = message("avoozl-lease/parser/p-1/1");
+  await renewLeases(store, github, NOW + 4 * 3600 * 1000);
+  assert.equal(message("avoozl-lease/parser/p-1/1"), first);
+  await renewWait(
+    store,
+    github,
+    "o/app",
+    "p-1",
+    { until: "2026-11-20T18:00:00Z", reason: "Rate limit" },
+    NOW,
+  );
+  const waited = message("avoozl-lease/parser/p-1/1").split("\n");
+  assert.ok(
+    waited.indexOf("Wait: 2026-11-20T18:00:00Z") <
+      waited.indexOf("Member: p-2"),
+  );
+  assert.deepEqual(parseLease(waited.join("\n")).members, members);
+  // A resume takes the next lease with the same members.
+  const claim = found(claimOf(store, "o/app", "p-1"));
+  const resumed = await resumeClaim(github, {
+    repository: "o/app",
+    claim: { ...claim, lease: { ...claim.lease!, released: true } },
+    task: { id: "p-1", planId: "parser" },
+    signer: await leaseSigner(checkout),
+  });
+  assert.equal(resumed?.lease.ref, "avoozl-lease/parser/p-1/2");
+  assert.deepEqual(
+    parseLease(message("avoozl-lease/parser/p-1/2")).members,
+    members,
+  );
 });
 
 test("the loop pass works this runner's claims after a rebuild, resumes a released one, and leaves a live one held", async (t) => {

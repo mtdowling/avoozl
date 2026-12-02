@@ -28,7 +28,10 @@ meaning. Words that look alike are set apart below.
 | ---- | ----- | ------- |
 | draft pull request | A done task's pull request under `landing.pr` `draft`. It waits for a person to mark it ready and merge it. | `landing.pr` |
 | early review | A repository opts in to open a task's pull request while the task is in flight, in `pr` mode only ([Workflow 22](github-workflow.md#22-early-review)). | `landing.earlyReview` |
-| checkpoint | A commit the worker reports as worth looking at, with what is ready, what is still underway and which acceptance criteria it covers. Making a commit does not make a checkpoint. | |
+| checkpoint | A commit the worker reports as worth looking at, with what is ready, what is still underway and which acceptance criteria it covers. Making a commit does not make a checkpoint. In a Needs you row for a stalled worker, the checkpoint is the worktree's head commit and the last report, each with its time. | |
+| turn ended | A worker's turn finished with no final report: a Kiro Crew chat reads idle, or a process child exited with no result file and a definition that has `resume`. | `continueMinutes`, `continueAttempts` |
+| continue | The message Avoozl sends to the same session after a turn ended. Each later one waits twice as long, up to `continueMaxMinutes`. | `continueMinutes`, `continueMaxMinutes` |
+| fallback harness | The harness that takes over a task in the same worktree after the primary hits its usage limit. It must be approved on this machine and keep the primary's sandbox. | `roles.worker.fallback` |
 | early review pull request | The one pull request a task under early review opens at its first checkpoint. It stays a GitHub draft while the task is in flight, and becomes the task's landing pull request when the task is done. | |
 
 ## Other terms

@@ -60,12 +60,13 @@ import {
   roleOf,
   STOPPER,
 } from "./workflow-kit-github.ts";
+import { type FeedbackCase, feedbackProbes } from "./workflow-kit-feedback.ts";
 import type { World } from "./workflow-kit-world.ts";
 
 type Files = Record<string, string>;
 // A case as its case.json reads, for the fields this adapter and the
 // scenario runner use (workflow-kit/README.md documents each).
-export interface KitCase extends Case, GitHubCase {
+export interface KitCase extends Case, GitHubCase, FeedbackCase {
   runner: {
     login: string;
     defaultBranch: string;
@@ -612,7 +613,16 @@ export async function claim(
   github: ReturnType<typeof origin> | ReturnType<World["github"]> = origin(
     testCase,
   ),
-  { raw = false, root = null }: { raw?: boolean; root?: string | null } = {},
+  {
+    raw = false,
+    root = null,
+    members = [],
+  }: {
+    raw?: boolean;
+    root?: string | null;
+    // A serial run's later members, as `spec/task` (rule 23.5).
+    members?: string[];
+  } = {},
 ) {
   const linked = linkedOf(specs),
     store = new MetaStore(),
@@ -628,10 +638,16 @@ export async function claim(
         ),
       ),
     ),
-    candidates = order.map((name) => {
+    taskOf = (name: string) => {
       const [spec, written] = name.split("/");
+      return { id: written, ...tasks.get(`avoozl/${name}`), planId: spec };
+    },
+    candidates = order.map((name) => {
       return {
-        task: { id: written, ...tasks.get(`avoozl/${name}`), planId: spec },
+        task: {
+          ...taskOf(name),
+          ...(members.length ? { members: members.map(taskOf) } : {}),
+        },
         repository: {
           id: "widget",
           github: "o/r",
@@ -784,6 +800,28 @@ async function specIssues(testCase: KitCase) {
   };
 }
 
+// Rule 21: the case's `feedback` through Avoozl's routing, over the case's
+// specs' tasks and a workspace cache that holds its stops.
+async function feedback(testCase: KitCase, specs: Specs) {
+  const linked = linkedOf(specs),
+    everyone = Object.fromEntries(
+      Object.keys(specs).map((name) => [name, true]),
+    );
+  return feedbackProbes(testCase, {
+    tasks: Object.entries(specs).flatMap(([name, files]) =>
+      parseSpec({ name, exists: true, files, linked }).proposals.map(
+        (task) => ({
+          id: task.id,
+          planId: name,
+          title: task.title,
+          acceptance: task.acceptance,
+        }),
+      ),
+    ),
+    makeStore: () => kitStore(testCase, specs, everyone),
+  });
+}
+
 export async function avoozl(read: Case) {
   // The case.json shape is the kit's contract; the reader keeps it as JSON.
   const testCase = read as KitCase,
@@ -801,6 +839,9 @@ export async function avoozl(read: Case) {
     got.ready = list;
     if ("claim" in testCase.expect)
       got.claim = await claim(testCase, specs, list);
+    // Rule 23.1: the run a claim of the first ready task takes. Avoozl
+    // claims that task alone until it picks run members.
+    if (testCase.expect.run) got.run = list.slice(0, 1);
     // Rule 14.4: every ready task claimed in turn, against one origin.
     if (testCase.expect.claimEach) {
       const github = origin(testCase),
@@ -837,6 +878,7 @@ export async function avoozl(read: Case) {
   if (testCase.expect.autoMerge) got.autoMerge = await autoMerge(testCase);
   if (testCase.expect.reviewOutput)
     got.reviewOutput = await reviewOutput(testCase);
+  if (testCase.feedback) Object.assign(got, await feedback(testCase, specs));
   if (testCase.expect.groupTicks)
     got.groupTicks = Object.fromEntries(
       Object.entries(specs).map(([name, files]) => [

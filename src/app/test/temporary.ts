@@ -39,7 +39,8 @@ after(() => {
       remove();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (!["EPERM", "EACCES", "EBUSY"].includes(code)) throw error;
+      if (!["EPERM", "EACCES", "EBUSY", "ENOTEMPTY"].includes(code))
+        throw error;
       writable(root);
       try {
         remove();
