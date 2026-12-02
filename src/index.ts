@@ -1,3 +1,5 @@
+export { activity } from "./activity.ts";
+export { RateLimited } from "./poll-cache.ts";
 export { compile, draft, revision } from "./plan.ts";
 export { policy, target } from "./policy.ts";
 export { GitHub } from "./github.ts";

@@ -185,7 +185,7 @@ const path = process.argv[process.argv.indexOf("-X") + 2];
 if (!(path in replies)) throw Error(path);
 if (replies[path] === null) { console.error("HTTP 404"); process.exit(1); }
 if (replies[path].exit) { console.error(replies[path].message); process.exit(replies[path].exit); }
-console.log(JSON.stringify(replies[path]));
+console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
 `,
     { mode: 0o755 },
   );
@@ -194,6 +194,7 @@ console.log(JSON.stringify(replies[path]));
   const env = {
     ...process.env,
     HOME: home,
+    XDG_CACHE_HOME: join(home, "cache"),
     PATH: temp + delimiter + process.env.PATH,
     PILOT_API: fixturePath,
     npm_config_cache: join(temp, "exec-cache"),
@@ -234,6 +235,37 @@ console.log(JSON.stringify(replies[path]));
     config = `${repo}/contents/.github/avoozl-toolkit.json?ref=main`,
     ref = `${repo}/git/ref/heads/main`,
     skill = realpathSync(join(pkg, "skill/avoozl-epic/SKILL.md"));
+  const threads = `${repo}/issues/7/comments?per_page=100&page=1`;
+  const openings = `${repo}/issues?state=all&sort=created&direction=desc&per_page=100&page=1`;
+  overrides[threads] = [];
+  overrides[openings] = [];
+  const watch = ["activity", "--issue", "7"];
+  const baseline = invoke(...watch);
+  overrides[threads] = [
+    {
+      html_url: "https://github.com/example/sdk-pilot/issues/7#issuecomment-10",
+      user: { login: "owner" },
+      body: "Does this need sign-off?",
+    },
+  ];
+  overrides[openings] = [
+    {
+      number: 8,
+      title: "Follow up on #7",
+      created_at: "2026-01-02T10:00:00Z",
+      html_url: "https://github.com/example/sdk-pilot/issues/8",
+      labels: [],
+      body: "Discuss the release with the SDK owner.",
+    },
+  ];
+  const update = invoke(...watch, "--cursor", baseline.cursor);
+  assert.equal(update.changes[0].number, 7);
+  assert.equal(update.openedIssues[0].number, 8);
+  assert.deepEqual(invoke(...watch, "--cursor", update.cursor), {
+    ...update,
+    changes: [],
+    openedIssues: [],
+  });
   const configured = run();
   assert.equal(configured.status, 0);
   assert.equal(configured.stderr, "");

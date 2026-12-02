@@ -1,6 +1,6 @@
 ---
 name: avoozl-epic
-description: Drive this repo or one Avoozl epic and watch its PR conversations.
+description: Drive this repo or one Avoozl epic and watch its PRs and issues.
   Set up an SDK or laptop, show a dependency graph, investigate slow builds,
   land approved fixes, report progress, execute an assignment or draft a spec PR.
 ---
@@ -9,7 +9,7 @@ description: Drive this repo or one Avoozl epic and watch its PR conversations.
 
 "Drive this repo" starts a watch for every eligible epic in the tracker.
 "Drive union-mapping" watches one epic until it finishes or the user
-stops the watch. Follow the PR conversations in this chat and delegate
+stops the watch. Follow PRs and tracking issues in this chat and delegate
 coding assignments to workers when available.
 
 For a first epic, lead the first chat update with what the team can ship.
@@ -51,9 +51,9 @@ validation available offline.
 
 For "what needs me?", "what landed?" or "what can I do?", run the read-only
 `status` command for each epic in scope with the watch's options. Answer
-from its rows and final waits. For "what needs me?", also check its PR
-conversations. If the refresh fails, say what you could verify. Continue
-an active watch on its existing schedule. For a single assignment or spec, go to
+from its rows and final waits. For "what needs me?", also check its PR and issue
+activity. If the refresh fails, say what you could verify. Continue
+an active watch on its existing schedule. For one assignment or spec, see
 **Execute one assignment** or **Draft a spec**.
 
 For a graph or a visual progress update, run `avoozl graph SPEC` for the
@@ -65,8 +65,8 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 
 ## Start or resume a watch
 
-- For a repo watch, run `status --list --json` on startup and every wake.
-  For each discovered root epic, follow the single-epic steps below with
+- For a repo watch, run `status --list --json` on startup and each scheduled
+  sweep. For each root epic, follow the single-epic steps below with
   the same chat session ID. Run one pass per epic before waiting. Carry
   landing permissions only on the epics and tasks the user authorized.
   If one epic is paused, blocked or fails, continue with the others.
@@ -74,7 +74,8 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   that disappears from the list. Report verified completions once. Keep
   discovering new epics until the user stops the watch, even if the list
   is empty. Schedule one wake for the repo at the tracker's `sweepMinutes`
-  interval (default 10 minutes), or sooner for an epic event or due pass.
+  interval (default five minutes). On an event, handle the affected epic and
+  group repeated events before the next full sweep.
 - `avoozl status --list --json` discovers approved or tracked root epics
   that may need a pass. For a completed epic, run
   `status SPEC --json` by name. An `approval` row tells you which spec or
@@ -96,25 +97,36 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   "show me the design PR", "land routine work when green" or "pause the
   epic". An offer leaves that choice with the user.
 
-## Watch the epic's PR conversations
+## Watch PRs and issues
 
-On startup, resume and every pass, refresh the open PRs for this epic.
-Use task `pullUrl`s, the integration and progress PRs, and any open spec
-PR for the epic. Read each PR in its own repository, even when its head
-and task phase are unchanged. Use `gh api --paginate` with each path
-under `repos/OWNER/REPO`.
+At startup, establish an `activity` cursor for the tracker and each watched
+SDK. On each sweep, group the watch's targets by repository. Include the
+`trackingIssues` from the epic reports, open task, spec, integration and
+progress PRs, and related issues found during the watch. Run one read per
+repository, even when a PR head or task phase stays the same. A tracker with issue 7 and PR 18 uses this command.
 
-- `issues/NUMBER/comments` for the PR conversation.
-- `pulls/NUMBER/reviews` for submitted review bodies and decisions.
-- `pulls/NUMBER/comments` for inline comments and replies.
+```sh
+avoozl activity --repo example/sdk --issue 7 --pr 18 --cursor "$cursor" --json
+```
 
-On first sight of a PR, surface outstanding requests. Keep the comment and
-review IDs and their last handled versions in the host session so later
-wakes pick up new replies and edits once. Retry failed reads on the next
-wake. Send actionable feedback on this session's tasks to the worker
-already handling the PR. If the user owes an answer or review, link the
-specific comment or review in chat and explain what needs their decision.
-Use the approved task and its review and landing policy for any action.
+Omit `--cursor` on the first read. It returns existing conversations and
+sets the starting point for issue openings. Compare `openedIssues` with
+the watched epics. Look for references to tracking issues, PRs or specs,
+and read the title, labels and body for a concrete connection to a task.
+Link a related opening, explain how it affects the epic and include its
+number in future reads. Retain known targets if an epic pass fails. Keep
+unrelated openings quiet. Bring proposed work outside the approved task
+to the user for a scope decision.
+
+Read `changes` for new or edited comments, inline replies and reviews.
+Send actionable feedback to the worker that owns the task. When the user
+owes an answer or review, link the specific discussion and say what needs
+their decision. Keep each repo's returned cursor with the session once
+its changes have been handled. Retry an incomplete read with the previous
+cursor. After `resynced`, use the session's links to avoid repeat notices.
+
+On `retryAt`, defer **all** GitHub calls for this watch until that time,
+including event wakes and status retries. Resume with the same cursors.
 
 ## Act on each pass
 
@@ -148,7 +160,7 @@ Use the approved task and its review and landing policy for any action.
    that epic. Continue any separate fix the user asked you to land.
    For unfinished work, schedule the next pass at the earliest `phase.until`
    among unfinished rows and final waits. Wake sooner on worker completion,
-   a new epic PR, comment, review or merge when the host delivers events.
+   a related issue, PR, comment, review or merge when the host delivers events.
    A host with a timer can sleep until the next check and continue in the
    same session. If the host cannot wake or wait, give the next check time
    and exact resume command, including the session ID and its options.

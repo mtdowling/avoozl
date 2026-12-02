@@ -5,8 +5,9 @@ Avoozl to claim ready tasks and learn which PRs have landed.
 
 > Drive this repo.
 
-The chat drives every eligible epic and picks up newly approved ones while
-the watch is running. To follow one epic, say "Drive union-mapping."
+The chat checks every five minutes by default for approved epics, changes
+to their PRs and tracking issues, and newly opened issues that affect them.
+To follow one epic, say "Drive union-mapping."
 
 In the [SDK example](pilot/specs/union-mapping.md), a developer reviews a
 PR defining how Smithy unions map to the language. Once that PR lands, two

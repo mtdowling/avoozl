@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { activity } from "./activity.ts";
+import { RateLimited } from "./poll-cache.ts";
 import { graph } from "./graph.ts";
 import { handoff } from "./handoff.ts";
 import { parseArgs } from "node:util";
@@ -18,6 +20,9 @@ import { specName } from "./spec/folders.ts";
 
 const flags = {
   list: { type: "boolean" },
+  pr: { type: "string", multiple: true },
+  issue: { type: "string", multiple: true },
+  cursor: { type: "string" },
   draft: { type: "boolean" },
   pause: { type: "boolean" },
   resume: { type: "boolean" },
@@ -158,7 +163,34 @@ function monitor(name: string, { root, p, hub, repo }: Remote) {
   if (h.overdue) process.exitCode = 2;
   return h;
 }
+function numbers(values: string[] = []) {
+  if (
+    values.some(
+      (v) => !/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(Number(v)),
+    )
+  )
+    throw Error("Supply a positive PR or issue number.");
+  return values.map(Number);
+}
 const commands = [
+  {
+    command: "activity",
+    help: "activity [--repo OWNER/REPO] [--pr NUMBER ...] [--issue NUMBER ...] [--cursor CURSOR] [--json]",
+    run: (a: Args) => {
+      if (a.positionals.length)
+        throw Error("Select activity targets with --repo, --pr and --issue.");
+      const repo = a.values.repo
+        ? repository(a.values.repo)
+        : checkoutRepo(rootOf(a));
+      return activity(
+        new GitHub(),
+        repo,
+        numbers(a.values.issue),
+        numbers(a.values.pr),
+        a.values.cursor,
+      );
+    },
+  },
   {
     command: "setup",
     help: "setup [--harness codex|claude] [--repo OWNER/TRACKER] [--json]",
@@ -232,6 +264,14 @@ const commands = [
             results.push(pass(a, true, name, r));
           } catch (error) {
             process.exitCode = 1;
+            if (error instanceof RateLimited) {
+              results.push({
+                epic: name,
+                error: error.message,
+                retryAt: error.retryAt,
+              });
+              break;
+            }
             results.push({ epic: name, error: String(error) });
           }
         }
@@ -293,6 +333,13 @@ function main(argv = process.argv.slice(2)) {
     if (!entry && !["help", "--help", "-h", undefined].includes(word))
       throw Error(`Unknown command ${word}.`);
     const args = argumentsOf(rest);
+    if (
+      (args.values.issue ||
+        args.values.pr ||
+        args.values.cursor !== undefined) &&
+      entry?.command !== "activity"
+    )
+      throw Error("Use --pr, --issue and --cursor with activity.");
     if (args.values.draft && entry?.command !== "graph")
       throw Error("--draft selects a local spec for graph.");
     if (args.values.harness !== undefined && entry?.command !== "setup")
@@ -332,7 +379,11 @@ function main(argv = process.argv.slice(2)) {
       : message;
     console.error(
       argv.includes("--json")
-        ? JSON.stringify({ error: message, setup })
+        ? JSON.stringify({
+            error: message,
+            setup,
+            retryAt: e instanceof RateLimited ? e.retryAt : undefined,
+          })
         : explanation,
     );
     process.exitCode = 1;

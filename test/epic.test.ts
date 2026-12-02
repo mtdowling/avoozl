@@ -272,7 +272,18 @@ test("a build improvement waits for spec approval and independent review, then l
   const proposed = runPass({ ...c, approvals: {} }, true);
   assert.equal(proposed.rows[0].phase.kind, "approval");
   assert.equal(proposed.assignments.length, 0);
-  const [assignment] = runPass(c, true).assignments;
+  const active = runPass(c, true);
+  const [assignment] = active.assignments;
+  assert.ok(
+    active.trackingIssues.some(
+      (i) => i.spec === assignment.spec && i.number === assignment.specIssue,
+    ),
+  );
+  assert.ok(
+    active.trackingIssues.some(
+      (i) => i.task === task && i.number === assignment.issue,
+    ),
+  );
   assert.equal(assignment.task, task);
   const pr = pull(task, { missing: ["test"], reviewed: false });
   const build = {
@@ -439,8 +450,8 @@ test("one failed repair opens one incident and read-only passes leave Git untouc
   assert.match(row.phase.next, /head-design and repair-head/);
   runPass(c, true);
   assert.equal(hub.comments.length, 1);
-  assert.equal(heartbeat(now, "2026-01-01T12:19:00Z", settings).overdue, false);
-  assert.equal(heartbeat(now, "2026-01-01T12:20:00Z", settings).overdue, true);
+  assert.equal(heartbeat(now, "2026-01-01T12:09:00Z", settings).overdue, false);
+  assert.equal(heartbeat(now, "2026-01-01T12:10:00Z", settings).overdue, true);
 });
 test("cycling CI and base updates alert on one PR and clear on recovery", () => {
   const { c, hub } = setup();
@@ -456,9 +467,9 @@ test("cycling CI and base updates alert on one PR and clear on recovery", () => 
   assert.equal(observe(16).phase.kind, "base-update");
   Object.assign(pr, { head: "new-base", incorporated: true });
   assert.equal(observe(25).phase.kind, "checks");
-  assert.equal(observe(39).notice, null);
+  assert.equal(observe(34).notice, null);
   const sha = c.ledger.read().sha;
-  const slow = observe(40, false);
+  const slow = observe(35, false);
   assert.equal(
     slow.notice,
     `PR stalled across phase or head changes since ${atMinute(0)}`,

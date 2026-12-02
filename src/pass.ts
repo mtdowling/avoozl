@@ -1,3 +1,4 @@
+import { RateLimited } from "./poll-cache.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
@@ -77,6 +78,7 @@ export interface Row {
 }
 export interface Report {
   epic: string;
+  trackingIssues: { number: number; spec?: string; task?: string }[];
   rows: Row[];
   actions: string[];
   assignments: Assignment[];
@@ -98,6 +100,7 @@ export function runPass(c: Context, write: boolean): Report {
     state: Journal = structuredClone(snap.state);
   const report: Report = {
     epic: plan.name,
+    trackingIssues: [],
     rows: [],
     actions: [],
     assignments: [],
@@ -1104,7 +1107,12 @@ export function runPass(c: Context, write: boolean): Report {
           : (attempt.ack ?? attempt.requested),
       );
     } catch (e) {
-      if (e === saveError || e instanceof Contention) throw e;
+      if (
+        e === saveError ||
+        e instanceof Contention ||
+        e instanceof RateLimited
+      )
+        throw e;
       const ambiguous = !!rec.attempt?.requested && !rec.attempt.ack;
       row(
         ambiguous ? "dispatch-unknown" : "configuration",
@@ -1216,5 +1224,9 @@ export function runPass(c: Context, write: boolean): Report {
     if (c.scheduled) state.lastSweep = now;
     flush();
   }
+  for (const [spec, slot] of Object.entries(state.specIssues))
+    if (slot.number) report.trackingIssues.push({ spec, number: slot.number });
+  for (const [task, slot] of Object.entries(state.tasks))
+    if (slot.issue) report.trackingIssues.push({ task, number: slot.issue });
   return report;
 }

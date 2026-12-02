@@ -180,7 +180,7 @@ export function policy(input: unknown): Policy {
     publicationTask: p.publicationTask as string | undefined,
     tasks,
     maxClaims: integer(p.maxClaims ?? 4, 1),
-    sweepMinutes: integer(p.sweepMinutes ?? 10, 1),
+    sweepMinutes: integer(p.sweepMinutes ?? 5, 1),
     reminderMinutes: integer(p.reminderMinutes ?? 1440, 1),
     baselineMinutes:
       p.baselineMinutes === undefined

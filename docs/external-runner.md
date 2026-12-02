@@ -19,10 +19,31 @@ supplies credentials and controls its own event delivery and schedule.
 On a new stall or performance alert, inspect the bound run or PR, take
 the recovery action its owner can perform, and verify it on the next
 pass. See [Recover a stalled epic](github-workflow.md#recover-a-stalled-epic).
-Use `sweepMinutes` for the expected interval (default 10). Run `avoozl
+Use `sweepMinutes` for the expected interval (default 5 minutes). Run `avoozl
 monitor SPEC --repo OWNER/TRACKER` from an independent monitor. It exits
 with status 2 when an active unattended epic has missed two intervals or
 has no heartbeat or start time to measure.
+
+## Poll PR and issue activity
+
+Run `avoozl activity` once per watched repository on each sweep. Pass its
+open PR numbers and the spec and task issue numbers from `trackingIssues`.
+
+```sh
+avoozl activity --repo example/sdk --issue 7 --pr 18 --json
+```
+
+The first read returns current discussions and establishes a baseline for
+new issues. Pass the returned `cursor` as `--cursor` after handling the
+results. Subsequent reads return changed discussions and newly opened
+issues for the host to match to its epics. Include related issues in the
+next sweep. Reusing the old cursor replays changes after a failed delivery.
+
+The CLI revalidates cached REST pages with GitHub's ETags. It keeps
+responses and cursor snapshots in the host user's `avoozl` cache under
+`XDG_CACHE_HOME` (default `~/.cache`). A rate-limit response reports a UTC
+`retryAt`. Schedule the next sweep at or after that time. Processes sharing
+that cache honor the same deadline, including on event wakes.
 
 ## Handle one request
 
