@@ -24,7 +24,7 @@ import { hasPendingSpecDependencies } from "../../spec-dependencies.ts";
 // messages sessions. Nothing here opens a session or replaces one.
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { issueReportToken } from "../workers/report-match.ts";
+import { reviewTokenFile } from "../workers/report-match.ts";
 import {
   claimBranch,
   claimOf,
@@ -347,6 +347,8 @@ export interface TrackedFinding extends Finding {
 export interface CliReport {
   worktree?: string;
   workspace?: string | null;
+  // A review's token file (reviewTokenFile), named only in its brief.
+  tokenFile?: string;
 }
 // One review role (§5.2), validated by reviewerList.
 export interface ReviewRole {
@@ -3592,13 +3594,15 @@ export function reviewBrief(
     base = repository.baseBranch || "main",
     verdict = `"verdict": "approved" | "changes-requested", "findings": [{"id": "F1", "kind": "defect" | "observation", "paths": ["<repository path>"], "text": "<label, file:line, trigger, what goes wrong, fix>"}], "closures": [{"finding": "<reference>", "state": "fixed" | "unchanged" | "withdrawn", "note": "<why>"}]`,
     report = `{"input": {"taskId": "${task.id}", "kind": "done", "commit": "${commit}", ${verdict}}}`,
-    // R88.2 for a review: report by command line from the bound detached
-    // worktree, so a Kiro Crew reviewer needs no MCP sharing.
+    // R88.2 for a review: report by command line with the token file its
+    // brief names, so a Kiro Crew reviewer needs no MCP sharing.
     where = cliReport?.workspace
       ? ` --workspace ${JSON.stringify(cliReport.workspace)}`
       : "",
-    cliArgs = cliReport ? `--role ${role.role}${where}` : "",
-    reportStep = cliReport
+    cliArgs = cliReport?.tokenFile
+      ? `--token-file ${JSON.stringify(cliReport.tokenFile)} --role ${role.role}${where}`
+      : "",
+    reportStep = cliReport?.tokenFile
       ? `3. Write your verdict to a JSON file outside the worktree: {${verdict}}. Then run exactly, from inside ${worktree}: ${cliCommand()} runner report ${task.id} done ${cliArgs} --review <that file>\n   If you cannot judge the commit, run: ${cliCommand()} runner report ${task.id} blocked ${cliArgs} --text "<why>"`
       : `3. Call plans_report with ${report}.`;
   const own = taskLines(
@@ -3794,6 +3798,15 @@ export function planReviewDispatches(
         }),
         processRun = run.executor === "process",
         reviewWorktree = detachedWorktree(repository, task, label, attempt),
+        workspaceRoot = contentBinding(store)?.workspaceRoot,
+        tokenFile =
+          !processRun && workspaceRoot
+            ? reviewTokenFile(store, workspaceRoot, {
+                taskId: task.id,
+                attempt,
+                role: String(role.role),
+              })
+            : null,
         brief = withRules(
           store,
           reviewBrief(
@@ -3814,10 +3827,8 @@ export function planReviewDispatches(
                     v.commit !== delivery.commit &&
                     v.verdict,
                 )?.commit ?? null,
-              cliReport: !processRun
-                ? {
-                    workspace: contentBinding(store)?.workspaceRoot ?? null,
-                  }
+              cliReport: tokenFile
+                ? { workspace: workspaceRoot ?? null, tokenFile }
                 : null,
               members: runMembers(store, repository, task),
             },

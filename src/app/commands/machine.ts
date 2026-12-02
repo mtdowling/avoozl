@@ -200,7 +200,7 @@ export const commands: Command[] = [
     help: [
       help(
         "hooks",
-        "runner report TASK_ID done|blocked|wait [--token T] [--text TEXT] [--until TIME] [--feedback FILE] [--role review:ID --review FILE]",
+        "runner report TASK_ID done|blocked|wait [--token T | --token-file FILE] [--text TEXT] [--until TIME] [--feedback FILE] [--role review:ID --review FILE]",
         "Report from the worktree Avoozl assigned to this attempt",
       ),
       help(
@@ -225,7 +225,15 @@ export const commands: Command[] = [
         result = machineStatus({ stateDirectory: machineStateDirectory() });
       else if (action === "report") {
         const state = positionals[2] || options.state,
-          token = options.token || process.env.AVOOZL_REPORT_TOKEN;
+          // A review's brief names a file that holds its token, so the
+          // token never passes through a chat.
+          tokenFile = options["token-file"],
+          token =
+            options.token ||
+            (typeof tokenFile === "string"
+              ? fs.readFileSync(tokenFile, "utf8").trim()
+              : undefined) ||
+            process.env.AVOOZL_REPORT_TOKEN;
         need(
           positionals[1] && state,
           "runner report TASK done|blocked|wait [--token T]",

@@ -48,6 +48,39 @@ export function issueReportToken(
     .slice(0, 48);
 }
 
+// A review's token, written to a file whose name only its brief carries.
+// The directory is write and search only (0300), so a worker on this machine
+// can open a file it knows the name of but cannot list the others. The name
+// is an HMAC too, so a brief built twice names the same file.
+// shortcut: Windows ignores the modes; a same-user agent could still chmod
+// the directory or read the store's secret. Upgrade if reviews need a real
+// boundary against their own workers.
+export function reviewTokenFile(
+  store: Store,
+  workspaceRoot: string,
+  { taskId, attempt, role }: { taskId: string; attempt: number; role: string },
+) {
+  const token = issueReportToken(store, { taskId, attempt, role }),
+    secret = store.getMeta<string>(SECRET);
+  if (!token || !secret) return null;
+  const directory = path.join(
+      workspaceRoot,
+      ".avoozl",
+      "local",
+      "review-tokens",
+    ),
+    name = crypto
+      .createHmac("sha256", secret)
+      .update(`file\n${taskId}\n${role}\n${attempt}`)
+      .digest("hex")
+      .slice(0, 32),
+    file = path.join(directory, name);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o300 });
+  fs.chmodSync(directory, 0o300);
+  fs.writeFileSync(file, token, { mode: 0o600 });
+  return file;
+}
+
 const real = (p: string) => {
   try {
     return fs.realpathSync(p);
@@ -129,6 +162,10 @@ function matchWorktreeReport(
   }: { taskId?: unknown; cwd: string; role?: string },
 ) {
   if (typeof taskId !== "string" || !taskId) return fail("Name the task.");
+  // A review worktree's path can be guessed, so a path alone never counts
+  // as a verdict: a review reports with the token file its brief names.
+  if (role !== "worker")
+    fail("A review reports with the --token-file in its brief.", 403);
   const binding = latestBinding(store, taskId, role);
   if (!binding)
     return fail(`No one has taken ${taskId}. Run avoozl take.`, 409);
