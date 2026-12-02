@@ -768,6 +768,80 @@ test("a planned spec may be written by an earlier task, and executing a linked c
   );
 });
 
+test("a leaf with acceptance bullets reports the specs its title links as authors", () => {
+  const author = {
+    ...folder,
+    files: {
+      "mapping.md":
+        "# Mapping\n## Tasks\n- [ ] `write` Write the [runtime](runtime.md) spec\n  - A reviewer can read it.\n",
+    },
+  };
+  const plan = compile("mapping", [author]);
+  assert.deepEqual(plan.diagnostics, []);
+  assert.deepEqual(plan.tasks[0].authors, ["runtime"]);
+  const { c } = setup(author);
+  assert.deepEqual(runPass(c, true).assignments[0].authors, ["runtime"]);
+  const runtime = {
+    ...folder,
+    name: "runtime",
+    files: {
+      "runtime.md": "# Runtime\n## Tasks\n- [ ] `run` Run it\n  - It runs.\n",
+    },
+  };
+  const group = compile("mapping", [
+    {
+      ...folder,
+      files: {
+        "mapping.md":
+          "# Mapping\n## Tasks\n- [ ] `execute` Execute [runtime](runtime.md)\n",
+      },
+    },
+    runtime,
+  ]);
+  assert.deepEqual(group.diagnostics, []);
+  assert.ok(group.tasks.every((t) => !t.authors));
+  const nested = compile("mapping", [
+    {
+      ...folder,
+      files: {
+        "mapping.md":
+          "# Mapping\n## Tasks\n- [ ] `build` Build [runtime](runtime.md)\n  - [ ] `step` Take a step\n    - It is taken.\n",
+      },
+    },
+  ]);
+  assert.ok(nested.tasks.every((t) => !t.authors));
+  const checks = {
+    name: "runtime",
+    exists: true,
+    files: {
+      "checks.md": "# Checks\n## Tasks\n- [ ] `run` Run it\n  - It runs.\n",
+      "notes.md": "# Notes\n",
+    },
+  };
+  const prose = compile("mapping", [
+    {
+      ...folder,
+      files: {
+        "mapping.md":
+          "# Mapping\n## Tasks\n- [ ] `write` Write [notes](runtime/notes.md)\n  - A reviewer can read it.\n",
+      },
+    },
+    checks,
+  ]);
+  assert.deepEqual(prose.diagnostics, []);
+  assert.equal(prose.tasks.find((t) => t.id === "write")?.authors, undefined);
+  const tasks = compile("mapping", [
+    {
+      ...folder,
+      files: {
+        "mapping.md":
+          "# Mapping\n## Tasks\n- [ ] `write` Write [checks](runtime/checks.md)\n  - A reviewer can read it.\n",
+      },
+    },
+    checks,
+  ]);
+  assert.deepEqual(tasks.tasks[0].authors, ["runtime"]);
+});
 test("explicit non-start allows one retry after ten minutes and never restarts on unknown", () => {
   const { c } = setup();
   delete c.session;

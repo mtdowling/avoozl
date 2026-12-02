@@ -656,6 +656,7 @@ export function runPass(c: Context, write: boolean): Report {
           title: t.title,
           acceptance: t.acceptance,
           spec: t.spec,
+          ...(t.authors ? { authors: t.authors } : {}),
           tracking: repo,
           approval: c.approvals[t.spec]!,
           authorities: Object.fromEntries(
