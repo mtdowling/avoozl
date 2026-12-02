@@ -459,6 +459,8 @@ export interface ChildResult {
   // A worker's answers to the feedback it was sent; session.report checks
   // each one (feedback routing §D8).
   feedback?: unknown[];
+  // A checkpoint result's ready, underway and criteria (§D11).
+  checkpoint?: unknown;
 }
 
 export const NO_RESULT_FILE = "The child wrote no result file.";
@@ -485,6 +487,7 @@ export function readChildResult(worktree: string): ChildResult {
     report?: unknown;
     output?: unknown;
     feedback?: unknown;
+    checkpoint?: unknown;
   } | null;
   try {
     value = JSON.parse(readNoFollow(file));
@@ -497,13 +500,26 @@ export function readChildResult(worktree: string): ChildResult {
     Array.isArray(value) ||
     Object.keys(value).some(
       (key) =>
-        !["state", "text", "until", "report", "output", "feedback"].includes(
-          key,
-        ),
+        ![
+          "state",
+          "text",
+          "until",
+          "report",
+          "output",
+          "feedback",
+          "checkpoint",
+        ].includes(key),
     ) ||
+    (value.checkpoint !== undefined &&
+      (value.state !== "checkpoint" ||
+        !value.checkpoint ||
+        typeof value.checkpoint !== "object" ||
+        Array.isArray(value.checkpoint))) ||
     (value.feedback !== undefined && !Array.isArray(value.feedback)) ||
     (value.output !== undefined && !OUTPUT_NAME.test(String(value.output))) ||
-    !["done", "blocked", "waiting"].includes(String(value.state)) ||
+    !["done", "blocked", "waiting", "checkpoint"].includes(
+      String(value.state),
+    ) ||
     // A wait names its wake time; session.report checks it (SW6.1).
     (value.state === "waiting") !== (typeof value.until === "string") ||
     (value.text !== undefined && typeof value.text !== "string") ||
@@ -514,7 +530,7 @@ export function readChildResult(worktree: string): ChildResult {
   )
     return {
       problem:
-        'The result file must be {"state": "done" | "blocked", "text": "...", "report"?: {...}, "output"?: "<file name>", "feedback"?: [...]}, or {"state": "waiting", "text": "...", "until": "<time with zone>"}.',
+        'The result file must be {"state": "done" | "blocked", "text": "...", "report"?: {...}, "output"?: "<file name>", "feedback"?: [...]}, or {"state": "waiting", "text": "...", "until": "<time with zone>"}, or {"state": "checkpoint", "checkpoint": {"ready": "...", "underway"?: "...", "criteria"?: [1]}}.',
     };
   return {
     state: String(value.state),
@@ -523,6 +539,7 @@ export function readChildResult(worktree: string): ChildResult {
     ...(value.report ? { report: value.report } : {}),
     ...(value.output ? { output: String(value.output) } : {}),
     ...(Array.isArray(value.feedback) ? { feedback: value.feedback } : {}),
+    ...(value.checkpoint ? { checkpoint: value.checkpoint } : {}),
   };
 }
 
@@ -627,7 +644,8 @@ export function childResult(db: DatabaseSync, sessionId: string) {
   const state =
     read.state === "blocked" ||
     read.state === "waiting" ||
-    (read.state === "done" && row.exit_code === 0)
+    ((read.state === "done" || read.state === "checkpoint") &&
+      row.exit_code === 0)
       ? read.state
       : null;
   return {
@@ -640,10 +658,11 @@ export function childResult(db: DatabaseSync, sessionId: string) {
     ...(state && read.report ? { report: read.report } : {}),
     ...(state && read.output ? { output: read.output } : {}),
     ...(state && read.feedback ? { feedback: read.feedback } : {}),
+    ...(state && read.checkpoint ? { checkpoint: read.checkpoint } : {}),
     problem: state
       ? null
-      : read.state === "done"
-        ? `The child said done but exited ${row.exit_code}.`
+      : read.state === "done" || read.state === "checkpoint"
+        ? `The child said ${read.state} but exited ${row.exit_code}.`
         : (read.problem ?? "The child wrote no result file."),
   };
 }

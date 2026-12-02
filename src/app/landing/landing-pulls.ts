@@ -67,6 +67,7 @@ import {
 import { labeledPullRefusal, type PullReads } from "../specs/labeled-pulls.ts";
 import { claimBranch } from "../workers/claims.ts";
 import { specIssueLines } from "../specs/spec-publication.ts";
+import { doneBody, earlyPull } from "./early-review.ts";
 
 const lower = (value: unknown) => String(value).toLowerCase();
 // Whether a client has the reads a labeled issue's check makes.
@@ -83,6 +84,7 @@ interface Pull {
   draft?: boolean;
   title?: string;
   node_id?: string;
+  body?: string | null;
   merged_at?: string | null;
   merge_commit_sha?: string | null;
   mergeable?: boolean | null;
@@ -92,6 +94,7 @@ interface Pull {
 // One check run or commit status on a head.
 interface CheckRun {
   name?: string;
+  started_at?: string | null;
   status?: string;
   conclusion?: string | null;
   // GitHub sends null for an output field the check did not fill.
@@ -140,7 +143,12 @@ export type PullGitHub = {
     repository: string,
     commit: string,
   ): Promise<{
-    statuses: { context?: string; state: string; description?: string }[];
+    statuses: {
+      context?: string;
+      state: string;
+      description?: string;
+      created_at?: string;
+    }[];
   }>;
   branchHead(repository: string, branch: string): Promise<{ oid: string }>;
   pullRequestReviews(
@@ -154,6 +162,16 @@ export type PullGitHub = {
     request: Record<string, unknown>,
   ): Promise<Pull>;
   markPullRequestReadyForReview(nodeId: string | undefined): Promise<unknown>;
+  // An early review pull request's body, and when it left draft (D14).
+  updatePullRequest?(
+    repository: string,
+    number: number,
+    input: { body: string },
+  ): Promise<unknown>;
+  pullRequestReadyAt?(
+    repository: string,
+    number: number,
+  ): Promise<string | null>;
 } & Parameters<typeof verifyRelationship>[0] &
   Parameters<typeof landingRights>[0] &
   Parameters<typeof branchReviewRule>[0] &
@@ -259,6 +277,7 @@ export function pullSteps({
   machine,
   configFile,
   store,
+  workspaceRoot = null,
   commitPrefix = "",
   pr = "draft",
 }: {
@@ -275,6 +294,7 @@ export function pullSteps({
   machine?: { hostname?: string; username?: string } | null;
   configFile?: string;
   store?: Store | null;
+  workspaceRoot?: string | null;
   commitPrefix?: string;
   pr?: string;
 }): LandingSteps {
@@ -367,7 +387,21 @@ export function pullSteps({
   };
   // Every required check at `candidate`: its result, whether it is still
   // pending, and whether it failed.
-  const headChecks = async (candidate: string, branch: string) => {
+  // The task whose early review pull request this is, or null (PF13.1).
+  const earlyTask = (entry: QueueEntry, pull: Pull) =>
+    store
+      ? (taskIds(entry).find(
+          (id) => earlyPull(store, id)?.number === pull.number,
+        ) ?? null)
+      : null;
+  // `since`: a pull request that was a draft counts only the run or status
+  // that began after it left draft (D14), so a check GitHub skipped on a
+  // draft push is not run.
+  const headChecks = async (
+    candidate: string,
+    branch: string,
+    since: number | null = null,
+  ) => {
     const required = await requiredChecks(github, target, branch, [
       ...declared,
       ...local.names,
@@ -390,8 +424,12 @@ export function pullSteps({
             ...(own.firstError ? { firstError: own.firstError } : {}),
           };
         }
-        const run = runs.find((r) => r.name === name),
-          state = status.statuses.find((s) => s.context === name);
+        const after = (at?: string | null) =>
+            since === null || Date.parse(at ?? "") > since,
+          run = runs.find((r) => r.name === name && after(r.started_at)),
+          state = status.statuses.find(
+            (s) => s.context === name && after(s.created_at),
+          );
         if (run)
           return {
             command: name,
@@ -514,6 +552,22 @@ export function pullSteps({
           `Pull request #${pull.number} does not carry the exact commit.`,
           409,
         );
+      // A task's early review pull request lands as it is (PF13): its body
+      // says the task is done, and under `ready` and `auto` it leaves draft.
+      const early = pull.state === "open" ? earlyTask(entry, pull) : null;
+      if (early && store) {
+        const body = doneBody(store, early, pull.body ?? "", workspaceRoot);
+        if (body && body !== (pull.body ?? "") && github.updatePullRequest)
+          await asJob("land", github).updatePullRequest?.(target, pull.number, {
+            body,
+          });
+        if (pr !== "draft" && pull.draft) {
+          await asJob("land", github).markPullRequestReadyForReview(
+            pull.node_id,
+          );
+          pull = (await github.pullRequest(target, pull.number)) ?? pull;
+        }
+      }
       current = { pull, ref: { ...ref, pr: pull.number } };
       if (pull.mergeable === false)
         return {
@@ -548,7 +602,16 @@ export function pullSteps({
         })
       )
         return { wait: true, reason: "checks", checks: [] };
-      const { required, results } = await headChecks(candidate, entry.base);
+      // A pull request that left draft counts the checks that began after.
+      const readyAt =
+          earlyTask(entry, pull) && !pull.draft
+            ? await github.pullRequestReadyAt?.(target, pull.number)
+            : null,
+        { required, results } = await headChecks(
+          candidate,
+          entry.base,
+          readyAt ? Date.parse(readyAt) : null,
+        );
       if (!required.length)
         return {
           ok: false,

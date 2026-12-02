@@ -33,6 +33,7 @@ export interface RepositoryPolicy {
     method: string;
     mergeBatch: unknown;
     commitPrefix: string | null;
+    earlyReview: boolean | null;
   };
 }
 // The `github` block, normalized.
@@ -89,7 +90,14 @@ export const GITHUB_BLOCK_KEYS = Object.freeze({
     "landing",
   ],
   conflicts: ["maxAttempts", "mode"],
-  landing: ["mode", "pr", "method", "mergeBatch", "commitPrefix"],
+  landing: [
+    "mode",
+    "pr",
+    "method",
+    "mergeBatch",
+    "commitPrefix",
+    "earlyReview",
+  ],
 });
 // Who counts when a repository names nobody.
 const DEFAULT_PERMISSION = "write";
@@ -266,7 +274,7 @@ function conflictsInput(value: unknown, label: string) {
 // How a pull request lands: `squash` (one commit per pull request on the base) or `merge`.
 export const MERGE_METHODS = Object.freeze(["squash", "merge"]);
 const MERGE_METHOD_DEFAULT = "squash";
-// `landing` {mode, pr, method, mergeBatch, commitPrefix}, unset values null and
+// `landing` {mode, pr, method, mergeBatch, commitPrefix, earlyReview}, unset values null and
 // the method defaulted. Null reads as unset, so a normalized policy
 // normalizes to itself.
 function landingInput(
@@ -298,6 +306,8 @@ function landingInput(
       /[\r\n]/.test(block.commitPrefix))
   )
     fail(`${label}.commitPrefix must be one line of at most 40 characters.`);
+  if (block.earlyReview != null && typeof block.earlyReview !== "boolean")
+    fail(`${label}.earlyReview must be true or false.`);
   if (block.method != null && !oneOf(MERGE_METHODS, block.method))
     fail(`${label}.method must be squash or merge.`);
   return {
@@ -306,6 +316,7 @@ function landingInput(
     method: (block.method as string | null | undefined) ?? MERGE_METHOD_DEFAULT,
     mergeBatch: block.mergeBatch ?? null,
     commitPrefix: (block.commitPrefix as string | null | undefined) ?? null,
+    earlyReview: (block.earlyReview as boolean | null | undefined) ?? null,
   };
 }
 // The method a repository's settings merge a pull request with.

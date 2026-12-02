@@ -210,6 +210,8 @@ export interface RepositoryForm {
   landingMode: string
   // landing.pr: draft, ready or auto; blank reads the workspace's, else draft.
   prMode: string
+  // landing.earlyReview: 'true', 'false' or blank (reads the workspace's, else off).
+  earlyReview: string
   mergeMethod: string
   // Settings this form does not show (checkout, folder),
   // written back unchanged.
@@ -267,6 +269,7 @@ export function emptyRepository(name = ''): RepositoryForm {
     conflictMode: '',
     landingMode: '',
     prMode: '',
+    earlyReview: '',
     mergeMethod: '',
     rest: {},
   }
@@ -294,6 +297,7 @@ export function toForm(github: Policy): SettingsForm {
         conflictMode: str(record(entry.conflicts).mode),
         landingMode: str(record(entry.landing).mode),
         prMode: str(record(entry.landing).pr),
+        earlyReview: str(record(entry.landing).earlyReview),
         mergeMethod: str(record(entry.landing).method),
         rest: Object.fromEntries(Object.entries(entry).filter(([key]) => !SHOWN.has(key))),
       }
@@ -339,6 +343,7 @@ export function toPolicy(form: SettingsForm): Policy {
                   ...record(repository.rest.landing),
                   mode: blank(repository.landingMode),
                   pr: blank(repository.prMode),
+                  earlyReview: blank(repository.earlyReview) === undefined ? undefined : repository.earlyReview.trim() === 'true',
                   method: blank(repository.mergeMethod),
                 })
                 return Object.keys(landing).length ? landing : undefined

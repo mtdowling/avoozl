@@ -272,6 +272,7 @@ function givenOf(testCase: Case) {
     ["autoMerge", testCase.autoMerge],
     ["review", testCase.review],
     ["feedback", testCase.feedback],
+    ["early", testCase.early],
   ];
   for (const [key, value] of extras)
     if (value !== undefined) out.push(`${code(key)} is ${code(value)}.`);

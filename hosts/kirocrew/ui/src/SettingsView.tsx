@@ -48,7 +48,7 @@ import {
   SETTINGS_HOME,
   settingsTitle,
 } from './settings-api.ts'
-import { PrModeFields, LANDING_PART_TEXT, ConflictFields, LANDING_MODES, MergeMethodFields } from './LandingFields.tsx'
+import { PrModeFields, EarlyReviewFields, LANDING_PART_TEXT, ConflictFields, LANDING_MODES, MergeMethodFields } from './LandingFields.tsx'
 import WorkspaceView from './WorkspaceView.tsx'
 import { AddRepositoryModal, REPOSITORIES_LINE, RepositoryList, repositoryRows, useReveal, type AddedRole } from './RepositoriesSettings.tsx'
 import { EditRepository, ViewRepository, type EditSettings } from './RepositoryModals.tsx'
@@ -465,6 +465,7 @@ export function RepositoryEditor(props: {
               />
             </Box>
             <PrModeFields id={id} repository={repository} set={set} />
+            <EarlyReviewFields id={id} repository={repository} set={set} />
           </FieldGroup>
           <FieldGroup title="Merge method" blurb="How a pull request merges.">
             <MergeMethodFields id={id} repository={repository} set={set} />

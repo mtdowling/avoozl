@@ -6,6 +6,7 @@ import type { AppApi } from '@kirocrew/app-sdk'
 import { COMMAND_PATH } from './workspace-api.ts'
 import type { ConflictItem, DeliveryItem, DeliverySession } from './views-api.ts'
 import { linkHref } from './views-api.ts'
+import type { EarlyReview } from './early-review-api.ts'
 import type { FeedbackItem } from './feedback-api.ts'
 
 export interface TaskLink {
@@ -74,6 +75,8 @@ export interface TaskDetail {
   // GitHub comments routed to the task and what became of each (PF6);
   // older backends omit it.
   feedback?: FeedbackItem[]
+  // Its early review pull request and checkpoints (PF12.6), or null.
+  earlyReview?: EarlyReview | null
 }
 
 // The task details tabs. One rule for all: a tab or section with no data is

@@ -200,7 +200,7 @@ export const commands: Command[] = [
     help: [
       help(
         "hooks",
-        "runner report TASK_ID done|blocked|wait [--token T | --token-file FILE] [--text TEXT] [--until TIME] [--feedback FILE] [--role review:ID --review FILE]",
+        "runner report TASK_ID done|blocked|wait|checkpoint [--token T | --token-file FILE] [--text TEXT] [--until TIME] [--feedback FILE] [--commit SHA --checkpoint FILE] [--role review:ID --review FILE]",
         "Report from the worktree Avoozl assigned to this attempt",
       ),
       help(
@@ -236,7 +236,7 @@ export const commands: Command[] = [
             process.env.AVOOZL_REPORT_TOKEN;
         need(
           positionals[1] && state,
-          "runner report TASK done|blocked|wait [--token T]",
+          "runner report TASK done|blocked|wait|checkpoint [--token T]",
         );
         // R88.2: matched by the worktree Avoozl bound to this attempt.
         // Explicit tokens remain accepted for older briefs.
@@ -252,6 +252,15 @@ export const commands: Command[] = [
           throw Error("--review must hold a JSON object.");
         if (feedback !== undefined && !Array.isArray(feedback))
           throw Error("--feedback must hold a JSON list of answers.");
+        // A checkpoint's ready, underway and criteria, as a JSON file.
+        const checkpoint = jsonFile("checkpoint", options.checkpoint);
+        if (
+          checkpoint !== undefined &&
+          (!checkpoint ||
+            typeof checkpoint !== "object" ||
+            Array.isArray(checkpoint))
+        )
+          throw Error("--checkpoint must hold a JSON object.");
         const store = new Store(dbPath);
         try {
           result = await reportByToken(store, localOperations(store), {
@@ -264,6 +273,16 @@ export const commands: Command[] = [
             ...(typeof options.role === "string" ? { role: options.role } : {}),
             review: (review ?? null) as Record<string, unknown> | null,
             ...(feedback ? { feedback } : {}),
+            ...(state === "checkpoint"
+              ? {
+                  checkpoint: {
+                    ...(typeof options.commit === "string"
+                      ? { commit: options.commit }
+                      : {}),
+                    ...(checkpoint ?? {}),
+                  },
+                }
+              : {}),
           });
         } finally {
           store.close();

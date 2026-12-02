@@ -130,7 +130,7 @@ const PAIRS: [string, readonly string[]][] = [
   [`${REPOSITORY}/conflicts`, GITHUB_BLOCK_KEYS.conflicts],
   [`${REPOSITORY}/landing`, GITHUB_BLOCK_KEYS.landing],
   // validateLandingConfig in landing-config.mjs.
-  ["#/properties/landing", ["pr", "unionPaths"]],
+  ["#/properties/landing", ["pr", "earlyReview", "unionPaths"]],
   ["#/properties/machine", ["alias"]],
   ["#/properties/feedback", FEEDBACK_KEYS],
 ];

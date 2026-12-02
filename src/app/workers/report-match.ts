@@ -208,6 +208,7 @@ export async function reportByToken(
     role = "worker",
     review = null,
     feedback,
+    checkpoint,
   }: {
     taskId?: unknown;
     state?: unknown;
@@ -224,10 +225,18 @@ export async function reportByToken(
     } | null;
     // A worker's answers to the feedback it was sent (`--feedback FILE`).
     feedback?: unknown;
+    // A checkpoint's commit, ready, underway and criteria (`--commit`,
+    // `--checkpoint FILE`).
+    checkpoint?: Record<string, unknown>;
   },
 ) {
-  if (typeof state !== "string" || !["done", "blocked", "wait"].includes(state))
-    fail("State is done, blocked or wait.");
+  if (
+    typeof state !== "string" ||
+    !["done", "blocked", "wait", "checkpoint"].includes(state)
+  )
+    fail("State is done, blocked, wait or checkpoint.");
+  if (state === "checkpoint" && role !== "worker")
+    fail("Only a worker reports a checkpoint.");
   if (role !== "worker" && !/^review:[A-Za-z0-9._-]+$/.test(role))
     fail("--role is worker or review:<id>.");
   if (review && (role === "worker" || state !== "done"))
@@ -265,15 +274,33 @@ export async function reportByToken(
               ),
             ),
           }
-        : state === "wait"
-          ? // session.report checks the wake time and the reason (SW6.1).
-            { taskId, kind: "wait", until, text }
-          : {
+        : state === "checkpoint"
+          ? {
               taskId: leadId,
-              ...(run ? { member: taskId } : {}),
-              kind: "blocked",
-              text: text || "The worker reported blocked.",
-            };
+              kind: "checkpoint",
+              ...checkpoint,
+              // Without --commit, the commit is the worktree's HEAD.
+              commit:
+                checkpoint?.commit ??
+                (await new Promise<string>((resolve, reject) =>
+                  execFile(
+                    "git",
+                    ["rev-parse", "HEAD"],
+                    { cwd },
+                    (error, out) =>
+                      error ? reject(error) : resolve(out.trim()),
+                  ),
+                )),
+            }
+          : state === "wait"
+            ? // session.report checks the wake time and the reason (SW6.1).
+              { taskId, kind: "wait", until, text }
+            : {
+                taskId: leadId,
+                ...(run ? { member: taskId } : {}),
+                kind: "blocked",
+                text: text || "The worker reported blocked.",
+              };
   // session.report checks each answer against what was delivered (§D8).
   if (feedback !== undefined) Object.assign(input, { feedback });
   return ops.execute("session.report", input, undefined, {

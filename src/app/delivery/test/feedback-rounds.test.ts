@@ -592,3 +592,13 @@ test("an edit to one held item sends the whole round again", async (t) => {
   assert.match(messages[0].text, /Also rename parseToken\./);
   for (const id of ["8", "9"]) assert.equal(row(id)?.reason, null);
 });
+
+test("a review written on a checkpoint's commit names the checkpoint (PF13.7)", () => {
+  const review = item("review:5", { kind: "review", commit: COMMIT }),
+    plain = item("comment:6", { commit: "a".repeat(40) }),
+    text = feedbackMessage("p-2", [review, plain], "Done.", undefined, [
+      { number: 2, commit: COMMIT },
+    ]);
+  assert.match(text, /\nOn checkpoint 2, commit 3f2a1c9d0e7b\n/);
+  assert.match(text, /\nOn commit aaaaaaaaaaaa\n/);
+});

@@ -243,6 +243,8 @@ export interface DeliverySettings {
   on: boolean
   // The workspace's landing.pr (R119); null when not set.
   landingPr: 'draft' | 'ready' | 'auto' | null
+  // The workspace's landing.earlyReview; null when not set (off).
+  landingEarlyReview?: boolean | null
   delivery?: {
     timeboxMinutes?: number
     continueMinutes?: number

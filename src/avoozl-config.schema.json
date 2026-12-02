@@ -155,6 +155,11 @@
           "default": "draft",
           "description": "The workspace default for pr landing. draft: open as a draft; a person marks it ready and merges. ready: open ready for review; a person merges. auto: open ready; Avoozl merges once checks pass on the exact head. A repository's landing.pr wins."
         },
+        "earlyReview": {
+          "type": "boolean",
+          "default": false,
+          "description": "The workspace default for early review: open a task's pull request as a GitHub draft at the worker's first checkpoint, so coworkers can review it while the task is in flight. Used only in a repository that lands in pr mode. A repository's landing.earlyReview wins. Only a person sets it."
+        },
         "unionPaths": {
           "type": "array",
           "items": {
@@ -1322,6 +1327,10 @@
               "enum": ["squash", "merge"],
               "default": "squash",
               "description": "How a pull request merges."
+            },
+            "earlyReview": {
+              "type": "boolean",
+              "description": "Open a task's pull request early, as a GitHub draft at the worker's first checkpoint. Used only when this repository lands in pr mode. Unset reads the workspace's landing.earlyReview, else false. Only a person sets it."
             },
             "commitPrefix": {
               "type": "string",
