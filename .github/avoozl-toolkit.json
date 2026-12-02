@@ -8,7 +8,9 @@
         "test (ubuntu-latest)",
         "test (macos-latest)",
         "test (windows-latest)"
-      ]
+      ],
+      "reviews": 0,
+      "method": "squash"
     }
   }
 }
