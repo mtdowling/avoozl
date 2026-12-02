@@ -394,12 +394,25 @@ task must meet every condition in 12.1.
   only for a ready task. The lease holder works the claimed task and lands it
   under sections 16 and 17. For a labeled issue, the authorization also passes
   11.4 at landing, and for a labeled pull request 11.13.
+- **[12.3](github-workflow-scenarios.md#rule-123)** A runner MAY defer new
+  claims in a repository whose review or landing queue is full, by a limit the
+  runner sets. Finished patches that wait on checks, review or landing fill the
+  queue, and a patch that waits falls behind a base that keeps moving. A
+  deferred task stays ready (12.1). The runner shows it as ready and waiting
+  with the reason, and it creates no claim branch for it. The runner claims
+  from the repositories that are taking claims, and ranks their ready tasks
+  across all of them under 13. It reconsiders a deferred task each time it
+  reads its queue, and claims it once the queue is under the limit. A deferred
+  task keeps no claim, so another runner may claim it (12.1). This is the one
+  rule in this section that changes which claims other runners see.
 
 ## 13. Next task
 
 Start with the task that unblocks the most work. If two tasks each unlock
 three others, a chain of three takes priority over three parallel tasks. A
-runner with priority labels ranks those tasks first (13.3).
+runner with priority labels ranks those tasks first (13.3). A runner that
+defers claims (12.3) ranks the ready tasks of every repository, and takes the
+first one whose repository is taking claims.
 
 - **[13.1](github-workflow-scenarios.md#rule-131)** A runner MUST pick the ready
   leaf with the most distinct open leaves that depend on it, directly or
@@ -929,7 +942,7 @@ features. It passes the workflow kit cases for both.
 | Approval | 7 |
 | Assignment and finding the spec issue | 8.2, 8.3 |
 | Stopping a spec | 9.2, 10 |
-| Ready tasks and next task ranking | 12, 13.1, 13.2 |
+| Ready tasks and next task ranking | 12.1, 12.2, 13.1, 13.2 |
 | Claims and leases | 15.1 to 15.6, 15.9 to 15.11 |
 | Landing and landed work | 16.1 to 16.5, and the rules of one landing mode in 17 |
 | Done tasks | 18 |
@@ -946,6 +959,7 @@ The last column describes runners that omit the feature.
 | Linked specs | [Task format v1](task-format.md) 6 | The runner refuses a spec that has a spec group |
 | Spec issue publishing | 8.1 | A person creates the spec issues |
 | Integration branches | 14 | The runner refuses a spec that has a branch named for it |
+| Deferred claims | 12.3 | The runner claims in every repository, whatever its queue holds |
 | Priority ranking | 13.3 | Ready tasks rank by 13.1 and 13.2 only |
 | Conflict fixing | 16.6 | A person resolves a conflict on a claim branch |
 | Resuming a claim | 8.4, 15.7, 15.8 | The runner never takes a lease on an existing claim branch |

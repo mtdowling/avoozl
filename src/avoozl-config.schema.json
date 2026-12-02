@@ -366,6 +366,13 @@
           "maximum": 1440,
           "default": 60
         },
+        "landingQueueLimit": {
+          "description": "Finished patches waiting on checks, review or landing in one repository at which Avoozl starts no new work there. Ready leaves stay ready and show why they wait. 0 turns the limit off.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "default": 3
+        },
         "paceLeadMinutes": {
           "description": "The median lead time, in minutes, over the last 10 finished tasks above which Avoozl raises one Needs you row and one notice naming the slowest stage, and starts one retro. A first-pass rate under 50% raises it too.",
           "type": "integer",

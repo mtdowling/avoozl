@@ -70,6 +70,8 @@ workflow-kit/cases/serial-list-next/
 | `writers` | The logins with write access, when a case needs to tell them from strangers |
 | `readers` | The logins with read access only |
 | `repositories` | The repositories the runner runs specs for, when it runs more than one |
+| `queueLimit` | Present on deferral cases (12.3): the finished patches in one repository at which the runner defers new claims there |
+| `queues` | Present on deferral cases: each repository's finished patches that wait on checks, review or landing. A spec belongs to the repository its front matter's `repo` names |
 | `symlinks` | Symlinks in `repo/`, as path to target, made when the case is read |
 | `labeledIssues` | Present on labeled issue cases: each issue's `number`, `title`, `body`, `state`, `assignees`, `editedAt` and `events` as `{event, name, by, at}`, where `at` and `editedAt` are hours into the day |
 | `issueLanding` | The labeled issue whose task lands, by `number`, and `after`, the fields of the issue that change before it lands |
@@ -113,8 +115,9 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 | --- | --- |
 | `violations` | For each spec name, the sorted rule numbers its text breaks |
 | `approved` | For each spec name, whether its current text is approved |
-| `ready` | The ready tasks as `spec/task`, the one to take first at the front |
-| `claim` | The claim branch for the first ready task, the branch it starts from, and whether the default branch is merged in first, or `null` when nothing is claimed |
+| `ready` | The ready tasks as `spec/task`, the one to take first at the front, deferred tasks included |
+| `waiting` | The ready tasks the runner defers because their repository's queue is full (12.3), as `spec/task`, in `ready` order |
+| `claim` | The claim branch for the first ready task that is not waiting, the branch it starts from, and whether the default branch is merged in first, or `null` when nothing is claimed |
 | `run` | The run a claim of the first ready task takes, as `spec/task`, first member first (23.1) |
 | `claimEach` | The claim `branches` of each ready task claimed in turn, and `baseMerges`, how many times the default branch was merged into an integration branch for them |
 | `resume` | For the `resume` task, the `holder` runner that gets the lease or `null`, the `lease` ref it creates or `null`, and the runners that `stopped` |

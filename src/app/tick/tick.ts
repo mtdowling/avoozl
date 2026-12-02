@@ -1141,6 +1141,7 @@ async function runTick(
             : scheduleHolds(store, {
                 github: readGitHubPolicyOrNull(workspaceRoot),
                 skip: readySkip,
+                landingQueueLimit: delivery.landingQueueLimit,
               }),
         plannedReady =
           !schedule || !delivery
