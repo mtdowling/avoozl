@@ -240,7 +240,7 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
   overrides[threads] = [];
   overrides[openings] = [];
   const watch = ["activity", "--issue", "7"];
-  const baseline = invoke(...watch);
+  const baseline = invoke(...watch, "--quiet");
   overrides[threads] = [
     {
       html_url: "https://github.com/example/sdk-pilot/issues/7#issuecomment-10",
@@ -258,7 +258,7 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
       body: "Discuss the release with the SDK owner.",
     },
   ];
-  const update = invoke(...watch, "--cursor", baseline.cursor);
+  const update = invoke(...watch, "--cursor", baseline.cursor, "--quiet");
   assert.equal(update.changes[0].number, 7);
   assert.equal(update.openedIssues[0].number, 8);
   assert.deepEqual(invoke(...watch, "--cursor", update.cursor), {
@@ -266,6 +266,19 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
     changes: [],
     openedIssues: [],
   });
+  const idle = run(...watch, "--cursor", update.cursor, "--quiet", "--json");
+  assert.equal(idle.status, 0);
+  assert.equal(idle.stdout, "");
+  assert.equal(idle.stderr, "");
+  assert.match(
+    failure(...watch, "--cursor", "invalid", "--quiet").error,
+    /cursor/,
+  );
+  overrides[threads] = [];
+  const checkpoint = invoke(...watch, "--cursor", update.cursor, "--quiet");
+  assert.notEqual(checkpoint.cursor, update.cursor);
+  assert.deepEqual(checkpoint.changes, []);
+  assert.deepEqual(checkpoint.openedIssues, []);
   const configured = run();
   assert.equal(configured.status, 0);
   assert.equal(configured.stderr, "");

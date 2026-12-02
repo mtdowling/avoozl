@@ -103,14 +103,18 @@ At startup, establish an `activity` cursor for the tracker and each watched
 SDK. On each sweep, group the watch's targets by repository. Include the
 `trackingIssues` from the epic reports, open task, spec, integration and
 progress PRs, and related issues found during the watch. Run one read per
-repository, even when a PR head or task phase stays the same. A tracker with issue 7 and PR 18 uses this command.
+repository, even when a PR head or task phase stays the same. Call the CLI
+directly with `--quiet` on scheduled reads.
 
 ```sh
-avoozl activity --repo example/sdk --issue 7 --pr 18 --cursor "$cursor" --json
+avoozl activity --repo example/sdk --issue 7 --pr 18 --cursor "$cursor" \
+  --quiet --json
 ```
 
 Omit `--cursor` on the first read. It returns existing conversations and
-sets the starting point for issue openings. Compare `openedIssues` with
+sets the starting point for issue openings. On success with empty stdout,
+keep the current cursor and continue the sweep silently. For a report,
+compare `openedIssues` with
 the watched epics. Look for references to tracking issues, PRs or specs,
 and read the title, labels and body for a concrete connection to a task.
 Link a related opening, explain how it affects the epic and include its
@@ -161,8 +165,9 @@ including event wakes and status retries. Resume with the same cursors.
    For unfinished work, schedule the next pass at the earliest `phase.until`
    among unfinished rows and final waits. Wake sooner on worker completion,
    a related issue, PR, comment, review or merge when the host delivers events.
-   A host with a timer can sleep until the next check and continue in the
-   same session. If the host cannot wake or wait, give the next check time
+   Use the host's timer or wake tool when available. Schedule one wake for
+   the next check and continue in the same session. If the host cannot
+   wake or wait, give the next check time
    and exact resume command, including the session ID and its options.
 
 ## Investigate and recover a slow loop

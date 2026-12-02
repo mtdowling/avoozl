@@ -23,6 +23,7 @@ const flags = {
   pr: { type: "string", multiple: true },
   issue: { type: "string", multiple: true },
   cursor: { type: "string" },
+  quiet: { type: "boolean" },
   draft: { type: "boolean" },
   pause: { type: "boolean" },
   resume: { type: "boolean" },
@@ -175,20 +176,29 @@ function numbers(values: string[] = []) {
 const commands = [
   {
     command: "activity",
-    help: "activity [--repo OWNER/REPO] [--pr NUMBER ...] [--issue NUMBER ...] [--cursor CURSOR] [--json]",
+    help: "activity [--repo OWNER/REPO] [--pr NUMBER ...] [--issue NUMBER ...] [--cursor CURSOR] [--quiet] [--json]",
     run: (a: Args) => {
       if (a.positionals.length)
         throw Error("Select activity targets with --repo, --pr and --issue.");
       const repo = a.values.repo
         ? repository(a.values.repo)
         : checkoutRepo(rootOf(a));
-      return activity(
+      const report = activity(
         new GitHub(),
         repo,
         numbers(a.values.issue),
         numbers(a.values.pr),
         a.values.cursor,
       );
+      if (
+        a.values.quiet &&
+        report.cursor === a.values.cursor &&
+        !report.resynced &&
+        !report.changes.length &&
+        !report.openedIssues.length
+      )
+        return;
+      return report;
     },
   },
   {
@@ -336,10 +346,11 @@ function main(argv = process.argv.slice(2)) {
     if (
       (args.values.issue ||
         args.values.pr ||
+        args.values.quiet ||
         args.values.cursor !== undefined) &&
       entry?.command !== "activity"
     )
-      throw Error("Use --pr, --issue and --cursor with activity.");
+      throw Error("Use --pr, --issue, --cursor and --quiet with activity.");
     if (args.values.draft && entry?.command !== "graph")
       throw Error("--draft selects a local spec for graph.");
     if (args.values.harness !== undefined && entry?.command !== "setup")
@@ -356,6 +367,7 @@ function main(argv = process.argv.slice(2)) {
       return;
     }
     const result = entry.run(args);
+    if (result === undefined) return;
     console.log(
       typeof result === "string"
         ? result

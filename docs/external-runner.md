@@ -39,6 +39,10 @@ results. Subsequent reads return changed discussions and newly opened
 issues for the host to match to its epics. Include related issues in the
 next sweep. Reusing the old cursor replays changes after a failed delivery.
 
+Add `--quiet` to scheduled reads. An unchanged poll exits successfully
+with empty stdout. Keep the previous cursor in that case. The first read,
+cursor updates, and resyncs still print the report. Errors go to stderr.
+
 The CLI revalidates cached REST pages with GitHub's ETags. It keeps
 responses and cursor snapshots in the host user's `avoozl` cache under
 `XDG_CACHE_HOME` (default `~/.cache`). A rate-limit response reports a UTC
