@@ -1118,7 +1118,7 @@ specs.
         - `feedback-stranger`, `feedback-bot-listed`, `feedback-bot-unlisted`, `feedback-user-named-as-bot` and `feedback-own-post` give the D4 results, and Avoozl passes them
       - [x] `pf-5.2.5` Cases for delivering once [21.3]
         - `feedback-same-key`, `feedback-mark-window` and `feedback-handoff-copies-mark` each deliver every key once, and Avoozl passes them
-      - [ ] `pf-5.2.6` Cases for the holder and a stop [21.4]
+      - [x] `pf-5.2.6` Cases for the holder and a stop [21.4]
         - `feedback-not-holder` and `feedback-stopped` deliver nothing, and Avoozl passes them
       - [ ] `pf-5.2.7` Case for a done task [21.5]
         - `feedback-done-task` shows the item and leaves the task done, and Avoozl passes it

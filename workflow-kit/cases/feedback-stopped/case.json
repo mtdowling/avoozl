@@ -1,0 +1,36 @@
+{
+  "title": "A runner delivers nothing while the task's spec is stopped",
+  "rules": ["21.4", "10.2"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main"
+  },
+  "origin": {
+    "branches": ["main"]
+  },
+  "writers": ["acme-bob"],
+  "issues": {
+    "parser": ["acme-alice"]
+  },
+  "stops": ["parser"],
+  "feedback": {
+    "source": {
+      "kind": "pull",
+      "number": 41,
+      "task": "parser/p-2"
+    },
+    "items": [
+      {
+        "key": "comment:611",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:02:11Z",
+        "body": "Please check comment:611."
+      }
+    ]
+  },
+  "expect": {
+    "deliver": {},
+    "show": []
+  }
+}
