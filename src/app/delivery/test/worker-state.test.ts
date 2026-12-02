@@ -6,6 +6,7 @@
 // nearby inputs it checks.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { Operations } from "../../api/operations.ts";
@@ -39,6 +40,14 @@ import {
   type Checkpoint,
   type WorkerState,
 } from "../worker-state.ts";
+import { tickHealth } from "../../tick/tick.ts";
+import { reportByToken } from "../../workers/report-match.ts";
+import {
+  type CanaryReceipt,
+  canaryNeedsYou,
+  planCanaries,
+  recordKirocrewVersion,
+} from "../../tick/canary.ts";
 import { clock as clockAt, workerStateText } from "../worker-state-text.ts";
 
 // The tick starts and lands work only with the server loop on.
@@ -210,6 +219,17 @@ function shown(store: Store, slot: string) {
   return { state, text: workerStateText(state, { now: Date.now() }) };
 }
 
+// The ids of Needs you's cannot-report rows.
+const cannotReportRows = async (ops: Operations) =>
+  (
+    await ops.execute<{ items: { id?: string; reason?: string }[] }>(
+      "conflicts.view",
+      {},
+    )
+  ).items
+    .filter((item) => item.reason === "cannot-report")
+    .map((item) => item.id);
+
 const clock = (at: string | undefined) =>
   clockAt(found(at, "a time"), { now: Date.now() });
 
@@ -339,6 +359,16 @@ for (const kind of EXECUTORS) {
     await quiet(ops, store, "the delay doubles");
     moveContinue(15);
     assert.equal((await tick(ops, store)).sends.length, 1, "continue 2");
+    // A chat with two continues and no report shows in Needs you and the
+    // receipt, and is not ended or replaced (COE N1). A child reports by
+    // its result file, which its own continue asks for.
+    assert.deepEqual(
+      [await cannotReportRows(ops), tickHealth(store).lastRun?.stalled],
+      kind === "kirocrew"
+        ? [["cannot-report:w1"], { reports: ["a"] }]
+        : [[], undefined],
+    );
+    assert.equal(binding(store, "w1").interrupted, undefined, "not ended");
     moveContinue(15);
     const spent = await tick(ops, store);
     assert.deepEqual([spent.sends, spent.starts], [[], []]);
@@ -804,3 +834,140 @@ for (const fallback of ["fake-two", null])
     assert.deepEqual(planReadyDispatches(store, policy), []);
     assert.equal(rowOf(store).state, "running");
   });
+
+test("kirocrew: a refused report shows on its attempt until a corrected report clears it", async (t) => {
+  // Nearby inputs: a report from outside the worktree (refused), the tick
+  // after it, and the same attempt's report from its worktree.
+  const { store, ops } = await running(t, "kirocrew", 5),
+    tree = (
+      await ops.execute<{ path: string }>("worktree.prepare", { taskId: "a" })
+    ).path;
+  update(store, "w1", { executor: "kirocrew" });
+  const report = (cwd: string) =>
+    reportByToken(store, ops, { taskId: "a", state: "done", cwd });
+  await assert.rejects(report(os.tmpdir()), { status: 403 });
+  const refused = await tick(ops, store);
+  assert.deepEqual(await cannotReportRows(ops), ["cannot-report:w1"]);
+  assert.equal(tickHealth(store).lastRun?.outcome, "stalled");
+  assert.deepEqual(tickHealth(store).lastRun?.stalled, { reports: ["a"] });
+  assert.deepEqual(
+    refused.notify
+      .filter((n) => n.title === "The worker on a cannot report")
+      .map((n) => n.text),
+    [
+      `The worker session avoozl:a worker: Avoozl refused its report: Run the report from this task's worktree. (since ${(binding(store, "w1").reportRefused as { at: string }).at}).`,
+    ],
+  );
+  assert.deepEqual([refused.sends, refused.starts], [[], []], "kept");
+  assert.equal(binding(store, "w1").interrupted, undefined, "not ended");
+  // The same attempt reports again from its worktree, and Avoozl takes it.
+  fs.writeFileSync(path.join(tree, "a.txt"), "work\n");
+  git(tree, "add", "a.txt");
+  git(tree, "commit", "-qm", "Work");
+  await report(tree);
+  assert.equal(binding(store, "w1").report?.kind, "done");
+  await tick(ops, store);
+  assert.deepEqual(await cannotReportRows(ops), []);
+  assert.notEqual(tickHealth(store).lastRun?.outcome, "stalled");
+});
+
+// The report canary (COE N2): a Kiro Crew version change runs one throwaway
+// chat that must report before new Kiro Crew starts go on.
+const plan = (store: Store, now = Date.now()) => planCanaries(store, { now });
+const bindCanary = (ops: Operations, id: string, folder: string) =>
+  ops.execute("session.bind", {
+    taskId: id,
+    slot: "canary-1",
+    role: "canary",
+    source: "tick",
+    title: `avoozl:${id}`,
+    worktree: folder,
+  });
+const receipt = (store: Store, id: string) =>
+  found(store.get<CanaryReceipt>("receipts", id), id);
+
+test("a Kiro Crew version change holds its starts until the canary's report is accepted", async (t) => {
+  // Nearby inputs: the first version seen (the baseline), an unchanged
+  // version, a report from outside the canary's folder, and the pass.
+  const { store, ops } = setup(t);
+  recordKirocrewVersion(store, "0.14.0.5");
+  assert.deepEqual(plan(store).dispatch, [], "the baseline runs none");
+  assert.deepEqual([...plan(store).held], []);
+  recordKirocrewVersion(store, "0.14.0.6");
+  const changed = plan(store);
+  assert.deepEqual([...changed.held], ["kirocrew"]);
+  const [start] = changed.dispatch;
+  assert.equal(start?.role, "canary");
+  assert.equal(start?.executor, "kirocrew");
+  const id = String(start?.task),
+    folder = receipt(store, id).folder;
+  assert.match(
+    String(start?.brief),
+    new RegExp(`runner report ${id} done --role canary`),
+  );
+  assert.deepEqual(
+    plan(store).dispatch.map((d) => d.id),
+    [start?.id],
+    "the same start until it binds",
+  );
+  // Through the tick, the worker's start waits and the canary's goes out.
+  const ticked = await ops.execute<TickResult>("workspace.tick", {
+    cron: true,
+  });
+  assert.deepEqual(
+    ticked.dispatch.map((d) => [d.task, d.role]),
+    [[id, "canary"]],
+  );
+  await bindCanary(ops, id, folder);
+  assert.deepEqual(plan(store).dispatch, [], "bound, so not asked again");
+  const report = (cwd: string) =>
+    reportByToken(store, ops, {
+      taskId: id,
+      state: "done",
+      cwd,
+      role: "canary",
+    });
+  await assert.rejects(report(os.tmpdir()), { status: 403 });
+  await report(folder);
+  assert.ok(receipt(store, id).passedAt);
+  assert.deepEqual([...plan(store).held], [], "passed, so starts go on");
+  const after = await ops.execute<TickResult>("workspace.tick", {
+    cron: true,
+  });
+  assert.deepEqual(
+    after.dispatch.map((d) => d.task),
+    ["a"],
+  );
+});
+
+test("a canary that does not report fails, shows in Needs you once, and runs again later", async (t) => {
+  // Nearby inputs: inside its 15 minutes, past them, the retry, and a pass.
+  const { store } = setup(t),
+    now = Date.now();
+  recordKirocrewVersion(store, "1.0");
+  plan(store, now);
+  recordKirocrewVersion(store, "1.1");
+  const id = String(plan(store, now).dispatch[0]?.task);
+  assert.deepEqual(plan(store, now + 14 * MINUTE).notify, []);
+  assert.deepEqual(canaryNeedsYou(store), []);
+  const failed = plan(store, now + 15 * MINUTE);
+  assert.deepEqual(
+    failed.notify.map((n) => n.title),
+    ["The report canary failed on kirocrew"],
+  );
+  assert.deepEqual([...failed.held], ["kirocrew"], "still held");
+  assert.deepEqual(failed.failed, ["kirocrew"], "the receipt's stall");
+  const rows = canaryNeedsYou(store);
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ["canary-failed:kirocrew"],
+  );
+  assert.match(rows[0]?.detail ?? "", /did not report within 15 minutes/);
+  assert.match(rows[0]?.detail ?? "", /not Chrome or other tools/);
+  const later = plan(store, now + 20 * MINUTE);
+  assert.deepEqual([later.notify, later.dispatch], [[], []], "one notice");
+  const retry = plan(store, now + 45 * MINUTE);
+  const next = String(retry.dispatch[0]?.task);
+  assert.notEqual(next, id, "a new canary after the retry wait");
+  assert.equal(receipt(store, next).version, "1.1");
+});

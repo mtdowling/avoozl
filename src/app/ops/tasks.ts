@@ -1,5 +1,16 @@
 // Operations of one feature: name, class, MCP policy and handler.
 import { loopFile, machineLoop } from "../tick/loop.ts";
+import { canaryNeedsYou } from "../tick/canary.ts";
+
+// Rows read from tables an older read-only database may lack: none there.
+function readable<T>(store: { readOnly: boolean }, rows: () => T[]) {
+  try {
+    return rows();
+  } catch (error) {
+    if (!store.readOnly) throw error;
+    return [];
+  }
+}
 import { applyActivity } from "../../activity.ts";
 import { captureTask } from "../../capture.ts";
 import { dispatchMcp } from "../../mcp.ts";
@@ -66,6 +77,7 @@ import {
   idleNeedsYou,
   unreadNeedsYou,
   untakenNeedsYou,
+  unreportedNeedsYou,
 } from "../tick/stalled-work.ts";
 import { needsHarnessItems } from "../tick/needs-harness.ts";
 import { engineNeedsYou } from "../tick/engine.ts";
@@ -408,6 +420,11 @@ export const entries = [
         ...unreadNeedsYou(store),
         ...idleNeedsYou(store),
         ...untakenNeedsYou(store),
+        // An older read-only database may lack these rows' tables.
+        ...readable(store, () => [
+          ...unreportedNeedsYou(store),
+          ...canaryNeedsYou(store),
+        ]),
         ...droppedBriefNeedsYou(store),
         ...scopeNeedsYou(store),
       );

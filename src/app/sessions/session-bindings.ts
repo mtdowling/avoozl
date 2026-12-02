@@ -94,6 +94,8 @@ const ROLES = new Set([
   "check-decide",
   // An automatic retro (flow/pace.ts).
   "retro",
+  // A report canary after a harness change (tick/canary.ts).
+  "canary",
 ]);
 // A review role's session (§5.2): `review:<role id>`, so each role numbers its
 // own attempts.
@@ -200,7 +202,7 @@ export function bindSession(
         : text(input.title, "session title", MAX_TITLE);
   if (!isRole(role))
     fail(
-      "Choose role worker, responder, assist, check-decide, retro, or review:<id>.",
+      "Choose role worker, responder, assist, check-decide, retro, canary, or review:<id>.",
     );
   if (input.model !== undefined && !MODEL.test(String(input.model)))
     fail("Choose a model name.");
@@ -245,7 +247,10 @@ export function bindSession(
           store.get("flow_records", named)?.kind === "check-decide") ||
         // A retro binds to its receipt (flow/pace.ts).
         (role === "retro" &&
-          store.get("receipts", named)?.kind === "retro-session")
+          store.get("receipts", named)?.kind === "retro-session") ||
+        // A canary binds to its receipt (tick/canary.ts).
+        (role === "canary" &&
+          store.get("receipts", named)?.kind === "canary-session")
           ? named
           : existingTask(store, named);
     if (!taskId) fail("Task not found.", 404);
@@ -725,6 +730,8 @@ export interface Continues {
   at?: string;
   head?: string;
   notifiedAt?: string;
+  // Continues sent while the attempt never reported (COE N1).
+  silent?: number;
 }
 
 // The continue settings (SW8.1).

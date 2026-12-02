@@ -23,6 +23,12 @@ except ImportError:  # Outside Kiro Crew (tests): the same flow-control contract
         """Abort this tick silently."""
 
 
+try:
+    from kiro_crew import __version__ as _KIROCREW_VERSION
+except ImportError:  # Outside Kiro Crew (tests).
+    _KIROCREW_VERSION = None
+
+
 # Kiro Crew registers an app's MCP servers as ``<app>:<server>``.
 AVOOZL = "avoozl:avoozl"
 
@@ -53,6 +59,9 @@ def run(ctx):
         ctx, lambda binding: plans(ctx, "plans_session", "bind", binding)
     )
     args = {"cron": True, **executor.observations()}
+    # The version this cron runs in: a change starts the report canary.
+    if _KIROCREW_VERSION:
+        args["kirocrewVersion"] = _KIROCREW_VERSION
     intents = plans(ctx, "plans_maintain", "tick", args)
     if not isinstance(intents, dict) or intents.get("skipped"):
         raise Skip()

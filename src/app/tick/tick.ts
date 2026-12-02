@@ -153,7 +153,13 @@ interface Run {
   observer?: string;
   error?: string;
   held?: { reason: string; slots?: string[] };
-  stalled?: { sessions?: string[]; claims?: string[]; starts?: string[] };
+  stalled?: {
+    sessions?: string[];
+    claims?: string[];
+    starts?: string[];
+    reports?: string[];
+    canaries?: string[];
+  };
   // Why the pace is slow, while the pace alert holds.
   slow?: string[];
 }
@@ -198,6 +204,7 @@ const attemptsFor =
       .maxAttempts;
 import { noteTickRun } from "./tick-activity.ts";
 import { paceBreach, paceNotices, planRetros } from "../flow/pace.ts";
+import { planCanaries, requestHarness } from "./canary.ts";
 import { deferredLineRun } from "../flow/line-runs.ts";
 import {
   heldPullNotices,
@@ -206,6 +213,8 @@ import {
   recordUnread,
   splitUnread,
   stalledText,
+  unreportedAttempts,
+  unreportedNotice,
   unreadNotice,
   untakenNotice,
   untakenStarts,
@@ -1109,13 +1118,15 @@ async function runTick(
         idle = script ? idleClaims(store, Date.parse(at)) : [];
       // A start its consumer claimed but never opened goes back to pending.
       if (script) expireStuckStarts(store, Date.parse(at));
-      const untaken = script ? untakenStarts(store, Date.parse(at)) : [];
+      const untaken = script ? untakenStarts(store, Date.parse(at)) : [],
+        unreported = script ? unreportedAttempts(store) : [];
       if (script) {
         recordUnread(store, unread);
         planned.notify.push(
           ...unread.map(unreadNotice),
           ...idle.map(idleNotice),
           ...untaken.map(untakenNotice),
+          ...unreported.map(unreportedNotice),
           ...heldPullNotices(
             store,
             Date.parse(at),
@@ -1227,13 +1238,26 @@ async function runTick(
               now: Date.parse(at),
             })
           : [];
+      // The report canary (canary.ts): a harness that changed waits for
+      // its canary, and only its own starts wait.
+      const canaries =
+        script && !unobserved.length && delivery && !delivery.crewModeHeld
+          ? planCanaries(store, {
+              workspace: workspaceRoot ?? null,
+              now: Date.parse(at),
+            })
+          : null;
+      if (canaries) planned.notify.push(...canaries.notify);
       let dispatch = [
-        ...requested,
-        ...ready,
-        ...verify,
-        ...responders,
-        ...reviews,
-        ...retros,
+        ...(canaries?.dispatch ?? []),
+        ...[
+          ...requested,
+          ...ready,
+          ...verify,
+          ...responders,
+          ...reviews,
+          ...retros,
+        ].filter((d) => !canaries?.held.has(requestHarness(d) ?? "")),
       ];
       if (contextBrief)
         dispatch = await Promise.all(
@@ -1399,9 +1423,19 @@ async function runTick(
         ...(unobserved.length
           ? { held: { reason: "unobserved", slots: unobserved } }
           : {}),
-        ...(unread.length || idle.length || untaken.length
+        ...(unread.length ||
+        idle.length ||
+        untaken.length ||
+        unreported.length ||
+        canaries?.failed.length
           ? {
               stalled: {
+                ...(canaries?.failed.length
+                  ? { canaries: canaries.failed }
+                  : {}),
+                ...(unreported.length
+                  ? { reports: unreported.map((u) => u.taskId) }
+                  : {}),
                 ...(unread.length
                   ? { sessions: unread.map((s) => s.slot) }
                   : {}),
