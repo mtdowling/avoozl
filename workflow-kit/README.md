@@ -77,6 +77,7 @@ workflow-kit/cases/serial-list-next/
 | `pullLanding` | The labeled pull request checked again right before a merge, by `number`, and `after`, the fields that change before that check |
 | `publish` | Present on publishing cases: the approved `spec`, its approving `commit`, who merged its pull request (`mergedBy`), that pull request's `assignees`, and `existing`, a writer's open spec issue |
 | `autoMerge` | Present on auto-merge cases: what the pull request `waiting` for (`checks` or `review`), and how many commits its head is `behind` the base |
+| `feedback` | Present on feedback routing cases (21): the `source` as `{kind, number}` with `task` for a `pull` request, `labeled: true` for a labeled issue, or `spec` for a spec issue; the `items` as `{key, kind, author, authorType, at, body, posted, hidden}`, where `key` is `kind:id`, `kind` is `review`, `line` or `comment`, `authorType` is `User` (unset) or `Bot`, and `posted` and `hidden` are unset or true; the `claims`, the tasks with a claim as `spec/task` or `issue-<n>`; `lease`, the `Feedback:` lines of the lease commits as `pull 41 through T key key`; `holder` false when another runner of the login holds the newest lease; `handoff` true when the runner takes the next lease first; `done` true when every claimed task is done; `bots`, the repository's listed bots; `ticks`, how often the runner reads and delivers (1 unset); and `answers`, the worker's `{item, answer, note, suggestion}` for the first claim. A stopped spec uses `stops` and `issues` |
 | `review` | Present on review output cases: the `task`, the reviewed `commit` and the spec issue's number, `issue` |
 | `approvers` | The logins that may approve a spec, with `history` |
 | `approvalTrust` | `github` (unset) or `branch-protection`, the repository's setting for rule 7.2 |
@@ -133,6 +134,10 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 | `published` | The spec issue the runner creates for `publish`, as `{assignees}`, or `null` |
 | `autoMerge` | `armed` when the runner arms GitHub auto-merge on the pull request, else `not-armed` |
 | `reviewOutput` | Each write the runner makes to GitHub for the `review` round, as `{kind, number, namesTask, namesCommit}`, where `kind` is `comment` or `review` |
+| `deliver` | For each task, as `spec/task` or `issue-<n>`, the keys the runner delivers to its worker, in the order sent, once for each time. A task with nothing delivered is left out |
+| `show` | Each key the runner shows and does not deliver, as `{key, why}`, sorted by key, where `why` is `hidden`, `not-counted`, `after-done` or `spec`. Items still waiting for delivery are not listed |
+| `scope` | After the worker's `answers`: `decisions`, the number of decisions for a person, and `specChanged`, whether the runner changed any spec text |
+| `done` | The claimed tasks that are done after the feedback, as `spec/task` |
 
 A case checks only the probes in its `expect`. `landing.action` is one of
 `fast-forward-base`, `open-draft-pull-request`, `open-pull-request`,

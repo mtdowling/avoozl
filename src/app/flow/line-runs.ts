@@ -39,6 +39,8 @@ export interface LineRecord {
   results: Record<string, LineCheckRun>;
   queuedAt: string;
   finishedAt?: string;
+  // A run for a task's base, not the newest head: no head move drops it.
+  pinned?: boolean;
 }
 
 const keyOf = (argv: string[], n: number) => JSON.stringify([argv, n]);
@@ -56,8 +58,13 @@ export const lineRuns = (store: Store): LineRecord[] => {
 };
 
 // A run for the tick's watch: a recorded result, or a queued request and
-// LinePending. One per watch, so its counts restart each tick.
-export function deferredLineRun(store: Store, now = Date.now()): LineRun {
+// LinePending. One per watch, so its counts restart each tick. `pinned`
+// asks for a commit that is not the newest head (a task's base).
+export function deferredLineRun(
+  store: Store,
+  now = Date.now(),
+  { pinned = false } = {},
+): LineRun {
   const counts = new Map<string, number>();
   return async (repository, commit, argv, timeoutMs) => {
     const repositoryId = String((repository as Repository).id),
@@ -74,10 +81,11 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
       if (wants.some((w) => keyOf(w.argv, w.n) === key)) return;
       // The watch judges only the newest head, so a run an earlier watch
       // asked for another commit, not yet started, is never read: drop it.
-      if (!current)
+      if (!current && !pinned)
         for (const old of lineRuns(store))
           if (
             old.repositoryId === repositoryId &&
+            !old.pinned &&
             old.state === "queued" &&
             !Object.keys(old.results).length &&
             old.queuedAt < new Date(now).toISOString()
@@ -91,6 +99,7 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
         results: {},
         queuedAt: new Date(now).toISOString(),
         ...current,
+        ...(pinned ? { pinned: true } : {}),
         wants: [...wants, { argv, n, ...(timeoutMs ? { timeoutMs } : {}) }],
         state: current?.state === "running" ? "running" : "queued",
       } satisfies LineRecord);

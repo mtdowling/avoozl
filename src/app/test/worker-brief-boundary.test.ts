@@ -63,7 +63,7 @@ test("worker briefs say edit, commit and report, never push, merge or comment", 
       worktree: undefined,
       previous: undefined,
       steps: localSteps(TASK, REPOSITORY, {
-        cliReport: { workspace: "/tmp/w", worktree: "/tmp/wt", token: "t" },
+        cliReport: { workspace: "/tmp/w", worktree: "/tmp/wt" },
       }),
     }),
     "cli report",

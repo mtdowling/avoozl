@@ -32,6 +32,12 @@ import {
 } from "../delivery/delivery.ts";
 import type { Closure, Delivery, Finding } from "../delivery/delivery.ts";
 import { workerState } from "../delivery/worker-state.ts";
+import {
+  quotaState,
+  sessionState,
+  type StateContext,
+} from "../delivery/worker-facts.ts";
+import { workerStateText } from "../delivery/worker-state-text.ts";
 import { sessionUrl } from "../tick/notifications.ts";
 import { processSessionDetails } from "../executors/process-view.ts";
 import { attemptDestination } from "./direct-links.ts";
@@ -148,18 +154,19 @@ function taskExecution(
         !FINAL_STATUSES.has(binding.status ?? ""),
     ),
     // A task woken from a wait (stalled-workers §D9.3) sits `failed` for the
-    // planner until its next attempt opens; it is waiting, not failed.
+    // planner until its next attempt opens; it is waiting, not failed. So
+    // does a task the quota step handed to the planner (§D8).
     attempts = delivery?.attempts as { outcome?: string }[] | undefined,
-    woken =
+    reopens =
       state === "failed" &&
-      Boolean(delivery?.woken) &&
-      attempts?.at(-1)?.outcome === "waiting";
+      ((Boolean(delivery?.woken) && attempts?.at(-1)?.outcome === "waiting") ||
+        attempts?.at(-1)?.outcome === "quota");
   const worker: ExecutionState =
       complete || state === "integrated" || Boolean(commit)
         ? "done"
         : state === "decision" && delivery?.decisionStage === "timebox"
           ? "needs-you"
-          : !woken && (state === "failed" || state === "decision")
+          : !reopens && (state === "failed" || state === "decision")
             ? "failed"
             : liveWorker || state === "running"
               ? "running"
@@ -973,10 +980,22 @@ export function reviewRounds(delivery: DeliveryRow | null | undefined) {
 
 // `destinations` says where a chat opens: {standalone, links} (direct-links
 // D2).
+// The newest worker attempt of a task's bindings.
+const newestAttempt = (rows: SessionBinding[]) =>
+  Math.max(
+    0,
+    ...rows
+      .filter((row) => row.role === "worker")
+      .map((row) => row.attempt ?? 1),
+  );
+
 export function deliveryView(
   store: Store,
   data: Snapshot,
-  { destinations = {} }: { destinations?: Destinations } = {},
+  {
+    destinations = {},
+    state = { limits: DELIVERY_DEFAULTS },
+  }: { destinations?: Destinations; state?: StateContext } = {},
 ) {
   const byTask = <T extends { taskId?: unknown }>(rows: T[]) => {
     const map = new Map<string, T[]>();
@@ -1069,6 +1088,10 @@ export function deliveryView(
       complete: taskDone(task, (status) => statusComplete(data, status)),
       repository: taskRepository(task),
       ...ownership(task),
+      // A task in a quota limit with no live session (§D10): its state.
+      quota: live.has(id)
+        ? null
+        : quotaState(deliveries.get(id)?.[0] as Delivery | undefined, state),
       sessions: (bindings.get(id) || [])
         .map((binding) => ({
           slot: binding.slot,
@@ -1098,6 +1121,13 @@ export function deliveryView(
           ...(processDetails.has(binding.slot)
             ? { process: processDetails.get(binding.slot) }
             : {}),
+          // The worker's state and words (§D3, §D10); null once it ended.
+          workerState: sessionState(
+            binding,
+            deliveries.get(id)?.[0] as Delivery | undefined,
+            (binding.attempt ?? 1) >= newestAttempt(bindings.get(id) || []),
+            state,
+          ),
         }))
         .map((session) => ({
           ...session,
@@ -1505,6 +1535,33 @@ export function conflictsView(
         delivery.decisionNotifiedAt ??
         (typeof delivery.updatedAt === "string" ? delivery.updatedAt : null),
       ...(ended ? { slot: ended.slot, link: sessionUrl(ended.slot) } : {}),
+    });
+  }
+  // A quota limit whose fallback is refused (stalled-workers §D3, §D10):
+  // the state's words say why and where to fix it.
+  // shortcut: the retry time uses the default quotaRetryMinutes, not the
+  // workspace's setting; pass the policy when this view reads it.
+  for (const task of data.tasks) {
+    const delivery = deliveries.get(task.id),
+      state = quotaState(delivery as Delivery | undefined, {
+        limits: DELIVERY_DEFAULTS,
+      });
+    if (
+      complete(task.status) ||
+      state?.state !== "quota-refused" ||
+      live.has(task.id)
+    )
+      continue;
+    const text = workerStateText(state, { now: Date.now() });
+    items.push({
+      kind: "needs-human",
+      taskId: task.id,
+      ...ownership(task),
+      title: task.title ?? task.id,
+      reason: "fallback-refused",
+      deliveryState: delivery?.state,
+      detail: `${text.cause} ${text.next}`,
+      openedAt: state.since,
     });
   }
   // Content rules (§4.9): a blocked write or an unavailable rule set. The

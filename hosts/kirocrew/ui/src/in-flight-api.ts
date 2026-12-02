@@ -23,6 +23,19 @@ import type { WorkerState } from '../../../../src/app/delivery/worker-state.ts'
 // Sessions In flight no longer shows: closed, lost, or gone (Kiro Crew no
 // longer holds it; Needs you asks a person about it).
 const ENDED = new Set(['closed', 'lost', 'gone'])
+// A session that is gone or not listed still has a state to show, because
+// Avoozl retries it (stalled-workers §D5).
+// A Needs you state is shown there, not here.
+const ended = (session: DeliverySession) => ENDED.has(session.status ?? '') && (!session.workerState || session.workerState.state === 'needs-you')
+
+// The chip's color (§D3): ok for Working, danger for Needs you, muted for a
+// wait, and warn for every state Avoozl is recovering from.
+export function stateTone(state: WorkerState): string {
+  if (state.state === 'working') return TONE.ok
+  if (state.state === 'needs-you') return TONE.danger
+  if (state.state === 'waiting' || state.state === 'wait-held') return TONE.muted
+  return TONE.warn
+}
 
 interface Attention {
   key: string
@@ -84,6 +97,10 @@ export interface InFlight {
   starting?: boolean
   // A task in a timed wait with no live session (stalled-workers §D10).
   waiting?: WorkerState
+  // The worker's state and words (stalled-workers §D3, §D10).
+  worker?: WorkerState
+  // A task in a quota limit with no live session: no chat to open.
+  noSession?: boolean
   // The task's branch, pull request and checks (R92.6); null when the
   // backend sent none.
   links: TaskLinks | null
@@ -238,6 +255,22 @@ function waitingRow(item: DeliveryItem, waiting: WorkerState, links: TaskLinks |
   }
 }
 
+// A task in a quota limit with no live session: one row with its state.
+function quotaRow(item: DeliveryItem, worker: WorkerState, links: TaskLinks | null): InFlight {
+  const attempt = item.sessions.filter((s) => s.role === 'worker').length
+  return {
+    ...startingRow(item, links),
+    slot: `quota:${item.id}`,
+    attempt,
+    lastAt: worker.since,
+    status: worker.state,
+    session: { slot: '', role: 'worker', attempt, title: null, status: worker.state, statusAt: worker.since, boundAt: null, link: null },
+    starting: false,
+    noSession: true,
+    worker,
+  }
+}
+
 export function summarize(input: {
   graph: Graph | null
   delivery: DeliveryItem[] | null
@@ -262,7 +295,7 @@ export function summarize(input: {
   // Running counts the same thing In flight lists: an open task with a live
   // session. A task drawn running with none needs the owner instead.
   // A waiting task's ended chat is not live, as In flight's waiting row says.
-  const liveTasks = new Set((allDelivery ?? []).filter((item) => !item.complete && !item.waiting && item.sessions.some((s) => !ENDED.has(s.status ?? ''))).map((item) => item.id))
+  const liveTasks = new Set((allDelivery ?? []).filter((item) => !item.complete && !item.waiting && item.sessions.some((s) => !ended(s))).map((item) => item.id))
   for (const task of leaves) {
     const state = nodeState(task)
     counts[state === 'done' ? 'done' : liveTasks.has(task.id) ? 'running' : state === 'running' ? 'needs-you' : state] += 1
@@ -301,7 +334,7 @@ export function summarize(input: {
   // A waiting task's ended chat gives way to its one waiting row.
   const running = (allDelivery ?? [])
     .filter((item) => !item.complete && !item.waiting)
-    .map((item) => ({ id: item.id, title: item.title, sessions: item.sessions.filter((s) => !ENDED.has(s.status ?? '')) }))
+    .map((item) => ({ id: item.id, title: item.title, sessions: item.sessions.filter((s) => !ended(s)) }))
     .filter((item) => item.sessions.length > 0)
 
   const tasks = new Map((graph?.tasks ?? []).map((t) => [t.id, t]))
@@ -325,6 +358,7 @@ export function summarize(input: {
           lastAt: session.statusAt ?? session.boundAt,
           status: session.status,
           session,
+          ...(session.workerState ? { worker: session.workerState } : {}),
           links: linksOf.get(item.id) ?? null,
           run: runOf.get(item.id) ?? null,
         }
@@ -332,11 +366,10 @@ export function summarize(input: {
     )
     .concat((input.remote ?? []).map((worker) => remoteRow(worker, linksOf.get(worker.taskId) ?? null)))
     .concat(
-      (allDelivery ?? [])
-        .filter((item) => !item.complete && item.starting && !item.sessions.some((s) => !ENDED.has(s.status ?? '')))
-        .map((item) => startingRow(item, linksOf.get(item.id) ?? null)),
+      (allDelivery ?? []).filter((item) => !item.complete && item.starting && !item.sessions.some((s) => !ended(s))).map((item) => startingRow(item, linksOf.get(item.id) ?? null)),
     )
     .concat((allDelivery ?? []).flatMap((item) => (!item.complete && item.waiting ? [waitingRow(item, item.waiting, linksOf.get(item.id) ?? null)] : [])))
+    .concat((allDelivery ?? []).flatMap((item) => (!item.complete && item.quota ? [quotaRow(item, item.quota, linksOf.get(item.id) ?? null)] : [])))
     .sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''))
 
   const wave = graph ? waves(graph) : new Map<string, number>()

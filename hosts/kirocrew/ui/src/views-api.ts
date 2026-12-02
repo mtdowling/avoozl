@@ -205,6 +205,8 @@ export interface DeliverySession {
   process?: ProcessDetails
   // Where this exact attempt opens (direct-links D2); older backends omit it.
   open?: AttemptDestination
+  // The worker's state (stalled-workers §D3); null once the attempt ended.
+  workerState?: WorkerState | null
 }
 
 export interface ProcessDetails {
@@ -288,6 +290,8 @@ export interface DeliveryItem extends TaskOwner {
   integration: { commit: string | null; branch: string | null; at: string | null } | null
   pullRequests: { number: number | null; url: string | null; merged: boolean }[]
   deliveries: Record<string, unknown>[]
+  // A quota limit with no live session (stalled-workers §D10).
+  quota?: WorkerState | null
   rounds?: ReviewRound[]
   worktrees: Record<string, unknown>[]
   // A timed wait with no live session (stalled-workers §D10): In flight
@@ -385,6 +389,8 @@ export interface ConflictItem extends TaskOwner {
     | 'blocked'
     | 'crew-mode'
     | 'delivery-decision'
+    // A quota limit whose fallback is refused: fixed in Settings › Models.
+    | 'fallback-refused'
     | 'hand-set-review'
     | 'manual-ready'
     | 'approval'
@@ -574,6 +580,9 @@ export function viewsClient(api: AppApi) {
     retry: (workspaceId: string, taskId: string, dismiss: { finding: string; reason: string }[] = []) => run<unknown>('delivery.retry', { taskId, dismiss }, workspaceId),
     // Wake now (stalled-workers SW6.7): a person's; the next tick wakes it.
     wake: (workspaceId: string, taskId: string) => run<{ taskId: string; wokenAt: string }>('delivery.wake', { taskId }, workspaceId),
+    // Stop and fall back (stalled-workers SW7.7): a person's; the quota step
+    // opens the fallback once a later status read confirms the stop.
+    fallBack: (workspaceId: string, taskId: string) => run<unknown>('delivery.fallBack', { taskId }, workspaceId),
     // Content rules (design §4.9): read the matched line again from its
     // source (never stored), and allow one blocked write once, with a reason.
     showContentLine: (workspaceId: string, id: string) => run<{ id: string; line: number | null; text: string | null; reason?: string }>('content.show', { id }, workspaceId),

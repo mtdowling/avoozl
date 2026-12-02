@@ -61,7 +61,7 @@ test("macOS and Windows run only OS-sensitive tests on a pull request, and all o
   }
 });
 
-test("--no-chrome keeps every page test but the Chrome ones; only the local check passes it", () => {
+test("--no-chrome keeps every page test but the Chrome ones; CI never passes it, and the repo has no local test check", () => {
   const kept = withoutChrome(all.ui);
   const chrome = all.ui.filter(needsChrome);
   assert.ok(chrome.length > 0 && kept.length > 0);
@@ -70,10 +70,7 @@ test("--no-chrome keeps every page test but the Chrome ones; only the local chec
   const read = (file: string) =>
     fs.readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8");
   const checks = JSON.parse(read(".avoozl.json")).repositories.avoozl.checks;
-  // A task's run tests what its diff reaches; a run with no task, all.
-  assert.deepEqual(checks.test, {
-    run: ["npm", "run", "test:ci", "--", "--no-chrome"],
-    changed: ["npm", "run", "test:changed", "--", "--no-chrome"],
-  });
+  // CI's three-system run is the repo's test gate, so no local check runs it.
+  assert.equal(checks.test, undefined);
   assert.ok(!read(".github/workflows/test-shards.yml").includes("--no-chrome"));
 });

@@ -159,9 +159,10 @@ that lane.
 ### Kiro Crew setup
 
 Worker and reviewer chats need nothing more. Each brief names this Avoozl's
-Node binary and CLI file and a report token, and the chat reports with
-`avoozl runner report`, so it needs neither `avoozl` on its `PATH` nor MCP
-sharing. Two other steps in Kiro Crew are each done once, when you need them:
+Node binary, CLI file and assigned worktree. The chat reports from that
+worktree with `avoozl runner report`, so it needs neither `avoozl` on its
+`PATH` nor MCP sharing. Two other steps in Kiro Crew are each done once, when
+you need them:
 
 1. Share the MCP server, for a chat that calls `plans_report` itself, such as
    one working a task through the `avoozl-work` skill. Kiro Crew names the
@@ -246,6 +247,25 @@ and marks its Needs you row Overdue.
 A file that sets `checkInMinutes` or `missedCheckIns` is refused with a
 message that names `continueMinutes` and `continueAttempts`.
 
+A turn has ended when a Kiro Crew chat reads idle with no final report, or
+when a process child exits with no result file and its harness definition
+has `resume`. After `continueMinutes` Avoozl sends one continue to the same
+session. Each later continue waits twice as long as the one before, up to
+`continueMaxMinutes`, and a new report or commit starts the count again. In
+flight shows the state as **Turn ended**, with the time of the next continue
+and the try it is on.
+
+A session that disappears is shown as **Session not listed** for a short
+grace, then as **Session gone**. Avoozl then opens one new attempt in the
+same worktree, with the approved brief and the last report. If that attempt's
+session disappears too, the task goes to **Needs you** with its checkpoint:
+the worktree's head commit and the last report, each with its time. Open the
+session or retry the task from that row.
+
+A worker that is running but has made no report or commit for `stallMinutes`
+reads **No recent progress**. Avoozl does not replace it. Open or message
+the session.
+
 A review session gets the same time box. When it expires with no verdict,
 Avoozl ends that review and opens a new one, whether or not it can read the
 session, since a review changes no code. A worker is never replaced this way.
@@ -306,6 +326,61 @@ start nothing for the task: a label filter holds its spec, the task is
 deferred or not ready, this machine's server loop does not run it, or GitHub
 is not reachable this tick to drop the lease's wait lines. The row then reads
 **Waiting, held** and names the hold.
+
+### Quota limits
+
+A worker that hits its harness's usage limit is not a failed attempt. The
+attempt is recorded as a quota limit, counts against no retry, and the task
+waits in In flight as **Quota limit**.
+
+Each harness definition says how its limit looks in its output, with the
+optional `quota` key. Avoozl reads the end of the child's log, and only when
+the child exited with a non-zero code or no result file, or still reads as
+working. A child that exited 0 with a done result is never a quota limit. The
+`kirocrew` executor has no signal, so it never reads a quota limit. The
+shipped definitions use these signals:
+
+| Harness | Signal | Reset time |
+| --- | --- | --- |
+| `claude-code` | The final JSON object has `is_error` true and `result` matching `usage limit`, `limit reached` or `rate_limit_error` | The `\|<epoch>` suffix of `result`, when present |
+| `claude-code` on Bedrock | The same object, with `result` matching `ThrottlingException`, `ServiceQuotaExceededException` or `Too many tokens` | None |
+| `codex` | A `codex exec --json` event whose `error.message` or `message` matches `usage limit` or `usage_limit_reached` | None |
+| `codex` on Bedrock | The same event, matching `ThrottlingException` or `ServiceQuotaExceededException` | None |
+| `kirocrew` | None | None |
+
+The patterns come from each tool's documented output and from synthetic
+test fixtures. Changing a definition's `quota` key changes its hash, so you
+approve it again in **Settings › Models**.
+
+The fallback rule: set a worker fallback in **Settings › Models**
+(`roles.worker.fallback`). After a limit, and once Avoozl is sure the session
+ended, one fallback attempt opens in the same worktree with the approved
+brief, the last report and the worktree's head commit. A fallback is used
+only when its definition is approved on this machine at its current hash and
+keeps the primary's sandbox. It is refused when it:
+
+- is `kirocrew` and the primary is a process harness,
+- maps the worker to a permission class other than write,
+- lists a write root the primary does not,
+- has no `allow` argv while the primary has one, or
+- is marked unconfined and the primary is not.
+
+The Bedrock `claude-code` definition, installed under its own name such as
+`claude-code-bedrock`, is a usable fallback for `claude-code`. `codex` is not,
+because it has no `allow` argv. A refused fallback is named in In flight and
+in **Needs you** with the fix; the primary retries meanwhile.
+
+A task falls back once per limit. If the fallback hits its own limit, the
+primary retries. With no usable fallback, Avoozl sends the primary's session a
+continue at the reset time, or `quotaRetryMinutes` after the exit when the
+harness gives none, if its definition has `resume`. Otherwise it opens one new
+attempt on the primary. A quota retry or fallback that makes no progress counts
+against `continueAttempts`, and after that the task goes to **Needs you**.
+
+Claude Code in print mode may wait through a limit instead of exiting. Its
+row reads **Quota limit** while it runs and Avoozl leaves it alone. **Stop and
+fall back** stops that child and opens the fallback once a later status read
+confirms it ended. Only a person can press it.
 
 ### Stalled work
 

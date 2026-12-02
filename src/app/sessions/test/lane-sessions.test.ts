@@ -17,11 +17,13 @@ import {
   laneView,
   laneTable,
   observeLanes,
-  type lanesView,
+  lanesView,
   type Lane,
   type LaneRow,
 } from "../lane-sessions.ts";
 import { loopOn } from "../../test/fixtures.ts";
+import { sessionState } from "../../delivery/worker-facts.ts";
+import { workerStateText } from "../../delivery/worker-state-text.ts";
 import type { Operations } from "../../api/operations.ts";
 import type { SessionBinding } from "../session-bindings.ts";
 import { withStatus } from "../../test/refusal.ts";
@@ -580,4 +582,69 @@ test("a review round's lane is the one its task's last session ran on, and it re
     slot: "process-x",
     keepSince: binding.boundAt,
   });
+  // A start on another harness never resumes the lane's session (§D8).
+  assert.deepEqual(laneRequest(lane, { task: "a", role: "worker" }, true), {
+    id: "worker-2",
+    header: "h",
+    workspace: "ws",
+    slot: "process-x",
+    keepSince: binding.boundAt,
+  });
+});
+
+test("avoozl lanes prints a busy lane's state as label, elapsed, cause and next", (t) => {
+  // Nearby inputs: a lane whose worker's turn ended, and a free lane.
+  const { store } = setup(t, { tasks: [leaf("a")] }),
+    now = Date.parse("2026-12-01T16:40:00.000Z"),
+    statusAt = "2026-12-01T16:38:00.000Z";
+  store.put("session_bindings", {
+    id: "p-w1",
+    slot: "p-w1",
+    taskId: "a",
+    role: "worker",
+    attempt: 1,
+    lane: "worker-1",
+    executor: "process",
+    status: "idle",
+    statusAt,
+    boundAt: "2026-12-01T16:00:00.000Z",
+  });
+  const limits = {
+      stallMinutes: 30,
+      continueMinutes: 10,
+      continueMaxMinutes: 15,
+      continueAttempts: 3,
+      quotaRetryMinutes: 60,
+    },
+    lanes = lanesView(store, { concurrency: 2, reviewerLanes: 0 }, "ws", {
+      now,
+      stateOf: (binding) =>
+        sessionState(binding, undefined, true, { limits, now }),
+    }),
+    busy = found(
+      lanes.find((lane) => lane.lane === "worker-1"),
+      "worker-1",
+    ),
+    text = workerStateText(
+      found(
+        sessionState(
+          found(store.get<SessionBinding>("session_bindings", "p-w1"), "p-w1"),
+          undefined,
+          true,
+          { limits, now },
+        ),
+        "a state",
+      ),
+      { now },
+    );
+  assert.equal(text.label, "Turn ended");
+  assert.equal(
+    busy.stateText,
+    `Turn ended · 2 min · ${text.cause} ${text.next}`,
+  );
+  assert.equal(
+    lanes.find((lane) => lane.lane === "worker-2")?.stateText,
+    undefined,
+  );
+  assert.ok(laneTable(lanes).includes(`Turn ended · 2 min · ${text.cause}`));
 });

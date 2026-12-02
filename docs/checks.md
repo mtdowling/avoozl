@@ -93,6 +93,11 @@ so a merge of main into the task branch adds nothing to the run. A local run
 gives the machine's load back its cores but keeps at least half of them for
 test files.
 
+Avoozl's own repository declares no `test` check. Landing needs the Linux,
+macOS and Windows runs of CI to pass on the exact head, and that is its test
+gate. Its local checks are the fast ones: format, typecheck, typecheck-ui, dup,
+nocheck and diff. A worker runs `npm run test:changed` for the files it changed.
+
 ## Local checks
 
 A worker can run the same checks in its own worktree first and record the

@@ -9,7 +9,6 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Operations } from "../../api/operations.ts";
 import { cliCommand, shellQuote } from "../report-command.ts";
-import { issueReportToken } from "../report-match.ts";
 import { briefCell, EXECUTORS, KINDS } from "../worker-briefs.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { found } from "../../test/view-shapes.ts";
@@ -23,7 +22,7 @@ type Repository = {
   [key: string]: unknown;
 };
 // Where a chat worker's report command reports to.
-type CliReport = { worktree: string; token: string | null; workspace: string };
+type CliReport = { worktree: string; workspace: string };
 // A binding with the report its session made.
 type Reported = SessionBinding & { report?: { kind: string; commit?: string } };
 
@@ -90,8 +89,7 @@ async function runsWithEmptyPath(
 ) {
   const w = await setup(t),
     repository = found(w.store.get<Repository>("repositories", "app")),
-    token = issueReportToken(w.store, { taskId: "a", attempt: 1 }),
-    cliReport = { worktree: "/unused", token, workspace: w.dir },
+    cliReport = { worktree: "/unused", workspace: w.dir },
     given = commandsOf(await steps(repository, cliReport));
   assert.ok(given.prepare, "the brief gives a worktree command");
   assert.ok(given.report, "the brief gives a report command");
@@ -104,6 +102,14 @@ async function runsWithEmptyPath(
     attempt: 1,
     source: "tick",
     title: "avoozl:a Task a",
+  });
+  const binding = found(
+    w.store.get<SessionBinding>("session_bindings", "chat"),
+  );
+  w.store.put("session_bindings", {
+    ...binding,
+    executor: "kirocrew",
+    worktree: tree,
   });
   fs.writeFileSync(path.join(tree, "a.txt"), "a\n");
   git(tree, "add", ".");
@@ -155,10 +161,9 @@ test("the command is quoted for the shell it runs in", () => {
 test("no chat worker brief in the pair table names an MCP tool", async (t) => {
   const w = await setup(t),
     { workerBrief, localSteps } = await import("../../delivery/delivery.ts"),
-    token = issueReportToken(w.store, { taskId: "a", attempt: 1 }),
     repository = found(w.store.get<Repository>("repositories", "app")),
     task = w.store.read().tasks[0],
-    cliReport = { worktree: "/tmp/wt", token, workspace: w.dir },
+    cliReport = { worktree: "/tmp/wt", workspace: w.dir },
     seen: string[] = [];
   for (const kind of KINDS) {
     const { cell } = briefCell("kirocrew", kind);

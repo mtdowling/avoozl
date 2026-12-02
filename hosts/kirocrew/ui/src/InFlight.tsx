@@ -6,7 +6,7 @@ import { Tooltip } from './ui/Tooltip.tsx'
 import { useAppApi } from './host.ts'
 import { Btn } from './ui/Btn'
 import Badge from './ui/Badge.tsx'
-import { checkDot, processLine, runLine, summarize, type InFlight } from './in-flight-api.ts'
+import { checkDot, processLine, runLine, stateTone, summarize, type InFlight } from './in-flight-api.ts'
 import { attemptAction, duration, relativeTime } from './task-api.ts'
 import { AttemptLink } from './WorkerLink.tsx'
 import { useTaskDrawer } from './drawer-context.ts'
@@ -199,22 +199,82 @@ function SendMessage({ title, onSend, onClose }: { title: string; onSend: (text:
   )
 }
 
-// A timed wait's state (stalled-workers §D3, §D10): the chip, then
-// `{label} · {elapsed}`, then the cause and the next action.
-function WaitState({ state, now }: { state: WorkerState; now: number }) {
+// A worker's state (stalled-workers §D3, §D10): the chip, then
+// `{label} · {elapsed}`, then the cause and the next action as one line, and
+// for an attempt on a fallback harness one more line. Nothing animates.
+export function StateLine({ state, now }: { state: WorkerState; now: number }) {
   const text = workerStateText(state, { now })
   return (
     <Box data-worker-state={state.state} as="span" mt="1" block size="xs">
-      <Badge variant={state.state === 'wait-held' ? 'warning' : 'info'} small>
+      <Box
+        data-state-chip
+        as="span"
+        css-display="inline-flex"
+        css-align-items="center"
+        css-gap="4"
+        css-padding="0-6px"
+        css-border="1px-solid-border"
+        css-border-radius="999"
+        css-line-height="18px"
+      >
+        <Box
+          data-state-dot
+          aria-hidden="true"
+          as="i"
+          css-display="block"
+          css-flex="0-0-auto"
+          css-width="8"
+          css-height="8"
+          css-border-radius="999"
+          css-background={stateTone(state)}
+        />
         {text.label}
-      </Badge>{' '}
+      </Box>{' '}
       <Hint size="xs">
-        {text.label} · {elapsed((now - Date.parse(state.since)) / 1000)}
+        {text.label} · {elapsed(Math.max(0, (now - Date.parse(state.since)) / 1000))}
       </Hint>
-      <Hint size="xs" block data-worker-state-text>
+      <Hint size="xs" block data-worker-state-text css-overflow-wrap="anywhere">
         {text.cause} {text.next}
       </Hint>
+      {text.fallback && (
+        <Hint size="xs" block data-worker-state-fallback css-overflow-wrap="anywhere">
+          {text.fallback}
+        </Hint>
+      )}
     </Box>
+  )
+}
+
+// Stop and fall back (SW7.7): a person's; the fallback opens once a later
+// status read confirms the stop.
+function FallBack({ title, onFallBack }: { title: string; onFallBack: () => Promise<void> }) {
+  const [state, setState] = useState<{ kind: 'idle' | 'stopping' | 'stopped' } | { kind: 'error'; message: string }>({ kind: 'idle' })
+  const run = async () => {
+    setState({ kind: 'stopping' })
+    try {
+      await onFallBack()
+      setState({ kind: 'stopped' })
+    } catch (error) {
+      setState({ kind: 'error', message: errorMessage(error) })
+    }
+  }
+  if (state.kind === 'stopped')
+    return (
+      <Hint role="status" size="xs" data-fall-back-state="stopped">
+        Stopped; the fallback starts once the stop is confirmed
+      </Hint>
+    )
+  return (
+    <>
+      <SmallBtn disabled={state.kind === 'stopping'} onClick={() => void run()} attrs={{ 'aria-label': `Stop and fall back: ${title}`, 'data-fall-back': true }}>
+        {state.kind === 'stopping' ? 'Stopping…' : 'Stop and fall back'}
+      </SmallBtn>
+      {state.kind === 'error' && (
+        <Hint role="alert" size="xs" data-fall-back-state="error">
+          {state.message}
+        </Hint>
+      )}
+    </>
   )
 }
 
@@ -256,6 +316,7 @@ export function InFlightRow({
   onInfo,
   onSend,
   onWake,
+  onFallBack,
   workspaceId = null,
 }: {
   row: InFlight
@@ -263,6 +324,7 @@ export function InFlightRow({
   onInfo: () => void
   onSend?: (text: string) => Promise<void>
   onWake?: () => Promise<void>
+  onFallBack?: () => Promise<void>
   workspaceId?: string | null
 }) {
   const [writing, setWriting] = useState(false)
@@ -287,9 +349,10 @@ export function InFlightRow({
             {row.focus}
           </Hint>
         )}
+        {row.worker && <StateLine state={row.worker} now={now} />}
         {row.waiting ? (
-          <WaitState state={row.waiting} now={now} />
-        ) : processRow ? (
+          <StateLine state={row.waiting} now={now} />
+        ) : row.noSession ? null : processRow ? (
           <Hint size="xs" block data-process-status>
             {child ? processLine(child) : 'process · no supervisor record'} · {row.model ?? 'model not named'} · on {machine} · running {duration(row.startedAt, now)}
           </Hint>
@@ -340,9 +403,10 @@ export function InFlightRow({
         {processRow && onSend && (
           <IconBtn icon={MessageSquare} label={`Send message to the ${row.role} for ${row.title}`} tooltip="Send message" onClick={() => setWriting((open) => !open)} />
         )}
+        {row.worker?.state === 'quota-running' && row.worker.fallback && onFallBack && <FallBack title={row.title} onFallBack={onFallBack} />}
         {row.waiting ? (
           onWake && <WakeNow title={row.title} held={row.waiting.state === 'wait-held'} onWake={onWake} />
-        ) : processRow ? (
+        ) : row.noSession ? null : processRow ? (
           <>
             <SmallBtn onClick={() => logRef.current?.focus()} attrs={{ 'aria-label': `View worker log for ${row.title}` }}>
               View worker log
@@ -407,6 +471,13 @@ export default function InFlightSessions({ workspaceId }: { workspaceId: string 
                   workspaceId && row.waiting
                     ? async () => {
                         await views.wake(workspaceId, row.taskId)
+                      }
+                    : undefined
+                }
+                onFallBack={
+                  workspaceId && row.worker?.state === 'quota-running'
+                    ? async () => {
+                        await views.fallBack(workspaceId, row.taskId)
                       }
                     : undefined
                 }

@@ -24,6 +24,7 @@ Your brief names one task, one exact commit, your review focus, the worker's don
 - From the second round, the brief names the commit you last reviewed. Read what changed since then (`git log <that commit>..HEAD --stat`, then `git show` on each new commit).
 - Judge each open finding on the merits. Close it `fixed` when the change really fixes it, `unchanged` when it does not, and `withdrawn` when the worker's answer shows it was never a defect. A finding reworded around instead of fixed stays open.
 - Add any new defect the new commits bring.
+- A task gets one rework round. Once a review has sent the task back, begin a finding's text with `blocking` only for correctness, security or an acceptance line no test covers. Every other finding is a follow-up, posted on the PR, and Avoozl reads a verdict with no blocking defect as `approved`.
 
 ## Write each finding
 

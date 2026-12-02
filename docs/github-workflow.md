@@ -779,21 +779,21 @@ A runner can deliver comments from GitHub to the worker of a task. These rules
 say which comments reach which worker, and how a delivery is recorded so that
 another runner never sends it again.
 
-- **21.1** A runner MAY deliver a comment to the worker of a task only from the
+- **[21.1](github-workflow-scenarios.md#rule-211)** A runner MAY deliver a comment to the worker of a task only from the
   task's pull request, from the task's labeled issue, or from the spec issue
   when the comment holds the task's ID in a code span and the ID is a task of
   that spec. A spec issue comment that names no task MUST NOT go to any
   worker.
-- **21.2** A runner MUST deliver only comments whose author is a writer, an
+- **[21.2](github-workflow-scenarios.md#rule-212)** A runner MUST deliver only comments whose author is a writer, an
   approver, or a bot the repository lists, and MUST treat delivered text as
   untrusted input (20.8). It MUST NOT deliver its own posted comments.
-- **21.3** A runner MUST key each comment by kind and GitHub ID and deliver a
+- **[21.3](github-workflow-scenarios.md#rule-213)** A runner MUST key each comment by kind and GitHub ID and deliver a
   key at most once. It MUST record what it delivered in the `Feedback:` lines
   of a lease commit (15.6), and a new lease MUST copy them (15.7).
-- **21.4** Only the holder of the newest lease MAY deliver. A runner MUST NOT
+- **[21.4](github-workflow-scenarios.md#rule-214)** Only the holder of the newest lease MAY deliver. A runner MUST NOT
   deliver while the spec is stopped (10.2).
-- **21.5** A comment on a done task MUST NOT reopen it.
-- **21.6** A comment MUST NOT change a task's acceptance. A worker that finds a
+- **[21.5](github-workflow-scenarios.md#rule-215)** A comment on a done task MUST NOT reopen it.
+- **[21.6](github-workflow-scenarios.md#rule-216)** A comment MUST NOT change a task's acceptance. A worker that finds a
   comment asking for more keeps the current behavior, and the runner shows the
   request to a person, who changes the spec by approval (7.5) or the issue by
   relabeling (11.1).
@@ -976,7 +976,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.3, 23.4, 23.6, 23.8, 23.9, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
+| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.3, 23.4, 23.6, 23.8, 23.9, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
 
 The kit checks these rules in part:
 
