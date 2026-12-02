@@ -1120,7 +1120,7 @@ specs.
         - `feedback-same-key`, `feedback-mark-window` and `feedback-handoff-copies-mark` each deliver every key once, and Avoozl passes them
       - [x] `pf-5.2.6` Cases for the holder and a stop [21.4]
         - `feedback-not-holder` and `feedback-stopped` deliver nothing, and Avoozl passes them
-      - [ ] `pf-5.2.7` Case for a done task [21.5]
+      - [x] `pf-5.2.7` Case for a done task [21.5]
         - `feedback-done-task` shows the item and leaves the task done, and Avoozl passes it
       - [ ] `pf-5.2.8` Case for a scope conflict [21.6]
         - `feedback-scope` makes one person's decision and no spec edit, and Avoozl passes it
