@@ -1,5 +1,6 @@
 // Operations of one feature: name, class, MCP policy and handler.
-import { retryDelivery } from "../delivery/delivery.ts";
+import { retryDelivery, type Delivery } from "../delivery/delivery.ts";
+import { sessionState, stateContext } from "../delivery/worker-facts.ts";
 import { wakeTask } from "../delivery/wake.ts";
 import { stopAndFallBack } from "../delivery/quota.ts";
 import { processExecutor } from "../executors/process.ts";
@@ -395,6 +396,18 @@ export const entries = [
               )?.attach;
               return typeof attach === "string" ? attach : null;
             },
+            stateOf: (binding) =>
+              sessionState(
+                binding,
+                this.store.get<Delivery>("task_deliveries", binding.taskId) ??
+                  undefined,
+                true,
+                stateContext(
+                  policy,
+                  { roles: this.settingsFile().readModelSettings().roles },
+                  this.configDirectory,
+                ),
+              ),
           },
         ),
       };

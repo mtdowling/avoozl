@@ -30,11 +30,8 @@ import {
   type Delivery as DeliveryRow,
 } from "../delivery.ts";
 import { quotaStep } from "../quota.ts";
-import {
-  workerState,
-  type Checkpoint,
-  type WorkerFacts,
-} from "../worker-state.ts";
+import { quotaState, sessionState, stateContext } from "../worker-facts.ts";
+import { workerState, type Checkpoint } from "../worker-state.ts";
 import { clock as clockAt, workerStateText } from "../worker-state-text.ts";
 
 // The tick starts and lands work only with the server loop on.
@@ -478,24 +475,13 @@ async function quotaWorkspace(t: TestContext) {
 const rowOf = (store: Store) =>
   store.get<DeliveryRow>("task_deliveries", "a") as DeliveryRow;
 
-// The facts In flight reads from the delivery's quota, or from a running
-// session's own (§D3), and the state's words.
-function quotaShown(store: Store, slot: string, now: number) {
-  const quota = rowOf(store).quota,
-    bound = store.get<SessionBinding>("session_bindings", slot),
-    facts: WorkerFacts = quota
-      ? {
-          quota: {
-            at: quota.at,
-            primary: quota.primary,
-            ...(quota.resetAt ? { resetAt: quota.resetAt } : {}),
-            ...(quota.fallback ? { fallback: quota.fallback } : {}),
-            ...(quota.refusal ? { refusal: quota.refusal } : {}),
-          },
-        }
-      : {};
-  const state = found(workerState(facts, LIMITS, now), "a state");
-  return { state, text: workerStateText(state, { now }), bound };
+// The state In flight shows for a task in a quota limit, and its words.
+function quotaShown(store: Store, now: number) {
+  const state = found(
+    quotaState(rowOf(store), { limits: LIMITS, now }),
+    "a state",
+  );
+  return { state, text: workerStateText(state, { now }) };
 }
 
 async function settle(
@@ -524,7 +510,7 @@ test("quota-fallback: the state names the fallback, and the next tick opens one 
   const held = await settle(store, configDirectory, now, "fake-two");
   assert.deepEqual([held.started, held.messages], [[], []]);
   assert.deepEqual(planReadyDispatches(store, policy), []);
-  const shown = quotaShown(store, "process-s1", now);
+  const shown = quotaShown(store, now);
   assert.equal(shown.state.state, "quota-fallback");
   assert.deepEqual(shown.text, {
     label: "Quota limit",
@@ -580,7 +566,7 @@ test("quota-retry: with no fallback the state names the reset time, and nothing 
   hit(store, 1, now, { resetAt });
   const early = await settle(store, configDirectory, now + MINUTE, null);
   assert.deepEqual([early.started, early.messages], [[], []]);
-  const shown = quotaShown(store, "process-s1", now + MINUTE);
+  const shown = quotaShown(store, now + MINUTE);
   assert.equal(shown.state.state, "quota-retry");
   assert.deepEqual(shown.text, {
     label: "Quota limit",
@@ -612,7 +598,7 @@ for (const [name, refusal, fix] of [
     hit(store, 1, now);
     const acted = await settle(store, configDirectory, now, name);
     assert.deepEqual([acted.started, acted.messages.length], [[], 0]);
-    const shown = quotaShown(store, "process-s1", now),
+    const shown = quotaShown(store, now),
       time = clockAt(shown.state.nextAt as string, { now });
     assert.equal(shown.state.state, "quota-refused");
     assert.ok(shown.state.refusal?.startsWith(refusal), shown.state.refusal);
@@ -657,17 +643,18 @@ for (const fallback of ["fake-two", null])
     );
     assert.deepEqual([acted.started, acted.messages], [[], []]);
     const state = found(
-      workerState(
+      sessionState(
+        found(store.get<SessionBinding>("session_bindings", slot), slot),
+        rowOf(store),
+        true,
         {
-          quota: {
-            at: iso,
-            primary: "fake-cli",
-            running: true,
-            ...(fallback ? { fallback } : {}),
-          },
+          ...stateContext(
+            LIMITS,
+            fallback ? { roles: { worker: { fallback } } } : {},
+            configDirectory,
+          ),
+          now,
         },
-        LIMITS,
-        now,
       ),
       "a state",
     );

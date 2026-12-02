@@ -23,6 +23,7 @@ import { FINAL_STATUSES } from "../sessions/session-bindings.ts";
 import { stopDismissed } from "../delivery/conflict-actions.ts";
 import {
   busyTaskIds,
+  DELIVERY_DEFAULTS,
   decisionText,
   deliveryFindings,
   dispatchOrder,
@@ -30,6 +31,8 @@ import {
   startNowIds,
 } from "../delivery/delivery.ts";
 import type { Closure, Delivery, Finding } from "../delivery/delivery.ts";
+import { quotaState } from "../delivery/worker-facts.ts";
+import { workerStateText } from "../delivery/worker-state-text.ts";
 import { sessionUrl } from "../tick/notifications.ts";
 import { processSessionDetails } from "../executors/process-view.ts";
 import { attemptDestination } from "./direct-links.ts";
@@ -1491,6 +1494,33 @@ export function conflictsView(
         delivery.decisionNotifiedAt ??
         (typeof delivery.updatedAt === "string" ? delivery.updatedAt : null),
       ...(ended ? { slot: ended.slot, link: sessionUrl(ended.slot) } : {}),
+    });
+  }
+  // A quota limit whose fallback is refused (stalled-workers §D3, §D10):
+  // the state's words say why and where to fix it.
+  // shortcut: the retry time uses the default quotaRetryMinutes, not the
+  // workspace's setting; pass the policy when this view reads it.
+  for (const task of data.tasks) {
+    const delivery = deliveries.get(task.id),
+      state = quotaState(delivery as Delivery | undefined, {
+        limits: DELIVERY_DEFAULTS,
+      });
+    if (
+      complete(task.status) ||
+      state?.state !== "quota-refused" ||
+      live.has(task.id)
+    )
+      continue;
+    const text = workerStateText(state, { now: Date.now() });
+    items.push({
+      kind: "needs-human",
+      taskId: task.id,
+      ...ownership(task),
+      title: task.title ?? task.id,
+      reason: "fallback-refused",
+      deliveryState: delivery?.state,
+      detail: `${text.cause} ${text.next}`,
+      openedAt: state.since,
     });
   }
   // Content rules (§4.9): a blocked write or an unavailable rule set. The

@@ -381,6 +381,8 @@ export interface ConflictItem extends TaskOwner {
     | 'blocked'
     | 'crew-mode'
     | 'delivery-decision'
+    // A quota limit whose fallback is refused: fixed in Settings › Models.
+    | 'fallback-refused'
     | 'hand-set-review'
     | 'manual-ready'
     | 'approval'

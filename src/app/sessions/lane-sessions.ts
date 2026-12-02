@@ -3,6 +3,8 @@
 // long-lived session reused task after task. This module says which lanes
 // exist, which are free, and which a person closed; the executors open,
 // clear and bind the sessions.
+import { workerStateLine } from "../delivery/worker-state-text.ts";
+import type { WorkerState } from "../delivery/worker-state.ts";
 import { fail, type Store } from "../store/store.ts";
 import {
   listSessionBindings,
@@ -347,10 +349,23 @@ export function lanesView(
   store: Store,
   policy: LanePolicy,
   workspace: string,
-  { attach = null }: { attach?: ((slot: string) => string | null) | null } = {},
+  {
+    attach = null,
+    stateOf = null,
+    now = Date.now(),
+  }: {
+    attach?: ((slot: string) => string | null) | null;
+    // The worker state of a busy lane's session (stalled-workers §D10).
+    stateOf?: ((binding: SessionBinding) => WorkerState | null) | null;
+    now?: number;
+  } = {},
 ) {
   return laneView(store, policy, workspace).map((lane) => {
-    const process = lane.executor === "process";
+    const process = lane.executor === "process",
+      worker =
+        lane.state === "busy" && lane.binding && stateOf
+          ? stateOf(lane.binding)
+          : null;
     return {
       lane: lane.id,
       role: lane.role,
@@ -359,6 +374,8 @@ export function lanesView(
         ? (lane.binding?.harness as string | undefined) || "process"
         : lane.executor,
       state: lane.state,
+      // The state's words, `{label} · {elapsed} · {cause} {next}`.
+      ...(worker ? { stateText: workerStateLine(worker, { now }) } : {}),
       task: lane.task,
       slot: lane.slot,
       open:
@@ -380,7 +397,7 @@ export function laneTable(lanes: ReturnType<typeof lanesView>) {
       l.lane,
       l.role,
       l.harness ?? "-",
-      l.state,
+      l.stateText ?? l.state,
       l.task ?? "-",
       l.open ?? "-",
     ]),

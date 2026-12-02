@@ -791,7 +791,7 @@ specs.
       - **Stop and fall back** shows on `quota-running` rows with a usable fallback
       - A phone-width test in `hosts/kirocrew/ui/test/` renders one row per state at 320px with no horizontal scroll and no cut-off text
       - A test finds the chip's colors only in `TONE` and no animation or transition in the row's styles
-    - [ ] `stall-4.2` Use the same words in `avoozl lanes` and Needs you [SW1.3] (§D10)
+    - [x] `stall-4.2` Use the same words in `avoozl lanes` and Needs you [SW1.3] (§D10)
       - `avoozl lanes` prints each lane's state as `{label} · {elapsed} · {cause} {next}`
       - Needs you rows of stage `turns`, a second vanish and a refused fallback show the text of `workerStateText`
   - [ ] `stall-4.3` Document continues, gone sessions and quota limits (§D11)
