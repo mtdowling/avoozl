@@ -15,8 +15,5 @@
   "expect": {
     "ready": ["parser/p-1"],
     "run": ["parser/p-1", "parser/p-2", "parser/p-3"]
-  },
-  "expectFail": {
-    "run": "str-2.1"
   }
 }

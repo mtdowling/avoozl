@@ -24,7 +24,8 @@ import {
   resumable,
   resumeClaim,
 } from "../workers/claims.ts";
-import { linkedReader } from "../specs/order.ts";
+import { linkedReader, runMembers } from "../specs/order.ts";
+import { DELIVERY_DEFAULTS } from "../delivery/delivery.ts";
 import { doneBranch, integrationBase } from "../specs/integration-base.ts";
 import { approverCheck } from "../git/git-approvals.ts";
 import {
@@ -878,9 +879,15 @@ export async function avoozl(read: Case) {
     if (testCase.expect.waiting) got.waiting = waiting;
     if ("claim" in testCase.expect)
       got.claim = await claim(testCase, specs, taking);
-    // Rule 23.1: the run a claim of the first ready task takes. Avoozl
-    // claims that task alone until it picks run members.
-    if (testCase.expect.run) got.run = list.slice(0, 1);
+    // Rule 23.1: the run a claim of the first ready task takes, at the
+    // default run size.
+    if (testCase.expect.run && list[0]) {
+      const [name, start] = list[0].split("/");
+      got.run = runMembers(name, specTasks(specs[name])?.text ?? "", start, {
+        size: DELIVERY_DEFAULTS.runTasks,
+        linked: linkedOf(specs),
+      }).map((id) => `${name}/${id}`);
+    }
     // Rule 14.4: every ready task claimed in turn, against one origin.
     if (testCase.expect.claimEach) {
       const github = origin(testCase),
