@@ -1,0 +1,48 @@
+{
+  "title": "A checkpoint with a content hit pushes nothing and opens nothing",
+  "rules": [
+    "22.2"
+  ],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main"
+  },
+  "origin": {
+    "branches": [
+      "main"
+    ]
+  },
+  "early": {
+    "checkpoints": [
+      {
+        "commit": "c1",
+        "ready": "The tokenizer reports unknown tokens with their line and column.",
+        "criteria": [
+          1
+        ]
+      }
+    ],
+    "hits": [
+      {
+        "checkpoint": "c1",
+        "file": "src/parse.ts",
+        "line": 12,
+        "rule": "private-name"
+      }
+    ]
+  },
+  "expect": {
+    "earlyPush": [],
+    "earlyOpen": [],
+    "earlyEdit": [],
+    "earlyReady": false,
+    "earlyRefuse": [
+      {
+        "checkpoint": "c1",
+        "rules": [
+          "private-name"
+        ]
+      }
+    ]
+  }
+}

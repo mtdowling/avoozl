@@ -1175,7 +1175,7 @@ specs.
     - `early-first-checkpoint` pushes the claim branch and opens one draft pull request to the task's base, and Avoozl passes it
   - [x] `pf-6.7.2` Case for a later checkpoint [22.3, 22.4]
     - `early-later-checkpoint` pushes a fast-forward and edits the same pull request without marking it ready, and Avoozl passes it
-  - [ ] `pf-6.7.3` Case for a refused checkpoint [22.2]
+  - [x] `pf-6.7.3` Case for a refused checkpoint [22.2]
     - `early-content-refused` pushes nothing and opens nothing, and Avoozl passes it
   - [ ] `pf-6.7.4` Case for feedback on an early review pull request [22.7, 21.1]
     - `early-feedback-routes` delivers a writer's review on the early review pull request to the task's worker, and Avoozl passes it
