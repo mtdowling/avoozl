@@ -725,6 +725,8 @@ export interface Continues {
   at?: string;
   head?: string;
   notifiedAt?: string;
+  // Continues sent while the attempt never reported (COE N1).
+  silent?: number;
 }
 
 // The continue settings (SW8.1).

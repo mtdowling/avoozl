@@ -153,7 +153,12 @@ interface Run {
   observer?: string;
   error?: string;
   held?: { reason: string; slots?: string[] };
-  stalled?: { sessions?: string[]; claims?: string[]; starts?: string[] };
+  stalled?: {
+    sessions?: string[];
+    claims?: string[];
+    starts?: string[];
+    reports?: string[];
+  };
   // Why the pace is slow, while the pace alert holds.
   slow?: string[];
 }
@@ -206,6 +211,8 @@ import {
   recordUnread,
   splitUnread,
   stalledText,
+  unreportedAttempts,
+  unreportedNotice,
   unreadNotice,
   untakenNotice,
   untakenStarts,
@@ -1109,13 +1116,15 @@ async function runTick(
         idle = script ? idleClaims(store, Date.parse(at)) : [];
       // A start its consumer claimed but never opened goes back to pending.
       if (script) expireStuckStarts(store, Date.parse(at));
-      const untaken = script ? untakenStarts(store, Date.parse(at)) : [];
+      const untaken = script ? untakenStarts(store, Date.parse(at)) : [],
+        unreported = script ? unreportedAttempts(store) : [];
       if (script) {
         recordUnread(store, unread);
         planned.notify.push(
           ...unread.map(unreadNotice),
           ...idle.map(idleNotice),
           ...untaken.map(untakenNotice),
+          ...unreported.map(unreportedNotice),
           ...heldPullNotices(
             store,
             Date.parse(at),
@@ -1399,9 +1408,12 @@ async function runTick(
         ...(unobserved.length
           ? { held: { reason: "unobserved", slots: unobserved } }
           : {}),
-        ...(unread.length || idle.length || untaken.length
+        ...(unread.length || idle.length || untaken.length || unreported.length
           ? {
               stalled: {
+                ...(unreported.length
+                  ? { reports: unreported.map((u) => u.taskId) }
+                  : {}),
                 ...(unread.length
                   ? { sessions: unread.map((s) => s.slot) }
                   : {}),
