@@ -114,7 +114,9 @@ block in `.avoozl.json` counts only when the machine file sets none:
 
 A task starts only on a free lane of its role. Each lane session carries a
 fixed header, such as `avoozl lane · my-workspace · worker 2` or
-`avoozl lane · my-workspace · reviewer`. In Kiro Crew every lane chat of a
+`avoozl lane · my-workspace · reviewer`. A task that is deferred or archived
+gives up its lane on the next tick, and so does a line fix task, which is
+deferred when its stop closes. In Kiro Crew every lane chat of a
 workspace sits in the sidebar folder **Avoozl › my-workspace**, with no
 project directory: each brief names its worktree. Each tick keeps a lane
 chat's title and trust mode, so a lane never waits on a tool approval.

@@ -399,17 +399,25 @@ export function listSessionBindings(store: Store) {
 }
 
 // Close each binding whose session is over though no status said so: its
-// task is gone from the snapshot, a newer binding holds its slot (a lane's
+// task is gone from the snapshot, or deferred or archived (a line fix task is
+// deferred when its stop closes), so its lane is free on this tick; a newer
+// binding holds its slot (a lane's
 // chat moved on to the next task or round), or its session has read gone past
 // the grace and nothing will resume it. In flight then drops it and the tick
 // stops reading it. Its report, if any, stays its outcome. Returns the
 // closed bindings' IDs.
+// A task no session works on any more: deferred or archived.
+const setAside = (task: Snapshot["tasks"][number]) =>
+  task.status === "deferred" ||
+  task.status === "archived" ||
+  Boolean(task.archivedAt);
+
 export function closeStaleBindings(
   store: Store,
   data: Pick<Snapshot, "tasks">,
   now = Date.now(),
 ) {
-  const tasks = new Set(data.tasks.map((task) => task.id)),
+  const tasks = new Map(data.tasks.map((task) => [task.id, task])),
     rows = store.list<SessionBinding>("session_bindings"),
     // Only a task's work has a delivery; a responder's binding names its
     // discussion, which is never a task.
@@ -427,15 +435,18 @@ export function closeStaleBindings(
       newest.set(row.slot, row.boundAt ?? "");
   for (const row of rows) {
     if (FINAL_STATUSES.has(row.status ?? "")) continue;
-    const delivery = deliveries.get(row.taskId),
+    const task = tasks.get(row.taskId),
+      delivery = deliveries.get(row.taskId),
       why =
-        !tasks.has(row.taskId) && delivery
-          ? "task-gone"
-          : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
-            ? "superseded"
-            : goneSettled(row, now) && settled(row, delivery)
-              ? "gone"
-              : null;
+        task && setAside(task)
+          ? "task-set-aside"
+          : !task && delivery
+            ? "task-gone"
+            : (row.boundAt ?? "") < (newest.get(row.slot) ?? "")
+              ? "superseded"
+              : goneSettled(row, now) && settled(row, delivery)
+                ? "gone"
+                : null;
     if (!why) continue;
     store.put("session_bindings", {
       ...row,

@@ -68,5 +68,9 @@
       }
     }
   },
-  "delivery": {}
+  "delivery": {},
+  "lanes": {
+    "local": 6,
+    "reviewers": 6
+  }
 }
