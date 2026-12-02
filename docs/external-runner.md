@@ -16,6 +16,9 @@ exits with status 1 for plan diagnostics, an active notice or a flagged
 performance investigation. Read stdout even on that exit. A sweep can
 include an `error` for one epic alongside reports for others. The host
 supplies credentials and controls its own event delivery and schedule.
+On a new stall or performance alert, inspect the bound run or PR, take
+the recovery action its owner can perform, and verify it on the next
+pass. See [Recover a stalled epic](github-workflow.md#recover-a-stalled-epic).
 Use `sweepMinutes` for the expected interval (default 10). Run `avoozl
 monitor SPEC --repo OWNER/TRACKER` from an independent monitor. It exits
 with status 2 when an active unattended epic has missed two intervals or

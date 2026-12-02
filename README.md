@@ -64,8 +64,11 @@ offers to handle it and return to your question. See the
 
    Ask "what needs me?" or "what landed since I left?" at any time. The
    driver reads fresh status for those answers. During the watch it links
-   new PRs, reports what each verified merge unlocked, and speaks up when
-   work stalls. Routine polls stay quiet.
+   new PRs and reports what each verified merge unlocked. When work stalls,
+   the driver inspects the affected PR or worker, acts within the approved
+   task, and checks whether the fix worked. If shared CI needs a change,
+   it brings the team the evidence and a proposed fix. Routine polls stay
+   quiet.
 
 3. **Review the PR.** The chat returns its GitHub link. Review and merge
    there. To let the harness land eligible routine PRs, tell it to

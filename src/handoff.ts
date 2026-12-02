@@ -11,6 +11,11 @@ export function handoff(
   if (mode !== "inspect") authorize(c);
   if (mode === "pause") {
     state.paused = true;
+    for (const p of [
+      ...Object.values(state.tasks).map((t) => t.phase),
+      ...Object.values(state.finalWaits ?? {}),
+    ])
+      if (p) delete p.prWaitSince;
     c.ledger.save(snapshot, state, c.tip);
   }
   if (mode === "release" && (!state.paused || !c.session))

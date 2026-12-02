@@ -62,6 +62,7 @@ export interface Attempt {
 export interface Phase {
   kind: string;
   since: string;
+  prWaitSince?: string;
   owner: string;
   next: string;
   head?: string;
