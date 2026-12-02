@@ -47,57 +47,57 @@ covered or who wrote it.
 
 ### Requirement RL1: Configure lenses
 
-1. The tracker policy SHALL accept `lenses`, mapping a lens ID (letters,
+1. The tracker policy MUST accept `lenses`, mapping a lens ID (letters,
    digits and hyphens) to a `brief` path in the tracker.
-2. A destination or `tasks.<id>` SHALL accept a `lenses` list. A task's
-   list SHALL replace its destination's.
-3. Parsing SHALL reject an unknown or malformed lens ID.
-4. Each lens SHALL add the required status `avoozl/lens/<id>` to the task's
+2. A destination or `tasks.<id>` MUST accept a `lenses` list. A task's
+   list MUST replace its destination's.
+3. Parsing MUST reject an unknown or malformed lens ID.
+4. Each lens MUST add the required status `avoozl/lens/<id>` to the task's
    checks.
-5. Lenses SHALL NOT count toward `reviews` or `reviewRoles`.
+5. Lenses MUST NOT count toward `reviews` or `reviewRoles`.
 
 ### Requirement RL2: Request reviews
 
-1. `avoozl advance --json` SHALL return a `reviews` entry for each lens a
+1. `avoozl advance --json` MUST return a `reviews` entry for each lens a
    task still needs on its open, non-draft PR head, once the head's other
    required checks pass.
-2. Each entry SHALL give the review `attempt` ID, task, lens, brief text at
+2. Each entry MUST give the review `attempt` ID, task, lens, brief text at
    the epic's approved commit, PR URL, head SHA, the writer's login and
    session, and the lens's earlier reviews of the task.
-3. A pass SHALL journal each request and return the same attempt until a
+3. A pass MUST journal each request and return the same attempt until a
    result arrives or the head changes.
-4. A request without a result after 20 minutes SHALL show a
+4. A request without a result after 20 minutes MUST show a
    `dispatch-unknown` row naming the lens and head.
-5. An external runner SHALL receive operation `review`. A `failed` reply
-   SHALL show a `configuration` row.
+5. An external runner MUST receive operation `review`. A `failed` reply
+   MUST show a `configuration` row.
 
 ### Requirement RL3: Report a result
 
 1. `avoozl review TASK --lens ID --head SHA --verdict approve|changes
-   --body FILE --session SESSION` SHALL post the body as a comment review
+   --body FILE --session SESSION` MUST post the body as a comment review
    and set `avoozl/lens/<id>` on the head to `success` or `failure`, linked
    to that review.
-2. It SHALL refuse the writer's session, a session that already reported a
+2. It MUST refuse the writer's session, a session that already reported a
    different lens or an earlier head of the task, a stale head and a lens
    the task doesn't need.
-3. It SHALL journal the session, verdict, review URL and time.
+3. It MUST journal the session, verdict, review URL and time.
 
 ### Requirement RL4: Verify results
 
-1. A lens SHALL count only when its status is `success` and the journal
+1. A lens MUST count only when its status is `success` and the journal
    holds a matching result from RL3.
-2. On an unattended tracker, only statuses the `runner` created SHALL count.
-3. The verified artifact SHALL list each lens's head, verdict, session and
+2. On an unattended tracker, only statuses the `runner` created MUST count.
+3. The verified artifact MUST list each lens's head, verdict, session and
    review URL under `lenses`.
-4. Automatic landing SHALL require branch protection to require every lens
-   status, and SHALL show `configuration` otherwise.
+4. Automatic landing MUST require branch protection to require every lens
+   status, and MUST show `configuration` otherwise.
 
 ### Requirement RL5: Repair and wait
 
-1. A `failure` SHALL put the task in `repair` with a `feedback.sources`
+1. A `failure` MUST put the task in `repair` with a `feedback.sources`
    entry of `kind: "lens"` naming the lens, head and review URL.
-2. A new head SHALL need a fresh result from every lens.
-3. While results are pending, the row SHALL have phase `lens-review`, owner
+2. A new head MUST need a fresh result from every lens.
+3. While results are pending, the row MUST have phase `lens-review`, owner
    `driver` and the pending lenses in its next action.
 
 ## Design
