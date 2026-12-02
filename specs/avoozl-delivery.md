@@ -23,6 +23,20 @@ isolation, recovery, who merges, the coding loop, landing and base ticks.
    its reviewer sessions (default 1). `.avoozl.json`'s `lanes` SHALL count only
    when the machine file sets none, and a host `maxConcurrentRuns` never.
 4. Each worker SHALL use its own worktree on its claim branch.
+5. One runner per workspace SHALL serve every epic from shared worker and
+   reviewer lanes, with no driver chat per epic. On every tick, each
+   unfinished epic SHALL end with exactly one **Next** line, read from the
+   evidence the tick acted on and never from a separate guess:
+   - an **action**, which the tick took (a worker or reviewer started);
+   - a **wait**, naming the awaited event and the time it is looked at again;
+   - a **decision**, naming the person who owns it.
+6. An epic with an integration branch SHALL keep its Next line until the
+   owner merges the branch. While tasks remain, it SHALL name what the open
+   task needs and start it when it can. When every task has landed and the
+   branch head passes acceptance, it SHALL say what is ready for the owner's
+   merge, with the head, and send one notice for that head. It SHALL NOT
+   merge the branch (workflow rule 14.2). The line SHALL show in `avoozl
+   status`, `epics.next`, and each epic's progress view.
 
 #### Requirement 7: Verification, integration, and dependent release
 
@@ -321,6 +335,22 @@ cause quoted. A session quiet for `delivery.quietMinutes` (15) is nudged up to
 `delivery.nudges` (3) times. A task lands on its base branch, its spec folder's
 integration branch, or the repository's `integrationBranch`.
 
+#### 5.1 Epic status
+
+`epicControl` (`src/app/epics/epic-controller.ts`) runs last in the tick, after
+the starts are planned. It reads the rows `avoozl next` shows, the planned
+starts, the open stops, the sessions' states and each branch head, then picks
+one line per epic: an action beats a decision, and a decision beats a wait.
+A wait with several events keeps the earliest recheck. The rows go to the
+`epicNext` meta; `epics.next`, `avoozl status` and `epic.get` read them. An
+epic whose tasks are all done and which has no integration branch has no line.
+A ready head's notice carries its `branch-landing` Needs you ID, so one notice
+exists per head.
+
+shortcut: a merged integration branch is not detected, so its line stays
+until the branch is deleted; read the merge from GitHub when branches are
+long-lived.
+
 ## Tasks
 
 Proofs P4-P6 each leave a receipt under docs/evidence/ with the setup, the
@@ -397,3 +427,8 @@ action, what was observed, and the verdict.
 - [x] `65.4` The tick commit is a task's landing commit, after 65.2 [R113.8, R113.14] (§4.41)
   - Tests cover a direct push, a squash merge and a rebuild from git; receipts look a task's CI up by its tick commit.
   - `tickCommits` in `spec-ticks.ts` blames `tasks.md`; `applyTicks` keeps `task.tickCommit`.
+
+### Phase 66: Every epic has a next step
+
+- [x] `en-1.1` The tick gives each unfinished epic one action, wait or decision [R6.5, R6.6] (§5.1)
+  - Tests cover an epic that always ends a tick with one line, a review wait beside a ready task in another epic, and a three-of-four epic that ends ready for the owner's merge.

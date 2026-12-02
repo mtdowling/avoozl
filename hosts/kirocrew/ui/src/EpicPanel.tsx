@@ -44,6 +44,26 @@ export function EpicPanel(props: { workspaceId: string; id: string; client: Retu
           {value.progress.done} of {value.progress.total} tasks done across {value.members.length} specs
         </Hint>
       </Box>
+      {value.next && (
+        <Box mt="1" size="sm" data-epic-next={value.next.kind}>
+          <Box as="span" weight="semibold">
+            Next:{' '}
+          </Box>
+          {value.next.text}
+          {value.next.kind === 'wait' && (
+            <Hint as="span" size="xs">
+              {' '}
+              Looks again {new Date(value.next.recheckAt).toLocaleTimeString()}.
+            </Hint>
+          )}
+          {value.next.kind === 'decision' && (
+            <Hint as="span" size="xs">
+              {' '}
+              Owner: {value.next.owner}.
+            </Hint>
+          )}
+        </Box>
+      )}
       <Box css-grid-template-columns="repeat-auto-fit-minmax-16rem-1fr" mt="2" grid gap="4" size="sm">
         <Box css-max-width="75ch" flex flexCol gap="2">
           {value.goal && (

@@ -451,6 +451,11 @@ export interface ContentReport {
   at: string | null
 }
 
+export type EpicNext =
+  | { kind: 'action'; text: string }
+  | { kind: 'wait'; text: string; event: string; recheckAt: string }
+  | { kind: 'decision'; text: string; owner: string; link?: string }
+
 // One epic (epic.get, Requirement 59.10): its goal, what done means, and
 // each member plan with computed progress. Writes nothing.
 export interface EpicView {
@@ -460,6 +465,8 @@ export interface EpicView {
   goal: string | null
   done: string | null
   progress: { done: number; total: number }
+  // The tick's one line for this epic: what it did, what it awaits, or who must decide.
+  next: EpicNext | null
   complete: boolean
   members: {
     plan: string

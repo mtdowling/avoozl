@@ -25,6 +25,8 @@ const SHA = /^[0-9a-f]{40}$/;
 
 // What the last read of one branch head found.
 type HeadEntry = {
+  planId?: string;
+  sync?: string;
   head?: string;
   base?: string;
   behind?: number;
@@ -189,6 +191,8 @@ export async function headStep(
       if (checkState === "green" && acceptance?.head !== head)
         acceptance = { head, at: new Date(now).toISOString() };
       next.entries[key] = {
+        planId: plan.id,
+        sync: target.sync,
         head,
         base,
         behind: Number(compare?.ahead_by) || 0,
@@ -241,6 +245,8 @@ export function integrationView(store: Store) {
         key,
         repository,
         branch,
+        planId: entry.planId ?? null,
+        sync: entry.sync ?? null,
         head: entry.head ?? null,
         base: entry.base ?? null,
         behind: entry.behind ?? null,

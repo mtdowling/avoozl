@@ -48,6 +48,7 @@ import { crossPlanEpics, epicOfPlan, taskEpic } from "../epics/epics.ts";
 import { fail } from "../store/store.ts";
 import { linkSets } from "../tasks/scm-links.ts";
 import { epicRows } from "../epics/epic-rows.ts";
+import { epicNextOf } from "../epics/epic-controller.ts";
 import { taskLinks } from "../tasks/scm-links.ts";
 import { feedbackShown } from "../delivery/feedback-routing.ts";
 import type { Store } from "../store/store.ts";
@@ -776,6 +777,8 @@ export function epicView(
     // Lifecycle rows, derived from member state (R102.12).
     rows: epicRows(store, data, files),
     progress: { done, total },
+    // The controller's line for this epic from the last tick.
+    next: epicNextOf(store, id)?.next ?? null,
     complete: list.length > 0 && list.every((item) => item.status === "done"),
     decisions: list.flatMap((item) =>
       item.decisions.map((d) => ({ ...d, plan: item.plan })),

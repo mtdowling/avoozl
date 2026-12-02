@@ -406,6 +406,33 @@ Commit in the worktree, then report, and Avoozl runs the checks.
 `avoozl take TASK --release` gives the task back. It refuses while the
 worktree has uncommitted changes, unless you add `--discard` to drop them.
 
+### Each epic's next step
+
+One runner serves every epic in a workspace from shared worker and reviewer lanes, with no driver chat per epic. Each tick gives every unfinished epic one **Next** line:
+
+- an action the tick took, such as `Started the worker for Task a4.`;
+- a wait, with the event it awaits and when Avoozl looks again;
+- a decision, with the person who owns it.
+
+`avoozl status` lists the lines under `epics`, `plans_github epics_next` returns them, and the epic's progress view shows its line.
+
+```json
+{
+  "epic": "rewrite",
+  "title": "Rewrite",
+  "landed": 3,
+  "total": 4,
+  "next": {
+    "kind": "wait",
+    "text": "Waiting for the worker on Task a4.",
+    "event": "the worker's report on Task a4",
+    "recheckAt": "2026-12-02T00:01:00.000Z"
+  }
+}
+```
+
+When every task has landed and the integration branch head is green and accepted, the line says `Ready for your merge` and names the head, and Avoozl sends one notice for it. Avoozl never merges the branch: approve the head in Needs you, then merge it on GitHub.
+
 ### Serial runs
 
 A runner can claim a ready task together with the serial tasks after it and give them to one worker. The run lands as one pull request with every tick. [Workflow 23](github-workflow.md#23-serial-runs) holds the rules.
