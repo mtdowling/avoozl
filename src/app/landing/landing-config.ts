@@ -1,6 +1,6 @@
 // `landing` settings from .avoozl.json (Requirement 87.6). Kept apart from
 // landing-conflicts.mjs so the config loader pulls in no delivery code.
-import type { Store } from "../store/store.ts";
+import { fail, type Store } from "../store/store.ts";
 
 export const DEFAULT_CONFLICT_ROUNDS = 2;
 // What a conflict with the base does (R87.6): `fix` sends it to the task's
@@ -21,6 +21,7 @@ interface LandingBlock {
   method?: string;
   mergeBatch?: unknown;
   commitPrefix?: string;
+  earlyReview?: boolean;
 }
 // The parts of the configuration these settings read.
 export interface LandingConfig {
@@ -34,7 +35,7 @@ export interface LandingConfig {
     >;
   };
   // validateLandingConfig checks unionPaths is a list of paths.
-  landing?: { pr?: string; unionPaths?: string[] };
+  landing?: { pr?: string; earlyReview?: boolean; unionPaths?: string[] };
   repositories?: Record<string, unknown>;
   machine?: unknown;
 }
@@ -53,6 +54,7 @@ interface RepositoryRow {
 // {mode, pr, method, mergeBatch, commitPrefix, maxAttempts, conflictMode};
 // `mode` is null when nothing sets it.
 // `pr` is the repository's landing.pr, then the workspace's, then draft.
+// `earlyReview` reads the same way and ends at false (PF9.1).
 export function landingSettings(
   config: LandingConfig | null | undefined,
   github: string,
@@ -66,9 +68,19 @@ export function landingSettings(
     method: block.method ?? "squash",
     mergeBatch: block.mergeBatch ?? "auto",
     commitPrefix: block.commitPrefix ?? "",
+    earlyReview: block.earlyReview ?? config?.landing?.earlyReview ?? false,
     maxAttempts: entry?.conflicts?.maxAttempts ?? DEFAULT_CONFLICT_ROUNDS,
     conflictMode: entry?.conflicts?.mode ?? "fix",
   };
+}
+
+// `landing.earlyReview` opens a task's pull request before the task is done,
+// so only a person sets it: an agent, MCP or the tick is refused (PF9.2).
+export function assertPersonSetsEarlyReview(
+  context: { caller?: unknown; mcp?: boolean; person?: boolean } = {},
+) {
+  if (context.caller || context.mcp || context.person !== true)
+    fail("Only a person sets landing.earlyReview.", 403);
 }
 
 // A commit subject that follows the repository's `landing.commitPrefix`
@@ -157,6 +169,9 @@ export function validateLandingConfig(
   const pr = config?.landing?.pr;
   if (pr !== undefined && !PR_MODES.includes(pr))
     throw Error(`landing.pr must be draft, ready or auto (${repo})`);
+  const early = config?.landing?.earlyReview;
+  if (early !== undefined && typeof early !== "boolean")
+    throw Error(`landing.earlyReview must be true or false (${repo})`);
   const machine = config?.machine;
   if (machine !== undefined && !isRecord(machine))
     throw Error(`machine must be an object (${glob})`);
