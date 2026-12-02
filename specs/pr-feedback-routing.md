@@ -1112,7 +1112,7 @@ specs.
         - `feedback-pull-review`, `feedback-pull-line` and `feedback-pull-comment` each deliver their item to the task, and Avoozl passes them
       - [x] `pf-5.2.2` Case for a labeled issue comment [21.1]
         - `feedback-labeled-issue` delivers a writer's comment to `issue-<n>`, and Avoozl passes it
-      - [ ] `pf-5.2.3` Cases for spec issue comments [21.1]
+      - [x] `pf-5.2.3` Cases for spec issue comments [21.1]
         - `feedback-spec-named` delivers to the named task, and `feedback-spec-unnamed`, `feedback-spec-bare-id` and `feedback-spec-other-spec` deliver to no worker, and Avoozl passes them
       - [ ] `pf-5.2.4` Cases for counted authors [21.2]
         - `feedback-stranger`, `feedback-bot-listed`, `feedback-bot-unlisted`, `feedback-user-named-as-bot` and `feedback-own-post` give the D4 results, and Avoozl passes them
