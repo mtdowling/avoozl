@@ -14,7 +14,13 @@ import { compile, epicRoots, revision } from "../src/plan.ts";
 import type { SpecFolder } from "../src/spec/folders.ts";
 import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
-import { Contention, Ledger } from "../src/state.ts";
+import {
+  Contention,
+  Ledger,
+  parseState,
+  stateBlock,
+  stateLimit,
+} from "../src/state.ts";
 import { heartbeat, performance, performanceNotices } from "../src/health.ts";
 import type { Destination } from "../src/policy.ts";
 
@@ -76,7 +82,23 @@ class Forge extends GitHub {
   ]);
   tickets: Ticket[] = [];
   pulls = new Map<string, PullFact>();
-  comments: { body: string; id: number; user: { login: string } }[] = [];
+  comments: {
+    body: string;
+    id: number;
+    issue: number;
+    user: { login: string };
+  }[] = [];
+  writes = 0;
+  get notices() {
+    return this.comments.filter((c) => c.body.includes("avoozl-attention"));
+  }
+  stateComments(issue?: number) {
+    return this.comments.filter(
+      (c) =>
+        c.body.includes("<!-- avoozl:state ") &&
+        (issue === undefined || c.issue === issue),
+    );
+  }
   serial = 0;
   lostIssue = false;
   race?: () => void;
@@ -127,19 +149,35 @@ class Forge extends GitHub {
       this.branches.set(branch, body.sha);
       return null as T;
     }
-    if (endpoint.endsWith("comments") && method === "POST") {
-      this.comments.push({ id: 1, user: { login: "driver" }, body: body.body });
-      return null as T;
+    const issue = /\/issues\/(\d+)\/comments$/.exec(endpoint),
+      comment = /\/issues\/comments\/(\d+)$/.exec(endpoint),
+      found = comment && this.comments.find((c) => c.id === +comment[1]);
+    if (issue && method === "POST") {
+      this.writes++;
+      const made = {
+        id: this.comments.length + 1,
+        issue: +issue[1],
+        user: { login: "driver" },
+        body: body.body,
+      };
+      this.comments.push(made);
+      return structuredClone(made) as T;
     }
-    if (endpoint.includes("/comments/") && method === "PATCH") {
-      this.comments[0].body = body.body;
-      return null as T;
+    if (found && method === "PATCH") {
+      this.writes++;
+      found.body = body.body;
+      return structuredClone(found) as T;
     }
+    if (found) return structuredClone(found) as T;
     throw Error(endpoint);
   }
   override list<T>(endpoint: string): T[] {
     if (endpoint.endsWith("/events")) return [];
-    if (endpoint.endsWith("/comments")) return this.comments as T[];
+    const issue = /\/issues\/(\d+)\/comments$/.exec(endpoint);
+    if (issue)
+      return structuredClone(
+        this.comments.filter((c) => c.issue === +issue[1]),
+      ) as T[];
     throw Error(endpoint);
   }
   override writer() {
@@ -391,7 +429,7 @@ test("a second harness recovers an issue, respects the active claim and releases
   assert.equal(runPass(other, true).waits[0].phase.kind, "checks");
   const overdue = runPass({ ...other, now: "2026-01-01T13:00:00.000Z" }, true);
   assert.equal(overdue.waits[0].notice, "checks stalled");
-  assert.match(hub.comments[0].body, /integrate test\/sdk:stable/);
+  assert.match(hub.notices[0].body, /integrate test\/sdk:stable/);
   Object.assign(finalPull, {
     missing: [],
     contained: true,
@@ -451,18 +489,108 @@ test("handoff recovers a checked legacy task after its claim branch was cleaned 
 });
 test("concurrent journal compare-and-swap rejects the stale writer", () => {
   const { c } = setup();
-  const a = c.ledger.read();
-  c.ledger.save(a, a.state, "base");
+  runPass(c, true);
   const both = c.ledger.read();
   c.ledger.save(both, { ...both.state, paused: true }, "base");
-  assert.throws(() => c.ledger.save(both, both.state, "base"), Contention);
+  assert.throws(
+    () => c.ledger.save(both, { ...both.state, lastSweep: now }, "base"),
+    Contention,
+  );
   assert.equal(c.ledger.read().state.paused, true);
+});
+test("a fresh epic keeps its state in one comment per tracking issue and no branch", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { merged: now, contained: true, commit: "landed" }),
+  );
+  runPass(c, true);
+  runPass(c, true);
+  const tasks = hub.tickets.filter((t) => t.body?.includes("avoozl-task:")),
+    spec = hub.tickets.find((t) => t.body?.includes("avoozl-spec:"))!;
+  assert.ok(tasks.length >= 3);
+  for (const t of [spec, ...tasks])
+    assert.equal(hub.stateComments(t.number).length, 1);
+  assert.equal(hub.stateComments().length, tasks.length + 1);
+  assert.deepEqual(
+    [...hub.branches.keys()].filter((b) => b.startsWith("avoozl-run")),
+    [],
+  );
+  const [epic] = hub.stateComments(spec.number);
+  assert.match(
+    epic.body,
+    /^\*\*Avoozl state\*\* for epic `mapping`: 4 tasks, 1 landed, 2 claimed\./,
+  );
+  const design = hub.stateComments(tasks[0].number)[0].body;
+  assert.match(design, /^\*\*Avoozl state\*\* for task `design`: phase `done`/);
+  const state = c.ledger.read().state;
+  assert.deepEqual(new Ledger(hub, slug, "mapping").read().state, state);
+  assert.equal(state.tasks.design.issue, tasks[0].number);
+  assert.deepEqual(parseState(design), {
+    version: 1,
+    epic: "mapping",
+    task: "design",
+    state: state.tasks.design,
+  });
+});
+test("a state containing -- stays inside its HTML comment", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state),
+    tricky = "a--b --> <!-- c-";
+  state.tasks.design.attempt!.session = tricky;
+  state.freeze = { [tricky]: tricky };
+  c.ledger.save(snap, state, "base");
+  for (const { body } of hub.stateComments()) {
+    const block = body.slice(body.indexOf("<!--"));
+    assert.equal(block.indexOf("-->"), block.length - 3);
+    assert.equal(block.lastIndexOf("<!--"), 0);
+  }
+  const back = c.ledger.read().state;
+  assert.equal(back.tasks.design.attempt?.session, tricky);
+  assert.deepEqual(back.freeze, { [tricky]: tricky });
+  assert.deepEqual(parseState(stateBlock({ n: -1, s: tricky })), {
+    n: -1,
+    s: tricky,
+  });
+});
+test("an oversized task state drops old wait history and keeps claims, attempts and landings", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state),
+    design = state.tasks.design;
+  design.history = Array.from({ length: 2000 }, (_, i) => ({
+    kind: "checks",
+    since: atMinute(i),
+    end: atMinute(i + 1),
+  }));
+  design.finished = {
+    task: "design",
+    repository: slug,
+    head: "head-design",
+    commit: "landed",
+    url: "pr",
+    at: now,
+  };
+  c.ledger.save(snap, state, "base");
+  const body = hub.stateComments(design.issue)[0].body;
+  assert.ok(body.length <= stateLimit);
+  const kept = c.ledger.read().state.tasks.design;
+  assert.ok(kept.history!.length > 0 && kept.history!.length < 2000);
+  assert.deepEqual(kept.history!.at(-1), design.history.at(-1));
+  assert.notDeepEqual(kept.history![0], design.history[0]);
+  assert.deepEqual(kept.attempt, design.attempt);
+  assert.deepEqual(kept.finished, design.finished);
+  assert.deepEqual(kept.incidents, design.incidents);
 });
 test("one failed repair opens one incident and read-only passes leave Git untouched", () => {
   const { c, hub } = setup();
-  const untouched = hub.serial;
+  const untouched = hub.writes;
   runPass(c, false);
-  assert.equal(hub.serial, untouched);
+  assert.equal(hub.writes, untouched);
   runPass(c, true);
   const pr = pull("design", { failed: ["test"] });
   hub.pulls.set(branch("design"), pr);
@@ -472,7 +600,7 @@ test("one failed repair opens one incident and read-only passes leave Git untouc
   assert.equal(row.phase.kind, "repair-failed");
   assert.match(row.phase.next, /head-design and repair-head/);
   runPass(c, true);
-  assert.equal(hub.comments.length, 1);
+  assert.equal(hub.notices.length, 1);
   assert.equal(heartbeat(now, "2026-01-01T12:09:00Z", settings).overdue, false);
   assert.equal(heartbeat(now, "2026-01-01T12:10:00Z", settings).overdue, true);
 });
@@ -500,18 +628,18 @@ test("cycling CI and base updates alert on one PR and clear on recovery", () => 
   assert.equal(slow.pullUrl, pr.url);
   assert.equal(slow.claim?.attempt, assignment.attempt);
   assert.equal(c.ledger.read().sha, sha);
-  assert.equal(hub.comments.length, 0);
+  assert.equal(hub.notices.length, 0);
   observe(40);
   observe(41);
-  assert.equal(hub.comments.length, 1);
-  assert.ok(hub.comments[0].body.includes(slow.notice));
+  assert.equal(hub.notices.length, 1);
+  assert.ok(hub.notices[0].body.includes(slow.notice));
   Object.assign(pr, { missing: [], failed: ["test"] });
   const repair = observe(42);
   assert.equal(repair.phase.kind, "repair");
   assert.equal(repair.claim?.attempt, assignment.attempt);
   Object.assign(pr, { head: "fixed", failed: [], reviewed: false });
   assert.equal(observe(43).phase.kind, "human-review");
-  assert.match(hub.comments[0].body, /cleared/);
+  assert.match(hub.notices[0].body, /cleared/);
   Object.assign(pr, { missing: ["test"], head: "after-review" });
   assert.equal(observe(120).notice, null);
   handoff(c, "pause");
@@ -528,7 +656,7 @@ test("cycling CI and base updates alert on one PR and clear on recovery", () => 
     commit: "landed",
   });
   assert.equal(observe(243).artifact?.commit, "landed");
-  assert.equal(hub.comments.length, 1);
+  assert.equal(hub.notices.length, 1);
 });
 test("approval reads real Git history; progress cannot approve a material edit", (t) => {
   const root = mkdtempSync(join(tmpdir(), "avoozl-authority-"));
@@ -581,7 +709,7 @@ test("approval reads real Git history; progress cannot approve a material edit",
   allowed.add(commit(edited.replace("[ ] `design`", "[x] `design`")));
   assert.equal(read().approvals.mapping, null);
   assert.deepEqual(discover(), ["mapping"]); // Keep reporting a previously started epic.
-  hub.branches.delete("avoozl-run/mapping");
+  hub.comments = hub.comments.filter((n) => !hub.stateComments().includes(n));
   assert.deepEqual(discover(), []);
   commit(markdown);
   assert.equal(read().approvals.mapping?.sha, first);

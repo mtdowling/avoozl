@@ -156,7 +156,7 @@ which no longer need Avoozl's names.
 
 ## Tasks
 
-- [ ] `is-store` Keep task and epic state in issue comments [IS1.1, IS1.2, IS1.3, IS1.4] (§D1)
+- [x] `is-store` Keep task and epic state in issue comments [IS1.1, IS1.2, IS1.3, IS1.4] (§D1)
   - A pass on a fresh epic creates one state comment per task issue and one
     on the spec issue, and no `avoozl-run` branch.
   - Each state comment shows a readable summary and parses back to the same
