@@ -68,7 +68,9 @@
       }
     }
   },
-  "delivery": {},
+  "delivery": {
+    "paceLeadMinutes": 90
+  },
   "lanes": {
     "local": 6,
     "reviewers": 6

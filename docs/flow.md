@@ -28,7 +28,15 @@ the time went.
 ## Timing
 
 Timing is always on. It records each task's time per stage. It keeps no
-prompts or text. See [Telemetry](telemetry.md) for what is kept, for how
+prompts or text. `avoozl flow` also shows three waits, each timed from its
+own record: `check-wait` from a check run's queue time to its start,
+`review-wait` from a review request to its session opening, and `start-wait`
+from a worker start request to its session opening. Time nothing covers is
+`unattributed`, never a guess. Its `waiting` list ages every wait still
+open, so a review nobody opened shows even when no task finishes, and
+`specs` times each spec from its first approval until every task in it
+finished. The tick drops a lane chat's tool calls from before the task's
+worker was bound, including ones stored before Avoozl stopped reading them. See [Telemetry](telemetry.md) for what is kept, for how
 long, and how to send it to an OpenTelemetry backend.
 
 ## Stop the line
@@ -168,12 +176,14 @@ avoozl retro read NAME
 ## Pace alert
 
 The tick reads the last 10 finished tasks at most every 10 minutes. When their
-median lead time passes `delivery.paceLeadMinutes` (default 120) or their
-first-pass rate drops under 50%, Avoozl sends one notice and adds one
-**Needs you** row. Both name the slowest stage from `avoozl flow` (its
-`slowest` field): the stage with the most time, with its median and its share
-of lead time. The alert also starts a retro. The row stays while the pace
-does, and a later breach notifies again once the pace has recovered.
+median lead time passes `delivery.paceLeadMinutes` (default 120), their p90
+lead time reaches 240 minutes, or their first-pass rate is 50% or less,
+Avoozl sends one notice and adds one **Needs you** row. Both name the slowest
+stage from `avoozl flow` (its `slowest` field), waits included: the stage
+with the most time, with its median and its share of lead time. The alert
+also starts a retro. The row stays while the pace does, and so does
+`"outcome": "slow"` in the tick's receipt. A later breach notifies again once
+the pace has recovered. Avoozl's own repository sets `paceLeadMinutes` to 90.
 
 ```json [.avoozl.json]
 {
