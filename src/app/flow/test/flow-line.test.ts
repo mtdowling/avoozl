@@ -548,6 +548,41 @@ function rejected(s: ReturnType<typeof setup>, taskId: string) {
   return commit;
 }
 
+test("a task's base check runs in the check runner, and the line watch keeps it queued", async (t) => {
+  const s = setup(t, [leaf("old"), leaf("a1"), leaf("c2")]);
+  s.land("old", "broken");
+  rejected(s, "a1");
+  const judge = () =>
+    judgeBaseFailures(s.store, s.config, {
+      run: deferredLineRun(s.store, Date.now(), { pinned: true }),
+    });
+  await judge();
+  type Row = { verifications: { outcome: string }[] };
+  assert.equal(
+    storedRow<Row>(s.store, "task_deliveries", "a1").verifications[0].outcome,
+    "rejected",
+    "nothing is written before the run",
+  );
+  assert.deepEqual(
+    lineRuns(s.store).map((r) => [r.state, r.pinned]),
+    [["queued", true]],
+  );
+  // The line watch asks for a newer head; the base's run stays queued.
+  s.integrated(s.land("c2", "c2.txt"));
+  await watchLine(s.store, s.config, {
+    run: deferredLineRun(s.store, Date.now() + 1000),
+  });
+  assert.equal(lineRuns(s.store).filter((r) => r.pinned).length, 1);
+  for (let pass = 0; pass < 3; pass++) {
+    await drainCheckRuns(s.store);
+    await judge();
+  }
+  assert.equal(
+    storedRow<Row>(s.store, "task_deliveries", "a1").verifications[0].outcome,
+    "held",
+  );
+});
+
 test("a base failure of a check that never passed on main holds the task and stops nothing", async (t) => {
   const s = setup(t, [leaf("old"), leaf("a1")]);
   // Integrated long ago; the check has never been seen green here.

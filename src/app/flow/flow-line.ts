@@ -860,15 +860,49 @@ export async function judgeBaseFailures(
   const notify: LineNotice[] = [],
     policy = flowPolicy(config || {}),
     data = store.read();
-  for (const delivery of store.list<DeliveryRow>("task_deliveries")) {
+  for (const delivery of store.list<DeliveryRow>("task_deliveries"))
+    try {
+      await judgeBaseFailure(store, delivery, {
+        run,
+        now,
+        policy,
+        data,
+        notify,
+      });
+    } catch (error) {
+      // A run the detached runner has not finished: this task is judged on
+      // a later tick, and nothing is written for it now.
+      if (!isLinePending(error)) throw error;
+    }
+  return { notify };
+}
+
+async function judgeBaseFailure(
+  store: Store,
+  delivery: DeliveryRow,
+  {
+    run,
+    now,
+    policy,
+    data,
+    notify,
+  }: {
+    run: Run;
+    now: number;
+    policy: ReturnType<typeof flowPolicy>;
+    data: ReturnType<Store["read"]>;
+    notify: LineNotice[];
+  },
+) {
+  {
     const last = (delivery.verifications || []).at(-1);
     if (!last || last.role || last.outcome !== "rejected" || last.baseChecked)
-      continue;
+      return;
     const task = data.tasks.find((t) => t.id === delivery.taskId),
       repository =
         task &&
         store.get<Repository>("repositories", taskRepository(task) || "");
-    if (!repository?.root) continue;
+    if (!repository?.root) return;
     const failing = (last.checks || []).find(
         (c) => Number.isInteger(c.exitCode) && c.exitCode !== 0,
       ),
@@ -955,7 +989,6 @@ export async function judgeBaseFailures(
     }
     store.transaction(() => store.put("task_deliveries", next));
   }
-  return { notify };
 }
 
 // A dependent's worker that reports blocked naming an integrated task as the

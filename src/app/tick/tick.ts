@@ -861,7 +861,13 @@ async function runTick(
         if (script) {
           const config = memory.value || {};
           planned.notify.push(
-            ...(await judgeBaseFailures(store, config)).notify,
+            // A task's base runs in the detached check runner too, so a
+            // long suite never holds the tick's lock.
+            ...(
+              await judgeBaseFailures(store, config, {
+                run: deferredLineRun(store, Date.now(), { pinned: true }),
+              })
+            ).notify,
             ...blockedNaming(store, config).notify,
             // The line's suites run in the detached check runner.
             ...(
