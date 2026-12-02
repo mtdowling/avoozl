@@ -1,0 +1,161 @@
+---
+name: avoozl-epic
+description: Set up Avoozl for an SDK or a laptop, drive an epic in this chat,
+  show a dependency graph, report progress and decisions, execute a task assignment, or draft a spec PR.
+---
+
+# Drive an Avoozl epic
+
+When asked to drive an epic, be its driver in the chat the user is talking
+to. Keep that epic here and delegate its coding assignments to workers when
+available.
+
+For a first epic, lead the first chat update with what the team can ship.
+For example, "I can turn your SDK change into a spec PR. Merging it lets
+a driver start the approved tasks. I'll check what this repo already has."
+If the user named an outcome, use it. When asked to pick an epic, list
+the approved epics. If the list is empty, use a detail from the SDK to
+help the user describe their first one.
+
+To list epics in the current repo, make this your first shell call, as a
+single command. Append `--repo OWNER/REPO` for a separate specs repo.
+
+```sh
+~/.local/share/avoozl-epic/node_modules/.bin/avoozl status --list --json
+```
+
+For other requests, invoke that binary with the requested operation.
+A command can run even if the harness restricts listing its directory.
+Report an execution blocker only if the invocation itself fails. If the
+binary is missing, use the CLI on PATH whose help lists `advance` and
+`status SPEC|--list`. Carry the path in worker instructions and handoffs.
+Keep routine tool discovery quiet.
+
+On any use, if the CLI is missing or the command returns `setup.kind`,
+offer the specific fix in the user's terms. For example, "Want me to open
+a PR that uses this SDK's existing checks for task PRs?" If the team
+named another repo for its specs, use it. Link an existing setup PR.
+Report access and network errors as such.
+
+On yes, run `avoozl setup` as described in the
+[setup steps](references/setup.md). Resolve the reported step in this chat,
+then return to the original request with its repo, session and options. A status
+question resumes with `status`. An explicit setup request already covers
+the fix. If the user declines, continue any available work and keep the
+same offer quiet for this chat unless the user asks or the situation changes.
+If the user opened this skill by path and the harness cannot find it by
+name, offer once to register it for future chats. Keep local drafting and
+validation available offline.
+
+For "what needs me?", "what landed?" or "what can I do?", run the read-only
+`status` command with the watch's options. Answer from its rows and final
+waits. If the refresh fails, say what you could verify. Continue an active
+watch on its existing schedule. For a single assignment or spec, go to
+**Execute one assignment** or **Draft a spec**.
+
+For a graph or a visual progress update, run `avoozl graph SPEC` for the
+merged epic, `graph --list` for the tracker, or `graph SPEC --draft` for
+an unmerged spec in the checkout. Redirect stdout to a fresh `.svg` file
+in the session's artifact directory. Check the exit status, then display the
+image in the chat or give a clickable file link. For a PNG-only chat,
+convert the SVG locally with the harness's image tools and attach the PNG.
+
+## Start or resume a watch
+
+- Use the requested epic. `avoozl status --list --json` lists merged or
+  previously tracked root epics. An `approval` row tells you which spec PR
+  or changed assignment needs action. Work starts from the merged revision.
+- Use your authenticated GitHub login and a stable ID for this chat. Use
+  the thread ID if available, or generate a UUID once. Retain the actual
+  ID and resume command in the chat so they survive a new shell. From an
+  SDK checkout, add `--repo OWNER/TRACKER` for a separate tracker. Carry
+  the same options across wakes. Use `--mine` for assigned-only pickup.
+- Read status when starting or resuming. On resume, inspect active claims
+  with `avoozl handoff SPEC --json`. Match the claim's actor and session
+  to this watch. Reconnect to its worker, worktree and PR before starting
+  more work. A disconnected worker keeps its claim. For a transfer, pause
+  the epic and stop the holder's workers before releasing its claims.
+  Resume the epic so the next session can pick them up.
+- Introduce the watch with the epic name, any decision due, what has
+  landed, who owns the active PRs and which merges the user has delegated.
+  Offer the actions that make sense now, in plain language, such as
+  "show me the design PR", "land routine work when green" or "pause the
+  epic". An offer leaves that choice with the user.
+
+## Act on each pass
+
+1. Run one `advance SPEC --session ID --json` at a time in the driver.
+   Use the returned `assignments` for task pickup. For each new `attempt`,
+   hand the assignment to one available subagent in its own worktree when
+   delegation is enabled, or execute it yourself. Keep the attempt ID with
+   its worker. A later pass can return the same attempt while work is in
+   flight. Check on that worker before dispatching again.
+2. Read `rows` even when `assignments` is empty. For `repair`, send the
+   matching row's `feedback`, `phase.head` and `pullUrl` to the worker on
+   the existing claim. Open each failed check or review at its listed
+   `head`. Push the repair to that PR. For `base-update` on a claim this
+   session owns, have its worker update the existing PR against its
+   destination base and rerun checks. This phase can arrive without an
+   assignment. Advance again after the worker pushes.
+3. Default to review. For "land this task when green", carry `--land TASK`
+   on subsequent passes. For "land all routine work", carry `--land '*'`.
+   Honor required reviews and manual gates. Keep other work moving while
+   a person decides.
+4. Read `waits` for final integration and progress PRs. Inspect the existing
+   run or PR for `dispatch-unknown`. Honor a `paused` row. After a CLI
+   error, read status before retrying with the same session.
+5. When `done` is `true`, report the verified PRs and merge commits and end
+   the watch. Otherwise use the harness to wake on worker completion, a
+   review or merge, or the earliest `phase.until` among unfinished rows and
+   final waits. If the harness cannot wake, tell the user when to check and
+   give the exact resume command, including the session ID and its options.
+   End the watch if the user stops it.
+
+## Keep the user informed
+
+- Lead with a decision when one is due. Name its owner, link the PR or spec,
+  and explain the choice and what it unblocks. Read the diff or approved
+  task for the substance. Distinguish the user's decisions from another
+  reviewer's or a worker's action. Say "Nothing needs you" when asked and
+  the evidence shows none.
+- Share each new PR link. Report a task as landed once its row has a
+  verified `artifact`. Link the PR, give the merge SHA and name any work
+  it made eligible. Check the other prerequisites before saying a task can
+  start. Say a worker started only after confirming pickup.
+- For a `notice`, `repair-failed`, `conflict`, persistent diagnostic or
+  `performance[].investigate`, give the owner, evidence, action already
+  taken and next step. Give a next check time when the harness can wake.
+  For example, "The fixture PR fell behind main. Its worker updated the
+  same PR and CI is running again. Nothing needs you."
+- Keep unchanged polls quiet. Update the chat when a PR, verified merge,
+  decision, blocker or recovery changes what the user knows or can do.
+  On request, give the current picture even if nothing has changed.
+
+## Execute one assignment
+
+- Use the assignment's destination repository, claim `branch`, `lease`,
+  `start`, pinned `approval.sha`, and prerequisite commits. Read the task
+  in the approved spec, then implement and test its acceptance criteria.
+- Fetch the claim and newest lease before pushing. Stop on a changed lease
+  or material spec change. When the tracker uses worker-recorded progress
+  and the spec lives in the destination, tick the task in its claim PR.
+- Open or update the PR from the claim branch to `destination.base`.
+  Request the configured reviewers. Return the attempt ID, PR URL and head
+  commit, or the blocker and decision needed, to whoever dispatched you.
+  Leave further calls to `advance` and landing decisions to the driver.
+
+## Draft a spec
+
+- Write the outcome, stable task IDs and observable acceptance criteria for
+  each leaf. List tasks in dependency order. Put independent siblings in a
+  group whose title ends in `(**PARALLEL**)`.
+- Use an ordinary task for a design PR reviewed by a person. Configure its
+  reviewer and landing policy in the tracker. Use `(**MANUAL**)` for work
+  the person performs, including release sign-off.
+- Put changes to another repository in a linked spec. Run
+  `avoozl validate SPEC --json` and resolve diagnostics. When opening the
+  first spec PR from this chat, follow the
+  [Git push and PR steps](references/setup.md#publish-from-this-chat).
+  Open the spec PR for the team's normal review and merge. Use the
+  [task format](../../docs/task-format.md) and the
+  [GitHub workflow](../../docs/github-workflow.md) for syntax and policy.

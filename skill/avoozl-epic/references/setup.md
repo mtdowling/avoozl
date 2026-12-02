@@ -1,0 +1,96 @@
+# Set up Avoozl
+
+For a new repo, tell the user you'll look for the checks their SDK already
+runs for the setup PR. From the SDK checkout, run the following as one
+command, substituting the current harness for `codex`.
+
+```sh
+~/.local/share/avoozl-epic/node_modules/.bin/avoozl setup --harness codex --json
+```
+
+## Prepare the laptop
+
+Use `--harness claude` for Claude Code. The default registers both skills.
+Pass `--repo OWNER/TRACKER` when specs live in a different GitHub repo.
+Setup reports its `state`, registrations, installed `skill` path and next
+`prompt`. A missing policy is an expected handoff to the chat. Setup
+returns a failing exit status for a failed prerequisite or GitHub check.
+Resolve the reported step in this chat. For `github-login`, run
+`gh auth login` and give the user the sign-in step. For `github-cli`, use
+the laptop's tool manager to install `gh`. For `tracker-policy`, connect
+the tracker below. For an access or network failure, resolve access before
+proposing a policy.
+
+If the selected CLI lacks `setup`, install the release with npm and Node 22.18
+or later. Run it from the SDK checkout.
+
+```sh
+npm exec --yes --package=https://github.com/mtdowling/avoozl/releases/download/v0.2.2/avoozl-0.2.2.tgz -- avoozl setup
+```
+
+Use the private CLI at `~/.local/share/avoozl-epic/node_modules/.bin/avoozl`
+on later passes. Setup preserves existing skill registrations. If another
+skill occupies a registration path or the harness reads instructions by path,
+use the installed `skill` path from the report.
+
+## Connect the tracker
+
+1. Use the requested tracker and destination. If setup began in the SDK,
+   use its GitHub remote unless the team names a separate tracker. If setup
+   began in the toolkit checkout, use the team's SDK or ask which repo.
+   Check the login's access to both. Driving requires write access.
+2. Read `.github/avoozl-toolkit.json` on the tracker's GitHub default
+   branch. Reuse the merged policy. If a setup PR is already open, return
+   its link and continue there. Distinguish a missing file from a repo
+   access or network error before proposing a new policy.
+3. When a policy is missing, inspect the destination branch rules and
+   recent PR check runs for exact check names. Use the team's specs
+   directory and review rules. The toolkit requires at least one independent
+   check and defaults to one independent review and human merging. Ask
+   about unresolved destinations, checks or review choices. For automatic
+   landing, verify the required up-to-date check protection described in
+   the [GitHub workflow](../../../docs/github-workflow.md).
+4. Follow the publishing steps below. Show the setup PR link, the checks
+   it proposes and who reviews or merges task PRs. If the user wants to
+   plan an epic, ask what they want to ship or start drafting the outcome
+   they supplied while the setup PR is in review. Once the rules are on
+   the default branch, run `status --list --repo OWNER/TRACKER --json`.
+   An empty list means the team can propose its first spec. Merging a spec
+   PR authorizes its tasks. For a setup-only request, finish with the PR
+   and the team's next step.
+
+## Publish from this chat
+
+`avoozl setup` checks the GitHub login and repo access. Test Git from the
+chat that will publish the branch. For a new setup or first spec PR, find
+any existing PR first. In the target repo's checkout, verify the push URL
+and choose the actual feature branch for the PR. Substitute its name for
+`avoozl-setup` below. Check the push before promising a PR link.
+
+```sh
+git remote get-url --push origin
+git push --dry-run --no-verify origin HEAD:refs/heads/avoozl-setup
+```
+
+For an HTTPS remote on `github.com`, if Git asks for credentials or fails
+to authenticate and `gh` is signed in, use its credential helper just for
+this command. Run it separately so the harness can approve the command.
+
+```sh
+git -c credential.https://github.com.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' push --dry-run --no-verify origin HEAD:refs/heads/avoozl-setup
+```
+
+Prepare the changes on the feature branch in a separate worktree so the
+user can keep working in their checkout. After a successful preview,
+use the same remote, ref and credentials for the real push. Omit both
+`--dry-run` and `--no-verify` so the normal pre-push hooks run. Open the PR
+with `gh pr create` and report its returned URL. A preview tests Git's
+connection. The actual push and PR creation each need permission in the
+chat and can still fail.
+
+If the harness denies an operation, honor the denial across tools. Finish
+the draft locally if possible. Give its branch or file and one next action
+for the failed step, such as "Allow this chat to push branch `avoozl-setup`,
+then tell me to retry." If the branch is on GitHub but PR creation failed,
+give the compare link to open the PR. On retry, reuse the branch and look
+for the PR again.

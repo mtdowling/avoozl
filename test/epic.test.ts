@@ -1,0 +1,1029 @@
+import type { HostResult } from "../src/host.ts";
+import { integrate } from "../src/integration.ts";
+import { checkboxEdits } from "../src/progress.ts";
+import type { Evidence } from "../src/state.ts";
+import { handoff } from "../src/handoff.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { GitHub, type PullFact } from "../src/github.ts";
+import { git, loadApproved, mergedEpics } from "../src/source.ts";
+import { compile, epicRoots, revision } from "../src/plan.ts";
+import { policy } from "../src/policy.ts";
+import { runPass, type Context } from "../src/pass.ts";
+import { Contention, Ledger } from "../src/state.ts";
+import { heartbeat, performance } from "../src/health.ts";
+import type { Destination } from "../src/policy.ts";
+
+const slug = "test/sdk",
+  now = "2026-01-01T12:00:00.000Z";
+const markdown = [
+  "---",
+  "repo: sdk",
+  "---",
+  "# Mapping",
+  "## Tasks",
+  "- [ ] `design` Define union mapping",
+  "  - Review the mapping.",
+  "- [ ] `build` Build the mapping (**PARALLEL**)",
+  "  - [ ] `generate` Generate unions",
+  "    - The generator emits a union.",
+  "  - [ ] `fixtures` Write fixtures",
+  "    - Fixtures compile.",
+  "- [ ] `release` Authorize release (**MANUAL**)",
+  "  - The owner signs the release.",
+].join("\n");
+const folder = {
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: { "mapping.md": markdown },
+};
+const settings = policy({
+  specsPath: "specs",
+  specsBranch: "main",
+  runner: "driver",
+  repositories: {
+    sdk: {
+      repository: slug,
+      base: "main",
+      checks: ["test"],
+      reviews: 0,
+      landing: "auto",
+    },
+  },
+  tasks: { design: { landing: "human", reviews: 1 } },
+  unattended: true,
+});
+type Ticket = NonNullable<ReturnType<GitHub["trackingIssue"]>>;
+class Forge extends GitHub {
+  branches = new Map([["main", "base"]]);
+  commits = new Map([
+    [
+      "base",
+      {
+        sha: "base",
+        tree: { sha: "tree" },
+        parents: [] as { sha: string }[],
+        message: "",
+      },
+    ],
+  ]);
+  tickets: Ticket[] = [];
+  pulls = new Map<string, PullFact>();
+  comments: { body: string; id: number; user: { login: string } }[] = [];
+  serial = 0;
+  lostIssue = false;
+  race?: () => void;
+  override ref(_repo: string, name: string) {
+    return this.branches.get(name) ?? null;
+  }
+  override commit(_repo: string, sha: string) {
+    return this.commits.get(sha)!;
+  }
+  override newCommit(
+    _repo: string,
+    tree: string,
+    parents: string[],
+    message: string,
+  ) {
+    const sha = String(++this.serial);
+    this.commits.set(sha, {
+      sha,
+      tree: { sha: tree },
+      parents: parents.map((sha) => ({ sha })),
+      message,
+    });
+    return sha;
+  }
+  override createRef(_repo: string, name: string, sha: string) {
+    if (this.branches.has(name)) throw Error("HTTP 422");
+    this.branches.set(name, sha);
+  }
+  override api<T>(endpoint: string, method = "GET", input?: unknown): T {
+    if (method === "GET" && /\/issues\/\d+$/.test(endpoint))
+      return structuredClone(
+        this.tickets[Number(endpoint.split("/").at(-1)) - 1],
+      ) as T;
+    const body = input as { sha: string; body: string };
+    if (endpoint.includes("/git/refs/heads/")) {
+      this.race?.();
+      const branch = endpoint.split("/git/refs/heads/")[1];
+      if (this.commit("", body.sha).parents[0].sha !== this.ref("", branch))
+        throw Error("HTTP 422");
+      this.branches.set(branch, body.sha);
+      return null as T;
+    }
+    if (endpoint.endsWith("comments") && method === "POST") {
+      this.comments.push({ id: 1, user: { login: "driver" }, body: body.body });
+      return null as T;
+    }
+    if (endpoint.includes("/comments/") && method === "PATCH") {
+      this.comments[0].body = body.body;
+      return null as T;
+    }
+    throw Error(endpoint);
+  }
+  override list<T>(endpoint: string): T[] {
+    if (endpoint.endsWith("/events")) return [];
+    if (endpoint.endsWith("/comments")) return this.comments as T[];
+    const prefix = endpoint.split("/git/matching-refs/heads/")[1];
+    assert.ok(prefix);
+    return [...this.branches.keys()]
+      .filter((b) => b.startsWith(prefix))
+      .map((b) => ({ ref: "refs/heads/" + b })) as T[];
+  }
+  override writer() {
+    return true;
+  }
+  override trackingIssue(_repo: string, marker: string, known?: number) {
+    return structuredClone(
+      known
+        ? this.tickets[known - 1]
+        : this.tickets.find((t) => t.body?.split("\n").includes(marker)),
+    );
+  }
+  override openIssue(
+    _repo: string,
+    title: string,
+    body: string,
+    assignees: string[],
+  ) {
+    const t = {
+      number: this.tickets.length + 1,
+      state: "open",
+      body,
+      user: { login: "driver" },
+      assignees: assignees.map((login) => ({ login })),
+      labels: [],
+      html_url: title,
+    };
+    this.tickets.push(t);
+    if (this.lostIssue) {
+      this.lostIssue = false;
+      throw Error("lost issue response");
+    }
+    return t;
+  }
+  override updateIssue(
+    _repo: string,
+    id: number,
+    fields: Record<string, unknown>,
+  ) {
+    return Object.assign(this.tickets[id - 1], fields);
+  }
+  override compare() {
+    return true;
+  }
+  override strictBase() {
+    return true;
+  }
+  override observe(
+    _d: Destination,
+    b: string,
+    _start?: string,
+    _binding?: Parameters<GitHub["observe"]>[3],
+  ) {
+    return this.pulls.get(b) ?? null;
+  }
+  override merge(_d: Destination, p: PullFact) {
+    p.merged = now;
+    p.contained = true;
+    p.commit = "landed-" + p.head;
+    p.open = false;
+  }
+}
+function setup() {
+  const hub = new Forge(),
+    plan = compile("mapping", [folder]),
+    approval = {
+      sha: "approved",
+      actor: "owner",
+      via: "merged PR",
+      revision: revision(folder),
+      pull: 11,
+      at: now,
+    };
+  assert.deepEqual(plan.diagnostics, []);
+  const c: Context = {
+    repo: slug,
+    hub,
+    ledger: new Ledger(hub, slug, "mapping"),
+    policy: settings,
+    plan,
+    approvals: { mapping: approval },
+    tip: "base",
+    login: "driver",
+    now,
+    session: "one",
+    land: "*",
+    manual: {},
+  };
+  return { c, hub };
+}
+function pull(id: string, over: Partial<PullFact> = {}): PullFact {
+  return {
+    number: 11,
+    url: "https://example.invalid/pull/11",
+    head: "head-" + id,
+    created: now,
+    merged: null,
+    commit: null,
+    incorporated: true,
+    contained: false,
+    open: true,
+    draft: false,
+    missing: [],
+    failed: [],
+    sources: [],
+    reviewed: true,
+    reviewers: [],
+    changes: false,
+    queueAt: null,
+    startAt: null,
+    finishAt: null,
+    reviewAt: null,
+    ...over,
+  };
+}
+const branch = (id: string) => `avoozl/mapping/${id}`;
+test("a second harness recovers an issue, respects the active claim and releases parallel tasks after a missed merge", () => {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    publicationTask: "release",
+    integrations: {
+      sdk: {
+        ...settings.repositories.sdk,
+        base: "stable",
+        checks: ["ci"],
+        landing: "human",
+      },
+    },
+  };
+  hub.lostIssue = true;
+  assert.throws(() => runPass(c, true), /lost issue/);
+  const first = runPass(c, true);
+  assert.deepEqual(
+    first.assignments.map((a) => a.task),
+    ["design"],
+  );
+  assert.equal(hub.tickets.length, 2);
+  assert.equal(first.publication?.authorized, false);
+  const other = { ...c, session: "two" };
+  assert.deepEqual(runPass(other, true).assignments, []);
+  hub.tickets[1].state = "closed";
+  assert.equal(runPass(other, false).rows[1].phase.kind, "prerequisites");
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      merged: now,
+      contained: true,
+      commit: "merged-design",
+      missing: ["test"],
+    }),
+  );
+  assert.equal(runPass(other, true).rows[0].phase.kind, "conflict");
+  hub.pulls.get(branch("design"))!.missing = [];
+  const next = runPass(other, true);
+  assert.deepEqual(
+    next.assignments.map((a) => a.task),
+    ["generate", "fixtures"],
+  );
+  assert.equal(next.assignments[0].prerequisites[0].commit, "merged-design");
+  for (const a of next.assignments) hub.pulls.set(a.branch, pull(a.task));
+  hub.branches.set("stable", "stable-base");
+  const finalPull = pull("integrate", { head: "base", missing: ["ci"] });
+  hub.pulls.set("main", finalPull);
+  runPass(other, true);
+  assert.equal(runPass(other, true).waits[0].phase.kind, "checks");
+  const overdue = runPass({ ...other, now: "2026-01-01T13:00:00.000Z" }, true);
+  assert.equal(overdue.waits[0].notice, "checks stalled");
+  assert.match(hub.comments[0].body, /integrate test\/sdk:stable/);
+  Object.assign(finalPull, {
+    missing: [],
+    contained: true,
+    merged: now,
+    commit: "integrated",
+  });
+  assert.equal(runPass(other, true).rows.at(-1)?.phase.kind, "manual");
+  c.plan.tasks.at(-1)!.checked = true;
+  c.manual.release = {
+    task: "release",
+    repository: slug,
+    url: "proof",
+    head: "sign",
+    commit: "sign",
+    at: "2025-12-31T12:00:00Z",
+  };
+  const premature = runPass(c, true);
+  assert.equal(premature.publication?.authorized, false);
+  assert.equal(premature.rows.at(-1)?.phase.kind, "manual");
+  c.manual.release.at = now;
+  assert.equal(runPass(c, true).done, true);
+  assert.ok(hub.tickets.every((t) => t.state === "closed"));
+  assert.equal(runPass(c, false).done, true);
+});
+test("lost dispatch is looked up and bound once; a lease timeout cannot replace the run", () => {
+  const { c } = setup();
+  let count = 0;
+  delete c.session;
+  c.worker = {
+    call(op) {
+      if (op === "dispatch") {
+        count++;
+        throw Error("lost dispatch reply");
+      }
+      return { state: "accepted", id: "original" };
+    },
+  };
+  assert.equal(runPass(c, true).rows[0].phase.kind, "dispatch-unknown");
+  c.now = "2026-01-03T12:00:00.000Z";
+  assert.equal(runPass(c, true).rows[0].phase.kind, "running");
+  assert.equal(count, 1);
+  assert.equal(c.ledger.read().state.tasks.design.attempt?.run, "original");
+});
+test("handoff recovers a checked legacy task after its claim branch was cleaned up", () => {
+  const { c, hub } = setup();
+  c.plan.tasks[0].checked = true;
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { merged: now, contained: true, commit: "landed" }),
+  );
+  const pass = runPass(c, true);
+  assert.equal(pass.rows[0].artifact?.commit, "landed");
+  assert.ok(
+    pass.assignments.every((a) => a.prerequisites[0].commit === "landed"),
+  );
+  assert.equal(hub.ref(slug, branch("design")), null);
+});
+test("concurrent journal compare-and-swap rejects the stale writer", () => {
+  const { c } = setup();
+  const a = c.ledger.read();
+  c.ledger.save(a, a.state, "base");
+  const both = c.ledger.read();
+  c.ledger.save(both, { ...both.state, paused: true }, "base");
+  assert.throws(() => c.ledger.save(both, both.state, "base"), Contention);
+  assert.equal(c.ledger.read().state.paused, true);
+});
+test("one failed repair opens one incident and read-only passes leave Git untouched", () => {
+  const { c, hub } = setup();
+  const untouched = hub.serial;
+  runPass(c, false);
+  assert.equal(hub.serial, untouched);
+  runPass(c, true);
+  const pr = pull("design", { failed: ["test"] });
+  hub.pulls.set(branch("design"), pr);
+  runPass(c, true);
+  pr.head = "repair-head";
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair-failed");
+  assert.match(row.phase.next, /head-design and repair-head/);
+  runPass(c, true);
+  assert.equal(hub.comments.length, 1);
+  assert.equal(heartbeat(now, "2026-01-01T12:19:00Z", settings).overdue, false);
+  assert.equal(heartbeat(now, "2026-01-01T12:20:00Z", settings).overdue, true);
+});
+test("approval reads real Git history; progress cannot approve a material edit", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "avoozl-authority-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  git(root, ["init", "-b", "main"]);
+  git(root, ["config", "user.name", "Tester"]);
+  git(root, ["config", "user.email", "tester@example.invalid"]);
+  mkdirSync(join(root, "specs"));
+  function commit(text: string) {
+    writeFileSync(join(root, "specs/mapping.md"), text);
+    git(root, ["add", "."]);
+    git(root, ["commit", "-qm", "Update spec"]);
+    return git(root, ["rev-parse", "HEAD"]).trim();
+  }
+  const allowed = new Set<string>(),
+    first = commit(markdown);
+  allowed.add(first);
+  const hub = new Forge();
+  const merged = (sha: string) => ({
+    sha,
+    at: now,
+    number: 93,
+    merger: { login: "repo-maintainer", type: "User" },
+    head: sha,
+    commits: 1,
+  });
+  hub.mergedPull = (_r, sha) => (allowed.has(sha) ? merged(sha) : null);
+  const read = () => {
+    hub.branches.set("main", git(root, ["rev-parse", "HEAD"]).trim());
+    return loadApproved(root, slug, settings, "mapping", hub);
+  };
+  const facts = read();
+  const discover = () => mergedEpics(root, slug, settings, hub);
+  assert.deepEqual(discover(), ["mapping"]);
+  assert.equal(facts.approvals.mapping?.sha, first);
+  hub.commits.set(first, { ...hub.commits.get("base")!, sha: first });
+  assert.deepEqual(
+    runPass(
+      { ...setup().c, ...facts, hub, ledger: new Ledger(hub, slug, "mapping") },
+      true,
+    ).assignments.map((a) => a.task),
+    ["design"],
+  );
+  assert.deepEqual(hub.tickets[0].assignees, []);
+  const edited = markdown.replace(
+    "Review the mapping.",
+    "Review the altered mapping.",
+  );
+  commit(edited);
+  allowed.add(commit(edited.replace("[ ] `design`", "[x] `design`")));
+  assert.equal(read().approvals.mapping, null);
+  assert.deepEqual(discover(), ["mapping"]); // Keep reporting a previously started epic.
+  hub.branches.delete("avoozl-run/mapping");
+  assert.deepEqual(discover(), []);
+  commit(markdown);
+  assert.equal(read().approvals.mapping?.sha, first);
+  const signed = commit(markdown.replace("[ ] `release`", "[x] `release`"));
+  allowed.add(signed);
+  assert.equal(read().manual.release.commit, signed);
+  const bumped = commit(edited),
+    end = commit(edited.replace("[ ] `design`", "[x] `design`"));
+  const rebased = {
+    ...merged(end),
+    commits: 2,
+    merger: { login: "merge-queue[bot]", type: "Bot" },
+  };
+  hub.mergedPull = (_r, sha) =>
+    sha === bumped || sha === end ? rebased : null;
+  assert.equal(read().approvals.mapping?.sha, end);
+  assert.deepEqual(discover(), ["mapping"]);
+  git(root, ["switch", "-c", "spec/progress"]);
+  commit(edited.replace("[ ] `release`", "[x] `release`"));
+  git(root, ["switch", "main"]);
+  git(root, [
+    "merge",
+    "--no-ff",
+    "-m",
+    "Merge the progress PR",
+    "spec/progress",
+  ]);
+  assert.equal(read().approvals.mapping?.sha, end);
+  assert.deepEqual(discover(), ["mapping"]);
+});
+
+test("the real GitHub reader binds each required role and check to the same head and verifies the pre-merge base", () => {
+  const hub = new GitHub(),
+    head = "candidate",
+    dest = policy({
+      ...settings,
+      tasks: {},
+      repositories: {
+        sdk: {
+          ...settings.repositories.sdk,
+          reviews: 2,
+          reviewRoles: { language: ["lang"], correctness: ["perf"] },
+        },
+      },
+    }).repositories.sdk;
+  const pr = {
+    number: 17,
+    head: { ref: "work", sha: head, repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    state: "closed",
+    merged: true,
+    merged_at: now,
+    merge_commit_sha: "merge",
+    created_at: now,
+    html_url: "pr",
+    draft: false,
+    user: { login: "author" },
+    requested_reviewers: [],
+  };
+  let checkSha = head,
+    reviewSha = head,
+    reviewState = "APPROVED",
+    conclusion = "success",
+    previous = "before";
+  hub.api = <T>(path: string) => {
+    assert.ok(path.endsWith("/pulls/17"));
+    return pr as T;
+  };
+  hub.list = <T>(endpoint: string) => {
+    const rows = endpoint.includes("/pulls?")
+      ? [pr]
+      : endpoint.includes("check-runs")
+        ? [
+            {
+              name: "test",
+              head_sha: checkSha,
+              id: 137,
+              status: "completed",
+              conclusion,
+              completed_at: now,
+            },
+          ]
+        : endpoint.endsWith("/reviews/2/comments")
+          ? [{ id: 42 }]
+          : endpoint.endsWith("/reviews")
+            ? ["lang", "perf"].map((login, i) => ({
+                id: i + 1,
+                user: { login },
+                commit_id: login === "perf" ? reviewSha : head,
+                state: login === "perf" ? reviewState : "APPROVED",
+                submitted_at: now,
+              }))
+            : [];
+    return rows as T[];
+  };
+  hub.ref = () => "current";
+  hub.writer = () => true;
+  hub.compare = (_repo, a) => a !== "unseen-base";
+  hub.commit = () => ({
+    sha: "merge",
+    message: "",
+    tree: { sha: "tree" },
+    parents: [{ sha: previous }],
+  });
+  const read = () => hub.observe(dest, "work", "start")!;
+  assert.equal(read().reviewed, true);
+  assert.equal(read().reviewEvidence?.length, 2);
+  assert.equal(read().contained, true);
+  checkSha = "old";
+  assert.deepEqual(read().missing, ["test"]);
+  reviewSha = "old";
+  assert.equal(read().reviewed, false);
+  checkSha = head;
+  conclusion = "failure";
+  reviewState = "CHANGES_REQUESTED";
+  assert.deepEqual(read().sources, [
+    {
+      kind: "check",
+      name: "test",
+      head,
+      url: `https://github.com/${slug}/runs/137`,
+    },
+    {
+      kind: "review",
+      name: "perf",
+      head: "old",
+      url: "pr#pullrequestreview-2",
+      comments: ["pr#discussion_r42"],
+    },
+  ]);
+  previous = "unseen-base";
+  assert.equal(read().incorporated, false);
+});
+test("a planned spec may be written by an earlier task, and executing a linked child alone cannot bypass the parent", () => {
+  const parent = {
+    ...folder,
+    files: {
+      "mapping.md":
+        "# Mapping\n## Tasks\n- [ ] `write` Write component design\n  - A reviewer can read it.\n- [ ] `execute` Execute [child](child.md)\n",
+    },
+  };
+  const initial = compile("mapping", [parent]);
+  assert.deepEqual(initial.diagnostics, []);
+  assert.equal(initial.tasks.find((t) => t.id === "execute")?.linked, "child");
+  const child = {
+    ...folder,
+    name: "child",
+    files: {
+      "child.md":
+        "# Child\n## Tasks\n- [ ] `implement` Implement it\n  - It passes.\n",
+    },
+  };
+  assert.deepEqual(
+    compile("mapping", [parent, child]).tasks.find((t) => t.id === "implement")
+      ?.requires,
+    ["write"],
+  );
+  assert.ok(
+    compile("child", [parent, child]).diagnostics.some(
+      (d) => d.code === "epic.parent",
+    ),
+  );
+});
+
+test("explicit non-start allows one retry after ten minutes and never restarts on unknown", () => {
+  const { c } = setup();
+  delete c.session;
+  let sends = 0;
+  let lookup: "unknown" | "not-started" = "unknown";
+  c.worker = {
+    call(op) {
+      if (op === "dispatch") {
+        sends++;
+        return { state: "unknown" };
+      }
+      return { state: lookup };
+    },
+  };
+  runPass(c, true);
+  c.now = "2026-01-01T12:10:00Z";
+  runPass(c, true);
+  assert.equal(sends, 1);
+  lookup = "not-started";
+  runPass(c, true);
+  assert.equal(sends, 2);
+  c.now = "2026-01-01T14:10:00Z";
+  runPass(c, true);
+  assert.equal(sends, 2);
+});
+test("a paused local session releases the recorded lease and the next owner resumes the same branch", () => {
+  const { c, hub } = setup();
+  const a = runPass(c, true).assignments[0];
+  hub.branches.set(a.branch, "base");
+  handoff(c, "pause");
+  assert.deepEqual(runPass({ ...c, session: "other" }, true).assignments, []);
+  assert.equal(handoff(c, "release").tasks[0].lease?.released, true);
+  hub.tickets[0].assignees = [{ login: "other" }];
+  hub.tickets[0].labels = [{ name: "avoozl:stopped" }];
+  assert.throws(() => handoff(c, "resume"), /stop labels/);
+  hub.tickets[0].labels = [];
+  handoff(c, "resume");
+  const next = runPass({ ...c, session: "other" }, true).assignments[0];
+  assert.equal(next.branch, a.branch);
+  assert.equal(next.start, a.start);
+  assert.notEqual(next.attempt, a.attempt);
+  assert.ok(next.lease.endsWith("/2"));
+});
+
+test("progress PR edits preserve approved prose and leave human sign-off to the owner", () => {
+  const folders = new Map([[folder.name, folder]]),
+    plan = compile("mapping", [folder]);
+  const edits = checkboxEdits(
+    folders,
+    plan,
+    new Set(["design", "generate", "fixtures", "release"]),
+    "specs",
+    () => "100644",
+  );
+  assert.equal(edits[0].path, "specs/mapping.md");
+  assert.match(edits[0].content, /\[x\] `build`/);
+  assert.match(edits[0].content, /\[ \] `release`/);
+  assert.equal(
+    revision(folder),
+    revision({ ...folder, files: { "mapping.md": edits[0].content } }),
+  );
+});
+test("final integration retains the first merge during a partial multi-repository landing", () => {
+  const { c, hub } = setup();
+  const [assignment] = runPass(c, true).assignments;
+  const state = c.ledger.read().state;
+  const repos = ["one", "two"];
+  const p = policy({
+    ...settings,
+    repositories: Object.fromEntries(
+      repos.map((k) => [
+        k,
+        { repository: `team/${k}`, base: "develop", checks: ["ci"] },
+      ]),
+    ),
+    integrations: Object.fromEntries(
+      repos.map((k) => [
+        k,
+        { base: "main", checks: ["final-ci"], landing: "human" },
+      ]),
+    ),
+  });
+  const done = new Map<string, Evidence>();
+  state.tasks = {};
+  for (const key of repos) {
+    const dest = p.repositories[key];
+    const proof = {
+      task: key,
+      head: "task-" + key,
+      repository: dest.repository,
+      commit: "merged-" + key,
+      url: "url",
+      at: now,
+    };
+    done.set(key, proof);
+    state.tasks[key] = {
+      finished: proof,
+      attempt: {
+        assignment: { ...assignment, task: key, destination: dest },
+        session: "one",
+        host: "local",
+      },
+    };
+  }
+  hub.ref = (repo, base) => (base === "develop" ? "frozen-" + repo : "main");
+  hub.observe = (d) => {
+    const key = d.repository.split("/")[1];
+    return pull(key, {
+      head: "frozen-" + d.repository,
+      merged: key === "one" || second ? now : null,
+      commit: "final-" + key,
+      contained: true,
+    });
+  };
+  let second = false;
+  const first = integrate(hub, p, state, done, true, () => {});
+  assert.deepEqual(
+    first.map((e) => e.state),
+    ["merged", "ready"],
+  );
+  second = true;
+  const all = integrate(hub, p, state, done, true, () => {});
+  assert.deepEqual(
+    all.map((e) => e.state),
+    ["merged", "merged"],
+  );
+  assert.equal(state.integrated?.one.commit, "final-one");
+});
+
+test("discovery enrolls root task specs and leaves linked children under their parent", () => {
+  const parent = {
+    name: "parent",
+    flat: true,
+    exists: true,
+    files: {
+      "parent.md": "## Tasks\n- [ ] `phase` Deliver [mapping](mapping.md)",
+    },
+  };
+  const prose = {
+    name: "notes",
+    flat: true,
+    exists: true,
+    files: { "notes.md": "# Proposal" },
+  };
+  assert.deepEqual(epicRoots([folder, prose, parent]), ["parent"]);
+});
+
+test("GitHub requires a merged PR on the intended branch; human sign-off survives a queue merge", () => {
+  const hub = new GitHub();
+  hub.list = <T>(path: string) =>
+    (path.endsWith("/reviews")
+      ? [
+          {
+            user: { login: "reviewer", type: "User" },
+            commit_id: "proposal",
+            submitted_at: now,
+            state: "APPROVED",
+          },
+        ]
+      : [{ number: 4 }]) as T[];
+  const pr = {
+    merged: false,
+    merged_at: now,
+    merge_commit_sha: "landed",
+    base: { ref: "main", repo: { full_name: slug } },
+    head: { sha: "proposal" },
+    commits: 2,
+    merged_by: { login: "queue[bot]", type: "Bot" },
+  };
+  hub.api = <T>() => pr as T;
+  assert.equal(hub.mergedPull(slug, "landed", "main"), null);
+  pr.merged = true;
+  assert.equal(hub.mergedPull(slug, "landed", "other"), null);
+  const landed = hub.mergedPull(slug, "landed", "main")!;
+  hub.writer = () => false;
+  assert.equal(hub.manualSigner(slug, landed, [], "driver"), false);
+  hub.writer = () => true;
+  assert.equal(hub.manualSigner(slug, landed, [], "driver"), true);
+  assert.equal(
+    hub.manualSigner(slug, landed, ["release-owner"], "driver"),
+    false,
+  );
+});
+
+test("an unindexed merge hint needs the exact landed SHA and destination", () => {
+  const hub = new GitHub();
+  const pr = {
+    number: 7,
+    merged: true,
+    merged_at: now,
+    merge_commit_sha: "landed",
+    base: { ref: "main", repo: { full_name: slug } },
+    head: { sha: "reviewed" },
+  };
+  hub.list = <T>(path: string) =>
+    (path.includes("state=closed") ? [pr] : []) as T[];
+  hub.api = <T>() => pr as T;
+  assert.equal(hub.mergedPull(slug, "landed", "main", 7)?.number, 7);
+  assert.equal(
+    hub.mergedPull(slug, "landed", "main", undefined, true)?.number,
+    7,
+  );
+  assert.equal(hub.mergedPull(slug, "forged", "main", 7), null);
+  assert.equal(hub.mergedPull(slug, "landed", "other", 7), null);
+});
+
+test("personal GitHub writers pick up scoped work and equal session names stay separate", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, runner: "", unattended: false };
+  c.login = "alice";
+  c.mine = true;
+  assert.deepEqual(runPass(c, true).assignments, []);
+  hub.tickets[1].assignees = [{ login: "Bob" }];
+  const bob = { ...c, login: "bob" };
+  assert.deepEqual(
+    runPass({ ...bob, destination: "team/other" }, true).assignments,
+    [],
+  );
+  assert.deepEqual(runPass({ ...c, mine: false }, true).assignments, []);
+  const [work] = runPass(bob, true).assignments;
+  assert.equal(work.task, "design");
+  assert.equal(runPass(c, false).rows[0].claim?.actor, "bob");
+  assert.deepEqual(runPass(c, true).assignments, []);
+  handoff(bob, "pause");
+  assert.equal(handoff(c, "release").tasks[0].lease?.released, false);
+  assert.equal(handoff(bob, "release").tasks[0].lease?.released, true);
+});
+
+test("local pickup checks repository access and managed mode checks its service identity", () => {
+  const { c, hub } = setup();
+  hub.writer = () => false;
+  assert.throws(() => runPass({ ...c, login: "reader" }, true), /write access/);
+  assert.throws(
+    () =>
+      runPass(
+        {
+          ...c,
+          login: "writer",
+          session: undefined,
+          worker: {
+            call: () => {
+              throw Error("unexpected");
+            },
+          },
+        },
+        true,
+      ),
+    /managed operations/i,
+  );
+  assert.equal(c.ledger.read().sha, null);
+});
+
+test("a local landing instruction applies to its own ready PR after required checks", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  delete c.land;
+  const [work] = runPass(c, true).assignments;
+  const pr = pull(work.task);
+  hub.pulls.set(work.branch, pr);
+  const waiting = runPass(c, true).rows[0];
+  assert.equal(waiting.phase.kind, "human-merge");
+  assert.equal(waiting.pullUrl, pr.url);
+  assert.equal(pr.merged, null);
+  const land = { ...c, land: work.task };
+  runPass({ ...land, login: "other" }, true);
+  assert.equal(pr.merged, null);
+  pr.reviewed = false;
+  assert.equal(runPass(land, true).rows[0].phase.kind, "human-review");
+  pr.reviewed = true;
+  pr.missing = ["test"];
+  assert.equal(runPass(land, true).rows[0].phase.kind, "checks");
+  pr.missing = [];
+  runPass(land, true);
+  assert.ok(pr.merged);
+  assert.equal(runPass(land, true).assignments.length, 2);
+});
+
+test("an external runner can request a human decision and report the destination PR", () => {
+  const { c, hub } = setup();
+  delete c.session;
+  let status: HostResult = {
+    state: "accepted",
+    id: "run-1",
+    wait: "human",
+    detail: "Review the proposed mapping.",
+  };
+  const dispatches: string[] = [];
+  c.worker = {
+    call(operation, assignment, run) {
+      if (operation === "dispatch") {
+        dispatches.push(assignment.task);
+        return {
+          state: "accepted",
+          id: assignment.task === "design" ? "run-1" : assignment.attempt,
+        };
+      }
+      assert.equal(operation, "lookup");
+      assert.equal(run, "run-1");
+      return status;
+    },
+  };
+  runPass(c, true);
+  const blocked = runPass(c, true);
+  assert.equal(blocked.rows[0].phase.kind, "human-host");
+  assert.equal(blocked.rows[0].phase.next, status.detail);
+  assert.equal(blocked.rows[1].phase.kind, "prerequisites");
+  status = { state: "failed", detail: "Inspect the existing run." };
+  assert.equal(runPass(c, true).rows[0].phase.kind, "configuration");
+  const pullUrl = `https://github.com/${slug}/pull/11`;
+  status = { state: "accepted", id: "run-1", pullUrl };
+  const pr = pull("design", { url: pullUrl });
+  hub.published = (_dest, url) => {
+    assert.equal(url, pullUrl);
+    return { number: 11, repo: slug, branch: "work/design", head: pr.head };
+  };
+  hub.observe = (_dest, b, _start?, binding?) =>
+    b === branch("design") && binding ? pr : null;
+  hub.commit = (_repo, sha) =>
+    hub.commits.get(sha) ?? {
+      sha,
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: "",
+    };
+  hub.commits.set(pr.head, {
+    sha: pr.head,
+    tree: { sha: "tree" },
+    parents: [{ sha: "base" }],
+    message: "work",
+  });
+  assert.equal(runPass(c, true).rows[0].phase.kind, "human-merge");
+  Object.assign(pr, { merged: now, contained: true, commit: "landed" });
+  const next = runPass(c, true);
+  assert.equal(next.rows[0].phase.kind, "done");
+  assert.deepEqual(dispatches.sort(), ["design", "fixtures", "generate"]);
+});
+
+test("a resumed worker receives each new review once on the same PR", () => {
+  const { c, hub } = setup();
+  const received: unknown[] = [];
+  delete c.session;
+  c.worker = {
+    call(operation, _assignment, run, feedback) {
+      if (operation === "repair") {
+        assert.equal(run, "original");
+        received.push(feedback?.sources);
+      }
+      return { state: "accepted", id: "original" };
+    },
+  };
+  runPass(c, true);
+  const pr = pull("design", { changes: true, reviewed: false });
+  const review = {
+    kind: "review" as const,
+    name: "reviewer",
+    head: "older",
+    url: pr.url + "#pullrequestreview-1",
+  };
+  pr.sources = [review];
+  hub.pulls.set(branch("design"), pr);
+  const inspect = () => runPass(c, true).rows[0];
+  assert.deepEqual(inspect().feedback, [review]);
+  assert.equal(inspect().phase.kind, "repair");
+  assert.deepEqual(received, [[review]]);
+  pr.head = "updated";
+  pr.incorporated = false;
+  assert.equal(inspect().phase.kind, "base-update");
+  pr.incorporated = true;
+  pr.missing = ["test"];
+  assert.equal(inspect().phase.kind, "checks");
+  pr.missing = [];
+  assert.equal(inspect().phase.owner, "reviewer");
+  assert.equal(inspect().phase.kind, "human-review");
+  const again = {
+    ...review,
+    head: pr.head,
+    url: pr.url + "#pullrequestreview-2",
+  };
+  pr.sources = [again];
+  assert.equal(inspect().phase.kind, "repair");
+  assert.deepEqual(received, [[review], [again]]);
+  assert.equal(inspect().pullUrl, pr.url);
+});
+
+test("ten-landing windows report observed waits and exclude missing samples", () => {
+  const { c } = setup();
+  runPass(c, true);
+  const journal = c.ledger.read().state;
+  const template = journal.tasks.design;
+  journal.tasks = {};
+  const at = (n: number) => new Date(Date.parse(now) + n * 60000).toISOString();
+  for (let i = 0; i < 20; i++) {
+    const id = String(i),
+      start = i * 50,
+      wait = i < 10 ? 12 : 4;
+    journal.tasks[id] = {
+      ...template,
+      ready: at(start),
+      firstDispatch: at(start + wait),
+      finished: {
+        task: id,
+        repository: slug,
+        head: id,
+        commit: id,
+        url: "pr",
+        at: at(start + 40),
+      },
+      history:
+        i === 19
+          ? []
+          : [
+              {
+                kind: "checks",
+                since: at(start + wait),
+                end: at(start + wait * 2),
+              },
+            ],
+    };
+  }
+  const { recent, previous } = performance(journal, settings)[0].waitWindows;
+  assert.deepEqual(recent.readyToDispatch, { samples: 10, medianMinutes: 4 });
+  assert.deepEqual(previous.checks, { samples: 10, medianMinutes: 12 });
+  assert.deepEqual(recent.checks, { samples: 9, medianMinutes: 4 });
+  assert.deepEqual(recent.review, { samples: 0, medianMinutes: null });
+});

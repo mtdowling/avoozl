@@ -1,95 +1,49 @@
 {
   "name": "avoozl",
+  "version": "0.2.2",
+  "description": "Land approved Markdown epics with GitHub checks and coding agents.",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.18"
-  },
-  "scripts": {
-    "build": "npm run build:kirocrew-app",
-    "build:kirocrew-app": "node scripts/bundle/build-kirocrew-app.ts",
-    "build:hosts": "node scripts/bundle/build-hosts.ts",
-    "check:hosts": "node scripts/bundle/build-hosts.ts --check",
-    "postinstall": "node src/app/cli/postinstall.mjs",
-    "prepack": "npm run build",
-    "pretest": "node scripts/check/check-no-images.ts && npm run check:hosts && npm run build",
-    "workspace": "node cli.ts",
-    "test": "node scripts/test/run-tests.ts",
-    "test:map": "node scripts/test/build-test-map.ts",
-    "test:times": "node scripts/test/build-test-times.ts",
-    "pretest:ci": "npm run check:hosts && npm run build",
-    "test:ci": "node scripts/test/run-tests.ts --ui",
-    "test:changed": "node scripts/test/run-tests.ts --changed",
-    "pack:smoke": "node scripts/check/pack-smoke.ts",
-    "test:ui": "node --test --test-timeout=60000 hosts/kirocrew/ui/test/*.test.ts",
-    "kit:docs": "node scripts/kit/scenarios-doc.ts",
-    "docs:screenshots": "node scripts/docs/screenshots.ts",
-    "dup": "node scripts/check/dup.ts",
-    "dup:changed": "node scripts/check/dup.ts --changed",
-    "nocheck": "node scripts/check/nocheck.ts",
-    "format": "biome format --write",
-    "format:check": "biome format",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "typecheck:ui": "tsc --noEmit -p hosts/kirocrew/ui/tsconfig.json"
-  },
-  "dependencies": {
-    "react": "^19.3.1"
-  },
-  "version": "0.1.0",
-  "description": "Approve a spec; Avoozl runs it with coding agents, checks each commit itself, and lands it.",
-  "license": "MIT",
-  "bin": {
-    "avoozl": "cli.mjs"
-  },
-  "files": [
-    "cli.mjs",
-    "cli.ts",
-    "src/",
-    "examples/",
-    "prompts/",
-    "README.md",
-    "LICENSE",
-    "THIRD_PARTY_NOTICES.md",
-    "docs/content-rules.md",
-    "docs/plugins.md",
-    "docs/epic-context.md",
-    "hosts/kirocrew/",
-    "!src/**/test/",
-    "!src/**/*.test.mjs",
-    "!src/**/*.test.ts",
-    "!hosts/kirocrew/ui/test/"
-  ],
-  "devDependencies": {
-    "@biomejs/biome": "2.6.8",
-    "@tailwindcss/vite": "4.3.3",
-    "@tanstack/query-core": "5.96.0",
-    "@tanstack/react-query": "5.96.0",
-    "@types/node": "^22.20.5",
-    "@types/react": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "clsx": "2.1.1",
-    "framer-motion": "12.40.0",
-    "html-parse-stringify": "4.0.1",
-    "i18next": "26.4.4",
-    "jscpd": "4.3.0",
-    "lucide-react": "1.7.0",
-    "motion-dom": "12.40.0",
-    "motion-utils": "12.39.0",
-    "prismjs": "1.30.0",
-    "react-dom": "19.3.1",
-    "react-dom18": "npm:react-dom@18.3.1",
-    "react-i18next": "17.0.11",
-    "react18": "npm:react@18.3.1",
-    "tailwind-merge": "3.6.0",
-    "tailwindcss": "4.3.3",
-    "tw-animate-css": "1.4.0",
-    "typescript": "^7.0.2",
-    "use-sync-external-store": "1.6.0",
-    "vite": "^8.3.7",
-    "void-elements": "3.1.0"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mtdowling/avoozl.git"
   },
-  "homepage": "https://github.com/mtdowling/avoozl#readme"
+  "homepage": "https://github.com/mtdowling/avoozl#readme",
+  "bin": {
+    "avoozl": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "skill/",
+    "pilot/",
+    "docs/"
+  ],
+  "scripts": {
+    "prebuild": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\"",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "format": "biome format --write",
+    "format:check": "biome format",
+    "dup": "node scripts/check/dup.ts",
+    "dup:changed": "node scripts/check/dup.ts",
+    "nocheck": "node scripts/check/nocheck.ts",
+    "pack:smoke": "node scripts/check/package.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "^22.20.5",
+    "jscpd": "4.3.0",
+    "typescript": "^7.0.2"
+  }
 }

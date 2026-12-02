@@ -1,0 +1,170 @@
+import { createHash } from "node:crypto";
+import { parseSpec } from "./spec/parse.ts";
+import { specItems } from "./spec/items.ts";
+import { readFolders, specName, type SpecFolder } from "./spec/folders.ts";
+import { linkedReader, waitsOf } from "./spec/order.ts";
+import { specTasks } from "./spec/spec-tasks.ts";
+
+export type Diagnostic = {
+  spec: string;
+  file: string;
+  line: number;
+  code: string;
+  message: string;
+};
+export interface Leaf {
+  id: string;
+  spec: string;
+  key?: string;
+  title: string;
+  acceptance: string[];
+  requires: string[];
+  manual: boolean;
+  checked: boolean;
+  repo?: string;
+  linked?: string;
+}
+export interface Plan {
+  name: string;
+  tasks: Leaf[];
+  specs: string[];
+  parents: Record<string, string[]>;
+  diagnostics: Diagnostic[];
+}
+export const hash = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+// Only a parsed task's checkbox may change without changing its authority.
+export function revision(spec: SpecFolder) {
+  const tasks = specTasks(spec.files, spec.flat);
+  const lines = new Set(
+    specItems(spec.name, tasks?.text ?? "").map((i) => i.line),
+  );
+  return hash(
+    JSON.stringify([
+      Boolean(spec.flat),
+      ...Object.keys(spec.files)
+        .sort()
+        .map((file) => [
+          file,
+          file === tasks?.file
+            ? spec.files[file]
+                .split("\n")
+                .map((row, i) =>
+                  lines.has(i + 1)
+                    ? row.replace(/^(\s*[-*+] \[)[xX~-]\]/, "$1 ]")
+                    : row,
+                )
+                .join("\n")
+            : spec.files[file],
+        ]),
+    ]),
+  );
+}
+export function draft(root: string, name: string) {
+  return compile(specName(name), readFolders(root));
+}
+export function epicRoots(folders: SpecFolder[]) {
+  const links = linkedReader(folders);
+  return folders
+    .filter((f) => links.read(f.name)?.trim() && !links.parents(f.name).length)
+    .map((f) => f.name)
+    .sort();
+}
+export function compile(name: string, folders: SpecFolder[]): Plan {
+  const byName = new Map(folders.map((f) => [f.name, f]));
+  const links = linkedReader(folders),
+    diagnostics: Diagnostic[] = [],
+    tasks: Leaf[] = [],
+    specs: string[] = [],
+    parents: Record<string, string[]> = {};
+  const owners = new Map<string, string[]>();
+  for (const f of folders)
+    for (const item of specItems(f.name, links.read(f.name) ?? ""))
+      if (item.key)
+        owners.set(item.key, [...(owners.get(item.key) ?? []), f.name]);
+  function visit(n: string, ancestors: string[]) {
+    if (ancestors.includes(n)) {
+      diagnostics.push({
+        spec: n,
+        file: n,
+        line: 1,
+        code: "link.cycle",
+        message: `Cyclic spec link through ${[...ancestors, n].join(" / ")}.`,
+      });
+      return;
+    }
+    if (specs.includes(n)) return;
+    specs.push(n);
+    parents[n] = ancestors;
+    const folder = byName.get(n) ?? { name: n, exists: false, files: {} };
+    const parsed = parseSpec({ ...folder, linked: links });
+    const file = specTasks(folder.files, folder.flat)?.file ?? n;
+    for (const d of parsed.diagnostics)
+      diagnostics.push({
+        spec: n,
+        file: d.file,
+        line: d.line,
+        code: d.code,
+        message: d.message,
+      });
+    for (const item of parsed.items) {
+      if (item.key && new Set(owners.get(item.key)).size > 1)
+        diagnostics.push({
+          spec: n,
+          file,
+          line: item.line,
+          code: "task.duplicate-id",
+          message: `${item.key} also occurs in ${owners
+            .get(item.key)
+            ?.filter((o) => o !== n)
+            .join(", ")}.`,
+        });
+      // Only worker leaves become raw Git branch and lease components.
+      if (
+        item.key &&
+        /\.\.|\.$|\.lock$/.test(item.key) &&
+        parsed.leaves.some((leaf) => leaf.id === item.id && !leaf.manual)
+      )
+        diagnostics.push({
+          spec: n,
+          file,
+          line: item.line,
+          code: "claim.invalid-id",
+          message: `Worker ID ${item.key} cannot name a Git claim branch. Remove consecutive dots, a trailing dot or the .lock suffix.`,
+        });
+      if (item.spec) {
+        if (byName.has(item.spec)) visit(item.spec, [...ancestors, n]);
+        else if (item.id)
+          tasks.push({
+            id: item.id,
+            spec: n,
+            title: item.text ?? item.title,
+            acceptance: [],
+            manual: false,
+            checked: false,
+            requires: [],
+            linked: item.spec,
+          });
+      }
+    }
+    for (const leaf of parsed.leaves)
+      tasks.push({ ...leaf, spec: n, requires: [] });
+  }
+  if (links.parents(name).length)
+    diagnostics.push({
+      spec: name,
+      file: name,
+      line: 1,
+      code: "epic.parent",
+      message: `Run the parent epic ${links
+        .parents(name)
+        .map((p) => p.name)
+        .join(", ")} so its prerequisites and approval apply.`,
+    });
+  visit(specName(name), []);
+  // The root's expanded tree includes every nested sibling and phase edge.
+  const edges = waitsOf(name, links.read(name) ?? "", links);
+  for (const task of tasks)
+    task.requires = edges.filter((e) => e.to === task.id).map((e) => e.from);
+  return { name, tasks, specs, parents, diagnostics };
+}

@@ -1,0 +1,1216 @@
+import { authorize, owns } from "./identity.ts";
+import { rankReady } from "./spec/ranking.ts";
+import { progressPR, type Edit } from "./progress.ts";
+import {
+  eligible as verified,
+  receipt,
+  integrate,
+  type Integration,
+} from "./integration.ts";
+import {
+  message as leaseMessage,
+  held as hasLease,
+  recordedLease,
+} from "./claims.ts";
+import type { GitHub, Issue, RepairSource } from "./github.ts";
+import { type Leaf, type Plan } from "./plan.ts";
+import { type Policy, target } from "./policy.ts";
+import { type Approval } from "./source.ts";
+import { alarm, minutes, performance, phase, recordPhase } from "./health.ts";
+import {
+  type Assignment,
+  type Attempt,
+  type Evidence,
+  type Journal,
+  type Ledger,
+  type Phase,
+  type Snapshot,
+  type TaskState,
+  attemptId,
+  Contention,
+} from "./state.ts";
+import { updateNotices } from "./notice.ts";
+import type { Worker } from "./host.ts";
+export interface Context {
+  repo: string;
+  policy: Policy;
+  plan: Plan;
+  tip: string;
+  approvals: Record<string, Approval | null>;
+  manual: Record<string, Evidence>;
+  hub: GitHub;
+  ledger: Pick<Ledger, "read" | "save">;
+  login: string;
+  now: string;
+  session?: string;
+  worker?: Worker;
+  scheduled?: boolean;
+  destination?: string;
+  mine?: boolean;
+  land?: string;
+  edits?: (ids: Set<string>) => Edit[];
+}
+export interface Row {
+  task: string;
+  spec: string;
+  definition: Leaf;
+  approval: Approval | null;
+  claim?: {
+    attempt: string;
+    start: string;
+    branch: string;
+    generation: number;
+    host: string;
+    session: string;
+    actor: string;
+    destination: Assignment["destination"];
+  };
+  phase: Phase;
+  notice: string | null;
+  pullUrl?: string;
+  feedback?: RepairSource[];
+  artifact?: Evidence;
+  events?: TaskState["events"];
+  dispatch?: string;
+  acknowledged?: string;
+}
+export interface Report {
+  epic: string;
+  rows: Row[];
+  actions: string[];
+  assignments: Assignment[];
+  done: boolean;
+  integrations: Integration[];
+  waits: Pick<Row, "task" | "phase" | "notice">[];
+  progress?: ReturnType<typeof progressPR>;
+  publication: { task: string; authorized: boolean } | null;
+  wake: string;
+  performance: ReturnType<typeof performance>;
+  diagnostics: Plan["diagnostics"];
+}
+const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
+export function runPass(c: Context, write: boolean): Report {
+  if (write) authorize(c);
+  const { hub, policy, plan, repo, now } = c;
+  const driver = policy.runner || "repository writer";
+  let snap: Snapshot = c.ledger.read(),
+    state: Journal = structuredClone(snap.state);
+  const report: Report = {
+    epic: plan.name,
+    rows: [],
+    actions: [],
+    assignments: [],
+    done: false,
+    integrations: [],
+    waits: [],
+    publication: null,
+    wake: policy.unattended
+      ? "next external runner pass"
+      : "reopen a harness and run advance",
+    performance: [],
+    diagnostics: plan.diagnostics,
+  };
+  let saveError: unknown,
+    stored = JSON.stringify(snap.state);
+  const flush = () => {
+    try {
+      const next = JSON.stringify(state);
+      if (next === stored) return;
+      snap = c.ledger.save(snap, state, c.tip);
+      stored = next;
+    } catch (e) {
+      saveError = e;
+      throw e;
+    }
+  };
+  state.tasks = Object.assign(Object.create(null), state.tasks);
+  state.specIssues = Object.assign(Object.create(null), state.specIssues);
+  const canWrite = write && !state.paused;
+  state.activatedAt ??= now;
+  if (plan.diagnostics.length) return report;
+  const publicationTask =
+    state.publicationTask ??
+    plan.tasks.find((t) => t.id === policy.publicationTask)?.id;
+  if (publicationTask) {
+    if (
+      !plan.tasks.some((t) => t.id === publicationTask && t.manual) ||
+      plan.tasks.some((t) => t.requires.includes(publicationTask))
+    )
+      throw Error("The publication task must be a final manual leaf.");
+    state.publicationTask = publicationTask;
+    report.publication = { task: publicationTask, authorized: false };
+  }
+  const visibility = new Map<string, boolean>();
+  function isPrivate(name: string) {
+    if (!visibility.has(name))
+      visibility.set(
+        name,
+        hub.api<{ private: boolean }>(`repos/${name}`).private,
+      );
+    return visibility.get(name);
+  }
+  const specIssues = new Map<string, Issue>(),
+    authority = (spec: string) => [...(plan.parents[spec] ?? []), spec];
+  const active = (i: Issue) => !hub.stopped(repo, i);
+  for (const name of plan.specs) {
+    const approval = c.approvals[name];
+    if (!approval || authority(name).some((n) => !c.approvals[n])) continue;
+    const slot = (state.specIssues[name] ??= {}),
+      key = marker("spec", name),
+      issue = hub.trackingIssue(repo, key, slot.number);
+    if (issue) {
+      if (slot.number && issue.number !== slot.number)
+        throw Error(`Tracking issue for ${name} changed.`);
+      slot.number = issue.number;
+      specIssues.set(name, issue);
+    } else if (
+      canWrite &&
+      !slot.intent &&
+      !slot.number &&
+      plan.tasks.some(
+        (t) => authority(t.spec).includes(name) && !state.tasks[t.id]?.finished,
+      ) &&
+      authority(name)
+        .slice(0, -1)
+        .every((n) => {
+          const parent = specIssues.get(n);
+          return parent && active(parent);
+        })
+    ) {
+      slot.intent = now;
+      state.specIssues[name] = slot;
+      flush();
+      const i = hub.openIssue(
+        repo,
+        `Run spec ${name}`,
+        `${key}\n\nApproved revision ${approval.sha}.`,
+        [],
+      );
+      slot.number = i.number;
+      specIssues.set(name, i);
+      report.actions.push(`Opened spec issue #${i.number}`);
+      flush();
+    }
+    state.specIssues[name] = slot;
+  }
+  const done = new Map<string, Evidence>();
+  const implementation = plan.tasks.filter((t) => t.id !== publicationTask);
+  function verifyIntegration() {
+    if (!implementation.every((t) => done.has(t.id))) return false;
+    const issue = specIssues.get(plan.name);
+    report.integrations = integrate(
+      hub,
+      policy,
+      state,
+      done,
+      Boolean(canWrite && issue && active(issue)),
+      flush,
+      !c.session || c.land === "*",
+    );
+    return report.integrations.every((i) => i.state === "merged");
+  }
+  // A traversal of dependencies also handles a parent whose linked child occurs earlier in the parsed array.
+  const byId = new Map(plan.tasks.map((t) => [t.id, t])),
+    ordered: Leaf[] = [],
+    visited = new Set<string>();
+  function visit(t: Leaf) {
+    if (visited.has(t.id)) return;
+    visited.add(t.id);
+    for (const id of t.requires) {
+      const parent = byId.get(id);
+      if (parent) visit(parent);
+    }
+    ordered.push(t);
+  }
+  const edges = plan.tasks.flatMap((t) =>
+    t.requires.map((from) => ({ from, to: t.id })),
+  );
+  for (const { task } of rankReady(plan.tasks, {
+    edges,
+    open: (id) => !state.tasks[id]?.finished,
+  }))
+    visit(task);
+  let claims = 0;
+  const deliveryOrder = publicationTask
+    ? [
+        ...ordered.filter((t) => t.id !== publicationTask),
+        byId.get(publicationTask)!,
+      ]
+    : ordered;
+  let integrated = false;
+  for (const t of deliveryOrder) {
+    const rec = (state.tasks[t.id] ??= {});
+    state.tasks[t.id] = rec;
+    const chain = authority(t.spec),
+      approved = chain.every((n) => !!c.approvals[n]),
+      issue = specIssues.get(t.spec),
+      waits = t.requires.filter((id) => !done.has(id));
+    let attempt = rec.attempt;
+    let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
+    function row(
+      kind: string,
+      owner: string,
+      next: string,
+      head?: string,
+      observed?: string,
+    ) {
+      const p = phase(
+          rec.phase,
+          kind,
+          owner,
+          next,
+          now,
+          policy.sweepMinutes,
+          head,
+          observed,
+        ),
+        notice = alarm(p, now, policy);
+      report.rows.push({
+        task: t.id,
+        spec: t.spec,
+        definition: t,
+        pullUrl: pullUrl ?? done.get(t.id)?.url,
+        feedback,
+        approval: c.approvals[t.spec],
+        claim: attempt
+          ? {
+              attempt: attempt.assignment.attempt,
+              start: attempt.assignment.start,
+              branch: attempt.assignment.branch,
+              generation: Number(attempt.assignment.lease.split("/").at(-1)),
+              host: attempt.host,
+              session: attempt.session,
+              actor: attempt.actor ?? policy.runner,
+              destination: attempt.assignment.destination,
+            }
+          : undefined,
+        phase: p,
+        notice,
+        artifact: done.get(t.id),
+        events: rec.events,
+        dispatch: rec.attempt?.requested,
+        acknowledged: rec.attempt?.ack,
+      });
+      if (canWrite) recordPhase(rec, p, now);
+    }
+    function authorized() {
+      if (c.ledger.read().sha !== snap.sha) throw new Contention();
+      if (
+        hub.ref(repo, policy.specsBranch) !== c.tip ||
+        chain.some((n) => {
+          const id = specIssues.get(n)?.number;
+          return !id || !active(hub.api<Issue>(`repos/${repo}/issues/${id}`));
+        })
+      )
+        throw Error(
+          "The spec revision or pause status changed during the pass. Reconcile the latest facts.",
+        );
+    }
+    try {
+      if (t.linked) {
+        row(
+          "approval",
+          "spec PR reviewers",
+          `Merge the linked spec ${t.linked}.`,
+        );
+        continue;
+      }
+      const dest = target(policy, t.id, t.repo);
+      if (
+        dest.repository.toLowerCase() !== repo.toLowerCase() &&
+        !dest.shareTaskText &&
+        isPrivate(repo) &&
+        !isPrivate(dest.repository)
+      ) {
+        row(
+          "configuration",
+          driver,
+          "Approve sharing the task text before creating a public claim.",
+        );
+        continue;
+      }
+      const compatible =
+        !attempt ||
+        (chain.every(
+          (n) =>
+            attempt!.assignment.authorities[n]?.revision ===
+            c.approvals[n]?.revision,
+        ) &&
+          JSON.stringify(attempt.assignment.destination) ===
+            JSON.stringify(dest));
+      if (!approved || !compatible) {
+        row(
+          "approval",
+          "spec PR reviewers",
+          compatible
+            ? "Merge a PR with the material spec revision."
+            : "Reconcile the changed assignment with its existing claim.",
+        );
+        continue;
+      }
+      if (waits.length) {
+        row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+        continue;
+      }
+      if (t.id === publicationTask && report.publication) {
+        integrated = verifyIntegration();
+        if (!integrated) {
+          row(
+            "prerequisites",
+            driver,
+            "Verify all implementation and final integration PRs before sign-off.",
+          );
+          continue;
+        }
+        const proof = c.manual[t.id];
+        const landings = [
+          ...done.values(),
+          ...report.integrations.flatMap((i) => i.artifact ?? []),
+        ];
+        if (
+          !t.checked ||
+          !proof ||
+          landings.some((p) => Date.parse(p.at) > Date.parse(proof.at))
+        ) {
+          row(
+            "manual",
+            policy.approvers.join(", ") || "manual task owner",
+            "Record a fresh human sign-off after the verified integration.",
+          );
+          continue;
+        }
+        report.publication.authorized = true;
+      }
+      if (rec.finished && !t.manual) {
+        const tip = hub.ref(dest.repository, dest.base);
+        if (!tip || !hub.compare(dest.repository, rec.finished.commit, tip)) {
+          row(
+            "conflict",
+            driver,
+            "Previously verified work is missing from its destination.",
+            rec.finished.head,
+          );
+          continue;
+        }
+        done.set(t.id, rec.finished);
+        row(
+          "done",
+          driver,
+          "Verified landing recorded.",
+          rec.finished.head,
+          rec.finished.at,
+        );
+        continue;
+      }
+      if (
+        t.manual &&
+        rec.finished &&
+        c.manual[t.id]?.commit === rec.finished.commit
+      ) {
+        done.set(t.id, rec.finished);
+        row(
+          "done",
+          driver,
+          "Verified human sign-off.",
+          rec.finished.head,
+          rec.finished.at,
+        );
+        continue;
+      }
+      const missingSpec = chain.find(
+        (n) => !specIssues.has(n) && state.specIssues[n]?.intent,
+      );
+      if (missingSpec) {
+        row(
+          "dispatch-unknown",
+          driver,
+          `Look up the reserved spec issue for ${missingSpec}.`,
+          undefined,
+          state.specIssues[missingSpec].intent,
+        );
+        continue;
+      }
+      if (
+        !issue &&
+        !state.paused &&
+        chain.every((n) => !specIssues.has(n) || active(specIssues.get(n)!))
+      ) {
+        row(
+          "ready",
+          driver,
+          "The runner will open the tracking issue on its next pass.",
+        );
+        continue;
+      }
+      if (
+        !issue ||
+        !chain.every((n) => {
+          const i = specIssues.get(n);
+          return i && active(i);
+        }) ||
+        state.paused
+      ) {
+        row(
+          "paused",
+          driver,
+          "Check the tracking issue and any explicit pause on this epic.",
+        );
+        continue;
+      }
+      if (!rec.ready) rec.ready = now;
+      if (t.manual) {
+        const proof = c.manual[t.id];
+        if (proof && t.checked) {
+          rec.finished = proof;
+          done.set(t.id, proof);
+          row(
+            "done",
+            driver,
+            "Human completion recorded.",
+            proof.head,
+            proof.at,
+          );
+        } else
+          row(
+            "manual",
+            policy.approvers.join(", ") || "manual task owner",
+            "Complete the manual task and commit its tick.",
+          );
+        continue;
+      }
+      const key = marker("task", `${plan.name}/${t.spec}/${t.id}`);
+      const ticket = hub.trackingIssue(repo, key, rec.issue);
+      if (ticket) rec.issue = ticket.number;
+      if (!rec.issue) {
+        if (!canWrite || rec.issueIntent) {
+          row(
+            rec.issueIntent ? "dispatch-unknown" : "ready",
+            driver,
+            "Look up the task issue before creating or retrying it.",
+            undefined,
+            rec.issueIntent ?? rec.ready,
+          );
+          continue;
+        }
+        rec.issueIntent = now;
+        flush();
+        const result = hub.openIssue(
+          repo,
+          t.title,
+          `${key}\n\nPart of #${issue.number}.\nApproved at ${c.approvals[t.spec]!.sha}.\n\n${t.acceptance.map((v) => `- ${v}`).join("\n")}`,
+          [],
+        );
+        rec.issue = result.number;
+        report.actions.push(`Opened task issue #${result.number}`);
+        flush();
+      }
+      if (!attempt) {
+        if (
+          c.destination &&
+          dest.repository.toLowerCase() !== c.destination.toLowerCase()
+        ) {
+          row(
+            "ready",
+            dest.repository,
+            "Pick up this task from its SDK repository.",
+          );
+          continue;
+        }
+        const assignees = ticket?.assignees ?? [];
+        if (
+          (assignees.length || c.mine) &&
+          !assignees.some(
+            (u) => u.login.toLowerCase() === c.login.toLowerCase(),
+          )
+        ) {
+          row(
+            "ready",
+            assignees.map((u) => u.login).join(", ") || "unassigned",
+            "Available to the assigned GitHub developer.",
+          );
+          continue;
+        }
+        if (
+          canWrite &&
+          c.session &&
+          dest.repository.toLowerCase() !== repo.toLowerCase() &&
+          !hub.writer(dest.repository, c.login)
+        ) {
+          row(
+            "ready",
+            dest.repository,
+            "A writer in the destination repository can claim this task.",
+          );
+          continue;
+        }
+        if (claims >= policy.maxClaims) {
+          row(
+            "ready",
+            driver,
+            "Claim on the next bounded pass.",
+            undefined,
+            rec.ready,
+          );
+          continue;
+        }
+        if (!canWrite || (!c.worker && !c.session)) {
+          row(
+            "ready",
+            driver,
+            "Claim from an interactive session or configured worker.",
+            undefined,
+            rec.ready,
+          );
+          continue;
+        }
+        const branch = `avoozl/${t.spec}/${t.key ?? t.id}`,
+          baseHead = hub.ref(dest.repository, dest.base);
+        if (!baseHead) throw Error(`Missing ${dest.repository}:${dest.base}`);
+        const prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
+          existingHead = hub.ref(dest.repository, branch),
+          old = recordedLease(hub, dest.repository, prefix);
+        if (existingHead || old) {
+          if (
+            !existingHead ||
+            !old?.released ||
+            !old.start ||
+            old.title !== t.title ||
+            JSON.stringify(old.acceptance) !== JSON.stringify(t.acceptance) ||
+            !hub.compare(dest.repository, old.start, existingHead)
+          ) {
+            row(
+              "conflict",
+              driver,
+              "Inspect the existing claim and obtain an explicit release from its owner.",
+            );
+            continue;
+          }
+        } else {
+          // A legacy runner may already have removed its claim after landing.
+          // The approved revision can anchor a same-repository candidate.
+          const pinned =
+            dest.repository.toLowerCase() === repo.toLowerCase() && t.checked;
+          const prior = hub.observe(
+            dest,
+            branch,
+            pinned ? c.approvals[t.spec]!.sha : baseHead,
+          );
+          if (prior) {
+            if (
+              pinned &&
+              prior.merged &&
+              prior.contained &&
+              prior.commit &&
+              verified(prior) &&
+              chain.every((n) =>
+                hub.compare(repo, c.approvals[n]!.sha, prior.head),
+              ) &&
+              t.requires.every(
+                (id) =>
+                  Date.parse(done.get(id)!.at) <= Date.parse(prior.merged!),
+              )
+            ) {
+              const evidence = receipt(t.id, dest.repository, prior);
+              done.set(t.id, evidence);
+              rec.finished = evidence;
+              row(
+                "done",
+                driver,
+                "Recovered the verified landing from the completed claim PR.",
+                prior.head,
+                prior.merged,
+              );
+            } else
+              row(
+                "conflict",
+                driver,
+                "Inspect the historical PR and reconcile its original approval and checked head.",
+              );
+            continue;
+          }
+        }
+        const start = old?.start ?? baseHead;
+        const assignment: Assignment = {
+          epic: plan.name,
+          task: t.id,
+          title: t.title,
+          acceptance: t.acceptance,
+          spec: t.spec,
+          tracking: repo,
+          approval: c.approvals[t.spec]!,
+          authorities: Object.fromEntries(
+            chain.map((n) => [n, c.approvals[n]!]),
+          ),
+          prerequisites: t.requires.map((id) => done.get(id)!),
+          destination: dest,
+          branch,
+          lease: `${prefix}${(old?.generation ?? 0) + 1}`,
+          existingHead: existingHead ?? undefined,
+          feedback: old?.feedback,
+          start,
+          attempt: attemptId(),
+          issue: rec.issue,
+          specIssue: issue.number,
+        };
+        attempt = {
+          assignment,
+          session: c.session ?? "external runner",
+          actor: c.login,
+          host: c.worker ? "remote" : "local",
+        };
+        rec.attempt = attempt;
+        claims++;
+        flush();
+      }
+      const holder =
+        attempt.host === "local"
+          ? `${attempt.actor ?? policy.runner} (${attempt.session})`
+          : (attempt.run ?? attempt.session);
+      const controlsAttempt =
+        owns(c, attempt) || (attempt.host === "remote" && !!c.worker);
+      const a = attempt.assignment,
+        repository = dest.repository;
+      if (!attempt.leaseSha) {
+        if (!canWrite || !controlsAttempt) {
+          row("claim", driver, "Reconcile the reserved claim and lease.");
+          continue;
+        }
+        // Both creates are idempotent and tied to the durable attempt. Never adopt an unrelated lease or a moved branch.
+        const prev = hub.ref(repository, a.branch),
+          lease = hub.ref(repository, a.lease);
+        if (
+          (prev && prev !== (a.existingHead ?? a.start)) ||
+          (lease && hub.commit(repository, lease).message !== leaseMessage(a))
+        ) {
+          row("conflict", driver, "Inspect the competing claim or lease.");
+          continue;
+        }
+        authorized();
+        if (!prev) hub.createRef(repository, a.branch, a.start);
+        const sha =
+          lease ??
+          hub.newCommit(
+            repository,
+            hub.commit(repository, a.existingHead ?? a.start).tree.sha,
+            [a.existingHead ?? a.start],
+            leaseMessage(a),
+          );
+        if (!lease) hub.createRef(repository, a.lease, sha);
+        attempt.leaseSha = sha;
+        flush();
+        report.actions.push(`Claimed ${t.id}`);
+      }
+      if (!hasLease(hub, a, attempt.leaseSha)) {
+        row("conflict", driver, "Inspect the newer lease or explicit handoff.");
+        continue;
+      }
+      let pull = hub.observe(dest, a.branch, a.start, attempt.published);
+      const changedPublishedHead = !!(
+        pull &&
+        attempt.published &&
+        pull.head !== attempt.published.head
+      );
+      if (
+        (!pull || changedPublishedHead) &&
+        canWrite &&
+        c.worker &&
+        attempt.host === "remote" &&
+        attempt.ack &&
+        attempt.run
+      ) {
+        const reply = c.worker.call("lookup", a, attempt.run);
+        if (reply.state === "failed") {
+          row(
+            "configuration",
+            attempt.run,
+            reply.detail ?? "Inspect the failed host task.",
+          );
+          continue;
+        }
+        if (reply.state === "accepted") {
+          if (reply.id !== attempt.run)
+            throw Error("The worker returned a different bound run.");
+          attempt.providerDetail = reply.detail;
+          attempt.providerWait = reply.wait;
+          if (
+            reply.publication &&
+            dest.publication === "auto" &&
+            !attempt.publishRequests?.[reply.publication]
+          ) {
+            authorized();
+            (attempt.publishRequests ??= {})[reply.publication] = now;
+            flush();
+            const update = c.worker.call(reply.publication, a, attempt.run);
+            if (update.state === "failed") {
+              row(
+                "configuration",
+                attempt.run,
+                update.detail ?? "Inspect the upstream publication.",
+              );
+              continue;
+            }
+            if (update.pullUrl) reply.pullUrl = update.pullUrl;
+            report.actions.push(`Requested ${reply.publication} for ${t.id}`);
+          }
+          if (reply.pullUrl) {
+            const candidate = hub.published(dest, reply.pullUrl);
+            if (
+              attempt.published &&
+              attempt.published.number !== candidate.number
+            )
+              throw Error("The host changed the bound PR.");
+            const claim = hub.ref(repository, a.branch);
+            if (!claim || !hub.compare(repository, claim, candidate.head))
+              throw Error("Published work does not extend the claim branch.");
+            if (claim !== candidate.head) {
+              if (!hasLease(hub, a, attempt.leaseSha))
+                throw Error(
+                  "Lease changed before adopting the published head.",
+                );
+              hub.api(
+                `repos/${repository}/git/refs/heads/${a.branch}`,
+                "PATCH",
+                {
+                  sha: candidate.head,
+                  force: false,
+                },
+              );
+            }
+            attempt.published = candidate;
+            pull = hub.observe(dest, a.branch, a.start, candidate);
+            flush();
+          }
+        }
+      }
+      pullUrl = pull?.url;
+      if (pull && attempt.published && pull.head !== attempt.published.head) {
+        row(
+          "conflict",
+          driver,
+          "Wait for the bound host to confirm the updated published head.",
+          pull.head,
+        );
+        continue;
+      }
+      if (pull?.merged) {
+        if (!verified(pull) || !pull.contained || !pull.commit) {
+          row(
+            "conflict",
+            driver,
+            "Inspect the landed head, checks, reviews and destination.",
+            pull.head,
+          );
+          continue;
+        }
+        const evidence = receipt(t.id, repository, pull);
+        done.set(t.id, evidence);
+        rec.finished = evidence;
+        if (canWrite) {
+          flush();
+          hub.updateIssue(repo, rec.issue, {
+            state: "closed",
+            state_reason: "completed",
+          });
+          rec.issueClosed = true;
+          report.actions.push(`Verified ${pull.url}`);
+        }
+        row("done", driver, "Verified merge.", pull.head, pull.merged);
+        continue;
+      }
+      if (pull) {
+        rec.events ??= {};
+        rec.events[pull.head] = {
+          opened: pull.created,
+          checkQueued: pull.queueAt,
+          checkStarted: pull.startAt,
+          checkFinished: pull.finishAt,
+          reviewReceived: pull.reviewAt,
+        };
+        if (!pull.open) {
+          row(
+            "conflict",
+            driver,
+            "Inspect the closed, unmerged PR.",
+            pull.head,
+          );
+          continue;
+        }
+        feedback = pull.sources;
+        const prior = Object.values(attempt.repairs ?? {});
+        const reviews = (feedback ?? []).filter(
+          (source) => source.kind === "review",
+        );
+        // After a worker receives a review and pushes another head, GitHub
+        // keeps that review open until the reviewer acts on the updated PR.
+        const actionable = reviews.filter(
+          (source) =>
+            source.head === pull.head ||
+            !prior.some(
+              (repair) =>
+                repair.sent !== false &&
+                repair.head !== pull.head &&
+                repair.sources?.some((sent) => sent.url === source.url),
+            ),
+        );
+        if (
+          pull.failed.length ||
+          actionable.length ||
+          (pull.changes && !reviews.length)
+        ) {
+          const finding =
+            [
+              ...(pull.failed.length
+                ? [`Failed checks: ${[...pull.failed].sort().join(", ")}`]
+                : []),
+              ...actionable.map(
+                (source) =>
+                  `Changes requested by ${source.name} (${source.url})`,
+              ),
+            ].join(". ") || "Changes requested";
+          const old =
+            attempt.repairs?.[finding] ??
+            (attempt.repair?.finding === finding ? attempt.repair : undefined);
+          const repeat =
+            prior.find(
+              (repair) =>
+                repair.head !== pull.head &&
+                repair.sources?.some(
+                  (source) =>
+                    source.kind === "check" &&
+                    pull.failed.includes(source.name),
+                ),
+            ) ?? (old && old.head !== pull.head ? old : undefined);
+          if (repeat) {
+            row(
+              "repair-failed",
+              driver,
+              `${finding} on ${repeat.head} and ${pull.head}. Inspect ${pull.url}.`,
+              pull.head,
+            );
+            continue;
+          }
+          if (canWrite && !old && controlsAttempt) {
+            attempt.repair = {
+              finding,
+              sources: feedback,
+              head: pull.head,
+              at: now,
+              attempt: attemptId(),
+            };
+            if (attempt.host === "remote") attempt.repair.sent = false;
+            (attempt.repairs ??= {})[finding] = attempt.repair;
+            flush();
+            if (c.worker && attempt.host === "remote") {
+              const reply = c.worker.call(
+                "repair",
+                a,
+                attempt.run,
+                attempt.repair,
+              );
+              attempt.repair.sent = reply.state === "accepted";
+              attempt.repair.detail = reply.detail;
+              flush();
+            }
+            report.actions.push(`Requested repair for ${t.id}`);
+          }
+          if ((old ?? attempt.repair)?.sent === false) {
+            row(
+              "repair-failed",
+              driver,
+              (old ?? attempt.repair)?.detail ??
+                `Inspect the unacknowledged repair for ${pull.url}.`,
+              pull.head,
+            );
+            continue;
+          }
+          if (canWrite && owns(c, attempt)) report.assignments.push(a);
+          row(
+            "repair",
+            holder,
+            `${finding}. Repair ${pull.url} on its existing branch. ${(
+              feedback ?? []
+            )
+              .filter((source) => source.kind === "check")
+              .map((source) => source.url)
+              .join(" ")}`.trim(),
+            pull.head,
+          );
+          continue;
+        }
+        if (!pull.incorporated) {
+          row(
+            "base-update",
+            holder,
+            "Integrate the current destination and rerun required checks.",
+            pull.head,
+          );
+          continue;
+        }
+        if (pull.missing.length) {
+          row(
+            "checks",
+            "CI",
+            `Waiting for ${pull.missing.join(", ")} on ${pull.url}.`,
+            pull.head,
+            pull.queueAt ?? pull.startAt ?? undefined,
+          );
+          continue;
+        }
+        if (pull.changes || !pull.reviewed || pull.draft) {
+          const owners = reviews.length
+            ? reviews.map((source) => source.name)
+            : pull.reviewers.length
+              ? pull.reviewers
+              : dest.reviewers;
+          row(
+            "human-review",
+            owners.join(", ") || "PR reviewers",
+            `Review ${pull.url} at ${pull.head}.`,
+            pull.head,
+          );
+          continue;
+        }
+        if (
+          dest.landing === "human" ||
+          (attempt.host === "local" &&
+            !(owns(c, attempt) && (c.land === t.id || c.land === "*")))
+        ) {
+          row(
+            "human-merge",
+            attempt.actor || driver,
+            `Merge ${pull.url}.`,
+            pull.head,
+          );
+          continue;
+        }
+        if (canWrite && controlsAttempt) {
+          if (!hub.strictBase(repository, dest.base)) {
+            row(
+              "configuration",
+              driver,
+              "Enable strict, enforced destination checks before automatic merge.",
+              pull.head,
+            );
+            continue;
+          }
+          authorized();
+          const fresh = hub.observe(dest, a.branch, a.start, attempt.published);
+          if (
+            fresh?.open &&
+            fresh.head === pull.head &&
+            verified(fresh) &&
+            !fresh.draft &&
+            hasLease(hub, a, attempt.leaseSha)
+          ) {
+            hub.merge(dest, fresh);
+            report.actions.push(`Requested merge of ${pull.url}`);
+          }
+        }
+        row(
+          "landing",
+          driver,
+          "Verify the merged commit on the destination.",
+          pull.head,
+        );
+        continue;
+      }
+      if (attempt.host === "local") {
+        if (canWrite && owns(c, attempt)) {
+          authorized();
+          if (!attempt.ack) {
+            rec.firstDispatch ??= now;
+            attempt.requested ??= now;
+            attempt.ack = now;
+            flush();
+          }
+          report.assignments.push(a);
+        }
+        row(
+          "running",
+          holder,
+          "Push the claim branch and open its PR.",
+          undefined,
+          attempt.ack,
+        );
+        continue;
+      }
+      if (!attempt.ack && attempt.host === "remote" && c.worker && canWrite) {
+        let submit = !attempt.requested;
+        if (attempt.requested) {
+          const result = c.worker.call("lookup", a, attempt.run);
+          if (result.state === "accepted") {
+            attempt.ack = now;
+            attempt.run = result.id;
+            attempt.providerDetail = result.detail;
+            attempt.providerWait = result.wait;
+            flush();
+          } else if (
+            result.state === "not-started" &&
+            !attempt.retries &&
+            minutes(attempt.requested, now) >= 10
+          ) {
+            attempt.retries = 1;
+            submit = true;
+          } else if (result.state === "failed") {
+            row(
+              "configuration",
+              driver,
+              result.detail ?? "Inspect the failed worker request.",
+            );
+            continue;
+          }
+        }
+        if (submit) {
+          authorized();
+          rec.firstDispatch ??= now;
+          attempt.requested ??= now;
+          flush();
+          const result = c.worker.call("dispatch", a);
+          if (result.state === "accepted") {
+            attempt.ack = now;
+            attempt.run = result.id;
+            attempt.providerDetail = result.detail;
+            attempt.providerWait = result.wait;
+            flush();
+          } else if (result.state === "failed") {
+            row(
+              "configuration",
+              driver,
+              result.detail ?? "Inspect the worker configuration.",
+            );
+            continue;
+          }
+          report.actions.push(`Requested worker for ${t.id}`);
+        }
+      }
+      row(
+        attempt.ack
+          ? attempt.providerWait === "human"
+            ? "human-host"
+            : "running"
+          : "dispatch-unknown",
+        attempt.run ?? attempt.session,
+        attempt.providerDetail ??
+          (attempt.ack
+            ? "Observe the PR or inspect the bound worker."
+            : "Look up the existing attempt before retrying."),
+        undefined,
+        attempt.providerWait === "human"
+          ? undefined
+          : (attempt.ack ?? attempt.requested),
+      );
+    } catch (e) {
+      if (e === saveError || e instanceof Contention) throw e;
+      const ambiguous = !!rec.attempt?.requested && !rec.attempt.ack;
+      row(
+        ambiguous ? "dispatch-unknown" : "configuration",
+        driver,
+        e instanceof Error ? e.message : String(e),
+        undefined,
+        ambiguous ? rec.attempt?.requested : undefined,
+      );
+    }
+  }
+  report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
+  if (!publicationTask) integrated = verifyIntegration();
+  report.done =
+    report.done && integrated && (report.publication?.authorized ?? true);
+  if (policy.progress === "pull" && c.edits && done.size) {
+    const owner = specIssues.get(plan.name);
+    report.progress = progressPR(
+      hub,
+      repo,
+      policy.specsBranch,
+      c.tip,
+      state,
+      c.edits(new Set(done.keys())),
+      !!(canWrite && owner && active(owner)),
+      flush,
+    );
+    if (report.progress.state !== "recorded") report.done = false;
+  }
+  report.performance = performance(state, policy);
+  const finalWaits: Record<string, Phase> = {};
+  function wait(
+    task: string,
+    kind: string,
+    owner: string,
+    next: string,
+    head?: string,
+  ) {
+    const p = phase(
+      state.finalWaits?.[task],
+      kind,
+      owner,
+      next,
+      now,
+      policy.sweepMinutes,
+      head,
+    );
+    finalWaits[task] = p;
+    report.waits.push({ task, phase: p, notice: alarm(p, now, policy) });
+  }
+  for (const i of report.integrations)
+    if (i.state !== "merged")
+      wait(
+        `integrate ${i.repository}:${i.to}`,
+        i.wait,
+        i.owner,
+        i.next,
+        i.head,
+      );
+  if (report.progress && report.progress.state !== "recorded") {
+    const { state: status, url } = report.progress;
+    const kind =
+      status === "review"
+        ? "human-review"
+        : status === "closed"
+          ? "conflict"
+          : status === "unknown"
+            ? "dispatch-unknown"
+            : "ready";
+    wait(
+      "record checkboxes",
+      kind,
+      status === "review" ? "spec PR reviewers" : driver,
+      url
+        ? `Inspect the progress PR ${url}.`
+        : "Look up the progress branch and its PR.",
+      state.progress?.head,
+    );
+  }
+  if (canWrite) {
+    state.finalWaits = finalWaits;
+    for (const [n, i] of specIssues) {
+      const members = ordered.filter((t) => authority(t.spec).includes(n));
+      if (
+        (n !== plan.name || report.done) &&
+        members.length &&
+        members.every((t) => done.has(t.id)) &&
+        i.state === "open" &&
+        active(i)
+      ) {
+        hub.updateIssue(repo, i.number, {
+          state: "closed",
+          state_reason: "completed",
+        });
+        report.actions.push(`Closed spec issue #${i.number}`);
+      }
+    }
+    // A lost close reply is reconciled independently of the verified completion.
+    for (const t of Object.values(state.tasks))
+      if (t.finished && t.issue && !t.issueClosed) {
+        hub.updateIssue(repo, t.issue, {
+          state: "closed",
+          state_reason: "completed",
+        });
+        t.issueClosed = true;
+      }
+    state.completed = report.done;
+    state.completedTip = report.done ? c.tip : undefined;
+    updateNotices(hub, state, report, now, flush);
+    if (c.scheduled) state.lastSweep = now;
+    flush();
+  }
+  return report;
+}

@@ -7,13 +7,7 @@
     "typescript": ["ts", "mts", "cts"],
     "tsx": ["tsx"]
   },
-  "ignore": [
-    "**/node_modules/**",
-    "**/dist/**",
-    "**/build/**",
-    "docs/research/**",
-    "docs/evidence/**"
-  ],
+  "ignore": ["**/node_modules/**", "**/dist/**"],
   "maxLines": 100000,
   "maxSize": "5mb",
   "gitignore": true,

@@ -10,18 +10,8 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "resolveJsonModule": true,
-    "allowJs": true,
-    "checkJs": false,
     "skipLibCheck": true,
-    "paths": {
-      "@kirocrew/app-sdk": ["./hosts/kirocrew/ui/src/kirocrew-app-sdk.d.ts"]
-    }
+    "rewriteRelativeImportExtensions": true
   },
-  "include": [
-    "cli.ts",
-    "src/**/*.ts",
-    "scripts/**/*.ts",
-    "workflow-kit/**/*.ts"
-  ]
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }
