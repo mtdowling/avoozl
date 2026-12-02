@@ -1,6 +1,6 @@
 import { GitHubApi } from "./github-api.ts";
 export { SetupNeeded } from "./github-api.ts";
-import type { Destination } from "./policy.ts";
+import { requiredChecks, type Destination } from "./policy.ts";
 export interface Commit {
   sha: string;
   message: string;
@@ -344,6 +344,7 @@ export class GitHub extends GitHubApi {
       p.base.repo.full_name.toLowerCase() !== repo.toLowerCase()
     )
       throw Error("PR destination changed during observation.");
+    const required = requiredChecks(d);
     const runs = this.list<{
       name: string;
       head_sha: string;
@@ -353,19 +354,20 @@ export class GitHub extends GitHubApi {
       completed_at: string | null;
       id: number;
     }>(`${path}/commits/${head}/check-runs?filter=latest`, "check_runs").filter(
-      (r) => r.head_sha === head && d.checks.includes(r.name),
+      (r) => r.head_sha === head && required.includes(r.name),
     );
     const statuses = this.list<{
       context: string;
       state: string;
       created_at: string;
+      target_url?: string | null;
     }>(`${path}/commits/${head}/statuses`);
     const sources: RepairSource[] = [];
     const checkEvidence: CheckEvidence[] = [];
     const runUrl = (id: number) => `https://github.com/${repo}/runs/${id}`;
     const missing: string[] = [],
       failed: string[] = [];
-    for (const key of d.checks) {
+    for (const key of required) {
       const found = runs.filter((r) => r.name === key),
         status = statuses.find((s) => s.context === key);
       const observations = [
@@ -374,7 +376,12 @@ export class GitHub extends GitHubApi {
           url: runUrl(r.id),
         })),
         ...(status
-          ? [{ state: status.state, url: `${p.html_url}/checks?sha=${head}` }]
+          ? [
+              {
+                state: status.state,
+                url: status.target_url || `${p.html_url}/checks?sha=${head}`,
+              },
+            ]
           : []),
       ];
       const failures = observations.filter(
@@ -496,7 +503,7 @@ export class GitHub extends GitHubApi {
         times(
           statuses
             .filter(
-              (s) => d.checks.includes(s.context) && s.state === "pending",
+              (s) => required.includes(s.context) && s.state === "pending",
             )
             .map((s) => s.created_at),
         )[0] ?? null,

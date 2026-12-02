@@ -1,5 +1,5 @@
 import type { Journal, Phase, TaskState } from "./state.ts";
-import type { Policy } from "./policy.ts";
+import { requiredChecks, type Policy } from "./policy.ts";
 const minute = 60000;
 const prWaits = new Set(["checks", "base-update", "repair", "landing"]);
 export function phase(
@@ -157,7 +157,7 @@ export function performance(s: Journal, policy: Policy) {
       return JSON.stringify([
         d.repository.toLowerCase(),
         d.base,
-        [...d.checks].sort(),
+        requiredChecks(d).sort(),
         d.reviews,
         [...d.reviewers].sort(),
         Object.entries(d.reviewRoles)
@@ -193,7 +193,7 @@ export function performance(s: Journal, policy: Policy) {
       )
       .sort((a, b) => b.minutes - a.minutes);
     return {
-      cohort: `${d.repository}:${d.base}:${d.checks.join(",")}:${d.reviews}`,
+      cohort: `${d.repository}:${d.base}:${requiredChecks(d).join(",")}:${d.reviews}`,
       reviewPolicy: {
         reviewers: d.reviewers,
         roles: d.reviewRoles,
