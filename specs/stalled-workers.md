@@ -794,7 +794,7 @@ specs.
     - [x] `stall-4.2` Use the same words in `avoozl lanes` and Needs you [SW1.3] (§D10)
       - `avoozl lanes` prints each lane's state as `{label} · {elapsed} · {cause} {next}`
       - Needs you rows of stage `turns`, a second vanish and a refused fallback show the text of `workerStateText`
-  - [ ] `stall-4.3` Document continues, gone sessions and quota limits (§D11)
+  - [x] `stall-4.3` Document continues, gone sessions and quota limits (§D11)
     - `docs/delivery.md` has "Time boxes and continues" and a "Quota limits" section with the fallback rule and the §D7 table
     - `docs/glossary.md` defines turn ended, continue, checkpoint and fallback harness
 
