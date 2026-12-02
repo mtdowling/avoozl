@@ -1110,7 +1110,7 @@ specs.
     - [ ] `pf-5.2` Write one kit case per routing and dedupe rule (**PARALLEL**)
       - [x] `pf-5.2.1` Cases for pull request items [21.1]
         - `feedback-pull-review`, `feedback-pull-line` and `feedback-pull-comment` each deliver their item to the task, and Avoozl passes them
-      - [ ] `pf-5.2.2` Case for a labeled issue comment [21.1]
+      - [x] `pf-5.2.2` Case for a labeled issue comment [21.1]
         - `feedback-labeled-issue` delivers a writer's comment to `issue-<n>`, and Avoozl passes it
       - [ ] `pf-5.2.3` Cases for spec issue comments [21.1]
         - `feedback-spec-named` delivers to the named task, and `feedback-spec-unnamed`, `feedback-spec-bare-id` and `feedback-spec-other-spec` deliver to no worker, and Avoozl passes them
