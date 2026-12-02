@@ -377,7 +377,10 @@ is `prompts/reviewer.md`.
 The reviewer marks each finding blocking or not by its kind. A `defect` is
 blocking: the change is wrong, insecure, or leaves an acceptance line without
 a test. Anything else is an `observation`, posted on the task's review
-comment as a follow-up; it never sends the task back.
+comment as a follow-up; it never sends the task back. Every worker brief
+carries the same bar in its Acceptance section, with the edge cases a
+reviewer tries, and asks the worker to check each kind before it reports
+done.
 
 On `changes-requested` the worker gets the blocking findings. It fixes each one or
 answers it in its done report, and the reviewer then judges each finding

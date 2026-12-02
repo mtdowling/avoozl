@@ -71,6 +71,10 @@ export const NARROW_TOOLS: Record<
     "check.decide.submit",
     "Narrow tool for the decide chat. Send your one answer for the plugin check your session is bound to: {needed: true|false, reason}, reason one line of at most 300 characters. Any other shape counts as needed. It changes nothing else.",
   ],
+  plans_save_retro: [
+    "retro.save",
+    "Narrow tool for the retro chat. Save your one retro report as Markdown: {scope, text}, scope a spec, a repository or workspace. It ends an automatic retro and changes nothing else.",
+  ],
   plans_graph: [
     "graph.view",
     "Narrow tool for the avoozl skills. The dependency graph of {spec} or {plan}, or of every spec with {}: the same text and Mermaid `avoozl graph` prints, with its tasks and edges. Reads only.",
