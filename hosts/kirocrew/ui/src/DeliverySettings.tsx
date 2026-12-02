@@ -24,6 +24,7 @@ import { Hint } from './ui/Hint'
 import { Stack } from './ui/Stack'
 import { RadioFold } from './ui/RadioFold.tsx'
 import { PR_MODES, PR_MODE_TEXT } from './settings-api.ts'
+import { EarlyReviewSwitch } from './LandingFields.tsx'
 import { LIMITS, type LimitKey } from './run-limits.ts'
 
 type PrMode = (typeof PR_MODES)[number]
@@ -125,6 +126,8 @@ export default function DeliverySettings({ workspaceId }: { workspaceId: string 
   const { value, error, reload } = useRead<Settings>(workspaceId, load)
   // The workspace's landing.pr; null is unset (draft).
   const [pr, setPr] = useState<PrMode | null>(null)
+  // The workspace's landing.earlyReview; null is unset (off).
+  const [early, setEarly] = useState<boolean | null>(null)
   const [form, setForm] = useState<LoopForm>(loopForm(null))
   const [limits, setLimits] = useState<LimitForm>(limitForm(undefined))
   const [engineUpdate, setEngineUpdate] = useState(true)
@@ -135,17 +138,19 @@ export default function DeliverySettings({ workspaceId }: { workspaceId: string 
   useEffect(() => {
     if (!value) return
     setPr(value.landingPr ?? null)
+    setEarly(value.landingEarlyReview ?? null)
     setForm(loopForm(value.loop))
     setLimits(limitForm(value.delivery))
     setEngineUpdate(value.engine?.update ?? true)
   }, [value])
   const prDirty = Boolean(value) && pr !== (value?.landingPr ?? null)
+  const earlyDirty = Boolean(value) && early !== (value?.landingEarlyReview ?? null)
   // The loop saves here only while it is on; while off, picking Autopilot
   // writes it.
   const loopDirty = Boolean(value?.loop) && !sameLoop(value?.loop, loopOf(form))
   const limitsDirty = Boolean(value?.on) && !sameLimits(value?.delivery, limits)
   const engineDirty = Boolean(value?.engine) && engineUpdate !== value?.engine?.update
-  const dirty = prDirty || loopDirty || limitsDirty || engineDirty
+  const dirty = prDirty || earlyDirty || loopDirty || limitsDirty || engineDirty
   const save = async () => {
     if (!value) return
     setMessage(null)
@@ -153,6 +158,7 @@ export default function DeliverySettings({ workspaceId }: { workspaceId: string 
       await run('delivery.settings.update', {
         expectedHash: value.hash,
         ...(prDirty ? { landingPr: pr } : {}),
+        ...(earlyDirty ? { landingEarlyReview: early } : {}),
         ...(loopDirty ? { loop: loopOf(form) } : {}),
         ...(limitsDirty ? { delivery: limitsOf(limits) } : {}),
         ...(engineDirty ? { engine: { update: engineUpdate } } : {}),
@@ -362,6 +368,15 @@ export default function DeliverySettings({ workspaceId }: { workspaceId: string 
               }))}
             />
           </div>
+          <EarlyReviewSwitch
+            id="avoozl-delivery-early-review"
+            checked={early === true}
+            note="Not set: off. A repository's Landing tab can override this."
+            onChange={(on) => {
+              setMessage(null)
+              setEarly(on)
+            }}
+          />
         </Section>
       </Card>
       <SaveFooter
@@ -373,6 +388,7 @@ export default function DeliverySettings({ workspaceId }: { workspaceId: string 
         onDiscard={() => {
           setMessage(null)
           setPr(value.landingPr ?? null)
+          setEarly(value.landingEarlyReview ?? null)
           setForm(loopForm(value.loop))
           setLimits(limitForm(value.delivery))
           setEngineUpdate(value.engine?.update ?? true)

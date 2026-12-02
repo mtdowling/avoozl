@@ -1,4 +1,4 @@
-// The per-epic controller (avoozl-delivery R6.5, R6.6): every unfinished epic
+// The per-epic controller (avoozl-delivery R6.7, R6.8): every unfinished epic
 // ends each tick with one action, wait or decision, from the same evidence the
 // tick acted on. Ticks here run on a real workspace with a fake roster.
 import assert from "node:assert/strict";

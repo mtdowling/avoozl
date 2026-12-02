@@ -161,6 +161,11 @@ const THEN: Record<string, (value: unknown) => string[]> = {
       ? `The ready tasks are ${list(value)}.`
       : "No task is ready.",
   ],
+  waiting: (value) => [
+    listOf(value).length
+      ? `The ready tasks the runner defers are ${list(value)}.`
+      : "The runner defers no ready task.",
+  ],
   issueTasks: (value) => [
     listOf(value).length
       ? `The labeled issues that are tasks are ${listOf(value)
@@ -248,6 +253,8 @@ function givenOf(testCase: Case) {
     ["approvers", testCase.approvers],
     ["approvalTrust", testCase.approvalTrust],
     ["repositories", testCase.repositories],
+    ["queueLimit", testCase.queueLimit],
+    ["queues", testCase.queues],
     ["symlinks", testCase.symlinks],
     ["labels", testCase.labels],
     ["history", testCase.history?.map(({ files: _files, ...rest }) => rest)],
@@ -272,6 +279,7 @@ function givenOf(testCase: Case) {
     ["autoMerge", testCase.autoMerge],
     ["review", testCase.review],
     ["feedback", testCase.feedback],
+    ["early", testCase.early],
   ];
   for (const [key, value] of extras)
     if (value !== undefined) out.push(`${code(key)} is ${code(value)}.`);

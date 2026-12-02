@@ -401,3 +401,40 @@ test("github.cacheSeconds is whole seconds from 0 to 3600, and a repository has 
       /cacheSeconds/,
     );
 });
+
+test("a repository's landing.earlyReview is set by a person only", async (t) => {
+  const { ops, filename } = workspace(t, {
+      file: { version: 1, github: { mode: "single-repo" } },
+    }),
+    before = await ops.execute<GitHubSettings>("github.settings.get"),
+    github = {
+      mode: "single-repo",
+      repositories: {
+        "example/app": { baseBranch: "main", landing: { earlyReview: true } },
+      },
+    };
+  for (const context of [{ mcp: true }, { caller: { sessionKey: "s" } }, {}])
+    await assert.rejects(
+      ops.execute(
+        "github.settings.update",
+        { github, expectedHash: before.hash },
+        undefined,
+        context,
+      ),
+      /Only a person sets landing\.earlyReview/,
+    );
+  assert.equal(
+    JSON.stringify(readJson(filename)).includes("earlyReview"),
+    false,
+  );
+  await ops.execute(
+    "github.settings.update",
+    { github, expectedHash: before.hash },
+    undefined,
+    { person: true },
+  );
+  assert.equal(
+    JSON.stringify(readJson(filename)).includes("earlyReview"),
+    true,
+  );
+});

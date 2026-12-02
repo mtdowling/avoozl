@@ -9,6 +9,7 @@ import { buildHarness } from './browser/build.ts'
 import { findChrome, launch, type Browser, type Harness, type Page } from './browser/chrome.ts'
 import { demoReplies, demoScript } from './browser/demo-replies.ts'
 import { demoHelpers } from './browser/shots.ts'
+import { checkpointState, checkpointTitle, pullLine, type EarlyReviewCheckpoint } from '../src/early-review-api.ts'
 import { feedbackAnswer, feedbackState, feedbackWhere, type FeedbackItem } from '../src/feedback-api.ts'
 
 const item = (extra: Partial<FeedbackItem> = {}): FeedbackItem => ({
@@ -109,5 +110,59 @@ for (const width of [1280, 390]) {
     assert.equal(task[0].answer, 'Worker: Fixed. The importer reads `colour` as `color`.')
     assert.equal(task[1].reason, 'not a writer, approver or listed bot')
     assert.match(task[2].text, /Pending/)
+  })
+}
+
+const point = (extra: Partial<EarlyReviewCheckpoint> = {}): EarlyReviewCheckpoint => ({
+  number: 2,
+  commit: '3f2a1c9d0e7b5a6c4d3e2f1a0b9c8d7e6f5a4b3c',
+  state: 'pushed',
+  reason: null,
+  ready: 'Ready.',
+  underway: '',
+  criteria: [],
+  rules: [],
+  error: null,
+  at: '2026-11-25T10:00:00Z',
+  ...extra,
+})
+
+test('each checkpoint reads in plain words, with its rules and the pull request line', () => {
+  assert.equal(checkpointTitle(point()), 'Checkpoint 2, commit 3f2a1c9d0e7b')
+  assert.deepEqual(checkpointState(point()), { label: 'Pushed', variant: 'success', lines: [] })
+  assert.deepEqual(checkpointState(point({ state: 'refused', rules: ['src/a.ts line 3: rule private-name'] })).lines, ['src/a.ts line 3: rule private-name'])
+  assert.deepEqual(checkpointState(point({ state: 'refused', reason: 'the claim branch moved' })).lines, ['the claim branch moved'])
+  assert.match(checkpointState(point({ reason: 'superseded' })).lines[0], /newer checkpoint/)
+  assert.deepEqual(checkpointState(point({ state: 'pending', error: 'GitHub said no' })).lines, ['GitHub said no'])
+  assert.equal(pullLine({ number: 22, url: null, closed: false }), 'Pull request #22')
+  assert.equal(pullLine({ number: 22, url: null, closed: true, closedBy: 'dana' }), 'Pull request #22. Early review closed by dana')
+})
+
+for (const width of [1280, 390]) {
+  test(`${width} px: the task drawer shows the early review pull request and each checkpoint`, { skip }, async () => {
+    await demoHelpers(page).openDemoSpecs(harness!.url({ page: 'demo', theme: 'light' }), width, false)
+    await click(`[...document.querySelector('[data-plans-list]').querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Recipe import'))`)
+    await click(`[...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.trim() === 'Tasks')`)
+    await page.until(`Boolean(document.querySelector('[data-phase-task="recipe-import.2.1"] button'))`)
+    await click(`document.querySelector('[data-phase-task="recipe-import.2.1"] button')`)
+    await page.until(`Boolean(document.querySelector('[role="dialog"] [data-early-review]'))`)
+    const shown = await page.evaluate<{ pull: string | null; href: string | null; points: { number: string; state: string; rules: string[] }[] }>(`(() => {
+      const box = document.querySelector('[role="dialog"] [data-early-review]')
+      return {
+        pull: box.querySelector('[data-early-pull]')?.textContent ?? null,
+        href: box.querySelector('[data-early-pull] a')?.href ?? null,
+        points: [...box.querySelectorAll('[data-checkpoint]')].map((li) => ({
+          number: li.dataset.checkpoint,
+          state: li.dataset.checkpointState,
+          rules: [...li.querySelectorAll('[data-checkpoint-rule]')].map((rule) => rule.textContent),
+        })),
+      }
+    })()`)
+    assert.equal(shown.pull, 'Pull request #22')
+    assert.match(shown.href ?? '', /pull\/22$/)
+    assert.deepEqual(shown.points, [
+      { number: '1', state: 'pushed', rules: [] },
+      { number: '2', state: 'refused', rules: ['src/import.ts line 91: rule private-name', 'commit 7c1d2e3f4a5b message: rule macos-home'] },
+    ])
   })
 }

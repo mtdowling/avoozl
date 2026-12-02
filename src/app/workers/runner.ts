@@ -151,7 +151,10 @@ export function nextView(
     deliveries = new Map(
       store.list<DeliveryRow>("task_deliveries").map((d) => [d.taskId, d]),
     ),
-    schedule = scheduleHolds(store, { github }),
+    schedule = scheduleHolds(store, {
+      github,
+      landingQueueLimit: delivery.landingQueueLimit,
+    }),
     startable = new Map(
       readyLeaves(store, delivery, { skip: schedule.skip }).map((leaf) => [
         leaf.task.id,
@@ -159,6 +162,9 @@ export function nextView(
       ]),
     ),
     byId = new Map(data.tasks.map((task) => [task.id, task])),
+    repositories = new Map(
+      store.list<RepositoryRow>("repositories").map((r) => [r.id, r]),
+    ),
     complete = (status: string | undefined) => statusComplete(data, status),
     // The three ranking keys each ready task is shown with (§D3.1).
     keysOf = rankKeys(
@@ -268,6 +274,22 @@ export function nextView(
         phase: phase(binding, record),
         ...(branches.has(task.id) ? { branch: claimBranch(task) } : {}),
         ...session,
+      });
+      continue;
+    }
+    // A ready leaf in a repository whose queue is full stays ready and says
+    // why it waits (workflow v1 §12.3); claimNext skips it.
+    const deferral = schedule.deferred.get(task.id),
+      deferredRepository = deferral
+        ? repositories.get(taskRepository(task) ?? "")
+        : null;
+    if (deferral) {
+      result.ready.push({
+        ...item,
+        rank: { ...keysOf(task.id), line: task.source?.lineStart ?? null },
+        repository: deferredRepository?.id ?? taskRepository(task),
+        checkout: deferredRepository?.root,
+        waiting: deferral,
       });
       continue;
     }
@@ -484,7 +506,9 @@ export async function claimNext(
       ...(await readLabeledIssues(store, client)),
     ],
     view = nextView(store, { policy, github }),
-    ready = new Set(view.ready.map((item) => item.id)),
+    ready = new Set(
+      view.ready.filter((item) => !item.waiting).map((item) => item.id),
+    ),
     repositories = new Map(
       store.list<RepositoryRow>("repositories").map((p) => [p.id, p]),
     ),

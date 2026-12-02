@@ -49,6 +49,10 @@ import {
 } from "../repository-settings.ts";
 import { CHECK_KEYS } from "../../workspace/repository-checks.ts";
 import { ISOLATION_KEYS } from "../../workspace/check-isolation.ts";
+import {
+  BEFORE_DONE_KEYS,
+  MANUAL_TASKS_KEYS,
+} from "../../tasks/manual-task-command.ts";
 
 const schema = JSON.parse(fs.readFileSync(avoozlConfigSchemaPath, "utf8"));
 
@@ -81,6 +85,8 @@ const PAIRS: [string, readonly string[]][] = [
   ["#/properties/serve", SERVE_KEYS],
   ["#/properties/telemetry", TELEMETRY_KEYS],
   ["#/properties/loop", LOOP_KEYS],
+  ["#/properties/manualTasks", MANUAL_TASKS_KEYS],
+  ["#/properties/manualTasks/properties/beforeDone", BEFORE_DONE_KEYS],
   ["#/properties/plugins/items", ENTRY_KEYS],
   ["#/properties/contentRules", CONTENT_RULES_KEYS],
   ["#/properties/contentRules/properties/sets/items", RULE_SET_KEYS],
@@ -124,7 +130,7 @@ const PAIRS: [string, readonly string[]][] = [
   [`${REPOSITORY}/conflicts`, GITHUB_BLOCK_KEYS.conflicts],
   [`${REPOSITORY}/landing`, GITHUB_BLOCK_KEYS.landing],
   // validateLandingConfig in landing-config.mjs.
-  ["#/properties/landing", ["pr", "unionPaths"]],
+  ["#/properties/landing", ["pr", "earlyReview", "unionPaths"]],
   ["#/properties/machine", ["alias"]],
   ["#/properties/feedback", FEEDBACK_KEYS],
 ];
@@ -174,6 +180,7 @@ const OPEN = new Map([
       "serve",
       "telemetry",
       "loop",
+      "manualTasks",
       "feedback",
       "specs",
     ],

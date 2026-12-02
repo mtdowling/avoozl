@@ -23,14 +23,24 @@ isolation, recovery, who merges, the coding loop, landing and base ticks.
    its reviewer sessions (default 1). `.avoozl.json`'s `lanes` SHALL count only
    when the machine file sets none, and a host `maxConcurrentRuns` never.
 4. Each worker SHALL use its own worktree on its claim branch.
-5. One runner per workspace SHALL serve every epic from shared worker and
+5. Before claiming, Avoozl SHALL check each repository's downstream capacity:
+   the finished patches that wait on checks, review or landing. At
+   `delivery.landingQueueLimit` of them (default 3; 0 turns it off) the
+   repository takes no new claim. Its ready leaves SHALL stay ready and show why
+   they wait, other repositories SHALL keep starting work with the ranking of
+   workflow v1 §13 across them, and the tick SHALL reconsider a waiting leaf
+   when a patch lands. `avoozl take` is a person's order and ignores the limit.
+6. A repository's check slot SHALL go to the run nearest landing: a run on a
+   head that landing merged the base into, then the patch with the most
+   approvals on its commit, then the oldest run.
+7. One runner per workspace SHALL serve every epic from shared worker and
    reviewer lanes, with no driver chat per epic. On every tick, each
    unfinished epic SHALL end with exactly one **Next** line, read from the
    evidence the tick acted on and never from a separate guess:
    - an **action**, which the tick took (a worker or reviewer started);
    - a **wait**, naming the awaited event and the time it is looked at again;
    - a **decision**, naming the person who owns it.
-6. An epic with an integration branch SHALL keep its Next line until the
+8. An epic with an integration branch SHALL keep its Next line until the
    owner merges the branch. While tasks remain, it SHALL name what the open
    task needs and start it when it can. When every task has landed and the
    branch head passes acceptance, it SHALL say what is ready for the owner's
@@ -430,5 +440,5 @@ action, what was observed, and the verdict.
 
 ### Phase 66: Every epic has a next step
 
-- [x] `en-1.1` The tick gives each unfinished epic one action, wait or decision [R6.5, R6.6] (§5.1)
+- [x] `en-1.1` The tick gives each unfinished epic one action, wait or decision [R6.7, R6.8] (§5.1)
   - Tests cover an epic that always ends a tick with one line, a review wait beside a ready task in another epic, and a three-of-four epic that ends ready for the owner's merge.

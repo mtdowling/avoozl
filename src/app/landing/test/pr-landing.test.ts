@@ -14,8 +14,10 @@ import {
 } from "../../delivery/delivery.ts";
 import { landingQueue } from "../landing-queue.ts";
 import { landPullRequests, registryOf } from "../pr-landing.ts";
-import type { LandOptions } from "../direct-landing.ts";
-import { approveMerge, landingTitle } from "../landing-pulls.ts";
+import { approveMerge, landingTitle, releaseDraft } from "../landing-pulls.ts";
+import { type EarlyGitHub, takeCheckpoints } from "../early-review.ts";
+import { listCheckpoints } from "../../delivery/checkpoints.ts";
+import { earlyWorld } from "../../test/early-world.ts";
 import {
   cacheClaim,
   claimOf,
@@ -26,35 +28,16 @@ import { taskLinks } from "../../tasks/scm-links.ts";
 import { seedClaims, snapshot, verifiedTask } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { git, leaf as fixtureLeaf } from "../../test/delivery-fixture.ts";
-import { partialFake } from "../../test/partial-fake.ts";
 import { found, storedRow } from "../../test/view-shapes.ts";
 import type { QueueEntry } from "../landing-queue.ts";
 import type { Task } from "../../../types.ts";
 
-type Github = NonNullable<LandOptions["github"]>;
-// A pull request on the fake.
-interface FakePull {
-  number: number;
-  state: string;
-  head: { ref: string; sha: string };
-  base: { sha: string };
-  mergeable: boolean;
-  draft: boolean;
-  merged_at?: string;
-  merged_by?: { login: string };
-  merge_commit_sha?: string;
-}
-// What the fake records, its pull requests, and how a test sets the check.
-interface Extras {
-  calls: {
-    created: number;
-    merged: { number: number; sha: string; method?: string }[];
-    statuses: Record<string, unknown>[];
-    deleted: string[];
-  };
-  pulls: FakePull[];
-  setChecks: (value: string) => void;
-}
+import {
+  type Extras,
+  fakeGithub,
+  type FakePull,
+  type Github,
+} from "../../test/fake-pull-github.ts";
 // A task's delivery record, for the fields these tests read.
 interface Delivery {
   id: string;
@@ -135,106 +118,6 @@ const verified = (w: World, taskId: string, file?: string) =>
       boundAt: "2026-11-17T00:00:00Z",
     }),
   }).commit;
-
-// GitHub as far as pull request landing reads and writes it. A merge moves
-// the bare origin's main to the head (a fast-forward stands in for it).
-function fakeGithub(w: World) {
-  const pulls: FakePull[] = [],
-    calls: Extras["calls"] = {
-      created: 0,
-      merged: [],
-      statuses: [],
-      deleted: [],
-    };
-  let conclusion = "pending";
-  const pullOf = (n: number) => found(pulls.find((p) => p.number === n));
-  const github = partialFake<Github & Extras>({
-    calls,
-    pulls,
-    setChecks: (value) => (conclusion = value),
-    currentUser: async () => ({ login: "bot" }),
-    branchHead: async () => ({ oid: git(w.origin, "rev-parse", "main") }),
-    listPullRequests: async (_repo, { head }) =>
-      pulls.filter((p) => `acme:${p.head.ref}` === head),
-    pullRequest: async (_repo, n) => {
-      const pull = pullOf(n);
-      // GitHub reads the head from the pushed branch.
-      if (pull.state === "open")
-        pull.head.sha = git(w.origin, "rev-parse", pull.head.ref);
-      return structuredClone(pull);
-    },
-    createPullRequest: async (_repo, input) => {
-      calls.created += 1;
-      const pull: FakePull = {
-        number: pulls.length + 1,
-        state: "open",
-        head: {
-          ref: String(input.head),
-          sha: git(w.origin, "rev-parse", String(input.head)),
-        },
-        base: { sha: git(w.origin, "rev-parse", "main") },
-        mergeable: true,
-        draft: Boolean(input.draft),
-      };
-      pulls.push(pull);
-      return structuredClone(pull);
-    },
-    // Only the signed-in login has rights; the local operator is not a
-    // GitHub login.
-    permission: async (_repo, login) => ({
-      permission: login === "bot" ? "write" : "none",
-    }),
-    branchRules: async () => [
-      {
-        type: "required_status_checks",
-        parameters: { required_status_checks: [{ context: "build" }] },
-      },
-    ],
-    branch: async () => ({ protection: { enabled: false } }),
-    branchProtection: async () => null,
-    checkRuns: async () => [
-      {
-        name: "build",
-        status: conclusion === "pending" ? "in_progress" : "completed",
-        conclusion: conclusion === "pending" ? null : conclusion,
-        output:
-          conclusion === "failure"
-            ? {
-                title: "build failed",
-                summary: "Running 12 tests\nError: expected 3 rows, got 2",
-              }
-            : { title: null, summary: null },
-      },
-    ],
-    commitStatus: async () => ({ statuses: [] }),
-    createCommitStatus: async (
-      _repo: string,
-      sha: string,
-      input: Record<string, unknown>,
-    ) => calls.statuses.push({ sha, ...input }),
-    pullRequestReviews: async () => [],
-    deleteBranch: async (_repo: string, branch: string) =>
-      calls.deleted.push(branch),
-    mergePullRequest: async (
-      _repo: string,
-      n: number,
-      { sha, method }: { sha: string; method?: string },
-    ) => {
-      const pull = pullOf(n);
-      if (pull.head.sha !== sha) return { merged: false };
-      git(w.origin, "update-ref", "refs/heads/main", sha);
-      Object.assign(pull, {
-        state: "closed",
-        merged_at: "2026-11-17T00:00:00Z",
-        merged_by: { login: "bot" },
-        merge_commit_sha: sha,
-      });
-      calls.merged.push({ number: n, sha, method });
-      return { merged: true };
-    },
-  });
-  return github;
-}
 
 const step = (w: World, github: Github) =>
   landPullRequests(w.store, { github, workspaceRoot: w.root, rounds: 2 });
@@ -954,4 +837,128 @@ test("a run whose member changed, was ticked outside it or holds its own claim b
       assert.match(String(delivery.cause), reason);
     });
   }
+});
+
+// Early review (pf-6.4, PF13, feedback routing §D14): a task with an early
+// review pull request lands in that same pull request.
+async function earlyStart(t: TestContext) {
+  const w = earlyWorld({ branch: "avoozl/t1" }),
+    github = fakeGithub(w);
+  t.after(w.close);
+  // The worker commits once and reports a checkpoint; a tick opens the pull
+  // request as a draft.
+  w.checkpoint({ ready: "The first part." });
+  await takeCheckpoints(w.store, {
+    github: github as unknown as EarlyGitHub,
+    workspaceRoot: w.root,
+  });
+  return { w, github };
+}
+
+// The same task done: verified at a newer head, landing under `pr`.
+async function earlyLanding(t: TestContext, pr: "draft" | "ready" | "auto") {
+  const { w, github } = await earlyStart(t),
+    commit = w.done(),
+    config = { landing: { pr } },
+    land = () =>
+      landPullRequests(w.store, {
+        github,
+        workspaceRoot: w.root,
+        rounds: 2,
+        config,
+      });
+  return { w, github, commit, land };
+}
+const waiting = (w: { store: Store }) =>
+  landingQueue(w.store, { repositoryId: "app", base: "main" })[0]?.waiting
+    ?.reason;
+
+test("while the task is in flight its early review pull request is a draft no landing step touches", async (t) => {
+  const { w, github } = await earlyStart(t);
+  github.setChecks("success");
+  for (const pr of ["draft", "ready", "auto"])
+    await landPullRequests(w.store, {
+      github,
+      workspaceRoot: w.root,
+      rounds: 2,
+      config: { landing: { pr } },
+    });
+  assert.equal(github.pulls.length, 1);
+  assert.equal(github.pulls[0].draft, true);
+  assert.deepEqual(github.calls.ready, []);
+  assert.deepEqual(github.calls.merged, []);
+  assert.equal(
+    landingQueue(w.store, { repositoryId: "app", base: "main" }).length,
+    0,
+  );
+});
+
+test("landing.pr draft: the done task's early review pull request takes the verified commit, says done, and stays a draft until released", async (t) => {
+  const { w, github, commit, land } = await earlyLanding(t, "draft");
+  await integrateVerified(w.store);
+  assert.equal(git(w.origin, "rev-parse", "avoozl/t1"), commit);
+  await land();
+  assert.equal(github.calls.created, 1, "the same pull request");
+  assert.equal(github.pulls[0].head.sha, commit);
+  assert.match(github.pulls[0].body ?? "", /The task is done\./);
+  assert.match(github.pulls[0].body ?? "", /- t1 works\./);
+  assert.equal(github.pulls[0].draft, true);
+  assert.deepEqual(github.calls.ready, []);
+  assert.equal(waiting(w), "draft");
+  // Approve in Avoozl releases it.
+  await releaseDraft(w.store, github, {
+    repositoryId: "app",
+    base: "main",
+    key: "t1",
+  });
+  assert.equal(github.pulls[0].draft, false);
+});
+
+test("landing.pr ready: Avoozl marks it ready and a person merges; a check skipped before the ready event counts as not run", async (t) => {
+  const { w, github, commit, land } = await earlyLanding(t, "ready");
+  github.setChecks("skipped");
+  github.setTimes({
+    started: "2026-11-25T10:00:00Z",
+    readyAt: "2026-11-25T12:00:00Z",
+  });
+  await integrateVerified(w.store);
+  await land();
+  assert.equal(github.pulls[0].draft, false, "marked ready");
+  assert.deepEqual(github.calls.ready, [1]);
+  assert.equal(waiting(w), "checks", "the draft run does not count");
+  assert.deepEqual(github.calls.merged, []);
+  // The run the ready event started passes: it waits for a person.
+  github.setChecks("success");
+  github.setTimes({ started: "2026-11-25T12:01:00Z" });
+  await land();
+  assert.equal(waiting(w), "merge");
+  assert.deepEqual(github.calls.merged, []);
+  approveMerge(
+    w.store,
+    { repositoryId: "app", base: "main", key: "t1" },
+    { commit, by: "dashboard" },
+  );
+  await land();
+  assert.deepEqual(github.calls.merged, [
+    { number: 1, sha: commit, method: "squash" },
+  ]);
+});
+
+test("landing.pr auto: Avoozl marks it ready and merges it guarded by the head once a run after the ready event passes", async (t) => {
+  const { w, github, commit, land } = await earlyLanding(t, "auto");
+  github.setChecks("success");
+  github.setTimes({
+    started: "2026-11-25T10:00:00Z",
+    readyAt: "2026-11-25T12:00:00Z",
+  });
+  await integrateVerified(w.store);
+  await land();
+  assert.deepEqual(github.calls.ready, [1]);
+  assert.deepEqual(github.calls.merged, [], "an older run is not a pass");
+  github.setTimes({ started: "2026-11-25T12:05:00Z" });
+  await land();
+  assert.deepEqual(github.calls.merged, [
+    { number: 1, sha: commit, method: "squash" },
+  ]);
+  assert.equal(listCheckpoints(w.store, "t1").length, 1);
 });

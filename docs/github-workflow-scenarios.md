@@ -1257,6 +1257,80 @@ Then
 
 - Probe `push` is `{"holder":"accepted"}`.
 
+### A full queue defers claims there and the claim goes to a repository with capacity
+
+Rules: [12.3](github-workflow.md#12-ready-tasks), [13.1](github-workflow.md#13-next-task). Case: `claim-queue-full`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `alpha` is assigned to `acme-alice`.
+- The issue of spec `beta` is assigned to `acme-alice`.
+- `repositories` is `["app","docs"]`.
+- `queueLimit` is `3`.
+- `queues` is `{"app":3,"docs":0}`.
+
+The tasks of `alpha`:
+
+```markdown
+- [ ] `a-1` Read the token table
+- [ ] `a-2` Report unknown tokens
+```
+The tasks of `beta`:
+
+```markdown
+- [ ] `b-1` Write the release notes
+```
+
+When
+
+- The runner answers `ready`, `waiting`, `claim`.
+
+Then
+
+- The ready tasks are `alpha/a-1`, `beta/b-1`.
+- The ready tasks the runner defers are `alpha/a-1`.
+- Probe `claim` is `{"branch":"avoozl/beta/b-1","base":"main","mergeBase":false}`.
+
+### A full queue defers claims there and the claim goes to a repository with capacity: a landed patch opens capacity
+
+Rules: [12.3](github-workflow.md#12-ready-tasks), [13.1](github-workflow.md#13-next-task). Case: `claim-queue-full/capacity-opens`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `alpha` is assigned to `acme-alice`.
+- The issue of spec `beta` is assigned to `acme-alice`.
+- `repositories` is `["app","docs"]`.
+- `queueLimit` is `3`.
+- `queues` is `{"app":2,"docs":0}`.
+
+The tasks of `alpha`:
+
+```markdown
+- [ ] `a-1` Read the token table
+- [ ] `a-2` Report unknown tokens
+```
+The tasks of `beta`:
+
+```markdown
+- [ ] `b-1` Write the release notes
+```
+
+When
+
+- The runner answers `ready`, `waiting`, `claim`.
+
+Then
+
+- The ready tasks are `alpha/a-1`, `beta/b-1`.
+- The runner defers no ready task.
+- Probe `claim` is `{"branch":"avoozl/alpha/a-1","base":"main","mergeBase":false}`.
+
 ### A claim does not tick when the approved task text changed after its lease
 
 Rules: [7.3](github-workflow.md#7-approval), [15.10](github-workflow.md#15-claims). Case: `claim-revision-changed`.
@@ -1422,6 +1496,236 @@ When
 Then
 
 - Probe `landing` is `{"action":"fast-forward-base","base":"client-v2","tick":"own-commit","mergeBase":false,"deleteClaimBranch":true}`.
+
+### A checkpoint with a content hit pushes nothing and opens nothing
+
+Rules: [22.2](github-workflow.md#22-early-review). Case: `early-content-refused`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `early` is `{"checkpoints":[{"commit":"c1","ready":"The tokenizer reports unknown tokens with their line and column.","criteria":[1]}],"hits":[{"checkpoint":"c1","file":"src/parse.ts","line":12,"rule":"private-name"}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `earlyPush`, `earlyOpen`, `earlyEdit`, `earlyReady`, `earlyRefuse`.
+
+Then
+
+- Probe `earlyPush` is `[]`.
+- Probe `earlyOpen` is `[]`.
+- Probe `earlyEdit` is `[]`.
+- Probe `earlyReady` is `false`.
+- Probe `earlyRefuse` is `[{"checkpoint":"c1","rules":["private-name"]}]`.
+
+### A writer's review on the early review pull request goes to the task's worker
+
+Rules: [22.7](github-workflow.md#22-early-review), [21.1](github-workflow.md#21-feedback-routing). Case: `early-feedback-routes`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"review:1001","kind":"review","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check review:1001."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["review:1001"]}`.
+- Probe `show` is `[]`.
+
+### The first checkpoint pushes the claim branch and opens one draft pull request to the base
+
+Rules: [22.1](github-workflow.md#22-early-review), [22.2](github-workflow.md#22-early-review). Case: `early-first-checkpoint`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `early` is `{"checkpoints":[{"commit":"c1","ready":"The tokenizer reports unknown tokens with their line and column.","criteria":[1]}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `earlyPush`, `earlyOpen`, `earlyEdit`, `earlyReady`, `earlyRefuse`.
+
+Then
+
+- Probe `earlyPush` is `[{"commit":"c1","fastForward":true}]`.
+- Probe `earlyOpen` is `[{"draft":true,"base":"main"}]`.
+- Probe `earlyEdit` is `[]`.
+- Probe `earlyReady` is `false`.
+- Probe `earlyRefuse` is `[]`.
+
+### Under auto Avoozl marks the early review pull request ready and merges it
+
+Rules: [22.5](github-workflow.md#22-early-review), [22.6](github-workflow.md#22-early-review). Case: `early-lands-auto`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `early` is `{"pr":"auto","checkpoints":[{"commit":"c1","ready":"The tokenizer reports unknown tokens with their line and column.","criteria":[1],"taken":true}],"done":true}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `earlyReady`, `earlyWaiting`, `earlyMerged`.
+
+Then
+
+- Probe `earlyReady` is `true`.
+- Probe `earlyWaiting` is `null`.
+- Probe `earlyMerged` is `true`.
+
+### Under draft the early review pull request stays a draft until a person releases it
+
+Rules: [22.5](github-workflow.md#22-early-review), [22.6](github-workflow.md#22-early-review). Case: `early-lands-draft`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `early` is `{"pr":"draft","checkpoints":[{"commit":"c1","ready":"The tokenizer reports unknown tokens with their line and column.","criteria":[1],"taken":true}],"done":true}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `earlyReady`, `earlyWaiting`, `earlyMerged`.
+
+Then
+
+- Probe `earlyReady` is `false`.
+- Probe `earlyWaiting` is `draft`.
+- Probe `earlyMerged` is `false`.
+
+### Under ready Avoozl marks the early review pull request ready and a person merges it
+
+Rules: [22.5](github-workflow.md#22-early-review), [22.6](github-workflow.md#22-early-review). Case: `early-lands-ready`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `early` is `{"pr":"ready","checkpoints":[{"commit":"c1","ready":"The tokenizer reports unknown tokens with their line and column.","criteria":[1],"taken":true}],"done":true}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `earlyReady`, `earlyWaiting`, `earlyMerged`.
+
+Then
+
+- Probe `earlyReady` is `true`.
+- Probe `earlyWaiting` is `merge`.
+- Probe `earlyMerged` is `false`.
+
+### A later checkpoint pushes a fast-forward and edits the same pull request without marking it ready
+
+Rules: [22.3](github-workflow.md#22-early-review), [22.4](github-workflow.md#22-early-review). Case: `early-later-checkpoint`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `early` is `{"checkpoints":[{"commit":"c1","ready":"The tokenizer reports unknown tokens with their line and column.","criteria":[1],"taken":true},{"commit":"c2","ready":"Parsing continues after an unknown token.","criteria":[1,2]}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `earlyPush`, `earlyOpen`, `earlyEdit`, `earlyReady`, `earlyRefuse`.
+
+Then
+
+- Probe `earlyPush` is `[{"commit":"c2","fastForward":true}]`.
+- Probe `earlyOpen` is `[]`.
+- Probe `earlyEdit` is `["c2"]`.
+- Probe `earlyReady` is `false`.
+- Probe `earlyRefuse` is `[]`.
+
+### A check skipped before the pull request left draft counts as not run
+
+Rules: [22.5](github-workflow.md#22-early-review), [22.6](github-workflow.md#22-early-review). Case: `early-skipped-check`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `early` is `{"pr":"ready","checkpoints":[{"commit":"c1","ready":"The tokenizer reports unknown tokens with their line and column.","criteria":[1],"taken":true}],"done":true,"checks":{"conclusion":"skipped","started":"before"}}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `earlyReady`, `earlyWaiting`, `earlyMerged`.
+
+Then
+
+- Probe `earlyReady` is `true`.
+- Probe `earlyWaiting` is `checks`.
+- Probe `earlyMerged` is `false`.
 
 ### A comment from a bot the repository lists is delivered
 
@@ -4845,8 +5149,15 @@ Then
 - [Landing closes a labeled issue only after the issue is checked again: labeled again after its work started](#landing-closes-a-labeled-issue-only-after-the-issue-is-checked-again-labeled-again-after-its-work-started)
 - [A runner claims only a ready task](#a-runner-claims-only-a-ready-task)
 
+### Rule 12.3
+
+- [A full queue defers claims there and the claim goes to a repository with capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity)
+- [A full queue defers claims there and the claim goes to a repository with capacity: a landed patch opens capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity-a-landed-patch-opens-capacity)
+
 ### Rule 13.1
 
+- [A full queue defers claims there and the claim goes to a repository with capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity)
+- [A full queue defers claims there and the claim goes to a repository with capacity: a landed patch opens capacity](#a-full-queue-defers-claims-there-and-the-claim-goes-to-a-repository-with-capacity-a-landed-patch-opens-capacity)
 - [An untagged group inside a parallel group runs in order](#an-untagged-group-inside-a-parallel-group-runs-in-order)
 - [A parallel group's children are ready together, in file order](#a-parallel-groups-children-are-ready-together-in-file-order)
 - [On a tie in waiting tasks, the longer chain goes first](#on-a-tie-in-waiting-tasks-the-longer-chain-goes-first)
@@ -5104,6 +5415,7 @@ Then
 
 ### Rule 21.1
 
+- [A writer's review on the early review pull request goes to the task's worker](#a-writers-review-on-the-early-review-pull-request-goes-to-the-tasks-worker)
 - [A writer's comment on a labeled issue goes to the task of that issue](#a-writers-comment-on-a-labeled-issue-goes-to-the-task-of-that-issue)
 - [A writer's comment on the task's pull request goes to the task](#a-writers-comment-on-the-tasks-pull-request-goes-to-the-task)
 - [A writer's line comment on the task's pull request goes to the task](#a-writers-line-comment-on-the-tasks-pull-request-goes-to-the-task)
@@ -5139,6 +5451,41 @@ Then
 ### Rule 21.6
 
 - [A comment that asks for more than the task makes one decision for a person and no spec change](#a-comment-that-asks-for-more-than-the-task-makes-one-decision-for-a-person-and-no-spec-change)
+
+### Rule 22.1
+
+- [The first checkpoint pushes the claim branch and opens one draft pull request to the base](#the-first-checkpoint-pushes-the-claim-branch-and-opens-one-draft-pull-request-to-the-base)
+
+### Rule 22.2
+
+- [A checkpoint with a content hit pushes nothing and opens nothing](#a-checkpoint-with-a-content-hit-pushes-nothing-and-opens-nothing)
+- [The first checkpoint pushes the claim branch and opens one draft pull request to the base](#the-first-checkpoint-pushes-the-claim-branch-and-opens-one-draft-pull-request-to-the-base)
+
+### Rule 22.3
+
+- [A later checkpoint pushes a fast-forward and edits the same pull request without marking it ready](#a-later-checkpoint-pushes-a-fast-forward-and-edits-the-same-pull-request-without-marking-it-ready)
+
+### Rule 22.4
+
+- [A later checkpoint pushes a fast-forward and edits the same pull request without marking it ready](#a-later-checkpoint-pushes-a-fast-forward-and-edits-the-same-pull-request-without-marking-it-ready)
+
+### Rule 22.5
+
+- [Under auto Avoozl marks the early review pull request ready and merges it](#under-auto-avoozl-marks-the-early-review-pull-request-ready-and-merges-it)
+- [Under draft the early review pull request stays a draft until a person releases it](#under-draft-the-early-review-pull-request-stays-a-draft-until-a-person-releases-it)
+- [Under ready Avoozl marks the early review pull request ready and a person merges it](#under-ready-avoozl-marks-the-early-review-pull-request-ready-and-a-person-merges-it)
+- [A check skipped before the pull request left draft counts as not run](#a-check-skipped-before-the-pull-request-left-draft-counts-as-not-run)
+
+### Rule 22.6
+
+- [Under auto Avoozl marks the early review pull request ready and merges it](#under-auto-avoozl-marks-the-early-review-pull-request-ready-and-merges-it)
+- [Under draft the early review pull request stays a draft until a person releases it](#under-draft-the-early-review-pull-request-stays-a-draft-until-a-person-releases-it)
+- [Under ready Avoozl marks the early review pull request ready and a person merges it](#under-ready-avoozl-marks-the-early-review-pull-request-ready-and-a-person-merges-it)
+- [A check skipped before the pull request left draft counts as not run](#a-check-skipped-before-the-pull-request-left-draft-counts-as-not-run)
+
+### Rule 22.7
+
+- [A writer's review on the early review pull request goes to the task's worker](#a-writers-review-on-the-early-review-pull-request-goes-to-the-tasks-worker)
 
 ### Rule 23.1
 

@@ -809,6 +809,41 @@ function seedState(store: Store, now: number) {
         },
       ];
     for (const row of feedback) store.put("pr_feedback", row);
+    // The task's early review: its pull request, one pushed checkpoint and
+    // one the content rules refused.
+    const point = (number: number, extra: Record<string, unknown>) =>
+      store.put("task_checkpoints", {
+        id: `${review}#${number}`,
+        taskId: review,
+        attempt: 1,
+        number,
+        commit: `${number}f2a1c9d0e7b5a6c4d3e2f1a0b9c8d7e6f5a4b3c`,
+        underway: "",
+        criteria: [1],
+        reason: null,
+        at: at(1.8 - number / 10),
+        ...extra,
+      });
+    point(1, {
+      ready: "The importer reads a recipe page and lists its steps.",
+      state: "pushed",
+      pr: { number: 22 },
+    });
+    point(2, {
+      ready: "The importer keeps the old colour key.",
+      state: "refused",
+      reason: "content rules refused the push",
+      findings: [
+        { target: "src/import.ts", line: 91, rule: "private-name" },
+        { target: "commit:7c1d2e3f4a5b", line: 1, rule: "macos-home" },
+      ],
+    });
+    store.put("task_checkpoints", {
+      id: `${review}#pr`,
+      taskId: review,
+      number: 22,
+      url: pull,
+    });
     const intake: [number, string, string][] = [
       [30, "Pantry photos crash the importer", "bug"],
       [31, "Dark mode for the meal grid", "idea"],

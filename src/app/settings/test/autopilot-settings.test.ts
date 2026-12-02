@@ -37,6 +37,7 @@ interface Settings {
   loop: { run: string[]; every?: string } | null;
   hash: string;
   landingPr?: string;
+  landingEarlyReview?: boolean | null;
 }
 
 function setup(
@@ -223,6 +224,34 @@ test("landing.pr saves while Autopilot is off, and starts nothing", async (t) =>
   assert.equal(saved.landingPr, "auto");
   assert.equal(saved.loop, null);
   assert.equal(workspace().delivery, undefined);
+});
+
+test("landing.earlyReview is saved by a person and refused to an agent, MCP and the tick", async (t) => {
+  const { workspace, get, update } = setup(t);
+  const saved = await update(
+    { landingEarlyReview: true, expectedHash: (await get()).hash },
+    { person: true },
+  );
+  assert.equal(saved.landingEarlyReview, true);
+  assert.deepEqual(workspace().landing, { earlyReview: true });
+  for (const context of [
+    { caller: { sessionKey: "dashboard:agent" } },
+    { mcp: true },
+    {},
+  ])
+    await assert.rejects(
+      update(
+        { landingEarlyReview: false, expectedHash: (await get()).hash },
+        context,
+      ),
+      /Only a person sets landing\.earlyReview/,
+    );
+  assert.deepEqual(workspace().landing, { earlyReview: true });
+  const cleared = await update(
+    { landingEarlyReview: null, expectedHash: (await get()).hash },
+    { person: true },
+  );
+  assert.equal(cleared.landingEarlyReview, null);
 });
 
 test("Needs you says Autopilot is off while ready tasks wait on a missing loop", async (t) => {

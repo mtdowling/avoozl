@@ -160,3 +160,103 @@ test("the tick dispatches the leaf that unblocks more first, within a rank", asy
   });
   assert.deepEqual(await dispatched(ops), ["top", "many", "few"]);
 });
+
+test("a full repository's ready leaves are deferred, and other repositories keep their order", () => {
+  const tasks = [
+      leaf("a-first", { repository: "app" }),
+      leaf("b-first", { repository: "lib" }),
+      leaf("a-second", { repository: "app" }),
+    ],
+    data = {
+      ...snapshot(),
+      tasks,
+      edges: [{ from: "a-first", to: "a-second", kind: "requires" }],
+    },
+    congested = new Map([["app", "Waiting for app to land."]]);
+  const open = scheduleReady({ data, candidates: tasks.slice(0, 2) });
+  assert.deepEqual(open.order, ["a-first", "b-first"]);
+  const full = scheduleReady({
+    data,
+    candidates: tasks.slice(0, 2),
+    congested,
+  });
+  assert.deepEqual(full.order, ["b-first"]);
+  assert.deepEqual(
+    [...full.deferred],
+    [["a-first", "Waiting for app to land."]],
+  );
+  assert.equal(full.held.size, 0);
+});
+
+// A workspace with a second repository `lib`, and a finished patch of each
+// `waiting` task in `app`, verified and waiting on landing. `app-next`
+// unblocks `after`, so it ranks before `lib-next` when `app` takes claims.
+function busyWorkspace(t: TestContext, waiting: string[]) {
+  const made = workspace(t, {
+    tasks: [
+      ...waiting.map((id) => leaf(id)),
+      leaf("app-next"),
+      leaf("lib-next", { repository: "lib" }),
+      leaf("after", { repository: "lib" }),
+    ],
+    edges: [{ from: "app-next", to: "after", kind: "requires" }],
+  });
+  const app = made.store.get<{ root: string }>("repositories", "app");
+  made.store.put("repositories", {
+    id: "lib",
+    root: app?.root,
+    baseBranch: "main",
+  });
+  for (const id of waiting)
+    made.store.put("task_deliveries", {
+      id,
+      taskId: id,
+      state: "verified",
+      attempts: [],
+    });
+  return made;
+}
+
+test("the tick starts no new work in a repository with a full queue, and starts it once a patch lands", async (t) => {
+  const { store, ops } = busyWorkspace(t, ["p1", "p2", "p3"]);
+  assert.deepEqual(await dispatched(ops), ["lib-next"]);
+  // A patch lands: the queue is under the limit and the top leaf is claimed.
+  store.put("task_deliveries", {
+    id: "p3",
+    taskId: "p3",
+    state: "integrated",
+    attempts: [],
+  });
+  assert.deepEqual((await dispatched(ops)).slice(0, 1), ["app-next"]);
+});
+
+test("a deferred leaf stays ready and says why, and is not claimed", async (t) => {
+  const { ops } = busyWorkspace(t, ["p1", "p2", "p3"]),
+    view = await ops.execute<{
+      ready: { id: string; waiting?: string }[];
+    }>("runner.next", {});
+  assert.deepEqual(
+    view.ready.map((row) => [row.id, Boolean(row.waiting)]),
+    [
+      ["app-next", true],
+      ["lib-next", false],
+    ],
+  );
+  assert.match(
+    view.ready[0].waiting ?? "",
+    /3 finished patches are waiting on checks or landing/,
+  );
+});
+
+test("landingQueueLimit 0 turns the hold off", async (t) => {
+  const { root, ops } = busyWorkspace(t, ["p1", "p2", "p3"]);
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({
+      version: 1,
+      lanes: { local: 4 },
+      delivery: { landingQueueLimit: 0 },
+    }),
+  );
+  assert.deepEqual((await dispatched(ops)).slice(0, 1), ["app-next"]);
+});

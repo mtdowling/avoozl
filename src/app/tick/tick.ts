@@ -114,6 +114,7 @@ import {
 } from "../content/content-rules.ts";
 import { scheduleHolds } from "../specs/spec-scheduler.ts";
 import { landPullRequests } from "../landing/pr-landing.ts";
+import { type EarlyGitHub, takeCheckpoints } from "../landing/early-review.ts";
 import { landDirect } from "../landing/direct-landing.ts";
 import { retryLanded } from "../landing/landed-work.ts";
 import { loopAllows, loopDue, machineLoop } from "./loop.ts";
@@ -837,6 +838,20 @@ async function runTick(
               });
           planned.notify.push(...landed.notify);
           planned.messages.push(...landed.messages);
+          // Early review: each running task's newest checkpoint is pushed
+          // and its pull request opened or edited (feedback routing §D12).
+          const early = !looping
+            ? { notify: [], messages: [] }
+            : await under(
+                "tick",
+                "land",
+                takeCheckpoints,
+              )(store, {
+                github: github as unknown as EarlyGitHub | null,
+                workspaceRoot,
+              });
+          planned.notify.push(...early.notify);
+          planned.messages.push(...early.messages);
           // `direct` repositories push to their remote from the tick (41.9).
           const pushed = !looping
             ? { notify: [], messages: [] }
@@ -1145,6 +1160,7 @@ async function runTick(
             : scheduleHolds(store, {
                 github: readGitHubPolicyOrNull(workspaceRoot),
                 skip: readySkip,
+                landingQueueLimit: delivery.landingQueueLimit,
               }),
         plannedReady =
           !schedule || !delivery
@@ -1262,7 +1278,7 @@ async function runTick(
       const dispatched = dispatch,
         messages = planned.messages;
       notices.push(...kirocrewDispatches(store, dispatched, folders));
-      // Each unfinished epic's one line (avoozl-delivery R6.5), read from the
+      // Each unfinished epic's one line (avoozl-delivery R6.7), read from the
       // same starts and task rows this tick acted on.
       if (script) {
         const limits = { ...DELIVERY_DEFAULTS, ...(delivery ?? {}) },

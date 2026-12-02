@@ -1,4 +1,4 @@
-// The per-epic controller (avoozl-delivery R6.5). On every tick, each
+// The per-epic controller (avoozl-delivery R6.7). On every tick, each
 // unfinished epic gets exactly one line, read from the evidence the tick just
 // acted on and never from a second guess:
 //
