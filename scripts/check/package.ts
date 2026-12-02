@@ -50,6 +50,7 @@ try {
   for (const file of [
     "skill/avoozl-epic/SKILL.md",
     "skill/avoozl-epic/references/setup.md",
+    "skill/avoozl-epic/references/build-savings.md",
     "pilot/.github/avoozl-toolkit.json",
     "pilot/.github/workflows/pilot-checks.yml",
   ])

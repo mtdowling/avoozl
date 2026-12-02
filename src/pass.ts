@@ -68,6 +68,7 @@ export interface Row {
   phase: Phase;
   notice: string | null;
   pullUrl?: string;
+  checks?: Evidence["checks"];
   feedback?: RepairSource[];
   artifact?: Evidence;
   events?: TaskState["events"];
@@ -247,6 +248,7 @@ export function runPass(c: Context, write: boolean): Report {
       waits = t.requires.filter((id) => !done.has(id));
     let attempt = rec.attempt;
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
+    let checks: Evidence["checks"];
     function row(
       kind: string,
       owner: string,
@@ -270,6 +272,7 @@ export function runPass(c: Context, write: boolean): Report {
         spec: t.spec,
         definition: t,
         pullUrl: pullUrl ?? done.get(t.id)?.url,
+        checks,
         feedback,
         approval: c.approvals[t.spec],
         claim: attempt
@@ -836,6 +839,7 @@ export function runPass(c: Context, write: boolean): Report {
           continue;
         }
         feedback = pull.sources;
+        checks = pull.checkEvidence;
         const prior = Object.values(attempt.repairs ?? {});
         const reviews = (feedback ?? []).filter(
           (source) => source.kind === "review",

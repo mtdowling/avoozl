@@ -186,3 +186,16 @@ on the next pass. A performance alert includes the baseline and longest
 observed machine wait. Compare the pickup, CI and review medians to locate
 the delay. A fix to shared CI goes through the team's ordinary review
 process, with a timing target that later runs can verify.
+
+During a watch, the driver also samples successful builds for repeated
+costs. `rows[].checks` gives the successful required checks on an open
+task PR. Each check names its head and its `runs` give the check URLs and
+start and finish times when available. Verified merges retain those entries
+in `rows[].artifact.checks`. A status context has no timed run. Older
+receipts can omit `runs`. Use the PR or worker logs for step-level evidence.
+
+The driver compares equivalent runs before quoting savings. A team's yes
+delegates the proposed fix. When the change needs new scope, the driver
+opens a one-task spec PR and waits for its merge before implementation. It
+reports the verified fix PR and measured result under the existing policy.
+See [Measure and fix repeated build work](../skill/avoozl-epic/references/build-savings.md).

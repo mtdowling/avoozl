@@ -66,9 +66,12 @@ offers to handle it and return to your question. See the
    driver reads fresh status for those answers. During the watch it links
    new PRs and reports what each verified merge unlocked. When work stalls,
    the driver inspects the affected PR or worker, acts within the approved
-   task, and checks whether the fix worked. If shared CI needs a change,
-   it brings the team the evidence and a proposed fix. Routine polls stay
-   quiet.
+   task, and checks whether the fix worked. It also looks for repeated work
+   in successful builds. If frontend edits keep recompiling unchanged C
+   dependencies, it can show the runs, estimate the time a cache would save
+   and ask, "Want me to land this fix?" Say yes and it drives the spec PR,
+   implementation PR and checks, then reports the verified merge and
+   measured savings. Required human reviews still come to their owners.
 
 3. **Review the PR.** The chat returns its GitHub link. Review and merge
    there. To let the harness land eligible routine PRs, tell it to

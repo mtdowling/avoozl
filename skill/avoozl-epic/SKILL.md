@@ -1,7 +1,8 @@
 ---
 name: avoozl-epic
 description: Set up Avoozl for an SDK or a laptop, drive an epic in this chat,
-  show a dependency graph, report progress and decisions, execute a task assignment, or draft a spec PR.
+  show a dependency graph, investigate slow builds, land approved fixes,
+  report progress and decisions, execute a task assignment, or draft a spec PR.
 ---
 
 # Drive an Avoozl epic
@@ -88,7 +89,10 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 1. Run one `advance SPEC --session ID --json` at a time in the driver.
    Inspect new stall notices in `rows` and `waits` and any
    `performance[].investigate` before repeating a recovery action. Do
-   this even when the pass has no assignments.
+   this even when the pass has no assignments. On a newly completed build
+   or a worker's report of repeated local work, follow
+   [Measure and fix repeated build work](references/build-savings.md).
+   Successful builds can spend the same unnecessary time on every run.
    Use the returned `assignments` for task pickup. For each new `attempt`,
    hand the assignment to one available subagent in its own worktree when
    delegation is enabled, or execute it yourself. Keep the attempt ID with
@@ -108,8 +112,9 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 4. Read `waits` for final integration and progress PRs. Inspect the existing
    run or PR for `dispatch-unknown`. Honor a `paused` row. After a CLI
    error, read status before retrying with the same session.
-5. When `done` is `true`, report the verified PRs and merge commits and end
-   the watch. Otherwise use the harness to wake on worker completion, a
+5. When `done` is `true`, report the verified PRs and merge commits for
+   that epic. Continue any separate fix the user asked you to land.
+   For unfinished work, use the harness to wake on worker completion, a
    review or merge, or the earliest `phase.until` among unfinished rows and
    final waits. If the harness cannot wake, tell the user when to check and
    give the exact resume command, including the session ID and its options.
@@ -134,12 +139,9 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   intended head, the worker made progress, or the PR landed. Reuse the
   existing attempt and PR. If the same intervention failed or its outcome
   is unknown, inspect its result before taking another action.
-- If the cause is shared CI or work outside the approved spec, find any
-  existing fix first. Bring the owner one proposed follow-up task with
-  the affected PRs, observed delay and a measurable acceptance criterion.
-  Link an existing follow-up when reporting the incident. After a fix lands,
-  compare subsequent runs before reporting that the loop got faster. When a
-  watch ends with evidence still missing, say what remains to verify.
+- If the fix belongs in shared CI or falls outside the approved task,
+  propose the measured change and carry an accepted fix through its own
+  spec, PR and verification. Use the [follow-up steps](references/build-savings.md#land-the-accepted-fix).
 
 ## Keep the user informed
 
@@ -165,6 +167,9 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 - Use the assignment's destination repository, claim `branch`, `lease`,
   `start`, pinned `approval.sha`, and prerequisite commits. Read the task
   in the approved spec, then implement and test its acceptance criteria.
+- If ordinary development builds repeatedly run the same expensive step,
+  tell the driver what ran, which inputs changed and how long it took.
+  Give it a run link or a reproducible local command with timings.
 - Fetch the claim and newest lease before pushing. Stop on a changed lease
   or material spec change. When the tracker uses worker-recorded progress
   and the spec lives in the destination, tick the task in its claim PR.

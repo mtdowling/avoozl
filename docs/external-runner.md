@@ -75,6 +75,11 @@ source, destination, ancestry and eventual merge. Each epic's report has
 the same task rows and waits that a laptop session reads. The host
 decides where to show the PR or ask for a human decision.
 
+For repeated build costs, the host can read successful check timings from
+those rows, show the team a measured proposal and drive an accepted fix
+through the same spec and task PRs. See the
+[driver's measurement and landing steps](../skill/avoozl-epic/references/build-savings.md).
+
 Programs that embed the toolkit can import `compile`, `runPass` and
 `externalWorker` from `avoozl`. The package exports the `Assignment`,
 `Worker` and `HostResult` types for TypeScript integrations.
