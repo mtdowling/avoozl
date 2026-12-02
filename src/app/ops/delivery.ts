@@ -1,6 +1,8 @@
 // Operations of one feature: name, class, MCP policy and handler.
 import { retryDelivery } from "../delivery/delivery.ts";
 import { wakeTask } from "../delivery/wake.ts";
+import { stopAndFallBack } from "../delivery/quota.ts";
+import { processExecutor } from "../executors/process.ts";
 import { runAnyway } from "../specs/labeled-pulls.ts";
 import { type IntegrateInput, integrateRun } from "../git/git.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -301,6 +303,25 @@ export const entries = [
     policy: notOnMcp("Only a person wakes a task."),
     handler(this: Operations, { input, context }: OperationCall) {
       return wakeTask(this.store, input, context);
+    },
+  },
+
+  // Stop and fall back (stalled-workers SW7.7): a person's only; the quota
+  // step falls back once a later status read confirms the stop.
+  {
+    name: "delivery.fallBack",
+    class: "protect",
+    github: "check-in",
+    policy: notOnMcp("Only a person stops a worker to fall back."),
+    handler(this: Operations, { input, context }: OperationCall) {
+      const executor = processExecutor({
+        stateDirectory: machineAvoozlPaths().stateDirectory,
+      });
+      return stopAndFallBack(this.store, input, context, {
+        config: { roles: this.settingsFile().readModelSettings().roles },
+        configDirectory: this.configDirectory,
+        stop: (slot) => executor.stop?.(slot),
+      });
     },
   },
 

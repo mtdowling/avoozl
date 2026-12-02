@@ -146,18 +146,19 @@ function taskExecution(
         !FINAL_STATUSES.has(binding.status ?? ""),
     ),
     // A task woken from a wait (stalled-workers §D9.3) sits `failed` for the
-    // planner until its next attempt opens; it is waiting, not failed.
+    // planner until its next attempt opens; it is waiting, not failed. So
+    // does a task the quota step handed to the planner (§D8).
     attempts = delivery?.attempts as { outcome?: string }[] | undefined,
-    woken =
+    reopens =
       state === "failed" &&
-      Boolean(delivery?.woken) &&
-      attempts?.at(-1)?.outcome === "waiting";
+      ((Boolean(delivery?.woken) && attempts?.at(-1)?.outcome === "waiting") ||
+        attempts?.at(-1)?.outcome === "quota");
   const worker: ExecutionState =
       complete || state === "integrated" || Boolean(commit)
         ? "done"
         : state === "decision" && delivery?.decisionStage === "timebox"
           ? "needs-you"
-          : !woken && (state === "failed" || state === "decision")
+          : !reopens && (state === "failed" || state === "decision")
             ? "failed"
             : liveWorker || state === "running"
               ? "running"

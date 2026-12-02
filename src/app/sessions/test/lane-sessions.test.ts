@@ -580,4 +580,12 @@ test("a review round's lane is the one its task's last session ran on, and it re
     slot: "process-x",
     keepSince: binding.boundAt,
   });
+  // A start on another harness never resumes the lane's session (§D8).
+  assert.deepEqual(laneRequest(lane, { task: "a", role: "worker" }, true), {
+    id: "worker-2",
+    header: "h",
+    workspace: "ws",
+    slot: "process-x",
+    keepSince: binding.boundAt,
+  });
 });

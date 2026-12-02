@@ -240,6 +240,14 @@ test("a task woken from a wait shows its Worker stage waiting until its next att
     attempts: [...woken.attempts, { attempt: 2, outcome: "failed" }],
   });
   assert.equal(await worker(), "failed");
+  // So does a task the quota step handed to the planner (stall-3.3).
+  store.put("task_deliveries", {
+    id: "b",
+    taskId: "b",
+    state: "failed",
+    attempts: [{ attempt: 1, outcome: "quota" }],
+  });
+  assert.equal(await worker(), "waiting");
 });
 
 test("a leaf merged into its base is done on the Graph, in query and task.get, as next counts it", async (t) => {
