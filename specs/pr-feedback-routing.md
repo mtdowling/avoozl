@@ -1104,7 +1104,7 @@ specs.
 
 - [ ] `pf-5` Write the feedback kit cases and build early review (**PARALLEL**)
   - [ ] `pf-kit` Feedback kit cases
-    - [ ] `pf-5.1` Add the `feedback` case field to the kit [PF8.2] (§D3, §D9)
+    - [x] `pf-5.1` Add the `feedback` case field to the kit [PF8.2] (§D3, §D9)
       - `workflow-kit/README.md` lists `feedback`: the source, its items as `{key, kind, author, authorType, at, body, posted, hidden}`, the lease's `Feedback:` lines, and the expected `deliver` and `show` lists
       - `src/app/test/workflow-kit-adapter.ts` runs a feedback case through Avoozl's routing
     - [ ] `pf-5.2` Write one kit case per routing and dedupe rule (**PARALLEL**)
