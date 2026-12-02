@@ -45,6 +45,7 @@ import type { LandingGitHub, Message } from "./pr-landing.ts";
 import { landingSpecOf } from "../specs/labeled-issues.ts";
 import { repositoryChecks } from "../workspace/repository-checks.ts";
 import { pluginChecksOf } from "../plugins/plugin-checks.ts";
+import { runTaskIds } from "../workers/serial-runs.ts";
 
 // The checks a merge batch candidate runs: the repository's and its
 // task-stage plugin checks (plugin-checks PK4.1).
@@ -86,13 +87,19 @@ export function queueDirect(
       `Repository ${repository.id} has no checks to land directly with.`,
       409,
     );
+  const ids = runTaskIds(store, repository, {
+    id: delivery.taskId,
+    planId: spec,
+  });
   enqueueLanding(store, {
     repositoryId: repository.id,
     base: repository.baseBranch || "main",
     key: delivery.taskId,
     commit: delivery.commit,
     spec,
-    tasks: [{ task: delivery.taskId }],
+    // A serial run lands as one entry with every member (rule 23.13).
+    tasks: ids.map((id) => ({ task: id })),
+    ...(ids.length > 1 ? { run: true } : {}),
   });
   return { ...delivery, landing: { commit: delivery.commit, queuedAt: at } };
 }

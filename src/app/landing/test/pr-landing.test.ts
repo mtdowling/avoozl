@@ -16,7 +16,11 @@ import { landingQueue } from "../landing-queue.ts";
 import { landPullRequests, registryOf } from "../pr-landing.ts";
 import type { LandOptions } from "../direct-landing.ts";
 import { approveMerge, landingTitle } from "../landing-pulls.ts";
-import { claimOf, closedPullNeedsYou } from "../../workers/claims.ts";
+import {
+  cacheClaim,
+  claimOf,
+  closedPullNeedsYou,
+} from "../../workers/claims.ts";
 import { addItemContext } from "../../api/needs-you-context.ts";
 import { taskLinks } from "../../tasks/scm-links.ts";
 import { seedClaims, snapshot, verifiedTask } from "../../test/fixtures.ts";
@@ -837,4 +841,117 @@ test("a spec task's pull request says Part of #<n> for its spec issue", async (t
   // t2 and t3 are still open, so this pull request must not close #40.
   assert.match(String(bodies[0]), /^Part of #40$/m);
   assert.doesNotMatch(String(bodies[0]), /Closes/);
+});
+
+// Change one task of the workspace's snapshot.
+function retask(w: World, id: string, patch: Partial<Task>) {
+  const data = w.store.read();
+  w.store.write({
+    ...data,
+    tasks: data.tasks.map((x) => (x.id === id ? { ...x, ...patch } : x)),
+  });
+}
+
+// A run t1, t2, t3 of spec s that this runner claimed: t1's lease names
+// t2 and t3 as the text the spec holds now.
+function claimRun(w: World) {
+  const tasks = w.store.read().tasks;
+  w.store.put("plans", {
+    id: "s",
+    spec: "s",
+    hash: digest("plan s"),
+    title: "Serial things",
+  });
+  cacheClaim(w.store, "acme/app", {
+    spec: "s",
+    task: "t1",
+    branch: "avoozl/s/t1",
+    sha: "a".repeat(40),
+    own: true,
+    lease: {
+      ref: "avoozl-lease/s/t1/1",
+      generation: 1,
+      sha: "b".repeat(40),
+      task: found(tasks.find((x) => x.id === "t1")).title,
+      done: ["t1 works."],
+      members: ["t2", "t3"].map((id) => ({
+        id,
+        task: found(tasks.find((x) => x.id === id)).title,
+        done: [`${id} works.`],
+      })),
+    },
+  });
+}
+
+test("a run lands as one entry and one pull request titled by its first and last member, with its members in the body", async (t) => {
+  const w = await workspace(t),
+    github = fakeGithub(w),
+    created: Record<string, unknown>[] = [],
+    create = github.createPullRequest;
+  github.createPullRequest = async (repo, input) => {
+    created.push(input);
+    return create(repo, input);
+  };
+  claimRun(w);
+  verified(w, "t1");
+  claimRun(w);
+  await integrateVerified(w.store);
+  const queue = landingQueue(w.store, { repositoryId: "app", base: "main" });
+  assert.equal(queue.length, 1);
+  assert.deepEqual(
+    [queue[0].key, queue[0].run, queue[0].tasks],
+    ["t1", true, [{ task: "t1" }, { task: "t2" }, { task: "t3" }]],
+  );
+  await step(w, github);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].title, "Land t1 to t3: Serial things");
+  assert.match(String(created[0].body), /^- `t1` Task t1$/m);
+  assert.match(String(created[0].body), /^- `t3` Task t3$/m);
+  // Each member's drawer links the run's one pull request.
+  for (const id of ["t1", "t2", "t3"])
+    assert.equal(taskLinks(w.store, id)?.pr?.number, 1, id);
+  // A lone task keeps its own title.
+  assert.equal(landingTitle({ key: "t4", tasks: ["t4"] }, w.store), "Land t4");
+});
+
+test("a run whose member changed, was ticked outside it or holds its own claim branch is held with one decision", async (t) => {
+  for (const [name, change, reason] of [
+    [
+      "a changed member",
+      (w: World) => retask(w, "t2", { title: "Rewritten" }),
+      /text of t2 changed/,
+    ],
+    [
+      "a member ticked outside the run",
+      (w: World) => retask(w, "t3", { status: "accepted" }),
+      /t3 was ticked on the done branch outside the run/,
+    ],
+    [
+      "a member with its own claim branch",
+      (w: World) =>
+        cacheClaim(w.store, "acme/app", {
+          spec: "s",
+          task: "t2",
+          branch: "avoozl/s/t2",
+          sha: "c".repeat(40),
+        }),
+      /t2 holds its own claim branch/,
+    ],
+  ] as const) {
+    await t.test(name, async (sub) => {
+      const w = await workspace(sub);
+      claimRun(w);
+      verified(w, "t1");
+      claimRun(w);
+      change(w);
+      await integrateVerified(w.store);
+      assert.deepEqual(
+        landingQueue(w.store, { repositoryId: "app", base: "main" }),
+        [],
+      );
+      const delivery = storedRow<Delivery>(w.store, "task_deliveries", "t1");
+      assert.equal(delivery.state, "decision");
+      assert.match(String(delivery.cause), reason);
+    });
+  }
 });

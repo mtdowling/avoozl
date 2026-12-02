@@ -253,6 +253,12 @@ export interface TaskLinks {
   checks: { state: 'pass' | 'fail' | 'pending'; dot: 'pass' | 'fail' | 'pending' | 'stale'; head: string; ageMs: number | null; current: boolean; url: string | null } | null
 }
 
+// A serial run's members and how many the worker reported done.
+export interface RunProgress {
+  members: { id: string; done: boolean }[]
+  done: number
+}
+
 export interface DeliveryItem extends TaskOwner {
   id: string
   title: string
@@ -268,6 +274,9 @@ export interface DeliveryItem extends TaskOwner {
   sessions: DeliverySession[]
   // A worker start queued and not bound yet (direct-links DL1.3).
   starting?: boolean
+  // The serial run this task starts: its members in order, each done or not
+  // (workflow rule 23); null for a task that starts no run.
+  run?: RunProgress | null
   evidence: {
     id?: string
     kind?: string | null
