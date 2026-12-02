@@ -10,7 +10,8 @@
         "test (windows-latest)"
       ],
       "reviews": 0,
-      "method": "squash"
+      "method": "squash",
+      "landing": "auto"
     }
   }
 }
