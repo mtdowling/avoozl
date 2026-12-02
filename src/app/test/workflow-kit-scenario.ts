@@ -199,6 +199,20 @@ export async function scenario(read: Case) {
       env = GIT_ENV,
       registry = sourceRegistry({ [REPOSITORY]: { url: world.origin } });
 
+    // What GitHub holds: each branch's head, and each pull request's state.
+    const githubState = () => ({
+        refs: new Map(world.refs().map((r) => [r.ref, r.object.sha])),
+        pulls: world.pulls.map((p) => `${p.number}:${p.merged}`),
+      }),
+      githubWrites = (
+        before: ReturnType<typeof githubState>,
+        after: ReturnType<typeof githubState>,
+      ) =>
+        [...new Set([...before.refs.keys(), ...after.refs.keys()])].filter(
+          (ref) => before.refs.get(ref) !== after.refs.get(ref),
+        ).length +
+        after.pulls.filter((pull) => !before.pulls.includes(pull)).length;
+
     // The branch a task's work lands on, and the one that gets its tick.
     const placeOf = async (task: string) => {
       const [spec] = taskParts(task),
@@ -554,8 +568,11 @@ export async function scenario(read: Case) {
         return result;
       },
 
+      // `writes` counts what the step changed on GitHub: each branch made,
+      // moved or deleted, and each pull request opened or merged.
       recover: async (runner, args) => {
-        const task = taskOfArgs(args),
+        const before = githubState(),
+          task = taskOfArgs(args),
           [spec, id] = taskParts(task),
           branch = claimBranch({ id, planId: spec }),
           { base, done } = await placeOf(task),
@@ -591,13 +608,22 @@ export async function scenario(read: Case) {
             base,
             done,
           });
-        if (!landed) return { action: "none", landed: false };
+        if (!landed)
+          return {
+            action: "none",
+            landed: false,
+            writes: githubWrites(before, githubState()),
+          };
         // Landed work whose tick is missing: tick it on the done branch in
         // its own commit, then delete its claim branch and leases (16.5).
         gitSync(runner.root, ["fetch", "-q", "origin"]);
         await tick(runner, found(plan.base), task);
         if (plan.deleteClaimBranch) await finish(runner, task);
-        return { action: plan.action, landed: true };
+        return {
+          action: plan.action,
+          landed: true,
+          writes: githubWrites(before, githubState()),
+        };
       },
 
       mergePr: async (runner, args) => {

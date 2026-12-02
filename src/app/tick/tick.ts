@@ -3,6 +3,7 @@ import {
   enqueueSessionRequests,
   expireStuckStarts,
   pendingSessionRequests,
+  recheckUnconfirmed,
 } from "../sessions/session-requests.ts";
 import {
   persistKirocrewConfiguration,
@@ -215,6 +216,7 @@ import {
   stalledText,
   unreportedAttempts,
   unreportedNotice,
+  unconfirmedNotice,
   unreadNotice,
   untakenNotice,
   untakenStarts,
@@ -1116,8 +1118,12 @@ async function runTick(
           Date.parse(at),
         ),
         idle = script ? idleClaims(store, Date.parse(at)) : [];
-      // A start its consumer claimed but never opened goes back to pending.
+      // A start whose acknowledgement was lost goes back to pending when it
+      // never opened, else waits for its host to say what happened.
       if (script) expireStuckStarts(store, Date.parse(at));
+      const unanswered = script
+        ? recheckUnconfirmed(store, Date.parse(at))
+        : [];
       const untaken = script ? untakenStarts(store, Date.parse(at)) : [],
         unreported = script ? unreportedAttempts(store) : [];
       if (script) {
@@ -1127,6 +1133,7 @@ async function runTick(
           ...idle.map(idleNotice),
           ...untaken.map(untakenNotice),
           ...unreported.map(unreportedNotice),
+          ...unanswered.map(unconfirmedNotice),
           ...heldPullNotices(
             store,
             Date.parse(at),

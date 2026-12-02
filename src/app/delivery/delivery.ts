@@ -109,6 +109,7 @@ import {
   progressSince,
   type Continues,
 } from "../sessions/session-bindings.ts";
+import { unconfirmedStarts } from "../sessions/session-requests.ts";
 import { queryTasks, statusComplete } from "../../query.ts";
 import { rankKeys } from "../specs/ranking.ts";
 import { resolveTaskId } from "../../task-identity.ts";
@@ -3848,6 +3849,15 @@ export function planReviewDispatches(
       if (approvedOn(delivery, role.id, delivery.commit)) continue;
       if (roleFailures(delivery, role.id, delivery.commit) > retries) continue;
       if (distinctCause(role, writer)) continue;
+      // A review whose acknowledgement was lost may still report: its
+      // attempt stands and no second review opens (SW2.5).
+      if (
+        unconfirmedStarts(store).some(
+          (row) =>
+            row.request.task === task.id && row.request.role === role.role,
+        )
+      )
+        continue;
       const own = roleBindings(bindings, task.id, role.role);
       // A quiet session stays open, but once its attempt is recorded failed
       // it no longer holds the next one.

@@ -1,4 +1,8 @@
-import { bindSessionRequest } from "./session-requests.ts";
+import {
+  answerUnconfirmed,
+  bindSessionRequest,
+  type SessionRequest,
+} from "./session-requests.ts";
 import { saveKirocrewIntent } from "../executors/kirocrew.ts";
 import { hasPendingSpecDependencies } from "../../spec-dependencies.ts";
 import { queryTasks } from "../../query.ts";
@@ -345,6 +349,56 @@ export function bindSession(
     store.put("session_bindings", binding);
     store.ensureReportSecret();
     return { binding, changed: true };
+  });
+}
+
+// What binds `slot` to the claimed start `request` it opened: the fields
+// bindSessionRequest compares, and the claim.
+export const startBinding = (
+  request: SessionRequest & { batch?: unknown },
+  slot: string,
+  claimToken: string,
+): BindInput => ({
+  slot,
+  taskId: request.task,
+  role: request.role,
+  attempt: request.attempt ?? 1,
+  ...(request.title ? { title: request.title } : {}),
+  source: "tick",
+  ...(request.model ? { model: request.model } : {}),
+  ...(request.commit ? { commit: request.commit } : {}),
+  ...(request.batch ? { batch: request.batch } : {}),
+  ...(request.worktree ? { worktree: request.worktree } : {}),
+  ...(request.context ? { context: request.context } : {}),
+  permissionClass: request.permissionClass,
+  executor: request.executor,
+  requestId: request.id,
+  claimToken,
+});
+
+// Bind the session of an unconfirmed start that just proved it opened
+// (stalled-workers SW2.5), once, in `slot`: the slot its host named when it
+// began opening, else `lost:<request>`, a slot no host lists, so the binding
+// holds the attempt and its report but no executor reads it. Null when the
+// start is no longer unconfirmed.
+export function reconnectStart(store: Store, id: string, why: string) {
+  return store.transaction(() => {
+    const answer = answerUnconfirmed(store, id, "opened", why);
+    if (!answer?.request || !answer.claimToken) return null;
+    const { row, claimToken } = answer,
+      lane = row.request.lane as { id?: string } | undefined;
+    return bindSession(
+      store,
+      {
+        ...startBinding(
+          row.request,
+          row.opening?.slot || `lost:${id}`.slice(0, MAX_SLOT),
+          claimToken,
+        ),
+        ...(lane?.id ? { lane: lane.id } : {}),
+      },
+      { consumer: row.claim?.consumer },
+    ).binding;
   });
 }
 

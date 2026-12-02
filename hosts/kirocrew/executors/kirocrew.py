@@ -363,6 +363,7 @@ class KiroCrewExecutor:
             "title": "avoozl:" + task,
         }
         lane = d.get("lane") if isinstance(d.get("lane"), dict) else None
+        self._mark_opening(d, lane)
         if lane and lane.get("slot") and lane.get("resume"):
             # A review round on the same task continues in the same chat.
             return self._brief(lane["slot"], d, task, role, brief, permissionClass)
@@ -417,6 +418,22 @@ class KiroCrewExecutor:
         if opened_title != d["title"]:
             d["title"] = opened_title
         return self._brief(slot, d, task, role, brief, permissionClass)
+
+    def _mark_opening(self, d, lane):
+        """Tell Avoozl this claimed start is about to open, before anything
+        opens. A start with no mark never opened, so Avoozl may start it
+        again; one with a mark whose bind is lost is never opened twice."""
+        if not d.get("_claim"):
+            return
+        payload = {"id": d["id"], "claimToken": d["_claim"]}
+        if lane and lane.get("slot"):
+            payload["slot"] = lane["slot"]
+        try:
+            marked = self._transport("opening", payload, d.get(WORKSPACE_FIELD))
+        except Exception:  # the mark's outcome is unknown: open nothing
+            marked = None
+        if not isinstance(marked, dict) or marked.get("opening") is not True:
+            raise StartRefused("Avoozl did not take the opening mark.", before_open=True)
 
     def _brief(self, slot, d, task, role, brief, permissionClass):
         """Bind the opened chat, set its mode, and send its first brief."""

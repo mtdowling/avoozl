@@ -4,6 +4,7 @@ import { prepareWorktree, reportSession } from "../delivery/delivery.ts";
 import {
   completeKirocrewRequest,
   kirocrewConsumer,
+  openingKirocrewRequest,
   releaseKirocrewRequest,
   takeKirocrewRequest,
 } from "../executors/kirocrew.ts";
@@ -22,6 +23,7 @@ import {
 import { openSession, viewOpened } from "../sessions/session-open.ts";
 import { sessionStartHold } from "../sessions/session-request-eligibility.ts";
 import { queueSessionSend } from "../sessions/session-send.ts";
+import { answerUnconfirmed } from "../sessions/session-requests.ts";
 import { fail } from "../store/store.ts";
 import { readDeliveryPolicy } from "../tick/tick.ts";
 import { workspaceRepositories } from "../workspace/workspace-repositories.ts";
@@ -104,6 +106,36 @@ export const entries = [
     handler(this: Operations, { input, context }: OperationCall) {
       const store = this.store;
       return releaseKirocrewRequest(store, input, context);
+    },
+  },
+
+  {
+    name: "executor.kirocrew.opening",
+    class: "execute",
+    github: "check-in",
+    policy: routed,
+    handler(this: Operations, { input, context }: OperationCall) {
+      return openingKirocrewRequest(this.store, input, context);
+    },
+  },
+
+  // A person's Never opened on a start whose acknowledgement was lost: it
+  // starts again (stalled-workers SW2.5).
+  {
+    name: "session.start.retry",
+    class: "execute",
+    github: "check-in",
+    policy: audited,
+    handler(this: Operations, { input }: OperationCall) {
+      const id = typeof input?.id === "string" ? input.id : "";
+      return (
+        answerUnconfirmed(
+          this.store,
+          id,
+          "never",
+          "a person said it never opened",
+        ) ?? fail(`Start ${id} is not waiting for an answer.`, 409)
+      );
     },
   },
 

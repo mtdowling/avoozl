@@ -145,6 +145,10 @@ const tools: Record<string, GroupedTool> = {
         "executor.kirocrew.release",
         "release only after a definitive before-open refusal",
       ],
+      opening: [
+        "executor.kirocrew.opening",
+        "mark a claimed start before opening anything for it",
+      ],
       complete: [
         "executor.kirocrew.complete",
         "complete a claimed message as sent or refused",
@@ -457,6 +461,10 @@ Object.assign(tools, {
         "let a commit's protected paths land: {taskId, reason}",
       ],
       resume_lane: ["lane.resume", "resume a closed lane"],
+      retry_start: [
+        "session.start.retry",
+        "start again a start whose session never opened: {id}",
+      ],
       ready_pr: ["landing.ready", "release a draft pull request"],
       merge_pr: ["landing.merge", "merge a pull request Avoozl opened"],
       land_integration: [
