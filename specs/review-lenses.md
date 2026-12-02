@@ -54,7 +54,8 @@ and nothing tells the driver which heads still need a review.
 1. `avoozl advance --json` MUST return a `reviews` entry for each lens with
    no status on an open, non-draft task PR head whose other checks passed.
 2. Each entry MUST give the ID `<task>/<lens>/<head>`, the brief text, the
-   PR URL, the head SHA and the writer's session.
+   PR URL, the head SHA, and the writer's login and session when it has
+   one.
 3. A lens with a `pending` status MUST NOT be requested again until the
    status is 30 minutes old.
 4. An external runner MUST receive each entry as operation `review`.
@@ -79,9 +80,9 @@ without extra rules.
 ### D2 Independence
 
 The driver skill gives each entry to a new subagent, never the writer, and
-the entry names the writer's session so the host can check. Avoozl doesn't
-try to prove independence. A team that needs proof keeps a human review in
-`reviews`.
+the entry names the writer's login and session so the host can check.
+Avoozl doesn't try to prove independence. A team that needs proof keeps a
+human review in `reviews`.
 
 ## Tasks
 
