@@ -155,12 +155,17 @@ export async function syncStep(
     errors: string[] = [],
     old = store.getMeta<SyncMeta>(META) ?? { entries: {}, problems: "" },
     next: SyncMeta = { entries: {}, problems: problems.join("\n") };
+  // A branch a person already merged (integration-head.ts) takes no more syncs.
+  const heads =
+    store.getMeta<{ entries?: Record<string, { merged?: unknown }> }>(
+      "integrationHeads",
+    )?.entries ?? {};
   if (next.problems && next.problems !== old.problems) errors.push(...problems);
   for (const target of targets) {
     const { repository, branch, sync } = target,
       key = keyOf(repository, branch),
       before = old.entries?.[key];
-    if (sync === "off" || !github) continue;
+    if (sync === "off" || !github || heads[key]?.merged) continue;
     next.entries[key] = before ?? { state: "ok" };
     const say = (text: string) => {
       if (before?.error !== text) errors.push(`${key}: ${text}`);

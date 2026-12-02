@@ -357,9 +357,12 @@ epic whose tasks are all done and which has no integration branch has no line.
 A ready head's notice carries its `branch-landing` Needs you ID, so one notice
 exists per head.
 
-shortcut: a merged integration branch is not detected, so its line stays
-until the branch is deleted; read the merge from GitHub when branches are
-long-lived.
+Once every task is done, `headStep` reads whether the owner merged the
+branch: a merged pull request from the current head (or from the last head
+read, when the branch was deleted), or a default branch that holds every commit
+of the branch. A merged branch keeps that record while every task stays done,
+opens no stop, takes no more syncs and has no Needs you row, so the epic
+has no Next line.
 
 ## Tasks
 

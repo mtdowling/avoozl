@@ -292,3 +292,21 @@ test("every task landed and the head accepted: one line and one notice say what 
   );
   assert.deepEqual(approved.notices, []);
 });
+
+test("every task landed and the owner merged the branch: the epic is finished and has no line", async (t) => {
+  const { store, root } = epics(
+    t,
+    ["a1", "a2"].map((id) => leaf(id, { planId: "pa", status: "accepted" })),
+  );
+  branchHead(store, {
+    tasksMerged: 2,
+    tasksTotal: 2,
+    merged: { pr: 7, url: null, at: "2026-12-02T03:00:00Z" },
+  });
+  const done = epicControl(store, facts(store, root));
+  assert.equal(
+    done.rows.find((row) => row.epic === "ea"),
+    undefined,
+  );
+  assert.deepEqual(done.notices, []);
+});

@@ -272,7 +272,8 @@ export function epicControl(
     }
     // Every task has landed: the integration branch is what is left.
     if (ids.length && !open.length) {
-      if (!branch) continue;
+      // No branch, or the person merged it (rule 14.2): the epic is finished.
+      if (!branch || branch.merged) continue;
       const stop = stops.find((s) => s.branch === branch.key),
         at = `${branch.branch} head ${sha(branch.head)}`,
         link = `https://github.com/${branch.repository}/compare/${branch.base}...${branch.branch}`;

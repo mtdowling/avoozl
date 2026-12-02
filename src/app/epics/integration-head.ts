@@ -7,6 +7,8 @@
 // is green. It also stops the line for the epic while the head is red or the
 // sync has a conflict, and asks one person to land the branch. Avoozl never
 // merges the branch into the default branch: no code path here writes to it.
+// Once every task has landed it reads whether that person's merge happened
+// (rule 14.2), and a merged branch asks nobody for anything again.
 import { checksOf, green } from "../delivery/check-reads.ts";
 import type { CheckReader, HeadCheck } from "../delivery/check-reads.ts";
 import { ruleBranch } from "../github/github-branch-rules.ts";
@@ -35,8 +37,11 @@ type HeadEntry = {
   tasksTotal?: number;
   readAt?: number;
   acceptance?: { head: string; at: string } | null;
+  // The person's merge into the default branch, once seen.
+  merged?: Merged | null;
   error?: string;
 };
+type Merged = { pr: number | null; url: string | null; at: string };
 // A person's approval to land one head.
 type Landing = { head: string; approvedBy: unknown; at: string };
 type HeadMeta = {
@@ -57,6 +62,21 @@ type HeadGitHub = CheckReader &
       base: string,
       head: string,
     ): Promise<{ ahead_by?: unknown } | null>;
+    // Pull requests from one head branch, any state (optional: a reader
+    // without it sees only a merge that leaves no commit of the branch out).
+    branchPullRequests?(
+      repository: string,
+      branch: string,
+    ): Promise<
+      {
+        number: number;
+        url?: string;
+        merged?: boolean;
+        mergedAt?: string | null;
+        headRefOid?: string;
+        baseRefName?: string;
+      }[]
+    >;
   };
 type Policy = {
   repositories?: Record<
@@ -73,6 +93,37 @@ const read = (store: Store): HeadMeta =>
 function headState(checks: Check[], required: string[]) {
   if (checks.some((check) => check.done && !check.ok)) return "red";
   return green(checks, required) ? "green" : "pending";
+}
+
+// Whether a person merged the branch into `base`: a merged pull request from
+// `head` (the last head read, when the branch was deleted), or a base that
+// holds every commit of the branch. Null when neither.
+async function mergedInto(
+  github: HeadGitHub,
+  repository: string,
+  branch: string,
+  base: string,
+  head: string,
+  deleted: boolean,
+  now: number,
+): Promise<Merged | null> {
+  const pull = (
+    (await github.branchPullRequests?.(repository, branch)) ?? []
+  ).find(
+    (entry) =>
+      entry.merged && entry.baseRefName === base && entry.headRefOid === head,
+  );
+  if (pull)
+    return {
+      pr: pull.number,
+      url: pull.url ?? null,
+      at: pull.mergedAt ?? new Date(now).toISOString(),
+    };
+  if (deleted) return null;
+  const left = await github.compareCommits(repository, base, branch);
+  return left && Number(left.ahead_by) === 0
+    ? { pr: null, url: null, at: new Date(now).toISOString() }
+    : null;
 }
 
 // Opens or closes the stop that holds the epic's line. One stop per branch.
@@ -160,21 +211,68 @@ export async function headStep(
     if (!plan || !github) continue;
     next.entries[key] = before ?? {};
     try {
-      const found = await github.branch(target.repository, target.branch),
-        head = found?.commit?.sha;
-      if (!head || !SHA.test(head))
-        throw Error("the branch head could not be read");
-      const settings = policy?.repositories?.[target.repository],
+      const own = data.tasks.filter((task) => task.planId === plan.id),
+        merged = own.filter((task) => statusComplete(data, task.status)).length,
+        // Every task landed: the person's merge is what is left to see.
+        done = own.length > 0 && merged === own.length;
+      if (done && before?.merged) {
+        next.entries[key] = { ...before, error: undefined, readAt: now };
+        holdLine(store, target, plan, null, now);
+        continue;
+      }
+      const found = await github
+          .branch(target.repository, target.branch)
+          .catch((error: { status?: number }) => {
+            // A deleted branch: its merged pull request may still be read.
+            if (done && error?.status === 404) return null;
+            throw error;
+          }),
+        head = found?.commit?.sha,
+        settings = policy?.repositories?.[target.repository],
         base = await ruleBranch(github, target.repository, settings);
       if (!base) throw Error("the default branch could not be read");
-      const [remote, compare] = await Promise.all([
-          checksOf(github, target.repository, head),
-          github.compareCommits(target.repository, target.branch, base),
-        ]),
-        own = data.tasks.filter((task) => task.planId === plan.id),
-        // The head's branch-stage plugin checks, run here and never posted
-        // (plugin-checks D7, D8): pending until their run finishes.
-        checks: Check[] = [
+      // A branch deleted after its merge is read through its pull request.
+      if (!head || !SHA.test(head)) {
+        const gone =
+          done && before?.head
+            ? await mergedInto(
+                github,
+                target.repository,
+                target.branch,
+                base,
+                before.head,
+                true,
+                now,
+              )
+            : null;
+        if (!gone) throw Error("the branch head could not be read");
+        next.entries[key] = {
+          ...before,
+          merged: gone,
+          error: undefined,
+          readAt: now,
+        };
+        holdLine(store, target, plan, null, now);
+        continue;
+      }
+      const [remote, compare, landed] = await Promise.all([
+        checksOf(github, target.repository, head),
+        github.compareCommits(target.repository, target.branch, base),
+        done
+          ? mergedInto(
+              github,
+              target.repository,
+              target.branch,
+              base,
+              head,
+              false,
+              now,
+            )
+          : null,
+      ]);
+      // The head's branch-stage plugin checks, run here and never posted
+      // (plugin-checks D7, D8): pending until their run finishes.
+      const checks: Check[] = [
           ...remote,
           ...branchChecks(store, {
             github: target.repository,
@@ -184,8 +282,7 @@ export async function headStep(
             now,
           }),
         ],
-        checkState = headState(checks, settings?.requiredChecks || []),
-        merged = own.filter((task) => statusComplete(data, task.status)).length;
+        checkState = headState(checks, settings?.requiredChecks || []);
       // Acceptance names the head it covers. A task merge never sets it.
       let acceptance: HeadEntry["acceptance"] = before?.acceptance ?? null;
       if (checkState === "green" && acceptance?.head !== head)
@@ -201,17 +298,20 @@ export async function headStep(
         tasksTotal: own.length,
         readAt: now,
         acceptance,
+        merged: landed,
       };
       const synced = syncs[key];
       holdLine(
         store,
         target,
         plan,
-        checkState === "red"
-          ? `${target.branch} has a red check on its head ${head.slice(0, 7)}.`
-          : synced?.state === "conflict"
-            ? `${target.branch} could not take ${synced.base}: the sync has a conflict.`
-            : null,
+        landed
+          ? null
+          : checkState === "red"
+            ? `${target.branch} has a red check on its head ${head.slice(0, 7)}.`
+            : synced?.state === "conflict"
+              ? `${target.branch} could not take ${synced.base}: the sync has a conflict.`
+              : null,
         now,
       );
     } catch (thrown) {
@@ -254,6 +354,7 @@ export function integrationView(store: Store) {
         tasksMerged: entry.tasksMerged ?? 0,
         tasksTotal: entry.tasksTotal ?? 0,
         accepted: accepted(entry),
+        merged: entry.merged ?? null,
         acceptedAt: entry.acceptance?.at ?? null,
         landing: landing[key] ?? null,
         error: entry.error ?? null,
@@ -268,6 +369,7 @@ export function integrationView(store: Store) {
 // Ready to land: the head is green and accepted, the branch has caught up with
 // the default branch, and nobody has approved this head yet.
 const ready = (entry: HeadEntry, approval: Landing | undefined) =>
+  !entry.merged &&
   entry.checks === "green" &&
   accepted(entry) &&
   entry.behind === 0 &&
@@ -298,7 +400,7 @@ export function landingNeedsYou(store: Store) {
         detail: `Its head ${String(entry.head).slice(0, 7)} is green and the branch has caught up with ${entry.base}. Approve this head, then merge it on GitHub yourself. Avoozl never merges the branch.`,
         openedAt: entry.acceptance?.at,
       });
-    else if (approval?.head === entry.head)
+    else if (approval?.head === entry.head && !entry.merged)
       items.push({
         kind: "needs-human",
         reason: "approval",
