@@ -556,7 +556,8 @@ test("the tick dispatches ready local leaves by rank, then graph order, within l
     },
   );
   assert.match(String(intent.brief), /worktree prepare urgent/);
-  assert.match(String(intent.brief), /runner report urgent done --token/);
+  assert.match(String(intent.brief), /runner report urgent done/);
+  assert.doesNotMatch(String(intent.brief), /--token/);
 
   fs.writeFileSync(
     path.join(root, ".avoozl.json"),
