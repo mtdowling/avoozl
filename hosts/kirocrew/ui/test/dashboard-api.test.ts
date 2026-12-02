@@ -233,3 +233,24 @@ test('a queued worker start is one Waiting for worker chat row until it binds (d
     ['s1'],
   )
 })
+
+test('a waiting task with no live session is one row that carries its wait state (stalled-workers §D10)', () => {
+  const waiting = { state: 'waiting' as const, since: '2026-11-24T16:00:00.000Z', nextAt: '2026-11-24T20:00:00.000Z', reason: 'Check the rig' }
+  // Its ended chat gives way to the one waiting row.
+  const item = delivery('a', { waiting, sessions: [{ slot: 's1', role: 'worker', attempt: 1, title: null, status: 'idle', statusAt: null, boundAt: null }] })
+  const rows = summarize({ graph: null, delivery: [item], conflicts: [], plans: null }).inFlight
+  assert.deepEqual(
+    rows.map((row) => [row.slot, row.attempt, row.status, row.waiting?.reason, row.lastAt]),
+    [['waiting:a', 1, 'waiting', 'Check the rig', '2026-11-24T16:00:00.000Z']],
+  )
+  // The state buttons agree with the row: the task waits, it does not run.
+  const graph: Graph = { revision: 1, epics: [], statuses: [], repositories: [], total: 1, tasks: [task('a', 'waiting')], edges: [] }
+  const { counts } = summarize({ graph, delivery: [item], conflicts: [], plans: null })
+  assert.deepEqual([counts.running, counts.waiting], [0, 1])
+  // A held wait is a row too; a task with no wait has none.
+  const held = delivery('b', { waiting: { ...waiting, state: 'wait-held', hold: 'Stop the line' } })
+  assert.deepEqual(
+    summarize({ graph: null, delivery: [held, delivery('c')], conflicts: [], plans: null }).inFlight.map((row) => [row.slot, row.status]),
+    [['waiting:b', 'wait-held']],
+  )
+})

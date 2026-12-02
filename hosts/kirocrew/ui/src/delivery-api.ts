@@ -304,8 +304,8 @@ export function machineLoads(items: DeliveryItem[], workers: RemoteWorker[], lan
   const hostsOf = new Map<string, string[]>()
   const running = new Map<string, number>()
   for (const row of rows) {
-    // A start not bound yet runs nowhere yet.
-    if (row.starting) continue
+    // A start not bound yet, or a timed wait, runs nowhere yet.
+    if (row.starting || row.waiting) continue
     const host = row.remote?.host ?? THIS_MAC
     running.set(host, (running.get(host) ?? 0) + 1)
     const hosts = hostsOf.get(row.taskId) ?? []

@@ -278,11 +278,44 @@ function FallBack({ title, onFallBack }: { title: string; onFallBack: () => Prom
   )
 }
 
+// Wake now (stalled-workers SW6.7): a person's; the next tick wakes the task.
+function WakeNow({ title, held, onWake }: { title: string; held: boolean; onWake: () => Promise<void> }) {
+  const [state, setState] = useState<{ kind: 'idle' | 'waking' | 'woken' } | { kind: 'error'; message: string }>({ kind: 'idle' })
+  const wake = async () => {
+    setState({ kind: 'waking' })
+    try {
+      await onWake()
+      setState({ kind: 'woken' })
+    } catch (error) {
+      setState({ kind: 'error', message: errorMessage(error) })
+    }
+  }
+  if (state.kind === 'woken')
+    return (
+      <Hint role="status" size="xs" data-wake-state="woken">
+        {held ? 'Woken; it starts when the hold ends' : 'Wakes on the next tick'}
+      </Hint>
+    )
+  return (
+    <>
+      <SmallBtn primary disabled={state.kind === 'waking'} onClick={() => void wake()} attrs={{ 'aria-label': `Wake now: ${title}`, 'data-wake-now': true }}>
+        {state.kind === 'waking' ? 'Waking…' : 'Wake now'}
+      </SmallBtn>
+      {state.kind === 'error' && (
+        <Hint role="alert" size="xs" data-wake-state="error">
+          {state.message}
+        </Hint>
+      )}
+    </>
+  )
+}
+
 export function InFlightRow({
   row,
   now,
   onInfo,
   onSend,
+  onWake,
   onFallBack,
   workspaceId = null,
 }: {
@@ -290,6 +323,7 @@ export function InFlightRow({
   now: number
   onInfo: () => void
   onSend?: (text: string) => Promise<void>
+  onWake?: () => Promise<void>
   onFallBack?: () => Promise<void>
   workspaceId?: string | null
 }) {
@@ -316,7 +350,9 @@ export function InFlightRow({
           </Hint>
         )}
         {row.worker && <StateLine state={row.worker} now={now} />}
-        {row.noSession ? null : processRow ? (
+        {row.waiting ? (
+          <StateLine state={row.waiting} now={now} />
+        ) : row.noSession ? null : processRow ? (
           <Hint size="xs" block data-process-status>
             {child ? processLine(child) : 'process · no supervisor record'} · {row.model ?? 'model not named'} · on {machine} · running {duration(row.startedAt, now)}
           </Hint>
@@ -368,7 +404,9 @@ export function InFlightRow({
           <IconBtn icon={MessageSquare} label={`Send message to the ${row.role} for ${row.title}`} tooltip="Send message" onClick={() => setWriting((open) => !open)} />
         )}
         {row.worker?.state === 'quota-running' && row.worker.fallback && onFallBack && <FallBack title={row.title} onFallBack={onFallBack} />}
-        {row.noSession ? null : processRow ? (
+        {row.waiting ? (
+          onWake && <WakeNow title={row.title} held={row.waiting.state === 'wait-held'} onWake={onWake} />
+        ) : row.noSession ? null : processRow ? (
           <>
             <SmallBtn onClick={() => logRef.current?.focus()} attrs={{ 'aria-label': `View worker log for ${row.title}` }}>
               View worker log
@@ -429,6 +467,13 @@ export default function InFlightSessions({ workspaceId }: { workspaceId: string 
                 now={now}
                 workspaceId={workspaceId}
                 onInfo={() => drawer.openTask(row.taskId)}
+                onWake={
+                  workspaceId && row.waiting
+                    ? async () => {
+                        await views.wake(workspaceId, row.taskId)
+                      }
+                    : undefined
+                }
                 onFallBack={
                   workspaceId && row.worker?.state === 'quota-running'
                     ? async () => {
