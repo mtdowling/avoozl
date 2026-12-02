@@ -766,7 +766,12 @@ test("review rounds end in a decision at the cap and spend no retries", async (t
     commit: c2,
     verdict: "changes-requested",
     findings: [
-      { id: "F3", kind: "defect", paths: ["src/a.txt"], text: "Still off." },
+      {
+        id: "F3",
+        kind: "defect",
+        paths: ["src/a.txt"],
+        text: "blocking: Still off.",
+      },
     ],
     closures: [
       { finding: "1:correctness:F1", state: "fixed" },

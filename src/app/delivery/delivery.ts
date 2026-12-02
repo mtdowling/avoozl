@@ -346,7 +346,6 @@ export interface TrackedFinding extends Finding {
 // What a brief's report-by-command steps name (R88.2).
 export interface CliReport {
   worktree?: string;
-  token: string | null;
   workspace?: string | null;
 }
 // One review role (§5.2), validated by reviewerList.
@@ -1184,6 +1183,40 @@ async function checkReview(
     fail("A changes-requested verdict needs at least one defect.", 409);
 }
 
+// One rework round per task. After a review has already sent the task back,
+// only a finding whose text starts with "blocking" (correctness, security or
+// an acceptance line no test covers) stays a defect. The rest become
+// observations, which are follow-up notes. A verdict left with no defect
+// reads as approved.
+const BLOCKING_LABEL = /^\s*blocking\b/i;
+export function settleLaterRound(
+  delivery: Delivery | null,
+  roleId: string,
+  review: ReturnType<typeof reviewPayload>,
+) {
+  if (!delivery || !reviewRoundsSince(delivery, delivery.attempts))
+    return review;
+  const findings = review.findings.map((f) =>
+      f.kind === "defect" && !BLOCKING_LABEL.test(f.text)
+        ? { ...f, kind: "observation" }
+        : f,
+    ),
+    open = openFindings(delivery, roleId).filter((f) => f.kind === "defect"),
+    stays = review.closures.some(
+      (c) => c.state === "unchanged" && open.some((f) => f.ref === c.finding),
+    );
+  return {
+    ...review,
+    findings,
+    verdict:
+      review.verdict === "changes-requested" &&
+      !stays &&
+      !findings.some((f) => f.kind === "defect")
+        ? "approved"
+        : review.verdict,
+  };
+}
+
 // plans_report: progress, done (with its commit), blocked, or question, from
 // the session bound to the task's newest attempt and from no one else.
 async function reportOne(
@@ -1248,7 +1281,14 @@ async function reportOne(
   // A review role's done report carries its verdict, findings and closures.
   // Avoozl runs the checks itself (check-runs.mjs).
   const roleId = reviewRoleId(binding.role),
-    review = roleId && kind === "done" ? reviewPayload(input) : undefined;
+    review =
+      roleId && kind === "done"
+        ? settleLaterRound(
+            store.get<Delivery>("task_deliveries", task.id),
+            roleId,
+            reviewPayload(input),
+          )
+        : undefined;
   if (input.checks !== undefined)
     fail("A report lists no checks: Avoozl runs them itself.");
   if (
@@ -2299,15 +2339,13 @@ export function localSteps(
     where = cliReport?.workspace
       ? ` --workspace ${JSON.stringify(cliReport.workspace)}`
       : "",
-    cli = cliReport
-      ? `Run it from inside ${cliReport.worktree}. The token matches your report to this task and this attempt; keep it to yourself.`
-      : "",
+    cli = cliReport ? `Run it from inside ${cliReport.worktree}.` : "",
     commit = `2. Edit, and commit every change on that branch. ${testStep(repository)} ${EDIT_ONLY_STEP}`;
   return cliReport
     ? [
         `1. Run \`${cliCommand()} worktree prepare ${task.id}${where}\` and work only in the worktree it prints, on branch avoozl/${task.id}.`,
         commit,
-        `3. When the work is committed, run exactly: ${cliCommand()} runner report ${task.id} done --token ${cliReport.token}${where}\n   If you cannot finish, run: ${cliCommand()} runner report ${task.id} blocked --token ${cliReport.token}${where} --text "<why>"\n   ${cli}`,
+        `3. When the work is committed, run exactly: ${cliCommand()} runner report ${task.id} done${where}\n   If you cannot finish, run: ${cliCommand()} runner report ${task.id} blocked${where} --text "<why>"\n   ${cli}`,
       ]
     : [
         // shortcut: a store with no report secret (every import makes
@@ -2693,7 +2731,6 @@ function composeLeafBrief(
       ],
       findings: openFindings(delivery),
     };
-  const token = issueReportToken(store, { taskId: task.id, attempt });
   const where = contentBinding(store)?.workspaceRoot;
   // The members of a serial run (rule 23.9), each with its report command.
   options.notes.push(
@@ -2701,20 +2738,20 @@ function composeLeafBrief(
       task,
       runMembers(store, repository, task),
       (id) =>
-        `${cliCommand()} runner report ${id} done --token ${token}${where ? ` --workspace ${JSON.stringify(where)}` : ""}`,
+        `${cliCommand()} runner report ${id} done${where ? ` --workspace ${JSON.stringify(where)}` : ""}`,
     ),
   );
   // The pair table (worker-briefs.mjs) picks the steps; a declined pair runs
   // as the kind its cell names.
   const via = executor,
     { cell } = briefCell(via, "single"),
-    cliReport = token
-      ? {
-          worktree: options.worktree?.path || worktreePath(task, repository),
-          token,
-          workspace: contentBinding(store)?.workspaceRoot ?? null,
-        }
-      : null;
+    cliReport =
+      via === "kirocrew"
+        ? {
+            worktree: options.worktree?.path || worktreePath(task, repository),
+            workspace: contentBinding(store)?.workspaceRoot ?? null,
+          }
+        : null;
   return workerBrief(task, repository, {
     ...options,
     steps: cell.steps?.({ task, repository, cliReport }),
@@ -2886,6 +2923,7 @@ function leafStarts(
         ),
         agent,
         ...(model ? { model } : {}),
+        worktree: worktreePath(leaf.task, leaf.repository),
         checkout: leaf.repository.root,
         brief,
       }),
@@ -3554,17 +3592,14 @@ export function reviewBrief(
     base = repository.baseBranch || "main",
     verdict = `"verdict": "approved" | "changes-requested", "findings": [{"id": "F1", "kind": "defect" | "observation", "paths": ["<repository path>"], "text": "<label, file:line, trigger, what goes wrong, fix>"}], "closures": [{"finding": "<reference>", "state": "fixed" | "unchanged" | "withdrawn", "note": "<why>"}]`,
     report = `{"input": {"taskId": "${task.id}", "kind": "done", "commit": "${commit}", ${verdict}}}`,
-    // R88.2 for a review: report by command line with the brief's token, so
-    // a Kiro Crew reviewer needs no MCP sharing (ms-p7: without it the
-    // reviewer could never report and its lane sat quiet).
+    // R88.2 for a review: report by command line from the bound detached
+    // worktree, so a Kiro Crew reviewer needs no MCP sharing.
     where = cliReport?.workspace
       ? ` --workspace ${JSON.stringify(cliReport.workspace)}`
       : "",
-    cliArgs = cliReport
-      ? `--token ${cliReport.token} --role ${role.role}${where}`
-      : "",
+    cliArgs = cliReport ? `--role ${role.role}${where}` : "",
     reportStep = cliReport
-      ? `3. Write your verdict to a JSON file outside the worktree: {${verdict}}. Then run exactly, from inside ${worktree}: ${cliCommand()} runner report ${task.id} done ${cliArgs} --review <that file>\n   If you cannot judge the commit, run: ${cliCommand()} runner report ${task.id} blocked ${cliArgs} --text "<why>"\n   The token matches your report to this review; keep it to yourself.`
+      ? `3. Write your verdict to a JSON file outside the worktree: {${verdict}}. Then run exactly, from inside ${worktree}: ${cliCommand()} runner report ${task.id} done ${cliArgs} --review <that file>\n   If you cannot judge the commit, run: ${cliCommand()} runner report ${task.id} blocked ${cliArgs} --text "<why>"`
       : `3. Call plans_report with ${report}.`;
   const own = taskLines(
     task,
@@ -3592,7 +3627,7 @@ export function reviewBrief(
     `1. Run \`git -C ${repository.root} worktree add --detach ${worktree} ${commit}\`, and work only there. Confirm \`git rev-parse HEAD\` prints ${commit}.`,
     `2. Review the task's change (\`git diff $(git merge-base ${base} HEAD) HEAD\`) with the code around it and its callers, and try to defeat it.${since ? ` You last reviewed ${since}: read \`git log ${since}..HEAD --stat\` and judge each open finding below against what changed.` : ""} Run only the tests a finding needs; Avoozl runs the repository's checks on this commit itself. Edit, commit, merge, and push nothing.`,
     reportStep,
-    'Every finding names at least one path. A "defect" is blocking (wrong, insecure, or an acceptance line no test covers) and sends the task back; anything else is an "observation", a follow-up posted on the task that sends nothing back. "approved" lists no defect and leaves none open; "changes-requested" lists at least one defect. Close every open finding below: fixed when the change touched its paths, unchanged when it did not, withdrawn when the worker\'s answer shows it was not a defect. A defect closed unchanged stays open. If your report is refused, correct it and report again. If you cannot judge the commit, report blocked with the reason. Your turn ends only with this report.',
+    'Every finding names at least one path. A "defect" is blocking (wrong, insecure, or an acceptance line no test covers) and sends the task back; anything else is an "observation", a follow-up posted on the task that sends nothing back. "approved" lists no defect and leaves none open; "changes-requested" lists at least one defect. Close every open finding below: fixed when the change touched its paths, unchanged when it did not, withdrawn when the worker\'s answer shows it was not a defect. A defect closed unchanged stays open. A task gets one rework round: when it has already been sent back once, begin the text of a finding with "blocking" only for correctness, security or an acceptance line no test covers; any other finding is a follow-up observation, and a verdict with no blocking defect is approved. If your report is refused, correct it and report again. If you cannot judge the commit, report blocked with the reason. Your turn ends only with this report.',
     ...(claim
       ? [
           "",
@@ -3758,15 +3793,7 @@ export function planReviewDispatches(
           repository,
         }),
         processRun = run.executor === "process",
-        // R88.2 for a review: a Kiro Crew review reports by command line
-        // with its own token, so it needs no MCP sharing.
-        token = processRun
-          ? null
-          : issueReportToken(store, {
-              taskId: task.id,
-              attempt,
-              role: role.role,
-            }),
+        reviewWorktree = detachedWorktree(repository, task, label, attempt),
         brief = withRules(
           store,
           reviewBrief(
@@ -3787,9 +3814,8 @@ export function planReviewDispatches(
                     v.commit !== delivery.commit &&
                     v.verdict,
                 )?.commit ?? null,
-              cliReport: token
+              cliReport: !processRun
                 ? {
-                    token,
                     workspace: contentBinding(store)?.workspaceRoot ?? null,
                   }
                 : null,
@@ -3822,9 +3848,8 @@ export function planReviewDispatches(
           // A `process` child cannot add it, so the request names it and
           // Avoozl adds it before the child starts (R97.3).
           ...run,
-          ...(processRun
-            ? { worktree: detachedWorktree(repository, task, label, attempt) }
-            : kirocrewDetachedSession(repository.id)),
+          ...(processRun ? {} : kirocrewDetachedSession(repository.id)),
+          worktree: reviewWorktree,
           ...laneFields(lane, { task: task.id, role: role.role }),
           ...(processRun ? {} : { agent: role.agent }),
           ...(role.model ? { model: role.model } : {}),

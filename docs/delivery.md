@@ -159,9 +159,10 @@ that lane.
 ### Kiro Crew setup
 
 Worker and reviewer chats need nothing more. Each brief names this Avoozl's
-Node binary and CLI file and a report token, and the chat reports with
-`avoozl runner report`, so it needs neither `avoozl` on its `PATH` nor MCP
-sharing. Two other steps in Kiro Crew are each done once, when you need them:
+Node binary, CLI file and assigned worktree. The chat reports from that
+worktree with `avoozl runner report`, so it needs neither `avoozl` on its
+`PATH` nor MCP sharing. Two other steps in Kiro Crew are each done once, when
+you need them:
 
 1. Share the MCP server, for a chat that calls `plans_report` itself, such as
    one working a task through the `avoozl-work` skill. Kiro Crew names the

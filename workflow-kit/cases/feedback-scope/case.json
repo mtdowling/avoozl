@@ -1,0 +1,45 @@
+{
+  "title": "A comment that asks for more than the task makes one decision for a person and no spec change",
+  "rules": ["21.6"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main"
+  },
+  "origin": {
+    "branches": ["main"]
+  },
+  "writers": ["acme-bob"],
+  "feedback": {
+    "source": {
+      "kind": "pull",
+      "number": 41,
+      "task": "parser/p-2"
+    },
+    "items": [
+      {
+        "key": "comment:801",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:02:11Z",
+        "body": "Also remove the old key."
+      }
+    ],
+    "answers": [
+      {
+        "item": "comment:801",
+        "answer": "scope",
+        "note": "The acceptance bullet asks to keep the old key.",
+        "suggestion": "Add a task to remove the old key."
+      }
+    ]
+  },
+  "expect": {
+    "deliver": {
+      "parser/p-2": ["comment:801"]
+    },
+    "scope": {
+      "decisions": 1,
+      "specChanged": false
+    }
+  }
+}

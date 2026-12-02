@@ -804,9 +804,15 @@ export function ingestToolRows(
   if (!isRunner(binding) || binding.attempt > 1 || !Array.isArray(rows))
     return 0;
   // The transcript's rows, as Kiro Crew returns them; only tool rows count.
+  // A lane chat keeps the rows of the tasks it ran before this binding, so
+  // only rows from the binding on are this attempt's.
+  const bound = Date.parse(binding.boundAt ?? "");
   const tools = (rows as (ToolRow | null)[])
     .flatMap((r) =>
-      r?.role === "tool" && typeof r.ts === "string" && r.meta?.tool_call_id
+      r?.role === "tool" &&
+      typeof r.ts === "string" &&
+      r.meta?.tool_call_id &&
+      !(Date.parse(r.ts) < bound)
         ? [{ ...r, ts: r.ts, meta: r.meta }]
         : [],
     )

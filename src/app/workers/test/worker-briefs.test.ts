@@ -21,7 +21,7 @@ function build(executor: string, kind: string): string | null {
   const { cell, declined } = briefCell(executor, kind);
   if (declined || kind !== briefCell(executor, kind).kind) return null;
   if (kind === "round") return cell.finish ?? null;
-  const cliReport = { worktree: "/tmp/wt", token: "tok", workspace: "/tmp/ws" };
+  const cliReport = { worktree: "/tmp/wt", workspace: "/tmp/ws" };
   return workerBrief(TASK, REPOSITORY, {
     attempt: 1,
     steps: cell.steps?.({ task: TASK, repository: REPOSITORY, cliReport }),
@@ -53,7 +53,7 @@ test("every executor and kind has a brief or a stated reason", () => {
 test("both executors' briefs name the wait report (SW6.1)", () => {
   assert.match(
     String(build("kirocrew", "single")),
-    /runner report a wait --token tok --workspace "\/tmp\/ws" --until "<ISO 8601 time with a zone>" --text "/,
+    /runner report a wait --workspace "\/tmp\/ws" --until "<ISO 8601 time with a zone>" --text "/,
   );
   assert.match(
     String(build("process", "single")),
