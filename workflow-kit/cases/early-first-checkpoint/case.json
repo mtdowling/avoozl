@@ -1,26 +1,19 @@
 {
   "title": "The first checkpoint pushes the claim branch and opens one draft pull request to the base",
-  "rules": [
-    "22.1",
-    "22.2"
-  ],
+  "rules": ["22.1", "22.2"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"
   },
   "origin": {
-    "branches": [
-      "main"
-    ]
+    "branches": ["main"]
   },
   "early": {
     "checkpoints": [
       {
         "commit": "c1",
         "ready": "The tokenizer reports unknown tokens with their line and column.",
-        "criteria": [
-          1
-        ]
+        "criteria": [1]
       }
     ]
   },

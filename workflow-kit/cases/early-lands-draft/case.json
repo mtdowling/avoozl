@@ -1,17 +1,12 @@
 {
   "title": "Under draft the early review pull request stays a draft until a person releases it",
-  "rules": [
-    "22.5",
-    "22.6"
-  ],
+  "rules": ["22.5", "22.6"],
   "runner": {
     "login": "acme-alice",
     "defaultBranch": "main"
   },
   "origin": {
-    "branches": [
-      "main"
-    ]
+    "branches": ["main"]
   },
   "early": {
     "pr": "draft",
@@ -19,9 +14,7 @@
       {
         "commit": "c1",
         "ready": "The tokenizer reports unknown tokens with their line and column.",
-        "criteria": [
-          1
-        ],
+        "criteria": [1],
         "taken": true
       }
     ],
