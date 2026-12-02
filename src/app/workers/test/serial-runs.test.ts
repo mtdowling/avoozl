@@ -139,7 +139,7 @@ test("the brief lists every member in order with its done bullets and its report
   for (const [i, id] of ids.entries()) {
     assert.match(brief, new RegExp(`${i + 1}\\. ${id}: Task ${id}`));
     assert.match(brief, new RegExp(`- ${id} works`));
-    assert.match(brief, new RegExp(`runner report ${id} done --token `));
+    assert.match(brief, new RegExp(`runner report ${id} done --workspace `));
   }
   // A task with no later member gets no run text.
   assert.deepEqual(
