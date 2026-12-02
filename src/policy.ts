@@ -1,0 +1,204 @@
+import { specsPathProblem } from "./spec/specs-path.ts";
+export interface Destination {
+  repository: string;
+  base: string;
+  checks: string[];
+  reviewers: string[];
+  reviews: number;
+  reviewRoles: Record<string, string[]>;
+  landing: "auto" | "human";
+  method: "merge" | "squash";
+  shareTaskText: boolean;
+  publishedHeads: string[];
+  publication: "human" | "auto";
+}
+export interface Policy {
+  progress: "worker" | "pull";
+  specsPath: string;
+  specsBranch: string;
+  approvers: string[]; // Optional signers of manual tasks only.
+  runner: string;
+  repositories: Record<string, Destination>;
+  tasks: Record<string, Partial<Destination>>;
+  integrations: Record<string, Destination>;
+  publicationTask?: string;
+  sweepMinutes: number;
+  maxClaims: number;
+  reminderMinutes: number;
+  baselineMinutes?: number;
+  unattended: boolean;
+}
+const repoName = /^[a-z\d_.-]+\/[a-z\d_.-]+$/i;
+export function repository(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    !repoName.test(value) ||
+    value.split("/").some((s) => s === "." || s === "..")
+  )
+    throw Error("Expected a GitHub owner/repository.");
+  return value;
+}
+function record(v: unknown): Record<string, unknown> {
+  if (!v || Array.isArray(v) || typeof v !== "object")
+    throw Error("Expected a policy object.");
+  return v as Record<string, unknown>;
+}
+function strings(v: unknown): string[] {
+  if (!Array.isArray(v) || v.some((s) => typeof s !== "string" || !s.trim()))
+    throw Error("Expected a list of nonempty policy strings.");
+  return [...new Set(v as string[])];
+}
+function integer(v: unknown, min: number) {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < min)
+    throw Error(`Expected a policy integer of at least ${min}.`);
+  return v;
+}
+function branch(v: unknown) {
+  if (
+    typeof v !== "string" ||
+    !/^[a-z\d][a-z\d._/-]*$/i.test(v) ||
+    /\.\.|\/\.|\/\/|\.lock(?:\/|$)|[/.]$/.test(v)
+  )
+    throw Error("Invalid branch in toolkit policy.");
+  return v;
+}
+function destination(v: Record<string, unknown>): Destination {
+  if (v.shareTaskText !== undefined && typeof v.shareTaskText !== "boolean")
+    throw Error("shareTaskText must be a boolean.");
+  const landing = v.landing ?? "human",
+    method = v.method ?? "merge";
+  if (landing !== "auto" && landing !== "human")
+    throw Error("Expected human or auto landing.");
+  if (method !== "merge" && method !== "squash")
+    throw Error("Invalid PR merge method.");
+  const publication = v.publication ?? "human";
+  if (publication !== "human" && publication !== "auto")
+    throw Error("Set publication to human or auto.");
+  if (publication === "auto" && !strings(v.publishedHeads ?? []).length)
+    throw Error("Name approved source repositories for automatic publication.");
+  const checks = strings(v.checks),
+    reviewers = strings(v.reviewers ?? []),
+    reviews = integer(v.reviews ?? 1, 0);
+  if (!checks.length)
+    throw Error("Name at least one independent check for each destination.");
+  if (reviewers.length && reviewers.length < reviews)
+    throw Error("Too few eligible reviewers.");
+  const reviewRoles = Object.fromEntries(
+    Object.entries(record(v.reviewRoles ?? {})).map(([role, names]) => [
+      role,
+      strings(names).map((n) => n.toLowerCase()),
+    ]),
+  );
+  const actors = Object.values(reviewRoles).flat();
+  if (
+    Object.values(reviewRoles).some((v) => !v.length) ||
+    new Set(actors).size !== actors.length
+  )
+    throw Error("Give each required review role its own eligible reviewers.");
+  return {
+    reviewRoles,
+    publication,
+    shareTaskText: v.shareTaskText === true,
+    publishedHeads: strings(v.publishedHeads ?? []).map(repository),
+    repository: repository(v.repository),
+    base: branch(v.base),
+    checks,
+    reviewers,
+    reviews,
+    landing,
+    method,
+  };
+}
+export function policy(input: unknown): Policy {
+  const p = record(input),
+    specsPath = String(p.specsPath ?? ".kiro/specs"),
+    problem = specsPathProblem(specsPath);
+  if (problem) throw Error(problem);
+  const progress = p.progress ?? "worker";
+  if (progress !== "worker" && progress !== "pull")
+    throw Error("Set progress to worker or pull.");
+  const repos = Object.fromEntries(
+    Object.entries(record(p.repositories)).map(([k, v]) => [
+      k,
+      destination(record(v)),
+    ]),
+  );
+  if (!Object.keys(repos).length)
+    throw Error("Configure a destination repository.");
+  const approvers = strings(p.approvers ?? []);
+  if (
+    (p.runner !== undefined || p.unattended === true) &&
+    (typeof p.runner !== "string" || !p.runner.trim())
+  )
+    throw Error("Configure the repository runner login.");
+  const tasks = Object.fromEntries(
+    Object.entries(record(p.tasks ?? {})).map(([k, v]) => {
+      const o = record(v);
+      for (const key of Object.keys(o))
+        if (
+          ![
+            "reviews",
+            "reviewers",
+            "reviewRoles",
+            "checks",
+            "landing",
+          ].includes(key)
+        )
+          throw Error(`Unknown task policy ${key}.`);
+      return [k, o];
+    }),
+  );
+  const integrations = Object.fromEntries(
+    Object.entries(record(p.integrations ?? {})).map(([k, value]) => {
+      if (!Object.hasOwn(repos, k))
+        throw Error(`Unknown integration destination ${k}.`);
+      const final = destination({
+        ...repos[k],
+        ...record(value),
+        repository: repos[k].repository,
+      });
+      if (final.base === repos[k].base)
+        throw Error("The final and integration branches must differ.");
+      return [k, final];
+    }),
+  );
+  if (
+    p.publicationTask !== undefined &&
+    (typeof p.publicationTask !== "string" || !p.publicationTask)
+  )
+    throw Error("Name a manual publication task.");
+  if (p.unattended !== undefined && typeof p.unattended !== "boolean")
+    throw Error("Expected boolean unattended.");
+  return {
+    specsPath,
+    progress,
+    specsBranch: branch(p.specsBranch),
+    approvers,
+    runner: typeof p.runner === "string" ? p.runner : "",
+    repositories: repos,
+    integrations,
+    publicationTask: p.publicationTask as string | undefined,
+    tasks,
+    maxClaims: integer(p.maxClaims ?? 4, 1),
+    sweepMinutes: integer(p.sweepMinutes ?? 10, 1),
+    reminderMinutes: integer(p.reminderMinutes ?? 1440, 1),
+    baselineMinutes:
+      p.baselineMinutes === undefined
+        ? undefined
+        : integer(p.baselineMinutes, 1),
+    unattended: p.unattended === true,
+  };
+}
+export function target(p: Policy, id: string, repo?: string) {
+  const key =
+    repo ??
+    (Object.keys(p.repositories).length === 1
+      ? Object.keys(p.repositories)[0]
+      : "");
+  if (!Object.hasOwn(p.repositories, key))
+    throw Error(`No destination configured for ${id} (${key}).`);
+  return destination({
+    ...p.repositories[key],
+    ...(Object.hasOwn(p.tasks, id) ? p.tasks[id] : {}),
+  });
+}

@@ -1,0 +1,189 @@
+import { type GitHub, type PullFact } from "./github.ts";
+import type { Evidence, Journal } from "./state.ts";
+import type { Policy } from "./policy.ts";
+export function eligible(p: PullFact) {
+  return (
+    p.incorporated &&
+    !p.failed.length &&
+    !p.missing.length &&
+    p.reviewed &&
+    !p.changes
+  );
+}
+export function receipt(id: string, repository: string, p: PullFact): Evidence {
+  if (!p.merged || !p.commit || !p.contained || !eligible(p))
+    throw Error("The PR has no verified landing.");
+  return {
+    task: id,
+    repository,
+    head: p.head,
+    commit: p.commit,
+    url: p.url,
+    at: p.merged,
+    base: p.baseHead,
+    checks: p.checkEvidence,
+    reviews: p.reviewEvidence,
+  };
+}
+export interface Integration {
+  repository: string;
+  from: string;
+  to: string;
+  head: string;
+  state: "ready" | "waiting" | "merged";
+  wait: string;
+  owner: string;
+  next: string;
+  artifact?: Evidence;
+}
+export function integrate(
+  hub: GitHub,
+  p: Policy,
+  s: Journal,
+  done: Map<string, Evidence>,
+  write: boolean,
+  save: () => void,
+  autoLand = true,
+) {
+  const entries = Object.entries(p.integrations).filter(([alias]) =>
+    Object.values(s.tasks).some(
+      (t) =>
+        t.attempt?.assignment.destination.repository ===
+        p.repositories[alias].repository,
+    ),
+  );
+  const rows: Integration[] = [];
+  if (!entries.length) return rows;
+  const heads = Object.fromEntries(
+    entries.map(([alias]) => {
+      const src = p.repositories[alias],
+        head = hub.ref(src.repository, src.base);
+      if (!head)
+        throw Error(
+          `Missing integration branch ${src.repository}:${src.base}.`,
+        );
+      return [alias, head];
+    }),
+  );
+  if (!s.freeze) {
+    s.freeze = heads;
+    if (write) save();
+  }
+  const frozen = s.freeze;
+  for (const [alias, dest] of entries) {
+    const source = p.repositories[alias],
+      head = frozen[alias],
+      id = `integration/${alias}`,
+      row: Integration = {
+        repository: dest.repository,
+        from: source.base,
+        to: dest.base,
+        head,
+        state: "waiting",
+        wait: "ready",
+        owner: p.runner || "repository writer",
+        next: "Open the final integration PR.",
+      };
+    rows.push(row);
+    const prior = s.integrated?.[alias];
+    if (prior) {
+      const base = hub.ref(dest.repository, dest.base);
+      if (base && hub.compare(dest.repository, prior.commit, base)) {
+        row.state = "merged";
+        row.artifact = prior;
+        row.next = "Verified on the destination.";
+      } else {
+        row.wait = "conflict";
+        row.next = "Reconcile the missing integrated commit.";
+      }
+      continue;
+    }
+    if (
+      Object.keys(heads).some(
+        (k) => heads[k] !== frozen[k] && !s.integrated?.[k],
+      )
+    ) {
+      row.wait = "conflict";
+      row.next =
+        "The frozen repository set changed. Reconcile integration and repeat its reviews.";
+      continue;
+    }
+    const members = Object.values(s.tasks).filter(
+      (t) =>
+        t.attempt?.assignment.destination.repository === source.repository &&
+        t.attempt.assignment.destination.base === source.base,
+    );
+    const first = members[0]?.attempt?.assignment;
+    if (
+      !first ||
+      !members.every(
+        (t) =>
+          t.finished &&
+          done.has(t.finished.task) &&
+          hub.compare(source.repository, t.finished.commit, head),
+      )
+    ) {
+      row.wait = "conflict";
+      row.next = "Verify every required commit on the integration head.";
+      continue;
+    }
+    let pull = hub.observe(dest, source.base, first.start);
+    if (!pull && write) {
+      const old = s.integrationRequests?.[alias];
+      if (!old) {
+        (s.integrationRequests ??= {})[alias] = head;
+        save();
+        hub.api(`repos/${dest.repository}/pulls`, "POST", {
+          title: `Integrate ${s.epic}`,
+          head: source.base,
+          base: dest.base,
+          body: `Integrate the reviewed changes from ${source.base}.`,
+        });
+      }
+      pull = hub.observe(dest, source.base, first.start);
+    }
+    if (!pull) {
+      if (s.integrationRequests?.[alias]) row.wait = "dispatch-unknown";
+      continue;
+    }
+    if (pull.head !== head || !eligible(pull)) {
+      if (pull.head !== head || pull.failed.length || pull.changes)
+        row.wait = "conflict";
+      else if (!pull.incorporated) row.wait = "base-update";
+      else if (pull.missing.length) {
+        row.wait = "checks";
+        row.owner = "CI";
+      } else {
+        row.wait = "human-review";
+        row.owner = dest.reviewers.join(", ") || "PR reviewers";
+      }
+      row.next = `Review ${pull.url} and run all final checks on ${head}.`;
+      continue;
+    }
+    if (pull.merged && pull.contained) {
+      row.state = "merged";
+      row.artifact = receipt(id, dest.repository, pull);
+      row.next = "Verified on the destination.";
+      (s.integrated ??= {})[alias] = row.artifact;
+      if (write) save();
+      continue;
+    }
+    if (!pull.open || pull.draft) {
+      row.wait = pull.draft ? "human-review" : "conflict";
+      row.next = `Inspect the ${pull.draft ? "draft" : "closed"} integration PR ${pull.url}.`;
+      continue;
+    }
+    row.state = "ready";
+    row.next = `Merge ${pull.url} at ${head}.`;
+    row.wait =
+      dest.landing === "human" || !autoLand ? "human-merge" : "landing";
+    if (write && autoLand && dest.landing === "auto") {
+      if (hub.strictBase(dest.repository, dest.base)) hub.merge(dest, pull);
+      else {
+        row.wait = "configuration";
+        row.next = "Enable strict, enforced checks on the final destination.";
+      }
+    }
+  }
+  return rows;
+}

@@ -7,17 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": [
-      "**",
-      "!!**/node_modules",
-      "!!hosts/kirocrew/ui/dist",
-      "!!hosts/kirocrew/bin/lib",
-      "!!docs/research",
-      "!!docs/evidence",
-      "!scripts/test/test-map.json",
-      "!hosts/kirocrew/agents/*.json",
-      "!hosts/claude-code/**/*.json"
-    ]
+    "includes": ["**", "!!**/node_modules", "!!**/dist"]
   },
   "formatter": {
     "enabled": true,
@@ -43,15 +33,6 @@
       "trailingCommas": "none"
     }
   },
-  "css": {
-    "parser": {
-      "tailwindDirectives": true
-    },
-    "formatter": {
-      "enabled": true,
-      "quoteStyle": "double"
-    }
-  },
   "yaml": {
     "formatter": {
       "enabled": true
@@ -70,20 +51,6 @@
   "linter": {
     "enabled": false
   },
-  "overrides": [
-    {
-      "includes": ["hosts/kirocrew/ui/**"],
-      "formatter": {
-        "lineWidth": 180
-      },
-      "javascript": {
-        "formatter": {
-          "quoteStyle": "single",
-          "semicolons": "asNeeded"
-        }
-      }
-    }
-  ],
   "assist": {
     "enabled": false
   }

@@ -1,2 +1,0 @@
-npm test exited 1
-{"type":"result","subtype":"error_during_execution","is_error":true,"duration_ms":1520,"num_turns":1,"result":"The tests failed and I could not fix them.","session_id":"00000000-0000-4000-8000-000000000001","total_cost_usd":0}

@@ -1,0 +1,109 @@
+import { authorize, owns } from "./identity.ts";
+import { held, recordedLease } from "./claims.ts";
+import { type Context } from "./pass.ts";
+import { target } from "./policy.ts";
+export function handoff(
+  c: Context,
+  mode: "inspect" | "pause" | "resume" | "release",
+) {
+  const snapshot = c.ledger.read(),
+    state = structuredClone(snapshot.state);
+  if (mode !== "inspect") authorize(c);
+  if (mode === "pause") {
+    state.paused = true;
+    c.ledger.save(snapshot, state, c.tip);
+  }
+  if (mode === "release" && (!state.paused || !c.session))
+    throw Error("Pause the epic and specify the releasing session.");
+  const issues = c.plan.specs.map((spec) => {
+    const i = c.hub.trackingIssue(
+      c.repo,
+      `<!-- avoozl-spec:${spec} -->`,
+      state.specIssues[spec]?.number,
+    );
+    const owners = i?.assignees.map((a) => a.login) ?? [];
+    const stopped = !!i && c.hub.stopped(c.repo, i);
+    return {
+      spec,
+      number: i?.number,
+      owners,
+      stopped,
+      ready: !stopped,
+    };
+  });
+  const tasks = c.plan.tasks
+    .filter((t) => !t.linked)
+    .map((t) => {
+      const dest = target(c.policy, t.id, t.repo),
+        key = `${t.spec}/${t.key ?? t.id}`,
+        branch = `avoozl/${key}`,
+        head = c.hub.ref(dest.repository, branch),
+        attempt = state.tasks[t.id]?.attempt;
+      let lease = recordedLease(c.hub, dest.repository, `avoozl-lease/${key}/`);
+      if (
+        mode === "release" &&
+        head &&
+        attempt &&
+        owns(c, attempt) &&
+        attempt.leaseSha &&
+        held(c.hub, attempt.assignment, attempt.leaseSha)
+      ) {
+        const prev = c.hub.commit(dest.repository, attempt.leaseSha),
+          sha = c.hub.newCommit(
+            dest.repository,
+            prev.tree.sha,
+            [prev.sha],
+            `Release ${key} generation ${lease!.generation}`,
+          );
+        c.hub.api(
+          `repos/${dest.repository}/git/refs/heads/${lease!.ref}`,
+          "PATCH",
+          { sha, force: false },
+        );
+        lease = { ...lease!, sha, released: true };
+      }
+      const active = lease && !lease.released,
+        ours = !!attempt?.leaseSha && lease?.sha === attempt.leaseSha;
+      return {
+        task: t.id,
+        spec: t.spec,
+        approval: c.approvals[t.spec],
+        destination: dest,
+        branch,
+        head,
+        lease,
+        session: attempt?.session ?? null,
+        actor: attempt ? (attempt.actor ?? c.policy.runner) : null,
+        run: attempt?.run ?? null,
+        verified: state.tasks[t.id]?.finished ?? null,
+        next: active
+          ? ours
+            ? "Current holder must finish or explicitly release."
+            : "Wait for the other holder to release."
+          : "Eligible for handoff after verifying the owner.",
+        foreign: !!active && !ours,
+      };
+    });
+  if (mode === "resume") {
+    if (!state.paused) throw Error("The epic is already enabled.");
+    if (
+      c.plan.diagnostics.length ||
+      c.plan.specs.some((n) => !c.approvals[n]) ||
+      issues.some((i) => !i.ready) ||
+      tasks.some((t) => t.foreign)
+    )
+      throw Error(
+        "Verify merged specs, stop labels and foreign leases before resuming.",
+      );
+    for (const t of tasks)
+      if (
+        t.lease?.released &&
+        state.tasks[t.task]?.attempt &&
+        !state.tasks[t.task].finished
+      )
+        delete state.tasks[t.task].attempt;
+    state.paused = false;
+    c.ledger.save(snapshot, state, c.tip);
+  }
+  return { epic: c.plan.name, paused: state.paused ?? false, issues, tasks };
+}

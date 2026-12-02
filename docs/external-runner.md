@@ -1,0 +1,73 @@
+# External runner
+
+A team that already hosts coding agents can use its own service to run the
+workers, keep their sessions and ask people for decisions. From a checkout,
+the service runs one pass on a GitHub event and schedules a periodic sweep.
+
+```sh
+avoozl advance --runner /opt/team/runner --repo example/sdk-plans --json
+```
+
+Set `unattended` to `true` and `runner` to the service's GitHub login in the
+[tracker policy](github-workflow.md). The command above discovers eligible
+root epics. Add a spec name after `advance` to drive just that epic. The
+host supplies credentials and controls its own event delivery and schedule.
+Use `sweepMinutes` for the expected interval (default 10). Run `avoozl
+monitor SPEC --repo OWNER/TRACKER` from an independent monitor. It exits
+with status 2 when an active unattended epic has missed two intervals or
+has no heartbeat or start time to measure.
+
+## Handle one request
+
+Install the executable outside the worker's checkout. Avoozl invokes it
+once per operation, writes one JSON request to stdin and reads one JSON
+object from stdout. Respond within 60 seconds. Send logs to stderr. An
+accepted dispatch can reply immediately with the durable run ID.
+
+```json
+{
+  "state": "accepted",
+  "id": "run-42"
+}
+```
+
+The request contains `version` (currently `1`), `operation` and
+`assignment`. The assignment identifies the epic, task, acceptance criteria,
+approved spec commit (`approval.sha`), prerequisite artifacts, destination,
+claim branch, lease, start commit and stable `attempt` ID. Later requests
+may include `run`, the ID returned on acceptance.
+
+- `dispatch` starts or finds one run for `assignment.attempt`. Retain that
+  mapping so the next pass can recover a lost reply.
+- `lookup` finds the existing run by `run`, or by `assignment.attempt` if
+  its ID has yet to reach Avoozl. Report the current wait or destination PR.
+- `repair` updates the existing PR and run. `feedback` carries the failed
+  `head`, the `finding` and the repair `attempt` ID. Each entry in
+  `feedback.sources` gives the `kind` (`check` or `review`), `name`,
+  affected `head` and GitHub `url`. Reviews with inline comments also
+  carry their discussion URLs in `comments`. A review can refer to an
+  earlier commit. Keep the assignment, run and PR when applying a repair.
+- `publish-branch` and `open-pull` perform the requested publication step
+  for the bound run. Report the destination PR when available.
+
+Return `accepted` with the same nonempty `id` for the same run. Include
+`wait` (`running` or `human`), an actionable `detail`, or `pullUrl` when
+available. Avoozl can persist the ID and detail in Git or repeat them on the
+tracker. Keep internal diagnostics and private links in the host's logs or
+notifications. Return `failed` for a known failure, `unknown` when the
+outcome is ambiguous, and `not-started` only when the host can prove it.
+After a lost dispatch, a confirmed non-start permits one retry after ten
+minutes. An ambiguous result preserves the claim for lookup.
+
+For a staged workflow, an accepted lookup can set `publication` to
+`publish-branch` or `open-pull`. Set the destination's `publication` to
+`auto` and list allowed source repositories in `publishedHeads` to let
+Avoozl request those operations. For a fork PR, report its upstream GitHub
+`pullUrl` and include the fork in `publishedHeads`. Avoozl verifies the
+source, destination, ancestry and eventual merge. It returns the same task
+and wait report that a laptop session reads. The host decides where to
+show the PR or ask for a human decision.
+
+Programs that embed the toolkit can import `compile`, `runPass` and
+`externalWorker` from `avoozl`. The package exports the `Assignment`,
+`Worker` and `HostResult` types for TypeScript integrations.
