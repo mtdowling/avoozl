@@ -611,7 +611,7 @@ export function specItems(name: string, text: string): SpecItem[] {
     if (!match) return;
     const mark = match[1].toLowerCase(),
       text = match[2].trim(),
-      // The ID is a code span (Workflow v1 2.1); a bare first word is none.
+      // The ID is a code span (Task format v1 2.1); a bare first word is none.
       quoted = /^`([^`\s]+)`(?:\s+|$)(.*)$/.exec(text),
       token = quoted && TASK_ID.test(quoted[1]) ? quoted[1] : null,
       rest = token ? (quoted?.[2] ?? "") : text,
@@ -844,7 +844,7 @@ export function parseSpec({
     if (!item.key) {
       // A tick completes the task it names (spec-ticks.mjs): with no ID it
       // names none. A first word that could be an ID is one not yet in a
-      // code span (Workflow v1 2.1).
+      // code span (Task format v1 2.1).
       const word = item.title.split(/\s+/)[0],
         bare = TASK_ID.test(word) && /[\d._-]/.test(word),
         ticked = item.mark === "x" && !bare;

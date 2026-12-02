@@ -51,13 +51,15 @@ Avoozl restores specs, approvals, and completed tasks from Git.
 
 ## Open workflow
 
-[Workflow v1](docs/github-workflow.md) is the public workflow. Its numbered
-rules say how a tool lands an epic task by task from spec files on GitHub, and
+[Workflow v1](docs/github-workflow.md) is the public workflow, and
+[Task format v1](docs/task-format.md) is the spec format it runs. Their
+numbered rules say how a tool lands an epic task by task from spec files on
+GitHub, and
 the [workflow kit](workflow-kit/README.md) holds sample repositories that check
 a runner against them. Any tool can follow it. Avoozl is one way to run it,
 through its CLI, MCP server, web page, Kiro Crew app and skills.
 
-- **Parallel work.** Tasks run in [list order](docs/github-workflow.md#3-order),
+- **Parallel work.** Tasks run in [list order](docs/task-format.md#3-order),
   and the children of a parallel group start side by side.
   [Claim branches](docs/github-workflow.md#15-claims) keep two runners off one
   task.
@@ -65,10 +67,10 @@ through its CLI, MCP server, web page, Kiro Crew app and skills.
   [Spec issues and assignment](docs/github-workflow.md#8-spec-issues-and-assignment)
   for hand-offs.
 - **People decide.** See [Approval](docs/github-workflow.md#7-approval),
-  [Manual tasks](docs/github-workflow.md#4-manual-tasks) and
+  [Manual tasks](docs/task-format.md#4-manual-tasks) and
   [Landing modes](docs/github-workflow.md#17-landing-modes) for where a person
   signs off.
-- **Specs or epics.** See [Linked specs](docs/github-workflow.md#6-linked-specs)
+- **Specs or epics.** See [Linked specs](docs/task-format.md#6-linked-specs)
   and [Integration branches](docs/github-workflow.md#14-integration-branches)
   for epics.
 
@@ -232,8 +234,8 @@ The [docs index](docs/README.md) lists every page. Start with these:
 - [Epic rollout](docs/overview.md#epic-rollout) for linked specs and gates
 - [Getting started](docs/getting-started.md) for setup and a first spec
 - [Overview](docs/overview.md) for where state lives and what each view shows
-- [Workflow v1](docs/github-workflow.md) for the task list format, order,
-  approvals, claims and landing
+- [Task format v1](docs/task-format.md) for the task list format and order
+- [Workflow v1](docs/github-workflow.md) for approvals, claims and landing
 - [Delivery](docs/delivery.md) for workers, checks, landing, and merge batches
 - [Glossary](docs/glossary.md) for terms that look alike
 

@@ -1207,6 +1207,62 @@ if (query.get('page') === 'app' && query.get('links') === '1') {
     contentReports: [],
   }))
 }
+// &run=1: Home's In flight with one serial run, as one row that names its
+// three members and how many are done, with the run's pull request chip.
+if (query.get('page') === 'app' && query.get('run') === '1') {
+  const at = new Date(Date.now() - 20 * 60000).toISOString()
+  answer('graph.view', () => mealPlannerGraph([meal('p-1', 'Read the token table')]))
+  const repo = 'https://github.com/acme/recipe-box'
+  answer('delivery.view', () => ({
+    revision: 1,
+    items: [
+      {
+        id: 'p-1',
+        title: 'Read the token table',
+        status: 'running',
+        complete: false,
+        repository: 'recipe-box',
+        authority: 'local',
+        evidence: [],
+        integration: null,
+        pullRequests: [],
+        deliveries: [{ state: 'running', updatedAt: at }],
+        worktrees: [],
+        issue: null,
+        run: {
+          members: [
+            { id: 'p-1', done: true },
+            { id: 'p-2', done: true },
+            { id: 'p-3', done: false },
+          ],
+          done: 2,
+        },
+        sessions: [
+          {
+            slot: 'chat-p-1',
+            role: 'worker',
+            attempt: 1,
+            title: null,
+            status: 'working',
+            statusAt: at,
+            boundAt: at,
+            agent: 'kirocrew-worker',
+            model: 'claude-sonnet',
+            crew: 'local',
+            executor: 'kirocrew',
+            link: '/chat?sid=chat-p-1',
+          },
+        ],
+        links: {
+          branch: { kind: 'branch', repository: 'acme/recipe-box', ref: 'avoozl/parser/p-1', url: `${repo}/tree/avoozl/parser/p-1` },
+          pr: { kind: 'pull', repository: 'acme/recipe-box', number: 430, url: `${repo}/pull/430`, state: 'open' },
+          checks: null,
+        },
+      },
+    ],
+    contentReports: [],
+  }))
+}
 // ?page=app&direct=1: direct links (spec direct-links). In flight holds a
 // local chat, a Remote Crew chat, a crew that does not answer, a `process`
 // worker's log and a start not bound yet. Needs you answers a notice's link: &decision=LinkedDecision01

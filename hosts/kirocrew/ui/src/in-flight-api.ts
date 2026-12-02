@@ -14,6 +14,7 @@ import {
   type GraphTask,
   type ProcessDetails,
   type RemoteWorker,
+  type RunProgress,
   type TaskLinks,
 } from './views-api.ts'
 import { TONE } from './ui/tones.ts'
@@ -83,7 +84,12 @@ export interface InFlight {
   // The task's branch, pull request and checks (R92.6); null when the
   // backend sent none.
   links: TaskLinks | null
+  // The serial run the task starts, as one row (SR6.1).
+  run?: RunProgress | null
 }
+
+// A run's words for In flight: its members and how many are done.
+export const runLine = (run: RunProgress) => `Run of ${run.members.length}: ${run.members.map((m) => m.id).join(', ')} · ${run.done} of ${run.members.length} done`
 
 // How long ago a stored read was, from its age in ms.
 function ago(ms: number | null): string {
@@ -280,9 +286,10 @@ export function summarize(input: {
   const tasks = new Map((graph?.tasks ?? []).map((t) => [t.id, t]))
   const epicTitles = new Map((graph?.epics ?? []).map((e) => [e.id, e.title]))
   const linksOf = new Map((allDelivery ?? []).map((item) => [item.id, item.links ?? null]))
+  const runOf = new Map((allDelivery ?? []).map((item) => [item.id, item.run ?? null]))
   const inFlight: InFlight[] = running
     .flatMap((item) =>
-      item.sessions.map((session) => {
+      item.sessions.map((session): InFlight => {
         const epic = tasks.get(item.id)?.epic ?? null
         return {
           slot: session.slot,
@@ -298,6 +305,7 @@ export function summarize(input: {
           status: session.status,
           session,
           links: linksOf.get(item.id) ?? null,
+          run: runOf.get(item.id) ?? null,
         }
       }),
     )

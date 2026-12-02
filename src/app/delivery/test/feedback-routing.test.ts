@@ -1,5 +1,6 @@
 // Feedback items in `pr_feedback` (pf-2.2, pf-3.1, pf-3.2): keys, one row per
 // item, edits after delivery, empty reviews, the demo rows' shape, and routing.
+import { cacheClaim } from "../../workers/claims.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -492,6 +493,38 @@ test("an item on a task's pull request goes to that task, and a labeled issue's 
     ),
     [],
   );
+});
+
+test("a spec issue comment naming a later member of a run goes to the run's worker", async (t) => {
+  const store = routed(t);
+  cacheClaim(store, REPO, {
+    spec: "parser",
+    task: "p-1",
+    branch: "avoozl/parser/p-1",
+    sha: "a".repeat(40),
+    own: true,
+    lease: {
+      ref: "avoozl-lease/parser/p-1/1",
+      generation: 1,
+      sha: "b".repeat(40),
+      members: [
+        { id: "p-2", task: "Task p-2", done: [] },
+        { id: "p-3", task: "Task p-3", done: [] },
+      ],
+    },
+  });
+  await keepFeedback(
+    store,
+    REPO,
+    ISSUE,
+    onIssue("In `p-3`, accept `colour`.", "Both `p-2` and `p-3` need it."),
+    counter(),
+    SPEC,
+  );
+  assert.deepEqual(where(store), [
+    ["example/code#comment:1@p-1", "p-1", "pending"],
+    ["example/code#comment:2@p-1", "p-1", "pending"],
+  ]);
 });
 
 test("a spec issue comment holding a task ID goes to that task, and two IDs go to both", async (t) => {

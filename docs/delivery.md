@@ -98,7 +98,8 @@ no `loop`, the tick still reads and caches, and `avoozl next`, `avoozl land`,
 
 A lane is one long-lived agent session that takes task after task. A
 machine runs `lanes.local` worker lanes (default 3) and `lanes.reviewers`
-reviewer lanes (default 1), set in `~/.config/avoozl/config.json`. A `lanes`
+reviewer lanes (default: as many as `lanes.local`, at most 8), set in
+`~/.config/avoozl/config.json`. A `lanes`
 block in `.avoozl.json` counts only when the machine file sets none:
 
 ```json
@@ -298,7 +299,12 @@ is `prompts/reviewer.md`.
 }
 ```
 
-On `changes-requested` the worker gets the findings. It fixes each defect or
+The reviewer marks each finding blocking or not by its kind. A `defect` is
+blocking: the change is wrong, insecure, or leaves an acceptance line without
+a test. Anything else is an `observation`, posted on the task's review
+comment as a follow-up; it never sends the task back.
+
+On `changes-requested` the worker gets the blocking findings. It fixes each one or
 answers it in its done report, and the reviewer then judges each finding
 against the new commit: `fixed`, `unchanged`, or `withdrawn` when the answer
 shows it was not a defect. After `reviewRounds` rounds (default 3) with a
@@ -324,6 +330,23 @@ avoozl runner report 1.2 done
 Commit in the worktree, then report, and Avoozl runs the checks.
 `avoozl take TASK --release` gives the task back. It refuses while the
 worktree has uncommitted changes, unless you add `--discard` to drop them.
+
+### Serial runs
+
+A runner can claim a ready task together with the serial tasks after it and give them to one worker. The run lands as one pull request with every tick. [Workflow 23](github-workflow.md#23-serial-runs) holds the rules.
+
+The worker's brief lists the members in order. The worker finishes each member as one commit that also ticks its box, then reports it by the member's ID:
+
+```sh
+avoozl runner report p-1 done --token TOKEN
+avoozl runner report p-2 done --token TOKEN
+```
+
+Avoozl refuses a member's report when its commit lacks that member's tick or an earlier member's, or when the worktree has uncommitted changes. Each report starts the time box again. The last member's report is the run's done report, so one review reads the whole diff and a change request sends the whole run back to the same worker. Review rounds count once for the run.
+
+A `blocked` report on a member that has no commit yet shortens the run to the members before it, and they land. Any other `blocked` report holds the whole run.
+
+Avoozl holds a run in **Needs you** when a member's text changed since the claim, a member was ticked on the done branch outside the run, or a member holds its own claim branch. The run's pull request is titled `Land p-1 to p-3: Spec title`, and its body lists each member. **In flight** shows the run as one row with the number of members done. Feedback on the pull request, or on the spec issue naming any member, goes to the run's worker.
 
 ## Landing
 
@@ -403,6 +426,11 @@ The GitHub checks named in the repository's **Required checks** setting (the
 **Landing** tab of its **Edit** dialog in **Settings › Repository setup**) are
 separate from the repository's own checks. The same tab sets the **Merge
 method**, `landing.method`: `squash` (the default) or `merge`.
+
+When the base moves, only the task at the head of the landing queue merges it
+in and runs its checks again. A task behind the head keeps its checked commit,
+and a task checked later joins the queue as it is. Each merges the base in
+when it reaches the head, so one base move costs one new round of checks.
 
 ### Merge batches
 

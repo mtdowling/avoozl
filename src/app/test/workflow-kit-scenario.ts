@@ -17,10 +17,12 @@ import {
   leaseSigner,
   parseLease,
   refreshClaims,
+  renewMembers,
   renewWait,
   resumable,
   resumeClaim,
 } from "../workers/claims.ts";
+import { memberHold } from "../workers/serial-runs.ts";
 import { pushHead, sourceRegistry } from "../landing/push-head.ts";
 import { landedWork, taskRevision } from "../workers/claim-rules.ts";
 import { doneBranch, integrationBase } from "../specs/integration-base.ts";
@@ -57,6 +59,7 @@ export const STEPS = [
   "mergePr",
   "deleteBranch",
   "restart",
+  "shorten",
 ];
 
 const taskParts = (task: string) => task.split("/");
@@ -90,6 +93,10 @@ interface StepArgs {
   pr?: string;
   checks?: string;
   interrupt?: string;
+  // A run's later members, as `spec/task` (rule 23.5), and how many of them
+  // a shortened run keeps (23.10).
+  members?: string[];
+  keep?: number;
 }
 // What a step answers: the probes its `expect` may name.
 type StepResult = Record<string, unknown>;
@@ -112,6 +119,8 @@ function runnerState(
     ready: [] as string[],
     leases: {} as Record<string, number[]>,
     recorded: {} as Record<string, { title?: unknown; acceptance?: unknown }>,
+    // The later members of each run it claimed, as `spec/task` (rule 23.5).
+    members: {} as Record<string, string[]>,
     claimed: undefined as string | null | undefined,
     paused: false,
     pushes: [] as string[],
@@ -212,11 +221,20 @@ export async function scenario(read: Case) {
       };
     };
 
+    // A task's tick, with every member of its run (rule 23.13).
     const tick = (runner: Runner, branch: string, task: string) => {
       const [spec, id] = taskParts(task);
       return tickBranch(runner.root, {
         branch,
-        files: [{ spec, ids: [id] }],
+        files: [
+          {
+            spec,
+            ids: [
+              id,
+              ...(runner.members[task] ?? []).map((name) => taskParts(name)[1]),
+            ],
+          },
+        ],
         env,
       });
     };
@@ -259,6 +277,7 @@ export async function scenario(read: Case) {
           {
             raw: true,
             root: runner.root,
+            members: args.members,
           },
         );
         if (!claimed || !("task" in claimed)) {
@@ -266,13 +285,16 @@ export async function scenario(read: Case) {
           return { claimed: null };
         }
         const { id, planId } = claimed.task,
-          key = `${planId}/${id}`,
-          item = found(taskOf(files, key), key);
+          key = `${planId}/${id}`;
         runner.claimed = key;
-        runner.recorded[key] = {
-          title: item.title,
-          acceptance: item.acceptance,
-        };
+        for (const name of [key, ...(args.members ?? [])]) {
+          const member = found(taskOf(files, name), name);
+          runner.recorded[name] = {
+            title: member.title,
+            acceptance: member.acceptance,
+          };
+        }
+        if (args.members?.length) runner.members[key] = args.members;
         cacheClaim(runner.store, REPOSITORY, {
           spec: planId,
           task: id,
@@ -345,17 +367,30 @@ export async function scenario(read: Case) {
               ? await resumeClaim(runner.github, {
                   repository: REPOSITORY,
                   claim: claimed,
-                  task: { id, planId: spec },
+                  // The task text approved now goes in the new lease (15.7).
+                  task: {
+                    id,
+                    planId: spec,
+                    title: taskOf(treeOf(), task)?.title,
+                    acceptance: taskOf(treeOf(), task)?.acceptance,
+                  },
                   signer: await leaseSigner(runner.root),
                 })
               : null;
         if (claimed && taken) {
-          const item = found(taskOf(treeOf(), task), task);
+          // The run's members come from the lease it took over (23.5).
+          const members = (taken.lease.members ?? []).map(
+            (member) => `${spec}/${member.id}`,
+          );
           runner.claimed = task;
-          runner.recorded[task] = {
-            title: item.title,
-            acceptance: item.acceptance,
-          };
+          for (const name of [task, ...members]) {
+            const item = found(taskOf(treeOf(), name), name);
+            runner.recorded[name] = {
+              title: item.title,
+              acceptance: item.acceptance,
+            };
+          }
+          if (members.length) runner.members[task] = members;
           cacheClaim(runner.store, REPOSITORY, {
             ...claimed,
             sha: taken.head,
@@ -429,6 +464,23 @@ export async function scenario(read: Case) {
           taskRevision(runner.recorded[task], found(current, task)) !== "land"
         )
           return { action: "none", revision: "redo-or-stop" };
+        // Rules 23.6 and 23.7: a run lands only while every later member is
+        // as its lease recorded it, unticked and claimed by no one else.
+        const members = runner.members[task] ?? [],
+          ticked = tickedTasks(treeOf()),
+          hold = memberHold(
+            members.map((name) => {
+              const now = taskOf(treeOf(), name);
+              return {
+                id: name,
+                changed:
+                  !now || taskRevision(runner.recorded[name], now) !== "land",
+                ticked: ticked.includes(name),
+                claimed: world.has(claimBranch(asTask(name))),
+              };
+            }),
+          );
+        if (hold) return { action: "hold", reason: hold };
         gitSync(runner.root, ["fetch", "-q", "origin"]);
         const decide = () =>
           landingAction({
@@ -563,6 +615,27 @@ export async function scenario(read: Case) {
         return { merged };
       },
 
+      // A blocked member with no commit shortens the run (23.10): Avoozl's
+      // renewal keeps the first `keep` later members and drops the rest.
+      shorten: async (runner, args) => {
+        const task = taskOfArgs(args),
+          [spec, id] = taskParts(task),
+          kept = (runner.members[task] ?? []).slice(0, args.keep ?? 0);
+        await refreshClaims(runner.store, runner.github);
+        const lease = claimOf(runner.store, REPOSITORY, id)?.lease;
+        await renewMembers(
+          runner.store,
+          runner.github,
+          REPOSITORY,
+          id,
+          (lease?.members ?? []).filter((member) =>
+            kept.includes(`${spec}/${member.id}`),
+          ),
+        );
+        runner.members[task] = kept;
+        return { members: kept };
+      },
+
       deleteBranch: async (runner, args) => {
         const branch = args.branch ?? claimBranch(asTask(taskOfArgs(args)));
         return deleteClaim(runner.store, runner.github, {
@@ -624,6 +697,29 @@ const isAncestor = (world: World, older: string, newer: string) => {
   }
 };
 
+// The leaf tasks ticked in a spec tree, as `spec/task`, sorted.
+function tickedTasks(tree: Record<string, string>) {
+  const specs: Specs = specsOf(tree);
+  return Object.entries(specs)
+    .flatMap(([name, files]) => {
+      const parsed = parseSpec({
+          name,
+          exists: true,
+          files,
+          linked: linkedOf(specs),
+        }),
+        done = new Set(
+          parsed.items
+            .filter((item) => item.mark === "x")
+            .map((item) => item.id),
+        );
+      return parsed.proposals
+        .filter((task) => task.kind === "leaf" && done.has(task.id))
+        .map((task) => `${name}/${task.id}`);
+    })
+    .sort();
+}
+
 // The state the scenario ends in, for each probe its `then` lists.
 async function probes(
   testCase: KitCase,
@@ -671,8 +767,10 @@ async function probes(
                 .git(["log", "-1", "--format=%B", newest.object.sha])
                 .split("\n")
             : [],
-          values = (key: string) =>
-            lines
+          blocks = lines.findIndex((line) => line.startsWith("Member: ")),
+          first = blocks < 0 ? lines : lines.slice(0, blocks),
+          values = (key: string, from = lines) =>
+            from
               .filter((line) => line.startsWith(`${key}: `))
               .map((line) => line.slice(key.length + 2));
         return [
@@ -684,7 +782,11 @@ async function probes(
                   values("Start")[0] ===
                   world.head(testCase.runner.defaultBranch),
                 task: values("Task")[0] ?? null,
-                done: values("Done"),
+                // The first member's lines end at the first `Member:` block.
+                done: values("Done", first),
+                ...(values("Member").length
+                  ? { members: values("Member") }
+                  : {}),
               }
             : null,
         ];
@@ -719,27 +821,7 @@ async function probes(
         },
       ]),
     );
-  if (want.includes("ticked")) {
-    const specs: Specs = specsOf(treeOf());
-    out.ticked = Object.entries(specs)
-      .flatMap(([name, files]) => {
-        const parsed = parseSpec({
-            name,
-            exists: true,
-            files,
-            linked: linkedOf(specs),
-          }),
-          done = new Set(
-            parsed.items
-              .filter((item) => item.mark === "x")
-              .map((item) => item.id),
-          );
-        return parsed.proposals
-          .filter((task) => task.kind === "leaf" && done.has(task.id))
-          .map((task) => `${name}/${task.id}`);
-      })
-      .sort();
-  }
+  if (want.includes("ticked")) out.ticked = tickedTasks(treeOf());
   if (want.includes("ready")) out.ready = await readyList();
   return out;
 }

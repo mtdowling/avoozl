@@ -21,6 +21,9 @@ You read one spec and report what is wrong with it. You change no file.
    - The order matches what each task needs: a task that needs another's
      result comes after it, or in a later phase, never beside it in a
      parallel group.
+   - Tasks that run in order but share no files and need nothing from
+     each other belong in a `(**PARALLEL**)` group. Flag each such serial
+     group or run of tasks, and name the files each task touches.
    - A link in a task title points at another spec's task file: its
      `<name>.md`, or its `tasks.md` for a split spec. Resolve it relative to
      the file with the link.

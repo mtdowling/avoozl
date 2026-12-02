@@ -33,6 +33,8 @@ interface State {
   base: string;
   ref: string;
   head: string;
+  author: string;
+  headRepo: string;
   labels: string[];
   assignees: string[];
   by: Record<string, string>;
@@ -55,6 +57,8 @@ function fake(given: Partial<State> = {}) {
       base: "main",
       ref: "fix-crash",
       head: HEAD,
+      author: "fork-owner",
+      headRepo: "fork-owner/app",
       labels: ["avoozl:fix"],
       assignees: ["mona"],
       by: { "avoozl:fix": "mona" },
@@ -71,12 +75,12 @@ function fake(given: Partial<State> = {}) {
     merged_at: pull.merged ? AFTER : null,
     title: pull.title,
     body: pull.body,
-    user: { login: "fork-owner" },
+    user: { login: pull.author },
     base: { ref: pull.base },
     head: {
       ref: pull.ref,
       sha: pull.head,
-      repo: { full_name: "fork-owner/app" },
+      repo: { full_name: pull.headRepo },
     },
     labels: pull.labels.map((name) => ({ name })),
     assignees: pull.assignees.map((login) => ({ login })),
@@ -440,6 +444,14 @@ test("a started task stopped by its author's force push starts again on a new la
     status: "closed",
     report: { kind: "done", commit: HEAD },
   });
+  // Its start request, bound, with the ID the new attempt 1 gets.
+  store.put("session_requests", {
+    id: "start:old",
+    kind: "start",
+    executor: "kirocrew",
+    state: "bound",
+    request: { id: "start:old", task: "pr-41", role: "worker", attempt: 1 },
+  });
   await read(store, github);
   const task = pullTask(store);
   assert.equal(task?.decision, undefined);
@@ -447,4 +459,26 @@ test("a started task stopped by its author's force push starts again on a new la
   assert.equal(task?.labeledPull?.event.id, "502");
   assert.equal(store.get("task_deliveries", "pr-41"), null);
   assert.equal(store.get("session_bindings", "lane#1"), null);
+  assert.equal(
+    store.get("session_requests", "start:old"),
+    null,
+    "a bound request left behind would swallow the new start",
+  );
+});
+
+test("a writer's branch in the same repository skips the run gate; a fork or a non-writer's branch does not", async (t) => {
+  const unconfined = { isolation: { run: "unconfined" } },
+    gated = /outside author's code/;
+  // The owner's own branch, with checks that would run unconfined.
+  const own = workspace(t, unconfined);
+  await read(own, fake({ author: "mona", headRepo: "o/app" }));
+  assert.equal(pullTask(own)?.decision, undefined);
+  // The same writer's fork still holds.
+  const fork = workspace(t, unconfined);
+  await read(fork, fake({ author: "mona" }));
+  assert.match(String(pullTask(fork)?.decision), gated);
+  // A triager's branch in the same repository still holds.
+  const triager = workspace(t, unconfined);
+  await read(triager, fake({ author: "tri", headRepo: "o/app" }));
+  assert.match(String(pullTask(triager)?.decision), gated);
 });
