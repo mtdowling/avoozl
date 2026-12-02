@@ -3,7 +3,10 @@
 Merge a Markdown spec PR to authorize an epic. Your coding harness uses
 Avoozl to claim ready tasks and learn which PRs have landed.
 
-> Drive union-mapping.
+> Drive this repo.
+
+The chat drives every eligible epic and picks up newly approved ones while
+the watch is running. To follow one epic, say "Drive union-mapping."
 
 In the [SDK example](pilot/specs/union-mapping.md), a developer reviews a
 PR defining how Smithy unions map to the language. Once that PR lands, two
@@ -45,9 +48,9 @@ If "What needs me on `union-mapping`?" discovers missing setup, the chat
 offers to handle it and return to your question. See the
 [setup instructions](skill/avoozl-epic/references/setup.md).
 
-PR conversation monitoring, slow-loop recovery and build-savings guidance
-were added after v0.2.3. To use them from source, run these commands in an
-Avoozl checkout, replacing the path with your SDK checkout.
+Repo watches, PR conversation monitoring, slow-loop recovery and build-savings
+guidance were added after v0.2.3. To use them from source, run these commands
+in an Avoozl checkout, replacing the path with your SDK checkout.
 
 ```sh
 npm ci

@@ -1,14 +1,15 @@
 ---
 name: avoozl-epic
-description: Drive an Avoozl epic in this chat and watch its PR conversations.
+description: Drive this repo or one Avoozl epic and watch its PR conversations.
   Set up an SDK or laptop, show a dependency graph, investigate slow builds,
   land approved fixes, report progress, execute an assignment or draft a spec PR.
 ---
 
 # Drive an Avoozl epic
 
-When asked to drive an epic, start watching it in this chat. Follow its PR
-conversations until the epic finishes or the user stops the watch. Delegate
+"Drive this repo" starts a watch for every eligible epic in the tracker.
+"Drive union-mapping" watches one epic until it finishes or the user
+stops the watch. Follow the PR conversations in this chat and delegate
 coding assignments to workers when available.
 
 For a first epic, lead the first chat update with what the team can ship.
@@ -49,10 +50,10 @@ name, offer once to register it for future chats. Keep local drafting and
 validation available offline.
 
 For "what needs me?", "what landed?" or "what can I do?", run the read-only
-`status` command with the watch's options. Answer from its rows and final
-waits. For "what needs me?", also check the epic's PR conversations. If
-the refresh fails, say what you could verify. Continue an active watch on
-its existing schedule. For a single assignment or spec, go to
+`status` command for each epic in scope with the watch's options. Answer
+from its rows and final waits. For "what needs me?", also check its PR
+conversations. If the refresh fails, say what you could verify. Continue
+an active watch on its existing schedule. For a single assignment or spec, go to
 **Execute one assignment** or **Draft a spec**.
 
 For a graph or a visual progress update, run `avoozl graph SPEC` for the
@@ -64,8 +65,18 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 
 ## Start or resume a watch
 
-- Use the requested epic. `avoozl status --list --json` discovers approved
-  or tracked root epics that may need a pass. For a completed epic, run
+- For a repo watch, run `status --list --json` on startup and every wake.
+  For each discovered root epic, follow the single-epic steps below with
+  the same chat session ID. Run one pass per epic before waiting. Carry
+  landing permissions only on the epics and tasks the user authorized.
+  If one epic is paused, blocked or fails, continue with the others.
+- On a repo watch, read final status by name for a previously active epic
+  that disappears from the list. Report verified completions once. Keep
+  discovering new epics until the user stops the watch, even if the list
+  is empty. Schedule one wake for the repo at the tracker's `sweepMinutes`
+  interval (default 10 minutes), or sooner for an epic event or due pass.
+- `avoozl status --list --json` discovers approved or tracked root epics
+  that may need a pass. For a completed epic, run
   `status SPEC --json` by name. An `approval` row tells you which spec or
   changed assignment needs action. Work starts from the merged revision.
 - Use your authenticated GitHub login and a stable ID for this chat. Use
