@@ -116,7 +116,7 @@ export function noActionReason(item: ConflictItem): string | null {
 // answer them.
 // A ready manual task is marked done in its drawer, a stopped line is
 // resumed from its banner, and a plugin is approved in Settings › Plugins.
-const ANSWERED_ELSEWHERE = new Set(['manual-ready', 'line-stopped', 'plugin-approval'])
+const ANSWERED_ELSEWHERE = new Set(['manual-ready', 'line-stopped', 'plugin-approval', 'fallback-refused'])
 const OWN_ACTIONS = new Set(['delivery-decision', 'draft-pr', 'pr-merge', 'stale-claim', 'pr-closed', 'autopilot-off', ...ANSWERED_ELSEWHERE])
 
 // A delivery decision is retried directly. An older backend may expose the
