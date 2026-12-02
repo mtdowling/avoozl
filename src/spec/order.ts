@@ -115,27 +115,54 @@ function hasBullets(lines: string[], line: number) {
   return false;
 }
 
+type TitleItem = { title?: string; line: number };
+
+// The specs a task title links, each once.
+function titleTargets(
+  name: string,
+  item: TitleItem,
+  definitions: Map<string, string>,
+  flat: boolean,
+  taskPath?: LinkedReader["taskPath"],
+) {
+  const targets = new Set<string>();
+  for (const [, label, inline, reference] of (item.title ?? "").matchAll(
+    TITLE_LINK,
+  )) {
+    const target =
+      inline ?? definitions.get((reference || label).toLowerCase());
+    const spec = target && specOfTarget(name, target, flat, taskPath);
+    if (spec) targets.add(spec);
+  }
+  return [...targets];
+}
+
 // A leaf may cite any number of files. Only a group includes their tasks.
 export function specGroupTargets(
   name: string,
-  item: { title?: string; line: number },
+  item: TitleItem,
   definitions: Map<string, string>,
   lines: string[],
   flat = false,
   taskPath?: LinkedReader["taskPath"],
 ) {
-  const targets = new Set<string>();
-  if (!hasBullets(lines, item.line)) {
-    for (const [, label, inline, reference] of (item.title ?? "").matchAll(
-      TITLE_LINK,
-    )) {
-      const target =
-        inline ?? definitions.get((reference || label).toLowerCase());
-      const spec = target && specOfTarget(name, target, flat, taskPath);
-      if (spec) targets.add(spec);
-    }
-  }
-  return [...targets];
+  return hasBullets(lines, item.line)
+    ? []
+    : titleTargets(name, item, definitions, flat, taskPath);
+}
+
+// The specs a leaf with acceptance bullets writes.
+export function authoredSpecs(
+  name: string,
+  item: TitleItem,
+  definitions: Map<string, string>,
+  lines: string[],
+  flat = false,
+  taskPath?: LinkedReader["taskPath"],
+) {
+  return hasBullets(lines, item.line)
+    ? titleTargets(name, item, definitions, flat, taskPath)
+    : [];
 }
 
 export function linkedReader(folders: SpecFolder[]): LinkedReader {

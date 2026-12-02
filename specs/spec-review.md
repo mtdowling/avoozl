@@ -62,7 +62,7 @@ from new policy keys.
 
 ## Tasks
 
-- [ ] `sr-authors` Report the specs each authoring task writes [SR1.1, SR1.2, SR1.3] (§D1)
+- [x] `sr-authors` Report the specs each authoring task writes [SR1.1, SR1.2, SR1.3] (§D1)
   - A leaf with an acceptance bullet that links `runtime.md` reports
     `authors: ["runtime"]` in `validate` and in its assignment.
   - A group or bulletless leaf linking the same file reports no `authors`.

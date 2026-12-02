@@ -23,6 +23,8 @@ export interface Leaf {
   checked: boolean;
   repo?: string;
   linked?: string;
+  // The specs an authoring task writes.
+  authors?: string[];
 }
 export interface Plan {
   name: string;

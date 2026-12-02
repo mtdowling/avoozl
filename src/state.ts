@@ -19,6 +19,7 @@ export interface Assignment {
   title: string;
   acceptance: string[];
   spec: string;
+  authors?: string[];
   tracking: string;
   approval: Approval;
   authorities: Record<string, Approval>;

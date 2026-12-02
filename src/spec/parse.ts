@@ -2,6 +2,7 @@ import type { Diagnostic, Leaf } from "../plan.ts";
 import type { SpecFolder } from "./folders.ts";
 import { specItems } from "./items.ts";
 import {
+  authoredSpecs,
   isManual,
   linkDefinitions,
   linkProblems,
@@ -261,6 +262,14 @@ export function parseSpec({
       );
       continue;
     }
+    const authors = authoredSpecs(
+      name,
+      item,
+      defs,
+      rows,
+      flat,
+      linked.taskPath,
+    );
     leaves.push({
       id: item.id,
       key: item.key,
@@ -268,6 +277,7 @@ export function parseSpec({
       manual: isManual(item.title),
       checked: item.mark === "x",
       repo,
+      ...(authors.length ? { authors } : {}),
       acceptance: constraints.length
         ? [...new Set([...own.map((b) => b.text), ...constraints])]
         : own.map((b) => b.text),
