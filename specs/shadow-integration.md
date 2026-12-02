@@ -33,9 +33,10 @@ finished work in the real repository through one final PR.
 }
 ```
 
-Claims, leases and task PRs stay in `example/widget-sdk-next`. When its
-tasks have landed, `avoozl advance` opens one PR from its `main` into
-`example/widget-sdk:main`, under that repository's checks and reviews.
+Task PRs stay in `example/widget-sdk-next`, and task issues stay in the
+tracker. When its tasks have landed, `avoozl advance` opens one PR from its
+`main` into `example/widget-sdk:main`, under that repository's checks and
+reviews.
 
 ## Requirements
 
