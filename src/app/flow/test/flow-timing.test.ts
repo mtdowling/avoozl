@@ -332,6 +332,16 @@ test("tool rows replace the coarse coding stretch and close at done", async (t) 
     }),
     0,
   );
+  // A lane chat's rows from the task it ran before this binding add nothing.
+  assert.equal(
+    ingestToolRows(
+      store,
+      binding,
+      [row("t0", -90, "execute", "npm test"), row("t00", -30, "edit")],
+      { checks: ["npm test"] },
+    ),
+    0,
+  );
   t.mock.timers.tick(9 * 60_000);
   const { path: worktree } = await ops.execute<{ path: string }>(
     "worktree.prepare",
