@@ -325,7 +325,11 @@ export default function DeliverySettings({ workspaceId }: { workspaceId: string 
             </Stack>
           </Section>
         )}
-        <Section level="sub" title="Run limits" blurb="Wall-clock limits for unattended sessions, and how fast and how often Avoozl continues a worker whose turn ended.">
+        <Section
+          level="sub"
+          title="Run limits"
+          blurb="Wall-clock limits for unattended sessions, how fast and how often Avoozl continues a worker whose turn ended, and how many serial tasks one run holds."
+        >
           {mode === 'off' && (
             <Hint as="p" size="sm">
               Written when you pick Autopilot.

@@ -31,6 +31,7 @@ interface Settings {
     waitMaxHours?: number;
     quotaRetryMinutes?: number;
     runGateRemindMinutes?: number;
+    runTasks?: number;
     paceLeadMinutes?: number;
     retroEveryTasks?: number;
   };
@@ -112,6 +113,7 @@ test("Autopilot saves the time box and the recovery settings", async (t) => {
     waitMaxHours: 24,
     quotaRetryMinutes: 90,
     runGateRemindMinutes: 120,
+    runTasks: 4,
     paceLeadMinutes: 90,
     retroEveryTasks: 0,
   };
@@ -143,6 +145,7 @@ test("the recovery settings have SW8.1's defaults and bounds", () => {
     waitMaxHours: [72, 1, 720],
     quotaRetryMinutes: [60, 5, 1440],
     runGateRemindMinutes: [60, 5, 1440],
+    runTasks: [8, 1, 20],
     paceLeadMinutes: [120, 10, 10080],
     retroEveryTasks: [10, 0, 1000],
   } as const;

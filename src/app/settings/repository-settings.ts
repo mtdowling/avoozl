@@ -644,6 +644,7 @@ const DELIVERY_FORM_KEYS = [
   "waitMaxHours",
   "quotaRetryMinutes",
   "runGateRemindMinutes",
+  "runTasks",
   "paceLeadMinutes",
   "retroEveryTasks",
 ];

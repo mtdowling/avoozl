@@ -381,6 +381,7 @@ export interface DeliveryPolicy {
   paceLeadMinutes: number;
   retroEveryTasks: number;
   reviewRounds: number;
+  runTasks: number;
   landingQueueLimit: number;
   agent: string;
   model?: string;
@@ -388,7 +389,7 @@ export interface DeliveryPolicy {
   reviewers: ReviewRole[];
   repositories: Record<
     string,
-    { reviewers?: ReviewRole[]; reviewRounds?: number }
+    { reviewers?: ReviewRole[]; reviewRounds?: number; runTasks?: number }
   >;
   crewModeHeld?: boolean;
   [key: string]: unknown;
@@ -467,6 +468,7 @@ export const DELIVERY_DEFAULTS = Object.freeze({
   paceLeadMinutes: 120,
   retroEveryTasks: 10,
   reviewRounds: 3,
+  runTasks: 8,
   landingQueueLimit: 3,
   agent: "kirocrew-worker",
 });
@@ -503,6 +505,7 @@ const DELIVERY_LIMITS = Object.freeze({
   paceLeadMinutes: [10, 10080],
   retroEveryTasks: [0, 1000],
   reviewRounds: [1, 10],
+  runTasks: [1, 20],
   landingQueueLimit: [0, 50],
 });
 export const DELIVERY_KEYS = Object.freeze([
@@ -514,7 +517,10 @@ export const DELIVERY_KEYS = Object.freeze([
 export const DELIVERY_REPOSITORY_KEYS = Object.freeze([
   "reviewers",
   "reviewRounds",
+  "runTasks",
 ]);
+// The whole-number settings one repository may set over the workspace's.
+const REPOSITORY_LIMITS = ["reviewRounds", "runTasks"] as const;
 export const REVIEWER_KEYS = Object.freeze([
   "id",
   "focus",
@@ -587,19 +593,23 @@ export function deliveryPolicy(
       Object.keys(entry).some((key) => !DELIVERY_REPOSITORY_KEYS.includes(key))
     )
       throw Error(
-        `delivery.repositories.${id} may set only reviewers and reviewRounds.`,
+        `delivery.repositories.${id} may set only reviewers, reviewRounds and runTasks.`,
       );
-    if (entry.reviewRounds !== undefined && !bounded(entry.reviewRounds, 1, 10))
-      throw Error(
-        `delivery.repositories.${id}.reviewRounds must be a whole number 1–10.`,
-      );
-    const reviewRounds =
-      typeof entry.reviewRounds === "number" ? entry.reviewRounds : undefined;
+    const numbers: Record<string, number> = {};
+    for (const key of REPOSITORY_LIMITS) {
+      const [min, max] = DELIVERY_LIMITS[key];
+      if (entry[key] === undefined) continue;
+      if (!bounded(entry[key], min, max))
+        throw Error(
+          `delivery.repositories.${id}.${key} must be a whole number ${min}–${max}.`,
+        );
+      numbers[key] = entry[key] as number;
+    }
     normalized[id] =
       entry.reviewers === undefined
-        ? { ...(reviewRounds === undefined ? {} : { reviewRounds }) }
+        ? numbers
         : {
-            ...(reviewRounds === undefined ? {} : { reviewRounds }),
+            ...numbers,
             reviewers: reviewerList(
               entry.reviewers,
               `delivery.repositories.${id}`,
@@ -718,6 +728,16 @@ export const reviewRoundsFor = (
   policy?.repositories?.[repository ?? ""]?.reviewRounds ??
   policy?.reviewRounds ??
   DELIVERY_DEFAULTS.reviewRounds;
+
+// How many members a serial run of a repository's task may hold (SR1.6,
+// SR1.7); 1 turns runs off.
+export const runTasksFor = (
+  policy: Partial<DeliveryPolicy> | null | undefined,
+  repository: string | null,
+) =>
+  policy?.repositories?.[repository ?? ""]?.runTasks ??
+  policy?.runTasks ??
+  DELIVERY_DEFAULTS.runTasks;
 
 export function findTask(store: Store, id: unknown): Task {
   if (typeof id !== "string" || !id.trim()) fail("Choose a task ID.");

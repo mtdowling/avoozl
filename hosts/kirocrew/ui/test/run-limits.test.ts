@@ -11,7 +11,7 @@ import { LIMITS } from '../src/run-limits.ts'
 const schema = JSON.parse(readFileSync(new URL('../../../../src/avoozl-config.schema.json', import.meta.url), 'utf8'))
 const delivery = schema.properties.delivery.properties
 
-test('Run limits lists the time box, the six recovery settings, the run gate reminder, the pace alert and the retro count with their defaults and bounds', () => {
+test('Run limits lists the time box, the six recovery settings, the run gate reminder, the run size, the pace alert and the retro count with their defaults and bounds', () => {
   assert.deepEqual(
     LIMITS.map(({ key }) => key),
     [
@@ -23,6 +23,7 @@ test('Run limits lists the time box, the six recovery settings, the run gate rem
       'waitMaxHours',
       'quotaRetryMinutes',
       'runGateRemindMinutes',
+      'runTasks',
       'paceLeadMinutes',
       'retroEveryTasks',
     ],

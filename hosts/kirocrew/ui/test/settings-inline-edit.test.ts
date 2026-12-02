@@ -203,7 +203,7 @@ for (const width of [1280, 390]) {
 // max run-limits.test holds to the tick and the schema, and Save sends all.
 const RUN_LIMITS = Object.fromEntries(LIMITS.map(({ key, fallback, min, max }) => [key, [fallback, min, max]]))
 
-test('Autopilot Run limits edits the time box, the six recovery settings and the run gate reminder', { skip }, async () => {
+test('Autopilot Run limits edits the time box, the six recovery settings, the run gate reminder and the run size', { skip }, async () => {
   await openPage('Autopilot')
   await page.until(`Boolean(document.querySelector('[data-autopilot-limits] input'))`)
   const fields = await page.evaluate<Record<string, { value: string; min: string; max: string; raw: string }>>(

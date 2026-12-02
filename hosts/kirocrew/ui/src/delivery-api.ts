@@ -254,6 +254,7 @@ export interface DeliverySettings {
     waitMaxHours?: number
     quotaRetryMinutes?: number
     runGateRemindMinutes?: number
+    runTasks?: number
     paceLeadMinutes?: number
     retroEveryTasks?: number
   }

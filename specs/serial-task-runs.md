@@ -169,7 +169,7 @@ GitHub API. Task IDs start with `str-`.
 
 ### Phase 2: Claiming a run
 
-- [ ] `str-2.1` Pick run members and the `runTasks` setting [SR1] (§D1)
+- [x] `str-2.1` Pick run members and the `runTasks` setting [SR1] (§D1)
   - A test per SR1 criterion runs on a tree like §D1's
   - The schema, `DELIVERY_LIMITS` and `DELIVERY_REPOSITORY_KEYS` in `src/app/delivery/delivery.ts` hold `runTasks` from 1 to 20
   - **Settings › Autopilot › Run limits** edits `runTasks`

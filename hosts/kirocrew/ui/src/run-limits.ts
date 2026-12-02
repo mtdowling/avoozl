@@ -74,6 +74,15 @@ export const LIMITS = [
     help: 'Minutes an outside pull request may wait for your Run anyway before Avoozl notifies you again and marks it overdue in Needs you.',
   },
   {
+    key: 'runTasks',
+    label: 'Tasks per run',
+    unit: 'tasks',
+    fallback: 8,
+    min: 1,
+    max: 20,
+    help: 'The most serial tasks one worker takes together and lands as one pull request. 1 gives each task its own worker and pull request.',
+  },
+  {
     key: 'paceLeadMinutes',
     label: 'Alert when median lead time passes',
     unit: 'minutes',
