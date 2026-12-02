@@ -3,6 +3,7 @@ export interface Destination {
   repository: string;
   base: string;
   checks: string[];
+  lenses?: string[]; // Omitted when empty, so older assignments still match.
   reviewers: string[];
   reviews: number;
   reviewRoles: Record<string, string[]>;
@@ -17,6 +18,7 @@ export interface Policy {
   specsPath: string;
   specsBranch: string;
   approvers: string[]; // Optional signers of manual tasks only.
+  lenses: Record<string, string>; // Lens ID to its brief's tracker path.
   runner: string;
   repositories: Record<string, Destination>;
   tasks: Record<string, Partial<Destination>>;
@@ -27,6 +29,11 @@ export interface Policy {
   reminderMinutes: number;
   baselineMinutes?: number;
   unattended: boolean;
+}
+const lensId = /^[a-z\d][a-z\d_.-]*$/i;
+/** The checks a head needs: the configured ones, then one per lens. */
+export function requiredChecks(d: Destination) {
+  return [...d.checks, ...(d.lenses ?? []).map((id) => `avoozl/lens/${id}`)];
 }
 const repoName = /^[a-z\d_.-]+\/[a-z\d_.-]+$/i;
 export function repository(value: unknown): string {
@@ -78,7 +85,8 @@ function destination(v: Record<string, unknown>): Destination {
     throw Error("Name approved source repositories for automatic publication.");
   const checks = strings(v.checks),
     reviewers = strings(v.reviewers ?? []),
-    reviews = integer(v.reviews ?? 1, 0);
+    reviews = integer(v.reviews ?? 1, 0),
+    lenses = strings(v.lenses ?? []);
   if (!checks.length)
     throw Error("Name at least one independent check for each destination.");
   if (reviewers.length && reviewers.length < reviews)
@@ -103,6 +111,7 @@ function destination(v: Record<string, unknown>): Destination {
     repository: repository(v.repository),
     base: branch(v.base),
     checks,
+    ...(lenses.length ? { lenses } : {}),
     reviewers,
     reviews,
     landing,
@@ -141,6 +150,7 @@ export function policy(input: unknown): Policy {
             "reviewers",
             "reviewRoles",
             "checks",
+            "lenses",
             "landing",
           ].includes(key)
         )
@@ -161,6 +171,26 @@ export function policy(input: unknown): Policy {
       return [k, final];
     }),
   );
+  const lenses = Object.fromEntries(
+    Object.entries(record(p.lenses ?? {})).map(([id, path]) => {
+      if (!lensId.test(id)) throw Error(`Invalid lens ID ${id}.`);
+      if (
+        typeof path !== "string" ||
+        !path.trim() ||
+        path.startsWith("/") ||
+        path.split(/[\\/]/).includes("..")
+      )
+        throw Error(`Give lens ${id} the tracker path of its brief.`);
+      return [id, path];
+    }),
+  );
+  for (const d of [
+    ...Object.values(repos),
+    ...Object.values(integrations),
+    ...Object.values(tasks).map((t) => ({ lenses: strings(t.lenses ?? []) })),
+  ])
+    for (const id of d.lenses ?? [])
+      if (!Object.hasOwn(lenses, id)) throw Error(`Unknown lens ${id}.`);
   if (
     p.publicationTask !== undefined &&
     (typeof p.publicationTask !== "string" || !p.publicationTask)
@@ -173,6 +203,7 @@ export function policy(input: unknown): Policy {
     progress,
     specsBranch: branch(p.specsBranch),
     approvers,
+    lenses,
     runner: typeof p.runner === "string" ? p.runner : "",
     repositories: repos,
     integrations,

@@ -12,7 +12,7 @@ import { GitHub, type PullFact } from "../src/github.ts";
 import { git, loadApproved, mergedEpics } from "../src/source.ts";
 import { compile, epicRoots, revision } from "../src/plan.ts";
 import type { SpecFolder } from "../src/spec/folders.ts";
-import { policy } from "../src/policy.ts";
+import { policy, requiredChecks, target } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { Contention, Ledger } from "../src/state.ts";
 import { heartbeat, performance, performanceNotices } from "../src/health.ts";
@@ -736,6 +736,147 @@ test("the real GitHub reader binds each required role and check to the same head
   ]);
   previous = "unseen-base";
   assert.equal(read().incorporated, false);
+});
+test("lens policy maps briefs, lets a task list replace its destination's, and rejects unknown lenses", () => {
+  const config = {
+    ...settings,
+    lenses: {
+      conventions: "review/conventions.md",
+      correctness: "review/correctness.md",
+    },
+    repositories: {
+      sdk: {
+        ...settings.repositories.sdk,
+        lenses: ["conventions", "correctness"],
+      },
+    },
+    tasks: { solo: { lenses: ["correctness"] }, none: { lenses: [] } },
+  };
+  const p = policy(config);
+  assert.deepEqual(p.lenses, config.lenses);
+  assert.deepEqual(requiredChecks(target(p, "design")), [
+    "test",
+    "avoozl/lens/conventions",
+    "avoozl/lens/correctness",
+  ]);
+  assert.deepEqual(requiredChecks(target(p, "solo")), [
+    "test",
+    "avoozl/lens/correctness",
+  ]);
+  assert.deepEqual(requiredChecks(target(p, "none")), ["test"]);
+  assert.equal("lenses" in target(p, "none"), false);
+  assert.equal("lenses" in settings.repositories.sdk, false);
+  assert.throws(
+    () => policy({ ...config, tasks: { solo: { lenses: ["style"] } } }),
+    /Unknown lens style/,
+  );
+  assert.throws(
+    () => policy({ ...config, lenses: { conventions: "../x.md" } }),
+    /tracker path/,
+  );
+  assert.throws(
+    () => policy({ ...config, lenses: { "bad id": "x.md" } }),
+    /Invalid lens ID/,
+  );
+});
+test("a head verifies only when its checks and every lens status succeed, and a failed lens links its review", () => {
+  const hub = new GitHub(),
+    head = "candidate",
+    review = "pr#pullrequestreview-9",
+    dest = target(
+      policy({
+        ...settings,
+        lenses: { conventions: "c.md", correctness: "k.md" },
+        repositories: {
+          sdk: {
+            ...settings.repositories.sdk,
+            lenses: ["conventions", "correctness"],
+          },
+        },
+      }),
+      "design",
+    );
+  const pr = {
+    number: 17,
+    head: { ref: "work", sha: head, repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    state: "open",
+    merged: false,
+    merged_at: null,
+    merge_commit_sha: null,
+    created_at: now,
+    html_url: "pr",
+    draft: false,
+    user: { login: "author" },
+    requested_reviewers: [],
+  };
+  const lens: Record<string, string> = { conventions: "success" };
+  hub.api = <T>() => pr as T;
+  hub.list = <T>(endpoint: string) =>
+    (endpoint.includes("/pulls?")
+      ? [pr]
+      : endpoint.endsWith("/statuses")
+        ? [
+            { context: "test", state: "success", created_at: now },
+            ...Object.entries(lens).map(([id, state]) => ({
+              context: `avoozl/lens/${id}`,
+              state,
+              created_at: now,
+              target_url: review,
+            })),
+          ]
+        : []) as T[];
+  hub.ref = () => "current";
+  hub.writer = () => true;
+  hub.compare = () => true;
+  const read = () => hub.observe(dest, "work", "start")!;
+  assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
+  lens.correctness = "pending";
+  assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
+  lens.correctness = "success";
+  assert.deepEqual(read().missing, []);
+  assert.deepEqual(
+    read().checkEvidence?.map((e) => e.name),
+    ["test", "avoozl/lens/conventions", "avoozl/lens/correctness"],
+  );
+  lens.correctness = "failure";
+  assert.deepEqual(read().failed, ["avoozl/lens/correctness"]);
+  assert.deepEqual(read().sources, [
+    { kind: "check", name: "avoozl/lens/correctness", head, url: review },
+  ]);
+});
+test("a failed lens sends the task to repair with the review link", () => {
+  const { c, hub } = setup();
+  const received: unknown[] = [];
+  delete c.session;
+  c.worker = {
+    call(operation, _assignment, _run, feedback) {
+      if (operation === "repair") received.push(feedback?.sources);
+      return { state: "accepted", id: "original" };
+    },
+  };
+  c.policy = {
+    ...settings,
+    lenses: { correctness: "k.md" },
+    repositories: {
+      sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+    },
+  };
+  runPass(c, true);
+  const source = {
+    kind: "check" as const,
+    name: "avoozl/lens/correctness",
+    head: "head-design",
+    url: "https://example.invalid/pull/11#pullrequestreview-9",
+  };
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { failed: [source.name], sources: [source] }),
+  );
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair");
+  assert.match(row.phase.next, /avoozl\/lens\/correctness/);
+  assert.deepEqual(received, [[source]]);
 });
 test("a planned spec may be written by an earlier task, and executing a linked child alone cannot bypass the parent", () => {
   const parent = {

@@ -86,7 +86,7 @@ human review in `reviews`.
 
 ## Tasks
 
-- [ ] `lens-policy` Parse lenses and require their checks [RL1.1, RL1.2, RL1.3] (§D1)
+- [x] `lens-policy` Parse lenses and require their checks [RL1.1, RL1.2, RL1.3] (§D1)
   - A task verifies only when `test` and both lens statuses succeed.
   - A task-level list replaces the destination's.
   - A `failure` lens status sends the task to `repair` with the review link.
