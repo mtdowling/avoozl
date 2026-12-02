@@ -17,7 +17,7 @@ third task tests both changes together. The release owner signs off last.
 ## Set up once
 
 From your SDK's GitHub checkout, install the release and register the
-driver. This command needs Node 22.18 or later and npm.
+driver with Node 22.18 or later and npm.
 
 ```sh
 npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/v0.2.2/avoozl-0.2.2.tgz" -- avoozl setup
@@ -25,7 +25,7 @@ npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/
 
 If the toolkit CLI is already on your `PATH`, run `avoozl setup`. Setup
 installs the toolkit for future sessions, registers the driver skill for
-Codex and Claude Code, and checks your GitHub login and repo access.
+Codex and Claude Code, and checks Git, your `gh` login and repo access.
 Use `--harness codex` or `--harness claude` to register
 just one. Use `--repo OWNER/TRACKER` if your specs live in another repo.
 
@@ -48,8 +48,9 @@ offers to handle it and return to your question. See the
 
 ## Drive an epic from a laptop
 
-1. **Propose the work.** Ask the harness to draft `specs/union-mapping.md`
-   with ordered tasks and acceptance criteria. Run `avoozl validate
+1. **Propose the work.** Ask the harness to draft `union-mapping.md` in
+   the tracker's configured specs directory, with ordered tasks and
+   acceptance criteria. Run `avoozl validate
    union-mapping` in the tracker and open an ordinary PR. Merge it after
    review. The next pass can now claim the first task.
 2. **Start the driver.** Open a chat in the tracker checkout and use the
@@ -78,10 +79,12 @@ offers to handle it and return to your question. See the
    session ID. It can reconnect to the existing work and report what
    needs attention.
 
-From a tracker checkout, these are the commands behind the chat. To drive
-by hand, choose a unique session ID once and reuse it on every pass.
+The chat uses the CLI that setup installed. To run the same commands in
+your shell, add its directory to `PATH`. From a tracker checkout, choose a
+unique session ID once and reuse it on every pass.
 
 ```sh
+export PATH="$HOME/.local/share/avoozl-epic/node_modules/.bin:$PATH"
 SESSION_ID=alice-union-watch
 avoozl status --list
 avoozl advance union-mapping --session "$SESSION_ID" --json
@@ -96,27 +99,34 @@ an [external runner](docs/external-runner.md).
 
 ## See the task graph
 
-Ask your driver to “show me the epic as an image.” To open or share the
+Ask your driver to "show me the epic as an image." To open or share the
 same SVG yourself, save it from a tracker checkout. Each arrow leads from
-a prerequisite to the task it unlocks. Live task cards link to their PR.
+a prerequisite to the task it unlocks. A card links to the PR once Avoozl
+observes it. Use the epic name to see its final graph after completion.
 
 ```sh
 avoozl graph union-mapping > union-mapping.svg
 avoozl graph --list > epics.svg
-avoozl graph union-mapping --draft --root pilot > draft.svg
+avoozl graph union-mapping --draft > draft.svg
 ```
 
 ## Try the SDK example on GitHub
 
-Use a disposable repository with a `main` branch. In a PR, copy the
-contents of `pilot/`, including `.github/`, to the repository root. In
-`.github/avoozl-toolkit.json`, replace `example/sdk-pilot` and `sdk-owner`
-with your repository and reviewer. Include the tarball from `npm pack`
-at `.github/avoozl/toolkit.tgz` in the PR. The supplied check installs it
-offline. Merge the spec PR, require the `SDK pilot` check on `main`, and
-enable strict branch protection for automatic landing. Start the watch as
-above. The [documentation index](docs/README.md) links the task format,
-workflow and runner protocol.
+Use a disposable GitHub repository with a `main` branch. On a PR branch
+in that checkout, copy the installed example and download its toolkit.
+
+```sh
+cp -R "$HOME/.local/share/avoozl-epic/node_modules/avoozl/pilot/." .
+mkdir -p .github/avoozl
+gh release download v0.2.2 --repo mtdowling/avoozl --pattern avoozl-0.2.2.tgz --output .github/avoozl/toolkit.tgz
+```
+
+In `.github/avoozl-toolkit.json`, replace `example/sdk-pilot` and
+`sdk-owner` with your repository and reviewer. Commit the example and the
+tarball in the PR. The supplied check installs it offline. Merge the spec
+PR and require the `SDK pilot` check on `main`. For automatic landing,
+follow the [branch protection rules](docs/github-workflow.md#verify-a-landing).
+Start the watch as above.
 
 To exercise a spec written during delivery, use the parent example in
 [Task format](docs/task-format.md#write-a-spec-then-run-it). Merge the parent

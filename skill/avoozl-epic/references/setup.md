@@ -1,8 +1,7 @@
 # Set up Avoozl
 
 For a new repo, tell the user you'll look for the checks their SDK already
-runs for the setup PR. From the SDK checkout, run the following as one
-command, substituting the current harness for `codex`.
+runs for the setup PR. In Codex, run this from the SDK checkout.
 
 ```sh
 ~/.local/share/avoozl-epic/node_modules/.bin/avoozl setup --harness codex --json
@@ -10,7 +9,9 @@ command, substituting the current harness for `codex`.
 
 ## Prepare the laptop
 
-Use `--harness claude` for Claude Code. The default registers both skills.
+Use `--harness claude` for Claude Code. With another harness, omit
+`--harness` and read the `skill` path in the JSON report. The default
+registers the skill for both Codex and Claude Code.
 Pass `--repo OWNER/TRACKER` when specs live in a different GitHub repo.
 Setup reports its `state`, registrations, installed `skill` path and next
 `prompt`. A missing policy is an expected handoff to the chat. Setup
@@ -21,11 +22,13 @@ the laptop's tool manager to install `gh`. For `tracker-policy`, connect
 the tracker below. For an access or network failure, resolve access before
 proposing a policy.
 
-If the selected CLI lacks `setup`, install the release with npm and Node 22.18
-or later. Run it from the SDK checkout.
+If the private binary is missing, use `avoozl setup` from `PATH` when
+available. If neither CLI provides `setup`, install the release with npm
+and Node 22.18 or later. Pass the current harness to register just that
+driver.
 
 ```sh
-npm exec --yes --package=https://github.com/mtdowling/avoozl/releases/download/v0.2.2/avoozl-0.2.2.tgz -- avoozl setup
+npm exec --yes --package=https://github.com/mtdowling/avoozl/releases/download/v0.2.2/avoozl-0.2.2.tgz -- avoozl setup --harness codex --json
 ```
 
 Use the private CLI at `~/.local/share/avoozl-epic/node_modules/.bin/avoozl`
@@ -85,8 +88,7 @@ user can keep working in their checkout. After a successful preview,
 use the same remote, ref and credentials for the real push. Omit both
 `--dry-run` and `--no-verify` so the normal pre-push hooks run. Open the PR
 with `gh pr create` and report its returned URL. A preview tests Git's
-connection. The actual push and PR creation each need permission in the
-chat and can still fail.
+connection. If the push or PR creation fails, report which step failed.
 
 If the harness denies an operation, honor the denial across tools. Finish
 the draft locally if possible. Give its branch or file and one next action

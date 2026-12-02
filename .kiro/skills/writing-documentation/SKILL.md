@@ -21,6 +21,7 @@ avoozl validate union-mapping --root pilot --json
 - Use imperative instructions in skills, SHALL for spec requirements and
   observable acceptance criteria for tasks. Use fictitious public names.
 - Tag fenced blocks with their language. Pretty-print every JSON block with
-  `JSON.stringify(value, null, 2)`. Use Mermaid for dependency diagrams.
+  `JSON.stringify(value, null, 2)`. Generate epic dependency images with
+  `avoozl graph`. Use `--draft` for a spec in the checkout.
 - Hard-wrap prose at 80 columns, use straight quotes and leave a blank line
   between blocks. Markdown formatting is manual.

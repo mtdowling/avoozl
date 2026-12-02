@@ -62,9 +62,10 @@ convert the SVG locally with the harness's image tools and attach the PNG.
 
 ## Start or resume a watch
 
-- Use the requested epic. `avoozl status --list --json` lists merged or
-  previously tracked root epics. An `approval` row tells you which spec PR
-  or changed assignment needs action. Work starts from the merged revision.
+- Use the requested epic. `avoozl status --list --json` discovers approved
+  or tracked root epics that may need a pass. For a completed epic, run
+  `status SPEC --json` by name. An `approval` row tells you which spec or
+  changed assignment needs action. Work starts from the merged revision.
 - Use your authenticated GitHub login and a stable ID for this chat. Use
   the thread ID if available, or generate a UUID once. Retain the actual
   ID and resume command in the chat so they survive a new shell. From an
@@ -153,7 +154,8 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   reviewer and landing policy in the tracker. Use `(**MANUAL**)` for work
   the person performs, including release sign-off.
 - Put changes to another repository in a linked spec. Run
-  `avoozl validate SPEC --json` and resolve diagnostics. When opening the
+  `avoozl validate SPEC --json` with the root epic's name, including when
+  editing a child, and resolve diagnostics. When opening the
   first spec PR from this chat, follow the
   [Git push and PR steps](references/setup.md#publish-from-this-chat).
   Open the spec PR for the team's normal review and merge. Use the

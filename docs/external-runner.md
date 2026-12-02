@@ -10,8 +10,12 @@ avoozl advance --runner /opt/team/runner --repo example/sdk-plans --json
 
 Set `unattended` to `true` and `runner` to the service's GitHub login in the
 [tracker policy](github-workflow.md). The command above discovers eligible
-root epics. Add a spec name after `advance` to drive just that epic. The
-host supplies credentials and controls its own event delivery and schedule.
+root epics and returns a JSON array of reports. Add a spec name after
+`advance` to drive one epic and receive a single report. A runner pass
+exits with status 1 for plan diagnostics, an active notice or a flagged
+performance investigation. Read stdout even on that exit. A sweep can
+include an `error` for one epic alongside reports for others. The host
+supplies credentials and controls its own event delivery and schedule.
 Use `sweepMinutes` for the expected interval (default 10). Run `avoozl
 monitor SPEC --repo OWNER/TRACKER` from an independent monitor. It exits
 with status 2 when an active unattended epic has missed two intervals or
@@ -64,9 +68,9 @@ For a staged workflow, an accepted lookup can set `publication` to
 `auto` and list allowed source repositories in `publishedHeads` to let
 Avoozl request those operations. For a fork PR, report its upstream GitHub
 `pullUrl` and include the fork in `publishedHeads`. Avoozl verifies the
-source, destination, ancestry and eventual merge. It returns the same task
-and wait report that a laptop session reads. The host decides where to
-show the PR or ask for a human decision.
+source, destination, ancestry and eventual merge. Each epic's report has
+the same task rows and waits that a laptop session reads. The host
+decides where to show the PR or ask for a human decision.
 
 Programs that embed the toolkit can import `compile`, `runPass` and
 `externalWorker` from `avoozl`. The package exports the `Assignment`,
