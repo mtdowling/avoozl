@@ -57,6 +57,8 @@ m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 calls = []
 class Ctx:
     roster = {"ok": True, "sessions": []}
+    opening = {"opening": True}
+    taken = {}
     folders = [{"id": "parent", "name": "Avoozl", "project_dir": "/repo"}, {"id": "child", "name": "app", "parent_id": "parent"}]
     def list_session_folders(self): return list(self.folders)
     def create_session_folder(self, name, parent_id=""):
@@ -71,6 +73,8 @@ class Ctx:
     def call_tool(self, server, tool, arguments):
         calls.append(["tool", server, tool, arguments])
         request = arguments.get("input", {})
+        if arguments.get("action") == "opening":
+            return json.dumps(self.opening)
         return json.dumps({
             "request": {
                 "id": request.get("id"),
@@ -83,6 +87,7 @@ class Ctx:
                 "worktree": None,
                 "model": "model-one",
                 "permissionClass": "write",
+                **self.taken,
             },
             "claimToken": "claim-one",
             "configuration": {
@@ -286,6 +291,46 @@ except RuntimeError: pass
 print(json.dumps([row[0] for row in calls]))`),
     ["open"],
   );
+});
+
+test("a taken start is marked opening, with its lane's chat, before anything opens, and opens nothing when the mark fails", () => {
+  // Nearby inputs: a mark Avoozl took, one it refused, and one whose call
+  // failed outright.
+  const result = run<{ kinds: string[][]; refused: boolean[] }>(`
+ctx.taken = {"lane": {"id": "reviewer-1", "header": "h", "slot": "lane-r", "resume": True}}
+d = {"id": "start:one", "version": "v", "task": "task-one", "title": "t", "brief": "B", "project": False}
+kinds, refused = [], []
+for answer in ({"opening": True}, {"error": "no"}, None):
+    calls.clear()
+    if answer is None:
+        def broken(server, tool, arguments, real=ctx.call_tool):
+            if arguments.get("action") == "opening": raise RuntimeError("down")
+            return real(server, tool, arguments)
+        ctx.call_tool = broken
+    else:
+        ctx.opening = answer
+    try:
+        e.start(*e.arguments(d)); refused.append(False)
+    except m.StartRefused as refusal:
+        refused.append(refusal.before_open)
+    kinds.append([row[0] if row[0] != "tool" else row[3]["action"] for row in calls])
+print(json.dumps({"kinds": kinds, "refused": refused}))`);
+  assert.deepEqual(result.kinds, [
+    ["take", "opening", "bind", "mode", "send"],
+    ["take", "opening"],
+    ["take"],
+  ]);
+  assert.deepEqual(result.refused, [false, true, true]);
+  const marked = run<Tool>(`
+ctx.taken = {"lane": {"id": "reviewer-1", "header": "h", "slot": "lane-r", "resume": True}}
+d = {"id": "start:one", "version": "v", "task": "task-one", "title": "t", "brief": "B", "project": False}
+e.start(*e.arguments(d))
+print(json.dumps(next(row for row in calls if row[0] == "tool" and row[3]["action"] == "opening")))`);
+  assert.deepEqual(marked[3].input, {
+    id: "start:one",
+    claimToken: "claim-one",
+    slot: "lane-r",
+  });
 });
 
 test("status preserves the shared vocabulary and raw observations retain terminal detail", () => {

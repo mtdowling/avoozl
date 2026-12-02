@@ -1,7 +1,13 @@
 // GitHub as far as pull request landing reads and writes it, for tests: a
 // fake over a bare origin that a merge moves, and the early review calls
 // (pf-6.4). Shared by the pull request landing tests and the workflow kit.
+import fs from "node:fs";
+import path from "node:path";
+import { digest } from "../../model.ts";
+import type { Edge, Task } from "../../types.ts";
+import { Store } from "../store/store.ts";
 import { git } from "./delivery-fixture.ts";
+import { snapshot } from "./fixtures.ts";
 import { partialFake } from "./partial-fake.ts";
 import { found } from "./view-shapes.ts";
 import type { LandOptions } from "../landing/direct-landing.ts";
@@ -172,4 +178,40 @@ export function fakeGithub(w: { origin: string }) {
     },
   });
   return github;
+}
+
+// A person merges the pull request on GitHub: origin's main moves to its head.
+export const mergeOnGitHub = (w: { origin: string }, pull: FakePull) => {
+  git(w.origin, "update-ref", "refs/heads/main", pull.head.sha);
+  Object.assign(pull, {
+    state: "closed",
+    merged_at: "2026-11-18T00:00:00Z",
+    merged_by: { login: "mona" },
+    merge_commit_sha: pull.head.sha,
+  });
+};
+
+// The workspace database at `file` of a `pr` repository `app` (acme/app) at
+// `checkout`, holding `tasks` and spec `s`, whose plan row gets `plan`.
+export function landingStore(
+  file: string,
+  { root, checkout }: { root: string; checkout: string },
+  {
+    tasks,
+    edges = [],
+    plan = {},
+  }: { tasks: Task[]; edges?: Edge[]; plan?: Record<string, unknown> },
+) {
+  const store = new Store(file);
+  store.initialize({ ...snapshot(), tasks, edges });
+  store.put("repositories", {
+    id: "app",
+    root: fs.realpathSync.native(checkout),
+    baseBranch: "main",
+    landing: "pr",
+    github: "acme/app",
+    worktreeRoot: path.join(root, "wt"),
+  });
+  store.put("plans", { id: "s", spec: "s", hash: digest("plan s"), ...plan });
+  return store;
 }

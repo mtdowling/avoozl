@@ -7,7 +7,11 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fail } from "../store/store.ts";
-import { listSessionBindings } from "../sessions/session-bindings.ts";
+import {
+  listSessionBindings,
+  reconnectStart,
+} from "../sessions/session-bindings.ts";
+import { unconfirmedStarts } from "../sessions/session-requests.ts";
 import { runClaim } from "./serial-runs.ts";
 import { canaryReport } from "../tick/canary.ts";
 import type { SessionBinding } from "../sessions/session-bindings.ts";
@@ -115,6 +119,38 @@ function latestBinding(
     .sort((x, y) => (y.attempt || 0) - (x.attempt || 0))[0];
 }
 
+// A review whose start lost its acknowledgement proves its session opened
+// by reporting with the token only that start's brief carries: Avoozl binds
+// that session then, once, and the report counts (stalled-workers SW2.5).
+// A worker's token proves nothing about its worktree, so only a review
+// reconnects here.
+function lostSession(
+  store: Store,
+  taskId: string,
+  role: string,
+  token: string,
+) {
+  if (role === "worker") return null;
+  const got = Buffer.from(token);
+  for (const row of unconfirmedStarts(store)) {
+    if (row.request.task !== taskId || row.request.role !== role) continue;
+    const want = Buffer.from(
+      issueReportToken(store, {
+        taskId,
+        attempt: row.request.attempt ?? 1,
+        role,
+      }) ?? "",
+    );
+    if (want.length === got.length && crypto.timingSafeEqual(want, got))
+      return reconnectStart(
+        store,
+        row.id,
+        "its session reported with its brief's token",
+      );
+  }
+  return null;
+}
+
 // The session binding a command-line report speaks for. Every refusal is a 403
 // with one fixed message per cause, and none echoes the token.
 export function matchCliReport(
@@ -129,7 +165,9 @@ export function matchCliReport(
   if (typeof taskId !== "string" || !taskId) return fail("Name the task.");
   if (typeof token !== "string" || !/^[0-9a-f]{48}$/.test(token))
     fail("The report token is missing or malformed.", 403);
-  const binding = latestBinding(store, taskId, role);
+  const binding =
+    lostSession(store, taskId, role, token) ??
+    latestBinding(store, taskId, role);
   if (!binding || !store.getMeta(SECRET))
     return fail("The report token does not match this task.", 403);
   const want = Buffer.from(

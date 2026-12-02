@@ -4,6 +4,7 @@ import {
   startRequest,
   takeSessionRequest,
   releaseSessionRequest,
+  markStartOpening,
   completeSessionRequest,
   type RequestRow,
   type SessionRequest,
@@ -418,6 +419,23 @@ export function releaseKirocrewRequest(
   return releaseSessionRequest(
     store,
     input as Parameters<typeof releaseSessionRequest>[1],
+    {
+      executor: "kirocrew",
+      consumer: nativeConsumer(context),
+    },
+  );
+}
+// The cron's mark, before it opens anything for a claimed start: an
+// acknowledgement lost after this is asked about, never opened twice.
+export function openingKirocrewRequest(
+  store: Store,
+  input: Record<string, unknown>,
+  context: Asker = {},
+) {
+  // Request input: the claim check compares each field it reads.
+  return markStartOpening(
+    store,
+    input as Parameters<typeof markStartOpening>[1],
     {
       executor: "kirocrew",
       consumer: nativeConsumer(context),
