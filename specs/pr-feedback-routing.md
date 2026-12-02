@@ -1116,7 +1116,7 @@ specs.
         - `feedback-spec-named` delivers to the named task, and `feedback-spec-unnamed`, `feedback-spec-bare-id` and `feedback-spec-other-spec` deliver to no worker, and Avoozl passes them
       - [x] `pf-5.2.4` Cases for counted authors [21.2]
         - `feedback-stranger`, `feedback-bot-listed`, `feedback-bot-unlisted`, `feedback-user-named-as-bot` and `feedback-own-post` give the D4 results, and Avoozl passes them
-      - [ ] `pf-5.2.5` Cases for delivering once [21.3]
+      - [x] `pf-5.2.5` Cases for delivering once [21.3]
         - `feedback-same-key`, `feedback-mark-window` and `feedback-handoff-copies-mark` each deliver every key once, and Avoozl passes them
       - [ ] `pf-5.2.6` Cases for the holder and a stop [21.4]
         - `feedback-not-holder` and `feedback-stopped` deliver nothing, and Avoozl passes them
