@@ -804,24 +804,24 @@ A runner can open a task's pull request while the task is in flight, so that
 coworkers see the work at checkpoints the worker reports. These rules say when
 that pull request opens, how it moves with the work, and how it lands.
 
-- **22.1** A runner MAY open a task's pull request before the task is done
+- **[22.1](github-workflow-scenarios.md#rule-221)** A runner MAY open a task's pull request before the task is done
   only when the repository opts in, only in `pr` mode, and only at a
   checkpoint the worker reported. It MUST open it as a draft from the claim
   branch to the task's base (14.1).
-- **22.2** A runner MUST push a checkpoint only under 15.3, and only after
+- **[22.2](github-workflow-scenarios.md#rule-222)** A runner MUST push a checkpoint only under 15.3, and only after
   the push and the pull request text pass its content checks (20.8). A
   refused checkpoint MUST NOT push, open or edit anything.
-- **22.3** A task MUST have at most one pull request. A later checkpoint MUST
+- **[22.3](github-workflow-scenarios.md#rule-223)** A task MUST have at most one pull request. A later checkpoint MUST
   reach it by a fast-forward push and an edit of the same pull request. A
   runner MUST NOT force push.
-- **22.4** While the task is not done, a runner MUST NOT mark the pull request
+- **[22.4](github-workflow-scenarios.md#rule-224)** While the task is not done, a runner MUST NOT mark the pull request
   ready, merge it or arm auto-merge on it.
-- **22.5** When the task is done, the same pull request MUST land under 16 and
+- **[22.5](github-workflow-scenarios.md#rule-225)** When the task is done, the same pull request MUST land under 16 and
   17. In `draft` mode it stays a draft for a person to release. In `ready`
   and `auto` mode the runner marks it ready for review.
-- **22.6** A runner MUST count a required check only from a run on the exact
+- **[22.6](github-workflow-scenarios.md#rule-226)** A runner MUST count a required check only from a run on the exact
   head that started after the pull request left draft.
-- **22.7** Comments on the pull request route under 21.
+- **[22.7](github-workflow-scenarios.md#rule-227)** Comments on the pull request route under 21.
 
 ## 23. Serial runs
 
@@ -976,7 +976,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.3, 23.4, 23.6, 23.8, 23.9, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
+| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 23.3, 23.4, 23.6, 23.8, 23.9, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
 
 The kit checks these rules in part:
 
