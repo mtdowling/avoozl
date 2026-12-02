@@ -349,15 +349,25 @@ export function runPass(c: Context, write: boolean): Report {
         );
         continue;
       }
+      const assigned = attempt?.assignment;
+      // A claim whose PR merged before its destination policy changed is
+      // verified below under the current policy, on the same branch.
       const compatible =
-        !attempt ||
+        !assigned ||
         (chain.every(
-          (n) =>
-            attempt!.assignment.authorities[n]?.revision ===
-            c.approvals[n]?.revision,
+          (n) => assigned.authorities[n]?.revision === c.approvals[n]?.revision,
         ) &&
-          JSON.stringify(attempt.assignment.destination) ===
-            JSON.stringify(dest));
+          (JSON.stringify(assigned.destination) === JSON.stringify(dest) ||
+            !!rec.finished ||
+            (assigned.destination.repository.toLowerCase() ===
+              dest.repository.toLowerCase() &&
+              assigned.destination.base === dest.base &&
+              !!hub.observe(
+                dest,
+                assigned.branch,
+                assigned.start,
+                attempt!.published,
+              )?.merged)));
       if (!approved || !compatible) {
         row(
           "approval",
