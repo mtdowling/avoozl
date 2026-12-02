@@ -161,7 +161,8 @@ else process.exit(1);
       content: Buffer.from(JSON.stringify(policy)).toString("base64"),
     },
     "repos/example/sdk-pilot/git/ref/heads/main": { object: { sha } },
-    "repos/example/sdk-pilot/git/ref/heads/avoozl-run/union-mapping": null,
+    [`search/issues?q=${encodeURIComponent('repo:example/sdk-pilot is:issue in:body "avoozl-spec:union-mapping"')}&sort=created&order=asc&per_page=100&page=1`]:
+      { items: [], incomplete_results: false, total_count: 0 },
     [`repos/example/sdk-pilot/commits/${sha}/pulls?per_page=100&page=1`]: [
       { number: 3 },
     ],
