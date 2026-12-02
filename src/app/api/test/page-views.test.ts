@@ -6,6 +6,7 @@ import { Operations } from "../operations.ts";
 import { principalAllows } from "../../executors/kirocrew/app-backend.ts";
 import { classifyOperation } from "../operation-table.ts";
 import { Store } from "../../store/store.ts";
+import { clearArchivedStops } from "../../delivery/delivery.ts";
 import { fixture, snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { found } from "../../test/view-shapes.ts";
@@ -569,6 +570,126 @@ test("conflicts view lists an ended session only when a person must act", async 
       assert.match(item.detail, /Open the chat.*Retry delivery/, entry.name);
     }
   }
+});
+
+test("an archived task makes no Needs you row and its stop clears on the tick", async (t) => {
+  const { store, ops } = graphFixture(t);
+  store.put("task_deliveries", {
+    id: "c",
+    taskId: "c",
+    state: "decision",
+    cause: "integration refused: Only a spec's task lands.",
+    attempts: [],
+  });
+  const rows = async () =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+      (item) => item.taskId === "c",
+    );
+  const open = await rows();
+  assert.ok(open.length);
+  assert.doesNotMatch(JSON.stringify(open), /lands\.\./);
+  store.mutate("archive c", (draft) => {
+    const task = draft.tasks.find((entry) => entry.id === "c");
+    if (task) task.archivedAt = "2026-11-25T00:00:00Z";
+  });
+  assert.deepEqual(await rows(), []);
+  assert.equal(clearArchivedStops(store), 1);
+  assert.equal(store.get("task_deliveries", "c") ?? null, null);
+});
+
+test("no Needs you row survives an archived, deleted or done task", async (t) => {
+  for (const ending of ["archived", "deleted", "done"]) {
+    const { store, ops } = graphFixture(t);
+    // Every task-bound source at once: a decision, a blocked status, an
+    // ended session behind a stopped delivery, an open content decision.
+    store.mutate("seed", (draft) => {
+      const task = draft.tasks.find((entry) => entry.id === "c");
+      if (!task) throw new Error("no task c");
+      task.decision = "choose-format";
+      task.status = "blocked";
+    });
+    store.put("task_deliveries", {
+      id: "c",
+      taskId: "c",
+      state: "decision",
+      cause: "integration refused: Only a spec's task lands.",
+      attempts: [],
+    });
+    store.put("session_bindings", {
+      id: "w1",
+      slot: "w1",
+      taskId: "c",
+      role: "worker",
+      attempt: 1,
+      source: "tick",
+      boundAt: "2026-11-30T10:00Z",
+      status: "closed",
+    });
+    store.put("content_decisions", {
+      id: "cd1",
+      taskId: "c",
+      state: "open",
+      kind: "match",
+      set: "s",
+      rules: ["r"],
+      target: "x",
+      boundary: "write",
+    });
+    const forTask = async () =>
+      (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+        (item) => item.taskId === "c",
+      );
+    assert.ok((await forTask()).length >= 3, "rows exist before");
+    store.mutate(ending, (draft) => {
+      if (ending === "deleted") {
+        draft.tasks = draft.tasks.filter((entry) => entry.id !== "c");
+        draft.edges = draft.edges.filter((edge) => edge.to !== "c");
+      } else {
+        const task = draft.tasks.find((entry) => entry.id === "c");
+        if (!task) return;
+        if (ending === "archived") task.archivedAt = "2026-11-25T00:00:00Z";
+        else task.status = "accepted";
+      }
+    });
+    assert.deepEqual(await forTask(), [], ending);
+  }
+});
+
+test("Dismiss on a stopped delivery's session row works when the slot was reused", async (t) => {
+  const { store, ops } = graphFixture(t);
+  store.put("task_deliveries", {
+    id: "c",
+    taskId: "c",
+    state: "decision",
+    cause: "integration refused: Only a spec's task lands.",
+    attempts: [],
+  });
+  // A lane slot that a later task reused: the ended binding of c is stored
+  // under `<slot>#<boundAt>`, not under the slot.
+  store.put("session_bindings", {
+    id: "lane-1#2026-11-30T10:00Z",
+    slot: "lane-1",
+    taskId: "c",
+    role: "worker",
+    attempt: 1,
+    source: "tick",
+    boundAt: "2026-11-30T10:00Z",
+    status: "closed",
+  });
+  const staleRows = async () =>
+    (await ops.execute<Conflicts>("conflicts.view", {})).items.filter(
+      (item) => item.kind === "stale-session",
+    );
+  const [row] = await staleRows();
+  assert.equal(row?.slot, "lane-1");
+  const result = await ops.execute<{ settled: unknown[]; refused: unknown[] }>(
+    "conflicts.settle",
+    { action: "dismiss", items: [{ taskId: "c", slot: "lane-1" }] },
+    store.read().revision,
+  );
+  assert.deepEqual(result.refused, []);
+  assert.equal(result.settled.length, 1);
+  assert.deepEqual(await staleRows(), []);
 });
 
 test("delivery and conflicts views show local or the issue link", async (t) => {

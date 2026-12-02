@@ -441,6 +441,8 @@ const fixOpen = (store: Store, id: string) => {
   const task = store.read().tasks.find((t) => t.id === id);
   return (
     task !== undefined &&
+    // An archived fix task runs no more, so a new stop makes its own.
+    !task.archivedAt &&
     !task.integration &&
     task.status !== "accepted" &&
     task.status !== "superseded"
@@ -550,8 +552,17 @@ async function headResults(
         out.set(check.name, { exitCode: 0, tail: "" });
     return out;
   }
+  // Ask for every check before waiting, so one runner pass runs them all;
+  // asking one per tick never finished a head while the base kept moving.
+  let pending: unknown = null;
   for (const check of repositoryChecks(repository, []))
-    out.set(check.name, await run(repository, head, check.argv));
+    try {
+      out.set(check.name, await run(repository, head, check.argv));
+    } catch (error) {
+      if (!isLinePending(error)) throw error;
+      pending ??= error;
+    }
+  if (pending) throw pending;
   return out;
 }
 

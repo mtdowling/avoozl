@@ -2,6 +2,7 @@
 // Each one reads the store and writes nothing, so all three classify as
 // `observe`. Old or read-only workspaces may lack newer tables; those read as
 // empty rather than failing the view.
+import { runView } from "../workers/serial-runs.ts";
 import { tickFailedItems } from "../tick/tick-activity.ts";
 import { queryTasks, reviewSettled, statusComplete } from "../../model.ts";
 import {
@@ -375,17 +376,22 @@ function graphStates(store: Store, data: Snapshot) {
       }).map((task) => task.id),
     ),
     complete = (status: string | undefined) => statusComplete(data, status),
+    archivedTaskIds = new Set(
+      data.tasks.filter((task) => task.archivedAt).map((task) => task.id),
+    ),
     live = liveSessions(store),
     manual = manualWaitingIds(data, registered),
     deliveryDecisions = new Set(
       optionalList<DeliveryRow>(store, "task_deliveries")
         .filter((delivery) => delivery.state === "decision")
-        .map((delivery) => delivery.taskId),
+        .map((delivery) => delivery.taskId)
+        .filter((id) => !archivedTaskIds.has(id)),
     );
   // One state per node for the Graph drawing. Needs-you comes first among
   // open tasks so a person sees it even on a running or deferred task.
   const state = (task: Task) => {
     if (complete(task.status)) return "done";
+    if (task.archivedAt) return "deferred";
     if (
       task.decision ||
       deliveryDecisions.has(task.id) ||
@@ -1087,6 +1093,17 @@ export function deliveryView(
         .sort((a, b) => a.attempt - b.attempt || a.role.localeCompare(b.role)),
       // A worker start queued and not bound yet: Waiting for worker chat.
       starting: starting.has(id),
+      // The serial run this task starts: its members and how many are done.
+      run: runView(
+        store,
+        task,
+        Math.max(
+          1,
+          ...(bindings.get(id) || [])
+            .filter((b) => b.role === "worker")
+            .map((b) => b.attempt ?? 1),
+        ),
+      ),
       evidence: [
         ...links.map((text) => ({ text: String(text) })),
         ...(evidence.get(id) || []).map((record) => ({
@@ -1393,7 +1410,7 @@ export function conflictsView(
       title: task.title ?? task.id,
       detail:
         checkpointDetail(delivery) ??
-        `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
+        `Avoozl stopped this task${delivery.cause ? `: ${delivery.cause.replace(/\.+$/, "")}` : ""}. It will not try again by itself. Open the chat to see where it stopped, then press Retry delivery.`,
       slot: binding.slot,
       link: sessionUrl(binding.slot),
       deliveryState: delivery.state,
@@ -1478,11 +1495,25 @@ export function conflictsView(
   }
   // The tick failed three times in a row.
   items.push(...tickFailedItems(store));
-  for (const item of items) {
+  // The one guard on every source: a row about a task shows only while the
+  // task exists (a deleted one is gone), is not archived, and is not done.
+  // Every row must also say what the person can do, in its detail or title.
+  const shown = items.filter((item) => {
+    if (!String(item.detail ?? item.title ?? "").trim()) return false;
+    if (!item.taskId) return true;
+    const task = byId.get(item.taskId);
+    // An untick row is about a done task by definition.
+    return Boolean(
+      task &&
+        !task.archivedAt &&
+        (item.kind === "untick" || !taskDone(task, complete)),
+    );
+  });
+  for (const item of shown) {
     const task = item.taskId ? byId.get(item.taskId) : null;
     item.planArchived = task ? archivedOf(task) : null;
   }
-  return { revision: data.revision, items };
+  return { revision: data.revision, items: shown };
 }
 
 // Everything the page's task drawer shows for one task, from the reads the

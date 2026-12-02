@@ -1,6 +1,7 @@
 import { withGitHubReadSnapshots } from "../github/github-read-snapshot.ts";
 import {
   enqueueSessionRequests,
+  expireStuckStarts,
   pendingSessionRequests,
 } from "../sessions/session-requests.ts";
 import {
@@ -44,6 +45,7 @@ import {
   deliveryPolicy,
   holdUnprovenReviews,
   integrateVerified,
+  clearArchivedStops,
   liveAttempt,
   planCheckRuns,
   planReadyDispatches,
@@ -792,6 +794,7 @@ async function runTick(
             resume: `Press Resume on the lane's row in Needs you, or run avoozl lane resume ${lane.id}.`,
           });
       if (delivery) {
+        clearArchivedStops(store);
         // Verdicts first, so a rejection is retried or decided below.
         const verifying = reconcileVerifications(store, delivery, {
           script,
@@ -1074,8 +1077,10 @@ async function runTick(
             .filter((b) => !observed(b)),
           Date.parse(at),
         ),
-        idle = script ? idleClaims(store, Date.parse(at)) : [],
-        untaken = script ? untakenStarts(store, Date.parse(at)) : [];
+        idle = script ? idleClaims(store, Date.parse(at)) : [];
+      // A start its consumer claimed but never opened goes back to pending.
+      if (script) expireStuckStarts(store, Date.parse(at));
+      const untaken = script ? untakenStarts(store, Date.parse(at)) : [];
       if (script) {
         recordUnread(store, unread);
         planned.notify.push(

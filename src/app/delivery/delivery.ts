@@ -25,7 +25,20 @@ import { hasPendingSpecDependencies } from "../../spec-dependencies.ts";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { issueReportToken } from "../workers/report-match.ts";
-import { claimBranch, claimOf, heldTaskIds } from "../workers/claims.ts";
+import {
+  claimBranch,
+  claimOf,
+  heldTaskIds,
+  type ClaimGitHub,
+  type LeaseMember,
+} from "../workers/claims.ts";
+import { reportRun } from "../workers/serial-run-report.ts";
+import {
+  boxStart,
+  runHold,
+  runMembers,
+  runNotes,
+} from "../workers/serial-runs.ts";
 import { fail } from "../store/store.ts";
 import type { Store } from "../store/store.ts";
 import type { Snapshot, Task } from "../../types.ts";
@@ -77,6 +90,7 @@ import {
   syncBase,
 } from "../landing/pr-landing.ts";
 import { isDirectLanding, queueDirect } from "../landing/direct-landing.ts";
+import { landingSpecOf } from "../specs/labeled-issues.ts";
 import { landingQueue, withdrawLanding } from "../landing/landing-queue.ts";
 import { integrationBranchOf } from "../epics/integration-branch.ts";
 import { specBase } from "../specs/spec-base.ts";
@@ -1172,16 +1186,19 @@ async function checkReview(
 
 // plans_report: progress, done (with its commit), blocked, or question, from
 // the session bound to the task's newest attempt and from no one else.
-export async function reportSession(
+async function reportOne(
   store: Store,
   input: Record<string, unknown> = {},
   caller: unknown = null,
-  {
-    flow = null,
-    policy = null,
-  }: { flow?: unknown; policy?: unknown; local?: boolean } = {},
+  options: {
+    flow?: unknown;
+    policy?: unknown;
+    local?: boolean;
+    github?: ClaimGitHub | null;
+  } = {},
 ) {
-  const own = callerSlot(caller);
+  const { policy = null } = options,
+    own = callerSlot(caller);
   if (!own) {
     // Kept so the quiet notice can name the cause: a worker that reports
     // without an identity reads as quiet to the tick.
@@ -1223,8 +1240,6 @@ export async function reportSession(
     binding = bindings.find((b) => slotKey(b.slot) === own);
   if (!binding || binding.taskId !== task.id)
     fail("Only the session bound to this task may report on it.", 403);
-  if (kind === "wait" && binding.role !== "worker")
-    fail("Only a worker reports wait.");
   // A done report stands for one commit (doneCommit).
   const commit =
     kind === "done"
@@ -1324,6 +1339,30 @@ export async function reportSession(
     return { binding: next, report, changed: true };
   });
   return result;
+}
+
+// plans_report, or a report for a member of the run its task starts (rule
+// 23.9).
+export async function reportSession(
+  store: Store,
+  input: Record<string, unknown> = {},
+  caller: unknown = null,
+  options: Parameters<typeof reportOne>[3] = {},
+) {
+  if (input.member === undefined)
+    return reportOne(store, input, caller, options);
+  const own = callerSlot(caller),
+    task = findTask(store, input.taskId),
+    binding = listSessionBindings(store).find((b) => slotKey(b.slot) === own);
+  if (!binding || binding.taskId !== task.id)
+    fail("Only the session bound to this task may report on it.", 403);
+  if (binding.role !== "worker")
+    fail("Only a worker reports on a run's members.", 403);
+  return reportRun(store, options.github, input, {
+    task,
+    attempt: binding.attempt,
+    report: (next) => reportOne(store, next, caller, options),
+  });
 }
 
 // A wait report's wake time (SW6.1, §D9.1), in UTC: an ISO 8601 time with a
@@ -1881,7 +1920,7 @@ export async function reconcileDeliveries(
     } else if (
       open &&
       binding.source === "tick" &&
-      now - Date.parse(binding.boundAt) >= policy.timeboxMinutes * 60_000
+      now - boxStart(store, binding) >= policy.timeboxMinutes * 60_000
     ) {
       // A time box is wall-clock time from the start of this attempt. Progress
       // reports satisfy check-ins but do not buy more time. Keep the session
@@ -2655,6 +2694,16 @@ function composeLeafBrief(
       findings: openFindings(delivery),
     };
   const token = issueReportToken(store, { taskId: task.id, attempt });
+  const where = contentBinding(store)?.workspaceRoot;
+  // The members of a serial run (rule 23.9), each with its report command.
+  options.notes.push(
+    ...runNotes(
+      task,
+      runMembers(store, repository, task),
+      (id) =>
+        `${cliCommand()} runner report ${id} done --token ${token}${where ? ` --workspace ${JSON.stringify(where)}` : ""}`,
+    ),
+  );
   // The pair table (worker-briefs.mjs) picks the steps; a declined pair runs
   // as the kind its cell names.
   const via = executor,
@@ -3488,10 +3537,12 @@ export function reviewBrief(
     claim = null,
     since = null,
     cliReport = null,
+    members = [],
   }: {
     claim?: string | null;
     since?: string | null;
     cliReport?: CliReport | null;
+    members?: LeaseMember[];
   } = {},
 ) {
   const worktree = detachedWorktree(
@@ -3531,6 +3582,12 @@ export function reviewBrief(
     `Focus: ${role.focus}`,
     ...own.text,
     checksLine(repository),
+    ...(members.length
+      ? [
+          "",
+          `This commit is a serial run of ${members.length + 1} tasks: ${task.id} and ${members.map((m) => `${m.id} (${m.task})`).join(", ")}. Review the whole diff as one, and begin each finding's text with the ID of the task it concerns.`,
+        ]
+      : []),
     "",
     `1. Run \`git -C ${repository.root} worktree add --detach ${worktree} ${commit}\`, and work only there. Confirm \`git rev-parse HEAD\` prints ${commit}.`,
     `2. Review the task's change (\`git diff $(git merge-base ${base} HEAD) HEAD\`) with the code around it and its callers, and try to defeat it.${since ? ` You last reviewed ${since}: read \`git log ${since}..HEAD --stat\` and judge each open finding below against what changed.` : ""} Run only the tests a finding needs; Avoozl runs the repository's checks on this commit itself. Edit, commit, merge, and push nothing.`,
@@ -3736,6 +3793,7 @@ export function planReviewDispatches(
                     workspace: contentBinding(store)?.workspaceRoot ?? null,
                   }
                 : null,
+              members: runMembers(store, repository, task),
             },
           ),
           "brief.review",
@@ -3961,6 +4019,25 @@ async function sameChange(
   }
 }
 
+// An archived task asks nothing of a person. Its delivery stop (a decision)
+// is removed on the next tick; restoring the task starts a fresh delivery.
+export function clearArchivedStops(store: Store) {
+  const archived = new Set(
+      store
+        .read()
+        .tasks.filter((task) => task.archivedAt)
+        .map((task) => task.id),
+    ),
+    stops = store
+      .list<Delivery>("task_deliveries")
+      .filter((row) => row.state === "decision" && archived.has(row.taskId));
+  if (!stops.length) return 0;
+  store.transaction(() => {
+    for (const row of stops) store.remove("task_deliveries", row.id);
+  });
+  return stops.length;
+}
+
 // Integrate each verified commit into the repository's integration branch (its
 // base branch unless it names `integrationBranch`) by fast-forwarding the
 // commit every role approved; integrateRun runs the repository's checks again
@@ -3990,6 +4067,16 @@ export async function integrateVerified(
       task = store.read().tasks.find((t) => t.id === delivery.taskId),
       id = `avoozl:${delivery.taskId}:${delivery.commit}`;
     if (task?.planId && stopped.has(task.planId)) continue;
+    // An archived task is not delivered. A flow-fix task has no spec, and
+    // only a spec's task lands on a `pr` or `direct` repository.
+    if (task?.archivedAt) continue;
+    if (task?.flowFix && !landingSpecOf(task)) {
+      const via = store.get<Repository>(
+        "repositories",
+        worktree?.repository || taskRepository(task) || "",
+      );
+      if (via && (isPullRequestLanding(via) || isDirectLanding(via))) continue;
+    }
     let next: { id: string; [key: string]: unknown };
     try {
       if (!worktree?.path)
@@ -4092,6 +4179,28 @@ export async function integrateVerified(
           );
           continue;
         }
+      }
+      // A run whose member text changed, or whose member was ticked or
+      // claimed outside it, waits for a person (rules 23.6 and 23.7).
+      const hold = runHold(store, repository, task);
+      if (hold) {
+        notify.push({
+          channel: "decision",
+          task: task.id,
+          title: `Avoozl holds the run of ${task.id}`,
+          text: `${hold}. Show it to the spec's assignee.`,
+          resume: `Fix the spec or the claim, then retry ${task.id}.`,
+        });
+        store.transaction(() =>
+          store.put("task_deliveries", {
+            ...delivery,
+            state: "decision",
+            cause: hold,
+            decisionNotifiedAt: at,
+            updatedAt: at,
+          }),
+        );
+        continue;
       }
       // A fix of a landing conflict keeps every line the base added, or
       // says why, before anything is pushed (workflow rule 16.6).

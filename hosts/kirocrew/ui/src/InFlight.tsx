@@ -6,7 +6,7 @@ import { Tooltip } from './ui/Tooltip.tsx'
 import { useAppApi } from './host.ts'
 import { Btn } from './ui/Btn'
 import Badge from './ui/Badge.tsx'
-import { checkDot, processLine, summarize, type InFlight } from './in-flight-api.ts'
+import { checkDot, processLine, runLine, summarize, type InFlight } from './in-flight-api.ts'
 import { attemptAction, duration, relativeTime } from './task-api.ts'
 import { AttemptLink } from './WorkerLink.tsx'
 import { useTaskDrawer } from './drawer-context.ts'
@@ -241,6 +241,11 @@ export function InFlightRow({
             {row.model ?? 'model not named'} · on {machine}
             {row.starting ? '' : ` · running ${duration(row.startedAt, now)}`} ·{' '}
             {row.session.crewUnreachable ? 'crew unreachable' : row.starting ? 'waiting for worker chat' : (row.status ?? 'not observed')} {relativeTime(row.lastAt, now)}
+          </Hint>
+        )}
+        {row.run && (
+          <Hint size="xs" block data-in-flight-run>
+            {runLine(row.run)}
           </Hint>
         )}
         {row.links && <FlightChips links={row.links} title={row.title} />}
