@@ -24,11 +24,10 @@ proposing a policy.
 
 If the private binary is missing, use `avoozl setup` from `PATH` when
 available. If neither CLI provides `setup`, install the release with npm
-and Node 22.18 or later. Pass the current harness to register just that
-driver.
+and Node 22.18 or later. This example selects Codex.
 
 ```sh
-npm exec --yes --package=https://github.com/mtdowling/avoozl/releases/download/v0.2.2/avoozl-0.2.2.tgz -- avoozl setup --harness codex --json
+npm exec --yes --package=https://github.com/mtdowling/avoozl/releases/download/v0.2.3/avoozl-0.2.3.tgz -- avoozl setup --harness codex --json
 ```
 
 Use the private CLI at `~/.local/share/avoozl-epic/node_modules/.bin/avoozl`
@@ -58,9 +57,10 @@ use the installed `skill` path from the report.
    plan an epic, ask what they want to ship or start drafting the outcome
    they supplied while the setup PR is in review. Once the rules are on
    the default branch, run `status --list --repo OWNER/TRACKER --json`.
-   An empty list means the team can propose its first spec. Merging a spec
-   PR authorizes its tasks. For a setup-only request, finish with the PR
-   and the team's next step.
+   If the list is empty, offer to draft a spec. To inspect a completed
+   epic, run `status SPEC` by name. Merging a spec PR authorizes its
+   tasks. For a setup-only request, finish with the PR and the team's
+   next step.
 
 ## Publish from this chat
 

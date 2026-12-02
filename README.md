@@ -20,12 +20,13 @@ From your SDK's GitHub checkout, install the release and register the
 driver with Node 22.18 or later and npm.
 
 ```sh
-npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/v0.2.2/avoozl-0.2.2.tgz" -- avoozl setup
+npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/v0.2.3/avoozl-0.2.3.tgz" -- avoozl setup
 ```
 
-If the toolkit CLI is already on your `PATH`, run `avoozl setup`. Setup
-installs the toolkit for future sessions, registers the driver skill for
-Codex and Claude Code, and checks Git, your `gh` login and repo access.
+Run that command again to upgrade an older installation. If you already
+have this release on your `PATH`, run `avoozl setup`. Setup installs the
+toolkit for future sessions, registers the driver skill for Codex and
+Claude Code, and checks Git, your `gh` login and repo access.
 Use `--harness codex` or `--harness claude` to register
 just one. Use `--repo OWNER/TRACKER` if your specs live in another repo.
 
@@ -118,7 +119,7 @@ in that checkout, copy the installed example and download its toolkit.
 ```sh
 cp -R "$HOME/.local/share/avoozl-epic/node_modules/avoozl/pilot/." .
 mkdir -p .github/avoozl
-gh release download v0.2.2 --repo mtdowling/avoozl --pattern avoozl-0.2.2.tgz --output .github/avoozl/toolkit.tgz
+gh release download v0.2.3 --repo mtdowling/avoozl --pattern avoozl-0.2.3.tgz --output .github/avoozl/toolkit.tgz
 ```
 
 In `.github/avoozl-toolkit.json`, replace `example/sdk-pilot` and

@@ -54,6 +54,22 @@ try {
     "pilot/.github/workflows/pilot-checks.yml",
   ])
     assert.ok(existsSync(join(pkg, file)), file);
+  const { version } = JSON.parse(
+    readFileSync(join(pkg, "package.json"), "utf8"),
+  );
+  const asset = `https://github.com/mtdowling/avoozl/releases/download/v${version}/${archive}`;
+  const readme = readFileSync(join(pkg, "README.md"), "utf8");
+  const setupGuide = readFileSync(
+    join(pkg, "skill/avoozl-epic/references/setup.md"),
+    "utf8",
+  );
+  for (const guide of [readme, setupGuide])
+    assert.ok(guide.includes(asset), asset);
+  assert.ok(
+    readme.includes(
+      `gh release download v${version} --repo mtdowling/avoozl --pattern ${archive}`,
+    ),
+  );
   const plan = JSON.parse(
     execFileSync(
       join(bins, "avoozl"),
