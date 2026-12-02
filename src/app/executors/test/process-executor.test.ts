@@ -46,7 +46,13 @@ import {
   needsHarnessStep,
 } from "../../tick/needs-harness.ts";
 import { snapshot } from "../../test/fixtures.ts";
-import { appStore, gitIn, machine, until } from "./process-machine.ts";
+import {
+  appStore,
+  gitIn,
+  machine,
+  startedWorker,
+  until,
+} from "./process-machine.ts";
 import { found } from "../../test/view-shapes.ts";
 import type { SessionBinding } from "../../sessions/session-bindings.ts";
 import type { RequestRow } from "../../sessions/session-requests.ts";
@@ -442,54 +448,16 @@ async function exitWithoutResult(
   t: Parameters<typeof machine>[0],
   extra: Record<string, unknown> = {},
 ) {
-  const { root, stateDirectory, checkout, worktree, supervisor, defer } =
-    machine(t, extra);
-  const store = appStore(
-    { root, defer },
-    { root: checkout, executor: "process", harness: "fake-cli" },
-  );
-  const ops = {
-    execute: async () => {},
-    configDirectory: path.join(root, "config"),
-  };
-  enqueueSessionRequests(store, {
-    starts: [
-      {
-        executor: "process",
-        role: "worker",
-        task: "sample-task",
-        brief: "Edit, then stop without a result file.",
-        worktree,
-        permissionClass: "write",
-      },
-    ],
+  const w = await startedWorker(t, {
+    extra,
+    brief: "Edit, then stop without a result file.",
   });
-  await drainProcessRequests(store, {
-    stateDirectory,
-    ops,
-    prepareWorktree: async () => ({ path: worktree }),
-  });
-  const [binding] = store.list<SessionBinding>("session_bindings");
-  const before = gitIn(worktree, "rev-parse", "HEAD");
+  const before = gitIn(w.worktree, "rev-parse", "HEAD");
   const status = await until(async () => {
-    supervisor.pass();
-    await drainProcessRequests(store, { stateDirectory, ops });
-    const read = store.get<SessionBinding>(
-      "session_bindings",
-      found(binding).slot,
-    )?.status;
+    const read = (await w.read())?.status;
     return read === "idle" || read === "closed" ? read : null;
   });
-  return {
-    store,
-    ops,
-    stateDirectory,
-    worktree,
-    supervisor,
-    slot: found(binding).slot,
-    status,
-    before,
-  };
+  return { ...w, status, before };
 }
 
 test("a worker child that exits with no result file under a resuming definition gets a continue", async (t) => {

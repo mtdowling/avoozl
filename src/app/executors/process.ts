@@ -44,6 +44,7 @@ import {
 } from "../sessions/session-requests.ts";
 import {
   bindSession,
+  ENDING_REPORTS,
   recordSessionStatus,
   type SessionBinding,
 } from "../sessions/session-bindings.ts";
@@ -100,6 +101,7 @@ type ProcessRequest = SessionRequest & {
   lane?: RequestLane | null;
   batch?: unknown;
   repository?: string;
+  fallback?: { from: string; harness: string; at: string };
 };
 // A finished child's result (childResult), with its output once read.
 interface ProcessResult {
@@ -321,6 +323,70 @@ function turnEnded(
   } catch {
     return false;
   }
+}
+
+// A worker's quota limit as its binding keeps it (stalled-workers SW7):
+// when the limit was seen, on which harness, the reset time it gave, and
+// while the child still runs, `running`. `stopped` is a person's Stop and
+// fall back (SW7.7).
+export interface BindingQuota {
+  at: string;
+  harness: string;
+  resetAt?: string;
+  running?: boolean;
+  stopped?: string;
+}
+
+// The quota limit a worker child's own output shows now (§D7), as its
+// binding keeps it, or null. A child Avoozl stopped from Stop and fall back
+// ended on its limit, whatever its last run printed.
+function workerQuota(
+  stateDirectory: string,
+  configDirectory: string | null | undefined,
+  binding: SessionBinding | null,
+  status: string,
+): BindingQuota | null {
+  if (
+    !binding ||
+    !configDirectory ||
+    binding.role !== "worker" ||
+    binding.interrupted ||
+    ENDING_REPORTS.has(binding.report?.kind ?? "")
+  )
+    return null;
+  const row = withDatabase(stateDirectory, (db) =>
+    childRecord(db, binding.slot),
+  );
+  if (!row) return null;
+  const exited = status.startsWith("exited "),
+    held = binding.quota as BindingQuota | undefined;
+  let hit: { resetAt: string | null } | null = null;
+  try {
+    hit = quotaOf(
+      loadHarnessDefinition({ configDirectory, name: row.harness }),
+      row.log_file,
+      {
+        status,
+        result: exited
+          ? withDatabase(stateDirectory, (db) => childResult(db, binding.slot))
+          : null,
+        logStart: row.log_start,
+      },
+    );
+  } catch {
+    hit = null;
+  }
+  if (!hit && !held?.stopped) return null;
+  const resetAt = hit?.resetAt ?? held?.resetAt;
+  return {
+    // While it runs, since the limit was first seen; once it exits, the
+    // exit, which the retry counts from (SW7.5).
+    at: held?.running && !exited ? held.at : new Date().toISOString(),
+    harness: row.harness,
+    ...(resetAt ? { resetAt } : {}),
+    ...(exited ? {} : { running: true }),
+    ...(held?.stopped ? { stopped: held.stopped } : {}),
+  };
 }
 
 // shortcut: a quota line is looked for in the log's last 64 KB only; read
@@ -1216,6 +1282,12 @@ export async function drainProcessRequests(
           ...bindingOf(store, sessionId),
           epicContext: context.binding,
         });
+      // A worker that runs on its fallback after a quota limit (§D8).
+      if (request.fallback)
+        store.put("session_bindings", {
+          ...bindingOf(store, sessionId),
+          fallback: request.fallback,
+        });
       // The head a snapshot was read at, kept on the session (NK4.1).
       if (snapshot?.head)
         store.put("session_bindings", {
@@ -1306,10 +1378,21 @@ export async function drainProcessRequests(
           "session_bindings",
           binding.slot,
         );
+        // A quota limit (SW7.1) keeps its own path: an exit on it closes
+        // the attempt as `quota`, not as a turn that ended (§D4), and a
+        // child that shows it while it runs stays running (SW7.7).
+        const quota = committed
+          ? workerQuota(stateDirectory, ops?.configDirectory, now, status)
+          : null;
+        if (now && (quota || now.quota)) {
+          const { quota: _seen, ...rest } = now;
+          store.put("session_bindings", quota ? { ...rest, quota } : rest);
+        }
         const waiting =
           status.startsWith("exited ") &&
           (now?.awaitingResume === true ||
             (committed &&
+              !quota &&
               turnEnded(stateDirectory, ops?.configDirectory, now)));
         if (status.startsWith("exited "))
           importContextCalls(store, stateDirectory, binding);
