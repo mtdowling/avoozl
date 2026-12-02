@@ -55,6 +55,9 @@ to set rules for your team. Avoozl preserves your edits.
   tasks. Each phase waits for the phase above it.
 - Every other item is one task for one agent session. Its plain bullets say
   what is done, one result each that someone can check.
+- Name each task's edge cases in its bullets: empty, missing or malformed
+  input, a boundary value, a second call, a failure part way, and each other
+  entry point that reaches the change.
 - Put \`repo: app\` in the front matter of the file with tasks to name the
   repository the spec changes.
 - Never write \`checks\`: every task runs its repository's checks, which a

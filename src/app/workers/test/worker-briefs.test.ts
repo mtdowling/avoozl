@@ -9,7 +9,11 @@ import {
   KINDS,
   WORKER_BRIEFS,
 } from "../worker-briefs.ts";
+import fs from "node:fs";
+import { currentPrompts, rolePrompt } from "../../agents/prompts.ts";
+import { STEERING_TEXT } from "../../specs/spec-steering.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
+import { found } from "../../test/view-shapes.ts";
 import { fakeExecutor } from "../../test/worker-fakes.ts";
 
 const REPOSITORY = { id: "app", root: "/tmp/app", baseBranch: "main" };
@@ -123,6 +127,34 @@ test("both executors' briefs test only the changed files and name the check's ch
       executor,
     );
   }
+});
+
+test("every worker brief carries the reviewer's blocking bar, in a section no override drops", () => {
+  // leafBrief appends this target's text to each worker brief, either executor.
+  const worker = currentPrompts()["brief.worker"],
+    acceptance = found(worker.sections.find((s) => s.name === "acceptance"));
+  assert.equal(acceptance.locked, "acceptance");
+  // The kinds the reviewer prompt and settleLaterRound call blocking.
+  const reviewer = rolePrompt("reviewer");
+  for (const [kind, bar] of [
+    [/correctness/i, /Correctness: .*edge cases.*empty.*boundary/],
+    [/security/i, /Security: .*fails closed/],
+    [/acceptance line without a test/i, /each acceptance line has a test/],
+  ] as const) {
+    assert.match(reviewer, kind, "the reviewer blocks on it");
+    assert.match(acceptance.body, bar, "the worker checks it before done");
+  }
+  assert.match(acceptance.body, /Style, naming, refactors .* never block/);
+  // The spec writer's prompts ask for the same edge cases in each task.
+  const skill = fs.readFileSync(
+    new URL("../../../../prompts/skills/avoozl-spec.md", import.meta.url),
+    "utf8",
+  );
+  for (const text of [skill, STEERING_TEXT])
+    assert.match(
+      text.replace(/\s+/g, " "),
+      /edge cases in its bullets: empty, missing or malformed input, a boundary value/,
+    );
 });
 
 test("a pair missing from the table is an error, not a default", () => {

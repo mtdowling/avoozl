@@ -21,7 +21,6 @@ import {
 import type { Store } from "../store/store.ts";
 import type { Notice } from "../tick/notifications.ts";
 import type { Snapshot } from "../../types.ts";
-import { cliCommand } from "../workers/report-command.ts";
 import { finishedAt, flowView } from "./flow.ts";
 
 export const PACE_WINDOW = 10;
@@ -31,6 +30,8 @@ const CHECK_MINUTES = 10;
 const RETRO_HOURS = 6;
 // How long a saved report shows in Needs you.
 const SHOWN_HOURS = 24;
+// A retro with no saved report after this long shows in Needs you.
+const UNSAVED_MINUTES = 30;
 const PACE = "flow.pace";
 const RETRO = "flow.retro";
 export const RETRO_KIND = "retro-session";
@@ -148,8 +149,9 @@ export function paceNotices(
   ];
 }
 
-// The Needs you rows: the pace breach while it holds, and the newest
-// automatic retro's saved report for SHOWN_HOURS after it was saved.
+// The Needs you rows: the pace breach while it holds, the newest automatic
+// retro once it has gone UNSAVED_MINUTES with no saved report, and the
+// newest saved report for SHOWN_HOURS after it was saved.
 export function flowPaceNeedsYou(store: Store, now = Date.now()) {
   const breach = store.getMeta<PaceState>(PACE)?.breach;
   const rows: Record<string, unknown>[] = breach
@@ -165,7 +167,27 @@ export function flowPaceNeedsYou(store: Store, now = Date.now()) {
         },
       ]
     : [];
-  const retro = retroReceipts(store).findLast((r) => r.savedAt && r.name);
+  const retros = retroReceipts(store),
+    last = retros.at(-1),
+    age = last ? now - Date.parse(last.at) : 0;
+  if (
+    last &&
+    !last.savedAt &&
+    age >= UNSAVED_MINUTES * 60_000 &&
+    age < SHOWN_HOURS * 3_600_000
+  )
+    rows.push({
+      kind: "needs-human",
+      reason: "retro",
+      id: `retro-unsaved:${last.id}`,
+      taskId: null,
+      title: `A retro has saved no report after ${minutes(age)} min`,
+      detail: `It started at ${last.at} because ${last.trigger}, and saved nothing. Open its chat to see where it stopped, or run a retro from Insights.`,
+      openedAt: new Date(
+        Date.parse(last.at) + UNSAVED_MINUTES * 60_000,
+      ).toISOString(),
+    });
+  const retro = retros.findLast((r) => r.savedAt && r.name);
   if (
     retro?.savedAt &&
     now - Date.parse(retro.savedAt) < SHOWN_HOURS * 3_600_000
@@ -234,7 +256,10 @@ function retroBrief(trigger: string, view: ReturnType<typeof flowView>) {
     JSON.stringify(numbers, null, 2),
     "```",
     "",
-    `Save the report once with ${cliCommand()} retro save --scope workspace, the report on standard input, or plans_document action save_retro. That ends the retro.`,
+    // Both tools are in the avoozl-retro agent's allowedTools, so the retro
+    // runs with no person to approve a call.
+    "No person watches this retro, and these tools are pre-approved: read with plans_retro (actions insights, flow, retros, read_retro) in place of the skill's avoozl commands, and do not use the shell, which waits for a person.",
+    'Save the report once with plans_save_retro, input {"scope": "workspace", "text": "<the report>"}. That ends the retro.',
     "",
     skill,
   ].join("\n");

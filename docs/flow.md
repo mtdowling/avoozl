@@ -148,7 +148,11 @@ retro** in Insights, or ask an agent session for one. Avoozl also starts one
 by itself when the pace alert fires, and after every
 `delivery.retroEveryTasks` landed tasks (default 10, `0` turns the count
 off), with the `avoozl flow` numbers in its brief. At most one runs at a
-time, and its saved report shows in **Needs you** for a day.
+time, and its saved report shows in **Needs you** for a day. It runs as the
+`avoozl-retro` agent, whose reads (`plans_retro`) and save
+(`plans_save_retro`) are pre-approved, so no call waits on a person. A retro
+that has saved no report 30 minutes after it started shows in **Needs you**
+until it saves.
 The skill reads `avoozl insights` and `avoozl flow`, names the biggest
 slowdown with its numbers, and proposes up to three changes, each a settings
 change or a spec change. It saves its report through `retro.save` as

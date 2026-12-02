@@ -36,13 +36,16 @@ waits and why.
 Do not propose a change that earlier results show did not help. Read earlier
 reports with `avoozl retro list` and `avoozl retro read NAME`.
 
+With MCP, `plans_retro` reads the same numbers and reports: actions
+`insights`, `flow`, `retros` and `read_retro`. Every action only reads.
+
 ## Save
 
 Write the report as Markdown that opens with a `# ` title naming the scope
 and range, such as `# Retro: meal-planner, last 30 days`. Save it once, through
 Avoozl, never by writing a file yourself:
 
-- with MCP: `plans_document` action `save_retro`, input `{scope, text}`;
+- with MCP: `plans_save_retro`, input `{scope, text}`;
 - or at the command line: `avoozl retro save --scope SCOPE`, with the report
   on standard input.
 

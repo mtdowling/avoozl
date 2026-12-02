@@ -74,7 +74,8 @@ its `action` field:
 
 Access differs by tool:
 
-- `plans_workspace`, `plans_repos` and `plans_plugins` are read only.
+- `plans_workspace`, `plans_repos`, `plans_plugins` and `plans_retro` are
+  read only.
 - `plans_maintain`, `plans_view`, `plans_plan`, `plans_task`,
   `plans_session`, `plans_conflicts`, `plans_intake`, `plans_document`,
   `plans_github` and `plans_content` read and write.
@@ -97,6 +98,8 @@ granted that one operation and not a grouped tool's other actions:
 - a reviewer reports with `plans_report`, the responder posts with
   `plans_post_reply`, and the decide chat answers with
   `plans_submit_decide`;
+- an automatic retro reads with `plans_retro` and saves with
+  `plans_save_retro`, both run without asking;
 - the skills read with `plans_graph` and `plans_lint`.
 
 `plans_take_task` takes a task by hand and `plans_approve_plan` approves a
