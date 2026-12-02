@@ -8,11 +8,11 @@ import { SectionHeading } from './ui/controls.tsx'
 import Badge from './ui/Badge.tsx'
 import { useRead } from './useRead.ts'
 import type { Drill } from './graph-layout.ts'
-import type { EpicView, viewsClient } from './views-api.ts'
+import { linkHref, type EpicView, type viewsClient } from './views-api.ts'
 import { ErrorText } from './ui/ErrorText'
 import { Hint } from './ui/Hint'
 import { Box } from './ui/Box'
-import { PlainButton } from './ui/Plain'
+import { PlainButton, PlainLink } from './ui/Plain'
 
 const bar = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 0)
 
@@ -61,6 +61,14 @@ export function EpicPanel(props: { workspaceId: string; id: string; client: Retu
               {' '}
               Owner: {value.next.owner}.
             </Hint>
+          )}
+          {value.next.kind === 'decision' && value.next.link && (
+            <>
+              {' '}
+              <PlainLink href={linkHref(value.next.link)} target="_blank" rel="noreferrer" size="xs" underline>
+                Open on GitHub
+              </PlainLink>
+            </>
           )}
         </Box>
       )}

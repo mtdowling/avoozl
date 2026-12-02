@@ -281,3 +281,19 @@ test("the sync code has no way to rewrite history", () => {
   ])
     assert.ok(!text.includes(method), method);
 });
+
+test("a branch a person already merged takes no more syncs", async (t) => {
+  const { store } = fixture(t),
+    github = fake({ fresh: 3 });
+  store.setMeta("integrationHeads", {
+    entries: {
+      [`${REPO}@${BRANCH}`]: {
+        merged: { pr: 7, url: null, at: "2026-11-14T00:00:00Z" },
+      },
+    },
+    landing: {},
+  });
+  await run(store, github);
+  assert.deepEqual(github.merges, []);
+  assert.equal(github.reads, 0);
+});

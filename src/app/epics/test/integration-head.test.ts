@@ -38,10 +38,34 @@ const target = {
   sync: "weekly",
 };
 
+// A merged pull request from the branch, as branchPullRequests reads it.
+type Pull = {
+  number: number;
+  merged: boolean;
+  mergedAt: string;
+  headRefOid: string;
+  baseRefName: string;
+};
+
+// `behind`: commits on main the branch lacks. `own`: commits on the branch
+// main lacks (0 once a person merged it with a merge commit).
 function fake(
-  state: Partial<{ head: string; checks: Run[]; behind: number }> = {},
+  state: Partial<{
+    head: string;
+    checks: Run[];
+    behind: number;
+    own: number;
+    pulls: Pull[];
+  }> = {},
 ) {
-  const s = { head: sha(1), checks: [] as Run[], behind: 0, ...state };
+  const s = {
+    head: sha(1),
+    checks: [] as Run[],
+    behind: 0,
+    own: 1,
+    pulls: [] as Pull[],
+    ...state,
+  };
   return {
     s,
     available: () => true,
@@ -49,7 +73,10 @@ function fake(
     branch: async () => ({ commit: { sha: s.head } }),
     checkRuns: async () => s.checks,
     commitStatus: async () => ({ statuses: [] }),
-    compareCommits: async () => ({ ahead_by: s.behind }),
+    compareCommits: async (_repo: string, base: string) => ({
+      ahead_by: base === BRANCH ? s.behind : s.own,
+    }),
+    branchPullRequests: async () => s.pulls,
   };
 }
 const pass = { name: "build", status: "completed", conclusion: "success" };
@@ -241,4 +268,89 @@ test("an agent tool approves landing over MCP", async (t) => {
     mcp: true,
   });
   assert.equal(view(store).landing.head, input.head);
+});
+
+// Every task of the epic has landed on the branch.
+function allLanded(store: Store) {
+  store.mutate("epic tasks", (data) => {
+    data.tasks.push(
+      ...["t1", "t2"].map((id) => ({
+        id: `rewrite.${id}`,
+        title: id,
+        planId: "rewrite",
+        scope: "catalog",
+        track: "catalog",
+        tags: [],
+        acceptance: ["x"],
+        status: "accepted",
+      })),
+    );
+  });
+}
+
+test("a person's squash merge of the branch is seen from its pull request, and the branch then asks for nothing", async (t) => {
+  const store = workspace(t),
+    github = fake({ checks: [fail] });
+  allLanded(store);
+  await step(store, github);
+  assert.equal(view(store).merged, null);
+  assert.equal(openStops(store).length, 1);
+  // Squash-merged on GitHub from this head: the head keeps its own commits.
+  github.s.pulls = [
+    {
+      number: 7,
+      merged: true,
+      mergedAt: "2026-12-02T03:00:00Z",
+      headRefOid: sha(1),
+      baseRefName: "main",
+    },
+  ];
+  await step(store, github);
+  assert.equal(view(store).merged?.pr, 7);
+  assert.deepEqual(openStops(store), [], "a merged branch holds no line");
+  assert.deepEqual(landingNeedsYou(store), []);
+  // The branch is deleted after the merge: still merged, no read error.
+  github.branch = async () => {
+    throw Object.assign(Error("Not Found"), { status: 404 });
+  };
+  const after = await step(store, github);
+  assert.deepEqual(after.errors, []);
+  assert.equal(view(store).merged?.pr, 7);
+});
+
+test("a merge that leaves no branch commit out of main is a merge too, but only once every task landed", async (t) => {
+  const store = workspace(t),
+    github = fake({ checks: [pass], own: 0 });
+  await step(store, github);
+  assert.equal(
+    view(store).merged,
+    null,
+    "an epic with open tasks is not merged",
+  );
+  allLanded(store);
+  await step(store, github);
+  assert.equal(view(store).merged?.pr, null);
+  assert.ok(view(store).merged?.at);
+  assert.deepEqual(landingNeedsYou(store), []);
+});
+
+test("a merged pull request from an older head does not count", async (t) => {
+  const store = workspace(t),
+    github = fake({
+      checks: [pass],
+      head: sha(2),
+      pulls: [
+        {
+          number: 7,
+          merged: true,
+          mergedAt: "2026-12-02T03:00:00Z",
+          headRefOid: sha(1),
+          baseRefName: "main",
+        },
+      ],
+    });
+  allLanded(store);
+  await step(store, github);
+  assert.equal(view(store).merged, null);
+  assert.equal(landingNeedsYou(store).length, 1);
 });

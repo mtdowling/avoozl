@@ -2385,6 +2385,35 @@ function LandingParts(props: { repository: RepositoryForm; set: (change: Partial
     </>
   )
 }
+// &epicnext=wait|decision|action: the First epic's page with the tick's Next
+// line of that kind (avoozl-delivery R6.7).
+const epicNext = query.get('epicnext')
+if (query.get('page') === 'app' && epicNext) {
+  const link = 'https://github.com/acme/app/compare/main...rewrite'
+  const next = {
+    wait: { kind: 'wait', text: 'Waiting for checks and review on Read the token table.', event: 'checks and review of Read the token table', recheckAt: '2026-12-02T18:05:00Z' },
+    decision: {
+      kind: 'decision',
+      text: 'Ready for your merge: all 3 tasks landed and rewrite head 3f4ee68 is green and accepted. Approve this head, then merge rewrite into main on GitHub.',
+      owner: 'the owner',
+      link,
+    },
+    action: { kind: 'action', text: 'Started the worker for Parse the header.' },
+  }[epicNext]
+  const member = (plan: string, title: string, done: number, total: number) => ({ plan, title, confirmed: true, status: 'approved', progress: { done, total }, phases: [] })
+  answer('epic.get', () => ({
+    id: 'e1',
+    title: 'First epic',
+    approved: true,
+    goal: 'Read and check every config file in one pass.',
+    done: 'Every config in the repository parses, and each error names its line.',
+    progress: epicNext === 'decision' ? { done: 3, total: 3 } : { done: 1, total: 3 },
+    next,
+    complete: false,
+    members: [member('parser', 'Parser', epicNext === 'decision' ? 2 : 1, 2), member('export', 'Export', epicNext === 'decision' ? 1 : 0, 1)],
+    decisions: [],
+  }))
+}
 // &epiccontext=1: two tasks whose last session got epic context, and Settings ›
 // Epic context with the machine block, a plugin part and the last sessions
 // (epic-context ec-2.7).

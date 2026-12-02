@@ -531,6 +531,8 @@ One runner serves every epic in a workspace from shared worker and reviewer lane
 
 When every task has landed and the integration branch head is green and accepted, the line says `Ready for your merge` and names the head, and Avoozl sends one notice for it. Avoozl never merges the branch: approve the head in Needs you, then merge it on GitHub.
 
+Once you merge it, by pull request (squash or merge) or by a push, the next tick sees the merge and the epic has no line again. A branch deleted after its merged pull request still counts as merged.
+
 ### Serial runs
 
 A runner can claim a ready task together with the serial tasks after it and give them to one worker. The run lands as one pull request with every tick. [Workflow 23](github-workflow.md#23-serial-runs) holds the rules.
