@@ -8,6 +8,7 @@ import { Store } from "../../store/store.ts";
 import { seedSpan, snapshot } from "../../test/fixtures.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { leaf } from "../../test/delivery-fixture.ts";
+import { kirocrewConfiguration } from "../../executors/kirocrew.ts";
 import { found } from "../../test/view-shapes.ts";
 import {
   flowPaceNeedsYou,
@@ -132,7 +133,15 @@ test("the pace alert starts one retro, and only one runs at a time", (t) => {
   assert.equal(start.role, "retro");
   assert.match(String(start.brief), /the pace alert fired/);
   assert.match(String(start.brief), /avoozl-retro skill/);
-  assert.match(String(start.brief), /retro save --scope workspace/);
+  // Unattended: the agent whose allowedTools run without asking, and a brief
+  // that names only those tools.
+  assert.equal(kirocrewConfiguration(store, start).agent, "avoozl-retro");
+  assert.match(String(start.brief), /plans_save_retro/);
+  assert.match(String(start.brief), /plans_retro \(actions insights, flow/);
+  assert.doesNotMatch(
+    String(start.brief).split("\n# Run a retro")[0],
+    /retro save --scope/,
+  );
   assert.match(String(start.brief), /"slowest"/);
   const again = planRetros(store, store.read(), {
     everyTasks: 10,
@@ -153,6 +162,23 @@ test("the pace alert starts one retro, and only one runs at a time", (t) => {
     (r) => r.reason === "retro",
   );
   assert.equal(rows.length, 1, "the saved report shows in Needs you");
+});
+
+test("a retro with no saved report after 30 min shows in Needs you until it saves", (t) => {
+  const store = setup(t, { checksMin: 200 });
+  paceNotices(store, store.read(), { leadMinutes: 120, now: later });
+  planRetros(store, store.read(), { everyTasks: 10, now: later });
+  const unsaved = (now: number) =>
+    flowPaceNeedsYou(store, now).filter((r) =>
+      String(r.id).startsWith("retro-unsaved:"),
+    );
+  assert.deepEqual(unsaved(later + 29 * MIN), [], "29 min is not yet late");
+  const [row] = unsaved(later + 30 * MIN);
+  assert.equal(row.reason, "retro");
+  assert.match(String(row.title), /saved no report after 30 min/);
+  assert.match(String(row.detail), /the pace alert fired/);
+  markRetroSaved(store, "2026-11-13-1000-workspace.md", later + 31 * MIN);
+  assert.deepEqual(unsaved(later + 32 * MIN), [], "a save clears it");
 });
 
 test("every 10 landed tasks start a retro, and 0 turns the count off", (t) => {

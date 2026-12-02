@@ -176,7 +176,7 @@ export const ROLE_TABLE: Readonly<Record<string, RoleRow>> = Object.freeze({
       },
     },
     finish: () => [
-      "You run without Avoozl's tools or network, so these steps replace the save step above. Do not run any command.",
+      "You run without Avoozl's tools or network, so these steps replace the read and save steps above: the numbers in your brief are what you read. Do not run any command.",
       'Write your report as Markdown to .avoozl/output/retro.md, then write .avoozl/result.json as {"state": "done", "output": "retro.md"}. Avoozl saves it.',
       "Write no other file, then exit.",
     ],

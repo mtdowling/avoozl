@@ -133,6 +133,10 @@ in `tasks.md` the `###` phases are `##`:
   reuse or renumber an ID.
 - Each leaf has plain bullets under it, one checkable result each. Write no
   bullet that starts with `$`, no summary bullet and no `Done when:` bullet.
+- Name the leaf's edge cases in its bullets: empty, missing or malformed
+  input, a boundary value, a second call, a failure part way, and each other
+  entry point that reaches the change. Review checks these, and a case no
+  bullet names comes back one review round at a time.
 - Order is the list: tasks run top to bottom, a group's tasks run in order,
   and a group whose title ends with `(**PARALLEL**)` runs its tasks side by
   side. For parallel serial lanes, put untagged groups inside a parallel

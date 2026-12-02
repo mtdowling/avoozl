@@ -215,6 +215,18 @@ const tools: Record<string, GroupedTool> = {
         "retro.save",
         "save a retro report as Markdown: {scope, text}",
       ],
+    },
+  },
+  // The automatic retro's reads (flow/pace.ts). Every action only reads, so
+  // the avoozl-retro agent may run it without asking.
+  plans_retro: {
+    summary: "A retro's reads: the flow numbers and earlier reports.",
+    actions: {
+      insights: [
+        "insights.view",
+        "the Insights numbers: {days?: 7|30|90, spec?, repo?}",
+      ],
+      flow: ["flow.view", "lead time, stages, bottlenecks"],
       retros: ["retro.list", "saved retros, newest first"],
       read_retro: ["retro.read", "one saved retro: {name}"],
     },
