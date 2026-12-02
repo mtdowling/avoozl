@@ -24,9 +24,18 @@ import { personOf } from "../github/github.ts";
 import { remoteGit, git } from "../git/git.ts";
 import { check, pushLines } from "../content/content-rules.ts";
 import { sandboxKind } from "../executors/sandbox.ts";
-import { deleteOwnClaim, type ClaimGitHub } from "../workers/claims.ts";
+import {
+  claimOf,
+  deleteOwnClaim,
+  type ClaimGitHub,
+} from "../workers/claims.ts";
 import { asJob } from "../github/github-jobs.ts";
-import { issuePasses, labelFilters, newestLabeled } from "./label-filters.ts";
+import {
+  isWriter,
+  issuePasses,
+  labelFilters,
+  newestLabeled,
+} from "./label-filters.ts";
 import type { IssueEvent, Label, LabelReader } from "./label-filters.ts";
 import type { Store } from "../store/store.ts";
 import type { LabeledPull, Task } from "../../types.ts";
@@ -539,25 +548,34 @@ export async function readLabeledPulls(
             );
           continue;
         }
-        // Labeled again after its work started: it holds until a person
-        // decides, so no second worker starts on new terms.
-        if (task && started.has(id)) {
+        // Labeled again after its work started: while its claim is held it
+        // holds until a person decides, so no second worker starts on new
+        // terms. Once a stop has deleted the claim (rule 11.14), the new
+        // label starts the task again (LP2.3).
+        if (task && started.has(id) && claimOf(store, name, id)) {
           held.set(
             id,
             `Pull request #${pull.number} was labeled again after ${id} started. Delete its claim branch to start again on the new label.`,
           );
           continue;
         }
+        // A writer's branch in this repository holds the repository's own
+        // code, not an outside author's, so it skips the run gate (§D2).
+        const insider =
+          lower(pull.head?.repo?.full_name) === lower(name) &&
+          isWriter(await permission(pull.user?.login));
         const gate =
           verdict.hold ??
-          (await runGate(
-            store,
-            repository,
-            pull,
-            verdict.head,
-            facts.get(pull.number)?.files ?? null,
-            kind === undefined ? {} : { kind },
-          ));
+          (insider
+            ? null
+            : await runGate(
+                store,
+                repository,
+                pull,
+                verdict.head,
+                facts.get(pull.number)?.files ?? null,
+                kind === undefined ? {} : { kind },
+              ));
         put.push(
           pullTask(
             repository,
@@ -633,6 +651,28 @@ export async function readLabeledPulls(
       }
     }
   });
+  // A task started again on a new label begins with no attempts, and the
+  // old attempts' sessions go too, so no late report is recorded again.
+  const restarted = new Set(
+    put.map((task) => task.id).filter((id) => started.has(id)),
+  );
+  if (restarted.size)
+    store.transaction(() => {
+      for (const id of restarted) store.remove("task_deliveries", id);
+      for (const binding of store.list<{ id: string; taskId?: string }>(
+        "session_bindings",
+      ))
+        if (restarted.has(String(binding.taskId)))
+          store.remove("session_bindings", binding.id);
+      // Their start requests go too. A new attempt 1 has the same request
+      // ID as the old one, so a request left `bound` would swallow the new
+      // start and the task would never run again.
+      for (const row of store.list<{ id: string; request?: { task?: string } }>(
+        "session_requests",
+      ))
+        if (restarted.has(String(row.request?.task)))
+          store.remove("session_requests", row.id);
+    });
   return errors;
 }
 

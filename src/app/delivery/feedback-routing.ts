@@ -24,6 +24,7 @@ import { statusComplete } from "../../query.ts";
 import { taskDone } from "../../work-model.ts";
 import type { IssueFeedback, PullFeedback } from "../github/github.ts";
 import { isPosted } from "../github/github-posted.ts";
+import { runLead } from "../workers/serial-runs.ts";
 import type { Store } from "../store/store.ts";
 import {
   type ClaimGitHub,
@@ -369,8 +370,11 @@ function routeOf(store: Store, source: FeedbackSource, route: FeedbackRoute) {
   const data = store.read(),
     tasks = new Map(data.tasks.map((task) => [task.id, task])),
     // A task this workspace does not hold gets no row.
-    owner = (taskId: string) => {
-      const task = tasks.get(taskId);
+    owner = (named: string) => {
+      // A later member's feedback goes to its run's worker (rule 23.16).
+      const first = tasks.get(named),
+        task = first && runLead(store, first),
+        taskId = task?.id ?? named;
       return task
         ? [
             {
@@ -640,3 +644,46 @@ export const pendingFeedback = (store: Store, taskId: string) =>
   store
     .list<FeedbackRow>("pr_feedback")
     .filter((row) => row.taskId === taskId && row.state === "pending");
+
+// What the task drawer and the spec view show of an item (PF6): its key,
+// author, link, time, state, why it was not delivered, and the worker's
+// answer. The body is GitHub text, data the page shows as plain text.
+export interface FeedbackShown {
+  key: string;
+  kind: FeedbackKind;
+  source: FeedbackSource;
+  author: string | null;
+  url: string | null;
+  at: string | null;
+  body: string;
+  state: FeedbackState;
+  reason: string | null;
+  editedAfter: boolean;
+  answer: string | null;
+  answerNote: string | null;
+}
+
+// The items `keep` picks, oldest first.
+export function feedbackShown(
+  store: Store,
+  keep: (row: FeedbackRow) => boolean,
+): FeedbackShown[] {
+  return store
+    .list<FeedbackRow>("pr_feedback")
+    .filter(keep)
+    .sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
+    .map((row) => ({
+      key: itemKey(row),
+      kind: row.kind,
+      source: row.source,
+      author: row.author,
+      url: row.url,
+      at: row.at,
+      body: row.body,
+      state: row.state,
+      reason: row.reason,
+      editedAfter: Boolean(row.editedAfter),
+      answer: row.answer,
+      answerNote: typeof row.answerNote === "string" ? row.answerNote : null,
+    }));
+}

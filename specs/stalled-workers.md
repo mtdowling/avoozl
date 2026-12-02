@@ -770,31 +770,33 @@ specs.
   - `fallbackFor` refuses a fallback whose definition is not approved on this machine or changed since approval
   - `fallbackFor` refuses a fallback that differs from the primary in any field of the §D8 table, naming the field
   - A test passes the Bedrock `claude-code` definition, installed as `claude-code-bedrock`, as a fallback for `claude-code`, and refuses `codex` for its missing `allow` argv
-- [ ] `stall-3.3` Fall back or retry after a quota limit [SW7.4, SW7.5, SW7.6, SW7.7] (§D8, §D2)
+- [x] `stall-3.3` Fall back or retry after a quota limit [SW7.4, SW7.5, SW7.6, SW7.7] (§D8, §D2)
   - An attempt that hit a quota limit records `outcome: "quota"`, which `failuresSince` skips
   - With a usable fallback, the next tick after the guard opens one fallback attempt in the same worktree with the approved brief, the last report and the worktree's `HEAD`, and its binding carries `fallback`
   - A fallback that hits its own limit retries the primary and does not fall back again
   - With no usable fallback, the primary's session gets a continue at the reset time or `quotaRetryMinutes` after the exit when its definition has `resume`, else one new attempt after the guard
   - A quota retry or fallback with no progress counts against `continueAttempts`
   - **Stop and fall back** stops a `quota-running` child and opens the fallback only after a later status read passes the guard
-- [ ] `stall-3.4` Test the quota states [SW9.1] (§D12)
-  - `worker-state.test.ts` reaches `quota-fallback`, `quota-retry`, each `quota-refused` refusal, and `quota-running` with and without a fallback
-  - Each test reads the state's text and asserts the tick's action, and one test finds exactly one active worker through a fallback
 
-### Phase 4: The view and the docs
+### Phase 4: Quota tests, the view and the docs
 
-- [ ] `stall-4.1` Show each state in In flight [SW1.1, SW1.5, SW1.6] (§D3, §D10)
-  - `deliveryView` sends `workerState` on each session, and a row for each task in `quota` with no live session
-  - `InFlightRow` shows the chip, `{label} · {elapsed}`, and the cause and next action, with the fallback line on a row that ran on a fallback
-  - **Stop and fall back** shows on `quota-running` rows with a usable fallback
-  - A phone-width test in `hosts/kirocrew/ui/test/` renders one row per state at 320px with no horizontal scroll and no cut-off text
-  - A test finds the chip's colors only in `TONE` and no animation or transition in the row's styles
-- [ ] `stall-4.2` Use the same words in `avoozl lanes` and Needs you [SW1.3] (§D10)
-  - `avoozl lanes` prints each lane's state as `{label} · {elapsed} · {cause} {next}`
-  - Needs you rows of stage `turns`, a second vanish and a refused fallback show the text of `workerStateText`
-- [ ] `stall-4.3` Document continues, gone sessions and quota limits (§D11)
-  - `docs/delivery.md` has "Time boxes and continues" and a "Quota limits" section with the fallback rule and the §D7 table
-  - `docs/glossary.md` defines turn ended, continue, checkpoint and fallback harness
+- [x] `stall-4` Test the quota states, show them and document them (**PARALLEL**)
+  - [x] `stall-3.4` Test the quota states [SW9.1] (§D12)
+    - `worker-state.test.ts` reaches `quota-fallback`, `quota-retry`, each `quota-refused` refusal, and `quota-running` with and without a fallback
+    - Each test reads the state's text and asserts the tick's action, and one test finds exactly one active worker through a fallback
+  - [x] `stall-view` Show the states in In flight, `avoozl lanes` and Needs you
+    - [x] `stall-4.1` Show each state in In flight [SW1.1, SW1.5, SW1.6] (§D3, §D10)
+      - `deliveryView` sends `workerState` on each session, and a row for each task in `quota` with no live session
+      - `InFlightRow` shows the chip, `{label} · {elapsed}`, and the cause and next action, with the fallback line on a row that ran on a fallback
+      - **Stop and fall back** shows on `quota-running` rows with a usable fallback
+      - A phone-width test in `hosts/kirocrew/ui/test/` renders one row per state at 320px with no horizontal scroll and no cut-off text
+      - A test finds the chip's colors only in `TONE` and no animation or transition in the row's styles
+    - [x] `stall-4.2` Use the same words in `avoozl lanes` and Needs you [SW1.3] (§D10)
+      - `avoozl lanes` prints each lane's state as `{label} · {elapsed} · {cause} {next}`
+      - Needs you rows of stage `turns`, a second vanish and a refused fallback show the text of `workerStateText`
+  - [x] `stall-4.3` Document continues, gone sessions and quota limits (§D11)
+    - `docs/delivery.md` has "Time boxes and continues" and a "Quota limits" section with the fallback rule and the §D7 table
+    - `docs/glossary.md` defines turn ended, continue, checkpoint and fallback harness
 
 ### Phase 5: Timed waits
 

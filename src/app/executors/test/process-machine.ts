@@ -14,6 +14,9 @@ import { sandboxKind } from "../sandbox.ts";
 import { openSupervisor } from "../supervisor.ts";
 import { snapshot } from "../../test/fixtures.ts";
 import { Store, type StoredSnapshot } from "../../store/store.ts";
+import { drainProcessRequests } from "../process.ts";
+import { enqueueSessionRequests } from "../../sessions/session-requests.ts";
+import type { SessionBinding } from "../../sessions/session-bindings.ts";
 
 // A fake CLI that reads its prompt from stdin, the way Claude Code's `-p` does.
 export const AGENT = `
@@ -183,6 +186,58 @@ export function machine(
     supervisor,
     defer,
   };
+}
+
+// One write worker child on the fake CLI (its definition with `extra`),
+// started with `brief` and the request's `fields`. `read()` is one tick:
+// a supervisor pass, a drain, then the child's binding.
+export async function startedWorker(
+  t: Pick<TestContext, "after">,
+  {
+    extra = {},
+    brief,
+    fields = {},
+  }: {
+    extra?: Record<string, unknown>;
+    brief: string;
+    fields?: Record<string, unknown>;
+  },
+) {
+  const { root, stateDirectory, checkout, worktree, supervisor, defer } =
+    machine(t, extra);
+  const store = appStore(
+    { root, defer },
+    { root: checkout, executor: "process", harness: "fake-cli" },
+  );
+  const ops = {
+    execute: async () => {},
+    configDirectory: path.join(root, "config"),
+  };
+  enqueueSessionRequests(store, {
+    starts: [
+      {
+        executor: "process",
+        role: "worker",
+        task: "sample-task",
+        brief,
+        worktree,
+        permissionClass: "write",
+        ...fields,
+      },
+    ],
+  });
+  await drainProcessRequests(store, {
+    stateDirectory,
+    ops,
+    prepareWorktree: async () => ({ path: worktree }),
+  });
+  const slot = String(store.list<SessionBinding>("session_bindings")[0]?.slot);
+  const read = async () => {
+    supervisor.pass();
+    await drainProcessRequests(store, { stateDirectory, ops });
+    return store.get<SessionBinding>("session_bindings", slot);
+  };
+  return { store, ops, stateDirectory, worktree, supervisor, slot, read };
 }
 
 export async function until<T>(

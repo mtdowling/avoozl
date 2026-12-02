@@ -638,6 +638,34 @@ test("re-approval marks only the changed entry for review", async (t) => {
   );
 });
 
+test("re-approval of a task moved into a group, its text unchanged, needs no review", async (t) => {
+  const { root, ops } = workspace(t),
+    directory = writeSpec(root, "config"),
+    plan = await ops.execute<Plan>("plan.create", { spec: "config" }),
+    tasksFile = path.join(directory, "tasks.md");
+  await approve(ops);
+  fs.writeFileSync(
+    tasksFile,
+    fs
+      .readFileSync(tasksFile, "utf8")
+      .replace(
+        "  - [ ] `1.2` Validate loaded config\n    - An unknown key is reported with its path.",
+        "  - [ ] `1.3` Check the config\n    - [ ] `1.2` Validate loaded config\n      - An unknown key is reported with its path.",
+      ),
+  );
+  await ops.execute<Plan>("plan.save", {
+    id: "config",
+    expectedHash: plan.hash,
+  });
+  await approve(ops);
+  const moved = found(
+    ops.read().tasks.find((task) => task.id === "config.1.2"),
+  );
+  assert.equal(moved.parent, "config.1.3", "the task moved");
+  assert.equal(Boolean(moved.needsReview), false);
+  assert.equal(moved.reviewPrior, undefined);
+});
+
 test("Kiro's checkbox marks do not change the revision", async (t) => {
   const { root, ops } = workspace(t),
     directory = writeSpec(root, "config"),
@@ -727,9 +755,10 @@ test("approval sets each nested task's parent and re-approval moves it", async (
   });
   await approve(ops);
   assert.equal(parents()["config.1.2"], null);
+  // The approval is the person's review of the move.
   assert.equal(
     ops.read().tasks.find((task) => task.id === "config.1.2")?.needsReview,
-    true,
+    false,
   );
 });
 

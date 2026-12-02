@@ -44,6 +44,7 @@ import { linkHref } from './views-api.ts'
 import { ManualTask } from './ManualTask.tsx'
 import { ReviewTaskContext, SpecLink } from './NeedsYouContext.tsx'
 import { TaskScmLinks } from './TaskScmLinks.tsx'
+import { FeedbackList } from './FeedbackList.tsx'
 import { AttemptLink } from './WorkerLink.tsx'
 import { ErrorText } from './ui/ErrorText'
 import { Hint } from './ui/Hint'
@@ -485,6 +486,11 @@ function TaskPanel(props: {
                     </Box>
                   ))}
                 </Stack>
+              </SectionBox>
+            )}
+            {(detail.feedback?.length ?? 0) > 0 && (
+              <SectionBox id="feedback" title={`Feedback (${detail.feedback!.length})`}>
+                <FeedbackList items={detail.feedback!} />
               </SectionBox>
             )}
           </>

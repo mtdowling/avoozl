@@ -43,7 +43,7 @@ function chatWait(task: { id: string }, cliReport?: CliReport | null) {
   const where = cliReport.workspace
     ? ` --workspace ${JSON.stringify(cliReport.workspace)}`
     : "";
-  return `${WAIT_FOR}, run: ${cliCommand()} runner report ${task.id} wait --token ${cliReport.token}${where} --until "${ZONED}" --text "<what you wait for, at most 300 characters>"`;
+  return `${WAIT_FOR}, run: ${cliCommand()} runner report ${task.id} wait${where} --until "${ZONED}" --text "<what you wait for, at most 300 characters>"`;
 }
 
 // `ctx` is { task, repository, cliReport }.
@@ -54,6 +54,7 @@ const chatSteps = ({ task, repository, cliReport }: BriefContext) => [
 const childSteps = ({ task, repository }: BriefContext) => [
   ...processSteps(task, {
     allowCommands: repository?.sandbox?.allowCommands ?? [],
+    repository,
   }),
   `${WAIT_FOR}, write {"state": "waiting", "text": "<what you wait for, at most 300 characters>", "until": "${ZONED}"} as the result file instead, then exit.`,
 ];

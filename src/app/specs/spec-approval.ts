@@ -370,9 +370,22 @@ export function approvePlan(
         (e) => !dropped.has(e.from) && !dropped.has(e.to),
       );
     }
-    // What review covers for one task: its entry and its incoming plan edges.
-    // Line numbers are left out, since editing another entry shifts them.
-    const entry = (task: Task) =>
+    // What review covers for one task: its words and settings, and its
+    // source lines read without their indent. Its parent (group), nesting
+    // and edges are left out: the approval commit is the person's review of
+    // a move. Line numbers are left out, since editing another entry shifts
+    // them. `text` is the spec text the task's lines index.
+    const words = (task: Task, text: unknown) =>
+        typeof text === "string" && task.source?.lineStart
+          ? digest(
+              text
+                .split("\n")
+                .slice(task.source.lineStart - 1, task.source.lineEnd)
+                .map((line) => line.trimStart())
+                .join("\n"),
+            )
+          : (task.source?.hash ?? null),
+      entry = (task: Task, text: unknown) =>
         JSON.stringify([
           ...[
             "title",
@@ -388,36 +401,11 @@ export function approvePlan(
             "completion",
             "repository",
             "authority",
-            "parent",
             "paths",
             "type",
             "manual",
           ].map((key) => task[key] ?? null),
-          task.source?.hash ?? null,
-          // Foreign edges are materialized at Store.commit, after this review
-          // comparison. Their declaration is the stable reviewed contract in
-          // either the pending or resolved state.
-          [
-            ...new Set([
-              ...data.edges
-                .filter((e) => e.to === task.id && e.planId === id)
-                .map((e) => `${e.from}:${e.kind}:${e.condition ?? ""}`),
-              ...(task.specDependencies || []).map(
-                (ref) => `${ref.taskId}:${ref.kind}:${ref.condition ?? ""}`,
-              ),
-            ]),
-          ].sort(),
-          (task.specDependencies || [])
-            .map((ref) =>
-              JSON.stringify([
-                ref.taskId,
-                ref.spec,
-                ref.planId,
-                ref.kind,
-                ref.condition ?? null,
-              ]),
-            )
-            .sort(),
+          words(task, text),
         ]),
       before = new Map(
         data.tasks
@@ -425,7 +413,7 @@ export function approvePlan(
           .map((t) => [
             t.id,
             {
-              entry: entry(t),
+              entry: entry(t, data.documents[documentId]?.text),
               needsReview: t.needsReview,
               prior: {
                 title: t.title ?? null,
@@ -664,11 +652,11 @@ export function approvePlan(
             task.summary ?? null,
             task.acceptance ?? null,
           ]) !== JSON.stringify(Object.values(prior.prior))
-        : entry(task) !== prior.entry ||
+        : entry(task, plan.text) !== prior.entry ||
           Boolean(prior.needsReview && !held.has(task.id));
       // Keep the text as last reviewed, so Needs you can show what changed.
       if (!task.needsReview) delete task.reviewPrior;
-      else if (entry(task) !== prior.entry && !task.reviewPrior)
+      else if (entry(task, plan.text) !== prior.entry && !task.reviewPrior)
         task.reviewPrior = prior.prior;
     }
     delete plan.reviewHeld;

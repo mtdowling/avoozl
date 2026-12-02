@@ -41,13 +41,31 @@ function slugger() {
   };
 }
 
-// The rule numbers of the workflow page, and the anchor of the section each
-// belongs to.
-export function ruleSections(workflow: string) {
-  const slug = slugger(),
-    sections = new Map<string, string>();
-  for (const match of workflow.matchAll(/^## (\d+)\. (.+)$/gm))
-    sections.set(match[1], slug(`${match[1]}. ${match[2]}`));
+// The pages that hold the numbered rules. The task format holds 1 to 6 and
+// Workflow v1 continues from 7.
+export const RULE_PAGES = ["docs/task-format.md", "docs/github-workflow.md"];
+
+// A page's path and text.
+export type Page = { file: string; text: string };
+
+export const readRulePages = (): Page[] =>
+  RULE_PAGES.map((file) => ({
+    file,
+    text: fs.readFileSync(path.join(root, file), "utf8"),
+  }));
+
+// Each section number of the rule pages, and the link to its heading,
+// relative to `docs/`.
+export function ruleSections(pages: Page[]) {
+  const sections = new Map<string, string>();
+  for (const { file, text } of pages) {
+    const slug = slugger();
+    for (const match of text.matchAll(/^## (\d+)\. (.+)$/gm))
+      sections.set(
+        match[1],
+        `${path.basename(file)}#${slug(`${match[1]}. ${match[2]}`)}`,
+      );
+  }
   return sections;
 }
 
@@ -61,7 +79,7 @@ const list = (items: unknown) => listOf(items).map(code).join(", ");
 const SENTENCE: Record<string, (step: Step) => string> = {
   next: () => "reads the ready tasks",
   claim: (step) =>
-    step.task ? `claims ${code(step.task)}` : "claims the first ready task",
+    `${step.task ? `claims ${code(step.task)}` : "claims the first ready task"}${step.members ? ` with the run members ${list(step.members)}` : ""}`,
   readLeases: (step) => `reads the leases of ${code(step.task)}`,
   renew: (step) =>
     `renews its lease on ${code(step.task)}${step.afterHours ? ` after ${step.afterHours} hours` : ""}${step.wait ? `, waiting until ${code((step.wait as { until?: unknown }).until)}` : ""}`,
@@ -78,6 +96,8 @@ const SENTENCE: Record<string, (step: Step) => string> = {
   deleteBranch: (step) =>
     `deletes the claim branch of ${code(step.task ?? step.branch)}`,
   restart: () => "restarts with an empty cache and reads its claims back",
+  shorten: (step) =>
+    `shortens the run of ${code(step.task)} to ${step.keep ?? 0} later member${step.keep === 1 ? "" : "s"}`,
 };
 
 const stepLine = (step: Step, index: number) => {
@@ -133,6 +153,9 @@ const THEN: Record<string, (value: unknown) => string[]> = {
         found && typeof found === "object" ? found : {};
       return `The pull request from ${code(head)} is ${pull.state}${pull.mergedBy ? `, merged by ${code(pull.mergedBy)}${pull.verified ? " with a verified signature" : ""}` : ""}.`;
     }),
+  run: (value) => [
+    `A claim of the first ready task takes the run ${list(value)}.`,
+  ],
   ready: (value) => [
     listOf(value).length
       ? `The ready tasks are ${list(value)}.`
@@ -248,6 +271,7 @@ function givenOf(testCase: Case) {
     ["publish", testCase.publish],
     ["autoMerge", testCase.autoMerge],
     ["review", testCase.review],
+    ["feedback", testCase.feedback],
   ];
   for (const [key, value] of extras)
     if (value !== undefined) out.push(`${code(key)} is ${code(value)}.`);
@@ -293,8 +317,8 @@ function thenOf(testCase: Case) {
 const WHEN_PROBES = (testCase: Case) =>
   `The runner answers ${list(Object.keys(probesOf(testCase)))}.`;
 
-export function renderScenarios(cases: Case[], workflow: string) {
-  const sections = ruleSections(workflow),
+export function renderScenarios(cases: Case[], pages: Page[]) {
+  const sections = ruleSections(pages),
     slug = slugger(),
     anchors = new Map<string, string>(),
     ruleCases = new Map<string, Case[]>(),
@@ -308,7 +332,7 @@ export function renderScenarios(cases: Case[], workflow: string) {
     for (const rule of testCase.rules ?? [])
       ruleCases.set(rule, [...(ruleCases.get(rule) ?? []), testCase]);
   const link = (rule: string) =>
-    `[${rule}](github-workflow.md#${sections.get(rule.split(".")[0])})`;
+    `[${rule}](${sections.get(rule.split(".")[0])})`;
   const out = [
     "# Workflow scenarios",
     "",
@@ -373,10 +397,7 @@ export function renderScenarios(cases: Case[], workflow: string) {
 export const pagePath = path.join(root, PAGE);
 
 export function currentPage() {
-  return renderScenarios(
-    readCases(),
-    fs.readFileSync(path.join(root, "docs/github-workflow.md"), "utf8"),
-  );
+  return renderScenarios(readCases(), readRulePages());
 }
 
 if (

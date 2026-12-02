@@ -98,6 +98,7 @@ export const entries = [
         sessions: input.sessions,
         cron: input.cron === true,
         folders: input.folders ?? null,
+        configDirectory: this.configDirectory,
         github: this.github,
         plugins: this.plugins,
         contextBrief: (entry: Parameters<typeof chatBrief>[2]) =>

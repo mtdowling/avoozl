@@ -1,6 +1,13 @@
 // Operations of one feature: name, class, MCP policy and handler.
-import { retryDelivery } from "../delivery/delivery.ts";
+import {
+  DELIVERY_DEFAULTS,
+  retryDelivery,
+  type Delivery,
+} from "../delivery/delivery.ts";
+import { sessionState, stateContext } from "../delivery/worker-facts.ts";
 import { wakeTask } from "../delivery/wake.ts";
+import { stopAndFallBack } from "../delivery/quota.ts";
+import { processExecutor } from "../executors/process.ts";
 import { runAnyway } from "../specs/labeled-pulls.ts";
 import { type IntegrateInput, integrateRun } from "../git/git.ts";
 import { readGitHubPolicyOrNull } from "../github/github-policy.ts";
@@ -75,6 +82,15 @@ function autopilotStatus(operations: Operations) {
     ...machine,
     hash: settings.hash,
   };
+}
+
+// The saved roles, or none for a workspace with no root to read them from.
+function rolesOf(ops: Operations) {
+  try {
+    return { roles: ops.settingsFile().readModelSettings().roles };
+  } catch {
+    return {};
+  }
 }
 
 export const entries = [
@@ -304,6 +320,25 @@ export const entries = [
     },
   },
 
+  // Stop and fall back (stalled-workers SW7.7): a person's only; the quota
+  // step falls back once a later status read confirms the stop.
+  {
+    name: "delivery.fallBack",
+    class: "protect",
+    github: "check-in",
+    policy: notOnMcp("Only a person stops a worker to fall back."),
+    handler(this: Operations, { input, context }: OperationCall) {
+      const executor = processExecutor({
+        stateDirectory: machineAvoozlPaths().stateDirectory,
+      });
+      return stopAndFallBack(this.store, input, context, {
+        config: { roles: this.settingsFile().readModelSettings().roles },
+        configDirectory: this.configDirectory,
+        stop: (slot) => executor.stop?.(slot),
+      });
+    },
+  },
+
   {
     name: "notifications.deliver",
     class: "execute",
@@ -328,6 +363,14 @@ export const entries = [
             standalone: this.kirocrewAbsent,
             links: machineLinks(),
           },
+          state: stateContext(
+            {
+              ...DELIVERY_DEFAULTS,
+              ...readDeliveryPolicy(this.workspaceRoot).delivery,
+            },
+            rolesOf(this),
+            this.configDirectory,
+          ),
         }),
         // How many chats this Mac runs at once (R88.5); null when delivery is off.
         laneLimit:
@@ -374,6 +417,14 @@ export const entries = [
               )?.attach;
               return typeof attach === "string" ? attach : null;
             },
+            stateOf: (binding) =>
+              sessionState(
+                binding,
+                this.store.get<Delivery>("task_deliveries", binding.taskId) ??
+                  undefined,
+                true,
+                stateContext(policy, rolesOf(this), this.configDirectory),
+              ),
           },
         ),
       };

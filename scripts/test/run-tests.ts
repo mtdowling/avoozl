@@ -12,8 +12,8 @@
 //
 // `--no-chrome` runs every test but the Chrome page tests: it drops the files
 // that start Chrome and makes the shared page harness skip, as CI's
-// non-Chrome shards do. The repo's local `test` check (.avoozl.json) passes
-// it, since Chrome cannot start inside a Kiro Crew sandbox; CI still runs them.
+// non-Chrome shards do. Chrome cannot start inside a Kiro Crew sandbox, so a
+// worker runs it for the tests it changed; CI runs every test on three systems.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,13 +38,18 @@ const args = process.argv.slice(2),
 
 // Most tests wait on child processes and the disk, so a few more than one per
 // core keeps small CI runners busy; big machines keep one fewer than their
-// cores. A local run also leaves room for what else the machine is doing:
-// the cores the last minute's load already uses come off (at least 2 stay).
-// Windows reports no load, so it keeps the full count.
+// cores. A local run leaves room for what else the machine is doing: the
+// cores the last minute's load already uses come off, but at least half the
+// cores stay. Without that floor a Mac running agents (load above its core
+// count) ran 2 at a time and Avoozl's local test check took 15-40 minutes;
+// all cores at that load timed out the git-heavy tests. Windows reports no
+// load, so it keeps the full count.
 const cores = os.availableParallelism(),
   most = Math.max(cores - 1, 8),
   load = process.env.CI ? 0 : Math.round(os.loadavg()[0]),
-  concurrency = String(Math.max(2, Math.min(most, cores - load)));
+  concurrency = String(
+    Math.max(Math.ceil(cores / 2), Math.min(most, cores - load)),
+  );
 console.log(
   `Test concurrency ${concurrency} (${cores} cores, 1-minute load ${process.env.CI ? "not used on CI" : load}).`,
 );
@@ -118,7 +123,9 @@ if ((shard || chromeOnly) && !system)
 
 let nodeFiles = ["src/*.test.ts", "src/app/**/test/*.test.ts"],
   uiFiles = ["hosts/kirocrew/ui/test/*.test.ts"];
-if (system && !changed) ({ node: nodeFiles, ui: uiFiles } = allTestFiles());
+// --no-chrome filters a file list, so a full run lists its files too.
+if ((system || args.includes("--no-chrome")) && !changed)
+  ({ node: nodeFiles, ui: uiFiles } = allTestFiles());
 if (changed) {
   const sel = select(changedFiles(base));
   console.log(

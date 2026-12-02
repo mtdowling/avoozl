@@ -36,6 +36,15 @@ const NAMED = {
 test("named checks validate; the older argv list loads named by its command", () => {
   assert.deepEqual(checksSetting(NAMED), NAMED);
   assert.deepEqual(checksSetting(undefined), []);
+  const picked = {
+    test: { run: ["npm", "test"], changed: ["npm", "run", "x"] },
+  };
+  assert.deepEqual(checksSetting(picked), picked);
+  assert.deepEqual(repositoryChecks({ checks: picked })[0].changed, [
+    "npm",
+    "run",
+    "x",
+  ]);
   const refused: [unknown, RegExp][] = [
     [{ Test: ["npm"] }, /not a check name/],
     [{ "a b": ["npm"] }, /not a check name/],
@@ -43,6 +52,8 @@ test("named checks validate; the older argv list loads named by its command", ()
     [{ test: [] }, /command arguments/],
     [{ test: { run: ["npm"], when: "always" } }, /Unknown check setting/],
     [{ test: { run: ["npm"], paths: [""] } }, /path globs/],
+    [{ test: { run: ["npm"], changed: "npm" } }, /changed must be command/],
+    [{ test: { run: ["npm"], changed: [] } }, /changed must be command/],
     [[["npm", 7]], /arrays of command arguments/],
     ["npm test", /map a check name/],
   ];

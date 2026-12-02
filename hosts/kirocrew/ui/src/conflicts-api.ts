@@ -7,16 +7,16 @@ import type { SettleAction, SettleResult } from './task-api.ts'
 
 // The one conflicts.settle action an item takes, if the page can apply it
 // (alone or in bulk). GitHub- and plugin-owned rows are settled where they
-// live, except an ended session or a feedback scope row, which are the
-// page's own records.
+// live, except an ended session, a stopped delivery or a feedback scope
+// row, which are the page's own records.
 export function settleActionOf(item: ConflictItem): SettleAction | null {
   const local = (item.authority ?? 'local') === 'local'
   if (item.kind === 'stale-session' && item.slot) return 'dismiss'
+  // A stopped delivery keeps Retry delivery; Dismiss clears its ask.
+  if (item.kind === 'needs-human' && item.reason === 'delivery-decision') return 'dismiss'
   if (item.kind === 'needs-human' && item.reason === 'feedback-scope') return item.feedback ? 'dismiss' : null
   if (item.kind === 'review') return reviewTargets(item).length ? 'reviewed' : null
   if (!local) return null
-  // A stopped delivery has its own Retry delivery action.
-  if (item.kind === 'needs-human' && item.reason === 'delivery-decision') return null
   // Status review set by hand: the drawer offers Discuss, Mark done and
   // Back to planned; no settle action fits it.
   if (item.kind === 'needs-human' && item.reason === 'hand-set-review') return null
@@ -116,7 +116,7 @@ export function noActionReason(item: ConflictItem): string | null {
 // answer them.
 // A ready manual task is marked done in its drawer, a stopped line is
 // resumed from its banner, and a plugin is approved in Settings › Plugins.
-const ANSWERED_ELSEWHERE = new Set(['manual-ready', 'line-stopped', 'plugin-approval'])
+const ANSWERED_ELSEWHERE = new Set(['manual-ready', 'line-stopped', 'plugin-approval', 'fallback-refused'])
 const OWN_ACTIONS = new Set(['delivery-decision', 'draft-pr', 'pr-merge', 'stale-claim', 'pr-closed', 'autopilot-off', ...ANSWERED_ELSEWHERE])
 
 // A delivery decision is retried directly. An older backend may expose the

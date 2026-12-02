@@ -252,6 +252,8 @@ export interface DeliverySettings {
     waitMaxHours?: number
     quotaRetryMinutes?: number
     runGateRemindMinutes?: number
+    paceLeadMinutes?: number
+    retroEveryTasks?: number
   }
   // This machine's `loop`; null when it sets none. Autopilot runs here
   // only with both.

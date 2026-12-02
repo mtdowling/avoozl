@@ -1,6 +1,7 @@
 // The words of each worker state (stalled-workers SW1.1, §D3). The page,
 // `avoozl lanes` and Needs you import this one table, so the strings live
-// once. Imports only types, so the page bundles it.
+// once. Imports only types and `duration`, so the page bundles it.
+import { duration } from "../insights/format.ts";
 import type { WorkerState } from "./worker-state.ts";
 
 export type WorkerStateName =
@@ -207,4 +208,11 @@ export function workerStateText(
         }
       : {}),
   };
+}
+
+// One line for a state, `{label} · {elapsed} · {cause} {next}`: `avoozl
+// lanes` prints it (§D10).
+export function workerStateLine(state: WorkerState, options: TextOptions) {
+  const { label, cause, next } = workerStateText(state, options);
+  return `${label} · ${duration(Math.max(0, (options.now - Date.parse(state.since)) / 1000))} · ${cause} ${next}`;
 }

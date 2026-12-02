@@ -37,6 +37,8 @@ this machine approved; see the [Checks part](plugins.md#checks-part).
 
 Each check has a name and its command arguments, and Avoozl runs it with no
 shell. A check with `paths` runs only when a commit's diff touches one of them.
+A check with `changed` runs that command on a task's commit instead (see
+[Test selection](#test-selection)).
 Merge batches run every check whose paths any member's change touches, plus
 every check without paths. Records, reruns and bisect steps name a check by its
 name. `flow.verify.checkTimeoutSeconds` (default 1200) bounds each check, and
@@ -46,6 +48,57 @@ name. `flow.verify.checkTimeoutSeconds` (default 1200) bounds each check, and
 Each repository's queued runs execute in one detached check runner. A tick
 starts the runner and returns without waiting for its commands. The runner
 records each result in the workspace database, and a later tick judges it.
+
+## Test selection
+
+A check can say how to test only what a task's change reaches. `changed` is
+the command a task's run uses instead of `run`:
+
+```json [.avoozl.json]
+{
+  "repositories": {
+    "code": {
+      "checks": {
+        "test": {
+          "run": [
+            "npm",
+            "test"
+          ],
+          "changed": [
+            "npm",
+            "run",
+            "test:changed"
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+The `changed` command picks its tests from the task's diff,
+`AVOOZL_START..HEAD` (see [Task variables](#task-variables)). A run with no
+task, such as the main-line check or a merge batch's candidate, uses `run`,
+and CI still runs every test. The worker's brief names each `changed` command
+and tells the worker to run only the tests for the files it changed: Avoozl's
+check run on the worker's commit is the gate, so the worker does not run the
+full suite or the check set first.
+
+Avoozl's own repository picks node test files by
+`scripts/test/select-tests.ts`: the tests that run a changed module's
+functions or import it, the tests that read a changed helper or data file by
+name, and every test for a package, CI or script change. It diffs from
+`AVOOZL_START`, or from the merge base with `origin/main` when that is newer,
+so a merge of main into the task branch adds nothing to the run. A local run
+gives the machine's load back its cores but keeps at least half of them for
+test files.
+
+Avoozl's own repository declares no `test` check. Landing needs the Linux,
+macOS and Windows runs of CI to pass on the exact head, and that is its test
+gate. Its local checks are the fast ones: format, typecheck, typecheck-ui, dup,
+nocheck and diff. A worker runs `npm run test:changed` for the files it changed.
+
+## Local checks
 
 A worker can run the same checks in its own worktree first and record the
 pass:

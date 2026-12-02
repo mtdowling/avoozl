@@ -65,9 +65,9 @@ Requirement 6.3.
 #### Requirement WP4: One way to finish per executor
 
 1. A `kirocrew` worker SHALL finish, or report a block or question, only
-   with `avoozl runner report` and the token in its brief. A `process`
-   worker SHALL do so only with the result file. No worker brief SHALL name
-   `plans_report` or any other MCP tool as the way to finish.
+   with `avoozl runner report` from the worktree bound to its attempt. A
+   `process` worker SHALL do so only with the result file. No worker brief
+   SHALL name `plans_report` or any other MCP tool as the way to finish.
 3. The report command in a brief SHALL run without `node` or `avoozl` on
    the session's `PATH`, as the command the running Avoozl resolves for
    itself. A test SHALL run it in a shell with an empty `PATH`.
@@ -112,7 +112,7 @@ sections without a `D` are in [avoozl](avoozl.md).
 A task runs one of two ways, on this machine:
 
 1. The tick starts a Kiro Crew chat. The chat edits and commits in its
-   worktree and runs `avoozl runner report` with its token.
+   bound worktree and runs `avoozl runner report` from there.
 2. The tick starts a `process` child. The child edits and writes
    `.avoozl/result.json`, and Avoozl commits.
 

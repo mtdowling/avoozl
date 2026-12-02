@@ -12,7 +12,7 @@ import {
   runChecksAt,
   taskEnv,
 } from "../check-runs.ts";
-import { startCheckRunners } from "../check-runner.ts";
+import { runCheckRunner, startCheckRunners } from "../check-runner.ts";
 import { listSpans } from "../../flow/flow.ts";
 import {
   deliveryWorkspace,
@@ -152,6 +152,74 @@ test("the detached runner finishes checks after the tick path returns", async (t
     ranChecks = found(run.checks);
   assert.equal(run.state, "finished");
   assert.match(ranChecks[0].tail ?? "", /detached check done/);
+});
+
+test("the detached runner reads the workspace's check timeout", async (t) => {
+  // Nearby input: the tick hands the runner its workspace root.
+  const { root, store, ops } = deliveryWorkspace(t, {
+    prefix: "avoozl-checkrun-",
+    repository: { checks: [[node, "-e", "setTimeout(() => {}, 4000)"]] },
+    config: {
+      version: 1,
+      lanes: { local: 4 },
+      delivery: { retries: 1, reviewers: [] },
+      flow: { verify: { checkTimeoutSeconds: 1 } },
+    },
+  });
+  await workerDone(ops, "a", "w-1");
+  await tick(ops, ["w-1"]);
+  const dbPath = path.join(root, "workspace.sqlite"),
+    started: (string | null)[] = [];
+  startCheckRunners(store, {
+    dbPath,
+    start: (_db, _repository, _env, workspaceRoot) => {
+      started.push(workspaceRoot);
+      return 1;
+    },
+  });
+  assert.deepEqual(started, [root]);
+  await runCheckRunner(dbPath, "app", root);
+  const [run] = checkRuns(store);
+  assert.match(found(run.checks)[0].notRun ?? "", /timed out after 1 s/);
+});
+
+test("a landing's run on its merged head goes before first checks queued earlier", async (t) => {
+  // Nearby input: two first checks keep their arrival order.
+  const { store, ops } = setup(t, {
+    tasks: [leaf("a"), leaf("b"), leaf("c")],
+  });
+  await workerDone(ops, "a", "w-a");
+  await workerDone(ops, "b", "w-b");
+  await workerDone(ops, "c", "w-c");
+  await tick(ops, ["w-a", "w-b", "w-c"]);
+  const at = { a: "10:00", b: "10:01", c: "10:02" } as Record<string, string>;
+  for (const queued of checkRuns(store))
+    store.put("flow_records", {
+      ...queued,
+      queuedAt: `2026-12-01T${at[String(queued.taskId)]}:00.000Z`,
+    });
+  // c's landing merged its base: its queued run is on that merged head.
+  const c = storedRow<Delivery>(store, "task_deliveries", "c");
+  store.put("task_deliveries", {
+    ...c,
+    rebases: [{ from: "x", to: c.commit, sameChange: true }],
+  });
+  const order: string[] = [];
+  await drainCheckRuns(store, {
+    run: async (_dir, argv, options) => {
+      order.push(String(options?.taskEnv?.AVOOZL_TASK));
+      const now = new Date().toISOString();
+      return {
+        argv,
+        startedAt: now,
+        endedAt: now,
+        exitCode: 0,
+        stdout: "",
+        stderr: "",
+      };
+    },
+  });
+  assert.deepEqual(order, ["c", "a", "b"]);
 });
 
 test("a failing check fails the writer's attempt, with a short redacted tail", async (t) => {

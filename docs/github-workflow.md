@@ -45,10 +45,14 @@ flowchart LR
 When the base holds the task's checkbox, the tick lands with the work, and one
 set of checks covers both (16.2).
 
-The words MUST, MUST NOT, SHOULD and MAY are used as in
-[RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+Specs are written in [Task format v1](task-format.md), which holds rules 1 to
+6. This page continues the numbering from 7. The words MUST, MUST NOT, SHOULD
+and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
 ## Terms
+
+These terms add to the [task format's terms](task-format.md#terms), such as
+spec, task file, spec text, leaf, group and spec group.
 
 | Term | Meaning |
 | --- | --- |
@@ -56,14 +60,7 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in
 | Writer | A user with write access to the repository. |
 | Approver | A person on the repository's list of allowed approvers. If the list is empty, any writer can approve. |
 | Specs branch | The branch where the team keeps its specs. It defaults to the repository's default branch. The repository can configure another branch, such as `plans`. |
-| Spec | A subfolder of the specs folder (1). |
-| Task file | The file that holds a spec's tasks: its `tasks.md`, or its one file with a `## Tasks` heading (1.2). |
-| Spec text | The contents of the spec files in 1.2, read as if all task boxes were open. Checking a box records progress. |
 | Task text | A task's title and acceptance bullets, as the done branch holds them (7.3). |
-| Leaf | A task with no children. |
-| Group | A task with children. |
-| Spec group | A task whose title links another spec's task file (6.1). |
-| Parent spec | A spec that has a spec group. |
 | File-backed task | A task in a task file. The other kinds are a labeled issue and a labeled pull request (11). |
 | Execution label | A label a writer adds to an issue or a pull request to hand it to a runner (11.1, 11.5). |
 | Spec issue | The issue whose assignee decides which login runs a spec (8.2). |
@@ -79,77 +76,10 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in
 | Run member | One task of a serial run. The lease names each later member in a `Member:` block (23.5). |
 | Landed work | Checked work that is on the base, or whose pull request merged (16.5). |
 
-## 1. Spec folders
+## Spec settings
 
-Keep specs under `.kiro/specs` by default. Set `specs.path` in the spec
-repository's `.avoozl.json` to choose a different folder. Mix single files and
-subfolders in the same repository. Use each spec name once.
-
-```text
-.kiro/specs/
-  parser/
-    tasks.md          the tasks
-    requirements.md   optional
-    design.md         optional
-  config.md           one file directly in the specs folder
-  logging/
-    logging.md        one file inside its own folder
-```
-
-In a single-file spec, put tasks under `## Tasks` and phases under `###`
-headings (3.6). Avoozl resolves requirement and design references within
-the same file under `## Requirements` and `## Design`. The name of a flat
-spec is its filename without `.md`. The name of a folder-based spec is its
-folder name. A runner MUST refuse a name used by both forms.
-
-```markdown
----
-repo: widget
----
-
-# Config
-
-Settings load from one file.
-
-## Tasks
-
-### Load
-
-- [x] `c-1` Read the file
-  - A file with every key loads
-- [ ] `c-2` Report unknown keys
-  - An unknown key is reported with its path
-
-## Notes
-
-The file is read once at start.
-```
-
-Here, `c-1` is done, `c-2` is ready, and `## Notes` ends the task list.
-
-- **[1.1](github-workflow-scenarios.md#rule-11)** A spec MUST be one file named
-  `<name>.md` directly in the specs folder or a subfolder named `<name>`. The
-  same specs folder MAY contain both layouts. A runner MUST refuse a name that
-  uses both layouts.
-- **[1.2](github-workflow-scenarios.md#rule-12)** A spec MUST have exactly one
-  task file. The runner reads tasks from one of these places.
-
-  - In a spec subfolder with `tasks.md`, the whole file is the task list.
-  - For a file directly in the specs folder, or a file in a spec subfolder
-    without `tasks.md`, use its `## Tasks` heading outside code fences. Read
-    up to the next level 1 or level 2 heading, or the end of the file.
-
-  Treat the remaining Markdown in the spec as prose for approvers and agents.
-  A runner MUST refuse a folder that has both a `tasks.md` and a file with a
-  `## Tasks` heading, or two files with that heading. It MUST name both files.
-- **[1.3](github-workflow-scenarios.md#rule-13)** Files in subfolders, files
-  that are not Markdown, and symlinks are not part of the spec.
-
-`specs.layout` in the spec repository's `.avoozl.json` picks the layout the
-spec skills write a new spec in: `single`, the default, or `kiro` for the
-split folder. A revised spec keeps the layout it has. The runner reads both
-layouts whatever the setting says, and any other value is refused when the
-settings load.
+A runner reads specs in the [task format](task-format.md). The spec
+repository's `.avoozl.json` says where they are and how new ones are written.
 
 ```json
 {
@@ -160,184 +90,11 @@ settings load.
 }
 ```
 
-## 2. Tasks
-
-Start each task with `- [ ]` (open) or `- [x]` (done), followed by its ID and
-title. List the results someone can check beneath each leaf task.
-
-```markdown
-- [ ] `cache-drop` Drop stale entries
-  - A stale entry is gone after one read
-```
-
-Text after the title, such as a requirement reference, is part of the title.
-
-- **[2.1](github-workflow-scenarios.md#rule-21)** A task MUST have an ID in a
-  code span, followed by a title. The ID matches `[A-Za-z0-9][A-Za-z0-9._-]*`,
-  such as `parse`, `p-2`, `P-4` or `1.2`. IDs compare exactly, including case. A
-  runner MUST refuse a task whose ID is not in a code span, such as
-  `- [ ] p-2 Report unknown tokens`.
-- **[2.2](github-workflow-scenarios.md#rule-22)** A task ID MUST be unique
-  across a repository's specs. A runner MUST refuse a spec that repeats one.
-- **[2.3](github-workflow-scenarios.md#rule-23)** A task MUST NOT carry a
-  sub-bullet that starts with `$`. A runner MUST refuse a spec that does.
-- **[2.4](github-workflow-scenarios.md#rule-24)** A leaf MUST have at least one
-  plain sub-bullet. Each plain sub-bullet is one result someone can check, and
-  together they say what done means.
-- **[2.5](github-workflow-scenarios.md#rule-25)** A group MUST NOT have a plain
-  sub-bullet.
-
-## 3. Order
-
-List tasks in the order they need to finish. Nest tasks that can run together
-under a group marked `(**PARALLEL**)`.
-
-```markdown
-- [ ] `p-1` Read the token table
-  - Each row defines one token kind
-- [ ] `p-2` Report unknown tokens
-  - Each unknown token has a line and column
-- [ ] `p-3` Write reports (**PARALLEL**)
-  - [ ] `p-4` Write a text report
-    - Each unknown token appears on its own line
-  - [ ] `p-5` Write a JSON report
-    - Each unknown token appears as an object
-- [ ] `p-6` Publish both reports
-  - Both files appear in the output directory
-```
-
-Task `p-1` runs first, then `p-2`. Tasks `p-4` and `p-5` wait for `p-2` and
-can run side by side. Task `p-6` waits for both reports.
-
-<details>
-<summary>Example of two teams working in parallel</summary>
-
-The web and API teams can audit at the same time. Each team verifies its own
-findings before the combined report is published.
-
-```markdown
-- [ ] `audit-split` Define the audit surfaces
-  - Each surface has an owner and an acceptance checklist
-- [ ] `audit` Audit each surface (**PARALLEL**)
-  - [ ] `audit-web` Web lane
-    - [ ] `audit-web-find` Audit the web surface
-      - Every web finding names the affected route
-    - [ ] `audit-web-verify` Verify the web findings
-      - Every web finding is reproduced or withdrawn
-  - [ ] `audit-api` API lane
-    - [ ] `audit-api-find` Audit the API surface
-      - Every API finding names the affected operation
-    - [ ] `audit-api-verify` Verify the API findings
-      - Every API finding is reproduced or withdrawn
-- [ ] `audit-merge` Publish the audit report
-  - The report contains the verified findings from both lanes
-```
-
-List order and nesting express these dependencies. Dependency bullets starting
-with `$` are invalid under 2.3.
-
-</details>
-
-- **[3.1](github-workflow-scenarios.md#rule-31)** Tasks at the same level run
-  from top to bottom. Each task MUST wait for the one above it to finish. If
-  the preceding task is a group, that includes every task inside the group.
-- **[3.2](github-workflow-scenarios.md#rule-32)** A runner MUST NOT claim or
-  work a group. Its box MUST be checked when all children are checked
-  and open otherwise. The runner MUST refuse an inconsistent spec. Two
-  children can land independently, each before the other's tick is visible. If
-  their merge leaves all children checked and the group open, the runner that
-  reads the merged base SHOULD check the group's box in a separate commit that
-  changes only that box.
-- **[3.3](github-workflow-scenarios.md#rule-33)** A group's children run in
-  order, unless its title ends with `(**PARALLEL**)`. The children of a tagged
-  group run side by side, and each waits for what the group waits for.
-- **[3.4](github-workflow-scenarios.md#rule-34)** A nested group runs its
-  children in order unless its own title carries the tag, even inside a parallel
-  group.
-- **[3.5](github-workflow-scenarios.md#rule-35)** To mark a group as parallel,
-  its title MUST end with exactly `(**PARALLEL**)`, and it must have at least
-  two children. A runner MUST refuse a tagged leaf or a tagged group with
-  fewer than two children. It also refuses any other use of the word
-  `parallel` in parentheses or bold, regardless of case.
-- **[3.6](github-workflow-scenarios.md#rule-36)** `##` headings in `tasks.md`,
-  and `###` headings under a single file's `## Tasks`, are phases, and phases
-  run in order. The first task of a phase MUST wait for every task of the phase
-  above it.
-
-## 4. Manual tasks
-
-End a task title with `(**MANUAL**)` to reserve it for a person. Here, the
-release waits for the owner to review the notes and check the box.
-
-```markdown
-- [ ] `m-2` Sign off the package (**MANUAL**)
-  - The owner has read the release notes
-```
-
-- **[4.1](github-workflow-scenarios.md#rule-41)** A leaf whose title ends with
-  `(**MANUAL**)` is a manual task. A runner MUST NOT offer it as ready and MUST
-  NOT give it to an agent. A person does it and ticks it on its done branch
-  (18.1). Tasks that depend on it wait for that tick.
-- **[4.2](github-workflow-scenarios.md#rule-42)** The title of a manual leaf
-  MUST end with exactly `(**MANUAL**)`. A runner MUST refuse a group with this
-  tag. It also refuses other forms of the word `manual` in parentheses or
-  bold, regardless of case.
-
-## 5. Front matter
-
-Which repository does the spec change? Set `repo` in the file's front matter.
-The parser example uses `repo: widget`.
-
-- **[5.1](github-workflow-scenarios.md#rule-51)** A spec's front matter MUST
-  use only the keys `category` and `repo`. Use `category` to group specs in a
-  listing. Use `repo` to identify the repository the spec changes. A runner
-  MUST refuse any other key.
-- **[5.2](github-workflow-scenarios.md#rule-52)** A spec MUST change one
-  repository. A change across repositories is one spec per repository, linked
-  from a parent spec (6).
-- **[5.3](github-workflow-scenarios.md#rule-53)** A runner that runs specs for
-  more than one repository MUST refuse a spec with no `repo`.
-
-## 6. Linked specs
-
-Link to another spec's task file in a parent task title. Use an inline or
-reference-style Markdown link. Here, the first task writes the reports spec
-and the second runs it. The parent is a single file in the specs folder.
-
-```markdown
-- [ ] `report-spec` Write the report spec
-  - The report spec defines both output formats
-- [ ] `report-build` Implement [reports]
-
-[reports]: reports/tasks.md
-```
-
-- **[6.1](github-workflow-scenarios.md#rule-61)** A task whose title links a
-  spec's task file is a spec group. Resolve the link relative to the parent
-  task file. Both flat and folder-based specs can link to either layout. Its children are the linked spec's tasks.
-  In the example, `report-spec` is a leaf and `report-build` is a spec group. A
-  link to an ordinary document leaves the task as it is.
-- **[6.2](github-workflow-scenarios.md#rule-62)** A linked spec's tasks MUST
-  wait until the parent group's prerequisites are done and the linked spec is
-  approved. Within the linked spec, its own task order determines which tasks
-  are ready.
-- **[6.3](github-workflow-scenarios.md#rule-63)** Check the parent group's box
-  when all tasks in the linked spec are checked. If both task files are on the
-  same specs branch, the commit that checks the last linked task SHOULD also
-  check the parent group. Otherwise, record the parent's tick in a separate
-  commit. For work on an integration branch, read each linked task's checkbox
-  on its own done branch. Once all are done, check the group on the parent's
-  done branch. The checkbox updates follow 7.5, including across repositories.
-  They require no new approval and grant none.
-- **[6.4](github-workflow-scenarios.md#rule-64)** A runner MUST refuse a spec
-  group in any of these cases.
-
-  - The group has sub-items of its own.
-  - The same repository links the spec as a group more than once.
-  - The link points to a missing spec. Allow this last case if an
-    earlier task in the same list is still open. That task can create the spec.
-- **[6.5](github-workflow-scenarios.md#rule-65)** A task MUST NOT name a task of
-  another spec. Order across specs is the order of spec groups in a parent.
+`specs.path` is the specs folder, `.kiro/specs` by default. `specs.layout`
+picks the layout the spec skills write a new spec in: `single`, the default,
+or `kiro` for the split folder. A revised spec keeps the layout it has. The
+runner reads both layouts whatever the setting says, and any other value is
+refused when the settings load.
 
 ## 7. Approval
 
@@ -383,8 +140,9 @@ Checking off an existing task just records that the work is done.
 - **[7.5](github-workflow-scenarios.md#rule-75)** **Updating a spec from a task.**
   In spec files on a specs branch, the runner MAY update only task checkboxes.
   It can record completion this way in its own repository or another one
-  (6.3, 16.2). If the task changes the spec text, the runner submits the
-  change in a pull request for an approver to merge.
+  ([6.3](task-format.md#6-linked-specs), 16.2). If the task changes the spec
+  text, the runner submits the change in a pull request for an approver to
+  merge.
 
 ## 8. Spec issues and assignment
 
@@ -587,7 +345,9 @@ authorizing `labeled` event.
   what runs, the runner MUST hold until a person approves that exact head.
   Such files include CI workflows, the runner's configuration, git hooks and
   filters, and package manifests. Untrusted code MUST run only in the
-  runner's isolation, with no push, GitHub or provider credentials.
+  runner's isolation, with no push, GitHub or provider credentials. A head
+  branch in the repository itself whose author has write access holds the
+  repository's own code, not untrusted input, and this rule does not hold it.
 - **11.11** A required check counts only from a run on the exact head
   (16.3). A runner MAY approve a workflow run that GitHub holds for a
   maintainer only when its head is the authorized head or a commit on the
@@ -620,7 +380,8 @@ task must meet every condition in 12.1.
 
 - **[12.1](github-workflow-scenarios.md#rule-121)** A task is ready when all
   the following conditions hold.
-  - It is an open leaf that a runner may execute (4.1, 18.1).
+  - It is an open leaf that a runner may execute
+    ([4.1](task-format.md#4-manual-tasks), 18.1).
   - Its spec text is approved (7.3), or its issue or pull request revision
     is authorized (11.1, 11.5).
   - Every task it waits for is done.
@@ -828,7 +589,7 @@ sequenceDiagram
   that records it, or stops and shows the change to the spec's assignee. For a
   labeled issue, the runner verifies the recorded label event under 11.3 and
   11.4.
-- **15.11** Every runner MUST copy the `Member:` blocks (23.5) of the previous
+- **[15.11](github-workflow-scenarios.md#rule-1511)** Every runner MUST copy the `Member:` blocks (23.5) of the previous
   lease commit unchanged, on renewal (15.6) and on a new lease (15.7). The one
   exception is a run shortened under 23.10, whose renewal drops only the
   trailing blocks. A runner without serial runs (23) MUST NOT resume a claim
@@ -1018,21 +779,21 @@ A runner can deliver comments from GitHub to the worker of a task. These rules
 say which comments reach which worker, and how a delivery is recorded so that
 another runner never sends it again.
 
-- **21.1** A runner MAY deliver a comment to the worker of a task only from the
+- **[21.1](github-workflow-scenarios.md#rule-211)** A runner MAY deliver a comment to the worker of a task only from the
   task's pull request, from the task's labeled issue, or from the spec issue
   when the comment holds the task's ID in a code span and the ID is a task of
   that spec. A spec issue comment that names no task MUST NOT go to any
   worker.
-- **21.2** A runner MUST deliver only comments whose author is a writer, an
+- **[21.2](github-workflow-scenarios.md#rule-212)** A runner MUST deliver only comments whose author is a writer, an
   approver, or a bot the repository lists, and MUST treat delivered text as
   untrusted input (20.8). It MUST NOT deliver its own posted comments.
-- **21.3** A runner MUST key each comment by kind and GitHub ID and deliver a
+- **[21.3](github-workflow-scenarios.md#rule-213)** A runner MUST key each comment by kind and GitHub ID and deliver a
   key at most once. It MUST record what it delivered in the `Feedback:` lines
   of a lease commit (15.6), and a new lease MUST copy them (15.7).
-- **21.4** Only the holder of the newest lease MAY deliver. A runner MUST NOT
+- **[21.4](github-workflow-scenarios.md#rule-214)** Only the holder of the newest lease MAY deliver. A runner MUST NOT
   deliver while the spec is stopped (10.2).
-- **21.5** A comment on a done task MUST NOT reopen it.
-- **21.6** A comment MUST NOT change a task's acceptance. A worker that finds a
+- **[21.5](github-workflow-scenarios.md#rule-215)** A comment on a done task MUST NOT reopen it.
+- **[21.6](github-workflow-scenarios.md#rule-216)** A comment MUST NOT change a task's acceptance. A worker that finds a
   comment asking for more keeps the current behavior, and the runner shows the
   request to a person, who changes the spec by approval (7.5) or the issue by
   relabeling (11.1).
@@ -1086,8 +847,8 @@ every tick. List order alone fixes the run at claim time.
 
 A claim of `p-1` takes the run `p-1`, `p-2`, `p-3`. The group `p-4` ends the
 run, and `p-5` and `p-6` each run alone. Each later member waits on the member
-above it (3.1), and that one stays open until the run lands, so other runners
-need no lease read to avoid a member.
+above it ([3.1](task-format.md#3-order)), and that one stays open until the
+run lands, so other runners need no lease read to avoid a member.
 
 The lease keeps the format of 15 for the first member and adds one block per
 later member.
@@ -1106,18 +867,18 @@ Task: Name the token file in each report
 Done: Each report names its file
 ```
 
-- **23.1** A run MUST start at the ready leaf the runner selects under 13. The
+- **[23.1](github-workflow-scenarios.md#rule-231)** A run MUST start at the ready leaf the runner selects under 13. The
   next leaf joins only when it is the next sibling under the same parent and
   that parent is a phase or a group with no tag. A group, a `(**MANUAL**)`
   leaf, a ticked leaf, a leaf with a claim branch, or the end of the parent
   MUST end the run before it.
-- **23.2** Children of a `(**PARALLEL**)` group MUST NOT share a run. Each
+- **[23.2](github-workflow-scenarios.md#rule-232)** Children of a `(**PARALLEL**)` group MUST NOT share a run. Each
   lane inside one forms its own runs of its own leaves under 23.1.
 - **23.3** A labeled issue or labeled pull request task (11) MUST NOT be in a
   run.
 - **23.4** A run MUST hold at most the runner's run size, which SHOULD default
   to 8 and MAY be set per repository. A run size of 1 turns runs off.
-- **23.5** A run MUST take one claim branch and one lease, named for its first
+- **[23.5](github-workflow-scenarios.md#rule-235)** A run MUST take one claim branch and one lease, named for its first
   member (15.1, 15.5). The lease commit MUST record every later member's ID,
   task text and done bullets in a `Member:` block. Renewals, resumes and
   takeovers MUST copy the `Member:` blocks unchanged, except a renewal that
@@ -1125,7 +886,7 @@ Done: Each report names its file
 - **23.6** Rule 15.10 MUST hold for every member. A member whose text changed
   MUST hold the run: the runner MUST NOT tick, land or redo it, and MUST show
   the change to the spec's assignee.
-- **23.7** Before landing, a runner that finds a member ticked on the done
+- **[23.7](github-workflow-scenarios.md#rule-237)** Before landing, a runner that finds a member ticked on the done
   branch outside the run, or holding its own claim branch, MUST hold the run
   and show it to the spec's assignee.
 - **23.8** One worker session MUST work the run. A runner MUST apply its
@@ -1134,7 +895,7 @@ Done: Each report names its file
   bullets. The worker MUST finish each member as one commit that holds the
   member's tick, and report each member done. A runner that bounds a worker's
   time MUST start the bound again at each member's done report.
-- **23.10** A `blocked` report on a member whose claim head is the previous
+- **[23.10](github-workflow-scenarios.md#rule-2310)** A `blocked` report on a member whose claim head is the previous
   member's commit MUST shorten the run to the members before it, which then
   land. The runner shortens it by renewing the lease with the trailing
   `Member:` blocks dropped, so the lease ref still moves as a fast-forward.
@@ -1164,7 +925,7 @@ features. It passes the workflow kit cases for both.
 
 | Part | Sections |
 | --- | --- |
-| Spec format | 1 to 5 |
+| Spec format | [Task format v1](task-format.md) 1 to 5 |
 | Approval | 7 |
 | Assignment and finding the spec issue | 8.2, 8.3 |
 | Stopping a spec | 9.2, 10 |
@@ -1182,7 +943,7 @@ The last column describes runners that omit the feature.
 
 | Optional part | Sections | Without it |
 | --- | --- | --- |
-| Linked specs | 6 | The runner refuses a spec that has a spec group |
+| Linked specs | [Task format v1](task-format.md) 6 | The runner refuses a spec that has a spec group |
 | Spec issue publishing | 8.1 | A person creates the spec issues |
 | Integration branches | 14 | The runner refuses a spec that has a branch named for it |
 | Priority ranking | 13.3 | Ready tasks rank by 13.1 and 13.2 only |
@@ -1215,7 +976,7 @@ rule.
 
 | Rules | Why the kit does not check them |
 | --- | --- |
-| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 15.11, 16.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.1, 23.2, 23.3, 23.4, 23.5, 23.6, 23.7, 23.8, 23.9, 23.10, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
+| 8.5, 8.6, 8.7, 11.8, 11.9, 11.11, 11.12, 11.14, 13.3, 16.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 23.3, 23.4, 23.6, 23.8, 23.9, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16 | No case |
 
 The kit checks these rules in part:
 
@@ -1228,6 +989,7 @@ The kit checks these rules in part:
 | 15.4 | That a runner of another login neither takes nor deletes a stale claim | That the runner notifies the assignee |
 | 15.9 | The old holder's push is rejected | That the runner lands only the head it pushed, and the remaining window |
 | 15.10 | That a changed text is not landed | That the runner redoes the work or stops |
+| 15.11 | That a runner with serial runs copies the `Member:` blocks when it resumes a claim | That a runner without serial runs does not resume such a claim |
 | 16.5 | Whether a claim holds landed work, and where the tick goes | Which runner writes the tick |
 | 17.6 | That no runner takes a task while its pull request is open | That a runner merges the base into the claim branch when the base moves |
 | 19.1 | That findings go to the spec issue and name the task and the commit | Findings on a task's pull request |

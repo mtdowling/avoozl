@@ -77,6 +77,7 @@ workflow-kit/cases/serial-list-next/
 | `pullLanding` | The labeled pull request checked again right before a merge, by `number`, and `after`, the fields that change before that check |
 | `publish` | Present on publishing cases: the approved `spec`, its approving `commit`, who merged its pull request (`mergedBy`), that pull request's `assignees`, and `existing`, a writer's open spec issue |
 | `autoMerge` | Present on auto-merge cases: what the pull request `waiting` for (`checks` or `review`), and how many commits its head is `behind` the base |
+| `feedback` | Present on feedback routing cases (21): the `source` as `{kind, number}` with `task` for a `pull` request, `labeled: true` for a labeled issue, or `spec` for a spec issue; the `items` as `{key, kind, author, authorType, at, body, posted, hidden}`, where `key` is `kind:id`, `kind` is `review`, `line` or `comment`, `authorType` is `User` (unset) or `Bot`, and `posted` and `hidden` are unset or true; the `claims`, the tasks with a claim as `spec/task` or `issue-<n>`; `lease`, the `Feedback:` lines of the lease commits as `pull 41 through T key key`; `holder` false when another runner of the login holds the newest lease; `handoff` true when the runner takes the next lease first; `done` true when every claimed task is done; `bots`, the repository's listed bots; `ticks`, how often the runner reads and delivers (1 unset); and `answers`, the worker's `{item, answer, note, suggestion}` for the first claim. A stopped spec uses `stops` and `issues` |
 | `review` | Present on review output cases: the `task`, the reviewed `commit` and the spec issue's number, `issue` |
 | `approvers` | The logins that may approve a spec, with `history` |
 | `approvalTrust` | `github` (unset) or `branch-protection`, the repository's setting for rule 7.2 |
@@ -114,6 +115,7 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 | `approved` | For each spec name, whether its current text is approved |
 | `ready` | The ready tasks as `spec/task`, the one to take first at the front |
 | `claim` | The claim branch for the first ready task, the branch it starts from, and whether the default branch is merged in first, or `null` when nothing is claimed |
+| `run` | The run a claim of the first ready task takes, as `spec/task`, first member first (23.1) |
 | `claimEach` | The claim `branches` of each ready task claimed in turn, and `baseMerges`, how many times the default branch was merged into an integration branch for them |
 | `resume` | For the `resume` task, the `holder` runner that gets the lease or `null`, the `lease` ref it creates or `null`, and the runners that `stopped` |
 | `landed` | Whether the `land` claim holds landed work, from its graph |
@@ -132,6 +134,10 @@ them. A spec is approved as rule 7.3 says, with the authors in `approvers`.
 | `published` | The spec issue the runner creates for `publish`, as `{assignees}`, or `null` |
 | `autoMerge` | `armed` when the runner arms GitHub auto-merge on the pull request, else `not-armed` |
 | `reviewOutput` | Each write the runner makes to GitHub for the `review` round, as `{kind, number, namesTask, namesCommit}`, where `kind` is `comment` or `review` |
+| `deliver` | For each task, as `spec/task` or `issue-<n>`, the keys the runner delivers to its worker, in the order sent, once for each time. A task with nothing delivered is left out |
+| `show` | Each key the runner shows and does not deliver, as `{key, why}`, sorted by key, where `why` is `hidden`, `not-counted`, `after-done` or `spec`. Items still waiting for delivery are not listed |
+| `scope` | After the worker's `answers`: `decisions`, the number of decisions for a person, and `specChanged`, whether the runner changed any spec text |
+| `done` | The claimed tasks that are done after the feedback, as `spec/task` |
 
 A case checks only the probes in its `expect`. `landing.action` is one of
 `fast-forward-base`, `open-draft-pull-request`, `open-pull-request`,
@@ -204,7 +210,7 @@ probe, and `expectFail` can mark one.
 | `claims` | For each runner that claimed, the task it holds or `null` |
 | `leaseHolder` | For each listed task, the runner that made its newest lease |
 | `leases` | For each listed task, the lease generations on origin |
-| `lease` | For each listed task, its newest lease commit's `subject`, whether its `Start:` line is the default branch's head (`startsAtBase`), its `Task:` line and its `Done:` lines |
+| `lease` | For each listed task, its newest lease commit's `subject`, whether its `Start:` line is the default branch's head (`startsAtBase`), its `Task:` line and its `Done:` lines, and for a serial run `members`, the IDs of its `Member:` lines |
 | `branches` | The claim branches on origin, sorted |
 | `rejectedPushes` | The runners with a push that GitHub rejected, sorted |
 | `ticked` | The tasks ticked on their done branches, sorted |
@@ -226,7 +232,7 @@ shows as a failed probe.
 | `do` | Arguments | The runner | Returns |
 | --- | --- | --- | --- |
 | `next` | | Reads the specs and GitHub, and ranks the ready tasks (13) | `ready` |
-| `claim` | `task` (default: the first of `next`) | Creates the claim branch and the first lease (15.1), for a task that is ready (12.2) | `claimed`, the branch or `null`, and `base` and `lease` |
+| `claim` | `task` (default: the first of `next`), `members` | Creates the claim branch and the first lease (15.1), for a task that is ready (12.2). With `members`, the later members of a serial run as `spec/task`, the lease gains their `Member:` blocks (23.5) | `claimed`, the branch or `null`, and `base` and `lease` |
 | `readLeases` | `task` | Reads the generations of the task's leases (15.3) | `generations` |
 | `renew` | `task`, `afterHours`, `wait` | Renews its lease on the task `afterHours` after the scenario starts (15.6). With `wait`, `{until, reason}`, the lease commit gains `Wait:` and `Reason:` lines after the `Done:` lines | `wait`, the `Wait:` time the newest lease commit carries, or `null` |
 | `takeOver` | `task`, `afterHours` | Takes the next lease of a claim on a spec assigned to its login, which the clock `afterHours` after its last commit makes stale, and pushes its takeover commit (15.7, 15.8) | `holder`, whether it took the lease, and `lease` |
@@ -236,11 +242,15 @@ shows as a failed probe.
 | `mergePr` | `task` | Merges the task's open pull request at its head, as the step's runner (a person, in the scenarios) | `merged` |
 | `deleteBranch` | `task` or `branch` | Deletes a claim branch with its leases, as a person does (15.4) | `deleted` |
 | `restart` | | Starts again with an empty cache, reads the claim branches and leases back from GitHub, and knows its own claims by their leases (15.7) | `claims`, the tasks it holds |
+| `shorten` | `task`, `keep` | Renews its lease on the run's first member with only the first `keep` later members' `Member:` blocks, as a `blocked` member with no commit does (23.10) | `members`, the later members kept |
 
 A `push` with `branch` and `files` writes each file, so a scenario changes
 an approved task text this way. A `land` step first compares the task text its
 lease recorded with the text now approved (15.10), and returns `action: "none"`
-with `revision: "redo-or-stop"` when they differ.
+with `revision: "redo-or-stop"` when they differ. For a serial run it returns
+`action: "hold"` when a later member changed, was ticked on its done branch
+or has a claim branch of its own (23.6, 23.7), and otherwise ticks every
+member.
 
 ### Avoozl's adapter
 

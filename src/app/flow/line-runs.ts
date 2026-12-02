@@ -39,6 +39,8 @@ export interface LineRecord {
   results: Record<string, LineCheckRun>;
   queuedAt: string;
   finishedAt?: string;
+  // A run for a task's base, not the newest head: no head move drops it.
+  pinned?: boolean;
 }
 
 const keyOf = (argv: string[], n: number) => JSON.stringify([argv, n]);
@@ -56,8 +58,13 @@ export const lineRuns = (store: Store): LineRecord[] => {
 };
 
 // A run for the tick's watch: a recorded result, or a queued request and
-// LinePending. One per watch, so its counts restart each tick.
-export function deferredLineRun(store: Store, now = Date.now()): LineRun {
+// LinePending. One per watch, so its counts restart each tick. `pinned`
+// asks for a commit that is not the newest head (a task's base).
+export function deferredLineRun(
+  store: Store,
+  now = Date.now(),
+  { pinned = false } = {},
+): LineRun {
   const counts = new Map<string, number>();
   return async (repository, commit, argv, timeoutMs) => {
     const repositoryId = String((repository as Repository).id),
@@ -72,6 +79,18 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
       const current = store.get<LineRecord>("flow_records", id);
       const wants = current?.wants ?? [];
       if (wants.some((w) => keyOf(w.argv, w.n) === key)) return;
+      // The watch judges only the newest head, so a run an earlier watch
+      // asked for another commit, not yet started, is never read: drop it.
+      if (!current && !pinned)
+        for (const old of lineRuns(store))
+          if (
+            old.repositoryId === repositoryId &&
+            !old.pinned &&
+            old.state === "queued" &&
+            !Object.keys(old.results).length &&
+            old.queuedAt < new Date(now).toISOString()
+          )
+            store.remove("flow_records", old.id);
       store.put("flow_records", {
         id,
         kind: KIND,
@@ -80,6 +99,7 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
         results: {},
         queuedAt: new Date(now).toISOString(),
         ...current,
+        ...(pinned ? { pinned: true } : {}),
         wants: [...wants, { argv, n, ...(timeoutMs ? { timeoutMs } : {}) }],
         state: current?.state === "running" ? "running" : "queued",
       } satisfies LineRecord);
@@ -88,9 +108,11 @@ export function deferredLineRun(store: Store, now = Date.now()): LineRun {
   };
 }
 
-// Run every queued line run of one repository, oldest first, recording each
-// result as it lands. The caller holds the repository's checks lock.
-export async function drainLineRuns(
+// Run the oldest queued line run's next check of one repository and record
+// its result; true when a check ran, false when none is left. One check at
+// a time, so the caller can run a task's checks queued meanwhile first. The
+// caller holds the repository's checks lock.
+export async function runNextLineRun(
   store: Store,
   repository: Repository,
   { run = runCheckAt, now = () => Date.now() } = {},
@@ -106,7 +128,7 @@ export async function drainLineRuns(
     const next = lineRuns(store)
       .filter((r) => r.repositoryId === repository.id && r.state !== "finished")
       .sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1))[0];
-    if (!next) return;
+    if (!next) return false;
     const want = next.wants.find((w) => !next.results[keyOf(w.argv, w.n)]);
     if (!want) {
       store.transaction(() => {
@@ -144,5 +166,6 @@ export async function drainLineRuns(
         results: { ...current.results, [keyOf(want.argv, want.n)]: result },
       });
     });
+    return true;
   }
 }

@@ -6,10 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { readChildResult, RESULT_FILE } from "../executors/supervisor.ts";
 
-// The way a chat finishes, read from its brief: the command-line report with
-// a token, a runner-machine report, a plans_report call, or "report done".
+// The way a chat finishes, read from its brief: the command-line report, a
+// runner-machine report, a plans_report call, or "report done".
 const CHAT_FINISH: [RegExp, string][] = [
-  [/runner report (\S+) done --token (\S+)/, "cli"],
+  [/runner report (\S+) done(?:\s|$)/, "cli"],
   [/runner report (\S+) --state done/, "machine"],
   [/plans_report with \{"input": \{"taskId": "([^"]+)", "kind": "done"/, "mcp"],
   [/plans_report for that task with kind "done"/, "mcp"],

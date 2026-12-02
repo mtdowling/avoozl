@@ -1,0 +1,41 @@
+{
+  "title": "A spec issue comment that names no task goes to no worker",
+  "rules": ["21.1"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main"
+  },
+  "origin": {
+    "branches": ["main"]
+  },
+  "writers": ["acme-bob"],
+  "issues": {
+    "parser": ["acme-alice"]
+  },
+  "feedback": {
+    "source": {
+      "kind": "issue",
+      "number": 3,
+      "spec": "parser"
+    },
+    "claims": ["parser/p-2"],
+    "items": [
+      {
+        "key": "comment:302",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:02:11Z",
+        "body": "Looks good overall."
+      }
+    ]
+  },
+  "expect": {
+    "deliver": {},
+    "show": [
+      {
+        "key": "comment:302",
+        "why": "spec"
+      }
+    ]
+  }
+}

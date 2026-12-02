@@ -37,10 +37,13 @@ These pages show how to run an epic and how to start with one spec.
 
 ## Workflow v1
 
-Workflow v1 defines the spec format and the rules runners follow.
+Task format v1 defines how a spec is written, and Workflow v1 defines the rules
+runners follow.
 
-- Read [Workflow v1](github-workflow.md) for approvals, assignment, task
-  order, claims and landing.
+- Read [Task format v1](task-format.md) for spec folders, tasks, order,
+  manual tasks and linked specs.
+- Read [Workflow v1](github-workflow.md) for approvals, assignment, claims
+  and landing.
 - See [workflow scenarios](github-workflow-scenarios.md) for the cases that
   check those rules.
 

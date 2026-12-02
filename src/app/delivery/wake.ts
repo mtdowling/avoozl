@@ -9,7 +9,6 @@ import { isArchivedTask } from "../../browse-model.ts";
 import { linePausedTaskIds } from "../flow/flow.ts";
 import { labelHolds, stoppedSpecIds } from "../specs/label-filters.ts";
 import { assigneeHolds } from "../specs/spec-assignee.ts";
-import { listSessionBindings } from "../sessions/session-bindings.ts";
 import {
   type ClaimGitHub,
   claimOf,
@@ -19,12 +18,7 @@ import {
 import { fail, type Store } from "../store/store.ts";
 import type { Repository } from "../git/git.ts";
 import type { Snapshot, Task } from "../../types.ts";
-import {
-  type Delivery,
-  findTask,
-  previousAttemptEnded,
-  statusRead,
-} from "./delivery.ts";
+import { type Delivery, findTask, newestAttemptEnded } from "./delivery.ts";
 
 type Wait = NonNullable<Delivery["wait"]>;
 
@@ -110,15 +104,6 @@ function waitHold(store: Store, task: Task, facts: HoldFacts) {
   return null;
 }
 
-// Whether the newest worker attempt passed the guard (§D2): a session the
-// tick reads must have ended before another attempt opens.
-function attemptEnded(store: Store, taskId: string, now: number) {
-  const binding = listSessionBindings(store)
-    .filter((b) => b.taskId === taskId && b.role === "worker")
-    .sort((a, b) => b.attempt - a.attempt)[0];
-  return !binding || !statusRead(binding) || previousAttemptEnded(binding, now);
-}
-
 const sameWait = (a: Wait, b: Wait) => JSON.stringify(a) === JSON.stringify(b);
 
 // The tick's wake step. For each waiting task whose wake time passed or that
@@ -165,7 +150,7 @@ export async function wakeWaiting(
         );
       continue;
     }
-    if (!attemptEnded(store, task.id, now)) continue;
+    if (!newestAttemptEnded(store, task.id, now)) continue;
     if (repository && github && lease?.wait && !lease.released) {
       try {
         await renewWait(store, github, repository, task.id, null, now);

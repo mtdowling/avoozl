@@ -364,6 +364,171 @@ Then
 - Origin holds no claim branch.
 - The done branches tick `parser/p-1`, `parser/p-2`.
 
+### A run takes one claim and one lease with a Member block per later member
+
+Rules: [23.5](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-lease`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+
+Then
+
+- Origin holds the claim branches `avoozl/parser/p-1`.
+- `parser/p-1` has the lease generations `1`.
+- Probe `lease` is `{"parser/p-1":{"subject":"Lease parser/p-1 generation 1","startsAtBase":true,"task":"Read the token table","done":["Each row defines one token kind"],"members":["p-2","p-3"]}}`.
+
+### A member ticked on the done branch mid-run holds the run
+
+Rules: [23.7](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-mid-tick`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `bob` acts as `acme-bob`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The landing mode is `direct`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `A` pushes work to the claim branch of `parser/p-1`, and expects push `accepted` and then waits.
+4. `bob` pushes a change to `main`, and expects push `accepted`.
+5. `A` lands `parser/p-1`, and expects action `hold`.
+
+Then
+
+- The done branches tick `parser/p-3`.
+- Origin holds the claim branches `avoozl/parser/p-1`.
+
+### A member ticked on the done branch mid-run holds the run: no member is touched, so the run lands with every tick
+
+Rules: [23.7](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-mid-tick/untouched`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `bob` acts as `acme-bob`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The landing mode is `direct`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `A` pushes work to the claim branch of `parser/p-1`, and expects push `accepted`.
+4. `A` lands `parser/p-1`, and expects action `fast-forward-base`, landed `true`.
+
+Then
+
+- The done branches tick `parser/p-1`, `parser/p-2`, `parser/p-3`.
+- Origin holds no claim branch.
+
+### A resume copies the run's Member blocks
+
+Rules: [15.11](github-workflow.md#15-claims), [23.5](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-resume`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- Runner `B` acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `B` takes over `parser/p-1` after 30 hours, and expects holder `true`, lease `avoozl-lease/parser/p-1/2`.
+
+Then
+
+- The newest lease of `parser/p-1` is `B`'s.
+- `parser/p-1` has the lease generations `1`, `2`.
+- Probe `lease` is `{"parser/p-1":{"subject":"Lease parser/p-1 generation 2","startsAtBase":true,"task":"Read the token table","done":["Each row defines one token kind"],"members":["p-2","p-3"]}}`.
+
+### A blocked member with no commit shortens the run by a renewal
+
+Rules: [23.10](github-workflow.md#23-serial-runs). Case: `scenario-serial-run-shortened`.
+
+Given
+
+- Runner `A` acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+1. `A` reads the ready tasks.
+2. `A` claims the first ready task with the run members `parser/p-2`, `parser/p-3`, and expects claimed `avoozl/parser/p-1`.
+3. `A` pushes work to the claim branch of `parser/p-1`, and expects push `accepted`.
+4. `A` shortens the run of `parser/p-1` to 1 later member, and expects members `["parser/p-2"]`.
+
+Then
+
+- `parser/p-1` has the lease generations `1`.
+- Probe `lease` is `{"parser/p-1":{"subject":"Lease parser/p-1 generation 1","startsAtBase":true,"task":"Read the token table","done":["Each row defines one token kind"],"members":["p-2"]}}`.
+
 ### A runner never takes or deletes another login's stale claim
 
 Rules: [15.4](github-workflow.md#15-claims). Case: `scenario-stale-claim-kept`.
@@ -780,7 +945,7 @@ Then
 
 ### A runner's tick of a linked spec and its spec group approves nothing and keeps both approvals
 
-Rules: [6.3](github-workflow.md#6-linked-specs), [7.4](github-workflow.md#7-approval), [7.5](github-workflow.md#7-approval). Case: `approval-tick-linked`.
+Rules: [6.3](task-format.md#6-linked-specs), [7.4](github-workflow.md#7-approval), [7.5](github-workflow.md#7-approval). Case: `approval-tick-linked`.
 
 Given
 
@@ -1258,9 +1423,581 @@ Then
 
 - Probe `landing` is `{"action":"fast-forward-base","base":"client-v2","tick":"own-commit","mergeBase":false,"deleteClaimBranch":true}`.
 
+### A comment from a bot the repository lists is delivered
+
+Rules: [21.2](github-workflow.md#21-feedback-routing). Case: `feedback-bot-listed`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:411","kind":"comment","author":"dependabot[bot]","at":"2026-11-24T17:02:11Z","body":"Please check comment:411.","authorType":"Bot"}],"bots":["dependabot"]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:411"]}`.
+- Probe `show` is `[]`.
+
+### A comment from a bot the repository does not list is shown and not delivered
+
+Rules: [21.2](github-workflow.md#21-feedback-routing). Case: `feedback-bot-unlisted`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:421","kind":"comment","author":"other-bot[bot]","at":"2026-11-24T17:02:11Z","body":"Please check comment:421.","authorType":"Bot"}],"bots":["dependabot"]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[{"key":"comment:421","why":"not-counted"}]`.
+
+### A comment on a done task is shown and does not reopen it
+
+Rules: [21.5](github-workflow.md#21-feedback-routing). Case: `feedback-done-task`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:701","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:701."}],"done":true}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`, `done`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[{"key":"comment:701","why":"after-done"}]`.
+- Probe `done` is `["parser/p-2"]`.
+
+### A new lease copies the Feedback lines, so the new holder sends only later items
+
+Rules: [21.3](github-workflow.md#21-feedback-routing). Case: `feedback-handoff-copies-mark`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:521","kind":"comment","author":"acme-bob","at":"2026-11-24T16:00:00Z","body":"Please check comment:521."},{"key":"comment:522","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:522."},{"key":"comment:523","kind":"comment","author":"acme-bob","at":"2026-11-24T17:30:00Z","body":"Please check comment:523."}],"lease":["pull 41 through 2026-11-24T17:02:11Z comment:522"],"handoff":true}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:523"]}`.
+- Probe `show` is `[]`.
+
+### A writer's comment on a labeled issue goes to the task of that issue
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-labeled-issue`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"issue","number":7,"labeled":true},"items":[{"key":"comment:900","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:900."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"issue-7":["comment:900"]}`.
+- Probe `show` is `[]`.
+
+### A Feedback line covers what is older than its window and what it lists, and the rest is delivered
+
+Rules: [21.3](github-workflow.md#21-feedback-routing). Case: `feedback-mark-window`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:511","kind":"comment","author":"acme-bob","at":"2026-11-24T17:00:00Z","body":"Please check comment:511."},{"key":"comment:512","kind":"comment","author":"acme-bob","at":"2026-11-24T17:05:00Z","body":"Please check comment:512."},{"key":"comment:513","kind":"comment","author":"acme-bob","at":"2026-11-24T17:06:00Z","body":"Please check comment:513."},{"key":"comment:514","kind":"comment","author":"acme-bob","at":"2026-11-24T17:20:00Z","body":"Please check comment:514."}],"lease":["pull 41 through 2026-11-24T17:12:00Z comment:512"]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:513","comment:514"]}`.
+- Probe `show` is `[]`.
+
+### A runner that does not hold the newest lease delivers nothing
+
+Rules: [21.4](github-workflow.md#21-feedback-routing). Case: `feedback-not-holder`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:601","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:601."}],"holder":false}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[]`.
+
+### A comment the runner posted itself is neither delivered nor shown
+
+Rules: [21.2](github-workflow.md#21-feedback-routing). Case: `feedback-own-post`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-alice","acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:441","kind":"comment","author":"acme-alice","at":"2026-11-24T17:02:11Z","body":"Please check comment:441.","posted":true},{"key":"comment:442","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:442."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:442"]}`.
+- Probe `show` is `[]`.
+
+### A writer's comment on the task's pull request goes to the task
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-pull-comment`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:2231","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:2231."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:2231"]}`.
+- Probe `show` is `[]`.
+
+### A writer's line comment on the task's pull request goes to the task
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-pull-line`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"line:2219","kind":"line","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check line:2219."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["line:2219"]}`.
+- Probe `show` is `[]`.
+
+### A writer's review on the task's pull request goes to the task
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-pull-review`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"review:1001","kind":"review","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check review:1001."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["review:1001"]}`.
+- Probe `show` is `[]`.
+
+### A key is delivered once, however often the runner reads it
+
+Rules: [21.3](github-workflow.md#21-feedback-routing). Case: `feedback-same-key`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:501","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:501."},{"key":"comment:501","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:501."}],"ticks":2}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:501"]}`.
+- Probe `show` is `[]`.
+
+### A comment that asks for more than the task makes one decision for a person and no spec change
+
+Rules: [21.6](github-workflow.md#21-feedback-routing). Case: `feedback-scope`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:801","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Also remove the old key."}],"answers":[{"item":"comment:801","answer":"scope","note":"The acceptance bullet asks to keep the old key.","suggestion":"Add a task to remove the old key."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `scope`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:801"]}`.
+- Probe `scope` is `{"decisions":1,"specChanged":false}`.
+
+### A spec issue comment that writes a task ID outside a code span goes to no worker
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-spec-bare-id`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"issue","number":3,"spec":"parser"},"claims":["parser/p-2"],"items":[{"key":"comment:303","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"p-2 needs more work."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[{"key":"comment:303","why":"spec"}]`.
+
+### A spec issue comment that names a task in a code span goes to that task
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-spec-named`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"issue","number":3,"spec":"parser"},"claims":["parser/p-2"],"items":[{"key":"comment:301","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please read `p-2` again."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:301"]}`.
+- Probe `show` is `[]`.
+
+### A spec issue comment that names a task of another spec goes to no worker
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-spec-other-spec`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"issue","number":3,"spec":"parser"},"claims":["parser/p-2","other/q-1"],"items":[{"key":"comment:304","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Compare with `q-1`."}]}`.
+
+The tasks of `other`:
+
+```markdown
+- [ ] `q-1` Print the report
+```
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[{"key":"comment:304","why":"spec"}]`.
+
+### A spec issue comment that names no task goes to no worker
+
+Rules: [21.1](github-workflow.md#21-feedback-routing). Case: `feedback-spec-unnamed`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"issue","number":3,"spec":"parser"},"claims":["parser/p-2"],"items":[{"key":"comment:302","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Looks good overall."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[{"key":"comment:302","why":"spec"}]`.
+
+### A runner delivers nothing while the task's spec is stopped
+
+Rules: [21.4](github-workflow.md#21-feedback-routing), [10.2](github-workflow.md#10-stopping-a-spec). Case: `feedback-stopped`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+- The issue of spec `parser` has a stop label.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:611","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:611."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[]`.
+
+### A comment from an author with no write access is shown and not delivered
+
+Rules: [21.2](github-workflow.md#21-feedback-routing). Case: `feedback-stranger`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:401","kind":"comment","author":"acme-eve","at":"2026-11-24T17:02:11Z","body":"Please check comment:401."},{"key":"comment:402","kind":"comment","author":"acme-bob","at":"2026-11-24T17:02:11Z","body":"Please check comment:402."}]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{"parser/p-2":["comment:402"]}`.
+- Probe `show` is `[{"key":"comment:401","why":"not-counted"}]`.
+
+### A person whose login matches a listed bot is not counted as that bot
+
+Rules: [21.2](github-workflow.md#21-feedback-routing). Case: `feedback-user-named-as-bot`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- `writers` is `["acme-bob"]`.
+- `feedback` is `{"source":{"kind":"pull","number":41,"task":"parser/p-2"},"items":[{"key":"comment:431","kind":"comment","author":"dependabot","at":"2026-11-24T17:02:11Z","body":"Please check comment:431."}],"bots":["dependabot"]}`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+```
+
+When
+
+- The runner answers `deliver`, `show`.
+
+Then
+
+- Probe `deliver` is `{}`.
+- Probe `show` is `[{"key":"comment:431","why":"not-counted"}]`.
+
 ### Two siblings land at the same time and leave their group open, so the runner ticks it in its own commit
 
-Rules: [3.2](github-workflow.md#3-order). Case: `group-box-left-open`.
+Rules: [3.2](task-format.md#3-order). Case: `group-box-left-open`.
 
 Given
 
@@ -2175,7 +2912,7 @@ Then
 
 ### A spec is one file or one folder, and a name in both is refused
 
-Rules: [1.1](github-workflow.md#1-spec-folders). Case: `layout-flat-and-folder`.
+Rules: [1.1](task-format.md#1-spec-folders). Case: `layout-flat-and-folder`.
 
 Given
 
@@ -2529,7 +3266,7 @@ Then
 
 ### A linked spec's tasks run in the linked spec's own order
 
-Rules: [6.1](github-workflow.md#6-linked-specs), [6.2](github-workflow.md#6-linked-specs), [6.5](github-workflow.md#6-linked-specs). Case: `linked-spec-children`.
+Rules: [6.1](task-format.md#6-linked-specs), [6.2](task-format.md#6-linked-specs), [6.5](task-format.md#6-linked-specs). Case: `linked-spec-children`.
 
 Given
 
@@ -2563,7 +3300,7 @@ Then
 
 ### A task that links a spec waits for the task above it
 
-Rules: [6.1](github-workflow.md#6-linked-specs), [6.2](github-workflow.md#6-linked-specs). Case: `linked-spec-first`.
+Rules: [6.1](task-format.md#6-linked-specs), [6.2](task-format.md#6-linked-specs). Case: `linked-spec-first`.
 
 Given
 
@@ -2629,7 +3366,7 @@ Then
 
 ### A manual task is never offered, and the task after it waits
 
-Rules: [3.1](github-workflow.md#3-order), [4.1](github-workflow.md#4-manual-tasks). Case: `manual-gate`.
+Rules: [3.1](task-format.md#3-order), [4.1](task-format.md#4-manual-tasks). Case: `manual-gate`.
 
 Given
 
@@ -2656,7 +3393,7 @@ Then
 
 ### A manual task on an integration branch is ticked on that branch
 
-Rules: [4.1](github-workflow.md#4-manual-tasks), [18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-integration-branch`.
+Rules: [4.1](task-format.md#4-manual-tasks), [18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-integration-branch`.
 
 Given
 
@@ -2685,7 +3422,7 @@ Then
 
 ### A manual task is ticked on the specs branch when the base is the default branch
 
-Rules: [4.1](github-workflow.md#4-manual-tasks), [18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-specs-branch`.
+Rules: [4.1](task-format.md#4-manual-tasks), [18.1](github-workflow.md#18-done-tasks). Case: `manual-tick-specs-branch`.
 
 Given
 
@@ -2714,7 +3451,7 @@ Then
 
 ### A ticked manual task releases the task after it
 
-Rules: [4.1](github-workflow.md#4-manual-tasks). Case: `manual-ticked`.
+Rules: [4.1](task-format.md#4-manual-tasks). Case: `manual-ticked`.
 
 Given
 
@@ -2741,7 +3478,7 @@ Then
 
 ### An untagged group inside a parallel group runs in order
 
-Rules: [3.3](github-workflow.md#3-order), [3.4](github-workflow.md#3-order), [13.1](github-workflow.md#13-next-task). Case: `nested-group-in-parallel`.
+Rules: [3.3](task-format.md#3-order), [3.4](task-format.md#3-order), [13.1](github-workflow.md#13-next-task). Case: `nested-group-in-parallel`.
 
 Given
 
@@ -2766,7 +3503,7 @@ Then
 
 ### A parallel group's children wait for the task above the group
 
-Rules: [3.1](github-workflow.md#3-order), [3.3](github-workflow.md#3-order). Case: `parallel-before`.
+Rules: [3.1](task-format.md#3-order), [3.3](task-format.md#3-order). Case: `parallel-before`.
 
 Given
 
@@ -2794,7 +3531,7 @@ Then
 
 ### The task below a parallel group waits for every child
 
-Rules: [3.1](github-workflow.md#3-order), [3.3](github-workflow.md#3-order). Case: `parallel-join`.
+Rules: [3.1](task-format.md#3-order), [3.3](task-format.md#3-order). Case: `parallel-join`.
 
 Given
 
@@ -2822,7 +3559,7 @@ Then
 
 ### The task below a parallel group is ready once every child is ticked
 
-Rules: [3.2](github-workflow.md#3-order), [3.3](github-workflow.md#3-order). Case: `parallel-joined`.
+Rules: [3.2](task-format.md#3-order), [3.3](task-format.md#3-order). Case: `parallel-joined`.
 
 Given
 
@@ -2850,7 +3587,7 @@ Then
 
 ### A claimed child leaves its siblings ready
 
-Rules: [3.3](github-workflow.md#3-order), [12.1](github-workflow.md#12-ready-tasks). Case: `parallel-one-claimed`.
+Rules: [3.3](task-format.md#3-order), [12.1](github-workflow.md#12-ready-tasks). Case: `parallel-one-claimed`.
 
 Given
 
@@ -2878,7 +3615,7 @@ Then
 
 ### A parallel group's children are ready together, in file order
 
-Rules: [3.2](github-workflow.md#3-order), [3.3](github-workflow.md#3-order), [13.1](github-workflow.md#13-next-task), [13.2](github-workflow.md#13-next-task). Case: `parallel-open`.
+Rules: [3.2](task-format.md#3-order), [3.3](task-format.md#3-order), [13.1](github-workflow.md#13-next-task), [13.2](github-workflow.md#13-next-task). Case: `parallel-open`.
 
 Given
 
@@ -2907,7 +3644,7 @@ Then
 
 ### A phase opens once every task above it is ticked
 
-Rules: [3.6](github-workflow.md#3-order). Case: `phase-done`.
+Rules: [3.6](task-format.md#3-order). Case: `phase-done`.
 
 Given
 
@@ -2934,7 +3671,7 @@ Then
 
 ### The first task of a phase waits for the phase above
 
-Rules: [3.6](github-workflow.md#3-order). Case: `phase-open`.
+Rules: [3.6](task-format.md#3-order). Case: `phase-open`.
 
 Given
 
@@ -2986,7 +3723,7 @@ Then
 
 ### A spec names the one repository it changes when the runner runs several
 
-Rules: [5.2](github-workflow.md#5-front-matter), [5.3](github-workflow.md#5-front-matter). Case: `repo-one-repository`.
+Rules: [5.2](task-format.md#5-front-matter), [5.3](task-format.md#5-front-matter). Case: `repo-one-repository`.
 
 Given
 
@@ -3189,7 +3926,7 @@ Then
 
 ### A task waits for the one above it
 
-Rules: [3.1](github-workflow.md#3-order), [12.1](github-workflow.md#12-ready-tasks), [15.1](github-workflow.md#15-claims). Case: `serial-list-next`.
+Rules: [3.1](task-format.md#3-order), [12.1](github-workflow.md#12-ready-tasks), [15.1](github-workflow.md#15-claims). Case: `serial-list-next`.
 
 Given
 
@@ -3215,9 +3952,38 @@ Then
 - The ready tasks are `parser/p-2`.
 - Probe `claim` is `{"branch":"avoozl/parser/p-2","base":"main","mergeBase":false}`.
 
+### A claim takes the run of serial leaves up to a group
+
+Rules: [23.1](github-workflow.md#23-serial-runs), [23.2](github-workflow.md#23-serial-runs). Case: `serial-run-members`.
+
+Given
+
+- The runner acts as `acme-alice`.
+- The default branch is `main`.
+- Origin holds the branches `main`.
+- The issue of spec `parser` is assigned to `acme-alice`.
+
+The tasks of `parser`:
+
+```markdown
+- [ ] `p-1` Read the token table
+- [ ] `p-2` Report unknown tokens
+- [ ] `p-3` Name the token file in each report
+- [ ] `p-4` Write reports (**PARALLEL**)
+```
+
+When
+
+- The runner answers `ready`, `run`.
+
+Then
+
+- The ready tasks are `parser/p-1`.
+- A claim of the first ready task takes the run `parser/p-1`, `parser/p-2`, `parser/p-3`. Avoozl does not pass this yet.
+
 ### A spec holds its tasks in tasks.md or one ## Tasks section, not both
 
-Rules: [1.2](github-workflow.md#1-spec-folders). Case: `single-file-both`.
+Rules: [1.2](task-format.md#1-spec-folders). Case: `single-file-both`.
 
 Given
 
@@ -3257,7 +4023,7 @@ Then
 
 ### A spec in one file keeps its tasks under ## Tasks
 
-Rules: [1.2](github-workflow.md#1-spec-folders), [3.6](github-workflow.md#3-order), [6.1](github-workflow.md#6-linked-specs), [18.1](github-workflow.md#18-done-tasks). Case: `single-file-spec`.
+Rules: [1.2](task-format.md#1-spec-folders), [3.6](task-format.md#3-order), [6.1](task-format.md#6-linked-specs), [18.1](github-workflow.md#18-done-tasks). Case: `single-file-spec`.
 
 Given
 
@@ -3292,7 +4058,7 @@ Then
 
 ### Subfolders, files that are not Markdown and symlinks are not part of a spec
 
-Rules: [1.3](github-workflow.md#1-spec-folders). Case: `spec-files-markdown-only`.
+Rules: [1.3](task-format.md#1-spec-folders). Case: `spec-files-markdown-only`.
 
 Given
 
@@ -3637,7 +4403,7 @@ Then
 
 ### A task ID is any code span in the ID grammar, and a bare ID is refused
 
-Rules: [2.1](github-workflow.md#2-tasks), [15.1](github-workflow.md#15-claims). Case: `task-id-forms`.
+Rules: [2.1](task-format.md#2-tasks), [15.1](github-workflow.md#15-claims). Case: `task-id-forms`.
 
 Given
 
@@ -3670,7 +4436,7 @@ Then
 
 ### Each broken rule is refused, and clean specs are not
 
-Rules: [2.2](github-workflow.md#2-tasks), [2.3](github-workflow.md#2-tasks), [2.4](github-workflow.md#2-tasks), [2.5](github-workflow.md#2-tasks), [3.2](github-workflow.md#3-order), [3.5](github-workflow.md#3-order), [4.2](github-workflow.md#4-manual-tasks), [5.1](github-workflow.md#5-front-matter). Case: `violations`.
+Rules: [2.2](task-format.md#2-tasks), [2.3](task-format.md#2-tasks), [2.4](task-format.md#2-tasks), [2.5](task-format.md#2-tasks), [3.2](task-format.md#3-order), [3.5](task-format.md#3-order), [4.2](task-format.md#4-manual-tasks), [5.1](task-format.md#5-front-matter). Case: `violations`.
 
 Given
 
@@ -3766,7 +4532,7 @@ Then
 
 ### A spec linked twice, or a spec group with sub-items, is refused
 
-Rules: [6.4](github-workflow.md#6-linked-specs). Case: `violations-links`.
+Rules: [6.4](task-format.md#6-linked-specs). Case: `violations-links`.
 
 Given
 
@@ -4004,6 +4770,7 @@ Then
 
 ### Rule 10.2
 
+- [A runner delivers nothing while the task's spec is stopped](#a-runner-delivers-nothing-while-the-tasks-spec-is-stopped)
 - [A holder of a stopped spec's task makes no push and does not land it](#a-holder-of-a-stopped-specs-task-makes-no-push-and-does-not-land-it)
 - [A stop on a parent spec's issue makes the linked tasks not ready](#a-stop-on-a-parent-specs-issue-makes-the-linked-tasks-not-ready)
 
@@ -4203,6 +4970,10 @@ Then
 - [An approved task text changes during a claim](#an-approved-task-text-changes-during-a-claim)
 - [An approved task text changes during a claim: another task's text changes](#an-approved-task-text-changes-during-a-claim-another-tasks-text-changes)
 
+### Rule 15.11
+
+- [A resume copies the run's Member blocks](#a-resume-copies-the-runs-member-blocks)
+
 ### Rule 16.1
 
 - [A base that moved is merged into the claim branch before the checks](#a-base-that-moved-is-merged-into-the-claim-branch-before-the-checks)
@@ -4330,3 +5101,63 @@ Then
 ### Rule 20.10
 
 - [A public repository gets no private name, path or host](#a-public-repository-gets-no-private-name-path-or-host)
+
+### Rule 21.1
+
+- [A writer's comment on a labeled issue goes to the task of that issue](#a-writers-comment-on-a-labeled-issue-goes-to-the-task-of-that-issue)
+- [A writer's comment on the task's pull request goes to the task](#a-writers-comment-on-the-tasks-pull-request-goes-to-the-task)
+- [A writer's line comment on the task's pull request goes to the task](#a-writers-line-comment-on-the-tasks-pull-request-goes-to-the-task)
+- [A writer's review on the task's pull request goes to the task](#a-writers-review-on-the-tasks-pull-request-goes-to-the-task)
+- [A spec issue comment that writes a task ID outside a code span goes to no worker](#a-spec-issue-comment-that-writes-a-task-id-outside-a-code-span-goes-to-no-worker)
+- [A spec issue comment that names a task in a code span goes to that task](#a-spec-issue-comment-that-names-a-task-in-a-code-span-goes-to-that-task)
+- [A spec issue comment that names a task of another spec goes to no worker](#a-spec-issue-comment-that-names-a-task-of-another-spec-goes-to-no-worker)
+- [A spec issue comment that names no task goes to no worker](#a-spec-issue-comment-that-names-no-task-goes-to-no-worker)
+
+### Rule 21.2
+
+- [A comment from a bot the repository lists is delivered](#a-comment-from-a-bot-the-repository-lists-is-delivered)
+- [A comment from a bot the repository does not list is shown and not delivered](#a-comment-from-a-bot-the-repository-does-not-list-is-shown-and-not-delivered)
+- [A comment the runner posted itself is neither delivered nor shown](#a-comment-the-runner-posted-itself-is-neither-delivered-nor-shown)
+- [A comment from an author with no write access is shown and not delivered](#a-comment-from-an-author-with-no-write-access-is-shown-and-not-delivered)
+- [A person whose login matches a listed bot is not counted as that bot](#a-person-whose-login-matches-a-listed-bot-is-not-counted-as-that-bot)
+
+### Rule 21.3
+
+- [A new lease copies the Feedback lines, so the new holder sends only later items](#a-new-lease-copies-the-feedback-lines-so-the-new-holder-sends-only-later-items)
+- [A Feedback line covers what is older than its window and what it lists, and the rest is delivered](#a-feedback-line-covers-what-is-older-than-its-window-and-what-it-lists-and-the-rest-is-delivered)
+- [A key is delivered once, however often the runner reads it](#a-key-is-delivered-once-however-often-the-runner-reads-it)
+
+### Rule 21.4
+
+- [A runner that does not hold the newest lease delivers nothing](#a-runner-that-does-not-hold-the-newest-lease-delivers-nothing)
+- [A runner delivers nothing while the task's spec is stopped](#a-runner-delivers-nothing-while-the-tasks-spec-is-stopped)
+
+### Rule 21.5
+
+- [A comment on a done task is shown and does not reopen it](#a-comment-on-a-done-task-is-shown-and-does-not-reopen-it)
+
+### Rule 21.6
+
+- [A comment that asks for more than the task makes one decision for a person and no spec change](#a-comment-that-asks-for-more-than-the-task-makes-one-decision-for-a-person-and-no-spec-change)
+
+### Rule 23.1
+
+- [A claim takes the run of serial leaves up to a group](#a-claim-takes-the-run-of-serial-leaves-up-to-a-group)
+
+### Rule 23.2
+
+- [A claim takes the run of serial leaves up to a group](#a-claim-takes-the-run-of-serial-leaves-up-to-a-group)
+
+### Rule 23.5
+
+- [A run takes one claim and one lease with a Member block per later member](#a-run-takes-one-claim-and-one-lease-with-a-member-block-per-later-member)
+- [A resume copies the run's Member blocks](#a-resume-copies-the-runs-member-blocks)
+
+### Rule 23.7
+
+- [A member ticked on the done branch mid-run holds the run](#a-member-ticked-on-the-done-branch-mid-run-holds-the-run)
+- [A member ticked on the done branch mid-run holds the run: no member is touched, so the run lands with every tick](#a-member-ticked-on-the-done-branch-mid-run-holds-the-run-no-member-is-touched-so-the-run-lands-with-every-tick)
+
+### Rule 23.10
+
+- [A blocked member with no commit shortens the run by a renewal](#a-blocked-member-with-no-commit-shortens-the-run-by-a-renewal)

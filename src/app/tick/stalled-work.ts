@@ -103,14 +103,17 @@ export function untakenStarts(store: Store, now = Date.now()) {
       executor?: string;
       state?: string;
       requestedAt?: string;
+      expired?: number;
       request?: { task?: string; role?: string };
     }>("session_requests")
     .filter(
       (row) =>
         row.kind === "start" &&
         row.executor === "kirocrew" &&
-        row.state === "pending" &&
-        now - Date.parse(row.requestedAt ?? "") > UNTAKEN_MS,
+        // Waiting too long, or claimed twice and dropped each time.
+        ((row.state === "pending" &&
+          now - Date.parse(row.requestedAt ?? "") > UNTAKEN_MS) ||
+          (row.state !== "bound" && (row.expired ?? 0) >= 2)),
     )
     .map(
       (row): UntakenStart => ({
