@@ -1,15 +1,15 @@
 ---
 name: avoozl-epic
-description: Set up Avoozl for an SDK or a laptop, drive an epic in this chat,
-  show a dependency graph, investigate slow builds, land approved fixes,
-  report progress and decisions, execute a task assignment, or draft a spec PR.
+description: Drive an Avoozl epic in this chat and watch its PR conversations.
+  Set up an SDK or laptop, show a dependency graph, investigate slow builds,
+  land approved fixes, report progress, execute an assignment or draft a spec PR.
 ---
 
 # Drive an Avoozl epic
 
-When asked to drive an epic, be its driver in the chat the user is talking
-to. Keep that epic here and delegate its coding assignments to workers when
-available.
+When asked to drive an epic, start watching it in this chat. Follow its PR
+conversations until the epic finishes or the user stops the watch. Delegate
+coding assignments to workers when available.
 
 For a first epic, lead the first chat update with what the team can ship.
 For example, "I can turn your SDK change into a spec PR. Merging it lets
@@ -50,8 +50,9 @@ validation available offline.
 
 For "what needs me?", "what landed?" or "what can I do?", run the read-only
 `status` command with the watch's options. Answer from its rows and final
-waits. If the refresh fails, say what you could verify. Continue an active
-watch on its existing schedule. For a single assignment or spec, go to
+waits. For "what needs me?", also check the epic's PR conversations. If
+the refresh fails, say what you could verify. Continue an active watch on
+its existing schedule. For a single assignment or spec, go to
 **Execute one assignment** or **Draft a spec**.
 
 For a graph or a visual progress update, run `avoozl graph SPEC` for the
@@ -84,6 +85,26 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   "show me the design PR", "land routine work when green" or "pause the
   epic". An offer leaves that choice with the user.
 
+## Watch the epic's PR conversations
+
+On startup, resume and every pass, refresh the open PRs for this epic.
+Use task `pullUrl`s, the integration and progress PRs, and any open spec
+PR for the epic. Read each PR in its own repository, even when its head
+and task phase are unchanged. Use `gh api --paginate` with each path
+under `repos/OWNER/REPO`.
+
+- `issues/NUMBER/comments` for the PR conversation.
+- `pulls/NUMBER/reviews` for submitted review bodies and decisions.
+- `pulls/NUMBER/comments` for inline comments and replies.
+
+On first sight of a PR, surface outstanding requests. Keep the comment and
+review IDs and their last handled versions in the host session so later
+wakes pick up new replies and edits once. Retry failed reads on the next
+wake. Send actionable feedback on this session's tasks to the worker
+already handling the PR. If the user owes an answer or review, link the
+specific comment or review in chat and explain what needs their decision.
+Use the approved task and its review and landing policy for any action.
+
 ## Act on each pass
 
 1. Run one `advance SPEC --session ID --json` at a time in the driver.
@@ -114,11 +135,12 @@ convert the SVG locally with the harness's image tools and attach the PNG.
    error, read status before retrying with the same session.
 5. When `done` is `true`, report the verified PRs and merge commits for
    that epic. Continue any separate fix the user asked you to land.
-   For unfinished work, use the harness to wake on worker completion, a
-   review or merge, or the earliest `phase.until` among unfinished rows and
-   final waits. If the harness cannot wake, tell the user when to check and
-   give the exact resume command, including the session ID and its options.
-   End the watch if the user stops it.
+   For unfinished work, schedule the next pass at the earliest `phase.until`
+   among unfinished rows and final waits. Wake sooner on worker completion,
+   a new epic PR, comment, review or merge when the host delivers events.
+   A host with a timer can sleep until the next check and continue in the
+   same session. If the host cannot wake or wait, give the next check time
+   and exact resume command, including the session ID and its options.
 
 ## Investigate and recover a slow loop
 

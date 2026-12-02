@@ -3,9 +3,7 @@
 Merge a Markdown spec PR to authorize an epic. Your coding harness uses
 Avoozl to claim ready tasks and learn which PRs have landed.
 
-> Use the `avoozl-epic` skill to drive `union-mapping` in this chat until it
-> lands. Delegate coding to workers. Land routine PRs when green and bring
-> design reviews to me.
+> Drive union-mapping.
 
 In the [SDK example](pilot/specs/union-mapping.md), a developer reviews a
 PR defining how Smithy unions map to the language. Once that PR lands, two
@@ -47,9 +45,9 @@ If "What needs me on `union-mapping`?" discovers missing setup, the chat
 offers to handle it and return to your question. See the
 [setup instructions](skill/avoozl-epic/references/setup.md).
 
-The slow-loop recovery and build-savings workflow described below was
-added after v0.2.3. To use it now, run these commands in an Avoozl
-checkout on `main`, replacing the path with your SDK checkout.
+PR conversation monitoring, slow-loop recovery and build-savings guidance
+were added after v0.2.3. To use them from source, run these commands in an
+Avoozl checkout, replacing the path with your SDK checkout.
 
 ```sh
 npm ci
@@ -72,10 +70,12 @@ node dist/cli.js setup --root /path/to/your/sdk
    gives each coding worker its own worktree. If the harness cannot delegate,
    the driver can execute a task itself.
 
-   Ask "what needs me?" or "what landed since I left?" at any time. The
-   driver reads fresh status for those answers. During the watch it links
-   new PRs and reports what each verified merge unlocked. When work stalls,
-   the driver inspects the affected PR or worker, acts within the approved
+   The driver links new epic PRs, reads comments, reviews and inline replies,
+   and sends task feedback to the worker. When a reviewer needs your
+   decision, the driver brings the question and its link to this chat.
+   You can also ask "what needs me?" or "what landed since I left?" at
+   any time. The driver reports what each verified merge unlocked. When
+   work stalls, it inspects the affected PR or worker, acts within the approved
    task, and checks whether the fix worked. It also looks for repeated work
    in successful builds. If frontend edits keep recompiling unchanged C
    dependencies, it can show the runs, estimate the time a cache would save
