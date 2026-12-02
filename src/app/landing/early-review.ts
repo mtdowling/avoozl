@@ -378,6 +378,38 @@ async function takeOne(
   });
 }
 
+// What the task drawer shows of a task's early review (PF12.6): its pull
+// request, who closed it, and each checkpoint's number, commit and state,
+// with a refused one's rules (place and rule, never the matched text). Null
+// when the task has none.
+export function earlyReviewShown(store: Store, taskId: string) {
+  const checkpoints = listCheckpoints(store, taskId),
+    pull = earlyPull(store, taskId);
+  if (!checkpoints.length && !pull) return null;
+  return {
+    pull: pull
+      ? {
+          number: pull.number,
+          url: pull.url ?? null,
+          closedBy: pull.closedAt ? (pull.closedBy ?? null) : undefined,
+          closed: Boolean(pull.closedAt),
+        }
+      : null,
+    checkpoints: checkpoints.map((row) => ({
+      number: row.number,
+      commit: row.commit,
+      state: row.state,
+      reason: row.reason,
+      ready: row.ready,
+      underway: row.underway,
+      criteria: row.criteria,
+      rules: (row.findings ?? []).map(findingLine),
+      error: row.error ?? null,
+      at: row.at,
+    })),
+  };
+}
+
 // The body a done task's early review pull request gets (D14): the newest
 // pushed checkpoint's text with "The task is done." and no acceptance marks,
 // and `current` after the marker kept. Null when the task has no pushed

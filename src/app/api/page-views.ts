@@ -50,6 +50,7 @@ import { linkSets } from "../tasks/scm-links.ts";
 import { epicRows } from "../epics/epic-rows.ts";
 import { taskLinks } from "../tasks/scm-links.ts";
 import { feedbackShown } from "../delivery/feedback-routing.ts";
+import { earlyReviewShown } from "../landing/early-review.ts";
 import type { Store } from "../store/store.ts";
 import type { Edge, Snapshot, Task } from "../../types.ts";
 import type { StoredRecord } from "../store/store.ts";
@@ -1750,6 +1751,8 @@ export function taskDetailView(
     links: taskLinks(store, id),
     // Each feedback item routed to the task, and what became of it (PF6).
     feedback: feedbackShown(store, (row) => row.taskId === id),
+    // Its early review pull request and checkpoints (PF12.6), or null.
+    earlyReview: earlyReviewShown(store, id),
   };
 }
 
