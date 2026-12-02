@@ -1,0 +1,39 @@
+{
+  "title": "A comment on a done task is shown and does not reopen it",
+  "rules": ["21.5"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main"
+  },
+  "origin": {
+    "branches": ["main"]
+  },
+  "writers": ["acme-bob"],
+  "feedback": {
+    "source": {
+      "kind": "pull",
+      "number": 41,
+      "task": "parser/p-2"
+    },
+    "items": [
+      {
+        "key": "comment:701",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:02:11Z",
+        "body": "Please check comment:701."
+      }
+    ],
+    "done": true
+  },
+  "expect": {
+    "deliver": {},
+    "show": [
+      {
+        "key": "comment:701",
+        "why": "after-done"
+      }
+    ],
+    "done": ["parser/p-2"]
+  }
+}

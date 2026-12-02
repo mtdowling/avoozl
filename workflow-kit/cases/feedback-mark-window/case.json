@@ -1,0 +1,56 @@
+{
+  "title": "A Feedback line covers what is older than its window and what it lists, and the rest is delivered",
+  "rules": ["21.3"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main"
+  },
+  "origin": {
+    "branches": ["main"]
+  },
+  "writers": ["acme-bob"],
+  "feedback": {
+    "source": {
+      "kind": "pull",
+      "number": 41,
+      "task": "parser/p-2"
+    },
+    "items": [
+      {
+        "key": "comment:511",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:00:00Z",
+        "body": "Please check comment:511."
+      },
+      {
+        "key": "comment:512",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:05:00Z",
+        "body": "Please check comment:512."
+      },
+      {
+        "key": "comment:513",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:06:00Z",
+        "body": "Please check comment:513."
+      },
+      {
+        "key": "comment:514",
+        "kind": "comment",
+        "author": "acme-bob",
+        "at": "2026-11-24T17:20:00Z",
+        "body": "Please check comment:514."
+      }
+    ],
+    "lease": ["pull 41 through 2026-11-24T17:12:00Z comment:512"]
+  },
+  "expect": {
+    "deliver": {
+      "parser/p-2": ["comment:513", "comment:514"]
+    },
+    "show": []
+  }
+}
