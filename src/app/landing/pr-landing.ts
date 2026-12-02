@@ -741,6 +741,7 @@ export async function landPullRequests(
           machine,
           configFile,
           store,
+          workspaceRoot,
           commitPrefix:
             typeof repository.commitPrefix === "string"
               ? repository.commitPrefix

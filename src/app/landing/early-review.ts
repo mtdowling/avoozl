@@ -378,6 +378,42 @@ async function takeOne(
   });
 }
 
+// The body a done task's early review pull request gets (D14): the newest
+// pushed checkpoint's text with "The task is done." and no acceptance marks,
+// and `current` after the marker kept. Null when the task has no pushed
+// checkpoint to write it from.
+export function doneBody(
+  store: Store,
+  taskId: string,
+  current: string | null,
+  workspaceRoot?: string | null,
+) {
+  const task = store.read().tasks.find((candidate) => candidate.id === taskId),
+    repository = task
+      ? store.get<Repository & { commitPrefix?: string }>(
+          "repositories",
+          taskRepository(task) || "",
+        )
+      : null,
+    worktree = store.get<{ branch?: string }>("task_worktrees", taskId),
+    row = listCheckpoints(store, taskId)
+      .filter((point) => point.state === "pushed" && point.reason === null)
+      .at(-1);
+  if (!task || !repository?.github || !worktree || !row) return null;
+  return earlyBody(
+    pullText(store, {
+      task,
+      github: repository.github,
+      worktree,
+      row,
+      workspaceRoot,
+      commitPrefix: repository.commitPrefix,
+      done: true,
+    }).input,
+    current,
+  );
+}
+
 // Each tick's step: push each task's newest pending checkpoint, then tell
 // each worker whose checkpoint was refused. A task whose lease this runner
 // does not hold, a full pacer or a GitHub error leaves its row `pending`.

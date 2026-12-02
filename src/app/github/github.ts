@@ -2379,6 +2379,28 @@ export class GitHubClient {
     });
   }
 
+  // When a pull request last left draft: the time of its newest
+  // ReadyForReviewEvent, or null when it never was a draft (D14).
+  async pullRequestReadyAt(value: RepoRef, number: number) {
+    const { owner, repo } =
+        typeof value === "string" ? parseRepository(value) : value,
+      data = await this.graphql<{
+        repository?: {
+          pullRequest?: {
+            timelineItems?: { nodes?: ({ createdAt?: string } | null)[] };
+          } | null;
+        } | null;
+      }>(
+        `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}}}}`,
+        { owner, repo, number },
+        "read when the pull request left draft",
+      );
+    return (
+      data?.repository?.pullRequest?.timelineItems?.nodes?.[0]?.createdAt ??
+      null
+    );
+  }
+
   // A draft pull request, by its node id, made ready for review: a person's
   // release of a pull request Avoozl opened as a draft (R119.3).
   async markPullRequestReadyForReview(nodeId: string) {

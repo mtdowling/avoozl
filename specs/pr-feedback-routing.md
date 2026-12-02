@@ -1152,7 +1152,7 @@ specs.
       - A closed early review pull request is not reopened or replaced, and the task shows who closed it
       - Every write is a `land` job through the pacer, and `updatePullRequest` is in the fake GitHub
       - `avoozl rebuild` restores the newest pushed checkpoint from the body
-    - [ ] `pf-6.4` Turn the early review pull request into the landing pull request [PF13] (§D14, §D15)
+    - [x] `pf-6.4` Turn the early review pull request into the landing pull request [PF13] (§D14, §D15)
       - Tests: a done task's landing entry takes its early review pull request, pushes the verified commit as a fast-forward, and edits the body to the done form
       - Under `draft` it stays a draft with one **Needs you** row, and `releaseDraft` releases it
       - Under `ready` Avoozl marks it ready and waits for a person to merge; under `auto` it marks it ready and merges guarded by the head
