@@ -84,7 +84,11 @@ import { claimsDue, refreshClaims, renewLeases } from "../workers/claims.ts";
 import { renewWaits } from "../delivery/lease-waits.ts";
 import { wakeWaiting } from "../delivery/wake.ts";
 import { quotaStep } from "../delivery/quota.ts";
-import { claimDispatches } from "../workers/runner.ts";
+import { claimDispatches, nextView } from "../workers/runner.ts";
+import { sessionState, stateContext } from "../delivery/worker-facts.ts";
+import type { Delivery } from "../delivery/delivery.ts";
+import type { RolesConfig } from "../agents/role-table.ts";
+import { epicControl, recordEpicNext } from "../epics/epic-controller.ts";
 import { readLabelFilters } from "../specs/label-filters.ts";
 import { readSpecAssignees } from "../specs/spec-assignee.ts";
 import { readLabeledIssues } from "../specs/labeled-issues.ts";
@@ -1274,6 +1278,67 @@ async function runTick(
       const dispatched = dispatch,
         messages = planned.messages;
       notices.push(...kirocrewDispatches(store, dispatched, folders));
+      // Each unfinished epic's one line (avoozl-delivery R6.7), read from the
+      // same starts and task rows this tick acted on.
+      if (script) {
+        const limits = { ...DELIVERY_DEFAULTS, ...(delivery ?? {}) },
+          context = stateContext(
+            limits,
+            (memory.value || {}) as RolesConfig,
+            configDirectory,
+          ),
+          control = epicControl(store, {
+            view: nextView(store, {
+              policy: { status: policy.status, delivery },
+              github: readGitHubPolicyOrNull(workspaceRoot),
+            }),
+            dispatched,
+            startsHeld: !delivery
+              ? {
+                  kind: "decision",
+                  text: "Delivery is not set up here, so nothing starts. Add a delivery block to .avoozl.json.",
+                }
+              : delivery.crewModeHeld
+                ? {
+                    kind: "decision",
+                    text: "Crew Mode runs this workspace's tasks. Start them from a Crew Mode chat.",
+                  }
+                : loop === null
+                  ? {
+                      kind: "decision",
+                      text: "This machine's loop is off, so nothing starts. Turn on Autopilot in Settings.",
+                    }
+                  : unobserved.length
+                    ? {
+                        kind: "wait",
+                        text: "Waiting for every open session to be read before starting anything.",
+                        event: "every open session read in the roster",
+                      }
+                    : !looping
+                      ? {
+                          kind: "wait",
+                          text: "Waiting for the loop's next pass.",
+                          event: "the loop's next pass",
+                        }
+                      : null,
+            outOfLoop,
+            stateOf: (slot) => {
+              const binding = bindings.find((b) => b.slot === slot);
+              return binding
+                ? sessionState(
+                    binding,
+                    store.get<Delivery>("task_deliveries", binding.taskId) ??
+                      undefined,
+                    true,
+                    context,
+                  )
+                : null;
+            },
+            now: Date.parse(at),
+          });
+        recordEpicNext(store, control.rows, Date.parse(at));
+        notices.push(...control.notices);
+      }
       const sends = messages.map((message) => ({
         ...message,
         executor:

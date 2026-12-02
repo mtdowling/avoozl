@@ -19,6 +19,13 @@ import type { Store } from "../store/store.ts";
 const META = "integrationSync";
 const DAY = 24 * 60 * 60 * 1000;
 const EVERY: Record<string, number> = { daily: DAY, weekly: 7 * DAY };
+
+// When the schedule next merges the default branch into one branch, or null
+// when its sync is off or has never run.
+export function nextSyncAt(store: Store, key: string, sync: string) {
+  const last = store.getMeta<SyncMeta>(META)?.entries?.[key]?.lastAt;
+  return last && EVERY[sync] ? last + EVERY[sync] : null;
+}
 const keyOf = (repository: string, branch: string) => `${repository}@${branch}`;
 
 type Plan = {

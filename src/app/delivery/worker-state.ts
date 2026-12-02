@@ -88,7 +88,8 @@ const MINUTE = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const ms = (value: string | undefined) => Date.parse(value ?? "") || 0;
 // The tick runs every minute, so its next run is the next whole minute.
-const nextTick = (now: number) => iso((Math.floor(now / MINUTE) + 1) * MINUTE);
+export const nextTick = (now: number) =>
+  iso((Math.floor(now / MINUTE) + 1) * MINUTE);
 
 function quotaState(
   quota: NonNullable<WorkerFacts["quota"]>,

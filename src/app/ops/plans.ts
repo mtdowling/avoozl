@@ -8,6 +8,7 @@ import {
   enforceSpec,
 } from "../content/content-rules.ts";
 import { epicsView } from "../epics/epics-view.ts";
+import { readEpicNext } from "../epics/epic-controller.ts";
 import { queuePublish } from "../specs/spec-publication.ts";
 import { crossPlanEpics, epicOfPlan } from "../epics/epics.ts";
 import { epicView, ownership, plansTableView } from "../api/page-views.ts";
@@ -109,6 +110,17 @@ export const entries = [
       // shortcut: the Release queue holds no rows since labels stopped
       // releasing work (TA11.1); drop the parameter with the queue card.
       return epicsView(this.store, { repositories: [] });
+    },
+  },
+
+  // Each unfinished epic's one next line, as the last tick wrote it.
+  {
+    name: "epics.next",
+    class: "observe",
+    github: "check-in",
+    policy: routed,
+    handler(this: Operations, {}: OperationCall) {
+      return readEpicNext(this.store);
     },
   },
 
