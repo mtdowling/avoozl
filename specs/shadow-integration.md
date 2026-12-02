@@ -44,50 +44,50 @@ PR comes from a branch in that repository.
 
 ### Requirement SI1: Name the final repository
 
-1. `integrations.<key>` SHALL accept `repository`, defaulting to the
+1. `integrations.<key>` MUST accept `repository`, defaulting to the
    destination's.
 2. When the repositories differ, the final and source branches MAY share a
    name.
-3. The integration's checks, reviews, landing and `shareTaskText` SHALL
+3. The integration's checks, reviews, landing and `shareTaskText` MUST
    govern the final PR.
 
 ### Requirement SI2: Check shared history
 
-1. Before the first claim in a shadow, a pass SHALL verify that the shadow
+1. Before the first claim in a shadow, a pass MUST verify that the shadow
    base contains a commit from the final base.
-2. Otherwise it SHALL claim nothing there and show a `configuration` row
+2. Otherwise it MUST claim nothing there and show a `configuration` row
    naming both repositories, such as `Start example/widget-sdk-next:main
    from example/widget-sdk:main.`
 
 ### Requirement SI3: Open the final PR
 
-1. From a fork, the pass SHALL open the PR from `<owner>:<base>`.
-2. From any other repository, it SHALL push the frozen head to
+1. From a fork, the pass MUST open the PR from `<owner>:<base>`.
+2. From any other repository, it MUST push the frozen head to
    `avoozl-final/<epic>/<key>` in the final repository and open the PR from
-   there. It SHALL move that branch only on a refreeze (SI5).
-3. A refused push SHALL show a `configuration` row naming the missing
+   there. It MUST move that branch only on a refreeze (SI5).
+3. A refused push MUST show a `configuration` row naming the missing
    permission.
-4. The PR body SHALL name the shadow repository, branch and frozen SHA, and
-   SHALL list task PRs only with `shareTaskText`.
+4. The PR body MUST name the shadow repository, branch and frozen SHA, and
+   MUST list task PRs only with `shareTaskText`.
 
 ### Requirement SI4: Verify the landing
 
-1. The final PR head SHALL equal the frozen head.
-2. A merge commit descending from the frozen head SHALL verify.
-3. A squash or rebase merge SHALL verify when the PR head was up to date
+1. The final PR head MUST equal the frozen head.
+2. A merge commit descending from the frozen head MUST verify.
+3. A squash or rebase merge MUST verify when the PR head was up to date
    with the base and the merged tree equals the frozen tree.
-4. Any other merge SHALL show a `conflict` row naming both commits.
-5. The `waits` row and artifact SHALL give the shadow as `source` and the
+4. Any other merge MUST show a `conflict` row naming both commits.
+5. The `waits` row and artifact MUST give the shadow as `source` and the
    final repository as `repository`.
 
 ### Requirement SI5: Follow a moving base
 
-1. When the final base moves ahead of the PR, the row SHALL show
+1. When the final base moves ahead of the PR, the row MUST show
    `base-update`, such as `Merge example/widget-sdk:main into
    example/widget-sdk-next:main.`
-2. The pass SHALL refreeze and update the PR when every new first-parent
+2. The pass MUST refreeze and update the PR when every new first-parent
    commit on the shadow base merges in commits from the final base.
-3. Any other new commit on the shadow base SHALL keep the `conflict` row.
+3. Any other new commit on the shadow base MUST keep the `conflict` row.
 
 ## Design
 
