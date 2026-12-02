@@ -12,6 +12,9 @@ import {
   specHash,
 } from "../specs/spec-plans.ts";
 import { rankReady } from "../specs/ranking.ts";
+import { scheduleReady } from "../specs/spec-scheduler.ts";
+import { congestedFrom } from "../delivery/landing-congestion.ts";
+import type { Snapshot, Task } from "../../types.ts";
 import { assigneeHolds, readSpecAssignees } from "../specs/spec-assignee.ts";
 import type { Store } from "../store/store.ts";
 import {
@@ -60,13 +63,14 @@ import {
   roleOf,
   STOPPER,
 } from "./workflow-kit-github.ts";
+import { type EarlyCase, earlyProbes } from "./workflow-kit-early.ts";
 import { type FeedbackCase, feedbackProbes } from "./workflow-kit-feedback.ts";
 import type { World } from "./workflow-kit-world.ts";
 
 type Files = Record<string, string>;
 // A case as its case.json reads, for the fields this adapter and the
 // scenario runner use (workflow-kit/README.md documents each).
-export interface KitCase extends Case, GitHubCase, FeedbackCase {
+export interface KitCase extends Case, GitHubCase, FeedbackCase, EarlyCase {
   runner: {
     login: string;
     defaultBranch: string;
@@ -822,6 +826,39 @@ async function feedback(testCase: KitCase, specs: Specs) {
   });
 }
 
+// Rule 12.3: the ready tasks Avoozl defers because their repository's queue
+// is full, and the ones it takes claims from, in rank order. A spec's
+// repository is its front matter's `repo`; `queues` counts each repository's
+// finished patches that wait, and `queueLimit` is the runner's limit.
+function deferral(
+  testCase: KitCase & {
+    queues?: Record<string, number>;
+    queueLimit?: number;
+  },
+  specs: Specs,
+  list: string[],
+) {
+  const congested = congestedFrom(
+    new Map(
+      Object.entries(testCase.queues ?? {}).map(([id, size]) => [id, { size }]),
+    ),
+    testCase.queueLimit ?? 0,
+  );
+  const tasks = list.map((id) => ({
+      id,
+      repository:
+        /^repo:\s*(\S+)/m.exec(
+          specs[id.split("/")[0]]?.["tasks.md"] ?? "",
+        )?.[1] ?? null,
+    })),
+    { order, deferred } = scheduleReady({
+      data: { tasks, edges: [] } as unknown as Snapshot,
+      candidates: tasks as unknown as Task[],
+      congested,
+    });
+  return { waiting: list.filter((id) => deferred.has(id)), taking: order };
+}
+
 export async function avoozl(read: Case) {
   // The case.json shape is the kit's contract; the reader keeps it as JSON.
   const testCase = read as KitCase,
@@ -835,10 +872,12 @@ export async function avoozl(read: Case) {
     "claim" in testCase.expect ||
     testCase.expect.claimEach
   ) {
-    const list = await ready(testCase, specs);
+    const list = await ready(testCase, specs),
+      { waiting, taking } = deferral(testCase, specs, list);
     got.ready = list;
+    if (testCase.expect.waiting) got.waiting = waiting;
     if ("claim" in testCase.expect)
-      got.claim = await claim(testCase, specs, list);
+      got.claim = await claim(testCase, specs, taking);
     // Rule 23.1: the run a claim of the first ready task takes. Avoozl
     // claims that task alone until it picks run members.
     if (testCase.expect.run) got.run = list.slice(0, 1);
@@ -879,6 +918,7 @@ export async function avoozl(read: Case) {
   if (testCase.expect.reviewOutput)
     got.reviewOutput = await reviewOutput(testCase);
   if (testCase.feedback) Object.assign(got, await feedback(testCase, specs));
+  if (testCase.early) Object.assign(got, await earlyProbes(testCase));
   if (testCase.expect.groupTicks)
     got.groupTicks = Object.fromEntries(
       Object.entries(specs).map(([name, files]) => [

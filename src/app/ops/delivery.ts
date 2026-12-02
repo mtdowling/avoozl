@@ -16,6 +16,7 @@ import {
   requireIntegrationBranch,
 } from "../epics/integration-branch.ts";
 import { integrationView, landBranch } from "../epics/integration-head.ts";
+import { assertPersonSetsEarlyReview } from "../landing/landing-config.ts";
 import { landingView } from "../landing/landing-view.ts";
 import { approveMerge, releaseDraft } from "../landing/landing-pulls.ts";
 import { loadLayeredConfig } from "../settings/layered-config.ts";
@@ -244,12 +245,17 @@ export const entries = [
       // `engine`: this machine's {update}. Checked before anything is
       // written.
       const { loop, engine, ...workspace } = input ?? {};
+      if (workspace.landingEarlyReview !== undefined)
+        assertPersonSetsEarlyReview(context);
       if (loop !== undefined && loop !== null)
         validateLoop(loop, "This machine's config");
       if (engine !== undefined) validateEngine(engine, "This machine's config");
-      const written = ["delivery", "turnOn", "landingPr"].some(
-        (key) => workspace[key] !== undefined,
-      )
+      const written = [
+        "delivery",
+        "turnOn",
+        "landingPr",
+        "landingEarlyReview",
+      ].some((key) => workspace[key] !== undefined)
         ? this.settingsFile().updateDeliverySettings(workspace)
         : this.settingsFile().readDeliverySettings();
       if (loop !== undefined)

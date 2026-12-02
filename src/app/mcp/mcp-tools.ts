@@ -247,6 +247,10 @@ const tools: Record<string, GroupedTool> = {
         "epics.view",
         "epics, specs and phases: gate, release count and held reasons, and specs not on GitHub yet",
       ],
+      epics_next: [
+        "epics.next",
+        "each unfinished epic's one next line: an action taken, an awaited event with its recheck time, or a decision and who owns it",
+      ],
       release_queue: [
         "radar.releasequeue",
         "the Release queue, empty since labels stopped releasing work",

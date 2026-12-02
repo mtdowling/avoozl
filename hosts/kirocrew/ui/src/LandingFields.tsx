@@ -20,6 +20,7 @@ import {
 import { ErrorText } from './ui/ErrorText'
 import { Hint } from './ui/Hint'
 import { Stack } from './ui/Stack'
+import { Switch } from './ui/Switch'
 import { Box } from './ui/Box'
 
 function Line(props: { id: string; label: string; value: string; fallback: string; raw: string; onChange: (value: string) => void; type?: string; unit?: string; help?: string }) {
@@ -106,6 +107,44 @@ export function PrModeFields({ id, repository, set }: Part) {
         </ErrorText>
       )}
     </Stack>
+  )
+}
+
+// landing.earlyReview (PF9): coworkers can review a task's pull request while
+// the task is in flight. `disabled` names a repository that does not land by
+// pull request. `note` says where an unset value comes from.
+export const EARLY_REVIEW_HINT = "Coworkers can review a task's pull request while it is in flight."
+export const EARLY_REVIEW_OFF_LINE = 'Used only when this repository lands by pull request.'
+export function EarlyReviewSwitch(props: { id: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean; note?: string }) {
+  return (
+    <Stack id={props.id} gap={1}>
+      <Switch
+        label="Open the pull request early"
+        size="sm"
+        align="start"
+        checked={props.checked}
+        disabled={props.disabled}
+        onChange={props.onChange}
+        describedBy={`${props.id}-hint`}
+      >
+        <span>Open the pull request early (landing.earlyReview)</span>
+      </Switch>
+      <Hint as="p" size="xs" id={`${props.id}-hint`}>
+        {EARLY_REVIEW_HINT} {props.disabled ? EARLY_REVIEW_OFF_LINE : props.note}
+      </Hint>
+    </Stack>
+  )
+}
+
+export function EarlyReviewFields({ id, repository, set }: Part) {
+  return (
+    <EarlyReviewSwitch
+      id={`${id}-early-review`}
+      checked={repository.earlyReview === 'true'}
+      disabled={repository.landingMode !== 'pr'}
+      note={repository.earlyReview ? undefined : "Not set on this repository: uses the workspace's landing.earlyReview, else off."}
+      onChange={(on) => set({ earlyReview: on ? 'true' : 'false' })}
+    />
   )
 }
 

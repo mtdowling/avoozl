@@ -47,6 +47,7 @@ test("Avoozl's own repository keeps pr, draft pull requests, squash and 2 rounds
     method: "squash",
     mergeBatch: "auto",
     commitPrefix: "",
+    earlyReview: false,
     maxAttempts: 2,
     conflictMode: "fix",
   });
@@ -88,4 +89,26 @@ test("the block is validated, and 0 tries asks at once", () => {
     entry({ landing: { method: "merge", pr: "auto" } }),
   );
   assert.deepEqual(normalizeGitHubPolicy(once).repositories, once.repositories);
+});
+
+test("earlyReview reads the repository, then the workspace, then false", () => {
+  const entry = (earlyReview?: boolean) => ({
+    landing: { earlyReview: true },
+    github: {
+      repositories: {
+        "o/app": { landing: earlyReview === undefined ? {} : { earlyReview } },
+      },
+    },
+  });
+  assert.equal(landingSettings(entry(), "o/app").earlyReview, true);
+  assert.equal(landingSettings(entry(false), "o/app").earlyReview, false);
+  assert.equal(landingSettings(entry(true), "o/other").earlyReview, true);
+  assert.equal(landingSettings({}, "o/app").earlyReview, false);
+  assert.throws(
+    () =>
+      normalizeGitHubPolicy({
+        repositories: { "o/app": { landing: { earlyReview: "yes" } } },
+      }),
+    /earlyReview must be true or false/,
+  );
 });

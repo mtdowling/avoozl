@@ -31,6 +31,7 @@ import {
   startNowIds,
 } from "../delivery/delivery.ts";
 import type { Closure, Delivery, Finding } from "../delivery/delivery.ts";
+import { workerState } from "../delivery/worker-state.ts";
 import {
   quotaState,
   sessionState,
@@ -48,8 +49,10 @@ import { crossPlanEpics, epicOfPlan, taskEpic } from "../epics/epics.ts";
 import { fail } from "../store/store.ts";
 import { linkSets } from "../tasks/scm-links.ts";
 import { epicRows } from "../epics/epic-rows.ts";
+import { epicNextOf } from "../epics/epic-controller.ts";
 import { taskLinks } from "../tasks/scm-links.ts";
 import { feedbackShown } from "../delivery/feedback-routing.ts";
+import { earlyReviewShown } from "../landing/early-review.ts";
 import type { Store } from "../store/store.ts";
 import type { Edge, Snapshot, Task } from "../../types.ts";
 import type { StoredRecord } from "../store/store.ts";
@@ -301,6 +304,18 @@ function statusWithoutSession(
     !live.has(task.id) &&
     !claimed.has(task.id)
     ? task.status
+    : null;
+}
+
+// A task in a timed wait with no live session (stalled-workers §D10): its
+// worker state, which In flight shows as one row with Wake now. The wait
+// state reads no setting, so the defaults stand in for the limits.
+function waitingState(rows: DeliveryRow[] | undefined, live: boolean) {
+  const wait = rows?.find((row) => row.state === "waiting")?.wait as
+    | Delivery["wait"]
+    | undefined;
+  return wait && !live
+    ? workerState({ wait, hold: wait.hold }, DELIVERY_DEFAULTS, Date.now())
     : null;
 }
 
@@ -776,6 +791,8 @@ export function epicView(
     // Lifecycle rows, derived from member state (R102.12).
     rows: epicRows(store, data, files),
     progress: { done, total },
+    // The controller's line for this epic from the last tick.
+    next: epicNextOf(store, id)?.next ?? null,
     complete: list.length > 0 && list.every((item) => item.status === "done"),
     decisions: list.flatMap((item) =>
       item.decisions.map((d) => ({ ...d, plan: item.plan })),
@@ -1161,6 +1178,7 @@ export function deliveryView(
       deliveries: deliveries.get(id) || [],
       rounds: (deliveries.get(id) || []).flatMap(reviewRounds),
       worktrees: worktrees.get(id) || [],
+      waiting: waitingState(deliveries.get(id), live.has(id)),
       links: taskLinkSets[id] ?? null,
       needsYou: needsYou(task),
       // The $spent / $cap chip (§4.17).
@@ -1750,6 +1768,8 @@ export function taskDetailView(
     links: taskLinks(store, id),
     // Each feedback item routed to the task, and what became of it (PF6).
     feedback: feedbackShown(store, (row) => row.taskId === id),
+    // Its early review pull request and checkpoints (PF12.6), or null.
+    earlyReview: earlyReviewShown(store, id),
   };
 }
 

@@ -114,7 +114,9 @@ block in `.avoozl.json` counts only when the machine file sets none:
 
 A task starts only on a free lane of its role. Each lane session carries a
 fixed header, such as `avoozl lane · my-workspace · worker 2` or
-`avoozl lane · my-workspace · reviewer`. In Kiro Crew every lane chat of a
+`avoozl lane · my-workspace · reviewer`. A task that is deferred or archived
+gives up its lane on the next tick, and so does a line fix task, which is
+deferred when its stop closes. In Kiro Crew every lane chat of a
 workspace sits in the sidebar folder **Avoozl › my-workspace**, with no
 project directory: each brief names its worktree. Each tick keeps a lane
 chat's title and trust mode, so a lane never waits on a tool approval.
@@ -274,6 +276,63 @@ A review session gets the same time box. When it expires with no verdict,
 Avoozl ends that review and opens a new one, whether or not it can read the
 session, since a review changes no code. A worker is never replaced this way.
 
+### Timed waits
+
+A worker that must wait on something outside the repository, such as a
+hardware test result, reports a timed wait from its worktree:
+
+```sh
+avoozl runner report task-1 wait --until 2026-11-24T14:00:00-06:00 --text "Check the hardware test result after 2 p.m."
+```
+
+A `process` child writes the same in its result file:
+
+```json
+{
+  "state": "waiting",
+  "text": "Check the hardware test result after 2 p.m.",
+  "until": "2026-11-24T14:00:00-06:00"
+}
+```
+
+The time needs a zone, must be in the future, and may be at most
+`delivery.waitMaxHours` ahead. The reason may be at most 300 characters. Avoozl refuses
+any other wait and says why. A wait ends the attempt as `waiting`, which
+counts against no retry or continue bound, and the lane takes other work once
+the session has ended.
+
+The task keeps its claim branch and lease. Avoozl writes the wait into the
+lease commit after the claim's own lines, and copies both lines on every
+renewal until the wake:
+
+```text
+Lease parser/p-2 generation 1
+
+Start: 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
+Task: Report unknown tokens
+Done: An unknown token is reported with its line and column
+Wait: 2026-11-24T20:00:00Z
+Reason: Check the hardware test result after 2 p.m.
+```
+
+`Wait` is in UTC. The pre-push content rules check the `Reason` line, because
+the lease commit is pushed. `avoozl rebuild` reads the wait back from the
+newest lease commit.
+
+In flight shows the task as one row, **Waiting**, with its reason and wake
+time. At the wake time, or when you press **Wake now** or run
+`avoozl wake task-1`, the next tick opens one new attempt in the same worktree.
+Its brief quotes the wait reason and the last report as data. Only a person
+wakes a task: the same call over MCP or from an agent session is refused.
+
+A wake waits while the task is held: its spec is stopped, the line is stopped,
+Autopilot is off, the spec changed since the lease or is not approved, or its
+spec issue is assigned to someone else. It also waits while the planner would
+start nothing for the task: a label filter holds its spec, the task is
+deferred or not ready, this machine's server loop does not run it, or GitHub
+is not reachable this tick to drop the lease's wait lines. The row then reads
+**Waiting, held** and names the hold.
+
 ### Quota limits
 
 A worker that hits its harness's usage limit is not a failed attempt. The
@@ -399,6 +458,29 @@ counts as approval. `reviewers: []` turns review off for the workspace or, under
 reviewer with review roles of your own, each with an `id`, `focus`, `agent`
 and `distinctFrom` rule.
 
+### Busy repositories
+
+Patches that wait together fall behind a base that keeps moving, and each
+one then needs a merge and another round of checks. Avoozl keeps that queue
+short. When a repository holds `landingQueueLimit` finished patches that wait
+on checks, review or landing, it starts no new work there. Its ready leaves
+stay in **Ready** and show why they wait. Other repositories keep starting
+work, and the tick starts again in the busy one when a patch lands.
+
+```json
+{
+  "delivery": {
+    "landingQueueLimit": 3
+  }
+}
+```
+
+The default is 3, and 0 turns the limit off. A repository's check runs go to
+the patch nearest landing first: a run on a head that landing merged the base
+into, then the patch with the most approvals on its commit, then the oldest
+run. `avoozl take` is your own order and ignores the limit.
+[Workflow 12.3](github-workflow.md#12-ready-tasks) holds the rule.
+
 ### Taking a task by hand
 
 `avoozl take TASK` holds one task for you while the tick runs the rest. It
@@ -412,6 +494,33 @@ avoozl runner report 1.2 done
 Commit in the worktree, then report, and Avoozl runs the checks.
 `avoozl take TASK --release` gives the task back. It refuses while the
 worktree has uncommitted changes, unless you add `--discard` to drop them.
+
+### Each epic's next step
+
+One runner serves every epic in a workspace from shared worker and reviewer lanes, with no driver chat per epic. Each tick gives every unfinished epic one **Next** line:
+
+- an action the tick took, such as `Started the worker for Task a4.`;
+- a wait, with the event it awaits and when Avoozl looks again;
+- a decision, with the person who owns it.
+
+`avoozl status` lists the lines under `epics`, `plans_github epics_next` returns them, and the epic's progress view shows its line.
+
+```json
+{
+  "epic": "rewrite",
+  "title": "Rewrite",
+  "landed": 3,
+  "total": 4,
+  "next": {
+    "kind": "wait",
+    "text": "Waiting for the worker on Task a4.",
+    "event": "the worker's report on Task a4",
+    "recheckAt": "2026-12-02T00:01:00.000Z"
+  }
+}
+```
+
+When every task has landed and the integration branch head is green and accepted, the line says `Ready for your merge` and names the head, and Avoozl sends one notice for it. Avoozl never merges the branch: approve the head in Needs you, then merge it on GitHub.
 
 ### Serial runs
 
@@ -513,6 +622,142 @@ When the base moves, only the task at the head of the landing queue merges it
 in and runs its checks again. A task behind the head keeps its checked commit,
 and a task checked later joins the queue as it is. Each merges the base in
 when it reaches the head, so one base move costs one new round of checks.
+
+### Early review
+
+Early review opens a task's pull request at the worker's first checkpoint, so
+coworkers can read the work while the task is in flight. It is off by default
+and applies only to a repository that lands in `pr` mode.
+
+```json
+{
+  "github": {
+    "repositories": {
+      "owner/repo": {
+        "landing": {
+          "pr": "ready",
+          "earlyReview": true
+        }
+      }
+    }
+  }
+}
+```
+
+Set `landing.earlyReview` for the workspace at the top of `.avoozl.json`, or
+for one repository, which wins. **Settings › Autopilot** shows the workspace's
+as **Open the pull request early**, and a repository's **Landing** tab shows
+its own. Only a person changes it. Settings disables the toggle in a
+repository that does not land by pull request. See the
+[glossary](glossary.md#draft-early-review) for why `draft` in `landing.pr` and
+the early review pull request are different things.
+
+A worker reports a checkpoint when a part of the work is ready to look at.
+Committing alone is not a checkpoint, and the worker never pushes.
+
+| Worker | Reports a checkpoint with |
+| --- | --- |
+| Chat | `plans_report` with `kind` `checkpoint`, or `avoozl runner report TASK checkpoint --commit SHA --checkpoint FILE` |
+| `process` child | `{"state": "checkpoint", "checkpoint": {...}}` in `.avoozl/result.json` |
+
+`FILE` and the `checkpoint` object hold what is ready to inspect, what is
+still underway and the positions of the task's acceptance bullets the
+checkpoint covers.
+
+```json
+{
+  "ready": "The tokenizer reports unknown tokens with their line and column.",
+  "underway": "Recovery after an unknown token.",
+  "criteria": [
+    1
+  ]
+}
+```
+
+A checkpoint does not end the attempt. Avoozl refuses one when the repository
+has no early review, when the task's delivery is not running, when the commit
+is not in the task's history from its start commit, when the commit is the
+last checkpoint's, or when a criterion is not a position of the acceptance. A
+`process` child is resumed after its checkpoint is taken.
+
+Each tick, a runner that holds the task's newest lease takes the newest
+pending checkpoint. A burst of checkpoints costs one push and one pull
+request write.
+
+1. Avoozl checks the pull request's title and body under the content rules.
+2. It pushes the commit to the claim branch as a fast-forward, after the
+   privacy scan and the content rules pass over what the remote lacks.
+3. It opens one draft pull request to the repository's base branch, or edits
+   the body of the one it opened.
+
+A checkpoint that fails a check pushes nothing, opens nothing and edits
+nothing, and the pull request stays at the last checkpoint that passed. The
+worker gets one message at its next safe turn naming each file and line or
+commit and the rule, never the matched text. The task's drawer lists each
+checkpoint with its commit and state, and a refused one with its rules.
+
+The body says what is ready, what is underway and the approved acceptance,
+with the lines the checkpoint covers marked `Ready`. It ends with one hidden
+`<!-- avoozl:posted -->` marker, and a person's text after the marker stays on
+every edit.
+
+```markdown
+Early review of `parser/p-2`: Report unknown tokens.
+Checkpoint 2, commit 3f2a1c9d0e7b. The task is in progress.
+
+Ready to inspect:
+The tokenizer reports unknown tokens with their line and column.
+
+Still underway:
+Recovery after an unknown token.
+
+Review against the approved acceptance:
+- Ready: An unknown token is reported with its line and column
+- Underway: Parsing continues after an unknown token
+
+Comments by writers reach the task's worker.
+<!-- avoozl:posted -->
+```
+
+Comments on the pull request reach the task's worker under the
+[feedback routing rules](github-workflow.md#21-feedback-routing). A review
+written on a checkpoint's commit names that checkpoint. While the task is in
+flight, Avoozl never marks the pull request ready, merges it or queues it for
+landing. A person who closes it ends early review for the task: Avoozl keeps
+pushing checkpoints to the claim branch, opens no other pull request, and the
+task shows who closed it.
+
+When the task is done and verified, the same pull request lands. Avoozl pushes
+the verified commit as a fast-forward and rewrites the body to say the task is
+done. Then `landing.pr` decides the rest.
+
+| `landing.pr` | The early review pull request at done |
+| --- | --- |
+| `draft` | Stays a draft until a person releases it |
+| `ready` | Avoozl marks it ready, and a person merges it |
+| `auto` | Avoozl marks it ready, and merges it guarded by the head |
+
+Landing counts a required check only from a run on the exact head that began
+after the pull request left draft. A check GitHub reports as skipped from a
+draft push counts as not run, so the pull request waits for the run that
+leaving draft starts.
+
+A repository that does not want full CI on each checkpoint guards its jobs on
+the draft state and listens for the ready event.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+jobs:
+  test:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+```
+
+A repository without the guard runs its CI on each checkpoint. A check that
+fails on an early review push does not go back to the worker while the task is
+in flight, because Avoozl's own checks run when the worker reports done.
 
 ### Merge batches
 

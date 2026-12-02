@@ -1231,6 +1231,9 @@ export class RepositorySettings {
       landingPr: record(file.value.landing)
         ? (file.value.landing.pr ?? null)
         : null,
+      landingEarlyReview: record(file.value.landing)
+        ? (file.value.landing.earlyReview ?? null)
+        : null,
       delivery: Object.fromEntries(
         DELIVERY_FORM_KEYS.filter((key) => key in delivery).map((key) => [
           key,
@@ -1248,22 +1251,29 @@ export class RepositorySettings {
     expectedHash,
     turnOn,
     landingPr,
+    landingEarlyReview,
   }: {
     delivery?: unknown;
     expectedHash?: unknown;
     turnOn?: unknown;
     landingPr?: unknown;
+    landingEarlyReview?: unknown;
   } = {}): ReturnType<RepositorySettings["readDeliverySettings"]> {
     const before = this.readFile();
     if (expectedHash !== before.hash)
       fail("Avoozl configuration changed; reload before saving.", 409);
-    if (landingPr !== undefined) {
-      if (landingPr !== null && !PR_MODES.some((mode) => mode === landingPr))
+    if (landingPr !== undefined || landingEarlyReview !== undefined) {
+      if (landingPr != null && !PR_MODES.some((mode) => mode === landingPr))
         fail("landing.pr must be draft, ready or auto.");
+      if (landingEarlyReview != null && typeof landingEarlyReview !== "boolean")
+        fail("landing.earlyReview must be true or false.");
       const value = this.updateValue(before),
         landing = { ...(record(value.landing) ? value.landing : {}) };
       if (landingPr === null) delete landing.pr;
-      else landing.pr = landingPr;
+      else if (landingPr !== undefined) landing.pr = landingPr;
+      if (landingEarlyReview === null) delete landing.earlyReview;
+      else if (landingEarlyReview !== undefined)
+        landing.earlyReview = landingEarlyReview;
       if (Object.keys(landing).length) value.landing = landing;
       else delete value.landing;
       this.write(value, { expectedHash: before.hash });

@@ -3,6 +3,8 @@
 // person marks them done or reopens them, and Flow counts their wait as a
 // person's.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { Operations } from "../../api/operations.ts";
 import { fixture } from "../../test/fixtures.ts";
@@ -11,6 +13,8 @@ import { readyCandidates } from "../../delivery/delivery.ts";
 import { flowView } from "../../flow/flow.ts";
 import { temporaryDirectory } from "../../test/temporary.ts";
 import { withStatus } from "../../test/refusal.ts";
+import { withWorkLock } from "../../git/git.ts";
+import { WORKSPACE_LOCK } from "../../tick/tick.ts";
 import {
   found,
   type GraphNode,
@@ -236,6 +240,169 @@ test("a manual leaf is marked done or reopened, by an agent tool too; either cho
     choice: "done",
   });
   assert.deepEqual(ready(), ["sdk.3"]);
+});
+
+// Set manualTasks in this test's machine config, a fresh XDG folder, so
+// beforeDone comes from the global file as it must.
+function machineManualTasks(t: TestContext, manualTasks: unknown) {
+  const previous = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = temporaryDirectory("avoozl-manual-xdg-");
+  t.after(() => {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previous;
+  });
+  const dir = path.join(process.env.XDG_CONFIG_HOME, "avoozl");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "config.json"),
+    JSON.stringify({ version: 1, manualTasks }),
+  );
+}
+
+// A workspace whose review's blocker has finished, with a beforeDone script
+// that writes `marker` when it runs.
+async function reviewWaiting(
+  t: TestContext,
+  source: (marker: string) => string,
+  extra: Record<string, unknown> = {},
+) {
+  const opened = workspace(t),
+    marker = path.join(opened.root, "manual-command-ran"),
+    script = path.join(opened.root, "before-done.ts");
+  fs.writeFileSync(script, source(marker));
+  machineManualTasks(t, {
+    beforeDone: { run: [process.execPath, script], ...extra },
+  });
+  await approve(opened.ops);
+  opened.store.mutate("finish 1", (data) => {
+    found(data.tasks.find((task: Task) => task.id === "sdk.1")).status =
+      "accepted";
+  });
+  return { ...opened, marker };
+}
+
+const MARK = (marker: string) =>
+  `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(marker)}, "ran\\n");\n`;
+
+const manualDone = (store: Workspace["store"]) =>
+  found(store.read().tasks.find((task: Task) => task.id === "sdk.2"))
+    .manualDone;
+
+type Workspace = ReturnType<typeof workspace>;
+
+test("a beforeDone command holds dependents until it succeeds", async (t) => {
+  const { root, store, ops } = workspace(t),
+    output = path.join(root, "manual-command.jsonl"),
+    allowed = path.join(root, "approval-recorded"),
+    script = path.join(root, "record-approval.ts");
+  fs.writeFileSync(
+    script,
+    [
+      'import fs from "node:fs";',
+      `fs.appendFileSync(${JSON.stringify(output)}, JSON.stringify({`,
+      "  argv: process.argv.slice(2),",
+      "  task: process.env.AVOOZL_TASK,",
+      "  workspace: process.env.AVOOZL_WORKSPACE,",
+      '}) + "\\n");',
+      `if (!fs.existsSync(${JSON.stringify(allowed)})) process.exit(17);`,
+      "",
+    ].join("\n"),
+  );
+  machineManualTasks(t, {
+    beforeDone: { run: [process.execPath, script], timeoutSeconds: 10 },
+  });
+  await approve(ops);
+  store.mutate("finish 1", (data) => {
+    found(data.tasks.find((task: Task) => task.id === "sdk.1")).status =
+      "accepted";
+  });
+  const ready = () => ours(readyCandidates(store));
+  await assert.rejects(
+    ops.execute("task.manual.complete", {
+      taskId: "sdk.2",
+      choice: "done",
+    }),
+    /manualTasks\.beforeDone failed.*exit 17/,
+  );
+  assert.equal(manualDone(store), undefined);
+  assert.deepEqual(ready(), []);
+  fs.writeFileSync(allowed, "yes\n");
+  await ops.execute("task.manual.complete", {
+    taskId: "sdk.2",
+    choice: "done",
+  });
+  assert.deepEqual(ready(), ["sdk.3"]);
+  const calls = fs
+    .readFileSync(output, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const call = { argv: ["sdk.2"], task: "sdk.2", workspace: root };
+  assert.deepEqual(calls, [call, call]);
+});
+
+for (const choice of ["skipped", "refused"])
+  test(`${choice} does not run a beforeDone command`, async (t) => {
+    const { store, ops, marker } = await reviewWaiting(t, MARK);
+    await ops.execute("task.manual.complete", { taskId: "sdk.2", choice });
+    assert.equal(fs.existsSync(marker), false);
+    assert.equal(found(manualDone(store)).choice, choice);
+  });
+
+test("a beforeDone command that times out leaves the review open", async (t) => {
+  const { store, ops } = await reviewWaiting(
+    t,
+    () => "setTimeout(() => {}, 30000);\n",
+    { timeoutSeconds: 1 },
+  );
+  await assert.rejects(
+    ops.execute("task.manual.complete", { taskId: "sdk.2", choice: "done" }),
+    /manualTasks\.beforeDone failed for sdk\.2 \((signal \w+|could not start or timed out)\)/,
+  );
+  assert.equal(manualDone(store), undefined);
+  assert.deepEqual(ours(readyCandidates(store)), []);
+});
+
+test("Done with no beforeDone is recorded while a tick holds the lock", async (t) => {
+  const { store, ops } = workspace(t);
+  await approve(ops);
+  store.mutate("finish 1", (data) => {
+    found(data.tasks.find((task: Task) => task.id === "sdk.1")).status =
+      "accepted";
+  });
+  await withWorkLock(store, WORKSPACE_LOCK, () =>
+    ops.execute("task.manual.complete", { taskId: "sdk.2", choice: "done" }),
+  );
+  assert.equal(found(manualDone(store)).choice, "done");
+});
+
+test("Done with a beforeDone says a tick is running when one holds the lock", async (t) => {
+  const { store, ops, marker } = await reviewWaiting(t, MARK);
+  await assert.rejects(
+    withWorkLock(store, WORKSPACE_LOCK, () =>
+      ops.execute("task.manual.complete", { taskId: "sdk.2", choice: "done" }),
+    ),
+    (error: Error & { status?: number }) =>
+      /A tick is running/.test(error.message) && error.status === 409,
+  );
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(manualDone(store), undefined);
+});
+
+test("a repository .avoozl.json that sets manualTasks is refused", async (t) => {
+  const { root, ops, marker } = await reviewWaiting(t, MARK);
+  fs.writeFileSync(
+    path.join(root, ".avoozl.json"),
+    JSON.stringify({
+      version: 1,
+      manualTasks: { beforeDone: { run: ["./tools/record-approval"] } },
+    }),
+  );
+  await assert.rejects(
+    ops.execute("task.manual.complete", { taskId: "sdk.2", choice: "done" }),
+    /manualTasks is set in .*\.avoozl\.json\. Put it in .*config\.json\./,
+  );
+  assert.equal(fs.existsSync(marker), false);
 });
 
 test("a refused manual leaf holds its dependents until it is reopened", async (t) => {

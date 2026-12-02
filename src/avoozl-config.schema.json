@@ -59,6 +59,35 @@
     "conversations": {
       "$ref": "#/$defs/conversations"
     },
+    "manualTasks": {
+      "type": "object",
+      "description": "Machine-local behavior for manual tasks. Set only in the global config.json; a repository .avoozl.json that sets it is refused.",
+      "additionalProperties": false,
+      "properties": {
+        "beforeDone": {
+          "type": "object",
+          "description": "A shell-free command Avoozl runs before it marks a manual task Done. It runs from the workspace root with the task ID appended. A nonzero exit leaves the task open.",
+          "required": ["run"],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "default": 120
+            }
+          }
+        }
+      }
+    },
     "repositories": {
       "description": "Machine-local registered repositories keyed by a stable repository ID.",
       "type": "object",
@@ -125,6 +154,11 @@
           "enum": ["draft", "ready", "auto"],
           "default": "draft",
           "description": "The workspace default for pr landing. draft: open as a draft; a person marks it ready and merges. ready: open ready for review; a person merges. auto: open ready; Avoozl merges once checks pass on the exact head. A repository's landing.pr wins."
+        },
+        "earlyReview": {
+          "type": "boolean",
+          "default": false,
+          "description": "The workspace default for early review: open a task's pull request as a GitHub draft at the worker's first checkpoint, so coworkers can review it while the task is in flight. Used only in a repository that lands in pr mode. A repository's landing.earlyReview wins. Only a person sets it."
         },
         "unionPaths": {
           "type": "array",
@@ -365,6 +399,13 @@
           "minimum": 5,
           "maximum": 1440,
           "default": 60
+        },
+        "landingQueueLimit": {
+          "description": "Finished patches waiting on checks, review or landing in one repository at which Avoozl starts no new work there. Ready leaves stay ready and show why they wait. 0 turns the limit off.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "default": 3
         },
         "paceLeadMinutes": {
           "description": "The median lead time, in minutes, over the last 10 finished tasks above which Avoozl raises one Needs you row and one notice naming the slowest stage, and starts one retro. A first-pass rate under 50% raises it too.",
@@ -1305,6 +1346,10 @@
               "enum": ["squash", "merge"],
               "default": "squash",
               "description": "How a pull request merges."
+            },
+            "earlyReview": {
+              "type": "boolean",
+              "description": "Open a task's pull request early, as a GitHub draft at the worker's first checkpoint. Used only when this repository lands in pr mode. Unset reads the workspace's landing.earlyReview, else false. Only a person sets it."
             },
             "commitPrefix": {
               "type": "string",

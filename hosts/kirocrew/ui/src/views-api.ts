@@ -294,6 +294,9 @@ export interface DeliveryItem extends TaskOwner {
   quota?: WorkerState | null
   rounds?: ReviewRound[]
   worktrees: Record<string, unknown>[]
+  // A timed wait with no live session (stalled-workers §D10): In flight
+  // shows it as one row with Wake now.
+  waiting?: WorkerState | null
   // Branch, pull request, checks and landed commit from stored records
   // (R92.1-R92.3); older backends omit it.
   links?: TaskLinks | null
@@ -451,6 +454,11 @@ export interface ContentReport {
   at: string | null
 }
 
+export type EpicNext =
+  | { kind: 'action'; text: string }
+  | { kind: 'wait'; text: string; event: string; recheckAt: string }
+  | { kind: 'decision'; text: string; owner: string; link?: string }
+
 // One epic (epic.get, Requirement 59.10): its goal, what done means, and
 // each member plan with computed progress. Writes nothing.
 export interface EpicView {
@@ -460,6 +468,8 @@ export interface EpicView {
   goal: string | null
   done: string | null
   progress: { done: number; total: number }
+  // The tick's one line for this epic: what it did, what it awaits, or who must decide.
+  next: EpicNext | null
   complete: boolean
   members: {
     plan: string
@@ -575,6 +585,8 @@ export function viewsClient(api: AppApi) {
       run<{ pr: number; commit: string }>('landing.merge', at, workspaceId),
     // Retry a delivery waiting on a decision, dismissing the named findings.
     retry: (workspaceId: string, taskId: string, dismiss: { finding: string; reason: string }[] = []) => run<unknown>('delivery.retry', { taskId, dismiss }, workspaceId),
+    // Wake now (stalled-workers SW6.7): a person's; the next tick wakes it.
+    wake: (workspaceId: string, taskId: string) => run<{ taskId: string; wokenAt: string }>('delivery.wake', { taskId }, workspaceId),
     // Stop and fall back (stalled-workers SW7.7): a person's; the quota step
     // opens the fallback once a later status read confirms the stop.
     fallBack: (workspaceId: string, taskId: string) => run<unknown>('delivery.fallBack', { taskId }, workspaceId),

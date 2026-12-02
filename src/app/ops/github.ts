@@ -8,6 +8,7 @@ import {
 import {
   normalizeGitHubPolicy,
   policySection,
+  readGitHubPolicyOrNull,
   requireDefaultBranches,
 } from "../github/github-policy.ts";
 import {
@@ -15,6 +16,7 @@ import {
   type SetupInput,
   machineIdentity,
 } from "../github/github-sync.ts";
+import { assertPersonSetsEarlyReview } from "../landing/landing-config.ts";
 import { fail } from "../store/store.ts";
 import { routed, audited, destructive } from "../api/operation-policy.ts";
 import type { OperationCall, Operations } from "../api/operations.ts";
@@ -179,8 +181,15 @@ export const entries = [
     class: "protect",
     github: "check-in",
     policy: audited,
-    async handler(this: Operations, { input }: OperationCall) {
-      const policy = normalizeGitHubPolicy(policySection(input.github));
+    async handler(this: Operations, { input, context }: OperationCall) {
+      const policy = normalizeGitHubPolicy(policySection(input.github)),
+        before = readGitHubPolicyOrNull(this.workspaceRoot);
+      for (const [id, entry] of Object.entries(policy.repositories))
+        if (
+          entry.landing.earlyReview !==
+          (before?.repositories[id]?.landing.earlyReview ?? null)
+        )
+          assertPersonSetsEarlyReview(context);
       if (this.github?.available?.())
         await requireDefaultBranches(policy, this.github);
       this.settingsFile().updateGitHubSettings(input);

@@ -1,0 +1,38 @@
+{
+  "title": "A later checkpoint pushes a fast-forward and edits the same pull request without marking it ready",
+  "rules": ["22.3", "22.4"],
+  "runner": {
+    "login": "acme-alice",
+    "defaultBranch": "main"
+  },
+  "origin": {
+    "branches": ["main"]
+  },
+  "early": {
+    "checkpoints": [
+      {
+        "commit": "c1",
+        "ready": "The tokenizer reports unknown tokens with their line and column.",
+        "criteria": [1],
+        "taken": true
+      },
+      {
+        "commit": "c2",
+        "ready": "Parsing continues after an unknown token.",
+        "criteria": [1, 2]
+      }
+    ]
+  },
+  "expect": {
+    "earlyPush": [
+      {
+        "commit": "c2",
+        "fastForward": true
+      }
+    ],
+    "earlyOpen": [],
+    "earlyEdit": ["c2"],
+    "earlyReady": false,
+    "earlyRefuse": []
+  }
+}

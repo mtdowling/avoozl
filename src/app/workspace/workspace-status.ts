@@ -7,6 +7,7 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { WorkspaceConfig } from "../settings/config.ts";
 import type { Task } from "../../types.ts";
+import { readEpicNextFile } from "../epics/epic-controller.ts";
 
 // One workspace as the machine catalog lists it.
 interface CatalogWorkspace {
@@ -134,6 +135,8 @@ function contents(database: string) {
           : null,
       },
       heldPulls,
+      // Each unfinished epic's next line, as the last tick wrote it.
+      epics: readEpicNextFile(database).rows,
       counts: {
         tasks: Object.values(byStatus).reduce((sum, n) => sum + n, 0),
         tasksByStatus: byStatus,

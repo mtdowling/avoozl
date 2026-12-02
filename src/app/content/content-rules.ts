@@ -2438,6 +2438,12 @@ const GITHUB_WRITES: Record<string, (args: unknown[]) => WriteShape> = {
     text: [fieldOf(args[1], "title"), fieldOf(args[1], "body")],
     extra: [fieldOf(args[1], "head"), fieldOf(args[1], "base")],
   }),
+  // An early review pull request's body, edited in place; its own text and
+  // marker are already Avoozl's, so it takes no POSTS change.
+  updatePullRequest: (args: unknown[]) => ({
+    number: args[1],
+    text: [fieldOf(args[2], "body")],
+  }),
   // Writes whose only text is a ref name, a commit message or a check
   // summary (R102.7). The target names a hash, never the text.
   createBranch: (args: unknown[]) => ({

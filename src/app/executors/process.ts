@@ -114,6 +114,8 @@ interface ProcessResult {
   output?: string;
   outputValue?: unknown;
   feedback?: unknown[];
+  // A checkpoint result's ready, underway and criteria (§D11).
+  checkpoint?: unknown;
 }
 // The operation a finished session reports through.
 type ReportOps = {
@@ -713,6 +715,7 @@ export function withChildOutput(
 // comes before this read. A verdict role's report fields come from the
 // file's `report`, which session.report checks as it does plans_report.
 const VERDICT_FIELDS = ["verdict", "findings", "closures", "text"];
+export const CHECKPOINT_TAKEN = "Checkpoint taken. Keep working on the task.";
 export const NOTHING_COMMITTED =
   "The worker reported done, but nothing was committed: the worktree has no change since its base. Make the change with your file tools, check the files are there, then report done.";
 
@@ -841,6 +844,48 @@ export async function finishProcessSession(
       },
       "wait report",
     );
+  // A checkpoint (PF10): recorded at HEAD, and the child is resumed with one
+  // line, so it goes on with the task (D11).
+  if (result.state === "checkpoint") {
+    let say = CHECKPOINT_TAKEN;
+    let row = null as { number?: number } | null;
+    try {
+      const reported = (await ops.execute(
+        "session.report",
+        {
+          taskId: binding.taskId,
+          kind: "checkpoint",
+          ...fieldsOf(result.checkpoint),
+          commit: await head(),
+        },
+        undefined,
+        asSession(),
+      )) as { checkpoint?: { number?: number } };
+      row = reported.checkpoint ?? null;
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if (status !== 400 && status !== 409) throw error;
+      say = `Checkpoint refused: ${messageOf(error)} Keep working on the task.`;
+    }
+    if (store) {
+      const held = store.get<SessionBinding>("session_bindings", binding.slot);
+      if (held)
+        store.put("session_bindings", { ...held, awaitingResume: true });
+      enqueueSessionRequests(store, {
+        sends: [
+          {
+            id: `send:checkpoint:${binding.taskId}:${row?.number ?? `refused:${await head()}`}`,
+            executor: PROCESS_EXECUTOR,
+            slot: binding.slot,
+            task: binding.taskId,
+            role: binding.role ?? "worker",
+            text: say,
+          },
+        ],
+      });
+    }
+    return row;
+  }
   const commit = result.state === "done" ? await head() : null;
   // A write worker's done with nothing committed since its base is refused,
   // as a runner's is: it is recorded blocked

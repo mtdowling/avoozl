@@ -1,6 +1,6 @@
 // `landing` settings from .avoozl.json (Requirement 87.6). Kept apart from
 // landing-conflicts.mjs so the config loader pulls in no delivery code.
-import type { Store } from "../store/store.ts";
+import { fail, type Store } from "../store/store.ts";
 
 export const DEFAULT_CONFLICT_ROUNDS = 2;
 // What a conflict with the base does (R87.6): `fix` sends it to the task's
@@ -21,6 +21,7 @@ interface LandingBlock {
   method?: string;
   mergeBatch?: unknown;
   commitPrefix?: string;
+  earlyReview?: boolean;
 }
 // The parts of the configuration these settings read.
 export interface LandingConfig {
@@ -34,7 +35,7 @@ export interface LandingConfig {
     >;
   };
   // validateLandingConfig checks unionPaths is a list of paths.
-  landing?: { pr?: string; unionPaths?: string[] };
+  landing?: { pr?: string; earlyReview?: boolean; unionPaths?: string[] };
   repositories?: Record<string, unknown>;
   machine?: unknown;
 }
@@ -44,6 +45,8 @@ interface RepositoryRow {
   github?: string | null;
   landing?: string;
   commitPrefix?: string;
+  // True when early review is on and the repository lands by pull request.
+  earlyReview?: boolean;
   [key: string]: unknown;
 }
 
@@ -53,6 +56,7 @@ interface RepositoryRow {
 // {mode, pr, method, mergeBatch, commitPrefix, maxAttempts, conflictMode};
 // `mode` is null when nothing sets it.
 // `pr` is the repository's landing.pr, then the workspace's, then draft.
+// `earlyReview` reads the same way and ends at false (PF9.1).
 export function landingSettings(
   config: LandingConfig | null | undefined,
   github: string,
@@ -66,9 +70,19 @@ export function landingSettings(
     method: block.method ?? "squash",
     mergeBatch: block.mergeBatch ?? "auto",
     commitPrefix: block.commitPrefix ?? "",
+    earlyReview: block.earlyReview ?? config?.landing?.earlyReview ?? false,
     maxAttempts: entry?.conflicts?.maxAttempts ?? DEFAULT_CONFLICT_ROUNDS,
     conflictMode: entry?.conflicts?.mode ?? "fix",
   };
+}
+
+// `landing.earlyReview` opens a task's pull request before the task is done,
+// so only a person sets it: an agent, MCP or the tick is refused (PF9.2).
+export function assertPersonSetsEarlyReview(
+  context: { caller?: unknown; mcp?: boolean; person?: boolean } = {},
+) {
+  if (context.caller || context.mcp || context.person !== true)
+    fail("Only a person sets landing.earlyReview.", 403);
 }
 
 // A commit subject that follows the repository's `landing.commitPrefix`
@@ -93,19 +107,34 @@ export function applyLandingModes(
           ? config?.github?.repositories?.[repository.github]?.landing
           : null
       ) as LandingBlock | null | undefined,
+      // Early review reaches the row when the repository lands by pull
+      // request and the setting is on (PF9.3), so reports and briefs read it
+      // from the repository.
       mode =
         block?.mode && LANDING_MODES.includes(block.mode)
           ? block.mode
           : repository.landing,
-      commitPrefix = block ? block.commitPrefix || undefined : undefined;
-    if (!block) continue;
-    if (repository.landing === mode && repository.commitPrefix === commitPrefix)
+      earlyReview =
+        mode === "pr" &&
+        Boolean(repository.github) &&
+        landingSettings(config, String(repository.github), repository)
+          .earlyReview === true;
+    const commitPrefix = block
+      ? block.commitPrefix || undefined
+      : repository.commitPrefix;
+    if (
+      repository.landing === mode &&
+      repository.commitPrefix === (commitPrefix || undefined) &&
+      (repository.earlyReview === true) === earlyReview &&
+      (earlyReview || repository.earlyReview === undefined)
+    )
       continue;
-    const { commitPrefix: _old, ...rest } = repository,
+    const { commitPrefix: _old, earlyReview: _early, ...rest } = repository,
       next = {
         ...rest,
         landing: mode,
         ...(commitPrefix ? { commitPrefix } : {}),
+        ...(earlyReview ? { earlyReview } : {}),
       };
     store.put("repositories", next);
     changed.push(next);
@@ -133,7 +162,6 @@ export function applyRunnerSettings(
     for (const key of RUNNER_KEYS)
       if (isRecord(entry[key])) next[key] = structuredClone(entry[key]);
       else delete next[key];
-    if (JSON.stringify(next) === JSON.stringify(repository)) continue;
     store.put("repositories", next);
     changed.push(next);
   }
@@ -157,6 +185,9 @@ export function validateLandingConfig(
   const pr = config?.landing?.pr;
   if (pr !== undefined && !PR_MODES.includes(pr))
     throw Error(`landing.pr must be draft, ready or auto (${repo})`);
+  const early = config?.landing?.earlyReview;
+  if (early !== undefined && typeof early !== "boolean")
+    throw Error(`landing.earlyReview must be true or false (${repo})`);
   const machine = config?.machine;
   if (machine !== undefined && !isRecord(machine))
     throw Error(`machine must be an object (${glob})`);
@@ -186,4 +217,8 @@ export function assertNoMachineKeys(
   // A sink's URL may hold a secret, so sinks live only on the machine.
   if (value?.notifications !== undefined)
     throw Error(`notifications is set in ${file}. Put it in ${globalFile}.`);
+  // beforeDone runs a command on this machine, outside any sandbox, so only
+  // its owner sets it.
+  if (value?.manualTasks !== undefined)
+    throw Error(`manualTasks is set in ${file}. Put it in ${globalFile}.`);
 }

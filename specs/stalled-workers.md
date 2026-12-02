@@ -820,7 +820,7 @@ specs.
   - `workflow-kit/cases/claim-wait-renewed` passes: a renewed lease with a `Wait:` line is not stale and a second runner's resume stops
   - `workflow-kit/cases/claim-wait-stale` passes: the same lease left past the stale hours is taken over with a takeover commit
   - `docs/github-workflow.md` section 15 says a runner may add lines after `Done` and other runners ignore them, and the scenarios page is regenerated
-- [ ] `stall-5.5` Show and test the waiting states [SW1.6, SW9.1] (§D10, §D12)
+- [x] `stall-5.5` Show and test the waiting states [SW1.6, SW9.1] (§D10, §D12)
   - In flight shows one row for a waiting task with no live session, with **Wake now** on `waiting` and `wait-held` rows
   - `worker-state.test.ts` reaches `waiting` and `wait-held` for each hold, reads their text, and asserts the tick wakes the task only when no hold applies
   - `docs/delivery.md` has a "Timed waits" section with the report command and the lease lines

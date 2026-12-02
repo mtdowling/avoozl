@@ -123,3 +123,50 @@ test("a settled gone binding is closed only when nothing will resume it", (t) =>
   for (const id of ["vanished", "fresh", "responder"])
     assert.equal(get(id)?.status, "gone", id);
 });
+
+test("a deferred or archived task's session is closed, so its lane is free", (t) => {
+  // Nearby input: a running task's session stays open.
+  const { store } = fixture(t),
+    [running, deferred, archived] = ["running", "deferred", "archived"];
+  store.mutate("three tasks", (data) => {
+    const base = data.tasks[0];
+    data.tasks.push(
+      { ...base, id: running, status: "planned" },
+      // A line fix task is deferred when its stop closes.
+      { ...base, id: deferred, status: "deferred" },
+      {
+        ...base,
+        id: archived,
+        status: "planned",
+        archivedAt: "2026-11-30T00:00:00.000Z",
+      },
+    );
+  });
+  for (const id of [running, deferred, archived]) {
+    store.put("task_deliveries", { id, taskId: id, state: "running" });
+    store.put("session_bindings", {
+      id: `lane-${id}`,
+      slot: `lane-${id}`,
+      taskId: id,
+      role: "worker",
+      attempt: 1,
+      source: "tick",
+      status: "idle",
+      boundAt: "2026-11-30T11:00:00.000Z",
+    });
+  }
+  assert.deepEqual(closeStaleBindings(store, store.read(), NOW).sort(), [
+    "lane-archived",
+    "lane-deferred",
+  ]);
+  const closed = store.get<SessionBinding & { closedFor?: string }>(
+    "session_bindings",
+    "lane-deferred",
+  );
+  assert.equal(closed?.status, "closed");
+  assert.equal(closed?.closedFor, "task-set-aside");
+  assert.equal(
+    store.get<SessionBinding>("session_bindings", "lane-running")?.status,
+    "idle",
+  );
+});

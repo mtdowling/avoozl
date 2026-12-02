@@ -314,9 +314,13 @@ export async function pushHead(
     configFile,
   });
   if (hits.length)
-    fail(
-      `The content scan refused this push, nothing was pushed: rule ${[...new Set(hits.map((hit) => hit.rule))].join(", ")} in ${[...new Set(hits.map((hit) => hit.target))].slice(0, 5).join(", ")}.`,
-      422,
+    throw Object.assign(
+      Error(
+        `The content scan refused this push, nothing was pushed: rule ${[...new Set(hits.map((hit) => hit.rule))].join(", ")} in ${[...new Set(hits.map((hit) => hit.target))].slice(0, 5).join(", ")}.`,
+      ),
+      // Where each rule matched, never the text, for the one that tells a
+      // worker (early review).
+      { status: 422, hits },
     );
   // Throws 422 naming the rule, never the text, on a match.
   if (store)

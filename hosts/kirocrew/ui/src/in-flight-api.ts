@@ -95,6 +95,8 @@ export interface InFlight {
   remote?: RemoteWorker
   // A worker start queued and not bound yet.
   starting?: boolean
+  // A task in a timed wait with no live session (stalled-workers §D10).
+  waiting?: WorkerState
   // The worker's state and words (stalled-workers §D3, §D10).
   worker?: WorkerState
   // A task in a quota limit with no live session: no chat to open.
@@ -237,6 +239,22 @@ function startingRow(item: DeliveryItem, links: TaskLinks | null): InFlight {
   }
 }
 
+// A task in a timed wait with no live session: one row with its state, so
+// Wake now has a place (stalled-workers §D10).
+function waitingRow(item: DeliveryItem, waiting: WorkerState, links: TaskLinks | null): InFlight {
+  const attempt = item.sessions.filter((s) => s.role === 'worker').length
+  return {
+    ...startingRow(item, links),
+    slot: `waiting:${item.id}`,
+    attempt,
+    lastAt: waiting.since,
+    status: waiting.state,
+    session: { slot: '', role: 'worker', attempt, title: null, status: waiting.state, statusAt: waiting.since, boundAt: null, link: null },
+    starting: false,
+    waiting,
+  }
+}
+
 // A task in a quota limit with no live session: one row with its state.
 function quotaRow(item: DeliveryItem, worker: WorkerState, links: TaskLinks | null): InFlight {
   const attempt = item.sessions.filter((s) => s.role === 'worker').length
@@ -276,7 +294,8 @@ export function summarize(input: {
   const counts: Record<NodeState, number> = { ready: 0, running: 0, waiting: 0, 'needs-you': 0, done: 0, deferred: 0, draft: 0 }
   // Running counts the same thing In flight lists: an open task with a live
   // session. A task drawn running with none needs the owner instead.
-  const liveTasks = new Set((allDelivery ?? []).filter((item) => !item.complete && item.sessions.some((s) => !ended(s))).map((item) => item.id))
+  // A waiting task's ended chat is not live, as In flight's waiting row says.
+  const liveTasks = new Set((allDelivery ?? []).filter((item) => !item.complete && !item.waiting && item.sessions.some((s) => !ended(s))).map((item) => item.id))
   for (const task of leaves) {
     const state = nodeState(task)
     counts[state === 'done' ? 'done' : liveTasks.has(task.id) ? 'running' : state === 'running' ? 'needs-you' : state] += 1
@@ -312,8 +331,9 @@ export function summarize(input: {
       href: issueHref(item),
     })
 
+  // A waiting task's ended chat gives way to its one waiting row.
   const running = (allDelivery ?? [])
-    .filter((item) => !item.complete)
+    .filter((item) => !item.complete && !item.waiting)
     .map((item) => ({ id: item.id, title: item.title, sessions: item.sessions.filter((s) => !ended(s)) }))
     .filter((item) => item.sessions.length > 0)
 
@@ -348,6 +368,7 @@ export function summarize(input: {
     .concat(
       (allDelivery ?? []).filter((item) => !item.complete && item.starting && !item.sessions.some((s) => !ended(s))).map((item) => startingRow(item, linksOf.get(item.id) ?? null)),
     )
+    .concat((allDelivery ?? []).flatMap((item) => (!item.complete && item.waiting ? [waitingRow(item, item.waiting, linksOf.get(item.id) ?? null)] : [])))
     .concat((allDelivery ?? []).flatMap((item) => (!item.complete && item.quota ? [quotaRow(item, item.quota, linksOf.get(item.id) ?? null)] : [])))
     .sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''))
 

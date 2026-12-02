@@ -21,6 +21,7 @@ import { feedbackHead, SEND_MAX_CHARS } from "../sessions/session-send.ts";
 import type { Store } from "../store/store.ts";
 import type { Notice } from "../tick/notifications.ts";
 import { claimOf } from "../workers/claims.ts";
+import { type Checkpoint, listCheckpoints } from "./checkpoints.ts";
 import {
   asksForcePush,
   briefAllowed,
@@ -48,8 +49,18 @@ export const CUT = "... cut, read it at the link";
 
 // An item's header lines: its key, kind, author and role, where a line
 // comment sits, and its link.
-function itemHeader(row: FeedbackRow) {
-  const commit = row.commit ? `on commit ${row.commit.slice(0, 12)}` : null,
+function itemHeader(
+  row: FeedbackRow,
+  checkpoints: Pick<Checkpoint, "number" | "commit">[],
+) {
+  // A review written on a checkpoint's commit names the checkpoint, so the
+  // worker knows which state the reviewer saw (PF13.7).
+  const at = row.commit
+      ? checkpoints.find((point) => point.commit.startsWith(row.commit ?? "-"))
+      : null,
+    commit = row.commit
+      ? `on ${at ? `checkpoint ${at.number}, ` : ""}commit ${row.commit.slice(0, 12)}`
+      : null,
     state = row.reviewState
       ? ` (${row.reviewState.toLowerCase().replace(/_/g, " ")})`
       : "";
@@ -100,6 +111,7 @@ export function feedbackMessage(
   items: FeedbackRow[],
   finish: string,
   max = SEND_MAX_CHARS,
+  checkpoints: Pick<Checkpoint, "number" | "commit">[] = [],
 ) {
   // Pull requests first, then issues, each source's items oldest first.
   const rows = [...items].sort(
@@ -123,7 +135,7 @@ export function feedbackMessage(
         "keep the current behavior and report it as a scope conflict.",
         ...rows.flatMap((row, index) => [
           "",
-          ...itemHeader(row),
+          ...itemHeader(row, checkpoints),
           fenced(bodies[index], fences[index]),
         ]),
         "",
@@ -309,6 +321,8 @@ export function planFeedbackRounds(
             taskId,
             sent,
             `${answerHow(executor)}\n${roundFinish({ executor }) ?? ""}`,
+            undefined,
+            listCheckpoints(store, taskId),
           );
       if (action === "hold") continue;
       const live = action === "send" ? (binding as Worker) : null,

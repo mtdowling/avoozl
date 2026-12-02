@@ -333,17 +333,26 @@ export function drainCheckRuns(store: Store, options: DrainOptions = {}) {
   return pass;
 }
 
-// A run on the head an approved task's landing merged its base into: only
-// these checks stand between it and landing, so it goes first. Run in
-// arrival order, a landing's run waited behind first checks until the base
-// moved again and the merge had to be checked anew.
-const landing = (store: Store, run: CheckRun) =>
-  Boolean(
-    run.taskId &&
-      store
-        .get<{ rebases?: { to?: unknown }[] }>("task_deliveries", run.taskId)
-        ?.rebases?.some((r) => r?.to === run.commit),
+// How near a queued run's patch is to landing: a run on the head an approved
+// task's landing merged its base into goes first, since only these checks
+// stand between it and landing and it waited behind first checks until the
+// base moved again. Then the patch with the most approvals on the commit it
+// runs, so a congested repository lands what is nearest done first.
+const BEFORE_ALL = 1_000_000;
+export const nearness = (store: Store, run: CheckRun) => {
+  const delivery = run.taskId
+    ? store.get<{
+        rebases?: { to?: unknown }[];
+        verifications?: { commit?: string; outcome?: string }[];
+      }>("task_deliveries", run.taskId)
+    : null;
+  return (
+    (delivery?.rebases?.some((r) => r?.to === run.commit) ? BEFORE_ALL : 0) +
+    (delivery?.verifications ?? []).filter(
+      (v) => v.commit === run.commit && v.outcome === "accepted",
+    ).length
   );
+};
 
 async function drainRepository(
   store: Store,
@@ -369,7 +378,7 @@ async function drainRepository(
             )
             .sort(
               (a, b) =>
-                Number(landing(store, b)) - Number(landing(store, a)) ||
+                nearness(store, b) - nearness(store, a) ||
                 (a.queuedAt < b.queuedAt ? -1 : 1),
             )[0];
           if (!next) {
