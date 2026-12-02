@@ -289,6 +289,21 @@ console.log(JSON.stringify(replies[path]));
     realpathSync(join(claude, "SKILL.md")),
     realpathSync(ready.skill),
   );
+  const buildGuide = join(codex, "references/build-savings.md");
+  rmSync(buildGuide);
+  const fromCheckout = JSON.parse(
+    execFileSync(
+      process.execPath,
+      ["dist/cli.js", "setup", "--root", tracker, "--json"],
+      { env, encoding: "utf8" },
+    ),
+  );
+  assert.equal(fromCheckout.state, "ready");
+  assert.equal(fromCheckout.repo, ready.repo);
+  assert.equal(
+    readFileSync(buildGuide, "utf8"),
+    readFileSync("skill/avoozl-epic/references/build-savings.md", "utf8"),
+  );
   const welcome = run("setup").stdout;
   assert.match(welcome, /Driver available in Codex and Claude Code\./);
   assert.match(welcome, /Signed in to GitHub as maintainer/);
