@@ -2,6 +2,7 @@ import { validateTelemetry } from "./telemetry-config.ts";
 import { validateLoop } from "../tick/loop.ts";
 import { validateFeedback } from "../delivery/feedback-routing.ts";
 import { validateNotifications } from "../tick/notification-sinks.ts";
+import { validateManualTasks } from "../tasks/manual-task-command.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -492,6 +493,7 @@ export function loadLayeredConfig({
   validateRoles(config);
   validateLanes(config.lanes);
   validateSpecs(config.specs);
+  validateManualTasks(config.manualTasks);
   validateNotifications(config.notifications);
   validateTelemetry(config.telemetry);
   validateLoop(config.loop);
