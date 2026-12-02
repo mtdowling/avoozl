@@ -12,8 +12,8 @@
 //
 // `--no-chrome` runs every test but the Chrome page tests: it drops the files
 // that start Chrome and makes the shared page harness skip, as CI's
-// non-Chrome shards do. The repo's local `test` check (.avoozl.json) passes
-// it, since Chrome cannot start inside a Kiro Crew sandbox; CI still runs them.
+// non-Chrome shards do. Chrome cannot start inside a Kiro Crew sandbox, so a
+// worker runs it for the tests it changed; CI runs every test on three systems.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

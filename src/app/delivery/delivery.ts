@@ -1184,6 +1184,40 @@ async function checkReview(
     fail("A changes-requested verdict needs at least one defect.", 409);
 }
 
+// One rework round per task. After a review has already sent the task back,
+// only a finding whose text starts with "blocking" (correctness, security or
+// an acceptance line no test covers) stays a defect. The rest become
+// observations, which are follow-up notes. A verdict left with no defect
+// reads as approved.
+const BLOCKING_LABEL = /^\s*blocking\b/i;
+export function settleLaterRound(
+  delivery: Delivery | null,
+  roleId: string,
+  review: ReturnType<typeof reviewPayload>,
+) {
+  if (!delivery || !reviewRoundsSince(delivery, delivery.attempts))
+    return review;
+  const findings = review.findings.map((f) =>
+      f.kind === "defect" && !BLOCKING_LABEL.test(f.text)
+        ? { ...f, kind: "observation" }
+        : f,
+    ),
+    open = openFindings(delivery, roleId).filter((f) => f.kind === "defect"),
+    stays = review.closures.some(
+      (c) => c.state === "unchanged" && open.some((f) => f.ref === c.finding),
+    );
+  return {
+    ...review,
+    findings,
+    verdict:
+      review.verdict === "changes-requested" &&
+      !stays &&
+      !findings.some((f) => f.kind === "defect")
+        ? "approved"
+        : review.verdict,
+  };
+}
+
 // plans_report: progress, done (with its commit), blocked, or question, from
 // the session bound to the task's newest attempt and from no one else.
 async function reportOne(
@@ -1248,7 +1282,14 @@ async function reportOne(
   // A review role's done report carries its verdict, findings and closures.
   // Avoozl runs the checks itself (check-runs.mjs).
   const roleId = reviewRoleId(binding.role),
-    review = roleId && kind === "done" ? reviewPayload(input) : undefined;
+    review =
+      roleId && kind === "done"
+        ? settleLaterRound(
+            store.get<Delivery>("task_deliveries", task.id),
+            roleId,
+            reviewPayload(input),
+          )
+        : undefined;
   if (input.checks !== undefined)
     fail("A report lists no checks: Avoozl runs them itself.");
   if (
@@ -3592,7 +3633,7 @@ export function reviewBrief(
     `1. Run \`git -C ${repository.root} worktree add --detach ${worktree} ${commit}\`, and work only there. Confirm \`git rev-parse HEAD\` prints ${commit}.`,
     `2. Review the task's change (\`git diff $(git merge-base ${base} HEAD) HEAD\`) with the code around it and its callers, and try to defeat it.${since ? ` You last reviewed ${since}: read \`git log ${since}..HEAD --stat\` and judge each open finding below against what changed.` : ""} Run only the tests a finding needs; Avoozl runs the repository's checks on this commit itself. Edit, commit, merge, and push nothing.`,
     reportStep,
-    'Every finding names at least one path. A "defect" is blocking (wrong, insecure, or an acceptance line no test covers) and sends the task back; anything else is an "observation", a follow-up posted on the task that sends nothing back. "approved" lists no defect and leaves none open; "changes-requested" lists at least one defect. Close every open finding below: fixed when the change touched its paths, unchanged when it did not, withdrawn when the worker\'s answer shows it was not a defect. A defect closed unchanged stays open. If your report is refused, correct it and report again. If you cannot judge the commit, report blocked with the reason. Your turn ends only with this report.',
+    'Every finding names at least one path. A "defect" is blocking (wrong, insecure, or an acceptance line no test covers) and sends the task back; anything else is an "observation", a follow-up posted on the task that sends nothing back. "approved" lists no defect and leaves none open; "changes-requested" lists at least one defect. Close every open finding below: fixed when the change touched its paths, unchanged when it did not, withdrawn when the worker\'s answer shows it was not a defect. A defect closed unchanged stays open. A task gets one rework round: when it has already been sent back once, begin the text of a finding with "blocking" only for correctness, security or an acceptance line no test covers; any other finding is a follow-up observation, and a verdict with no blocking defect is approved. If your report is refused, correct it and report again. If you cannot judge the commit, report blocked with the reason. Your turn ends only with this report.',
     ...(claim
       ? [
           "",
