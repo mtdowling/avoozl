@@ -2365,6 +2365,20 @@ export class GitHubClient {
     });
   }
 
+  // A pull request's body, edited in place (early review, feedback routing
+  // §D12): a `PATCH` of the pull request with only the fields given.
+  updatePullRequest<T = GitHubData>(
+    value: RepoRef,
+    number: number | string,
+    input: { body: string },
+  ) {
+    const { owner, repo } =
+      typeof value === "string" ? parseRepository(value) : value;
+    return this.request<T>("PATCH", `/repos/${owner}/${repo}/pulls/${number}`, {
+      body: input,
+    });
+  }
+
   // A draft pull request, by its node id, made ready for review: a person's
   // release of a pull request Avoozl opened as a draft (R119.3).
   async markPullRequestReadyForReview(nodeId: string) {

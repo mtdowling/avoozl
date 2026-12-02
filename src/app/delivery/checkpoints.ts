@@ -29,12 +29,22 @@ export type Checkpoint = {
   at: string;
   // The early review pull request the checkpoint reached.
   pr?: { number: number; url?: string | null };
+  // Set once the worker was told of a refusal.
+  told?: boolean;
+  // The last GitHub error that left the row pending.
+  error?: string;
 };
+
+// The table also holds each task's pull request row (early-review.ts); a
+// checkpoint is a row with a commit.
+export const allCheckpoints = (store: Store) =>
+  store
+    .list<Checkpoint>(CHECKPOINT_TABLE)
+    .filter((row) => typeof row.commit === "string");
 
 // A task's checkpoints, oldest first.
 export const listCheckpoints = (store: Store, taskId: string) =>
-  store
-    .list<Checkpoint>(CHECKPOINT_TABLE)
+  allCheckpoints(store)
     .filter((row) => row.taskId === taskId)
     .sort((a, b) => a.number - b.number);
 

@@ -1141,7 +1141,7 @@ specs.
       - `avoozl runner report TASK checkpoint --commit SHA --checkpoint FILE` records the same row, and `runner report` help lists it
       - A `process` result in state `checkpoint` records the row at `HEAD` and queues one `send` with "Checkpoint taken. Keep working on the task."
       - Both worker briefs name the checkpoint step only when the task's repository has early review
-    - [ ] `pf-6.3` Push a checkpoint and open or edit the early review pull request [PF11, PF12] (§D12, §D13)
+    - [x] `pf-6.3` Push a checkpoint and open or edit the early review pull request [PF11, PF12] (§D12, §D13)
       - Tests with real git, a bare remote and a fake GitHub: the first checkpoint pushes the claim branch and opens one draft pull request to the task's base, the integration branch when rule 14.1 names one
       - A second checkpoint pushes as a fast-forward and edits the same pull request's body, and no second pull request is opened
       - Three pending checkpoints in one tick cost one push and one write, and an unchanged body costs no write
