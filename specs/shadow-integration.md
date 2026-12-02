@@ -90,7 +90,7 @@ contains, including upstream merges into the shadow.
 
 ## Tasks
 
-- [ ] `si-policy` Accept a final repository for each integration [SI1.1, SI1.2]
+- [x] `si-policy` Accept a final repository for each integration [SI1.1, SI1.2]
   - `integrations.sdk.repository` parses, and omitting it keeps today's
     behavior.
   - The final PR is verified against the integration's checks and reviews.
