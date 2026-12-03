@@ -31,6 +31,8 @@ export interface Leaf {
   linked?: string;
   // The specs an authoring task writes.
   authors?: string[];
+  // Where it writes them, relative to the specs path (SF5.1).
+  writes?: string[];
 }
 export interface Plan {
   name: string;

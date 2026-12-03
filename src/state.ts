@@ -26,6 +26,8 @@ export interface Assignment {
   acceptance: string[];
   spec: string;
   authors?: string[];
+  /** SF5.1: the files an authoring task writes, rebuilt each pass. */
+  writes?: string[];
   tracking: string;
   approval: Approval;
   authorities: Record<string, Approval>;

@@ -490,6 +490,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           (id) => Date.parse(done.get(id)!.at) <= Date.parse(p.merged!),
         );
     let attempt = rec.attempt;
+    const writes = t.writes?.map((w) => `${policy.specsPath}/${w}`);
     // IS3.2: a stored assignment holds no task text, so the pass refills it
     // from the approved plan.
     if (attempt)
@@ -497,6 +498,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         title: t.title,
         acceptance: t.acceptance,
         commentRule,
+        ...(writes ? { writes } : {}),
       });
     // IS3.2: a runner's detail is never stored. A row that shows it asks the
     // runner with lookup unless this pass already heard from it.
@@ -1089,6 +1091,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           commentRule,
           spec: t.spec,
           ...(t.authors ? { authors: t.authors } : {}),
+          ...(writes ? { writes } : {}),
           tracking: repo,
           approval: c.approvals[t.spec]!,
           authorities: Object.fromEntries(

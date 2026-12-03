@@ -78,6 +78,7 @@ export const taskShape: Shape = {
       commentRule: "drop",
       spec: "id",
       authors: ["id"],
+      writes: "drop",
       tracking: "id",
       approval,
       authorities: any(approval),
