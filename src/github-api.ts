@@ -197,6 +197,9 @@ export class GitHubApi {
     return [...this.paginate<T>(endpoint, key)];
   }
   login(): string {
+    // §D1: an App installation token has no viewer, so the gate's
+    // workflow names the App's bot login.
+    this.viewer ??= process.env.AVOOZL_LOGIN || undefined;
     if (this.viewer) return this.viewer;
     const result = this.api<{ data: { viewer: { login: string } } }>(
       "graphql",

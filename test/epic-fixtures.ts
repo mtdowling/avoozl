@@ -314,6 +314,20 @@ export class Forge extends GitHub {
   override specPulls() {
     return structuredClone(this.specs);
   }
+  /** The base's rules; null, the default, reads as unreadable. */
+  rules: ReturnType<GitHub["branchRules"]> = null;
+  override branchRules() {
+    return structuredClone(this.rules);
+  }
+  autoMerges: string[] = [];
+  override armMerge(_d: Destination, p: PullFact) {
+    this.autoMerges.push(`arm ${p.id} ${p.head}`);
+    p.autoMerge = true;
+  }
+  override disarmMerge(id: string) {
+    this.autoMerges.push(`disarm ${id}`);
+    for (const p of this.pulls.values()) if (p.id === id) p.autoMerge = false;
+  }
   override merge(_d: Destination, p: PullFact) {
     p.merged = now;
     p.contained = true;
@@ -355,6 +369,7 @@ export function setup(spec: SpecFolder = folder) {
 export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   return {
     number: 11,
+    id: "PR_" + id,
     url: `https://github.com/${slug}/pull/11`,
     head: "head-" + id,
     created: now,

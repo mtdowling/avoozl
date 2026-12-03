@@ -12,7 +12,18 @@
       ],
       "reviews": 0,
       "method": "squash",
-      "landing": "auto"
+      "landing": "auto",
+      "checkSources": {
+        "test (ubuntu-latest)": {
+          "app": 15368
+        },
+        "test (macos-latest)": {
+          "app": 15368
+        },
+        "test (windows-latest)": {
+          "app": 15368
+        }
+      }
     }
   }
 }

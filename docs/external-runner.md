@@ -77,10 +77,19 @@ Later requests may include `run`, the ID returned on acceptance.
   its ID has yet to reach Avoozl. Report the current wait or destination PR.
 - `repair` updates the existing PR and run. `feedback` carries the failed
   `head`, the `finding` and the repair `attempt` ID. Each entry in
-  `feedback.sources` gives the `kind` (`check`, `review` or `conflict`),
-  `name`, affected `head` and GitHub `url`. Reviews with inline comments
-  also carry their discussion URLs in `comments`. A review can refer to an
-  earlier commit. Keep the assignment, run and PR when applying a repair.
+  `feedback.sources` gives the `kind` (`check`, `review`, `conflict` or
+  `comment`), `name`, affected `head` and GitHub `url`. Reviews with inline
+  comments also carry their discussion URLs in `comments`. A review can
+  refer to an earlier commit. Keep the assignment, run and PR when applying
+  a repair.
+- A `repair` source whose `kind` is `comment` is a writer's
+  [steer command](github-workflow.md#steer-a-task-by-comment). Its `name`
+  is the author's login, `head` the PR or branch head and `url` the
+  comment. Have the run read the input at `url`, then push a change for it
+  or reply on that thread saying why it made none. The round can arrive
+  while the run is still working. Avoozl holds landing until the PR head
+  changes or `lookup` returns `wait: "human"` or `not-started` because the
+  run ended its turn or is gone.
 - A `repair` whose source `kind` is `conflict` is a
   [conflict round](github-workflow.md#update-a-pr-behind-its-base). Its
   `name` is the base branch, `head` the PR head, `base` the base head that
@@ -96,6 +105,13 @@ Later requests may include `run`, the ID returned on acceptance.
   Reply `not-started` when the run is gone. Avoozl then dispatches the
   round as a new assignment on the same branch, with `existingHead` set to
   the PR head.
+- `stop` asks the bound run to stop working on a task a writer
+  [stopped by command](github-workflow.md#steer-a-task-by-comment). It
+  carries the `assignment` and `run`. Have the run end its work and keep
+  its branch and PR. Avoozl sends it once per stop and shows the reply's
+  `detail` on the task's `paused` row. After a resume, Avoozl dispatches a
+  new attempt on the same branch with `existingHead` set to the branch
+  head.
 - `publish-branch` and `open-pull` perform the requested publication step
   for the bound run. Report the destination PR when available.
 - `review` asks for one [lens review](github-workflow.md#review-with-lenses)

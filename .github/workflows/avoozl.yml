@@ -1,0 +1,34 @@
+# Posts the advisory avoozl/gate status on open PRs. Every trigger here
+# runs this file as it is on the default branch, so a PR can't change what
+# runs with the App key. See specs/todo/delivery/avoozl-gate.md.
+name: Avoozl
+on:
+  workflow_run:
+    workflows: [Test Avoozl, Avoozl hop]
+    types: [completed]
+  status:
+  issue_comment:
+    types: [created, edited, deleted]
+  issues:
+    types: [labeled, unlabeled, edited, closed, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to evaluate; empty evaluates every open PR
+        required: false
+  repository_dispatch:
+    types: [avoozl-gate]
+permissions: {}
+jobs:
+  gate:
+    # Waits for the App setup, and skips the gate's own statuses, which
+    # fire `status` too.
+    if: >-
+      vars.AVOOZL_APP_ID != '' &&
+      (github.event_name != 'status' || github.event.context != 'avoozl/gate')
+    uses: ./.github/workflows/avoozl-gate.yml
+    # The called job reads AVOOZL_APP_KEY from its avoozl-gate environment
+    # only when the caller inherits secrets.
+    secrets: inherit

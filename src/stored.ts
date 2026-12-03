@@ -50,6 +50,7 @@ const repair: Shape = {
   at: "time",
   attempt: "id",
   sent: "boolean",
+  closed: "time",
 };
 const phase: Shape = {
   kind: "id",
@@ -124,6 +125,7 @@ export const taskShape: Shape = {
     repair,
     updates: any("time"),
     conflicts: any("time"),
+    armed: { head: "id", id: "id", at: "time" },
     merged: evidence,
     reviews: any("time"),
   },
@@ -151,7 +153,7 @@ export const epicShape: Shape = {
   tracking: "id",
   specIssues: any({ number: "number", intent: "time", handled: "number" }),
   tasks: any(taskShape),
-  progress: { branch: "id", head: "id", requested: "boolean" },
+  progress: { branch: "id", head: "id", requested: "boolean", armed: "id" },
   activatedAt: "time",
   heartbeat: "time",
   freeze: any("id"),
