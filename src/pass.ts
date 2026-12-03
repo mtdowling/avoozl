@@ -23,7 +23,16 @@ import {
 import { type Leaf, type Plan } from "./plan.ts";
 import { type Policy, target } from "./policy.ts";
 import { type Approval } from "./source.ts";
-import { alarm, minutes, performance, phase, recordPhase } from "./health.ts";
+import {
+  alarm,
+  heartbeatMinutes,
+  minutes,
+  performance,
+  phase,
+  recordPhase,
+  unscheduled,
+  type Scheduled,
+} from "./health.ts";
 import {
   type Assignment,
   type Attempt,
@@ -72,7 +81,7 @@ export interface Row {
     actor: string;
     destination: Assignment["destination"];
   };
-  phase: Phase;
+  phase: Scheduled;
   notice: string | null;
   pullUrl?: string;
   checks?: Evidence["checks"];
@@ -1216,7 +1225,7 @@ export function runPass(c: Context, write: boolean): Report {
       policy.sweepMinutes,
       head,
     );
-    finalWaits[task] = p;
+    finalWaits[task] = unscheduled(p);
     report.waits.push({ task, phase: p, notice: alarm(p, now, policy) });
   }
   for (const i of report.integrations)
@@ -1278,7 +1287,11 @@ export function runPass(c: Context, write: boolean): Report {
     state.completed = report.done;
     state.completedTip = report.done ? c.tip : undefined;
     updateNotices(hub, state, report, now, flush);
-    if (c.scheduled) state.lastSweep = now;
+    if (
+      c.scheduled &&
+      (!state.heartbeat || minutes(state.heartbeat, now) >= heartbeatMinutes)
+    )
+      state.heartbeat = now;
     flush();
   }
   report.trackingIssues = trackingIssues(state);
