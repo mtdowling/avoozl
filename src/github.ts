@@ -29,6 +29,7 @@ export interface Issue {
 }
 interface Pull {
   number: number;
+  title: string;
   state: string;
   draft: boolean;
   merged: boolean;
@@ -78,6 +79,8 @@ export interface CheckEvidence {
 export interface PullFact {
   sources?: RepairSource[];
   number: number;
+  /** The PR title, which GitHub's squash commit title starts with. */
+  title: string;
   /** GitHub's node ID, which auto-merge takes. */
   id?: string;
   /** BU6: GitHub has auto-merge turned on for the PR. */
@@ -116,6 +119,8 @@ export interface PullFact {
   finishAt: string | null;
   reviewAt: string | null;
 }
+/** GitHub's own squash commit title: the PR title and its number. */
+const squashTitle = (p: PullFact) => `${p.title} (#${p.number})`;
 export class GitHub extends GitHubApi {
   ref(repo: string, branch: string) {
     return (
@@ -183,11 +188,35 @@ export class GitHub extends GitHubApi {
   }
   compare(repo: string, ancestor: string, tip: string) {
     if (ancestor === tip) return true;
+    const local = this.clone;
+    if (local && local.repo.toLowerCase() === repo.toLowerCase()) {
+      const has = (sha: string) => {
+        try {
+          git(local.root, ["cat-file", "-e", `${sha}^{commit}`]);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      if (has(ancestor) && has(tip))
+        try {
+          git(local.root, ["merge-base", "--is-ancestor", ancestor, tip]);
+          return true;
+        } catch (e) {
+          if ((e as { status?: number }).status === 1) return false;
+          throw e;
+        }
+    }
     const result = this.api<{ status: string }>(
       `repos/${repo}/compare/${ancestor}...${tip}`,
     );
     return result.status === "ahead" || result.status === "identical";
   }
+  /**
+   * A full clone of `repo` that answers `compare()` for commits it holds,
+   * with no API call.
+   */
+  clone?: { repo: string; root: string };
   writer(repo: string, login: string) {
     const data = this.optional<{
       permission: string;
@@ -556,6 +585,33 @@ export class GitHub extends GitHubApi {
     }
     return { runs, statuses, sources, checkEvidence, missing, failed };
   }
+  /**
+   * BU8.6: branches `<branch>-2`, `<branch>-3` and on whose PR into the
+   * destination base is open or merged, for a claim branch whose PR closed
+   * unmerged. Probing stops at the first suffix with no PR.
+   */
+  rebuilds(d: Destination, branch: string) {
+    const repo = d.repository,
+      owner = repo.split("/")[0],
+      found: string[] = [];
+    // shortcut: probes at most up to `-9`, one list call each; read matching
+    // PRs another way if rebuilds ever chain longer.
+    for (let n = 2; n < 10; n++) {
+      const ref = `${branch}-${n}`,
+        rows = this.list<Pull>(
+          `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${ref}`)}&base=${encodeURIComponent(d.base)}`,
+        ).filter(
+          (p) =>
+            p.head.ref === ref &&
+            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+            p.base.ref === d.base &&
+            p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
+        );
+      if (!rows.length) break;
+      if (rows.some((p) => p.state === "open" || p.merged_at)) found.push(ref);
+    }
+    return found;
+  }
   observe(
     d: Destination,
     branch: string,
@@ -663,6 +719,7 @@ export class GitHub extends GitHubApi {
       a.filter((s): s is string => !!s).sort();
     return {
       number: p.number,
+      title: p.title,
       ...(p.node_id ? { id: p.node_id } : {}),
       autoMerge: !!p.auto_merge,
       url: p.html_url,
@@ -818,7 +875,7 @@ export class GitHub extends GitHubApi {
       {
         sha: p.head,
         merge_method: d.method,
-        commit_title: `Land PR #${p.number}`,
+        commit_title: squashTitle(p),
         commit_message: "",
       },
     );
@@ -914,7 +971,7 @@ export class GitHub extends GitHubApi {
         id: p.id!,
         head: p.head,
         method: d.method.toUpperCase(),
-        title: `Land PR #${p.number}`,
+        title: squashTitle(p),
       },
     );
   }

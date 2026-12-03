@@ -26,6 +26,7 @@ function tracker(over: Partial<PullFact> = {}, strict = true) {
       commit: () => ({ parents: [{ sha: "tip" }] }),
       observe: (): PullFact => ({
         number: 7,
+        title: "Progress",
         url,
         head: "progress-head",
         created: "2026-01-01T00:00:00Z",

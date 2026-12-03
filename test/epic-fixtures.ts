@@ -302,6 +302,16 @@ export class Forge extends GitHub {
       ? null
       : p;
   }
+  override rebuilds(_d: Destination, b: string) {
+    return [...this.pulls.entries()]
+      .filter(
+        ([k, p]) =>
+          /^-\d+$/.test(k.slice(b.length)) &&
+          k.startsWith(b) &&
+          (p.open || p.merged),
+      )
+      .map(([k]) => k);
+  }
   /** Open PRs into the destination base, for adoption (IS6). */
   open: ReturnType<GitHub["taskPulls"]> = [];
   override taskPulls() {
@@ -369,6 +379,7 @@ export function setup(spec: SpecFolder = folder) {
 export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   return {
     number: 11,
+    title: "Map " + id,
     id: "PR_" + id,
     url: `https://github.com/${slug}/pull/11`,
     head: "head-" + id,

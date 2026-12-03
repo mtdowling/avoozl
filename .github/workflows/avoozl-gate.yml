@@ -18,9 +18,11 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     environment: avoozl-gate
+    # One run at a time and at most one waiting: a newer run replaces the
+    # waiting one, which is safe because every run evaluates every open PR
+    # from current state. A running one is never cancelled.
     concurrency:
       group: avoozl-gate-${{ github.repository }}
-      queue: max
     timeout-minutes: 15
     steps:
       - name: Run only from the default branch

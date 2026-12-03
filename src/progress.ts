@@ -7,6 +7,8 @@ import { linkedReader } from "./spec/order.ts";
 import { parseSpec } from "./spec/parse.ts";
 import { placeFor, type SpecFolder } from "./spec/folders.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
+/** Every progress branch of `epic` starts with this. */
+export const progressPrefix = (epic: string) => `avoozl-progress/${epic}/`;
 // One tree entry of a progress change: new text, an existing blob kept
 // byte for byte, or a deletion (`sha: null`).
 export interface Edit {
@@ -141,7 +143,7 @@ export function progressPR(
         (p) =>
           ours(p) &&
           p.state === "open" &&
-          p.head.ref.startsWith(`avoozl-progress/${s.epic}/`) &&
+          p.head.ref.startsWith(progressPrefix(s.epic)) &&
           p.head.ref !== progress?.branch,
       );
     if (open.length > 1)
@@ -200,7 +202,7 @@ export function progressPR(
       `Record task progress for ${s.epic}`,
     );
     progress = s.progress = {
-      branch: `avoozl-progress/${s.epic}/${tree.sha.slice(0, 16)}`,
+      branch: `${progressPrefix(s.epic)}${tree.sha.slice(0, 16)}`,
       head: commit,
     };
     save();

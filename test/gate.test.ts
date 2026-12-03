@@ -1,20 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GitHub } from "../src/github.ts";
+import { GitHub, type RepairSource } from "../src/github.ts";
 import { Ledger } from "../src/state.ts";
 import {
   Evaluation,
   GATE,
   description,
+  fromRow,
   pilotReport,
-  targets,
   type Gate,
 } from "../src/gate.ts";
-import { runPass, type Context } from "../src/pass.ts";
+import { runPass, type Context, type Row } from "../src/pass.ts";
 import { policy, type Destination } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
 import { isMain, manifest, page } from "../scripts/gate-app-setup.ts";
@@ -29,12 +30,12 @@ interface Pull {
   base: { ref: string };
   user: { login: string };
 }
-const other = (number: number, sha: string): Pull => ({
+const other = (number: number, sha: string, ref = `topic-${number}`): Pull => ({
   number,
   state: "open",
   draft: false,
   html_url: `https://github.com/${slug}/pull/${number}`,
-  head: { ref: `topic-${number}`, sha },
+  head: { ref, sha },
   base: { ref: "main" },
   user: { login: "bob" },
 });
@@ -199,66 +200,59 @@ test("a shared head holds both PRs, and closing one makes the other green, for a
     other(21, "shared"),
     other(22, "head-design"),
   );
-  const run = (name: string, payload: Record<string, unknown>) => {
-    const e = new Evaluation(gate(c));
-    return e.run(targets(e, name, payload));
-  };
-  const opened = run("pull_request_target", {
-    action: "opened",
-    pull_request: { number: 21, head: { sha: "shared" } },
-  });
-  assert.deepEqual(
-    opened.map((v) => [v.pr, v.state]),
-    [
-      [21, "pending"],
-      [20, "pending"],
-    ],
-  );
-  assert.equal(verdict(c).state, "pending");
-  for (const p of hub.others) p.state = "closed";
-  const closed = run("pull_request_target", {
-    action: "closed",
-    pull_request: { number: 21, head: { sha: "shared" } },
-  });
+  const run = () =>
+    new Evaluation(gate(c))
+      .runAll()
+      .map((v) => [v.pr, v.kind, v.state])
+      .sort((x, y) => +x[0] - +y[0]);
+  assert.deepEqual(run(), [
+    [11, "task", "pending"],
+    [20, "other", "pending"],
+    [21, "other", "pending"],
+    [22, "other", "pending"],
+  ]);
   // #20 is an ordinary PR no pass row holds.
-  hub.others[0].state = "open";
-  const again = run("pull_request_target", {
-    action: "closed",
-    pull_request: { number: 21, head: { sha: "shared" } },
-  });
-  assert.deepEqual(closed, []);
-  assert.deepEqual(
-    again.map((v) => [v.pr, v.kind, v.state]),
-    [[20, "other", "success"]],
-  );
-  const task = run("pull_request_target", {
-    action: "closed",
-    pull_request: { number: 22, head: { sha: "head-design" } },
-  });
-  assert.deepEqual(
-    task.map((v) => [v.pr, v.kind, v.state]),
-    [[11, "task", "success"]],
-  );
+  hub.others[1].state = "closed";
+  hub.others[2].state = "closed";
+  assert.deepEqual(run(), [
+    [11, "task", "success"],
+    [20, "other", "success"],
+  ]);
   assert.equal(hub.statuses.get("shared")![0].state, "success");
 });
 
-test("synchronize reaches PRs on the old head, and a repeated verdict posts nothing", () => {
+test("every run evaluates every open PR, and a repeated verdict posts nothing", () => {
   const { c, hub } = green();
   hub.pushed.set("a", { failed: [], missing: [] });
   hub.others.push(other(20, "a"), other(21, "b"));
   const e = new Evaluation(gate(c));
   assert.deepEqual(
-    targets(e, "pull_request_target", {
-      pull_request: { number: 21, head: { sha: "b" } },
-      before: "a",
-    }),
-    [21, 20],
+    e
+      .runAll()
+      .map((v) => v.pr)
+      .sort(),
+    [11, 20, 21],
   );
-  e.run([20]);
-  new Evaluation(gate(c)).run([20]);
-  assert.equal(hub.posts.length, 1);
-  assert.match(hub.posts[0], /^a success Checks passed\. \[pass: none\]$/);
-  assert.deepEqual(targets(e, "status", { context: GATE, sha: "a" }), []);
+  const posts = hub.posts.length;
+  new Evaluation(gate(c)).runAll();
+  assert.equal(hub.posts.length, posts);
+  assert.ok(hub.posts.includes("a success Checks passed. [pass: none]"));
+});
+
+test("the gate loads only the epics an open PR's branch names", () => {
+  const { c, hub } = green();
+  const seen: string[][] = [];
+  const g = gate(c),
+    load = (wanted: (name: string, specs: string[]) => boolean) => {
+      seen.push(["mapping", "other"].filter((n) => wanted(n, [n])));
+      return g.epics(() => true);
+    };
+  new Evaluation({ ...g, epics: load }).runAll();
+  assert.deepEqual(seen, [["mapping"]]);
+  hub.others.push(other(30, "p", "avoozl-progress/other/0123"));
+  seen.length = 0;
+  new Evaluation({ ...g, epics: load }).runAll();
+  assert.deepEqual(seen, [["mapping", "other"]]);
 });
 
 test("an unreadable epic holds every PR", () => {
@@ -279,6 +273,56 @@ test("the description fits GitHub's 140 characters and ends with the pass tag", 
   const d = description({ reason: "x".repeat(300), pass: "human-review" });
   assert.equal(d.length, 140);
   assert.ok(d.endsWith(" [pass: human-review]"));
+});
+
+test("GP1.4: green rereads the PR and posts nothing once its head moved, it closed or it became a draft", () => {
+  const { c, hub } = green();
+  const pr = hub.pulls.get(branch("design"))!,
+    e = new Evaluation(gate(c)),
+    v = e.verdict(11)!;
+  assert.equal(v.state, "success");
+  pr.head = "moved";
+  assert.equal(e.post(v), false);
+  pr.head = v.head;
+  pr.draft = true;
+  assert.equal(e.post(v), false);
+  pr.draft = false;
+  pr.open = false;
+  assert.equal(e.post(v), false);
+  assert.deepEqual(hub.posts, []);
+  pr.open = true;
+  assert.equal(e.post(v), true);
+  assert.deepEqual(hub.posts, [`${v.head} success ${description(v)}`]);
+});
+
+test("GP2.2: landing and human-merge rows are green, waits and steer-only repairs pending, the rest failure", () => {
+  const row = (kind: string, feedback?: RepairSource["kind"][]) =>
+    ({
+      phase: { kind, next: "next" },
+      feedback: feedback?.map((k) => ({
+        kind: k,
+        name: "a",
+        head: "h",
+        url: "u",
+      })),
+    }) as unknown as Row;
+  const state = (r: Row) => fromRow(r)[0];
+  assert.equal(state(row("landing")), "success");
+  assert.equal(state(row("human-merge")), "success");
+  for (const kind of [
+    "checks",
+    "human-review",
+    "base-update",
+    "queued",
+    "running",
+    "prerequisites",
+  ])
+    assert.equal(state(row(kind)), "pending", kind);
+  assert.equal(state(row("repair", ["comment", "comment"])), "pending");
+  assert.equal(state(row("repair", ["comment", "review"])), "failure");
+  assert.equal(state(row("repair")), "failure");
+  assert.equal(state(row("blocked")), "failure");
+  assert.deepEqual(fromRow(row("checks")), ["pending", "checks: next"]);
 });
 
 // GP4: GitHub.checks against one head's check runs and statuses.
@@ -309,26 +353,35 @@ class Checks extends GitHub {
   app = 999;
   creator = "mallory";
 }
-test("a check counts only from the App or creator the policy names", () => {
-  const d: Destination = policy({
+const sourced = (checkSources: Destination["checkSources"]) =>
+  policy({
     specsBranch: "main",
     repositories: {
       sdk: {
         repository: slug,
         base: "main",
         checks: ["test", "ci/x"],
-        checkSources: { test: { app: 15368 }, "ci/x": { creator: "Ci-Bot" } },
+        checkSources,
       },
     },
   }).repositories.sdk;
+test("GP4.1: a check counts only from the App or creator the policy names", () => {
+  const d = sourced({ test: { app: 15368 }, "ci/x": { creator: "Ci-Bot" } });
   const hub = new Checks();
   assert.deepEqual(hub.checks(d, "h", "", null).missing, ["test", "ci/x"]);
   hub.app = 15368;
   hub.creator = "ci-bot";
   assert.deepEqual(hub.checks(d, "h", "", null).missing, []);
-  const { checkSources, ...open } = d;
-  assert.ok(checkSources);
-  assert.deepEqual(new Checks().checks(open, "h", "", null).missing, []);
+  // A creator entry doesn't admit a check run, and an App entry doesn't
+  // admit a commit status, even from the named producer.
+  const swapped = sourced({
+    test: { creator: "ci-bot" },
+    "ci/x": { app: 15368 },
+  });
+  assert.deepEqual(hub.checks(swapped, "h", "", null).missing, [
+    "test",
+    "ci/x",
+  ]);
   assert.throws(
     () =>
       policy({
@@ -346,7 +399,30 @@ test("a check counts only from the App or creator the policy names", () => {
   );
 });
 
-test("adding check sources keeps an open claim", () => {
+test("GP4.2: a check with no entry counts from any producer", () => {
+  const hub = new Checks();
+  assert.deepEqual(hub.checks(sourced(undefined), "h", "", null).missing, []);
+  // An entry for one check leaves the other open to any producer.
+  assert.deepEqual(
+    hub.checks(sourced({ test: { app: 15368 } }), "h", "", null).missing,
+    ["test"],
+  );
+});
+
+test("GP4.3: this repo's sources name the GitHub Actions App its ruleset requires", () => {
+  const toolkit = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL("../.github/avoozl-toolkit.json", import.meta.url)),
+      "utf8",
+    ),
+  );
+  const d = policy({ specsBranch: "main", ...toolkit }).repositories.self;
+  assert.ok(d.checkSources);
+  for (const name of d.checks)
+    assert.deepEqual(d.checkSources[name], { app: 15368 }, name);
+});
+
+test("GP4.2: adding check sources keeps an open claim", () => {
   const { c, hub } = green();
   hub.strictBase = () => false;
   runPass(c, true);
@@ -375,9 +451,11 @@ class Pilot extends GitHub {
       created_at: string;
     }[]
   >;
-  constructor(statuses: Pilot["statuses"]) {
+  commits: string[];
+  constructor(statuses: Pilot["statuses"], commits = ["A", "C", "D"]) {
     super();
     this.statuses = statuses;
+    this.commits = commits;
   }
   override *paginate<T>(): Generator<T> {
     yield {
@@ -395,18 +473,18 @@ class Pilot extends GitHub {
   }
   override list<T>(endpoint: string): T[] {
     if (endpoint.endsWith("/pulls/5/commits"))
-      return [{ sha: "A" }, { sha: "C" }, { sha: "D" }] as T[];
+      return this.commits.map((sha) => ({ sha })) as T[];
     const sha = /commits\/(\w+)\/statuses$/.exec(endpoint)![1];
     return (this.statuses[sha] ?? []) as T[];
   }
 }
+const s = (state: string, pass: string) => ({
+  context: GATE,
+  state,
+  description: `r [pass: ${pass}]`,
+  created_at: "2026-01-02T00:00:00Z",
+});
 test("the pilot report lists differences in both directions", () => {
-  const s = (state: string, pass: string) => ({
-    context: GATE,
-    state,
-    description: `r [pass: ${pass}]`,
-    created_at: "2026-01-02T00:00:00Z",
-  });
   const hub = new Pilot({
     A: [s("success", "repair")],
     C: [s("pending", "landing")],
@@ -439,6 +517,38 @@ test("the pilot report lists differences in both directions", () => {
   );
 });
 
+test("GP5.2-GP5.3: an unseen tag takes the pass's later decision, and a failed landing head is listed", () => {
+  const hub = new Pilot(
+    {
+      E: [s("success", "unseen")],
+      G: [s("success", "unseen")],
+      F: [s("failure", "landing")],
+      I: [s("success", "none")],
+    },
+    ["E", "G", "F", "I"],
+  );
+  const phase = (kind: string, head: string) => ({
+    phase: { kind, head, since: "", last: "2026-01-02T00:00:00Z" },
+  });
+  const state = {
+    tasks: { e: phase("checks", "E"), g: phase("landing", "G") },
+  } as unknown as Journal;
+  const r = pilotReport(hub, slug, "main", [state], "2026-01-01T00:00:00Z");
+  // GP5.2: E went green before the pass saw it, and the pass then held it.
+  // G's later decision would land it, and I is no task's PR.
+  assert.deepEqual(
+    r.approvedWhileHeld.map((d) => [d.head, d.task, d.pass]),
+    [["E", "e", "checks"]],
+  );
+  // GP5.3: the gate failed F, a head the pass would land.
+  assert.deepEqual(
+    r.eligibleNotGreen.map((d) => [d.head, d.gate, d.pass]),
+    [["F", "failure", "landing"]],
+  );
+  assert.equal(r.heads, 4);
+  assert.equal(r.statuses, 4);
+});
+
 // GP6: the workflows run only reviewed code.
 const workflow = (name: string) =>
   readFileSync(
@@ -467,7 +577,15 @@ test("the gate workflows run only from the default branch and never check out PR
   assert.match(caller, /uses: \.\/\.github\/workflows\/avoozl-gate\.yml/);
   assert.match(reusable, /environment: avoozl-gate/);
   assert.match(reusable, /ref: \$\{\{ job\.workflow_sha \}\}/);
-  assert.match(reusable, /queue: max/);
+  // GP3.4: one group and GitHub's default queue of one waiting run.
+  assert.match(reusable, /group: avoozl-gate-\$\{\{ github\.repository \}\}\n/);
+  assert.doesNotMatch(reusable, /queue:|cancel-in-progress/);
+  assert.match(caller, /github\.event\.context != 'avoozl\/gate'/);
+  assert.match(caller, /github\.event\.state != 'pending'/);
+  assert.match(
+    caller,
+    /contains\(github\.event\.comment\.body, '<!-- avoozl:'\)/,
+  );
   assert.match(reusable, /owner: \$\{\{ github\.repository_owner \}\}/);
   assert.doesNotMatch(
     reusable + caller,
@@ -477,17 +595,6 @@ test("the gate workflows run only from the default branch and never check out PR
   assert.match(hop, /^permissions: \{\}$/m);
   assert.doesNotMatch(hop, /secrets|environment/);
   assert.match(hop, /^name: Avoozl hop$/m);
-  // A PR or review event reaches the privileged run through the hop.
-  const e = new Evaluation(gate(green().c));
-  assert.deepEqual(
-    targets(e, "workflow_run", {
-      workflow_run: {
-        path: ".github/workflows/avoozl-hop.yml",
-        pull_requests: [],
-      },
-    }),
-    [11],
-  );
 });
 
 test("the setup script runs when started through a symlinked path", () => {
@@ -527,4 +634,61 @@ test("the App manifest asks for status writes and reads only, with no webhook", 
     "utf8",
   );
   assert.doesNotMatch(source, /console\.\w+\([^)]*(pem|app\)|conversion)/);
+});
+
+test("a snapshot answers each read once and still writes, and a full clone answers compare", () => {
+  const sent: string[] = [];
+  class Count extends GitHub {
+    override login() {
+      return "me";
+    }
+    override gh(args: string[]) {
+      sent.push(`${args[3]} ${args[4]}`);
+      return 'HTTP/2.0 200 OK\r\n\r\n{"status":"ahead"}';
+    }
+  }
+  const hub = new Count(),
+    snap = hub.snapshot();
+  snap.api("repos/o/r/pulls/1");
+  snap.api("repos/o/r/pulls/1");
+  snap.api("repos/o/r/statuses/a", "POST", { state: "success" });
+  hub.api("repos/o/r/pulls/1");
+  assert.deepEqual(sent, [
+    "GET repos/o/r/pulls/1",
+    "POST repos/o/r/statuses/a",
+    "GET repos/o/r/pulls/1",
+  ]);
+  const dir = mkdtempSync(join(tmpdir(), "avoozl-clone-"));
+  try {
+    const run = (...a: string[]) =>
+      execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim();
+    run("init", "--quiet");
+    const commit = (m: string) => {
+      run(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        m,
+      );
+      return run("rev-parse", "HEAD");
+    };
+    const one = commit("one"),
+      two = commit("two");
+    snap.clone = { repo: "o/r", root: dir };
+    sent.length = 0;
+    assert.equal(snap.compare("o/r", one, two), true);
+    assert.equal(snap.compare("o/r", two, one), false);
+    assert.deepEqual(sent, []);
+    // A commit the clone lacks, or another repository, asks GitHub.
+    assert.equal(snap.compare("o/r", one, "f".repeat(40)), true);
+    assert.equal(snap.compare("o/other", one, two), true);
+    assert.equal(sent.length, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

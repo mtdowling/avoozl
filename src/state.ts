@@ -98,6 +98,8 @@ export interface Attempt {
   armed?: { head: string; id: string; at: string };
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
+  /** CS7.5: when a resume asked for a new attempt on this claim. */
+  restart?: string;
 }
 export interface Phase {
   kind: string;
@@ -123,6 +125,10 @@ export interface TaskState {
   handled?: Record<string, number>;
   /** CS5.1: handled `steer` commands not yet sent in a round. */
   steers?: { name: string; url: string }[];
+  /** CS7: the `stop` comment holding this task, and when its worker was told. */
+  stopped?: { comment: number; url: string; at: string; sent?: string };
+  /** CS7.1: the comment ID of the last `resume` that undid a stop. */
+  resumed?: number;
 }
 export interface Journal {
   version: 1;
