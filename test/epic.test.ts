@@ -3755,6 +3755,123 @@ test("GitHub's conflict paths are the paths both sides changed since their merge
   ]);
 });
 
+// BU3: a head after a conflict round lands only with its base and comment.
+function resolving() {
+  const { c, pr } = conflicting();
+  const hub = c.hub as Forge,
+    asked: unknown[][] = [];
+  let commented = true;
+  hub.resolution = (...args) => {
+    asked.push(args);
+    return commented;
+  };
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  // The worker merges the base, pushes and checks pass on the new head.
+  Object.assign(pr, {
+    head: "resolved",
+    incorporated: true,
+    behind: false,
+    mergeable: true,
+    pending: [],
+    missing: [],
+  });
+  return { c, hub, pr, asked, comment: (v: boolean) => (commented = v) };
+}
+test("a resolved head with passing checks and a resolution comment lands", () => {
+  const { c, pr, asked } = resolving();
+  assert.equal(runPass(c, true).rows[0].phase.kind, "landing");
+  assert.equal(pr.commit, "landed-resolved");
+  assert.deepEqual(asked[0], [slug, 11, "head-design", "resolved", "driver"]);
+});
+test("a resolved head missing the round's base head or its resolution comment doesn't land and shows conflict", () => {
+  const { c, hub, pr, comment } = resolving();
+  hub.compare = (_repo, ancestor) => ancestor !== "moved-base";
+  let row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "conflict");
+  assert.match(
+    row.phase.next,
+    /pull\/11 at resolved doesn't contain main at moved-base/,
+  );
+  assert.match(
+    row.phase.next,
+    /head-design: docs\/guide\.md, src\/default\.ts/,
+  );
+  assert.equal(pr.merged, null);
+  hub.compare = () => true;
+  comment(false);
+  row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "conflict");
+  assert.match(
+    row.phase.next,
+    /no resolution comment from @driver after the push/,
+  );
+  assert.equal(pr.merged, null);
+  comment(true);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "landing");
+  assert.equal(pr.commit, "landed-resolved");
+});
+test("the stored conflict round holds only paths, SHAs and counts", () => {
+  const { c, comment } = resolving();
+  comment(false);
+  const next = runPass(c, true).rows[0].phase.next;
+  const stored = c.ledger.read().state.tasks.design.attempt!;
+  const rounds = Object.values(stored.repairs ?? {});
+  assert.equal(rounds.length, 1);
+  assert.deepEqual(Object.keys(rounds[0]).sort(), [
+    "at",
+    "attempt",
+    "head",
+    "key",
+    "sources",
+  ]);
+  assert.deepEqual(rounds[0].sources, [conflictSource()]);
+  const text = JSON.stringify(c.ledger.read().state);
+  assert.ok(!text.includes(next));
+  assert.ok(!text.includes("resolution comment"));
+});
+test("the real GitHub reader finds the worker's resolution comment after the push", () => {
+  const hub = new GitHub(),
+    asked: string[] = [];
+  let comments: { user: { login: string } | null; created_at: string }[] = [];
+  hub.api = <T>(endpoint: string): T => {
+    asked.push(endpoint.replace(/\?.*/, ""));
+    if (endpoint.includes("/compare/"))
+      return {
+        commits: [
+          // A base commit merged in, older than the push.
+          {
+            parents: [{ sha: "base-parent" }],
+            commit: { committer: { date: "2026-01-01T00:00:00Z" } },
+          },
+          {
+            parents: [{ sha: "round" }, { sha: "base" }],
+            commit: { committer: { date: "2026-01-02T00:00:00Z" } },
+          },
+        ],
+      } as T;
+    return comments as T;
+  };
+  const read = () => hub.resolution(slug, 11, "round", "head", "Worker");
+  comments = [
+    { user: { login: "worker" }, created_at: "2026-01-01T12:00:00Z" },
+    { user: { login: "other" }, created_at: "2026-01-03T00:00:00Z" },
+    { user: null, created_at: "2026-01-03T00:00:00Z" },
+  ];
+  assert.equal(read(), false);
+  comments.push({
+    user: { login: "worker" },
+    created_at: "2026-01-02T00:05:00Z",
+  });
+  assert.equal(read(), true);
+  assert.deepEqual(
+    [...new Set(asked)],
+    [`repos/${slug}/compare/round...head`, `repos/${slug}/issues/11/comments`],
+  );
+  // A head with nothing built on the round's head has no push.
+  hub.api = <T>(): T => ({ commits: [] }) as T;
+  assert.equal(read(), false);
+});
+
 // BU5: an open spec PR is kept current, and its conflict goes to the driver.
 function specPull(over: Partial<PullFact> = {}) {
   const { c, hub } = setup();
