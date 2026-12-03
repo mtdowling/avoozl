@@ -4,11 +4,10 @@
 // side by side; `##` phases run in order. The ready rule, ranking and lint
 // read the waits from here.
 import path from "node:path";
-import type { SpecFolder } from "./folders.ts";
+import { specPlace, type SpecFolder } from "./folders.ts";
 import { headingPhases, specItems } from "./items.ts";
 import { unfenced } from "./spec-refs.ts";
 import { LINK_DEFINITION, specTasks } from "./spec-tasks.ts";
-import { SPEC_NAME } from "./specs-path.ts";
 
 // A checklist item, as specItems reads it and the lint marks it.
 export interface OrderItem {
@@ -87,15 +86,19 @@ function specOfTarget(
   const file = target.split("#")[0];
   if (!file || file.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(file))
     return null;
-  const relative = path.posix.join(flat ? "." : name, file);
-  const match = /^(?:([^/]+)\/)?([^/]+)\.md$/.exec(relative);
-  if (!match) return null;
-  const [, directory, basename] = match,
-    spec = directory ?? basename;
-  if (!SPEC_NAME.test(spec)) return null;
-  const known = taskPath?.(spec);
-  if (known !== undefined) return known === relative ? spec : null;
-  return !directory || basename === "tasks" || basename === spec ? spec : null;
+  // A link is relative to the linking spec's own place under the specs path.
+  const own = taskPath?.(name),
+    relative = path.posix.join(
+      own ? path.posix.dirname(own) : flat ? "." : name,
+      file,
+    ),
+    place = specPlace(relative);
+  if (!place) return null;
+  const known = taskPath?.(place.name);
+  if (known !== undefined) return known === relative ? place.name : null;
+  return place.flat || ["tasks.md", `${place.name}.md`].includes(place.file)
+    ? place.name
+    : null;
 }
 
 const indentOf = (row: string) => (/^\s*/.exec(row)?.[0] ?? "").length;
@@ -171,10 +174,15 @@ export function linkedReader(folders: SpecFolder[]): LinkedReader {
     groups = new Map<string, string[]>();
   const taskPath = (name: string) => paths.get(name);
   const flatNames = new Set(folders.filter((f) => f.flat).map((f) => f.name));
-  for (const { name, files, flat } of folders) {
+  for (const { name, files, flat, dir = "" } of folders) {
     const task = specTasks(files, flat);
     texts.set(name, task?.text ?? "");
-    paths.set(name, task ? (flat ? task.file : `${name}/${task.file}`) : "");
+    paths.set(
+      name,
+      task
+        ? path.posix.join(dir, flat ? task.file : `${name}/${task.file}`)
+        : "",
+    );
   }
   for (const [name, text] of texts) {
     const definitions = linkDefinitions(text),
