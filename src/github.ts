@@ -666,6 +666,40 @@ export class GitHub extends GitHubApi {
     return [...changed(base, head)].filter((p) => theirs.has(p)).sort();
   }
   /**
+   * BU5.1: open PRs into `base` from a `spec/` branch of `repo` whose
+   * changed files all sit under `specsPath`.
+   */
+  specPulls(repo: string, base: string, specsPath: string) {
+    const under = (name?: string) => !name || name.startsWith(`${specsPath}/`);
+    return this.list<Pull>(
+      `repos/${repo}/pulls?state=open&base=${encodeURIComponent(base)}`,
+    )
+      .filter(
+        (p) =>
+          p.head.ref.startsWith("spec/") &&
+          p.head.repo?.full_name.toLowerCase() === repo.toLowerCase(),
+      )
+      .flatMap((p) => {
+        const files = this.list<{
+          filename: string;
+          status: string;
+          previous_filename?: string;
+        }>(`repos/${repo}/pulls/${p.number}/files`);
+        return files.length &&
+          files.every((f) => under(f.filename) && under(f.previous_filename))
+          ? [
+              {
+                number: p.number,
+                branch: p.head.ref,
+                head: p.head.sha,
+                paths: files.map((f) => f.filename),
+                added: files.every((f) => f.status === "added"),
+              },
+            ]
+          : [];
+      });
+  }
+  /**
    * BU1.1-BU1.2: GitHub merges the base into the PR branch on the server,
    * and answers 422 when the head is no longer `head`.
    */
