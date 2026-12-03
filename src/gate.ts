@@ -456,8 +456,12 @@ export function pilotReport(
     for (const [task, rec] of Object.entries(s.tasks)) {
       if (rec.phase?.head && after(rec.phase.last))
         decisions.set(rec.phase.head, { task, pass: rec.phase.kind });
-      if (rec.finished && after(rec.finished.at))
-        decisions.set(rec.finished.head, { task, pass: "done" });
+      // A manual task's proof is the spec PR's merge commit, so its head
+      // is its commit. The gate rates PR heads only, and a landing's PR
+      // head always differs from its merge commit.
+      const f = rec.finished;
+      if (f && f.head !== f.commit && after(f.at))
+        decisions.set(f.head, { task, pass: "done" });
     }
   const heads = new Map<string, string | undefined>();
   for (const p of hub.paginate<{
