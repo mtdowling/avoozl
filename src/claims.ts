@@ -161,9 +161,10 @@ export function recordedLease(h: GitHub, repo: string, prefix: string) {
         ? h.commit(repo, commit.parents[0].sha)
         : commit,
     lines = record.message.split("\n");
+  return { ...ref, released, ...leaseFields(lines) };
+}
+function leaseFields(lines: string[]) {
   return {
-    ...ref,
-    released,
     start: lines.find((l) => l.startsWith("Start: "))?.slice(7),
     title: lines.find((l) => l.startsWith("Task: "))?.slice(6),
     acceptance: lines
@@ -171,4 +172,25 @@ export function recordedLease(h: GitHub, repo: string, prefix: string) {
       .map((l) => l.slice(6)),
     feedback: lines.filter((l) => l.startsWith("Feedback: ")),
   };
+}
+/** The task text digest that an attempt's claim comment or lease records. */
+export function claimedText(
+  h: GitHub,
+  repo: string,
+  at: { assignment: Assignment; leaseSha?: string; claim?: number },
+) {
+  if (at.leaseSha) {
+    const lease = leaseFields(
+      h
+        .commit(at.assignment.destination.repository, at.leaseSha)
+        .message.split("\n"),
+    );
+    return lease.title === undefined
+      ? undefined
+      : taskText({ title: lease.title, acceptance: lease.acceptance });
+  }
+  return at.claim
+    ? claims(h, repo, at.assignment.issue).posted.find((p) => p.id === at.claim)
+        ?.text
+    : undefined;
 }

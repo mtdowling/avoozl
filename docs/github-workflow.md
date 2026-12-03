@@ -47,8 +47,10 @@ that destination only if the team intends to share its task text there.
 1. Merge the spec PR into `specsBranch` (the tracker's default branch unless
    configured). The first pass binds the assignment to the approved commit.
    GitHub's normal review and merge rules govern approval. Checkbox changes
-   preserve the approved text. A material revision needs a merged PR and an
-   active claim with changed terms waits for reconciliation.
+   preserve the approved text. A material revision needs a merged PR. A
+   verified landing stays done after a later revision. An active claim keeps
+   working when its claim comment records the same task text. A claim with
+   changed text or a changed destination waits for reconciliation.
 2. Start a laptop watch or wake the [external runner](external-runner.md).
    `status --list` discovers root epics with approval or recorded work.
    It skips completed epics while the specs directory is unchanged. Use
