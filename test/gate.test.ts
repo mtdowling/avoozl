@@ -543,7 +543,7 @@ const s = (state: string, pass: string) => ({
   description: `r [pass: ${pass}]`,
   created_at: "2026-01-02T00:00:00Z",
 });
-test("the pilot report lists differences in both directions", () => {
+test("the pilot report lists differences in both directions, but no manual proof", () => {
   const hub = new Pilot({
     A: [s("success", "repair")],
     C: [s("pending", "landing")],
@@ -559,7 +559,13 @@ test("the pilot report lists differences in both directions", () => {
           last: "2026-01-02T00:00:00Z",
         },
       },
-      y: { finished: { head: "B", at: "2026-01-02T00:00:00Z" } },
+      y: {
+        finished: { head: "B", commit: "B2", at: "2026-01-02T00:00:00Z" },
+      },
+      // A manual task's proof is a spec merge commit, never a PR head.
+      m: {
+        finished: { head: "M", commit: "M", at: "2026-01-02T00:00:00Z" },
+      },
     },
   } as unknown as Journal;
   const r = pilotReport(hub, slug, "main", [state], "2026-01-01T00:00:00Z");

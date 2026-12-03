@@ -773,26 +773,79 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // policy change; the done check below still needs its commit on the
       // destination. A claim whose PR merged before its destination policy
       // changed is verified below under the current policy, on the same branch.
-      const compatible =
-        !assigned ||
-        !!rec.finished ||
-        ((chain.every(
-          (n) => assigned.authorities[n]?.revision === c.approvals[n]?.revision,
-        ) ||
-          sameText()) &&
-          // GP4.2: check sources tighten how a head is verified, so a
-          // change to them keeps the claim; each pass reads them from `dest`.
-          (JSON.stringify({ ...assigned.destination, checkSources: 0 }) ===
-            JSON.stringify({ ...dest, checkSources: 0 }) ||
-            (assigned.destination.repository.toLowerCase() ===
-              dest.repository.toLowerCase() &&
-              assigned.destination.base === dest.base &&
-              !!hub.observe(
-                dest,
-                assigned.branch,
-                assigned.start,
-                attempt!.published,
-              )?.merged)));
+      const sameDest = () =>
+        // GP4.2: check sources tighten how a head is verified, so a
+        // change to them keeps the claim; each pass reads them from `dest`.
+        JSON.stringify({ ...assigned!.destination, checkSources: 0 }) ===
+          JSON.stringify({ ...dest, checkSources: 0 }) ||
+        (assigned!.destination.repository.toLowerCase() ===
+          dest.repository.toLowerCase() &&
+          assigned!.destination.base === dest.base &&
+          !!hub.observe(
+            dest,
+            assigned!.branch,
+            assigned!.start,
+            attempt!.published,
+          )?.merged);
+      const textKept = () =>
+        chain.every(
+          (n) =>
+            assigned!.authorities[n]?.revision === c.approvals[n]?.revision,
+        ) || sameText();
+      let compatible =
+        !assigned || !!rec.finished || (textKept() && sameDest());
+      // A claim comment whose task text changed before any work was pushed
+      // (no commit on its branch past its start and no open PR with one) has
+      // nothing built for the old text. A writing pass releases it, and the
+      // task is claimed again below for the new text, on the same branch.
+      if (
+        approved &&
+        !compatible &&
+        issue &&
+        attempt?.claim &&
+        !attempt.leaseSha &&
+        !rec.finished &&
+        !textKept() &&
+        sameDest()
+      ) {
+        const a = attempt.assignment,
+          open = hub.observe(dest, a.branch, a.start, attempt.published),
+          heads = [
+            hub.ref(dest.repository, a.branch),
+            open?.open ? open.head : null,
+          ];
+        if (
+          heads.every((h) => !h || hub.compare(dest.repository, h, a.start))
+        ) {
+          if (!canWrite) {
+            row(
+              "ready",
+              driver,
+              "Claim the changed task text on a writing pass.",
+            );
+            continue;
+          }
+          authorized();
+          const site = {
+              specIssue: issue.number,
+              task: t.id,
+              issue: rec.issue,
+            },
+            held = claimsOn(hub, repo, site).current;
+          if (held?.id === attempt.claim && !held.released)
+            releaseClaim(hub, repo, site, held, "revised");
+          const left = attempt;
+          delete rec.attempt;
+          attempt = undefined;
+          flush();
+          report.actions.push(`Released ${t.id} for its changed task text`);
+          if (left.host === "remote" && c.worker && left.run) {
+            c.worker.call("stop", left.assignment, left.run);
+            report.actions.push(`Requested stop for ${t.id}`);
+          }
+          compatible = true;
+        }
+      }
       if (!approved || !compatible) {
         row(
           "approval",

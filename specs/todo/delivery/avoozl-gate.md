@@ -27,6 +27,14 @@ The gate starts as an advisory pilot on `mtdowling/avoozl`: no ruleset
 requires it, and the pass keeps every landing job. Work past the pilot
 starts only after `gate-pilot` passes.
 
+Another repository gets its own App and a caller of the released workflow
+with one command, which shows every write first.
+
+```sh
+avoozl gate setup --repo example/widget --preview
+avoozl gate setup --repo example/widget
+```
+
 ## Requirements
 
 Today only the pass knows whether a head may land, on its own schedule.
@@ -117,16 +125,16 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 
 ### Requirement GP6: Run the gate only from reviewed code
 
-1. The App MUST be private, with Commit statuses write and read access to
-   contents, pull requests, issues, checks, actions and metadata, and no
-   webhook. Later tasks MAY add the writes their jobs need.
+1. The App MUST be private, with no webhook, and hold exactly the
+   permissions that the reusable workflow's token steps ask for.
 2. Its ID MUST be the repository variable `AVOOZL_APP_ID`, and its key the
-   secret `AVOOZL_APP_KEY` of the environment `avoozl-gate`, whose
-   deployment branch policy allows only `main`. The key MUST NOT be
-   printed, logged or committed.
+   secret `AVOOZL_APP_KEY` of the caller repository's environment
+   `avoozl-gate`, whose deployment branch policy allows only the default
+   branch. The key MUST NOT be printed, logged or committed.
 3. The caller workflow MUST use only triggers that run the default
-   branch's workflow file, and `push` only for `main`. A PR or review
-   event MUST reach it through a workflow with no secret and no permission.
+   branch's workflow file, and `push` only for the default branch. A PR or
+   review event MUST reach it through a workflow with no secret and no
+   permission.
 4. The privileged job MUST check out Avoozl at the reusable workflow's own
    commit and the tracker at its default branch, and MUST NOT check out or
    run PR code.
@@ -149,13 +157,21 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 
 ### Requirement GP8: Share one workflow
 
-1. `mtdowling/avoozl` MUST hold the reusable workflow, and each driven
-   repo MUST call it at the `v1` tag with a short caller and hold its own
-   `avoozl-gate` environment and variable. A breaking change MUST get a
-   new major tag. `mtdowling/avoozl` MUST call it by local path.
-2. `avoozl setup` MUST name each trigger or activity type a caller lacks.
+1. `mtdowling/avoozl` MUST hold the reusable workflow and call it by local
+   path. Every other repo MUST call it at the `v1` tag or a full commit
+   SHA, from a caller with no steps that holds the triggers, the GP3.4
+   filter, the `uses` line, its inputs and the key passed by name.
+2. `avoozl gate setup` MUST name each trigger or activity type a caller
+   lacks.
 3. A tracker in another repository MUST route its events to each
-   destination with `repository_dispatch`.
+   destination with `repository_dispatch`, using an App token that names
+   only those destinations and asks only for Contents write.
+4. A tracker and its destinations MUST have one owner, since a private App
+   installs only on the account that owns it.
+5. When the tracker is private and the destination public, a run MUST
+   write to its job summary and artifact only the fields its statuses
+   show: repository, PR, head, state and description.
+6. The reusable workflow MUST declare `AVOOZL_APP_KEY` a required secret.
 
 ### Requirement GP9: Move the GitHub-only jobs
 
@@ -190,6 +206,68 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 6. The pass MUST stay the only writer of the spec issue body, tick a box
    only for a verified landing, revert a person's tick, and close spec and
    task issues as today. The workflow MUST NOT close them.
+
+### Requirement GP10: Set up the gate with one command
+
+1. `avoozl gate setup --repo OWNER/REPO` MUST take a repo from no setup to
+   a caller that posts `avoozl/gate`. For a tracker it MUST also set up
+   each destination that the tracker's `repositories` names.
+2. Each install MUST create its own App through the manifest flow, for a
+   user or an organization owner, from a page on `127.0.0.1` with a random
+   state. Avoozl MUST publish no shared App.
+3. Setup MUST store the key only as GP6.2 says and set `AVOOZL_APP_ID`
+   last. The key MUST pass only through a private temporary file that
+   setup removes. To add a repo once the App exists, setup MUST read the
+   key from `--key FILE` and leave that file in place.
+4. Setup MUST print the App's install URL, open it in a browser when it
+   can, and name each repo that the installation doesn't cover.
+5. Setup MUST open one PR per repo that adds the caller and hop workflows,
+   pinned to `@v1`, and MUST NOT push to a default branch. It MUST leave
+   an existing caller as it is.
+6. Setup MUST name each action and reusable workflow that a repo's Actions
+   settings don't allow.
+7. `--preview` MUST list every write setup would make, in order, and make
+   none. A run on a complete setup MUST make no write and say so.
+8. `--require` MUST add GP7.1's rule to the default branch's ruleset only
+   after the App covers the repo and has posted `avoozl/gate` there. It
+   MUST name the repo, ruleset and rule and ask in the terminal, and
+   `--yes` MUST skip only the question. Without a terminal it MUST change
+   no ruleset and print the command for the person to run. The epic skill
+   MUST tell agents to leave `--require` to a person.
+
+### Requirement GP11: Release the workflow under a major tag
+
+1. From v1.0.0 on, publishing release `vMAJOR.MINOR.PATCH` MUST move the
+   tag `vMAJOR` to the release commit in the same run.
+2. The person who publishes the release MUST run `scripts/release.ts` from
+   their terminal. It MUST refuse a checkout that is dirty or not at
+   `origin/main`, and a version whose tag exists.
+3. A change MUST get a new major version when a caller written for the
+   current major would need a change to its file, App, environment or
+   variables to keep posting `avoozl/gate`. That covers removing or
+   renaming an input or secret, changing an input's type or default,
+   making an input or secret required, a token permission the major's App
+   lacks, a trigger its caller lacks, and a new status context. A change
+   to which conditions hold a head (GP2) MUST NOT count.
+4. A tag ruleset MUST let only repository admins create, move or delete
+   `v*` tags.
+5. A test MUST record the major's interface: inputs with types and
+   defaults, secrets, token permissions, caller triggers and the status
+   context. From v1.0.0 on, it MUST fail on any change GP11.3 names while
+   `package.json` keeps its major.
+
+### Requirement GP12: Prove an install outside this repository
+
+1. `docs/gate-setup.md` MUST take a reader from no setup to the first green
+   `avoozl/gate` on another repo, with a private tracker, requiring the
+   gate, moving to a new major and undoing setup, and `docs/README.md`
+   MUST list it.
+2. `node scripts/check/gate-caller.ts --repo OWNER/REPO` MUST open a PR on
+   a set-up repo, wait for a green `avoozl/gate` from that repo's App on
+   its head, check that the run's referenced workflow is
+   `mtdowling/avoozl/.github/workflows/avoozl-gate.yml` at the commit `v1`
+   names, then close the PR and delete its branch. It MUST use the
+   person's `gh` login and write no credential to a file.
 
 ## Design
 
@@ -239,10 +317,14 @@ completes without waiting for a runner. `workflow_dispatch` can name a branch, a
 branch can add triggers to its own copy; the environment gives the key
 only to jobs on `main`
 ([deployment branches](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#deployment-branches-and-tags)).
-The caller runs `avoozl-gate.yml` with `secrets: inherit`, which an
-environment secret needs; it uses `job.workflow_sha` for its own checkout
-and skips until `AVOOZL_APP_ID` is set. A spoofed event only makes the gate
-reread state. A fork's PR may need approval before the hop runs, so the
+The caller passes `AVOOZL_APP_KEY` by name, because `secrets: inherit`
+works only inside one organization or enterprise. A secret passed by name
+may exist only in the environment, and the job that sets `environment`
+gets the environment's value. A required secret makes a caller that
+passes none fail instead of running with an empty key
+([reuse workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
+The caller skips until `AVOOZL_APP_ID` is set. A spoofed event only makes
+the gate reread state. A fork's PR may need approval before the hop runs, so the
 next event or the pass's dispatch evaluates it. The runs share one
 concurrency group with GitHub's default queue of one waiting run
 ([concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
@@ -291,6 +373,107 @@ workers as `comment` sources, as CS5 does. These go:
 `progress: pull` stays in the pass. Each step is undone by removing the
 caller or the ruleset rule and reverting its PR.
 
+### D7 Running from another repository
+
+A caller in `example/widget` runs the reusable workflow from
+`mtdowling/avoozl`. In that job, `job.workflow_repository` and
+`job.workflow_sha` name the repository and commit of the reusable
+workflow file, so the job checks out Avoozl at the commit `v1` named when
+the run started
+([job context](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context)).
+The `github` context is the caller's, so the default-branch check and
+the token's first repository are `example/widget`'s
+([github context](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context)).
+Re-running failed jobs uses the first attempt's commit, and re-running
+all jobs resolves `v1` again
+([re-runs](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#behavior-of-reusable-workflows-when-re-running-jobs)).
+The privileged code is then the caller's reviewed default-branch file and
+a release commit of `mtdowling/avoozl`'s `main`, which only an admin can
+tag (GP11.4). A team that wants no tag trust pins a full SHA.
+
+```yaml
+name: Avoozl
+on:
+  workflow_run:
+    workflows: [Test, Avoozl hop]
+    types: [completed]
+  # The other GP3.3 triggers, with push only for the default branch.
+permissions: {}
+jobs:
+  gate:
+    # Followed by the GP3.4 filter.
+    if: vars.AVOOZL_APP_ID != ''
+    uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1
+    with:
+      tracker: example/widget-plans
+      repositories: widget-plans
+    secrets:
+      AVOOZL_APP_KEY: ${{ secrets.AVOOZL_APP_KEY }}
+```
+
+The package holds the caller and hop templates, and `avoozl gate setup`
+fills in the default branch, the repo's CI workflow names and the tracker.
+A public repo may call a workflow in a public repo, a private one may call
+either, and the caller's Actions settings must allow public reusable
+workflows and the actions the workflow uses
+([access](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#access-to-reusable-workflows)).
+The caller's account pays for the runner.
+
+A private App installs only on the account that owns it
+([private Apps](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private)),
+so a tracker and its destinations share an owner. The destination's token
+names the destination and the tracker. The tracker's own caller passes its
+destinations in the `destinations` input. For each tracker event, the
+workflow mints a token that names only them with Contents write, which
+`POST /repos/{owner}/{repo}/dispatches` needs
+([permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps#repository-permissions-for-contents)),
+and sends `avoozl-gate` to each. A public destination's Actions logs are
+public, so with a private tracker its verdict log keeps only status
+fields.
+
+### D8 Setup
+
+`avoozl gate setup` folds in the App script and moves into the package,
+since `scripts/` isn't published. It reads first: the repo, its default
+branch, its Actions settings, `AVOOZL_APP_ID`, the environment and its
+branch policy, the caller files, the App's installations through the
+person's `gh` login, and the rulesets. It then plans the writes in this
+order, and `--preview` prints them:
+
+1. Create the App from the manifest, at
+   `https://github.com/settings/apps/new` for a user or
+   `https://github.com/organizations/ORG/settings/apps/new` for an
+   organization
+   ([manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)).
+   GitHub returns the key once, so setup does every repo in the run with
+   it.
+2. Per repo, create the environment, its default-branch policy and the
+   secret, then set the variable.
+3. Print the install URL, then open the caller PR on branch
+   `avoozl/gate-setup` in each repo.
+4. With `--require`, change the ruleset after the question.
+
+A rerun skips each write whose result already holds, so a complete setup
+plans none. A missing installation or an unmerged caller PR is reported,
+and the next run continues from there. The manifest's permissions come
+from the reusable workflow's token steps, and a test keeps them equal.
+
+### D9 Releases
+
+The package version and the workflow tag share a major, since the
+reusable workflow runs the CLI at its own commit. The first release with
+the shared workflow is v1.0.0. `scripts/release.ts` packs the tarball,
+creates the release at `origin/main`'s head with the tarball, and moves
+`vMAJOR` with `PATCH /repos/{owner}/{repo}/git/refs/tags/vMAJOR` and
+`force`, creating it at v1.0.0. It runs as the person, whom the tag
+ruleset lets move the tag
+([rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)).
+A workflow doesn't move it, because a token that could would let any
+branch's workflow move it. Moving `vMAJOR` is the only forced ref update.
+A new major leaves the old tag where it is, so `@v1` callers keep running
+until the team changes its caller. `avoozl gate setup` names a caller on
+an older major.
+
 ## Tasks
 
 - [x] `gp-build` Build the advisory gate (**PARALLEL**)
@@ -328,15 +511,55 @@ caller or the ruleset rule and reverting its PR.
     PRs, then `avoozl gate report --since` covers that window.
   - The report lists no head in either direction. Any difference fails
     this task and is fixed in code before it passes.
-- [ ] `ga-move` Move the GitHub-only jobs (**PARALLEL**)
-  - [ ] `ga-shared` Require and share the gate
-    - [ ] `ga-require` Require the gate on mtdowling/avoozl [GP7.1, GP7.2, GP7.3, GP7.4] (§D4, §D6)
-      - The `main` ruleset requires `avoozl/gate` from the App, a red
-        gate blocks a person's merge, and `covered()` is one test.
-      - A missing gate for a task PR gets one dispatch after a sweep.
-    - [ ] `ga-central` Call one workflow from every driven repo [GP8.1, GP8.2, GP8.3]
-      - Each driven repo's caller uses `@v1`, `avoozl setup` names a
-        missing trigger, and a tracker event reaches its destination.
+- [ ] `ga-move` Move the GitHub-only jobs and share the gate (**PARALLEL**)
+  - [ ] `ga-require` Require the gate on mtdowling/avoozl [GP7.1, GP7.2, GP7.3, GP7.4] (§D4, §D6)
+    - The `main` ruleset requires `avoozl/gate` from the App, a red gate
+      blocks a person's merge, and `covered()` is one test.
+    - A missing gate for a task PR gets one dispatch after a sweep.
+  - [ ] `ga-shared` Share the gate with other repos
+    - [ ] `ga-central` Call the reusable workflow from other owners [GP6.2, GP6.3, GP8.1, GP8.3, GP8.4, GP8.5, GP8.6] (§D2, §D7)
+      - The caller and hop templates live in the package, pass the key by
+        name, and a test reads them as it reads this repo's workflows.
+      - A caller that passes no key fails the run.
+      - A tracker event sends one `avoozl-gate` dispatch to each
+        destination with a token that names only the destinations and
+        asks only for Contents write.
+      - With a private tracker and a public destination, the summary and
+        artifact hold only repository, PR, head, state and description.
+    - [ ] `gs-setup` Set up the gate with one command [GP6.1, GP8.2, GP10.1, GP10.2, GP10.3, GP10.4, GP10.5, GP10.6, GP10.7, GP10.8] (§D8)
+      - With a fake `gh`, a first run on a user repo and on an organization
+        repo makes D8's writes in order and prints no key, `--preview`
+        lists the same writes and makes none, and a second run makes none.
+      - A tracker run sets up each destination its `repositories` names,
+        and a destination under another owner is refused by name.
+      - A caller missing a trigger, a caller on an older major and an
+        Actions setting that blocks a used action are each named.
+      - `--require` with no terminal changes no ruleset and prints the
+        command, asks in a terminal, and refuses before the App has
+        posted a gate status. The epic skill says agents leave it to a
+        person.
+      - A test keeps the manifest's permissions equal to the reusable
+        workflow's token requests. `scripts/gate-app-setup.ts` is removed
+        and its tests move to the command.
+  - [ ] `gs-release` Release with a moving major tag [GP11.1, GP11.2, GP11.3, GP11.5] (§D9)
+    - With a fake `gh` and `git`, `scripts/release.ts` refuses a dirty
+      checkout, a head behind `origin/main` and an existing tag, and
+      otherwise creates the release with the tarball and then moves
+      `vMAJOR`.
+    - The interface test fails when an input is removed, a default
+      changes or a permission is added under major 1, and passes for a
+      new optional input.
+  - [ ] `gs-guide` Write the install guide [GP12.1]
+    - `docs/gate-setup.md` goes from a new repo to its first green
+      `avoozl/gate`, covers a private tracker, `--require`, a new major
+      and undoing setup, and uses only fictitious names.
+    - `docs/README.md` lists it, and `docs/gate.md` links to it instead of
+      describing the App script.
+  - [ ] `gs-check` Add the outside caller check [GP12.2]
+    - With a fake `gh`, the script passes when the App posts green on the
+      PR head and the run's referenced workflow is at `v1`'s commit, fails
+      for another commit or a status from another creator, and closes the
+      PR and deletes its branch either way.
   - [ ] `ga-updater` Update one behind PR per base in the workflow [GP9.1] (§D6)
     - With two behind task PRs, the first in landing order is updated;
       an unrelated PR and the progress PR wait.
@@ -348,3 +571,14 @@ caller or the ruleset rule and reverting its PR.
       steer for a finished task gets one refusal.
     - `avoozl:stopped` from a writer fails open gates; from a non-writer
       it is removed with one reply.
+- [ ] `gs-v1` Publish v1.0.0 and protect the major tags [GP11.1, GP11.4] (**MANUAL**)
+  - The person merges the version bump to 1.0.0 and runs
+    `scripts/release.ts`, and `git ls-remote origin v1` shows the release
+    commit.
+  - The tag ruleset for `v*` lets only repository admins create, move or
+    delete those tags.
+- [ ] `gs-scratch` Run the gate on a scratch repo from `@v1` [GP10.1, GP12.2] (**MANUAL**)
+  - On a scratch repo the person owns, `avoozl gate setup` creates the App
+    and the caller PR, and after the install and the merge a second run
+    makes no write.
+  - `node scripts/check/gate-caller.ts --repo OWNER/SCRATCH` passes.

@@ -516,13 +516,59 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     };
     assert.equal(row(runPass(moved, true), "design").phase.next, reconcile);
   }
-  // An in-flight claim whose own text changed is reconciled first.
-  {
-    const { c } = setup();
+  // An in-flight claim whose own text changed after it pushed work, on its
+  // branch or in an open PR, is reconciled first.
+  for (const pushed of ["branch", "pull"] as const) {
+    const { c, hub } = setup();
     runPass(c, true);
+    hub.ahead.add("work");
+    if (pushed === "branch") hub.branches.set(branch("design"), "work");
+    else hub.pulls.set(branch("design"), pull("design", { head: "work" }));
     const later = revise(c, "Review the mapping.", "Review it twice.");
     assert.equal(row(runPass(later, true), "design").phase.next, reconcile);
     assert.ok(c.ledger.read().state.tasks.design.attempt);
+  }
+  // One with no pushed work takes the new text with no person step: a
+  // writing pass releases its claim and claims the task again on its branch.
+  {
+    const { c, hub } = setup();
+    runPass(c, true);
+    const old = c.ledger.read().state.tasks.design.attempt!;
+    hub.branches.set(branch("design"), old.assignment.start);
+    hub.commits.set("moved", {
+      sha: "moved",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: "Move main",
+    });
+    hub.branches.set("main", "moved");
+    const later = {
+      ...revise(c, "Review the mapping.", "Review it twice."),
+      tip: "moved",
+    };
+    const read = row(runPass(later, false), "design").phase;
+    assert.equal(read.kind, "ready");
+    assert.equal(c.ledger.read().state.tasks.design.attempt?.claim, old.claim);
+    const pass = runPass(later, true);
+    assert.notEqual(row(pass, "design").phase.kind, "approval");
+    assert.ok(
+      pass.actions.includes("Released design for its changed task text"),
+    );
+    const now = c.ledger.read().state.tasks.design.attempt!;
+    assert.notEqual(now.assignment.attempt, old.assignment.attempt);
+    assert.equal(now.assignment.branch, old.assignment.branch);
+    assert.equal(now.assignment.start, "moved");
+    assert.equal(now.assignment.generation, 2);
+    assert.equal(hub.ref("", branch("design")), "moved");
+    assert.equal(claimedText(hub, "", now), taskText(later.plan.tasks[0]));
+    const site = { specIssue: now.assignment.specIssue, task: "design" };
+    assert.equal(claimsOf(hub, "", site).current?.id, now.claim);
+    assert.equal(
+      hub.comments.filter((m) => m.body.includes("for its changed task text"))
+        .length,
+      1,
+    );
+    assert.notEqual(row(runPass(later, true), "design").phase.next, reconcile);
   }
   // A claim made under a lease ref compares the task text its lease records.
   for (const [from, to, kept] of [
