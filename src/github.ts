@@ -7,7 +7,17 @@ import {
   GitHubHttpError,
 } from "./github-api.ts";
 export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
-import { requiredChecks, type Destination } from "./policy.ts";
+import {
+  requiredChecks,
+  type CheckSource,
+  type Destination,
+} from "./policy.ts";
+import {
+  OPEN_PULLS,
+  restAnswers,
+  type PullNode,
+  type PullPage,
+} from "./pull-batch.ts";
 export interface Commit {
   sha: string;
   message: string;
@@ -458,6 +468,35 @@ export class GitHub extends GitHubApi {
     return { number: p.number, repo, branch: p.head.ref, head: p.head.sha };
   }
   /**
+   * GP3.2: every open PR into `repo`. A snapshot reads them with one
+   * GraphQL query per 25 PRs, and keeps the PR, check run, status and
+   * review answers it holds for later reads.
+   */
+  openPulls<T = Pull>(
+    repo: string,
+    sources: Record<string, CheckSource>[] = [],
+  ): T[] {
+    const endpoint = `repos/${repo}/pulls?state=open`;
+    if (!this.snapshotted) return this.list<T>(endpoint);
+    const [owner, name] = repo.split("/"),
+      nodes: PullNode[] = [];
+    let after: string | null = null,
+      more = true;
+    while (more) {
+      const page: PullPage["repository"] = this.api<{ data: PullPage }>(
+        "graphql",
+        "POST",
+        { query: OPEN_PULLS, variables: { owner, name, after } },
+      ).data.repository;
+      if (!page) throw Error(`GitHub has no repository ${repo}.`);
+      nodes.push(...page.pullRequests.nodes);
+      more = page.pullRequests.pageInfo.hasNextPage;
+      after = page.pullRequests.pageInfo.endCursor;
+    }
+    this.remember(restAnswers(repo, nodes, sources));
+    return this.list<T>(endpoint);
+  }
+  /**
    * IS6.1: open PRs into the destination base from the destination or a
    * `publishedHeads` repository.
    */
@@ -652,6 +691,11 @@ export class GitHub extends GitHubApi {
       p.base.repo.full_name.toLowerCase() !== repo.toLowerCase()
     )
       throw Error("PR destination changed during observation.");
+    this.prefetch([
+      `${path}/commits/${head}/check-runs?filter=latest`,
+      `${path}/commits/${head}/statuses`,
+      `${path}/pulls/${p.number}/reviews`,
+    ]);
     const { runs, statuses, sources, checkEvidence, missing, failed } =
       this.checks(d, head, `${p.html_url}/checks?sha=${head}`, p.merged_at);
     const required = requiredChecks(d),

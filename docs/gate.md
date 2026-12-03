@@ -48,12 +48,17 @@ Use `{ "creator": "LOGIN" }` for a commit status.
 `.github/workflows/avoozl.yml` runs only on events that use the default
 branch's copy of the file, and calls `.github/workflows/avoozl-gate.yml`.
 `avoozl-hop.yml` turns PR and review events, which run a PR's own copy of a
-workflow, into a `workflow_run` event. The job reads `AVOOZL_APP_KEY` from
-the `avoozl-gate` environment, which only `main` may use, and skips until
-the variable `AVOOZL_APP_ID` exists.
+workflow, into a `workflow_run` event. Its one job is skipped, so the hop
+needs no runner. The gate job reads `AVOOZL_APP_KEY` from the
+`avoozl-gate` environment, which only `main` may use, and skips until the
+variable `AVOOZL_APP_ID` exists.
 
 One run goes at a time, and a newer event replaces the run waiting behind
-it. No run starts for a CI run on `main`, a `pending` status, an issue or
+it. A run reads every open PR with its checks, statuses and reviews in one
+GraphQL query per 25 PRs, reads lists that don't wait on each other six
+at a time, and runs each epic's read-only pass in its own thread. Avoozl
+calls GitHub's API with the token in `GH_TOKEN` or `GITHUB_TOKEN`, or
+your `gh` login. No run starts for a CI run on `main`, a `pending` status, an issue or
 comment with no Avoozl marker or `/avoozl` command, or a status that isn't
 a lens. To count another commit status, name it in the repository
 variable `AVOOZL_STATUS_CHECKS` as a JSON list, such as

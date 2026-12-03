@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { exchange } from "./github-http.ts";
 import { PollCache } from "./poll-cache.ts";
 
 export class SetupNeeded extends Error {
@@ -61,22 +62,91 @@ export class GitHubHttpError extends Error {
     this.status = status;
   }
 }
-function parseResponse(raw: string) {
-  const boundary = /\r?\n\r?\n/.exec(raw);
-  const header = boundary ? raw.slice(0, boundary.index) : raw;
-  const text = boundary ? raw.slice(boundary.index + boundary[0].length) : "";
-  const [statusLine, ...fields] = header.split(/\r?\n/);
-  const status = Number(/^HTTP\/[\d.]+ (\d{3})/.exec(statusLine)?.[1]);
-  const headers = new Map<string, string>();
-  for (const line of fields) {
-    const separator = line.indexOf(":");
-    if (separator > 0)
-      headers.set(
-        line.slice(0, separator).toLowerCase(),
-        line.slice(separator + 1).trim(),
-      );
+/** One API request, before GitHub's host and credentials are added. */
+export interface ApiRequest {
+  method: string;
+  /** A REST path such as `repos/OWNER/REPO`, or `graphql`. */
+  endpoint: string;
+  etag?: string;
+  body?: unknown;
+}
+export interface ApiResponse {
+  status: number;
+  headers: Map<string, string>;
+  text: string;
+}
+const PAGE = 100;
+/** The endpoint `paginate` reads for one page of a list. */
+export const pageOf = (endpoint: string, page: number) =>
+  `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=${PAGE}&page=${page}`;
+const firstPage = (endpoint: string) => pageOf(endpoint, 1);
+class Failed {
+  readonly error: unknown;
+  constructor(error: unknown) {
+    this.error = error;
   }
-  return { status, headers, text };
+}
+function graphqlError(text: string) {
+  try {
+    const errors = (JSON.parse(text) as { errors?: { message?: string }[] })
+      .errors;
+    if (errors?.length)
+      return Error(`GraphQL: ${errors.map((e) => e.message).join("; ")}`);
+  } catch {}
+}
+function httpMessage(status: number, endpoint: string, text: string) {
+  try {
+    const body = JSON.parse(text) as {
+      message?: string;
+      errors?: ({ message?: string } | string)[];
+    };
+    const details = (body.errors ?? []).flatMap((e) =>
+      typeof e === "string" ? [e] : e.message ? [e.message] : [],
+    );
+    if (body.message)
+      return `${[body.message, ...details].join(": ")} (HTTP ${status})`;
+  } catch {}
+  return `GitHub returned HTTP ${status} for ${endpoint}.`;
+}
+let reached: { api: string; graphql: string; token: string } | undefined;
+/** GitHub's API addresses and the token: GH_TOKEN, GITHUB_TOKEN or gh's login. */
+function connection() {
+  if (reached) return reached;
+  const host = process.env.GH_HOST || "github.com",
+    dotcom = host === "github.com";
+  let token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (!token)
+    try {
+      token = execFileSync("gh", ["auth", "token", "--hostname", host], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 60000,
+      }).trim();
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT")
+        throw new SetupNeeded(
+          "github-cli",
+          "Avoozl needs the GitHub CLI (gh) on PATH.",
+        );
+      throw loginRequired();
+    }
+  if (!token) throw loginRequired();
+  // GitHub Actions names its server's API in GITHUB_API_URL and
+  // GITHUB_GRAPHQL_URL.
+  const { GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: graphql } = process.env;
+  return (reached = {
+    api: api
+      ? api.replace(/\/?$/, "/")
+      : dotcom
+        ? "https://api.github.com/"
+        : `https://${host}/api/v3/`,
+    graphql:
+      graphql ??
+      (dotcom
+        ? "https://api.github.com/graphql"
+        : `https://${host}/api/graphql`),
+    token,
+  });
 }
 // Every issue and comment Avoozl writes opens with this line, so a reader
 // on GitHub can tell the bot from the person whose login it uses.
@@ -103,32 +173,36 @@ export class GitHubApi {
     return (this.cache ??= new PollCache());
   }
 
-  gh(args: string[], input?: unknown) {
-    try {
-      return execFileSync("gh", args, {
-        input: input === undefined ? undefined : JSON.stringify(input),
-        stdio: ["pipe", "pipe", "pipe"],
-        encoding: "utf8",
-        maxBuffer: 32 * 1024 * 1024,
-        timeout: 60000,
-      }).trim();
-    } catch (err) {
-      const e = err as NodeJS.ErrnoException & {
-        stderr?: string;
-        stdout?: string;
-        status?: number;
-      };
-      const message = String(e.stderr || e.message).trim();
-      if (e.code === "ENOENT")
-        throw new SetupNeeded(
-          "github-cli",
-          "Avoozl needs the GitHub CLI (gh) on PATH.",
-        );
-      if (e.status === 4) throw loginRequired();
-      throw Object.assign(new Error(message), {
-        response: e.stdout?.toString(),
-      });
-    }
+  /**
+   * Sends `requests` to GitHub's API from this process, up to six at a
+   * time, and returns each answer in order. Tests replace it.
+   */
+  exchange(requests: ApiRequest[]): (ApiResponse | Error)[] {
+    const { api, graphql, token } = connection();
+    return exchange(
+      requests.map((r) => ({
+        method: r.method,
+        url:
+          r.endpoint === "graphql"
+            ? graphql
+            : api + r.endpoint.replace(/^\//, ""),
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${token}`,
+          "user-agent": "avoozl",
+          "x-github-api-version": "2022-11-28",
+          ...(r.etag ? { "if-none-match": r.etag } : {}),
+          ...(r.body === undefined
+            ? {}
+            : { "content-type": "application/json" }),
+        },
+        body: r.body === undefined ? undefined : JSON.stringify(r.body),
+      })),
+    ).map((r) =>
+      "error" in r
+        ? Error(`GitHub could not be reached: ${r.error}`)
+        : { status: r.status, headers: new Map(r.headers), text: r.text },
+    );
   }
   /**
    * A copy whose reads each answer once, from the first response, for a
@@ -141,56 +215,108 @@ export class GitHubApi {
     });
   }
   private memo?: Map<string, unknown>;
+  /** Whether reads answer once, from the first response. */
+  get snapshotted() {
+    return !!this.memo;
+  }
+  /** The answers a snapshot holds, for another snapshot of the same moment. */
+  answers(): [string, unknown][] {
+    return [...(this.memo ?? [])].filter(([, v]) => !(v instanceof Failed));
+  }
+  /** Records answers read another way, for a snapshot's later reads. */
+  remember(answers: [string, unknown][]) {
+    for (const [endpoint, value] of answers)
+      if (this.memo && !this.memo.has(endpoint)) this.memo.set(endpoint, value);
+  }
+  /**
+   * In a snapshot, reads the first page of each list side by side, so
+   * later `list` calls answer from memory. Elsewhere it does nothing.
+   */
+  prefetch(lists: string[]) {
+    const memo = this.memo;
+    if (!memo) return;
+    const todo = [...new Set(lists.map((e) => firstPage(e)))].filter(
+        (e) => !memo.has(e),
+      ),
+      prepared = todo.map((e) => this.prepare(e, "GET"));
+    this.exchange(prepared.map((p) => p.sent)).forEach((r, i) => {
+      try {
+        memo.set(todo[i], this.settle(prepared[i], r));
+      } catch (error) {
+        memo.set(todo[i], new Failed(error));
+      }
+    });
+  }
+  /** Reads `endpoint` from GitHub now, even in a snapshot. */
+  fresh<T>(endpoint: string): T {
+    const memo = this.memo;
+    this.memo = undefined;
+    try {
+      return this.api<T>(endpoint);
+    } finally {
+      this.memo = memo;
+    }
+  }
   api<T>(endpoint: string, method = "GET", input?: unknown): T {
     const read = method === "GET" && input === undefined;
     if (!read || !this.memo) return this.request<T>(endpoint, method, input);
     if (!this.memo.has(endpoint))
       this.memo.set(endpoint, this.request<T>(endpoint, method, input));
+    const value = this.memo.get(endpoint);
+    // A prefetched failure answers once, so a later read asks again.
+    if (value instanceof Failed) {
+      this.memo.delete(endpoint);
+      throw value.error;
+    }
     // A copy, so a caller that edits what it read can't change a later read.
-    return structuredClone(this.memo.get(endpoint)) as T;
+    return structuredClone(value) as T;
   }
-  private request<T>(endpoint: string, method: string, input?: unknown): T {
+  private prepare(endpoint: string, method: string, input?: unknown) {
     const body = signed(endpoint, method, input);
     const key =
       method === "GET" && body === undefined
         ? `GET ${this.login()} ${endpoint}`
         : undefined;
-    const cache = this.pollCache;
-    const previousDelay = cache.checkLimit(Date.now());
-    const entry = key ? cache.read<{ etag: string; value: T }>(key) : undefined;
+    const previousDelay = this.pollCache.checkLimit(Date.now());
+    const entry = key
+      ? this.pollCache.read<{ etag: string; value: unknown }>(key)
+      : undefined;
     const cached =
       typeof entry?.etag === "string" && Object.hasOwn(entry, "value")
         ? entry
         : undefined;
-    const args = ["api", "--include", "-X", method, endpoint];
-    if (cached) args.push("-H", `If-None-Match: ${cached.etag}`);
-    if (body !== undefined) args.push("--input", "-");
-    let raw: string, failure: unknown;
-    try {
-      raw = this.gh(args, body);
-    } catch (error) {
-      raw = (error as { response?: string }).response || "";
-      failure = error;
-    }
-    const response = parseResponse(raw);
-    cache.observeLimit(response, endpoint, failure, previousDelay);
-    const { status, headers, text } = response;
-    if (status === 304 && cached) return cached.value;
+    const sent: ApiRequest = { method, endpoint, etag: cached?.etag, body };
+    return { sent, key, cached, previousDelay };
+  }
+  private settle<T>(
+    { sent, key, cached, previousDelay }: ReturnType<GitHubApi["prepare"]>,
+    response: ApiResponse | Error,
+  ): T {
+    if (response instanceof Error) throw response;
+    const { status, headers, text } = response,
+      { endpoint } = sent,
+      // GitHub answers a GraphQL error with HTTP 200.
+      failure =
+        endpoint === "graphql" && status === 200
+          ? graphqlError(text)
+          : undefined;
+    this.pollCache.observeLimit(response, endpoint, failure, previousDelay);
+    if (status === 304 && cached) return cached.value as T;
     if (status === 401) throw loginRequired();
     if (status >= 400)
-      throw new GitHubHttpError(
-        status,
-        failure instanceof Error
-          ? failure.message
-          : `GitHub returned HTTP ${status} for ${endpoint}.`,
-      );
+      throw new GitHubHttpError(status, httpMessage(status, endpoint, text));
     if (failure) throw failure;
     if (!(status >= 200 && status < 300))
       throw Error(`Unexpected GitHub HTTP status for ${endpoint}.`);
     const value = JSON.parse(text || "null") as T;
     const etag = headers.get("etag");
-    if (key && etag && etag !== cached?.etag) cache.write(key, { etag, value });
+    if (key && etag && etag !== cached?.etag)
+      this.pollCache.write(key, { etag, value });
     return value;
+  }
+  private request<T>(endpoint: string, method: string, input?: unknown): T {
+    const prepared = this.prepare(endpoint, method, input);
+    return this.settle<T>(prepared, this.exchange([prepared.sent])[0]);
   }
   optional<T>(endpoint: string): T | null {
     try {
@@ -201,15 +327,11 @@ export class GitHubApi {
     }
   }
   *paginate<T>(endpoint: string, key?: string): Generator<T> {
-    const pageSize = 100;
-    const separator = endpoint.includes("?") ? "&" : "?";
     for (let page = 1; ; page++) {
-      const part = this.api<T[] | Record<string, T[]>>(
-        `${endpoint}${separator}per_page=${pageSize}&page=${page}`,
-      );
+      const part = this.api<T[] | Record<string, T[]>>(pageOf(endpoint, page));
       const rows = Array.isArray(part) ? part : part[key!];
       yield* rows;
-      if (rows.length !== pageSize) return;
+      if (rows.length !== PAGE) return;
     }
   }
   list<T>(endpoint: string, key?: string): T[] {

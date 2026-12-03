@@ -1,6 +1,6 @@
 // Install the actual release in an empty prefix, as an unattended runner does.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   cpSync,
@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 const temp = mkdtempSync(join(tmpdir(), "avoozl-package-"));
+let stopApi = () => {};
 try {
   execFileSync(
     "npm",
@@ -179,19 +180,38 @@ else process.exit(1);
     },
   };
   const fixturePath = join(temp, "api.json");
+  // A fake GitHub API in its own process, since each CLI run blocks this one.
+  // A reply with `httpStatus` answers that status with its message.
   writeFileSync(
-    join(temp, "gh"),
-    `#!/usr/bin/env node
-const fs = require("node:fs");
-const replies = JSON.parse(fs.readFileSync(process.env.PILOT_API, "utf8"));
-const path = process.argv[process.argv.indexOf("-X") + 2];
-if (!(path in replies)) throw Error(path);
-if (replies[path] === null) { console.log("HTTP/2.0 404 Not Found\\r\\n\\r\\n{}"); console.error("HTTP 404"); process.exit(1); }
-if (replies[path].exit) { console.error(replies[path].message); process.exit(replies[path].exit); }
-console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
+    join(temp, "api.cjs"),
+    `const fs = require("node:fs");
+const server = require("node:http").createServer((req, res) => {
+  req.resume().on("end", () => {
+    const replies = JSON.parse(fs.readFileSync(process.env.PILOT_API, "utf8"));
+    const path = req.url.slice(1), reply = replies[path];
+    const answer = (status, body) => {
+      res.statusCode = status;
+      res.end(JSON.stringify(body));
+    };
+    if (!(path in replies)) answer(500, { message: "Unexpected " + path });
+    else if (reply === null) answer(404, { message: "Not Found" });
+    else if (reply.httpStatus) answer(reply.httpStatus, { message: reply.message });
+    else answer(200, reply);
+  });
+});
+server.listen(0, "127.0.0.1", () => console.log(server.address().port));
 `,
-    { mode: 0o755 },
   );
+  const api = spawn(process.execPath, [join(temp, "api.cjs")], {
+    env: { ...process.env, PILOT_API: fixturePath },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  stopApi = () => api.kill();
+  const port = await new Promise<string>((resolve) =>
+    api.stdout.once("data", (d) => resolve(String(d).trim())),
+  );
+  // Keep the runner's own gh login out of the laptop.
+  writeFileSync(join(temp, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   const overrides: Record<string, unknown> = {};
   const home = join(temp, "laptop");
   const env = {
@@ -200,6 +220,9 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
     XDG_CACHE_HOME: join(home, "cache"),
     PATH: temp + delimiter + process.env.PATH,
     PILOT_API: fixturePath,
+    GH_TOKEN: "pilot-token",
+    GITHUB_API_URL: `http://127.0.0.1:${port}`,
+    GITHUB_GRAPHQL_URL: `http://127.0.0.1:${port}/graphql`,
     npm_config_cache: join(temp, "exec-cache"),
     npm_config_offline: "true",
   };
@@ -420,16 +443,20 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
   assert.ok(run().stderr.includes(skill));
   overrides[ref] = null;
   assert.equal(failure("status", "--list").setup, undefined);
-  overrides[repo] = { exit: 4, message: "sign in first" };
+  overrides[repo] = { httpStatus: 401, message: "Bad credentials" };
   assert.deepEqual(failure("status", "--list").setup, {
     kind: "github-login",
     skill,
   });
-  overrides[repo] = { exit: 1, message: "HTTP 403" };
-  assert.deepEqual(failure("status", "--list"), { error: "HTTP 403" });
+  overrides[repo] = { httpStatus: 403, message: "Forbidden" };
+  assert.deepEqual(failure("status", "--list"), {
+    error: "Forbidden (HTTP 403)",
+  });
   assert.equal(JSON.parse(run("setup", "--json").stdout).state, "error");
   overrides[repo] = null;
-  assert.deepEqual(failure("status", "--list"), { error: "HTTP 404" });
+  assert.deepEqual(failure("status", "--list"), {
+    error: "Not Found (HTTP 404)",
+  });
   assert.equal(run("--help").status, 0);
   assert.equal(
     invoke("validate", "union-mapping", "--root", pilot).diagnostics.length,
@@ -438,15 +465,15 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
   git("remote", "set-url", "origin", "https://git.example.org/example/sdk.git");
   assert.equal(run().status, 0);
   assert.equal(JSON.parse(run("setup", "--json").stdout).state, "checkout");
-  overrides.graphql = { exit: 4, message: "sign in first" };
+  overrides.graphql = { httpStatus: 401, message: "Bad credentials" };
   assert.equal(
     JSON.parse(run("setup", "--repo", "example/sdk-pilot", "--json").stdout)
       .state,
     "github-login",
   );
+  // GitHub answers a GraphQL error with HTTP 200.
   overrides.graphql = {
-    exit: 1,
-    message: "gh: You have exceeded a secondary rate limit",
+    errors: [{ message: "You have exceeded a secondary rate limit" }],
   };
   const limited = run("setup", "--repo", "example/sdk-pilot", "--json");
   assert.equal(limited.status, 1);
@@ -458,5 +485,6 @@ console.log("HTTP/2.0 200 OK\\r\\n\\r\\n" + JSON.stringify(replies[path]));
   );
   console.log("Installed CLI, external runner and SDK pilot passed offline.");
 } finally {
+  stopApi();
   rmSync(temp, { recursive: true, force: true });
 }
