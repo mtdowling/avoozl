@@ -174,14 +174,16 @@ const kinds = (c: Parameters<typeof runPass>[0]) =>
     runPass(c, true).rows.map((r) => [r.task, r.phase.kind]),
   ) as Record<string, string>;
 
-test("Actions gets behind task PRs in landing order, including a human landing, and the driver releases its line", () => {
+test("GP9.1: Actions gets behind task PRs in landing order, including a human landing, and the driver releases its line", () => {
   const p = policy({
     ...settings,
     repositories: { sdk: { ...settings.repositories.sdk, method: "squash" } },
     tasks: { generate: { landing: "human" } },
   });
-  const { c, generate, fixtures, updates } = line(p);
+  const { c, hub, generate, fixtures, updates } = line(p);
   c.policy = { ...p, workflowBranchUpdates: ["sdk"] };
+  // A behind PR on a branch no task claims is never a candidate.
+  hub.pulls.set("feature/unrelated", { ...generate, number: 5, id: "PR_x" });
   const plan = () => {
     const candidates: UpdateCandidate[] = [];
     runPass(

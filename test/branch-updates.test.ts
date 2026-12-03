@@ -41,6 +41,29 @@ test("base lines span epics, choose progress last, and leave other destinations 
   assert.equal(workflowUpdates(configured, dest, "worker/fork"), false);
 });
 
+test("GP9.1: of two behind task PRs the first in landing order is updated, and the progress PR and an unrelated base wait", () => {
+  const second = updateCandidate(dest, { ...behind, number: 12 }, false)!;
+  const progress = updateCandidate(dest, { ...behind, number: 8 }, true)!;
+  const unrelated = { ...first, base: "main", repository: "other/repo" };
+  assert.deepEqual(
+    nextBranchUpdates([progress, unrelated, first, second], slug),
+    [
+      {
+        repository: slug,
+        base: "main",
+        baseHead: "base",
+        number: 11,
+        head: behind.head,
+      },
+    ],
+  );
+  // The gate's own pending status never holds the line.
+  assert.deepEqual(
+    updateCandidate(dest, { ...behind, pending: ["avoozl/gate"] }, false),
+    first,
+  );
+});
+
 test("updates require completed CI on the old head and never wait for the gate or a missing lens", () => {
   for (const change of [
     { missing: ["test"] },
