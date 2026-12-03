@@ -177,15 +177,16 @@ number and drops PRs that closed.
   - A head missing the given base head, or with no resolution comment from
     the worker after the push, doesn't land and shows `conflict`.
   - The stored state holds only paths, SHAs and counts.
-- [ ] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
-  - A blocked report, a push that still conflicts and a failed BU3 check
-    each show `conflict` with a notice naming the paths.
-  - No further round runs until the PR head or the base head changes.
-- [ ] `bu-docs` Document base updates and conflict rounds [BU1.1, BU2.1, BU3.1, BU4.1]
-  - `docs/github-workflow.md` describes the automatic update, the conflict
-    round, what counts as clear-cut and the `conflict` row.
-  - `docs/external-runner.md` describes the `conflict` repair source and
-    the resolution comment.
+- [ ] `bu-build` Escalate conflicts and document base updates (**PARALLEL**)
+  - [ ] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
+    - A blocked report, a push that still conflicts and a failed BU3 check
+      each show `conflict` with a notice naming the paths.
+    - No further round runs until the PR head or the base head changes.
+  - [ ] `bu-docs` Document base updates and conflict rounds [BU1.1, BU2.1, BU3.1, BU4.1]
+    - `docs/github-workflow.md` describes the automatic update, the conflict
+      round, what counts as clear-cut and the `conflict` row.
+    - `docs/external-runner.md` describes the `conflict` repair source and
+      the resolution comment.
 - [x] `bu-spec` Keep open spec PRs current [BU5.1, BU5.2, BU5.3, BU5.4, BU5.5] (§D1, §D4)
   - A spec PR behind its base gets one update-branch call with its head as
     the expected head, and a second pass on the same heads makes none.
