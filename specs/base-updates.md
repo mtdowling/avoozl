@@ -6,22 +6,23 @@ category: Delivery
 # Update task PRs when the base moves
 
 When a task PR falls behind its destination base, Avoozl updates the branch
-itself. A merge that Git can't finish goes to one fix round with the
-conflicting files, and only a fix that fails or drops the base's lines
-reaches the owner.
+itself. When the base conflicts, an agent resolves it on the same branch
+whenever the right resolution is clear, and explains each file on the PR.
+Only a conflict whose sides want different outcomes reaches the owner.
 
 ```text
 task PR behind main
   -> merges cleanly:  Avoozl updates the branch, checks run again
-  -> Git conflict:    fix round on the same branch, then the line check
-  -> fix fails:       conflict row and notice for the owner
+  -> conflicts:       agent resolves, explains each file, checks run again
+  -> not clear-cut:   agent reports blocked, owner gets a conflict row
 ```
 
 For `union-fixtures`, PR #34 falls behind `main`. GitHub merges `main` into
 `avoozl/union-mapping/union-fixtures` and CI runs on the new head. When
-`docs/guide.md` conflicts instead, the worker merges `main`, keeps both
-sides' sections and pushes. Avoozl checks that every line `main` added is
-still there before it lands the PR.
+`docs/guide.md` conflicts because both sides added a section in the same
+place, the agent keeps both sections, pushes, and comments how it resolved
+the file. When both sides change the same default to different values, the
+agent reports blocked and the owner chooses.
 
 ## Requirements
 
@@ -45,34 +46,44 @@ a clean merge from a conflict, and waits on a worker that may have stopped.
 6. After an update, a pass MUST require the destination's checks, reviews
    and lenses on the new head before landing.
 
-### Requirement BU2: Fix a conflict in one round
+### Requirement BU2: Resolve a conflict with an agent
 
 1. When GitHub reports that the base doesn't merge cleanly into a task PR,
    a pass MUST send the task's worker one `repair` with a `conflict` source
    naming the PR head, the base head and each conflicting path.
 2. The round MUST ask the worker to merge the base into the existing
-   branch, resolve every conflict, keep both sides' intent, run the
+   branch, resolve every conflict it judges clear-cut, run the
    destination's checks and push without force.
-3. When the task's run is gone, the pass MUST give the round to a new
+3. A resolution MUST count as clear-cut when it keeps the intent of both
+   sides: both changes kept, one side's change reapplied to code the other
+   side moved or renamed, or a change the other side already made in
+   another way.
+4. When any path needs a choice between outcomes the two sides want, the
+   worker MUST push nothing and report blocked, naming those paths.
+5. After pushing, the worker MUST post one PR comment that names each
+   resolved path and says how it resolved it, including any base line it
+   dropped and why.
+6. When the task's run is gone, the pass MUST give the round to a new
    assignment on the same branch.
-4. A pass MUST send at most one round for each pair of PR head and base
+7. A pass MUST send at most one round for each pair of PR head and base
    head.
 
-### Requirement BU3: Keep the base's lines
+### Requirement BU3: Check the resolution
 
-1. Before landing a head from a conflict round, a pass MUST check each path
-   the round named: every line the base added since the merge base MUST be
-   in the new head's file.
-2. A head that drops such a line MUST NOT land. The pass MUST show a
-   `conflict` row naming the path and the number of dropped lines.
-3. A pass MUST compute the check from Git objects and store only paths,
-   SHAs and counts, as IS3 of the issue-state spec requires.
+1. A head from a conflict round MUST pass the destination's checks, reviews
+   and lenses, as any task PR head does.
+2. Before landing it, a pass MUST verify that the head contains the base
+   head it was given and that the worker's resolution comment is on the PR
+   from the worker's login, after the push.
+3. A head that fails either check MUST NOT land, and MUST go to BU4.
+4. A pass MUST store only paths, SHAs and counts, as IS3 of the issue-state
+   spec requires. The resolution text stays on the PR.
 
-### Requirement BU4: Escalate a true conflict
+### Requirement BU4: Escalate a conflict that isn't clear-cut
 
-1. A pass MUST show a `conflict` row and send a notice when a round's push
-   still doesn't merge cleanly, when the worker reports it blocked, or when
-   BU3 fails.
+1. A pass MUST show a `conflict` row and send a notice when the worker
+   reports blocked, when a round's push still doesn't merge cleanly, or
+   when BU3 fails.
 2. The row MUST name the PR, the paths, the PR head and the base head.
 3. A pass MUST NOT send another round for that PR until its head or the
    base head changes.
@@ -91,19 +102,25 @@ it adds leaves main when the PR lands by squash.
 Waiting for pending checks keeps a busy base from cancelling CI on every
 pass. A head with a conflict can't land anyway, so it updates at once.
 
-### D2 A fix round is a repair
+### D2 The agent decides
+
+Git marks a conflict when two changes touch nearby lines, which says
+nothing about whether they disagree. Most conflicts in a busy repository
+are two additions in one place or one side editing code the other moved,
+and an agent resolves those as well as a person. The owner is needed only
+when the sides want different outcomes, so the agent makes that call and
+says so by reporting blocked.
+
+The checks, reviews and lenses that gate any head gate the resolution too.
+The PR comment lets a reviewer, or the owner later, see what changed in
+each file without diffing the merge.
+
+### D3 A fix round is a repair
 
 A conflict round reuses the `repair` path, its feedback list and its
 `repair-failed` handling. Only the source kind is new. The worker resolves
 the conflict in its own checkout, so the round needs nothing from the host
 beyond what a failed check needs.
-
-### D3 The line check
-
-A Git merge can drop a change without any marker, and a worker resolving a
-conflict can drop one by choice. Requiring every line the base added in the
-named paths is strict. A correct fix that rewrites a base line goes to the
-owner, which is the one decision a person needs to make.
 
 ## Tasks
 
@@ -116,21 +133,24 @@ owner, which is the one decision a person needs to make.
   - An adopted PR with no session gets no call, and its row names the
     author.
   - No pass rebases or force pushes a task branch.
-- [ ] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4] (§D2)
+- [ ] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4, BU2.5, BU2.6, BU2.7] (§D2, §D3)
   - A conflicting PR sends one `repair` with a `conflict` source listing
     the PR head, the base head and each path.
+  - The round's brief says which resolutions are clear-cut, to report
+    blocked otherwise, and to comment how each path was resolved.
   - A task whose run is gone gets a new assignment on the same branch.
   - A second pass on the same heads sends no second round.
-- [ ] `bu-lines` Refuse a fix that drops the base's lines [BU3.1, BU3.2, BU3.3] (§D3)
-  - A fix that keeps both sides lands after checks.
-  - A fix that drops one line `main` added shows `conflict` with the path
-    and a count of 1, and doesn't land.
+- [ ] `bu-check` Land a resolved head only with its checks and comment [BU3.1, BU3.2, BU3.3, BU3.4] (§D2)
+  - A resolved head with passing checks and a resolution comment lands.
+  - A head missing the given base head, or with no resolution comment from
+    the worker after the push, doesn't land and shows `conflict`.
   - The stored state holds only paths, SHAs and counts.
-- [ ] `bu-escalate` Escalate a conflict the round can't fix [BU4.1, BU4.2, BU4.3]
-  - A push that still conflicts, a blocked report and a failed line check
-    each show `conflict` with a notice.
+- [ ] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
+  - A blocked report, a push that still conflicts and a failed BU3 check
+    each show `conflict` with a notice naming the paths.
   - No further round runs until the PR head or the base head changes.
 - [ ] `bu-docs` Document base updates and conflict rounds [BU1.1, BU2.1, BU3.1, BU4.1]
   - `docs/github-workflow.md` describes the automatic update, the conflict
-    round, the line check and the `conflict` row.
-  - `docs/external-runner.md` describes the `conflict` repair source.
+    round, what counts as clear-cut and the `conflict` row.
+  - `docs/external-runner.md` describes the `conflict` repair source and
+    the resolution comment.
