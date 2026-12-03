@@ -1,0 +1,23 @@
+# PR and review events run a PR's own copy of a workflow, and GitHub blocks
+# pull_request_target in public repositories by default. So this workflow
+# holds no secret and no permission; its completion fires `workflow_run` in
+# avoozl.yml, which runs from the default branch and evaluates open PRs.
+name: Avoozl hop
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - closed
+      - edited
+      - ready_for_review
+      - converted_to_draft
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+permissions: {}
+jobs:
+  hop:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "A PR changed; the Avoozl workflow evaluates open PRs."
