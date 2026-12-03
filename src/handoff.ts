@@ -110,7 +110,8 @@ export function handoff(
             ? "Current holder must finish or explicitly release."
             : "Wait for the other holder to release."
           : "Eligible for handoff after verifying the owner.",
-        foreign: !!active && !ours,
+        // A verified landing's leftover claim holds nothing to hand off.
+        foreign: !!active && !ours && !state.tasks[t.id]?.finished,
       };
     });
   if (mode === "resume") {
