@@ -111,6 +111,7 @@ export const taskShape: Shape = {
     retries: "number",
     repairs: any(repair),
     repair,
+    updates: any("time"),
     merged: evidence,
     reviews: any("time"),
   },

@@ -34,6 +34,7 @@ interface Pull {
   merged_by?: { login: string; type: string } | null;
   html_url: string;
   requested_reviewers: { login: string }[];
+  mergeable?: boolean | null;
 }
 interface Review {
   user: { login: string };
@@ -71,6 +72,12 @@ export interface PullFact {
   merged: string | null;
   commit: string | null;
   incorporated: boolean;
+  /** BU1.1: the head doesn't contain the destination base head. */
+  behind?: boolean;
+  /** GitHub's mergeability of the base into the head; null while unknown. */
+  mergeable?: boolean | null;
+  /** BU1.3: required checks still running on the head. */
+  pending?: string[];
   contained: boolean;
   open: boolean;
   draft: boolean;
@@ -525,10 +532,16 @@ export class GitHub extends GitHubApi {
     const { runs, statuses, sources, checkEvidence, missing, failed } =
       this.checks(d, head, `${p.html_url}/checks?sha=${head}`, p.merged_at);
     const required = requiredChecks(d),
-      pendingSince: Record<string, string> = {};
+      pendingSince: Record<string, string> = {},
+      pending: string[] = [];
     for (const key of required) {
       const status = statuses.find((s) => s.context === key);
       if (status?.state === "pending") pendingSince[key] = status.created_at;
+      if (
+        status?.state === "pending" ||
+        runs.some((r) => r.name === key && r.status !== "completed")
+      )
+        pending.push(key);
     }
     const reviews = this.list<Review>(`${path}/pulls/${p.number}/reviews`).sort(
         (a, b) => a.id - b.id,
@@ -578,6 +591,7 @@ export class GitHub extends GitHubApi {
     if (!baseHead) throw Error(`Missing destination ${repo}:${base}.`);
     const merged = p.merged_at ? p.merge_commit_sha : null,
       previous = merged ? this.commit(repo, merged).parents[0]?.sha : baseHead;
+    const holdsBase = !!previous && this.compare(repo, previous, head);
     const times = (a: (string | null)[]) =>
       a.filter((s): s is string => !!s).sort();
     return {
@@ -598,10 +612,10 @@ export class GitHub extends GitHubApi {
       merged: p.merged_at,
       commit: merged,
       incorporated:
-        head !== start &&
-        !!previous &&
-        this.compare(repo, start, head) &&
-        this.compare(repo, previous, head),
+        head !== start && holdsBase && this.compare(repo, start, head),
+      behind: !merged && !holdsBase,
+      mergeable: p.mergeable ?? null,
+      pending,
       contained: !!merged && this.compare(repo, merged, baseHead),
       open: p.state === "open",
       draft: p.draft,
@@ -630,6 +644,15 @@ export class GitHub extends GitHubApi {
       finishAt: times(runs.map((r) => r.completed_at)).at(-1) ?? null,
       reviewAt: times(eligible.map((r) => r.submitted_at)).at(-1) ?? null,
     };
+  }
+  /**
+   * BU1.1-BU1.2: GitHub merges the base into the PR branch on the server,
+   * and answers 422 when the head is no longer `head`.
+   */
+  updateBranch(repo: string, number: number, head: string) {
+    this.api(`repos/${repo}/pulls/${number}/update-branch`, "PUT", {
+      expected_head_sha: head,
+    });
   }
   merge(d: Destination, p: PullFact) {
     const result = this.api<{ merged: boolean; message: string }>(
