@@ -499,6 +499,7 @@ export class GitHub extends GitHubApi {
     start: string,
     binding?: { number: number; repo: string; branch: string; head: string },
     from = d.repository,
+    claimed = true,
   ): PullFact | null {
     const repo = d.repository,
       base = d.base,
@@ -513,7 +514,11 @@ export class GitHub extends GitHubApi {
             p.head.ref === branch &&
             p.head.repo?.full_name.toLowerCase() === from.toLowerCase() &&
             p.base.ref === base &&
-            p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
+            p.base.repo.full_name.toLowerCase() === repo.toLowerCase() &&
+            // A claim's branch starts at its recorded start commit, so a PR
+            // whose head does not extend it belongs to an earlier claim that
+            // reused the branch name.
+            (!claimed || this.compare(repo, start, p.head.sha)),
         );
     if (!candidates.length) return null;
     if (candidates.length !== 1)
@@ -696,6 +701,40 @@ export class GitHub extends GitHubApi {
         c.user?.login.toLowerCase() === login.toLowerCase() &&
         Date.parse(c.created_at) >= Date.parse(pushed),
     );
+  }
+  /**
+   * BU5.1: open PRs into `base` from a `spec/` branch of `repo` whose
+   * changed files all sit under `specsPath`.
+   */
+  specPulls(repo: string, base: string, specsPath: string) {
+    const under = (name?: string) => !name || name.startsWith(`${specsPath}/`);
+    return this.list<Pull>(
+      `repos/${repo}/pulls?state=open&base=${encodeURIComponent(base)}`,
+    )
+      .filter(
+        (p) =>
+          p.head.ref.startsWith("spec/") &&
+          p.head.repo?.full_name.toLowerCase() === repo.toLowerCase(),
+      )
+      .flatMap((p) => {
+        const files = this.list<{
+          filename: string;
+          status: string;
+          previous_filename?: string;
+        }>(`repos/${repo}/pulls/${p.number}/files`);
+        return files.length &&
+          files.every((f) => under(f.filename) && under(f.previous_filename))
+          ? [
+              {
+                number: p.number,
+                branch: p.head.ref,
+                head: p.head.sha,
+                paths: files.map((f) => f.filename),
+                added: files.every((f) => f.status === "added"),
+              },
+            ]
+          : [];
+      });
   }
   /**
    * BU1.1-BU1.2: GitHub merges the base into the PR branch on the server,

@@ -131,14 +131,14 @@ pass compares.
     tasks and claims.
   - Moving a completed spec to `done/` doesn't reopen its epic.
   - A move that also edits a byte counts as a revision.
-- [ ] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4] (§D3)
+- [x] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4] (§D3)
   - Ticking a spec's last box moves it to `done/<category>/` in the same
     commit or PR.
   - A misplaced spec on the base moves to its expected path on the next
     progress change.
   - A done spec that gains an unticked box moves back to `todo/`.
   - A move under `landing: "pr"` opens no PR beyond the progress PR.
-- [ ] `sf-list` Skip done specs in the list [SF2.4]
+- [x] `sf-list` Skip done specs in the list [SF2.4]
   - `status --list` with 50 specs in `done/` reads none of them.
   - A `todo/` spec whose prerequisite is in `done/` still resolves it.
 - [ ] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]

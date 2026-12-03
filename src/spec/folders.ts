@@ -75,6 +75,17 @@ export function expectedPlace(
     Boolean(folder.flat),
   );
 }
+// Where a spec belongs once its ticks read `items`: `done` when every box is
+// ticked. Nothing without a category.
+export function placeFor(
+  folder: SpecFolder,
+  category: string | undefined,
+  items: { mark: string }[],
+) {
+  if (!category || !categoryFolder(category)) return;
+  const done = items.length > 0 && items.every((i) => i.mark === "x");
+  return expectedPlace(folder, category, done);
+}
 function readFile(file: string) {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile()) return;

@@ -121,6 +121,8 @@ export interface Journal {
   integrated?: Record<string, Evidence>;
   integrationRequests?: Record<string, string>;
   finalWaits?: Record<string, Phase>;
+  /** BU5.3: each open spec PR's update pairs, by PR number. */
+  specPulls?: Record<string, { updates?: Record<string, string> }>;
   completed?: boolean;
   completedTip?: string;
   publicationTask?: string;

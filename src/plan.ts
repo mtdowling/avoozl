@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { parseSpec } from "./spec/parse.ts";
 import { specItems } from "./spec/items.ts";
 import {
-  categoryFolder,
-  expectedPlace,
+  placeFor,
   readFolders,
   specName,
   type SpecFolder,
@@ -91,16 +90,13 @@ export function validate(root: string, name: string): Plan {
           code,
           message,
         });
-    if (!category || !categoryFolder(category)) {
+    const expected = placeFor(f, category, items);
+    if (!expected)
       at(
         "spec.category-missing",
         `Give ${f.name} a category in its front matter, such as category: Delivery.`,
       );
-      continue;
-    }
-    const done = items.length > 0 && items.every((i) => i.mark === "x"),
-      expected = expectedPlace(f, category, done);
-    if (f.places?.[0] !== expected)
+    else if (f.places?.[0] !== expected)
       at("spec.misplaced", `Move ${f.name} to ${prefix}/${expected}.`);
   }
   return plan;

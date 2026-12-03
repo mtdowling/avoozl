@@ -1,10 +1,11 @@
-import { checkboxEdits } from "./progress.ts";
+import { checkboxEdits, type Blob } from "./progress.ts";
 import { execFileSync } from "node:child_process";
 import { fetched, git } from "./github-api.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
 import { specItems } from "./spec/items.ts";
 import { Ledger, type Evidence } from "./state.ts";
-import { placeSpecs, type SpecFolder } from "./spec/folders.ts";
+import { placeSpecs, specPlace, type SpecFolder } from "./spec/folders.ts";
+import { linkedReader } from "./spec/order.ts";
 import { compile, epicRoots, revision } from "./plan.ts";
 import { GitHub } from "./github.ts";
 import { target, type Policy } from "./policy.ts";
@@ -45,7 +46,8 @@ export class Source {
   }
   root: string;
   path: string;
-  folders(sha: string, only?: string) {
+  // Each file blob at `sha`, by its path relative to the specs path.
+  private blobs(sha: string) {
     const prefix = this.path + "/";
     const oids = new Map<string, string>();
     for (const entry of git(this.root, ["ls-tree", "-rz", sha, "--", prefix])
@@ -56,6 +58,31 @@ export class Source {
       if (type === "blob" && ["100644", "100755"].includes(mode))
         oids.set(filePath.slice(prefix.length), oid);
     }
+    return oids;
+  }
+  folders(sha: string, only?: string) {
+    return this.read(this.blobs(sha), only);
+  }
+  // The specs at `sha` outside done/, plus each done spec an open spec
+  // links, so listing epics reads no other finished spec (SF2.4).
+  open(sha: string) {
+    const done = new Map<string, string>(),
+      rest = new Map<string, string>();
+    for (const [file, oid] of this.blobs(sha))
+      (file.startsWith("done/") ? done : rest).set(file, oid);
+    const result = this.read(rest),
+      names = placeSpecs([...done.keys()]).folders.map((f) => f.name);
+    for (;;) {
+      const links = linkedReader([...result.values()]),
+        wanted = names.filter((n) => !result.has(n) && links.linkers(n).length);
+      if (!wanted.length) return result;
+      const linked = [...done].filter(([file]) =>
+        wanted.includes(specPlace(file)?.name ?? ""),
+      );
+      for (const [name, f] of this.read(new Map(linked))) result.set(name, f);
+    }
+  }
+  private read(oids: Map<string, string>, only?: string) {
     const placed = placeSpecs([...oids.keys()], only),
       result = new Map(placed.folders.map((f) => [f.name, f]));
     const blobs = placed.files.map((f) => ({ ...f, oid: oids.get(f.path)! }));
@@ -238,12 +265,13 @@ function withSpecs<T>(
   p: Policy,
   hub: GitHub,
   read: (source: Source, tip: string, folders: Map<string, SpecFolder>) => T,
+  open = false,
 ) {
   const tip = hub.ref(repo, p.specsBranch);
   if (!tip) throw Error("Specs branch is missing.");
   return withHistory(root, repo, p.specsBranch, tip, (dir) => {
     const source = new Source(dir, p.specsPath);
-    return read(source, tip, source.folders(tip));
+    return read(source, tip, open ? source.open(tip) : source.folders(tip));
   });
 }
 export function mergedEpics(
@@ -252,31 +280,40 @@ export function mergedEpics(
   p: Policy,
   hub: GitHub,
 ) {
-  return withSpecs(root, repo, p, hub, (source, tip, folders) => {
-    return epicRoots([...folders.values()]).filter((name) => {
-      const { sha, state } = new Ledger(hub, repo, name).read();
-      if (
-        state.completed &&
-        state.completedTip &&
-        hub.compare(repo, state.completedTip, tip)
-      ) {
-        if (state.completedTip === tip) return false;
-        // A pure move between folders keeps a completed epic closed (SF3.2).
-        const changed = git(source.root, [
-          "diff",
-          "--name-only",
-          "-M100%",
-          "--diff-filter=r",
-          state.completedTip,
-          tip,
-          "--",
-          p.specsPath + "/",
-        ]);
-        if (!changed) return false;
-      }
-      return !!sha || !!source.approval(hub, repo, p, tip, folders.get(name)!);
-    });
-  });
+  return withSpecs(
+    root,
+    repo,
+    p,
+    hub,
+    (source, tip, folders) => {
+      return epicRoots([...folders.values()]).filter((name) => {
+        const { sha, state } = new Ledger(hub, repo, name).read();
+        if (
+          state.completed &&
+          state.completedTip &&
+          hub.compare(repo, state.completedTip, tip)
+        ) {
+          if (state.completedTip === tip) return false;
+          // A pure move between folders keeps a completed epic closed (SF3.2).
+          const changed = git(source.root, [
+            "diff",
+            "--name-only",
+            "-M100%",
+            "--diff-filter=r",
+            state.completedTip,
+            tip,
+            "--",
+            p.specsPath + "/",
+          ]);
+          if (!changed) return false;
+        }
+        return (
+          !!sha || !!source.approval(hub, repo, p, tip, folders.get(name)!)
+        );
+      });
+    },
+    true,
+  );
 }
 export function loadApproved(
   root: string,
@@ -351,7 +388,7 @@ export function loadApproved(
         }
       });
     }
-    const modes = new Map<string, string>();
+    const blobs: Blob[] = [];
     if (p.progress === "pull")
       for (const entry of git(dir, [
         "ls-tree",
@@ -360,14 +397,17 @@ export function loadApproved(
         "--",
         p.specsPath + "/",
       ]).split("\0")) {
-        const [meta, name] = entry.split("\t");
-        if (name) modes.set(name, meta.split(" ")[0]);
+        const [meta, path] = entry.split("\t"),
+          [mode, type, sha] = meta.split(" ");
+        if (path && type === "blob") blobs.push({ path, mode, sha });
       }
     const edits = (ids: Set<string>) =>
       checkboxEdits(folders, plan, ids, p.specsPath, (path) => {
-        const mode = modes.get(path);
-        if (!mode) throw Error(`Missing spec file ${path}.`);
-        return mode;
+        const found = blobs.filter(
+          (b) => b.path === path || b.path.startsWith(path + "/"),
+        );
+        if (!found.length) throw Error(`Missing spec file ${path}.`);
+        return found;
       });
     return { plan, approvals, tip, manual, edits };
   });
