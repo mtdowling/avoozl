@@ -28,6 +28,7 @@ interface Pull {
   base: { ref: string; repo: { full_name: string } };
   created_at: string;
   user: { login: string };
+  merged_by?: { login: string; type: string } | null;
   html_url: string;
   requested_reviewers: { login: string }[];
 }
@@ -76,6 +77,8 @@ export interface PullFact {
   pendingSince?: Record<string, string>;
   reviewed: boolean;
   reviewers: string[];
+  author?: string;
+  merger?: { login: string; type: string } | null;
   changes: boolean;
   queueAt: string | null;
   startAt: string | null;
@@ -274,9 +277,16 @@ export class GitHub extends GitHubApi {
     }
     return null;
   }
+  /** A human sign-off: an eligible merger, or an approval of the head by someone other than the author. */
   manualSigner(
     repo: string,
-    pull: NonNullable<ReturnType<GitHub["mergedPull"]>>,
+    pull: {
+      number: number;
+      head: string;
+      at?: string | null;
+      merger?: { login: string; type: string } | null;
+      author?: string;
+    },
     allowed: string[],
     runner: string,
   ) {
@@ -287,7 +297,7 @@ export class GitHub extends GitHubApi {
         allowed.some(
           (login) => login.toLowerCase() === user.login.toLowerCase(),
         ));
-    if (eligible(pull.merger)) return true;
+    if (eligible(pull.merger ?? null)) return true;
     const reviews = this.list<
       Review & { user: { login: string; type: string } }
     >(`repos/${repo}/pulls/${pull.number}/reviews`);
@@ -295,8 +305,9 @@ export class GitHub extends GitHubApi {
     for (const r of reviews) {
       if (
         r.commit_id === pull.head &&
-        Date.parse(r.submitted_at) <= Date.parse(pull.at) &&
+        (!pull.at || Date.parse(r.submitted_at) <= Date.parse(pull.at)) &&
         eligible(r.user) &&
+        r.user.login.toLowerCase() !== pull.author?.toLowerCase() &&
         ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state)
       )
         latest.set(r.user.login, r.state);
@@ -558,6 +569,8 @@ export class GitHub extends GitHubApi {
       sources,
       changes: requests.length > 0,
       reviewers: p.requested_reviewers.map((r) => r.login),
+      author: p.user.login,
+      merger: p.merged_by ?? null,
       queueAt:
         times(
           statuses
