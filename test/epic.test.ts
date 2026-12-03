@@ -20,6 +20,7 @@ import { compile, epicRoots, revision } from "../src/plan.ts";
 import type { SpecFolder } from "../src/spec/folders.ts";
 import { policy, requiredChecks, target } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
+import { reportLens } from "../src/review.ts";
 import {
   Contention,
   Ledger,
@@ -29,6 +30,7 @@ import {
 } from "../src/state.ts";
 import { heartbeat, performance, performanceNotices } from "../src/health.ts";
 import type { Destination } from "../src/policy.ts";
+import { StoredField } from "../src/stored.ts";
 
 const slug = "test/sdk",
   now = "2026-01-01T12:00:00.000Z";
@@ -231,11 +233,31 @@ class Forge extends GitHub {
     }
     return t;
   }
+  issueWrites: string[] = [];
+  override openSubIssue(
+    repo: string,
+    parent: Ticket,
+    title: string,
+    body: string,
+  ) {
+    const t = this.openIssue(repo, title, body, []);
+    Object.assign(t, {
+      id: t.number + 1000,
+      parent_issue_url: `issues/${parent.number}`,
+    });
+    this.issueWrites.push(`create #${t.number} parent #${parent.number}`);
+    return { number: t.number, id: t.number + 1000, html_url: t.html_url };
+  }
+  override linkSubIssue(_repo: string, parent: number, child: number) {
+    this.tickets[child - 1001].parent_issue_url = `issues/${parent}`;
+    this.issueWrites.push(`link #${child - 1000} parent #${parent}`);
+  }
   override updateIssue(
     _repo: string,
     id: number,
     fields: Record<string, unknown>,
   ) {
+    this.issueWrites.push(`edit #${id}`);
     return Object.assign(this.tickets[id - 1], fields);
   }
   unrelated = new Set<string>();
@@ -307,7 +329,7 @@ function setup(spec: SpecFolder = folder) {
 function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   return {
     number: 11,
-    url: "https://example.invalid/pull/11",
+    url: `https://github.com/${slug}/pull/11`,
     head: "head-" + id,
     created: now,
     merged: null,
@@ -477,7 +499,7 @@ test("a second harness recovers an issue, respects the active claim and releases
   c.manual.release = {
     task: "release",
     repository: slug,
-    url: "proof",
+    url: `https://github.com/${slug}/pull/12`,
     head: "sign",
     commit: "sign",
     at: "2025-12-31T12:00:00Z",
@@ -757,10 +779,13 @@ test("a fresh epic keeps its state in one comment per tracking issue and no bran
   const [epic] = hub.stateComments(spec.number);
   assert.match(
     epic.body,
-    /^\*\*Avoozl state\*\* for epic `mapping`: 4 tasks, 1 landed, 2 claimed\./,
+    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for epic `mapping`: 4 tasks, 1 landed, 2 claimed\./,
   );
   const design = hub.stateComments(tasks[0].number)[0].body;
-  assert.match(design, /^\*\*Avoozl state\*\* for task `design`: phase `done`/);
+  assert.match(
+    design,
+    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for task `design`: phase `done`/,
+  );
   const state = c.ledger.read().state;
   assert.deepEqual(new Ledger(hub, slug, "mapping").read().state, state);
   assert.equal(state.tasks.design.issue, tasks[0].number);
@@ -770,6 +795,24 @@ test("a fresh epic keeps its state in one comment per tracking issue and no bran
     task: "design",
     state: state.tasks.design,
   });
+});
+test("a task issue is created as a sub-issue of its spec issue, and an orphan is linked once", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const [spec, task] = hub.tickets;
+  assert.match(task.body ?? "", new RegExp(`Part of #${spec.number}\\.`));
+  assert.deepEqual(hub.issueWrites, [
+    `create #${task.number} parent #${spec.number}`,
+  ]);
+  hub.issueWrites = [];
+  task.parent_issue_url = null;
+  runPass(c, true);
+  assert.deepEqual(hub.issueWrites, [
+    `link #${task.number} parent #${spec.number}`,
+  ]);
+  hub.issueWrites = [];
+  runPass(c, true);
+  assert.deepEqual(hub.issueWrites, []);
 });
 test("two passes with no GitHub changes in between edit no comment", () => {
   const { c, hub } = setup();
@@ -855,7 +898,7 @@ test("an oversized task state drops old wait history and keeps claims, attempts 
     repository: slug,
     head: "head-design",
     commit: "landed",
-    url: "pr",
+    url: `https://github.com/${slug}/pull/12`,
     at: now,
   };
   c.ledger.save(snap, state, "base");
@@ -868,6 +911,76 @@ test("an oversized task state drops old wait history and keeps claims, attempts 
   assert.deepEqual(kept.attempt, design.attempt);
   assert.deepEqual(kept.finished, design.finished);
   assert.deepEqual(kept.incidents, design.incidents);
+});
+test("a runner detail, an error message and a task title never reach a state comment, and status still shows the detail", () => {
+  const { c, hub } = setup();
+  delete c.session;
+  const detail = "Waiting on the mapping review in the private channel.",
+    lookups: string[] = [];
+  c.worker = {
+    call(operation, assignment, run) {
+      if (operation === "lookup") lookups.push(run!);
+      return { state: "accepted", id: `run-${assignment.task}`, detail };
+    },
+  };
+  const first = runPass(c, true);
+  assert.equal(first.rows[0].phase.next, detail);
+  const observe = hub.observe;
+  hub.observe = () => {
+    throw Error("Token leak in a GitHub error");
+  };
+  const failed = runPass(c, true);
+  assert.equal(failed.rows[0].phase.kind, "configuration");
+  assert.equal(failed.rows[0].phase.next, "Token leak in a GitHub error");
+  hub.observe = observe;
+  const title = c.plan.tasks.find((t) => t.id === "design")!.title;
+  assert.ok(hub.stateComments().length);
+  for (const { body } of hub.stateComments()) {
+    assert.doesNotMatch(body, /private channel|Token leak|Review the mapping/);
+    assert.ok(!body.includes(title));
+  }
+  lookups.length = 0;
+  const status = runPass(c, false);
+  assert.equal(status.rows[0].phase.next, detail);
+  assert.deepEqual(lookups, ["run-design"]);
+  assert.equal(status.assignments.length, 0);
+});
+test("a write with a disallowed field fails before any GitHub call and the pass names the field", () => {
+  const { c, hub } = setup();
+  delete c.session;
+  c.worker = {
+    call: () => ({ state: "accepted", id: "run-1\nThe runner wrote prose." }),
+  };
+  const writes = hub.writes,
+    report = runPass(c, true),
+    refused = report.waits.find((w) => w.phase.kind === "configuration");
+  assert.equal(refused?.task, "tasks.design.attempt.run");
+  assert.match(refused!.phase.next, /tasks\.design\.attempt\.run/);
+  assert.equal(refused!.notice, "configuration");
+  assert.equal(report.done, false);
+  assert.equal(c.ledger.read().state.tasks.design.attempt?.run, undefined);
+  assert.ok(hub.writes > writes);
+  const snap = c.ledger.read(),
+    after = hub.comments.map((n) => n.body);
+  const offline = () => {
+    throw Error("GitHub was called");
+  };
+  hub.api = offline;
+  hub.list = offline;
+  hub.trackingIssue = offline;
+  assert.throws(
+    () =>
+      c.ledger.save(
+        snap,
+        { ...snap.state, note: "free text" } as typeof snap.state,
+        "base",
+      ),
+    (e: unknown) => e instanceof StoredField && e.field === "note",
+  );
+  assert.deepEqual(
+    hub.comments.map((n) => n.body),
+    after,
+  );
 });
 test("one failed repair opens one incident and read-only passes leave Git untouched", () => {
   const { c, hub } = setup();
@@ -1278,7 +1391,7 @@ test("a failed lens sends the task to repair with the review link", () => {
     kind: "check" as const,
     name: "avoozl/lens/correctness",
     head: "head-design",
-    url: "https://example.invalid/pull/11#pullrequestreview-9",
+    url: `https://github.com/${slug}/pull/11#pullrequestreview-9`,
   };
   hub.pulls.set(
     branch("design"),
@@ -1323,7 +1436,7 @@ test("advance requests a lens review once the other checks pass, never for a dra
     task: "design",
     lens: "correctness",
     brief: "Check the mapping is correct.\n",
-    pullUrl: "https://example.invalid/pull/11",
+    pullUrl: `https://github.com/${slug}/pull/11`,
     head: "head-design",
     writer: { login: "driver", session: "one" },
   };
@@ -1348,6 +1461,119 @@ test("advance requests a lens review once the other checks pass, never for a dra
   const row = runPass(c, true).rows.find((r) => r.task === "design")!;
   assert.equal(row.phase.kind, "configuration");
   assert.match(row.phase.next, /review\/correctness\.md/);
+});
+function lensForge() {
+  const hub = new GitHub(),
+    head = "a".repeat(40),
+    p = policy({
+      ...settings,
+      lenses: { correctness: "review/correctness.md" },
+      repositories: {
+        sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+      },
+    }),
+    pr = {
+      number: 11,
+      draft: false,
+      html_url: "https://example.invalid/pull/11",
+      head: {
+        ref: "avoozl/mapping/design",
+        sha: head,
+        repo: { full_name: slug },
+      },
+      base: { ref: "main", repo: { full_name: slug } },
+    },
+    writes: { endpoint: string; input: unknown }[] = [];
+  hub.list = <T>(endpoint: string) =>
+    (endpoint.startsWith(`repos/${slug}/pulls?state=open`) ? [pr] : []) as T[];
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown) => {
+    assert.equal(method, "POST");
+    writes.push({ endpoint, input });
+    return (
+      endpoint.endsWith("/reviews")
+        ? { html_url: `${pr.html_url}#pullrequestreview-5` }
+        : {}
+    ) as T;
+  };
+  return { hub, head, p, pr, writes };
+}
+test("review --start sets the lens status to pending on the task PR head", () => {
+  const { hub, head, p, pr, writes } = lensForge();
+  const result = reportLens(hub, p, "design", "correctness", head, {
+    start: true,
+  });
+  assert.equal(result.state, "pending");
+  assert.deepEqual(writes, [
+    {
+      endpoint: `repos/${slug}/statuses/${head}`,
+      input: {
+        state: "pending",
+        context: "avoozl/lens/correctness",
+        target_url: pr.html_url,
+        description: "Reviewing with lens correctness.",
+      },
+    },
+  ]);
+});
+test("review --verdict posts a comment review and a status linked to it", () => {
+  for (const [verdict, state] of [
+    ["approve", "success"],
+    ["changes", "failure"],
+  ] as const) {
+    const { hub, head, p, pr, writes } = lensForge();
+    const link = `${pr.html_url}#pullrequestreview-5`;
+    const result = reportLens(hub, p, "design", "correctness", head, {
+      verdict,
+      body: "Looks right.\n",
+    });
+    assert.equal(result.state, state);
+    assert.equal(result.reviewUrl, link);
+    assert.deepEqual(writes[0], {
+      endpoint: `repos/${slug}/pulls/11/reviews`,
+      input: { commit_id: head, body: "Looks right.\n", event: "COMMENT" },
+    });
+    assert.equal(writes[1].endpoint, `repos/${slug}/statuses/${head}`);
+    assert.deepEqual(
+      [
+        (writes[1].input as { state: string }).state,
+        (writes[1].input as { context: string }).context,
+        (writes[1].input as { target_url: string }).target_url,
+      ],
+      [state, "avoozl/lens/correctness", link],
+    );
+  }
+});
+test("review refuses an unknown or unconfigured lens, a stale head, another task's PR and an empty body", () => {
+  const { hub, head, p, pr, writes } = lensForge();
+  const run = (task: string, lens: string, sha: string, body = "x") =>
+    reportLens(hub, p, task, lens, sha, { verdict: "approve", body });
+  assert.throws(() => run("design", "style", head), /Unknown lens style/);
+  assert.throws(
+    () =>
+      reportLens(
+        hub,
+        { ...p, lenses: { ...p.lenses, style: "s.md" } },
+        "design",
+        "style",
+        head,
+        { start: true },
+      ),
+    /does not apply to task design/,
+  );
+  assert.throws(
+    () => run("design", "correctness", "b".repeat(40)),
+    /No open PR/,
+  );
+  assert.throws(() => run("build", "correctness", head), /No open PR/);
+  assert.throws(() => run("design", "correctness", "short"), /40-character/);
+  assert.throws(() => run("design", "correctness", head, " \n"), /--body/);
+  pr.head.ref = "avoozl/other/design";
+  assert.doesNotThrow(() => run("design", "correctness", head));
+  pr.head.ref = "avoozl/mapping/1";
+  assert.doesNotThrow(() => run("mapping.1", "correctness", head));
+  pr.head.repo.full_name = "fork/sdk";
+  assert.throws(() => run("mapping.1", "correctness", head), /No open PR/);
+  assert.equal(writes.length, 4);
 });
 test("an external runner receives each lens review once per 30 minutes", () => {
   const { c, hub } = lensSetup();
@@ -1696,7 +1922,7 @@ test("final integration retains the first merge during a partial multi-repositor
       head: "task-" + key,
       repository: dest.repository,
       commit: "merged-" + key,
-      url: "url",
+      url: `https://github.com/${slug}/pull/12`,
       at: now,
     };
     done.set(key, proof);
@@ -1776,7 +2002,7 @@ test("an integration names its final repository, whose checks and reviews govern
     head: "task-design",
     repository: "team/sdk-next",
     commit: "merged-design",
-    url: "url",
+    url: `https://github.com/${slug}/pull/12`,
     at: now,
   };
   state.tasks = {
@@ -1810,13 +2036,92 @@ test("an integration names its final repository, whose checks and reviews govern
   facts.reviewed = true;
   row = run();
   assert.deepEqual([row.state, row.wait], ["ready", "human-merge"]);
-  Object.assign(facts, { merged: now, contained: true, commit: "landed" });
-  row = run();
+  const r = remotes("team/sdk-next");
+  try {
+    r.land(r.squash);
+    proof.commit = r.task;
+    Object.assign(facts, {
+      merged: now,
+      head: r.head,
+      contained: true,
+      commit: r.squash,
+    });
+    row = run();
+  } finally {
+    r.close();
+  }
   assert.equal(row.state, "merged");
   assert.equal(row.artifact?.repository, "team/sdk");
-  assert.equal(state.integrated?.sdk.commit, "landed");
+  assert.equal(state.integrated?.sdk.commit, r.squash);
 });
 
+/**
+ * Local bare repositories that stand in for github.com: a shadow whose base
+ * holds a task commit, and the commits a final PR can land as.
+ */
+function remotes(shadow = "fork/sdk-next", final = "team/sdk") {
+  const root = mkdtempSync(join(tmpdir(), "avoozl-remotes-")),
+    work = join(root, "work"),
+    saved = { ...process.env };
+  git(root, ["init", "--quiet", work]);
+  const tree = (text: string) => {
+    writeFileSync(join(work, "a.txt"), text);
+    git(work, ["add", "a.txt"]);
+    return git(work, ["write-tree"]).trim();
+  };
+  const commit = (t: string, ...parents: string[]) =>
+    git(work, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit-tree",
+      t,
+      ...parents.flatMap((p) => ["-p", p]),
+      "-m",
+      "c",
+    ]).trim();
+  const [baseTree, taskTree, nextTree] = ["base", "task", "next"].map(tree);
+  const base = commit(baseTree),
+    task = commit(taskTree, base),
+    next = commit(nextTree, task),
+    moved = commit(baseTree, base),
+    rebased = commit(taskTree, base);
+  for (const repo of [shadow, final])
+    git(root, ["init", "--quiet", "--bare", join(root, `${repo}.git`)]);
+  Object.assign(process.env, {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.file://${root}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+  });
+  const push = (repo: string, ...refs: string[]) =>
+    git(work, ["push", "--quiet", join(root, `${repo}.git`), ...refs]);
+  return {
+    task,
+    head: task,
+    other: commit(nextTree, base),
+    merge: commit(taskTree, base, task),
+    squash: commit(taskTree, base),
+    stale: commit(taskTree, moved),
+    rebaseHead: next,
+    rebased: commit(nextTree, rebased),
+    /** Put head on the shadow's base and the PR, and landed on the final base. */
+    land(landed: string, head = task) {
+      push(shadow, `+${head}:refs/heads/main`);
+      push(final, `+${landed}:refs/heads/main`, `+${head}:refs/pull/11/head`);
+    },
+    close() {
+      for (const key of [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+      ])
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
 function shadowSetup(integration: Record<string, unknown> = {}) {
   const p = policy({
     ...settings,
@@ -1930,17 +2235,59 @@ test("a non-fork shadow pushes its base head to a final branch and moves the PR 
   ]);
   assert.deepEqual([row.state, row.head], ["ready", "shadow-2"]);
   assert.equal(t.opened.length, 1);
-  Object.assign(t.current()!, {
-    merged: now,
-    contained: true,
-    commit: "landed",
-  });
-  row = t.run();
+  const r = remotes();
+  try {
+    r.land(r.merge);
+    t.state.tasks.design.finished!.commit = r.task;
+    t.refs["fork/sdk-next:main"] = r.head;
+    Object.assign(t.current()!, {
+      merged: now,
+      contained: true,
+      commit: r.merge,
+    });
+    row = t.run();
+  } finally {
+    r.close();
+  }
   assert.equal(row.state, "merged");
   assert.deepEqual(
     [row.artifact?.repository, row.artifact?.source],
     ["team/sdk", "fork/sdk-next:main"],
   );
+});
+test("a shadow's final PR verifies a merge, an up-to-date squash or rebase, and nothing else", () => {
+  const r = remotes();
+  try {
+    const verdict = (landed: string, head = r.head, task = r.task) => {
+      const t = shadowSetup();
+      t.hub.forkOf = () => true;
+      t.state.tasks.design.finished!.commit = task;
+      t.refs["fork/sdk-next:main"] = head;
+      r.land(landed, head);
+      t.run();
+      Object.assign(t.current()!, { merged: now, commit: landed });
+      const row = t.run();
+      return [row.state, row.wait, row.state === "merged" ? "" : row.next];
+    };
+    const merged = ["merged", "ready", ""];
+    assert.deepEqual(verdict(r.merge), merged);
+    assert.deepEqual(verdict(r.squash), merged);
+    assert.deepEqual(verdict(r.rebased, r.rebaseHead), merged);
+    assert.deepEqual(verdict(r.merge, r.head, r.other), [
+      "waiting",
+      "conflict",
+      `The final PR head ${r.head} is missing task commit ${r.other}.`,
+    ]);
+    const mismatch = (landed: string) => [
+      "waiting",
+      "conflict",
+      `The final PR head ${r.head} doesn't match its landing ${landed}.`,
+    ];
+    assert.deepEqual(verdict(r.other), mismatch(r.other));
+    assert.deepEqual(verdict(r.stale), mismatch(r.stale));
+  } finally {
+    r.close();
+  }
 });
 test("a refused push or final PR shows configuration with GitHub's message", () => {
   const t = shadowSetup();
@@ -2279,7 +2626,7 @@ function comparableLandings() {
         repository: slug,
         head: id,
         commit: id,
-        url: "pr",
+        url: `https://github.com/${slug}/pull/12`,
         at: atMinute(start + 40),
       },
       history:

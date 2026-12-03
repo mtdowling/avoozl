@@ -94,7 +94,7 @@ human review in `reviews`.
   - Entries appear once the other checks pass, and never for a draft.
   - A pending status suppresses its entry for 30 minutes.
   - An external runner receives `review` with the entry.
-- [ ] `lens-report` Add the review command [RL3.1, RL3.2]
+- [x] `lens-report` Add the review command [RL3.1, RL3.2]
   - `--start` sets `pending`, and `--verdict` posts a comment review and a
     linked `success` or `failure` status.
 - [ ] `lens-docs` Document lenses and their dispatch [RL1.1, RL2.1] (§D2)

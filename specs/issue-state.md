@@ -168,7 +168,7 @@ which no longer need Avoozl's names.
   - Two passes with no GitHub changes in between edit no comment.
   - An unattended epic edits its heartbeat at most once an hour, and
     `monitor` alerts after two hours without one.
-- [ ] `is-allowlist` Refuse free text in stored state [IS3.1, IS3.2, IS3.3] (§D1)
+- [x] `is-allowlist` Refuse free text in stored state [IS3.1, IS3.2, IS3.3] (§D1)
   - A runner `detail`, an error message and a task title never appear in a
     state or claim comment, and status still shows the runner's `detail`.
   - A write with a disallowed field fails before any GitHub call, and the

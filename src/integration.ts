@@ -1,4 +1,5 @@
 import { type GitHub, GitHubHttpError, type PullFact } from "./github.ts";
+import { fetched, ghAuth, git } from "./github-api.ts";
 import type { Evidence, Journal } from "./state.ts";
 import type { Destination, Policy } from "./policy.ts";
 export function eligible(p: PullFact) {
@@ -47,6 +48,68 @@ export function landing(
     incorporated: true,
     checkEvidence: [...(p.checkEvidence ?? []), ...pushed.checkEvidence],
   };
+}
+/**
+ * Why a shadow's merged final PR doesn't verify, or null when it does.
+ * Compare works only within a fork network, so both bases and the PR head
+ * are fetched and answered with local Git.
+ */
+export function shadowLanding(
+  source: Destination,
+  dest: Destination,
+  p: PullFact,
+  tasks: string[],
+): string | null {
+  const head = p.head,
+    landed = p.commit!;
+  return fetched(dest.repository, dest.base, (dir) => {
+    const base = git(dir, ["rev-parse", "FETCH_HEAD"]).trim();
+    for (const [repo, ref] of [
+      [dest.repository, `refs/pull/${p.number}/head`],
+      [source.repository, `refs/heads/${source.base}`],
+    ])
+      git(dir, [
+        ...ghAuth,
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        `https://github.com/${repo}.git`,
+        ref,
+      ]);
+    const has = (ancestor: string, tip: string) => {
+      try {
+        git(dir, ["merge-base", "--is-ancestor", ancestor, tip]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const missing = tasks.find((c) => !has(c, head));
+    if (missing)
+      return `The final PR head ${head} is missing task commit ${missing}.`;
+    const mismatch = `The final PR head ${head} doesn't match its landing ${landed}.`;
+    if (!has(landed, base)) return mismatch;
+    const parents = git(dir, ["show", "-s", "--format=%P", landed])
+      .trim()
+      .split(" ");
+    if (parents.length > 1 || landed === head)
+      return has(head, landed) ? null : mismatch;
+    const tree = (c: string) => git(dir, ["rev-parse", `${c}^{tree}`]).trim();
+    if (tree(landed) !== tree(head)) return mismatch;
+    // The landed first-parent commits the head lacks are one squash, or one
+    // rebased commit per head commit; the base before them was in the head.
+    const added = git(dir, ["rev-list", "--first-parent", landed, `^${head}`])
+      .trim()
+      .split("\n");
+    const before = git(dir, ["show", "-s", "--format=%P", added.at(-1)!])
+      .trim()
+      .split(" ")[0];
+    if (!before) return mismatch;
+    const commits = Number(
+      git(dir, ["rev-list", "--count", "--no-merges", `${before}..${head}`]),
+    );
+    return added.length === 1 || added.length === commits ? null : mismatch;
+  });
 }
 export function receipt(id: string, repository: string, p: PullFact): Evidence {
   if (!p.merged || !p.commit || !p.contained || !eligible(p))
@@ -240,9 +303,25 @@ export function integrate(
       if (s.integrationRequests?.[alias]) row.wait = "dispatch-unknown";
       continue;
     }
-    if (pull.head !== head || !eligible(pull)) {
-      if (pull.head !== head || pull.failed.length || pull.changes)
+    // A shadow's merged PR is judged by its own head, whatever the shadow did since.
+    const landedShadow = followed && !!pull.merged && !!pull.commit;
+    if (landedShadow) {
+      const why = shadowLanding(
+        source,
+        dest,
+        pull,
+        members.map((t) => t.finished!.commit),
+      );
+      if (why) {
         row.wait = "conflict";
+        row.next = why;
+        continue;
+      }
+      pull = { ...pull, incorporated: true, contained: true };
+    }
+    const moved = pull.head !== head && !landedShadow;
+    if (moved || !eligible(pull)) {
+      if (moved || pull.failed.length || pull.changes) row.wait = "conflict";
       else if (!pull.incorporated) row.wait = "base-update";
       else if (pull.missing.length) {
         row.wait = "checks";
