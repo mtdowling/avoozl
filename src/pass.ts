@@ -58,6 +58,13 @@ import {
 import { updateNotices } from "./notice.ts";
 import { StoredField } from "./stored.ts";
 import type { Worker } from "./host.ts";
+import {
+  commentRule,
+  handleThread,
+  type Command,
+  type Thread,
+  type ThreadComment,
+} from "./commands.ts";
 export interface Context {
   repo: string;
   policy: Policy;
@@ -109,6 +116,8 @@ export interface Report {
   actions: string[];
   assignments: Assignment[];
   reviews: LensReview[];
+  /** CS1: counted commands this pass handled, for the pass to act on. */
+  commands: Command[];
   done: boolean;
   integrations: Integration[];
   /** BU5.4: conflicting spec PRs, for the driver to rebuild. */
@@ -192,6 +201,7 @@ export function runPass(c: Context, write: boolean): Report {
     actions: [],
     assignments: [],
     reviews: [],
+    commands: [],
     done: false,
     integrations: [],
     specPulls: [],
@@ -314,6 +324,57 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
     state.specIssues[name] = slot;
   }
+  // CS2.7: a pass reads each command author's write access once.
+  const writers = new Map<string, boolean>();
+  const writer = (r: string, login: string) => {
+    const key = `${r}\n${login}`.toLowerCase();
+    if (!writers.has(key)) writers.set(key, hub.writer(r, login));
+    return writers.get(key)!;
+  };
+  // CS3: a thread's comments above its mark are handled once, and the new
+  // mark rides in the state comment edit the pass already makes.
+  function commands(
+    thread: Omit<Thread, "tasks">,
+    comments: ThreadComment[],
+    mark?: number,
+  ) {
+    const handled = handleThread(
+      hub,
+      { ...thread, tasks: plan.tasks.filter((t) => t.spec === thread.spec) },
+      comments,
+      mark,
+      {
+        runner: policy.runner,
+        writer,
+        landed: (id) => !!state.tasks[id]?.finished,
+      },
+    );
+    report.commands.push(...handled.commands);
+    for (const url of handled.replies)
+      report.actions.push(`Refused the command ${url}`);
+    return handled.mark;
+  }
+  // CS1.1, CS8.2: the epic's spec issue comments come from the ledger's read.
+  // shortcut: a linked child spec's issue costs one read here; share the
+  // claim read if child specs grow common.
+  const threads = snap.threads ?? {};
+  if (canWrite)
+    for (const [name, issue] of specIssues) {
+      const mark = commands(
+        {
+          repo,
+          number: issue.number,
+          url: `https://github.com/${repo}/issues/${issue.number}`,
+          spec: name,
+        },
+        threads[issue.number] ??
+          hub.list<ThreadComment>(
+            `repos/${repo}/issues/${issue.number}/comments`,
+          ),
+        state.specIssues[name].handled,
+      );
+      if (mark) state.specIssues[name].handled = mark;
+    }
   const done = new Map<string, Evidence>();
   const implementation = plan.tasks.filter((t) => t.id !== publicationTask);
   function verifyIntegration() {
@@ -389,6 +450,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       Object.assign(attempt.assignment, {
         title: t.title,
         acceptance: t.acceptance,
+        commentRule,
       });
     // IS3.2: a runner's detail is never stored. A row that shows it asks the
     // runner with lookup unless this pass already heard from it.
@@ -883,6 +945,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           task: t.id,
           title: t.title,
           acceptance: t.acceptance,
+          commentRule,
           spec: t.spec,
           ...(t.authors ? { authors: t.authors } : {}),
           tracking: repo,
@@ -1102,6 +1165,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.head,
           );
           continue;
+        }
+        // CS1.1, CS8.3: one paged read of each open task PR's conversation.
+        if (canWrite) {
+          const mark = commands(
+            {
+              repo: dest.repository,
+              number: pull.number,
+              url: pull.url,
+              spec: t.spec,
+            },
+            hub.list<ThreadComment>(
+              `repos/${dest.repository}/issues/${pull.number}/comments`,
+            ),
+            rec.handled?.[pull.number],
+          );
+          if (mark) (rec.handled ??= {})[pull.number] = mark;
         }
         feedback = pull.sources;
         checks = pull.checkEvidence;
