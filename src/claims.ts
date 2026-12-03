@@ -16,6 +16,7 @@ interface ClaimRecord {
   text?: string;
   /** IS6.2: the PR author a pass claimed an adopted PR for. */
   login?: string;
+  branch?: string;
 }
 export interface Claim extends ClaimRecord {
   id: number;
@@ -124,6 +125,7 @@ export function claimTask(
       start: a.start,
       text: taskText(a),
       ...(holder ? { login: holder } : {}),
+      branch: a.branch,
     };
     const body = [
       `Claimed \`${a.task}\` by @${holder ?? login}, generation ${record.generation}.`,
