@@ -160,6 +160,7 @@ An open spec PR that falls behind or conflicts gets no row at all.
    like any merged task PR. Otherwise one open one MUST be the task's PR
    and get updates and auto-merge. Two or more MUST leave the task in
    `conflict`, naming them, and a PR from an earlier claim MUST NOT count.
+   A conflict round sent for the closed PR MUST NOT hold the rebuild.
 
 ## Design
 

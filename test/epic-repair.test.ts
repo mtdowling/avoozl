@@ -468,6 +468,55 @@ test("a resolved head missing the round's base head or its resolution comment do
   assert.equal(pr.commit, "landed-resolved");
 });
 
+// BU8.6: the round's PR closes unmerged and a rebuild from main replaces it.
+// The rebuild never holds a commit on the round's head, and no resolution
+// comment counts for it.
+function rebuilding() {
+  const { c, hub, pr, comment } = resolving();
+  comment(false);
+  hub.compare = (_repo, ancestor) => ancestor !== "head-design";
+  pr.open = false;
+  const rebuilt = pull("design", {
+    number: 12,
+    url: `https://github.com/${slug}/pull/12`,
+    head: "rebuilt-12",
+  });
+  hub.pulls.set(`${branch("design")}-2`, rebuilt);
+  return { c, pr, rebuilt, comment };
+}
+
+test("BU8.6: a rebuild with no round of its own lands without a resolution comment", () => {
+  const { c, rebuilt } = rebuilding();
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "landing");
+  assert.equal(row.pullUrl, rebuilt.url);
+  assert.equal(rebuilt.commit, "landed-rebuilt-12");
+});
+
+test("BU8.6: a conflict on a rebuild gets its own round, not the closed PR's escalation", () => {
+  const { c, pr, rebuilt, comment } = rebuilding();
+  Object.assign(rebuilt, {
+    incorporated: false,
+    behind: true,
+    mergeable: false,
+    baseHead: "moved-base",
+  });
+  let row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair");
+  assert.equal(row.pullUrl, rebuilt.url);
+  Object.assign(rebuilt, {
+    incorporated: true,
+    behind: false,
+    mergeable: true,
+    head: "rebuilt-13",
+  });
+  comment(true);
+  row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "landing");
+  assert.equal(rebuilt.commit, "landed-rebuilt-13");
+  assert.equal(pr.merged, null);
+});
+
 test("the stored conflict round holds only paths, SHAs and counts", () => {
   const { c, comment } = resolving();
   comment(false);

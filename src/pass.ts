@@ -1645,13 +1645,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
             repo,
             chain.flatMap((n) => specIssues.get(n)?.number ?? []),
           );
+        // BU8.6: a conflict round belongs to the PR it was sent for, so a
+        // rebuild on `<branch>-<n>` isn't held by the closed PR's round.
+        const lastConflict = (p: PullFact) =>
+          Object.values(at.repairs ?? {})
+            .filter(
+              (r) =>
+                r.sources?.[0]?.kind === "conflict" &&
+                r.sources[0].url === p.url,
+            )
+            .sort((x, y) => x.at.localeCompare(y.at))
+            .at(-1);
         // BU3.2-BU3.3: a head after a conflict round lands only when it holds
         // the round's base head and the worker explained it after the push.
         const unresolvedConflict = (p: PullFact) => {
-          const round = Object.values(at.repairs ?? {})
-            .filter((r) => r.sources?.[0]?.kind === "conflict")
-            .sort((x, y) => x.at.localeCompare(y.at))
-            .at(-1);
+          const round = lastConflict(p);
           const sent = round?.sources![0],
             writer = at.actor ?? c.login;
           if (!round || !sent) return undefined;
@@ -1867,10 +1875,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             let round = attempt.repairs?.[key];
             // BU4: a conflict the round didn't clear goes to the owner, and no
             // round runs again until the PR head or the base head moves.
-            const last = Object.values(attempt.repairs ?? {})
-                .filter((r) => r.sources?.[0]?.kind === "conflict")
-                .sort((x, y) => x.at.localeCompare(y.at))
-                .at(-1),
+            const last = lastConflict(pull),
               escalated = Object.values(attempt.conflicts ?? {})
                 .sort()
                 .at(-1);
