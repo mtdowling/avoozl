@@ -465,6 +465,43 @@ test("the gate workflows run only from the default branch and never check out PR
   assert.match(caller, /workflows: \[Test Avoozl, Avoozl hop]/);
   assert.match(workflow("test.yml"), /^name: Test Avoozl$/m);
   assert.match(caller, /uses: \.\/\.github\/workflows\/avoozl-gate\.yml/);
+  assert.match(caller, /^ {4}secrets: inherit$/m);
+  assert.match(caller, /^permissions: \{\}$/m);
+  // GP3.4: the gate's own statuses don't start another run, and nothing
+  // runs until the App is set up.
+  assert.match(caller, /github\.event\.context != 'avoozl\/gate'/);
+  assert.match(caller, /vars\.AVOOZL_APP_ID != ''/);
+  // GP3.3: draft, close and review changes reach the gate through the hop.
+  for (const type of [
+    "opened",
+    "reopened",
+    "synchronize",
+    "closed",
+    "ready_for_review",
+    "converted_to_draft",
+  ])
+    assert.match(hop, new RegExp(`^ {6}- ${type}$`, "m"));
+  assert.match(
+    hop,
+    /pull_request_review:\n {4}types: \[submitted, edited, dismissed]/,
+  );
+  assert.match(caller, /issues:\n {4}types: \[labeled, unlabeled,/);
+  // GP6.5: the App token asks only for what the gate reads and posts.
+  assert.deepEqual(
+    [...reusable.matchAll(/^ {10}permission-([a-z-]+): ([a-z]+)$/gm)].map(
+      (m) => `${m[1]}:${m[2]}`,
+    ),
+    [
+      "statuses:write",
+      "contents:read",
+      "pull-requests:read",
+      "issues:read",
+      "checks:read",
+      "actions:read",
+      "metadata:read",
+    ],
+  );
+  assert.match(reusable, /^ {10}repositories: /m);
   assert.match(reusable, /environment: avoozl-gate/);
   assert.match(reusable, /ref: \$\{\{ job\.workflow_sha \}\}/);
   assert.match(reusable, /queue: max/);
