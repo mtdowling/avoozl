@@ -364,7 +364,7 @@ test("a sub-issue is created with its parent in one write, and a link is one wri
     repositoryId: "R_repo",
     parentIssueId: "I_parent",
     title: "Task",
-    body: "Part of #3.",
+    body: "(from Avoozl bot)\n\nPart of #3.",
   });
   calls.length = 0;
   hub.linkSubIssue("org/sdk", 3, 90);

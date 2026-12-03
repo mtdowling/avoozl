@@ -1,4 +1,4 @@
-import { fetched, ghAuth, git, GitHubApi } from "./github-api.ts";
+import { fetched, fromBot, ghAuth, git, GitHubApi } from "./github-api.ts";
 export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
 import { requiredChecks, type Destination } from "./policy.ts";
 export interface Commit {
@@ -242,7 +242,12 @@ export class GitHub extends GitHubApi {
     }>("graphql", "POST", {
       query:
         "mutation($repositoryId: ID!, $parentIssueId: ID!, $title: String!, $body: String!) { createIssue(input: { repositoryId: $repositoryId, parentIssueId: $parentIssueId, title: $title, body: $body }) { issue { number databaseId url } } }",
-      variables: { repositoryId, parentIssueId: parent.node_id, title, body },
+      variables: {
+        repositoryId,
+        parentIssueId: parent.node_id,
+        title,
+        body: fromBot(body),
+      },
     });
     const issue = result.data?.createIssue?.issue;
     if (!issue)

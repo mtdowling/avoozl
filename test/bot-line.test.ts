@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BOT_LINE, GitHubApi, fromBot } from "../src/github-api.ts";
+import { GitHub } from "../src/github.ts";
 
 class Recorder extends GitHubApi {
   sent: { endpoint: string; input: unknown }[] = [];
@@ -34,4 +35,27 @@ test("the bot line is added once and leaves other writes alone", () => {
     hub.sent.map((s) => s.input),
     [{ state: "closed" }, { body: "PR text" }, { message: "m" }],
   );
+});
+
+test("a sub-issue opened through GraphQL starts with the bot line", () => {
+  const sent: unknown[] = [];
+  class Graph extends GitHub {
+    override login() {
+      return "me";
+    }
+    override gh(args: string[], input?: unknown) {
+      sent.push(input);
+      return args[4] === "graphql"
+        ? 'HTTP/2.0 200 OK\r\n\r\n{"data":{"createIssue":{"issue":{"number":5,"databaseId":9,"url":"u"}}}}'
+        : 'HTTP/2.0 200 OK\r\n\r\n{"node_id":"R"}';
+    }
+  }
+  new Graph().openSubIssue(
+    "o/r",
+    { number: 1, node_id: "I" } as Parameters<GitHub["openSubIssue"]>[1],
+    "t",
+    "Hello",
+  );
+  const graph = sent.at(-1) as { variables: { body: string } };
+  assert.equal(graph.variables.body, `${BOT_LINE}\n\nHello`);
 });
