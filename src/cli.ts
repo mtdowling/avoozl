@@ -155,7 +155,7 @@ function monitor(name: string, { root, p, hub, repo }: Remote) {
       ? loadApproved(root, repo, p, name, hub).approvals[name]?.at
       : undefined);
   const h = heartbeat(
-    state.lastSweep,
+    state.heartbeat,
     new Date().toISOString(),
     p,
     active,

@@ -164,7 +164,7 @@ which no longer need Avoozl's names.
   - A state containing `--` stays inside its HTML comment.
   - An oversized task state drops old wait history and keeps claims,
     attempts and landings.
-- [ ] `is-quiet` Write only real changes and an hourly heartbeat [IS2.1, IS2.2, IS2.3]
+- [x] `is-quiet` Write only real changes and an hourly heartbeat [IS2.1, IS2.2, IS2.3]
   - Two passes with no GitHub changes in between edit no comment.
   - An unattended epic edits its heartbeat at most once an hour, and
     `monitor` alerts after two hours without one.

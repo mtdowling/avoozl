@@ -20,9 +20,11 @@ On a new stall or performance alert, inspect the bound run or PR, take
 the recovery action its owner can perform, and verify it on the next
 pass. See [Recover a stalled epic](github-workflow.md#recover-a-stalled-epic).
 Use `sweepMinutes` for the expected interval (default 5 minutes). Run `avoozl
-monitor SPEC --repo OWNER/TRACKER` from an independent monitor. It exits
-with status 2 when an active unattended epic has missed two intervals or
-has no heartbeat or start time to measure.
+monitor SPEC --repo OWNER/TRACKER` from an independent monitor. An
+unattended pass records a heartbeat on the epic's state comment at most once
+an hour. `monitor` exits with status 2 when an active unattended epic has
+gone two hours without a heartbeat or has no heartbeat or start time to
+measure.
 
 ## Poll PR and issue activity
 
