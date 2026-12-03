@@ -21,7 +21,7 @@ import {
   type PullFact,
   type RepairSource,
 } from "./github.ts";
-import { type Leaf, type Plan } from "./plan.ts";
+import { hash, type Leaf, type Plan } from "./plan.ts";
 import { type Policy, lensCheck, target } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
@@ -42,12 +42,14 @@ import {
   type LensReview,
   type Ledger,
   type Phase,
+  type Repair,
   type Snapshot,
   type TaskState,
   attemptId,
   Contention,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { StoredField } from "./stored.ts";
 import type { Worker } from "./host.ts";
 export interface Context {
   repo: string;
@@ -119,13 +121,8 @@ function trackingIssues(state: Journal): Report["trackingIssues"] {
   return issues;
 }
 export function runPass(c: Context, write: boolean): Report {
-  if (write) authorize(c);
-  const { hub, policy, plan, repo, now } = c;
-  const driver = policy.runner || "repository writer";
-  let snap: Snapshot = c.ledger.read(),
-    state: Journal = structuredClone(snap.state);
   const report: Report = {
-    epic: plan.name,
+    epic: c.plan.name,
     trackingIssues: [],
     rows: [],
     actions: [],
@@ -135,12 +132,39 @@ export function runPass(c: Context, write: boolean): Report {
     integrations: [],
     waits: [],
     publication: null,
-    wake: policy.unattended
+    wake: c.policy.unattended
       ? "next external runner pass"
       : "reopen a harness and run advance",
     performance: [],
-    diagnostics: plan.diagnostics,
+    diagnostics: c.plan.diagnostics,
   };
+  try {
+    return advance(c, write, report);
+  } catch (e) {
+    if (!(e instanceof StoredField)) throw e;
+    // IS3.3: a refused write stops the pass and names the field.
+    const p = phase(
+      undefined,
+      "configuration",
+      c.policy.runner || "repository writer",
+      e.message,
+      c.now,
+      c.policy.sweepMinutes,
+    );
+    report.waits.push({
+      task: e.field,
+      phase: p,
+      notice: alarm(p, c.now, c.policy),
+    });
+    return { ...report, done: false };
+  }
+}
+function advance(c: Context, write: boolean, report: Report): Report {
+  if (write) authorize(c);
+  const { hub, policy, plan, repo, now } = c;
+  const driver = policy.runner || "repository writer";
+  let snap: Snapshot = c.ledger.read(),
+    state: Journal = structuredClone(snap.state);
   let saveError: unknown,
     stored = JSON.stringify(snap.state);
   const flush = () => {
@@ -294,6 +318,27 @@ export function runPass(c: Context, write: boolean): Report {
           (id) => Date.parse(done.get(id)!.at) <= Date.parse(p.merged!),
         );
     let attempt = rec.attempt;
+    // IS3.2: a stored assignment holds no task text, so the pass refills it
+    // from the approved plan.
+    if (attempt)
+      Object.assign(attempt.assignment, {
+        title: t.title,
+        acceptance: t.acceptance,
+      });
+    // IS3.2: a runner's detail is never stored. A row that shows it asks the
+    // runner with lookup unless this pass already heard from it.
+    let detail: string | undefined,
+      heard = false;
+    const hear = <T extends { detail?: string }>(reply: T) => {
+      heard = true;
+      detail = reply.detail;
+      return reply;
+    };
+    const runnerDetail = () => {
+      if (!heard && c.worker && attempt?.host === "remote" && attempt.run)
+        hear(c.worker.call("lookup", attempt.assignment, attempt.run));
+      return detail;
+    };
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
     function row(
@@ -826,7 +871,7 @@ export function runPass(c: Context, write: boolean): Report {
         attempt.ack &&
         attempt.run
       ) {
-        const reply = c.worker.call("lookup", a, attempt.run);
+        const reply = hear(c.worker.call("lookup", a, attempt.run));
         if (reply.state === "failed") {
           row(
             "configuration",
@@ -838,7 +883,6 @@ export function runPass(c: Context, write: boolean): Report {
         if (reply.state === "accepted") {
           if (reply.id !== attempt.run)
             throw Error("The worker returned a different bound run.");
-          attempt.providerDetail = reply.detail;
           attempt.providerWait = reply.wait;
           if (
             reply.publication &&
@@ -979,9 +1023,10 @@ export function runPass(c: Context, write: boolean): Report {
                   `Changes requested by ${source.name} (${source.url})`,
               ),
             ].join(". ") || "Changes requested";
-          const old =
-            attempt.repairs?.[finding] ??
-            (attempt.repair?.finding === finding ? attempt.repair : undefined);
+          const key = hash(finding),
+            old =
+              attempt.repairs?.[key] ??
+              (attempt.repair?.key === key ? attempt.repair : undefined);
           const repeat =
             prior.find(
               (repair) =>
@@ -1002,25 +1047,21 @@ export function runPass(c: Context, write: boolean): Report {
             continue;
           }
           if (canWrite && !old && controlsAttempt) {
-            attempt.repair = {
+            const repair: Repair = {
+              key,
               finding,
               sources: feedback,
               head: pull.head,
               at: now,
               attempt: attemptId(),
             };
-            if (attempt.host === "remote") attempt.repair.sent = false;
-            (attempt.repairs ??= {})[finding] = attempt.repair;
+            if (attempt.host === "remote") repair.sent = false;
+            attempt.repair = (attempt.repairs ??= {})[key] = repair;
             flush();
             if (c.worker && attempt.host === "remote") {
-              const reply = c.worker.call(
-                "repair",
-                a,
-                attempt.run,
-                attempt.repair,
-              );
-              attempt.repair.sent = reply.state === "accepted";
-              attempt.repair.detail = reply.detail;
+              const reply = c.worker.call("repair", a, attempt.run, repair);
+              repair.sent = reply.state === "accepted";
+              repair.detail = reply.detail;
               flush();
             }
             report.actions.push(`Requested repair for ${t.id}`);
@@ -1030,6 +1071,7 @@ export function runPass(c: Context, write: boolean): Report {
               "repair-failed",
               driver,
               (old ?? attempt.repair)?.detail ??
+                runnerDetail() ??
                 `Inspect the unacknowledged repair for ${pull.url}.`,
               pull.head,
             );
@@ -1199,11 +1241,10 @@ export function runPass(c: Context, write: boolean): Report {
       if (!attempt.ack && attempt.host === "remote" && c.worker && canWrite) {
         let submit = !attempt.requested;
         if (attempt.requested) {
-          const result = c.worker.call("lookup", a, attempt.run);
+          const result = hear(c.worker.call("lookup", a, attempt.run));
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
-            attempt.providerDetail = result.detail;
             attempt.providerWait = result.wait;
             flush();
           } else if (
@@ -1227,11 +1268,10 @@ export function runPass(c: Context, write: boolean): Report {
           rec.firstDispatch ??= now;
           attempt.requested ??= now;
           flush();
-          const result = c.worker.call("dispatch", a);
+          const result = hear(c.worker.call("dispatch", a));
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
-            attempt.providerDetail = result.detail;
             attempt.providerWait = result.wait;
             flush();
           } else if (result.state === "failed") {
@@ -1252,7 +1292,7 @@ export function runPass(c: Context, write: boolean): Report {
             : "running"
           : "dispatch-unknown",
         attempt.run ?? attempt.session,
-        attempt.providerDetail ??
+        runnerDetail() ??
           (attempt.ack
             ? "Observe the PR or inspect the bound worker."
             : "Look up the existing attempt before retrying."),
