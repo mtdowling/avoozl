@@ -4,6 +4,7 @@ permissions:
   contents: read
 jobs:
   pr-tree:
+    name: Check for matching push CI
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
@@ -37,8 +38,8 @@ jobs:
   test:
     needs: pr-tree
     if: ${{ !cancelled() && needs.pr-tree.outputs.covered != 'true' }}
-    # A skipped matrix must never supply one of main's required check names.
-    name: ${{ needs.pr-tree.outputs.covered == 'true' && 'Covered by push CI' || format('test ({0})', matrix.os) }}
+    # A covered PR skips the matrix before its three required jobs expand.
+    name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
