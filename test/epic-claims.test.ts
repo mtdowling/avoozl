@@ -1,6 +1,11 @@
 import { integrate } from "../src/integration.ts";
 import { handoff } from "../src/handoff.ts";
-import { claimTask, claimedText, taskText } from "../src/claims.ts";
+import {
+  claimTask,
+  claimedText,
+  claims as claimsOf,
+  taskText,
+} from "../src/claims.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub, type PullFact } from "../src/github.ts";
@@ -522,6 +527,65 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
       taskText(later.plan.tasks[0]),
     );
   }
+  // Its owner released a claim whose branch is kept, then the revision
+  // rewrote the task. The claim is never read as foreign: an empty branch is
+  // resumed, and a branch with work is left alone for a new one.
+  for (const work of [false, true]) {
+    const { c, hub } = setup();
+    const a = runPass(c, true).assignments[0];
+    // The revision lands on main after the kept branch's start.
+    hub.commits.set("base-2", {
+      sha: "base-2",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: "",
+    });
+    hub.branches.set("main", "base-2");
+    if (work) {
+      hub.branches.set(a.branch, "old-work");
+      hub.unrelated.add("base-2");
+    }
+    handoff(c, "pause");
+    assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
+    const later = {
+      ...revise(c, "Review the mapping.", "Review it twice."),
+      tip: "base-2",
+    };
+    handoff(later, "resume");
+    const pass = runPass(later, true);
+    assert.notEqual(row(pass, "design").phase.kind, "conflict");
+    const next = c.ledger.read().state.tasks.design.attempt!.assignment;
+    assert.equal(next.generation, 2);
+    assert.equal(
+      claimedText(hub, "", c.ledger.read().state.tasks.design.attempt!),
+      taskText(later.plan.tasks[0]),
+    );
+    assert.equal(next.start, "base-2");
+    assert.equal(next.existingHead, undefined);
+    assert.equal(hub.ref(slug, next.branch), "base-2");
+    if (work) {
+      assert.equal(next.branch, `${a.branch}-2`);
+      assert.equal(hub.ref(slug, a.branch), "old-work");
+    } else assert.equal(next.branch, a.branch);
+    // The claim names its branch, so a later claim finds it.
+    assert.equal(claimsOf(hub, slug, next).current?.branch, next.branch);
+    // The next pass keeps the new claim.
+    assert.notEqual(row(runPass(later, true), "design").phase.kind, "conflict");
+  }
+  // A kept branch whose claim was never released still conflicts.
+  {
+    const { c, hub } = setup();
+    const a = runPass(c, true).assignments[0];
+    hub.branches.set(a.branch, "base");
+    handoff(c, "pause");
+    const snap = c.ledger.read(),
+      lost = structuredClone(snap.state);
+    delete lost.tasks.design.attempt;
+    lost.paused = false;
+    c.ledger.save(snap, lost);
+    const later = revise(c, "Review the mapping.", "Review it twice.");
+    assert.equal(row(runPass(later, true), "design").phase.kind, "conflict");
+  }
 });
 
 test("explicit non-start allows one retry after ten minutes and never restarts on unknown", () => {
@@ -584,6 +648,7 @@ test("a paused local session releases the recorded lease and the next owner resu
         attempt: a.attempt,
         start: a.start,
         text: taskText(a),
+        branch: a.branch,
       },
       {
         task: "design",
@@ -592,6 +657,7 @@ test("a paused local session releases the recorded lease and the next owner resu
         attempt: next.attempt,
         start: a.start,
         text: taskText(a),
+        branch: a.branch,
       },
     ],
   );
@@ -712,6 +778,7 @@ test("two sessions claiming one task at once leave one claim comment on the spec
         attempt: mine.attempt,
         start: mine.start,
         text: taskText(mine),
+        branch: mine.branch,
       },
     ],
   );

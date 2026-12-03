@@ -819,9 +819,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         flush();
       }
       if (!attempt) {
-        const branch = `avoozl/${t.spec}/${t.key ?? t.id}`,
-          prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
-          existingHead = hub.ref(dest.repository, branch),
+        const prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
           lease = recordedLease(hub, dest.repository, prefix),
           posted = claimsOn(hub, repo, {
             specIssue: issue.number,
@@ -843,6 +841,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 JSON.stringify(lease.acceptance) ===
                   JSON.stringify(t.acceptance),
             };
+        // A claim names its branch when it could not reuse the task's own.
+        let branch =
+            posted.current?.branch ?? `avoozl/${t.spec}/${t.key ?? t.id}`,
+          existingHead = hub.ref(dest.repository, branch);
         // A claim whose branch was deleted after its PR merged keeps only its
         // comment or lease. Its merged PR for the same task text is verified here.
         const merged =
@@ -928,9 +930,28 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         const baseHead = hub.ref(dest.repository, dest.base);
         if (!baseHead) throw Error(`Missing ${dest.repository}:${dest.base}`);
+        const generation = Math.max(posted.next, (lease?.generation ?? 0) + 1);
         // A released claim whose branch is gone has nothing to resume, so
         // the task is claimed afresh from the base for its current text.
-        const fresh = !!old?.released && !existingHead;
+        let fresh = !!old?.released && !existingHead;
+        // So is a released claim whose kept branch can't be resumed for the
+        // current text. A kept branch with no work past the base moves up to
+        // it on claim. One with work is left alone, and the claim takes a new
+        // branch named for its generation.
+        if (
+          old?.released &&
+          existingHead &&
+          !(
+            old.start &&
+            old.same &&
+            hub.compare(dest.repository, old.start, existingHead)
+          )
+        ) {
+          if (!hub.compare(dest.repository, existingHead, baseHead))
+            branch = `avoozl/${t.spec}/${t.key ?? t.id}-${generation}`;
+          existingHead = null;
+          fresh = true;
+        }
         if (fresh) {
           // Claimed below from the base head.
         } else if (existingHead || old) {
@@ -1011,7 +1032,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           branch,
           // IS4.4: the next claim takes the generation after every claim
           // and release on the issue, and after a pre-IS4 lease.
-          generation: Math.max(posted.next, (lease?.generation ?? 0) + 1),
+          generation,
           existingHead: existingHead ?? undefined,
           feedback: old?.feedback,
           start,
@@ -1050,7 +1071,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // The claim comment carries the durable attempt ID, so a retry finds
         // it. Never adopt a moved branch.
         const prev = hub.ref(repository, a.branch);
-        if (prev && prev !== (a.existingHead ?? a.start)) {
+        // A fresh claim moves a kept branch with no work up to its start.
+        const behind =
+          !!prev &&
+          !a.existingHead &&
+          prev !== a.start &&
+          hub.compare(repository, prev, a.start);
+        if (prev && !behind && prev !== (a.existingHead ?? a.start)) {
           row("conflict", driver, "Inspect the competing claim branch.");
           continue;
         }
@@ -1078,6 +1105,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         a.generation = won.claim.generation;
         if (!prev) hub.createRef(repository, a.branch, a.start);
+        else if (behind)
+          hub.api(`repos/${repository}/git/refs/heads/${a.branch}`, "PATCH", {
+            sha: a.start,
+            force: false,
+          });
         attempt.claim = won.claim.id;
         flush();
         report.actions.push(`Claimed ${t.id}`);
