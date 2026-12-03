@@ -1,4 +1,11 @@
-import { fetched, fromBot, ghAuth, git, GitHubApi } from "./github-api.ts";
+import {
+  fetched,
+  fromBot,
+  ghAuth,
+  git,
+  GitHubApi,
+  GitHubHttpError,
+} from "./github-api.ts";
 export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
 import { requiredChecks, type Destination } from "./policy.ts";
 export interface Commit {
@@ -36,6 +43,8 @@ interface Pull {
   requested_reviewers: { login: string }[];
   mergeable?: boolean | null;
   body?: string | null;
+  node_id?: string;
+  auto_merge?: unknown;
 }
 interface Review {
   user: { login: string };
@@ -69,6 +78,10 @@ export interface CheckEvidence {
 export interface PullFact {
   sources?: RepairSource[];
   number: number;
+  /** GitHub's node ID, which auto-merge takes. */
+  id?: string;
+  /** BU6: GitHub has auto-merge turned on for the PR. */
+  autoMerge?: boolean;
   url: string;
   head: string;
   baseHead?: string;
@@ -632,6 +645,8 @@ export class GitHub extends GitHubApi {
       a.filter((s): s is string => !!s).sort();
     return {
       number: p.number,
+      ...(p.node_id ? { id: p.node_id } : {}),
+      autoMerge: !!p.auto_merge,
       url: p.html_url,
       head,
       baseHead: previous,
@@ -790,5 +805,106 @@ export class GitHub extends GitHubApi {
       },
     );
     if (!result.merged) throw Error(result.message);
+  }
+  /**
+   * BU6.2: the checks and approvals the base branch's rules require of every
+   * PR, from active rulesets and classic protection, or null when either
+   * can't be read.
+   */
+  branchRules(repo: string, base: string) {
+    const branch = encodeURIComponent(base);
+    try {
+      const classic = this.optional<{
+          required_status_checks?: {
+            contexts?: string[];
+            checks?: { context: string }[];
+          };
+          required_pull_request_reviews?: {
+            required_approving_review_count?: number;
+            dismiss_stale_reviews?: boolean;
+          };
+        }>(`repos/${repo}/branches/${branch}/protection`),
+        rules = this.list<{
+          type: string;
+          parameters?: {
+            required_status_checks?: { context: string }[];
+            required_approving_review_count?: number;
+            dismiss_stale_reviews_on_push?: boolean;
+          };
+        }>(`repos/${repo}/rules/branches/${branch}`);
+      const reviews = [
+        ...(classic?.required_pull_request_reviews
+          ? [
+              {
+                count:
+                  classic.required_pull_request_reviews
+                    .required_approving_review_count ?? 0,
+                dismiss:
+                  !!classic.required_pull_request_reviews.dismiss_stale_reviews,
+              },
+            ]
+          : []),
+        ...rules
+          .filter((r) => r.type === "pull_request")
+          .map((r) => ({
+            count: r.parameters?.required_approving_review_count ?? 0,
+            dismiss: !!r.parameters?.dismiss_stale_reviews_on_push,
+          })),
+      ];
+      return {
+        checks: [
+          ...(classic?.required_status_checks?.contexts ?? []),
+          ...(classic?.required_status_checks?.checks ?? []).map(
+            (c) => c.context,
+          ),
+          ...rules
+            .filter((r) => r.type === "required_status_checks")
+            .flatMap((r) =>
+              (r.parameters?.required_status_checks ?? []).map(
+                (c) => c.context,
+              ),
+            ),
+        ],
+        // A stale approval counts only where no rule keeps it after a push.
+        approvals: Math.max(
+          0,
+          ...reviews.filter((r) => r.dismiss).map((r) => r.count),
+        ),
+      };
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return null;
+      throw e;
+    }
+  }
+  private mutate(query: string, variables: Record<string, string>) {
+    try {
+      this.api("graphql", "POST", { query, variables });
+    } catch (e) {
+      // gh exits non-zero on a GraphQL error answered with HTTP 200.
+      if ((e as Error).constructor !== Error) throw e;
+      throw new GitHubHttpError(422, (e as Error).message);
+    }
+  }
+  /**
+   * BU6: GitHub merges the PR once its required checks pass, only while its
+   * head is still `p.head`.
+   */
+  armMerge(d: Destination, p: PullFact) {
+    this.mutate(
+      'mutation($id: ID!, $head: GitObjectID!, $method: PullRequestMergeMethod!, $title: String!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, expectedHeadOid: $head, mergeMethod: $method, commitHeadline: $title, commitBody: "" }) { clientMutationId } }',
+      {
+        id: p.id!,
+        head: p.head,
+        method: d.method.toUpperCase(),
+        title: `Land PR #${p.number}`,
+      },
+    );
+  }
+  /** BU7: GitHub stops waiting to merge the PR. */
+  disarmMerge(id: string) {
+    this.mutate(
+      "mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }",
+      { id },
+    );
   }
 }

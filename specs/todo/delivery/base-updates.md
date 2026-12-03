@@ -10,7 +10,8 @@ itself. When the base conflicts, an agent resolves it on the same branch
 whenever the right resolution is clear, and explains each file on the PR.
 Only a conflict whose sides want different outcomes reaches the owner.
 An open spec PR is updated the same way, and its conflict goes to the
-driver.
+driver. Task PRs into one base are updated one at a time, and GitHub
+merges each one the moment its checks pass.
 
 ```text
 task PR behind main
@@ -110,6 +111,46 @@ An open spec PR that falls behind or conflicts gets no row at all.
 5. A pass MUST NOT merge, approve or close a spec PR. Approval stays the
    owner's.
 
+### Requirement BU6: Let GitHub merge a PR that waits on checks
+
+1. When a task PR or the progress PR holds its base and meets every
+   landing condition except required checks still running on its head, a
+   writing pass that may land it MUST turn on GitHub auto-merge with that
+   head as the expected head and the destination's merge method.
+2. A pass MUST turn on auto-merge only when the base branch's rules
+   require every check the destination requires and at least as many
+   approvals, dismissed on a push, as it requires, the destination names no
+   `reviewers` or `reviewRoles`, and the base meets automatic landing's
+   strict-check rule. When the rules can't be read or don't cover the
+   destination, the pass merges the PR itself once its checks pass.
+3. A pass MUST NOT turn on auto-merge for an authoring task's PR.
+4. A pass MUST turn on auto-merge at most once for each head, and MUST NOT
+   turn it on again for a head where a person turned it off.
+5. A PR that GitHub merged MUST pass the same landing verification as one
+   the pass merged.
+6. Every auto-merge call MUST go through Avoozl's GitHub layer, as CS8.1 of
+   the comment-steering spec requires.
+
+### Requirement BU7: Turn auto-merge off
+
+1. A writing pass that controls the attempt MUST turn auto-merge off on a
+   PR it no longer lands: a stopped or paused spec, a repair round of any
+   source, a conflict, a human gate, a change of policy or rules, or a new
+   head that doesn't meet BU6.1.
+2. Auto-merge MUST stay on while GitHub merges the base into the branch of
+   a PR that still meets BU6.2.
+3. A pass MUST make no call for a PR that merged, closed or already has
+   auto-merge off.
+
+### Requirement BU8: Update one PR at a time
+
+1. For each destination base, a pass MUST request at most one update, for
+   the first behind PR in the pass's landing order.
+2. A pass MUST NOT request an update while another PR into that base has
+   an update under way or waits only on checks or its merge.
+3. Each other behind PR MUST show `queued`, naming the PR it waits for.
+4. The progress PR MUST come after every task PR into its base.
+
 ## Design
 
 ### D1 GitHub's update
@@ -154,6 +195,32 @@ so a conflict reaches one tracking issue. A new spec touches no epic, so
 every pass shows it. The pass stores each spec PR's update pairs by PR
 number and drops PRs that closed.
 
+### D5 GitHub merges without waiting for a pass
+
+A pass that merges a PR itself waits for the next pass after its checks
+pass, and each merge puts every other PR behind a strict base. GraphQL's
+`enablePullRequestAutoMerge` lets GitHub merge the moment the checks pass.
+GitHub's merge queue would serialize the merges too, but rulesets refuse
+it on a repository a user owns.
+
+GitHub compares `expectedHeadOid` only when auto-merge is turned on, and
+keeps it on when a writer pushes. The base's rules are what hold a later
+head to the checks and approvals, so auto-merge waits for rules that cover
+the destination. Avoozl still verifies the landed PR.
+
+A pass reads the rules from `rules/branches/{base}` and classic
+protection, once for each destination. The pull request's `auto_merge`
+field shows whether auto-merge is on, so turning it off costs a call only
+when it is.
+
+### D6 One line for each base
+
+Updating every behind PR at once reruns CI on PRs that fall behind again
+as soon as one lands. A pass collects the behind PRs in landing order and,
+after reading every task, updates the first one in each line that nothing
+holds. A PR holds its line while its update is under way, and while it
+waits only on checks or its merge. Rows keep their task order.
+
 ## Tasks
 
 - [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
@@ -193,3 +260,20 @@ number and drops PRs that closed.
   - A conflicting spec PR shows a `conflict` row and a notice naming the
     PR and its paths, appears in the pass output, and gets no write.
   - A pass with `--land '*'` never merges a spec PR.
+- [x] `bu-auto` Let GitHub merge a PR that waits only on checks [BU6.1, BU6.2, BU6.3, BU6.4, BU6.5, BU6.6, BU7.1, BU7.2, BU7.3] (§D5)
+  - An up-to-date task PR waiting only on `test` gets one auto-merge call
+    with its head, and a second pass makes none.
+  - The pass verifies and records the landing after GitHub merges it, and
+    makes no merge call of its own.
+  - Unreadable rules, rules missing a required check, and a policy with
+    more reviews or named reviewers than the rules require each get no
+    call, and the pass merges the PR once its checks pass.
+  - A review round, a steer and the `avoozl:stopped` label each turn
+    auto-merge off. An update of the branch keeps it on.
+  - A head where a person turned auto-merge off doesn't get it again.
+- [x] `bu-line` Update one behind PR for each base at a time [BU8.1, BU8.2, BU8.3, BU8.4] (§D6)
+  - With two task PRs behind `main`, the first in landing order gets the
+    update and the second shows `queued` naming it.
+  - The second is updated on the pass after the first merges, or after it
+    fails a check.
+  - The progress PR waits while a task PR holds its line.
