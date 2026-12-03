@@ -100,7 +100,7 @@ contains, including upstream merges into the shadow.
   - A new commit on the shadow's base moves the PR head.
   - A refused push shows `configuration` with GitHub's message.
   - Task PRs appear in the body only with `shareTaskText`.
-- [ ] `si-verify` Verify merge, squash and rebase landings [SI3.1, SI3.2, SI3.3] (§D1)
+- [x] `si-verify` Verify merge, squash and rebase landings [SI3.1, SI3.2, SI3.3] (§D1)
   - A PR head missing a task's merge commit doesn't verify.
   - A merge commit and a squash of an up-to-date head with an equal tree
     verify.
