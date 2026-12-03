@@ -133,7 +133,7 @@ beyond what a failed check needs.
   - An adopted PR with no session gets no call, and its row names the
     author.
   - No pass rebases or force pushes a task branch.
-- [ ] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4, BU2.5, BU2.6, BU2.7] (§D2, §D3)
+- [x] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4, BU2.5, BU2.6, BU2.7] (§D2, §D3)
   - A conflicting PR sends one `repair` with a `conflict` source listing
     the PR head, the base head and each path.
   - The round's brief says which resolutions are clear-cut, to report
