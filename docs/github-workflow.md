@@ -61,7 +61,11 @@ template without `{task}` or one that expands to a name Git rejects, such as
    preserve the approved text. A material revision needs a merged PR. A
    verified landing stays done after a later revision. An active claim keeps
    working when its claim comment records the same task text. A claim with
-   changed text or a changed destination waits for reconciliation.
+   changed text and no pushed work, meaning no commit past its start on its
+   branch or in an open PR, is released on the next writing pass, and the
+   task is claimed again for the new text on the same branch. A claim with
+   changed text and pushed work, or with a changed destination, waits for
+   reconciliation.
 2. Start a laptop watch or wake the [external runner](external-runner.md).
    `status --list` discovers root epics with approval or recorded work.
    It skips completed epics while the specs directory is unchanged. Use
