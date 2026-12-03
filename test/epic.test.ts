@@ -231,11 +231,31 @@ class Forge extends GitHub {
     }
     return t;
   }
+  issueWrites: string[] = [];
+  override openSubIssue(
+    repo: string,
+    parent: Ticket,
+    title: string,
+    body: string,
+  ) {
+    const t = this.openIssue(repo, title, body, []);
+    Object.assign(t, {
+      id: t.number + 1000,
+      parent_issue_url: `issues/${parent.number}`,
+    });
+    this.issueWrites.push(`create #${t.number} parent #${parent.number}`);
+    return { number: t.number, id: t.number + 1000, html_url: t.html_url };
+  }
+  override linkSubIssue(_repo: string, parent: number, child: number) {
+    this.tickets[child - 1001].parent_issue_url = `issues/${parent}`;
+    this.issueWrites.push(`link #${child - 1000} parent #${parent}`);
+  }
   override updateIssue(
     _repo: string,
     id: number,
     fields: Record<string, unknown>,
   ) {
+    this.issueWrites.push(`edit #${id}`);
     return Object.assign(this.tickets[id - 1], fields);
   }
   unrelated = new Set<string>();
@@ -770,6 +790,24 @@ test("a fresh epic keeps its state in one comment per tracking issue and no bran
     task: "design",
     state: state.tasks.design,
   });
+});
+test("a task issue is created as a sub-issue of its spec issue, and an orphan is linked once", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const [spec, task] = hub.tickets;
+  assert.match(task.body ?? "", new RegExp(`Part of #${spec.number}\\.`));
+  assert.deepEqual(hub.issueWrites, [
+    `create #${task.number} parent #${spec.number}`,
+  ]);
+  hub.issueWrites = [];
+  task.parent_issue_url = null;
+  runPass(c, true);
+  assert.deepEqual(hub.issueWrites, [
+    `link #${task.number} parent #${spec.number}`,
+  ]);
+  hub.issueWrites = [];
+  runPass(c, true);
+  assert.deepEqual(hub.issueWrites, []);
 });
 test("two passes with no GitHub changes in between edit no comment", () => {
   const { c, hub } = setup();

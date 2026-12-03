@@ -321,3 +321,65 @@ test("overlapping discussion pages deliver each change once and preserve idle cu
   assert.equal(recovered.resynced, true);
   assert.equal(recovered.changes.length, 102);
 });
+
+test("a sub-issue is created with its parent in one write, and a link is one write", (t) => {
+  const hub = fixture(t)();
+  const calls: { args: string[]; input: unknown }[] = [];
+  hub.gh = (args, input) => {
+    calls.push({ args, input });
+    if (args.includes("repos/org/sdk"))
+      return http(200, {}, { node_id: "R_repo" });
+    if (args.includes("graphql"))
+      return http(
+        200,
+        {},
+        {
+          data: {
+            createIssue: {
+              issue: { number: 9, databaseId: 90, url: "issues/9" },
+            },
+          },
+        },
+      );
+    return http(201, {}, {});
+  };
+  const parent = {
+    number: 3,
+    node_id: "I_parent",
+    body: "",
+    state: "open",
+    user: { login: "maintainer" },
+    assignees: [],
+    labels: [],
+    html_url: "issues/3",
+  };
+  assert.deepEqual(hub.openSubIssue("org/sdk", parent, "Task", "Part of #3."), {
+    number: 9,
+    id: 90,
+    html_url: "issues/9",
+  });
+  const writes = calls.filter((c) => c.args.includes("POST"));
+  assert.equal(writes.length, 1);
+  assert.deepEqual((writes[0].input as { variables: unknown }).variables, {
+    repositoryId: "R_repo",
+    parentIssueId: "I_parent",
+    title: "Task",
+    body: "Part of #3.",
+  });
+  calls.length = 0;
+  hub.linkSubIssue("org/sdk", 3, 90);
+  assert.deepEqual(calls, [
+    {
+      args: [
+        "api",
+        "--include",
+        "-X",
+        "POST",
+        "repos/org/sdk/issues/3/sub_issues",
+        "--input",
+        "-",
+      ],
+      input: { sub_issue_id: 90 },
+    },
+  ]);
+});
