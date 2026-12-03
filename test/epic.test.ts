@@ -3036,3 +3036,185 @@ test("pace uses comparable machine time by default and respects explicit targets
   assert.equal(pace().baseline, null);
   assert.equal(pace().investigate, false);
 });
+
+// BU1: Avoozl merges the base into a clean task branch through GitHub.
+function updating() {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const calls: { method: string; endpoint: string; input: unknown }[] = [],
+    updates: { number: number; head: string }[] = [],
+    api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    calls.push({ method, endpoint, input });
+    return api<T>(endpoint, method, input);
+  };
+  hub.updateBranch = (repo, number, head) => {
+    assert.equal(repo, slug);
+    updates.push({ number, head });
+  };
+  const [assignment] = runPass(c, true).assignments;
+  const pr = pull("design", {
+    incorporated: false,
+    behind: true,
+    baseHead: "moved-base",
+    mergeable: true,
+    pending: [],
+  });
+  hub.pulls.set(assignment.branch, pr);
+  return { c, hub, pr, calls, updates, assignment };
+}
+test("a task PR behind its base gets one update with its head as the expected head and lands only after checks pass on the new head", () => {
+  const { c, pr, calls, updates } = updating();
+  const first = runPass(c, true);
+  assert.deepEqual(updates, [{ number: 11, head: "head-design" }]);
+  assert.equal(first.rows[0].phase.kind, "base-update");
+  assert.equal(first.rows[0].phase.owner, "driver");
+  assert.ok(first.actions.includes("Requested a base update for design"));
+  assert.equal(pr.merged, null);
+  // A pass on the same PR head and base head makes no second call.
+  assert.equal(runPass(c, true).rows[0].phase.kind, "base-update");
+  assert.equal(updates.length, 1);
+  // A read-only pass never calls GitHub's update.
+  pr.baseHead = "newer-base";
+  assert.match(runPass(c, false).rows[0].phase.next, /on a writing pass/);
+  assert.equal(updates.length, 1);
+  // GitHub merged the base: the new head waits for its own checks.
+  Object.assign(pr, {
+    head: "merged-head",
+    incorporated: true,
+    behind: false,
+    missing: ["test"],
+  });
+  assert.equal(runPass(c, true).rows[0].phase.kind, "checks");
+  assert.equal(pr.merged, null);
+  pr.missing = [];
+  assert.equal(runPass(c, true).rows[0].phase.kind, "landing");
+  assert.equal(pr.commit, "landed-merged-head");
+  assert.equal(runPass(c, true).rows[0].phase.kind, "done");
+  assert.equal(updates.length, 1);
+  // No pass rebases or force pushes a task branch.
+  assert.ok(
+    calls.every(
+      (call) =>
+        !/update-branch|\/git\/refs\//.test(call.endpoint) ||
+        (call.input as { force?: boolean } | undefined)?.force !== true,
+    ),
+  );
+  const stored = JSON.stringify(c.ledger.read().state);
+  assert.match(stored, /"head-design\.\.moved-base":/);
+});
+test("a pending required check holds the base update unless GitHub reports a conflict", () => {
+  const { c, pr, updates } = updating();
+  Object.assign(pr, { pending: ["test"], missing: ["test"] });
+  const held = runPass(c, true).rows[0];
+  assert.equal(held.phase.kind, "base-update");
+  assert.match(held.phase.next, /Waiting for test/);
+  assert.equal(updates.length, 0);
+  pr.pending = [];
+  runPass(c, true);
+  assert.deepEqual(updates, [{ number: 11, head: "head-design" }]);
+  // A conflicting head can't land, so it is updated at once.
+  Object.assign(pr, {
+    head: "pushed",
+    pending: ["test"],
+    mergeable: false,
+  });
+  runPass(c, true);
+  assert.deepEqual(updates.at(-1), { number: 11, head: "pushed" });
+  assert.equal(updates.length, 2);
+});
+test("a refused update is not retried for the same heads", () => {
+  const { c, hub, pr } = updating();
+  let tries = 0;
+  hub.updateBranch = () => {
+    tries++;
+    throw new GitHubHttpError(422, "expected head sha didn't match");
+  };
+  assert.match(
+    runPass(c, true).rows[0].phase.next,
+    /GitHub refused to update .* expected head sha/,
+  );
+  runPass(c, true);
+  assert.equal(tries, 1);
+  pr.head = "moved";
+  runPass(c, true);
+  assert.equal(tries, 2);
+  // Only the current head's pairs stay in the stored state.
+  assert.deepEqual(
+    Object.keys(c.ledger.read().state.tasks.design.attempt?.updates ?? {}),
+    ["moved..moved-base"],
+  );
+});
+test("a pass that doesn't hold the attempt makes no update and names its holder", () => {
+  const { c, updates } = updating();
+  const other = runPass({ ...c, session: "other" }, true).rows[0];
+  assert.equal(other.phase.kind, "base-update");
+  assert.equal(other.phase.owner, "driver (one)");
+  assert.equal(updates.length, 0);
+});
+test("GitHub's update merges the base with the read head as the expected head", () => {
+  const hub = new GitHub(),
+    sent: unknown[] = [];
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    sent.push({ endpoint, method, input });
+    return { message: "Updating pull request branch." } as T;
+  };
+  hub.updateBranch(slug, 34, "abc");
+  assert.deepEqual(sent, [
+    {
+      endpoint: `repos/${slug}/pulls/34/update-branch`,
+      method: "PUT",
+      input: { expected_head_sha: "abc" },
+    },
+  ]);
+});
+test("the real GitHub reader reports a head behind its base, its mergeability and pending checks", () => {
+  const hub = new GitHub(),
+    dest = policy({ ...settings, tasks: {} }).repositories.sdk;
+  const pr = {
+    number: 34,
+    head: { ref: "work", sha: "head", repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    state: "open",
+    merged: false,
+    merged_at: null,
+    merge_commit_sha: null,
+    created_at: now,
+    html_url: "pr",
+    draft: false,
+    user: { login: "author" },
+    requested_reviewers: [],
+    mergeable: false,
+  };
+  let running = true;
+  hub.api = <T>() => pr as T;
+  hub.list = <T>(endpoint: string) =>
+    (endpoint.includes("/pulls?")
+      ? [pr]
+      : endpoint.includes("check-runs")
+        ? [
+            {
+              name: "test",
+              head_sha: "head",
+              id: 1,
+              status: running ? "in_progress" : "completed",
+              conclusion: running ? null : "success",
+              started_at: now,
+              completed_at: running ? null : now,
+            },
+          ]
+        : []) as T[];
+  hub.ref = () => "moved-base";
+  hub.writer = () => true;
+  hub.compare = (_repo, a) => a !== "moved-base";
+  const read = () => hub.observe(dest, "work", "start")!;
+  assert.equal(read().behind, true);
+  assert.equal(read().incorporated, false);
+  assert.equal(read().mergeable, false);
+  assert.deepEqual(read().pending, ["test"]);
+  running = false;
+  hub.compare = () => true;
+  assert.equal(read().behind, false);
+  assert.equal(read().incorporated, true);
+  assert.deepEqual(read().pending, []);
+});
