@@ -43,33 +43,3 @@ test("the bot line is added once and leaves other writes alone", () => {
     [{ state: "closed" }, { body: "PR text" }, { message: "m" }],
   );
 });
-
-test("a sub-issue opened through GraphQL starts with the bot line", () => {
-  const sent: unknown[] = [];
-  class Graph extends GitHub {
-    override login() {
-      return "me";
-    }
-    override exchange(requests: ApiRequest[]) {
-      return requests.map((r) => {
-        sent.push(r.body);
-        return {
-          status: 200,
-          headers: new Map(),
-          text:
-            r.endpoint === "graphql"
-              ? '{"data":{"createIssue":{"issue":{"number":5,"databaseId":9,"url":"u"}}}}'
-              : '{"node_id":"R"}',
-        };
-      });
-    }
-  }
-  new Graph().openSubIssue(
-    "o/r",
-    { number: 1, node_id: "I" } as Parameters<GitHub["openSubIssue"]>[1],
-    "t",
-    "Hello",
-  );
-  const graph = sent.at(-1) as { variables: { body: string } };
-  assert.equal(graph.variables.body, `${BOT_LINE}\n\nHello`);
-});

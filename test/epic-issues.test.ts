@@ -1,7 +1,7 @@
 import { handoff } from "../src/handoff.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GitHub } from "../src/github.ts";
+import { compile, revision } from "../src/plan.ts";
 import { runPass } from "../src/pass.ts";
 import {
   Contention,
@@ -18,6 +18,7 @@ import {
   atMinute,
   settings,
   setup,
+  folder,
   pull,
   branch,
 } from "./epic-fixtures.ts";
@@ -34,7 +35,134 @@ test("concurrent journal compare-and-swap rejects the stale writer", () => {
   assert.equal(c.ledger.read().state.paused, true);
 });
 
-test("a fresh epic keeps its state in one comment per tracking issue and no branch", () => {
+const child = {
+  ...folder,
+  name: "child",
+  files: {
+    "child.md":
+      "# Child\n## Tasks\n- [ ] `implement` Implement it\n  - It passes.\n",
+  },
+};
+// The root spec `mapping` links the child spec `child`.
+function nested() {
+  const parent = {
+      ...folder,
+      files: {
+        "mapping.md":
+          "---\nrepo: sdk\n---\n# Mapping\n## Tasks\n- [ ] `write` Write component design\n  - A reviewer can read it.\n- [ ] `execute` Execute [child](child.md)\n",
+      },
+    },
+    made = setup(parent);
+  made.c.plan = compile("mapping", [parent, child]);
+  assert.deepEqual(made.c.plan.diagnostics, []);
+  made.c.approvals.child = {
+    ...made.c.approvals.mapping!,
+    revision: revision(child),
+  };
+  made.c.policy = { ...settings, tasks: {} };
+  return made;
+}
+/** The tasks each state comment holds, in comment order. */
+const packed = (hub: ReturnType<typeof setup>["hub"], issue?: number) =>
+  hub
+    .stateComments(issue)
+    .map((n) => parseState<{ spec?: string; tasks: object }>(n.body)!)
+    .filter((r) => r.spec)
+    .map((r) => Object.keys(r.tasks));
+
+test("IS1.1, IS1.2, IS1.5: a pass on a fresh epic opens one issue per spec, none per task, and no avoozl-run branch", () => {
+  const { c, hub } = nested();
+  runPass(c, true);
+  hub.pulls.set(
+    branch("write"),
+    pull("write", { merged: now, contained: true, commit: "landed" }),
+  );
+  runPass(c, true);
+  runPass(c, true);
+  const marked = (spec: string) =>
+    hub.tickets.filter((t) =>
+      t.body?.split("\n").includes(`<!-- avoozl-spec:${spec} -->`),
+    );
+  assert.equal(marked("mapping").length, 1);
+  assert.equal(marked("child").length, 1);
+  assert.equal(hub.tickets.length, 2);
+  assert.ok(!hub.tickets.some((t) => t.body?.includes("avoozl-task:")));
+  assert.deepEqual(
+    [...hub.branches.keys()].filter(
+      (b) => b.startsWith("avoozl-run") || b.startsWith("avoozl-lease/"),
+    ),
+    [],
+  );
+  const [root] = marked("mapping"),
+    [sub] = marked("child");
+  // The epic comment and the root spec's tasks sit on the root spec issue;
+  // the child spec's tasks sit on the child spec issue.
+  assert.deepEqual(packed(hub, root.number), [["write"]]);
+  assert.deepEqual(packed(hub, sub.number), [["implement"]]);
+  const state = c.ledger.read().state;
+  assert.equal(state.tasks.write.finished?.commit, "landed");
+  assert.ok(state.tasks.implement.attempt);
+  assert.deepEqual(new Ledger(hub, slug, "mapping").read().state, state);
+  for (const t of Object.values(state.tasks)) assert.equal(t.issue, undefined);
+});
+
+test("IS1.1: no pass calls the sub-issue API", () => {
+  const { c, hub } = nested();
+  const calls: string[] = [],
+    api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method?: string, input?: unknown): T => {
+    calls.push(`${method ?? "GET"} ${endpoint} ${JSON.stringify(input)}`);
+    return api<T>(endpoint, method, input);
+  };
+  runPass(c, true);
+  runPass(c, true);
+  assert.ok(calls.length);
+  assert.deepEqual(
+    calls.filter((x) => /sub_issue|parentIssueId|graphql/i.test(x)),
+    [],
+  );
+});
+
+test("IS1.3: a spec's task states share state comments in task ID order, and a change to one task edits one comment", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  // Each task's history fills a bit more than a third of a comment.
+  for (const id of ["design", "fixtures", "generate", "release"])
+    (state.tasks[id] ??= {}).history = Array.from({ length: 250 }, (_, i) => ({
+      kind: "checks",
+      since: atMinute(i),
+      end: atMinute(i + 1),
+    }));
+  c.ledger.save(snap, state, "base");
+  const spec = hub.tickets[0].number,
+    groups = packed(hub, spec);
+  assert.deepEqual(groups, [
+    ["design", "fixtures"],
+    ["generate", "release"],
+  ]);
+  for (const n of hub.stateComments(spec))
+    assert.ok(n.body.length <= stateLimit);
+  assert.equal(JSON.stringify(c.ledger.read().state), JSON.stringify(state));
+  // One task's change rewrites only the comment that holds it.
+  const before = c.ledger.read(),
+    changed = structuredClone(before.state),
+    bodies = hub.comments.map((n) => n.body),
+    writes = hub.writes;
+  changed.tasks.generate.humanMs = 5;
+  c.ledger.save(before, changed, "base");
+  assert.equal(hub.writes, writes + 1);
+  const edited = hub.comments.filter((n, i) => n.body !== bodies[i]);
+  assert.equal(edited.length, 1);
+  assert.deepEqual(
+    Object.keys(parseState<{ tasks: object }>(edited[0].body)!.tasks),
+    ["generate", "release"],
+  );
+  assert.deepEqual(packed(hub, spec), groups);
+});
+
+test("IS1.4: each state comment shows a readable summary and parses back to the same state", () => {
   const { c, hub } = setup();
   runPass(c, true);
   hub.pulls.set(
@@ -43,55 +171,56 @@ test("a fresh epic keeps its state in one comment per tracking issue and no bran
   );
   runPass(c, true);
   runPass(c, true);
-  const tasks = hub.tickets.filter((t) => t.body?.includes("avoozl-task:")),
-    spec = hub.tickets.find((t) => t.body?.includes("avoozl-spec:"))!;
-  assert.ok(tasks.length >= 3);
-  for (const t of [spec, ...tasks])
-    assert.equal(hub.stateComments(t.number).length, 1);
-  assert.equal(hub.stateComments().length, tasks.length + 1);
-  assert.deepEqual(
-    [...hub.branches.keys()].filter((b) => b.startsWith("avoozl-run")),
-    [],
-  );
-  const [epic] = hub.stateComments(spec.number);
+  const spec = hub.tickets[0].number,
+    state = c.ledger.read().state,
+    [epic, tasks, ...rest] = hub.stateComments(spec);
+  assert.deepEqual(rest, []);
   assert.match(
     epic.body,
     /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for epic `mapping`: 4 tasks, 1 landed, 2 claimed\./,
   );
-  const design = hub.stateComments(tasks[0].number)[0].body;
+  const summary = tasks.body.slice(0, tasks.body.indexOf("<!--"));
   assert.match(
-    design,
-    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for task `design`: phase `done`/,
+    summary,
+    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for spec `mapping`:\n- `design`: phase `done`, attempt `[^`]+`, landed landed\n- `fixtures`: phase `\S+`, attempt `[^`]+`\n/,
   );
-  const state = c.ledger.read().state;
-  assert.deepEqual(new Ledger(hub, slug, "mapping").read().state, state);
-  assert.equal(state.tasks.design.issue, tasks[0].number);
-  assert.deepEqual(parseState(design), {
+  assert.deepEqual(parseState(tasks.body), {
     version: 1,
     epic: "mapping",
-    task: "design",
-    state: state.tasks.design,
+    spec: "mapping",
+    tasks: Object.fromEntries(
+      Object.keys(state.tasks)
+        .sort()
+        .map((id) => [id, state.tasks[id]]),
+    ),
   });
+  assert.deepEqual(parseState<{ tasks: object }>(epic.body)!.tasks, {});
 });
 
-test("a task issue is created as a sub-issue of its spec issue, and an orphan is linked once", () => {
+test("IS1.2: a task state saved on its own task issue before IS1 moves onto the spec issue", () => {
   const { c, hub } = setup();
   runPass(c, true);
-  const [spec, task] = hub.tickets;
-  assert.match(task.body ?? "", new RegExp(`Part of #${spec.number}\\.`));
-  assert.deepEqual(hub.issueWrites, [
-    `create #${task.number} parent #${spec.number}`,
-    `body #${spec.number}`,
-  ]);
-  hub.issueWrites = [];
-  task.parent_issue_url = null;
-  runPass(c, true);
-  assert.deepEqual(hub.issueWrites, [
-    `link #${task.number} parent #${spec.number}`,
-  ]);
-  hub.issueWrites = [];
-  runPass(c, true);
-  assert.deepEqual(hub.issueWrites, []);
+  const spec = hub.tickets[0].number,
+    design = c.ledger.read().state.tasks.design,
+    [epic, tasks] = hub.stateComments(spec);
+  // Rewrite the state into its pre-IS1 form: the epic comment names the
+  // task issue, which holds the task's state.
+  const legacy = hub.openIssue(slug, "Old task issue", "", []).number,
+    record = parseState<{ tasks: object }>(epic.body)!;
+  hub.comments = hub.comments.filter((n) => n !== tasks);
+  epic.body = stateBlock({ ...record, tasks: { design: { issue: legacy } } });
+  hub.post(
+    legacy,
+    stateBlock({ version: 1, epic: "mapping", task: "design", state: design }),
+  );
+  const snap = c.ledger.read();
+  assert.deepEqual(snap.state.tasks.design, { ...design, issue: legacy });
+  c.ledger.save(snap, snap.state, "base", { design: "mapping" });
+  assert.deepEqual(packed(hub, spec), [["design"]]);
+  assert.deepEqual(c.ledger.read().state.tasks.design, {
+    ...design,
+    issue: legacy,
+  });
 });
 
 test("the spec issue lists its tasks and ticks only verified landings", () => {
@@ -187,7 +316,7 @@ test("an unattended epic edits its heartbeat at most once an hour", () => {
   );
 });
 
-test("a state containing -- stays inside its HTML comment", () => {
+test("IS1.4: a state containing -- stays inside its HTML comment", () => {
   const { c, hub } = setup();
   runPass(c, true);
   const snap = c.ledger.read(),
@@ -210,7 +339,7 @@ test("a state containing -- stays inside its HTML comment", () => {
   });
 });
 
-test("an oversized task state drops old wait history and keeps claims, attempts and landings", () => {
+test("IS1.3: an oversized task state drops old wait history and keeps claims, attempts and landings", () => {
   const { c, hub } = setup();
   runPass(c, true);
   const snap = c.ledger.read(),
@@ -230,8 +359,9 @@ test("an oversized task state drops old wait history and keeps claims, attempts 
     at: now,
   };
   c.ledger.save(snap, state, "base");
-  const body = hub.stateComments(design.issue)[0].body;
-  assert.ok(body.length <= stateLimit);
+  const held = hub.stateComments().filter((n) => n.body.includes("`design`:"));
+  assert.equal(held.length, 1);
+  assert.ok(held[0].body.length <= stateLimit);
   const kept = c.ledger.read().state.tasks.design;
   assert.ok(kept.history!.length > 0 && kept.history!.length < 2000);
   assert.deepEqual(kept.history!.at(-1), design.history.at(-1));
