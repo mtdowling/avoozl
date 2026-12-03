@@ -20,6 +20,7 @@ import { compile, epicRoots, revision } from "../src/plan.ts";
 import type { SpecFolder } from "../src/spec/folders.ts";
 import { policy, requiredChecks, target } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
+import { reportLens } from "../src/review.ts";
 import {
   Contention,
   Ledger,
@@ -1351,6 +1352,119 @@ test("advance requests a lens review once the other checks pass, never for a dra
   const row = runPass(c, true).rows.find((r) => r.task === "design")!;
   assert.equal(row.phase.kind, "configuration");
   assert.match(row.phase.next, /review\/correctness\.md/);
+});
+function lensForge() {
+  const hub = new GitHub(),
+    head = "a".repeat(40),
+    p = policy({
+      ...settings,
+      lenses: { correctness: "review/correctness.md" },
+      repositories: {
+        sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+      },
+    }),
+    pr = {
+      number: 11,
+      draft: false,
+      html_url: "https://example.invalid/pull/11",
+      head: {
+        ref: "avoozl/mapping/design",
+        sha: head,
+        repo: { full_name: slug },
+      },
+      base: { ref: "main", repo: { full_name: slug } },
+    },
+    writes: { endpoint: string; input: unknown }[] = [];
+  hub.list = <T>(endpoint: string) =>
+    (endpoint.startsWith(`repos/${slug}/pulls?state=open`) ? [pr] : []) as T[];
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown) => {
+    assert.equal(method, "POST");
+    writes.push({ endpoint, input });
+    return (
+      endpoint.endsWith("/reviews")
+        ? { html_url: `${pr.html_url}#pullrequestreview-5` }
+        : {}
+    ) as T;
+  };
+  return { hub, head, p, pr, writes };
+}
+test("review --start sets the lens status to pending on the task PR head", () => {
+  const { hub, head, p, pr, writes } = lensForge();
+  const result = reportLens(hub, p, "design", "correctness", head, {
+    start: true,
+  });
+  assert.equal(result.state, "pending");
+  assert.deepEqual(writes, [
+    {
+      endpoint: `repos/${slug}/statuses/${head}`,
+      input: {
+        state: "pending",
+        context: "avoozl/lens/correctness",
+        target_url: pr.html_url,
+        description: "Reviewing with lens correctness.",
+      },
+    },
+  ]);
+});
+test("review --verdict posts a comment review and a status linked to it", () => {
+  for (const [verdict, state] of [
+    ["approve", "success"],
+    ["changes", "failure"],
+  ] as const) {
+    const { hub, head, p, pr, writes } = lensForge();
+    const link = `${pr.html_url}#pullrequestreview-5`;
+    const result = reportLens(hub, p, "design", "correctness", head, {
+      verdict,
+      body: "Looks right.\n",
+    });
+    assert.equal(result.state, state);
+    assert.equal(result.reviewUrl, link);
+    assert.deepEqual(writes[0], {
+      endpoint: `repos/${slug}/pulls/11/reviews`,
+      input: { commit_id: head, body: "Looks right.\n", event: "COMMENT" },
+    });
+    assert.equal(writes[1].endpoint, `repos/${slug}/statuses/${head}`);
+    assert.deepEqual(
+      [
+        (writes[1].input as { state: string }).state,
+        (writes[1].input as { context: string }).context,
+        (writes[1].input as { target_url: string }).target_url,
+      ],
+      [state, "avoozl/lens/correctness", link],
+    );
+  }
+});
+test("review refuses an unknown or unconfigured lens, a stale head, another task's PR and an empty body", () => {
+  const { hub, head, p, pr, writes } = lensForge();
+  const run = (task: string, lens: string, sha: string, body = "x") =>
+    reportLens(hub, p, task, lens, sha, { verdict: "approve", body });
+  assert.throws(() => run("design", "style", head), /Unknown lens style/);
+  assert.throws(
+    () =>
+      reportLens(
+        hub,
+        { ...p, lenses: { ...p.lenses, style: "s.md" } },
+        "design",
+        "style",
+        head,
+        { start: true },
+      ),
+    /does not apply to task design/,
+  );
+  assert.throws(
+    () => run("design", "correctness", "b".repeat(40)),
+    /No open PR/,
+  );
+  assert.throws(() => run("build", "correctness", head), /No open PR/);
+  assert.throws(() => run("design", "correctness", "short"), /40-character/);
+  assert.throws(() => run("design", "correctness", head, " \n"), /--body/);
+  pr.head.ref = "avoozl/other/design";
+  assert.doesNotThrow(() => run("design", "correctness", head));
+  pr.head.ref = "avoozl/mapping/1";
+  assert.doesNotThrow(() => run("mapping.1", "correctness", head));
+  pr.head.repo.full_name = "fork/sdk";
+  assert.throws(() => run("mapping.1", "correctness", head), /No open PR/);
+  assert.equal(writes.length, 4);
 });
 test("an external runner receives each lens review once per 30 minutes", () => {
   const { c, hub } = lensSetup();
