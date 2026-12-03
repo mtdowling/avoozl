@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runPass } from "../src/pass.ts";
 import type { RepairSource } from "../src/github.ts";
 import type { Repair } from "../src/state.ts";
-import { settings, setup, pull, slug, branch } from "./epic-fixtures.ts";
+import { settings, setup, pull, slug, branch, now } from "./epic-fixtures.ts";
 
 const pullUrl = `https://github.com/${slug}/pull/11`,
   issueUrl = `https://github.com/${slug}/issues/1`;
@@ -214,4 +214,77 @@ test("a steer waiting in state is stored by author and URL only", () => {
   const [waiting] = c.ledger.read().state.tasks.generate.steers!;
   assert.deepEqual(Object.keys(waiting).sort(), ["name", "url"]);
   assert.equal(waiting.name, "alice");
+});
+
+// CS6: design's PR #11 passes checks and reviews. With `ended`, a lookup
+// reports that the worker ended its turn.
+function green() {
+  const t = remote(),
+    worker = t.c.worker!,
+    lookup = { ended: false };
+  t.pr.missing = [];
+  t.c.worker = {
+    call(operation, ...rest) {
+      const reply = worker.call(operation, ...rest);
+      return operation === "lookup" && lookup.ended
+        ? { ...reply, wait: "human" }
+        : reply;
+    },
+  };
+  t.hub.post(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  return { ...t, lookup };
+}
+const merges = (report: ReturnType<typeof runPass>) =>
+  report.actions.filter((x) => x.startsWith("Requested merge"));
+
+test("a PR with passing checks and reviews and a new steer doesn't land, and its row is repair", () => {
+  const { c, pr, calls } = green();
+  for (let i = 0; i < 2; i++) {
+    const report = runPass(c, true),
+      [row] = report.rows;
+    assert.equal(row.phase.kind, "repair");
+    assert.equal(row.pullUrl, pullUrl);
+    assert.ok(row.phase.next.includes(pullUrl));
+    assert.deepEqual(merges(report), []);
+  }
+  assert.equal(pr.merged, null);
+  assert.equal(sent(calls).length, 1);
+});
+
+test("the PR lands on the next pass after the worker pushes a head that passes", () => {
+  const { c, pr } = green();
+  runPass(c, true);
+  pr.head = "head-design-2";
+  const report = runPass(c, true);
+  assert.equal(report.rows[0].phase.kind, "landing");
+  assert.equal(merges(report).length, 1);
+});
+
+test("the PR lands on the next pass after lookup shows the worker ended its turn", () => {
+  const { c, lookup } = green();
+  runPass(c, true);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  lookup.ended = true;
+  const report = runPass(c, true);
+  assert.equal(report.rows[0].phase.kind, "landing");
+  assert.equal(merges(report).length, 1);
+});
+
+test("after the round closes, the same command doesn't hold the PR again", () => {
+  const { c, hub, lookup } = green();
+  runPass(c, true);
+  lookup.ended = true;
+  const strict = hub.strictBase;
+  hub.strictBase = () => false;
+  assert.equal(runPass(c, true).rows[0].phase.kind, "configuration");
+  const round = Object.values(
+    c.ledger.read().state.tasks.design.attempt!.repairs!,
+  ).find((r) => r.sources?.[0]?.kind === "comment")!;
+  assert.equal(round.closed, now);
+  // The worker runs again on the same head, and the PR still lands.
+  lookup.ended = false;
+  hub.strictBase = strict;
+  const report = runPass(c, true);
+  assert.equal(report.rows[0].phase.kind, "landing");
+  assert.equal(merges(report).length, 1);
 });
