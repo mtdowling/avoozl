@@ -1,0 +1,127 @@
+import { GitHubHttpError, type GitHub, type PullFact } from "./github.ts";
+import type { Destination, Policy } from "./policy.ts";
+
+/** GP9.1: only opted-in squash destinations hand their line to Actions. */
+export function workflowUpdates(
+  p: Policy,
+  d: Destination,
+  from = d.repository,
+) {
+  return (
+    d.method === "squash" &&
+    from.toLowerCase() === d.repository.toLowerCase() &&
+    p.workflowBranchUpdates?.some((key) => {
+      const dest = p.repositories[key];
+      return (
+        dest.repository.toLowerCase() === d.repository.toLowerCase() &&
+        dest.base === d.base
+      );
+    }) === true
+  );
+}
+
+export interface BranchUpdate {
+  repository: string;
+  base: string;
+  baseHead: string;
+  number: number;
+  head: string;
+}
+export interface UpdateCandidate extends BranchUpdate {
+  state: "hold" | "update";
+  progress: boolean;
+}
+
+/** Called in the pass's delivery order, after it resolves the managed PR. */
+export function updateCandidate(
+  d: Destination,
+  p: PullFact,
+  progress: boolean,
+): UpdateCandidate | undefined {
+  if (
+    !p.open ||
+    p.draft ||
+    p.changes ||
+    p.mergeable === false ||
+    !p.baseHead ||
+    p.failed.some((n) => n !== "avoozl/gate")
+  )
+    return;
+  const ci = (name: string) =>
+    name !== "avoozl/gate" && d.checks.includes(name);
+  if (
+    p.behind &&
+    (p.mergeable !== true || p.missing.some(ci) || p.pending?.some(ci))
+  )
+    return;
+  if (!p.behind && (!p.incorporated || (!p.missing.some(ci) && !p.autoMerge)))
+    return;
+  return {
+    repository: d.repository,
+    base: d.base,
+    baseHead: p.baseHead,
+    number: p.number,
+    head: p.head,
+    progress,
+    state: p.behind ? "update" : "hold",
+  };
+}
+
+/** A holder in any epic blocks its base. A progress update follows all tasks. */
+export function nextBranchUpdates(
+  candidates: UpdateCandidate[],
+  repository: string,
+): BranchUpdate[] {
+  const lines = Map.groupBy(
+    candidates.filter(
+      (c) => c.repository.toLowerCase() === repository.toLowerCase(),
+    ),
+    (c) => c.base,
+  );
+  const updates: BranchUpdate[] = [];
+  for (const line of lines.values()) {
+    if (line.some((c) => c.state === "hold")) continue;
+    const { state, progress, ...update } =
+      line.find((c) => !c.progress) ?? line[0];
+    updates.push(update);
+  }
+  return updates;
+}
+
+/** Check both ends again after the evaluation and pin the write to the head. */
+export function applyBranchUpdate(hub: GitHub, u: BranchUpdate) {
+  type Ref = { sha: string; ref: string; repo: { full_name: string } | null };
+  const current = () =>
+    hub.api<{
+      state: string;
+      draft: boolean;
+      base: Ref;
+      head: Ref;
+      mergeable: boolean | null;
+    }>(`repos/${u.repository}/pulls/${u.number}`);
+  const p = current();
+  if (
+    p.state !== "open" ||
+    p.draft ||
+    p.mergeable !== true ||
+    p.base.ref !== u.base ||
+    p.base.sha !== u.baseHead ||
+    p.head.sha !== u.head ||
+    p.head.repo?.full_name.toLowerCase() !== u.repository.toLowerCase()
+  )
+    return false;
+  try {
+    hub.updateBranch(u.repository, u.number, u.head);
+  } catch (e) {
+    if (!(e instanceof GitHubHttpError) || e.status !== 422) throw e;
+    const latest = current();
+    if (
+      latest.state !== "open" ||
+      latest.head.sha !== u.head ||
+      latest.base.sha !== u.baseHead
+    )
+      return false;
+    throw e;
+  }
+  return true;
+}

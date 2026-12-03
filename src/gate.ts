@@ -1,5 +1,6 @@
 import { branchTemplate, specBranch, taskBranch } from "./adopt.ts";
 import { progressPrefix } from "./progress.ts";
+import { nextBranchUpdates, type UpdateCandidate } from "./branch-updates.ts";
 import { commandComments, type ThreadComment } from "./commands.ts";
 import type { GitHub } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
@@ -14,6 +15,7 @@ export type GateState = "pending" | "failure" | "success";
 export interface Epic {
   report: Report;
   state: Journal;
+  updates?: UpdateCandidate[];
 }
 export interface Verdict {
   repo: string;
@@ -357,6 +359,15 @@ export class Evaluation {
    */
   runAll() {
     return this.run(this.openPulls().map((p) => p.number));
+  }
+  branchUpdates() {
+    if (!this.openPulls().length) return [];
+    const epics = this.epics();
+    if (epics instanceof Error) throw epics;
+    return nextBranchUpdates(
+      epics.flatMap((e) => e.updates ?? []),
+      this.dest,
+    );
   }
   /** Evaluates and posts each PR once, in order. */
   run(numbers: number[]) {

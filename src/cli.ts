@@ -13,12 +13,13 @@ import { repository } from "./policy.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
 import { introduction, setup, setupText, type SetupReport } from "./setup.ts";
 import { Contention, Ledger } from "./state.ts";
-import { runPass, type Report } from "./pass.ts";
+import { runPass, type Context, type Report } from "./pass.ts";
 import { heartbeat, performanceNotices } from "./health.ts";
 import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 import { reportLens } from "./review.ts";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import type { UpdateCandidate } from "./branch-updates.ts";
 import { Evaluation, pilotReport, type Gate } from "./gate.ts";
 
 const flags = {
@@ -46,6 +47,7 @@ const flags = {
   verdict: { type: "string" },
   body: { type: "string" },
   since: { type: "string" },
+  "plan-updates": { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -101,7 +103,13 @@ function pass(
   args: Args,
   write: boolean,
   name: string,
-  { root, hub, repo, p }: Remote,
+  {
+    root,
+    hub,
+    repo,
+    p,
+    onUpdateCandidate,
+  }: Remote & Pick<Context, "onUpdateCandidate">,
   transfer = false,
 ) {
   const ledger = new Ledger(hub, repo, name);
@@ -131,6 +139,7 @@ function pass(
     land: args.values.land,
     session: args.values.session,
     scheduled: !!args.values.runner,
+    onUpdateCandidate,
   };
   for (let tries = 0; ; tries++) {
     try {
@@ -191,10 +200,20 @@ function gateOf(a: Args, r: Remote): Gate {
       const s = { ...r, hub: r.hub.snapshot() };
       if (fullClone(r.root, r.repo))
         s.hub.clone = { repo: r.repo, root: r.root };
-      return mergedEpics(s.root, s.repo, s.p, s.hub, wanted).map((name) => ({
-        report: pass(a, false, name, s) as Report,
-        state: new Ledger(s.hub, s.repo, name).read().state,
-      }));
+      return mergedEpics(s.root, s.repo, s.p, s.hub, wanted).map((name) => {
+        const updates: UpdateCandidate[] = [];
+        const report = pass(a, false, name, {
+          ...s,
+          onUpdateCandidate: a.values["plan-updates"]
+            ? (candidate) => updates.push(candidate)
+            : undefined,
+        }) as Report;
+        return {
+          report,
+          state: new Ledger(s.hub, s.repo, name).read().state,
+          updates,
+        };
+      });
     },
   };
 }
@@ -424,14 +443,21 @@ const commands = [
   },
   {
     command: "event",
-    help: "event EVENT.json [--repo OWNER/TRACKER] [--json]",
+    help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--json]",
     run: (a: Args) => {
       if (a.positionals.length !== 1) throw Error("Give one event file.");
       // The event names only the destination: every open PR is evaluated.
       const payload = JSON.parse(readFileSync(a.positionals[0], "utf8"));
       const r = remote(a),
         dest = repository(payload.repository?.full_name ?? r.repo);
-      return unreadable(new Evaluation(gateOf(a, r), dest).runAll());
+      const evaluation = new Evaluation(gateOf(a, r), dest);
+      const verdicts = unreadable(evaluation.runAll());
+      if (a.values["plan-updates"])
+        writeFileSync(
+          a.values["plan-updates"],
+          JSON.stringify(evaluation.branchUpdates()),
+        );
+      return verdicts;
     },
   },
   {
