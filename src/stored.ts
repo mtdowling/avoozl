@@ -97,6 +97,8 @@ export const taskShape: Shape = {
         publishedHeads: ["id"],
         publication: "id",
         branch: "id",
+        // GP4: check names map to an App ID or a status creator's login.
+        checkSources: any({ app: "number", creator: "login" }),
       },
       prerequisites: [evidence],
       existingHead: "id",
