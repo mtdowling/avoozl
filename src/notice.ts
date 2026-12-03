@@ -2,6 +2,7 @@ import type { GitHub } from "./github.ts";
 import type { Journal } from "./state.ts";
 import type { Report } from "./pass.ts";
 import { hash } from "./plan.ts";
+import { fromBot } from "./github-api.ts";
 import { performanceNotices } from "./health.ts";
 export function updateNotices(
   hub: GitHub,
@@ -22,11 +23,13 @@ export function updateNotices(
   const spec = state.specIssues[state.epic];
   if (!spec?.number || (!lines.length && !state.incident)) return;
   const key = `<!-- avoozl-attention:${state.epic} -->`,
-    body = [
-      key,
-      "",
-      ...(lines.length ? lines : ["All observed incidents have cleared."]),
-    ].join("\n"),
+    body = fromBot(
+      [
+        key,
+        "",
+        ...(lines.length ? lines : ["All observed incidents have cleared."]),
+      ].join("\n"),
+    ),
     signature = hash(body);
   if (state.incident === signature) return;
   const path = `repos/${state.tracking}/issues`,
@@ -35,7 +38,7 @@ export function updateNotices(
     ),
     comment = comments.find(
       (c) =>
-        c.body.split("\n")[0] === key &&
+        c.body.split("\n").includes(key) &&
         hub.writer(state.tracking, c.user.login),
     );
   if (comment) {

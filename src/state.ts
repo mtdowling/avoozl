@@ -3,6 +3,7 @@ import type { Approval } from "./source.ts";
 import type { Destination } from "./policy.ts";
 import type { CheckEvidence, GitHub, RepairSource } from "./github.ts";
 import { epicShape, storable, taskShape } from "./stored.ts";
+import { fromBot } from "./github-api.ts";
 export interface Evidence {
   task: string;
   repository: string;
@@ -320,8 +321,10 @@ export class Ledger {
     const path = `repos/${this.repo}/issues`,
       prior = before.comments ?? {},
       comments = { ...prior };
-    const write = (key: string, on: number, body: string) => {
-      const old = prior[key];
+    const write = (key: string, on: number, text: string) => {
+      // Compare what GitHub will hold, so an unchanged record is not rewritten.
+      const body = fromBot(text),
+        old = prior[key];
       if (old?.body === body) return;
       if (old) {
         const live = this.hub.api<Comment>(`${path}/comments/${old.id}`);
