@@ -302,6 +302,14 @@ export class Forge extends GitHub {
       ? null
       : p;
   }
+  /** Open PRs into the destination base, for adoption (IS6). */
+  open: ReturnType<GitHub["taskPulls"]> = [];
+  override taskPulls() {
+    return structuredClone(this.open);
+  }
+  override mergeBase() {
+    return "base";
+  }
   specs: ReturnType<GitHub["specPulls"]> = [];
   override specPulls() {
     return structuredClone(this.specs);

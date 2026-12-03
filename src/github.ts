@@ -35,6 +35,7 @@ interface Pull {
   html_url: string;
   requested_reviewers: { login: string }[];
   mergeable?: boolean | null;
+  body?: string | null;
 }
 interface Review {
   user: { login: string };
@@ -92,6 +93,8 @@ export interface PullFact {
   reviewed: boolean;
   reviewers: string[];
   author?: string;
+  /** IS6.7: the PR body, read for closing keywords. */
+  body?: string | null;
   merger?: { login: string; type: string } | null;
   changes: boolean;
   queueAt: string | null;
@@ -411,6 +414,40 @@ export class GitHub extends GitHubApi {
       );
     return { number: p.number, repo, branch: p.head.ref, head: p.head.sha };
   }
+  /**
+   * IS6.1: open PRs into the destination base from the destination or a
+   * `publishedHeads` repository.
+   */
+  taskPulls(d: Destination) {
+    const sources = [d.repository, ...d.publishedHeads].map((n) =>
+      n.toLowerCase(),
+    );
+    return this.list<Pull>(
+      `repos/${d.repository}/pulls?state=open&base=${encodeURIComponent(d.base)}`,
+    ).flatMap((p) =>
+      p.head.repo &&
+      sources.includes(p.head.repo.full_name.toLowerCase()) &&
+      p.base.ref === d.base &&
+      p.base.repo.full_name.toLowerCase() === d.repository.toLowerCase()
+        ? [
+            {
+              number: p.number,
+              url: p.html_url,
+              repo: p.head.repo.full_name,
+              branch: p.head.ref,
+              head: p.head.sha,
+              author: p.user.login,
+            },
+          ]
+        : [],
+    );
+  }
+  /** IS6.5: the merge base of `head` with the branch `base`. */
+  mergeBase(repo: string, base: string, head: string) {
+    return this.api<{ merge_base_commit: { sha: string } }>(
+      `repos/${repo}/compare/${encodeURIComponent(base)}...${head}`,
+    ).merge_base_commit.sha;
+  }
   /** Required check results on one commit; any finished after `before` count as missing. */
   checks(d: Destination, head: string, link: string, before: string | null) {
     const path = `repos/${d.repository}`,
@@ -629,6 +666,7 @@ export class GitHub extends GitHubApi {
       changes: requests.length > 0,
       reviewers: p.requested_reviewers.map((r) => r.login),
       author: p.user.login,
+      body: p.body ?? null,
       merger: p.merged_by ?? null,
       queueAt:
         times(
