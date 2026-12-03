@@ -94,7 +94,7 @@ contains, including upstream merges into the shadow.
   - `integrations.sdk.repository` parses, and omitting it keeps today's
     behavior.
   - The final PR is verified against the integration's checks and reviews.
-- [ ] `si-final-pull` Open and update the final PR from a fork or a pushed branch [SI2.1, SI2.2, SI2.3, SI2.4, SI3.4] (§D2)
+- [x] `si-final-pull` Open and update the final PR from a fork or a pushed branch [SI2.1, SI2.2, SI2.3, SI2.4, SI3.4] (§D2)
   - A fork yields a cross-repository PR, and a non-fork yields
     `avoozl-final/<epic>/<key>` and a PR from it.
   - A new commit on the shadow's base moves the PR head.

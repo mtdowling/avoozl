@@ -12,6 +12,8 @@ export interface Evidence {
   base?: string;
   checks?: CheckEvidence[];
   reviews?: { login: string; head: string; at: string; role?: string }[];
+  /** The shadow repository and branch a final integration PR came from. */
+  source?: string;
 }
 export interface Assignment {
   epic: string;
