@@ -10,9 +10,13 @@ import {
   type Integration,
 } from "./integration.ts";
 import {
-  message as leaseMessage,
+  claims as claimsOn,
+  claimTask,
+  generationOf,
   held as hasLease,
+  holds,
   recordedLease,
+  taskText,
 } from "./claims.ts";
 import {
   SetupNeeded,
@@ -372,7 +376,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               attempt: attempt.assignment.attempt,
               start: attempt.assignment.start,
               branch: attempt.assignment.branch,
-              generation: Number(attempt.assignment.lease.split("/").at(-1)),
+              generation: generationOf(attempt.assignment),
               host: attempt.host,
               session: attempt.session,
               actor: attempt.actor ?? policy.runner,
@@ -635,19 +639,31 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const branch = `avoozl/${t.spec}/${t.key ?? t.id}`,
           prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
           existingHead = hub.ref(dest.repository, branch),
-          old = recordedLease(hub, dest.repository, prefix);
+          lease = recordedLease(hub, dest.repository, prefix),
+          posted = claimsOn(hub, repo, rec.issue);
+        // IS4: the task issue's newest claim comment wins over a claim made
+        // before IS4, which only an `avoozl-lease/` ref records.
+        const old = posted.current
+          ? {
+              ...posted.current,
+              same: posted.current.text === taskText(t),
+              feedback: undefined,
+            }
+          : lease && {
+              ...lease,
+              same:
+                lease.title === t.title &&
+                JSON.stringify(lease.acceptance) ===
+                  JSON.stringify(t.acceptance),
+            };
         // A claim whose branch was deleted after its PR merged keeps only its
-        // lease. Its merged PR for the same task text is verified here.
+        // comment or lease. Its merged PR for the same task text is verified here.
         const merged =
           old && !existingHead && !old.released && old.start
             ? hub.observe(dest, branch, old.start)
             : null;
         const proof =
-          merged &&
-          old!.title === t.title &&
-          JSON.stringify(old!.acceptance) === JSON.stringify(t.acceptance) &&
-          after(merged) &&
-          signed(merged)
+          merged && old!.same && after(merged) && signed(merged)
             ? landing(hub, dest, old!.start!, merged)
             : null;
         if (proof) {
@@ -729,8 +745,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !existingHead ||
             !old?.released ||
             !old.start ||
-            old.title !== t.title ||
-            JSON.stringify(old.acceptance) !== JSON.stringify(t.acceptance) ||
+            !old.same ||
             !hub.compare(dest.repository, old.start, existingHead)
           ) {
             row(
@@ -797,7 +812,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           prerequisites: t.requires.map((id) => done.get(id)!),
           destination: dest,
           branch,
-          lease: `${prefix}${(old?.generation ?? 0) + 1}`,
+          // IS4.4: the next claim takes the generation after every claim
+          // and release on the issue, and after a pre-IS4 lease.
+          generation: Math.max(posted.next, (lease?.generation ?? 0) + 1),
           existingHead: existingHead ?? undefined,
           feedback: old?.feedback,
           start,
@@ -823,38 +840,53 @@ function advance(c: Context, write: boolean, report: Report): Report {
         owns(c, attempt) || (attempt.host === "remote" && !!c.worker);
       const a = attempt.assignment,
         repository = dest.repository;
-      if (!attempt.leaseSha) {
+      // A claim made before IS4 keeps its lease ref until it lands.
+      const held = (at: Attempt) =>
+        at.leaseSha
+          ? hasLease(hub, at.assignment, at.leaseSha)
+          : !!at.claim && holds(hub, repo, at.assignment.issue, at.claim);
+      if (!attempt.leaseSha && !attempt.claim) {
         if (!canWrite || !controlsAttempt) {
-          row("claim", driver, "Reconcile the reserved claim and lease.");
+          row("claim", driver, "Reconcile the reserved claim.");
           continue;
         }
-        // Both creates are idempotent and tied to the durable attempt. Never adopt an unrelated lease or a moved branch.
-        const prev = hub.ref(repository, a.branch),
-          lease = hub.ref(repository, a.lease);
-        if (
-          (prev && prev !== (a.existingHead ?? a.start)) ||
-          (lease && hub.commit(repository, lease).message !== leaseMessage(a))
-        ) {
-          row("conflict", driver, "Inspect the competing claim or lease.");
+        // The claim comment carries the durable attempt ID, so a retry finds
+        // it. Never adopt a moved branch.
+        const prev = hub.ref(repository, a.branch);
+        if (prev && prev !== (a.existingHead ?? a.start)) {
+          row("conflict", driver, "Inspect the competing claim branch.");
           continue;
         }
         authorized();
-        if (!prev) hub.createRef(repository, a.branch, a.start);
-        const sha =
-          lease ??
-          hub.newCommit(
-            repository,
-            hub.commit(repository, a.existingHead ?? a.start).tree.sha,
-            [a.existingHead ?? a.start],
-            leaseMessage(a),
+        const won = claimTask(
+          hub,
+          repo,
+          a,
+          c.login,
+          c.session,
+          generationOf(a) - 1,
+        );
+        if ("holder" in won) {
+          // IS4.2: another session holds this generation; this one stands down.
+          delete rec.attempt;
+          attempt = undefined;
+          claims--;
+          flush();
+          row(
+            "conflict",
+            won.holder.login,
+            `Claimed by @${won.holder.login} in another session.`,
           );
-        if (!lease) hub.createRef(repository, a.lease, sha);
-        attempt.leaseSha = sha;
+          continue;
+        }
+        a.generation = won.claim.generation;
+        if (!prev) hub.createRef(repository, a.branch, a.start);
+        attempt.claim = won.claim.id;
         flush();
         report.actions.push(`Claimed ${t.id}`);
       }
-      if (!hasLease(hub, a, attempt.leaseSha)) {
-        row("conflict", driver, "Inspect the newer lease or explicit handoff.");
+      if (!held(attempt)) {
+        row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
       let pull = hub.observe(dest, a.branch, a.start, attempt.published);
@@ -915,9 +947,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
             if (!claim || !hub.compare(repository, claim, candidate.head))
               throw Error("Published work does not extend the claim branch.");
             if (claim !== candidate.head) {
-              if (!hasLease(hub, a, attempt.leaseSha))
+              if (!held(attempt))
                 throw Error(
-                  "Lease changed before adopting the published head.",
+                  "Claim changed before adopting the published head.",
                 );
               hub.api(
                 `repos/${repository}/git/refs/heads/${a.branch}`,
@@ -1204,7 +1236,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             fresh.head === pull.head &&
             verified(fresh) &&
             !fresh.draft &&
-            hasLease(hub, a, attempt.leaseSha)
+            held(attempt)
           ) {
             hub.merge(dest, fresh);
             report.actions.push(`Requested merge of ${pull.url}`);
