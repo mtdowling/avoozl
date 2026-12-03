@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { isAbsolute } from "node:path";
-import type { Assignment, Attempt } from "./state.ts";
+import type { Assignment, Attempt, LensReview } from "./state.ts";
 export interface HostResult {
   state: "accepted" | "unknown" | "not-started" | "failed";
   id?: string;
@@ -16,10 +16,12 @@ export interface Worker {
       | "lookup"
       | "repair"
       | "publish-branch"
-      | "open-pull",
+      | "open-pull"
+      | "review",
     assignment: Assignment,
     run?: string,
     feedback?: Attempt["repair"],
+    review?: LensReview,
   ): HostResult;
 }
 
@@ -28,7 +30,7 @@ export function externalWorker(executable: string): Worker {
   if (!isAbsolute(executable))
     throw Error("Supply an absolute path to the external runner executable.");
   return {
-    call(operation, assignment, run, feedback) {
+    call(operation, assignment, run, feedback, review) {
       const reply = spawnSync(executable, [], {
         input: JSON.stringify({
           version: 1,
@@ -36,6 +38,7 @@ export function externalWorker(executable: string): Worker {
           assignment,
           run,
           feedback,
+          review,
         }),
         encoding: "utf8",
         timeout: 60000,
