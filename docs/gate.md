@@ -90,3 +90,33 @@ the task's CI results and landing order. Progress PRs come last. A new
 run checks the current PR and base again. Merge-method destinations and
 PRs published from forks keep their driver updates. Removing the alias
 returns the base to the driver.
+
+## Pilot on mtdowling/avoozl
+
+The advisory gate ran on `mtdowling/avoozl` from 2026-12-03 17:44Z, after
+the gate and workflow fixes in #1337 and #1326 landed, to 21:08Z. In that
+window 14 PRs the gate rated landed on `main`: task, progress, fix and spec
+PRs #1322, #1339, #1341 to #1352. The report found no difference either
+way.
+
+```sh
+avoozl gate report --since 2026-12-03T17:44:00Z --repo mtdowling/avoozl --json
+```
+
+```json
+[
+  {
+    "repository": "mtdowling/avoozl",
+    "base": "main",
+    "since": "2026-12-03T17:44:00Z",
+    "heads": 39,
+    "statuses": 58,
+    "approvedWhileHeld": [],
+    "eligibleNotGreen": []
+  }
+]
+```
+
+Two earlier runs in the window listed a MANUAL task's proof, a spec PR's
+merge commit that no PR carries as a head. The report now skips those
+proofs (#1345, #1352).
