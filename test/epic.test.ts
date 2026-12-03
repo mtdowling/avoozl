@@ -308,11 +308,17 @@ class Forge extends GitHub {
   override observe(
     _d: Destination,
     b: string,
-    _start?: string,
-    _binding?: Parameters<GitHub["observe"]>[3],
+    start: string,
+    binding?: Parameters<GitHub["observe"]>[3],
     _from?: string,
+    claimed = true,
   ) {
-    return this.pulls.get(b) ?? null;
+    const p = this.pulls.get(b) ?? null;
+    // As GitHub.observe: an unbound PR that does not extend the claim's
+    // start belongs to an earlier claim.
+    return p && claimed && !binding && !this.compare("", start, p.head)
+      ? null
+      : p;
   }
   override merge(_d: Destination, p: PullFact) {
     p.merged = now;
@@ -2149,6 +2155,91 @@ test("a paused local session releases the recorded lease and the next owner resu
   );
   assert.equal(
     hub.comments.filter((m) => m.body.includes("<!-- avoozl:release ")).length,
+    1,
+  );
+});
+
+test("a re-claimed task ignores the earlier claim's merged PR on the same branch", () => {
+  const { c, hub } = setup();
+  const a = runPass(c, true).assignments[0];
+  // Generation 1 merged its PR, then its branch was deleted and released.
+  hub.unrelated.add("old-head");
+  hub.pulls.set(a.branch, landedPull({ head: "old-head" }));
+  hub.branches.delete(a.branch);
+  handoff(c, "pause");
+  assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
+  handoff(c, "resume");
+  const report = runPass(c, true);
+  const row = report.rows.find((r) => r.task === "design")!;
+  assert.notEqual(row.phase.kind, "conflict");
+  assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  const [next] = report.assignments;
+  assert.equal(next.task, "design");
+  assert.equal(next.branch, a.branch);
+  assert.equal(next.start, "base");
+  assert.equal(hub.ref(slug, a.branch), "base");
+  assert.equal(next.generation, 2);
+  // The new claim's own PR is still found.
+  hub.pulls.set(a.branch, pull("design", { head: "new-head" }));
+  const found = runPass(c, true).rows.find((r) => r.task === "design")!;
+  assert.equal(found.phase.head, "new-head");
+  assert.equal(found.pullUrl, `https://github.com/${slug}/pull/11`);
+});
+test("GitHub.observe skips a PR on the branch whose head does not extend the claim start", () => {
+  const dest = target(settings, "design", "sdk");
+  const pr = (number: number, sha: string, merged: boolean) => ({
+    number,
+    state: merged ? "closed" : "open",
+    draft: false,
+    merged,
+    merged_at: merged ? now : null,
+    merge_commit_sha: merged ? `merge-${number}` : null,
+    head: { ref: "task", sha, repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    created_at: now,
+    user: { login: "worker" },
+    merged_by: null,
+    html_url: `https://github.com/${slug}/pull/${number}`,
+    requested_reviewers: [],
+  });
+  class Api extends GitHub {
+    pulls = [pr(1, "old-head", true), pr(2, "new-head", false)];
+    override list<T>(endpoint: string): T[] {
+      return (endpoint.includes("/pulls?") ? this.pulls : []) as T[];
+    }
+    override api<T>(endpoint: string): T {
+      const n = Number(endpoint.match(/pulls\/(\d+)$/)?.[1]);
+      if (n) return this.pulls.find((p) => p.number === n) as T;
+      if (endpoint.includes("/compare/"))
+        return {
+          status: endpoint.endsWith("...new-head") ? "ahead" : "diverged",
+        } as T;
+      throw Error(`Unexpected ${endpoint}`);
+    }
+    override ref() {
+      return "start";
+    }
+    override commit(_repo: string, sha: string) {
+      return { sha, tree: { sha: "tree" }, parents: [], message: "" };
+    }
+    override checks() {
+      return {
+        runs: [],
+        statuses: [],
+        sources: [],
+        checkEvidence: [],
+        missing: [],
+        failed: [],
+      };
+    }
+  }
+  const hub = new Api();
+  assert.equal(hub.observe(dest, "task", "start")?.number, 2);
+  hub.pulls = [hub.pulls[0]];
+  assert.equal(hub.observe(dest, "task", "start"), null);
+  // A lookup that is not for a claim still finds it.
+  assert.equal(
+    hub.observe(dest, "task", "start", undefined, slug, false)?.number,
     1,
   );
 });

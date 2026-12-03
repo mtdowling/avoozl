@@ -778,6 +778,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
             dest,
             branch,
             pinned ? c.approvals[t.spec]!.sha : baseHead,
+            undefined,
+            dest.repository,
+            false,
           );
           if (prior) {
             const proof = pinned
