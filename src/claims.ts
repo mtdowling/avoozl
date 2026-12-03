@@ -8,6 +8,7 @@ interface Comment {
   user: { login: string };
 }
 interface ClaimRecord {
+  task?: string;
   generation: number;
   session?: string;
   attempt?: string;
@@ -24,21 +25,36 @@ export const taskText = (t: { title: string; acceptance: string[] }) =>
   hash(JSON.stringify([t.title, t.acceptance]));
 export const generationOf = (a: Assignment) =>
   a.generation ?? Number(a.lease!.slice(a.lease!.lastIndexOf("/") + 1));
-// IS4.2 / D2: GitHub gives each new comment a larger ID, so the first claim
-// posted for a generation holds it. A release counts only from the holder.
-export function claims(h: GitHub, repo: string, issue: number) {
+/** Where a task's claims live: the spec issue, and a task issue's older ones. */
+export interface ClaimSite {
+  specIssue: number;
+  task: string;
+  issue?: number;
+}
+// IS5.2 / D3: GitHub gives each new comment a larger ID across a repository,
+// so the first claim posted for a task and generation holds it. A release
+// counts only from the holder. A claim posted on a task issue before IS5
+// names no task and still counts for that task.
+export function claims(h: GitHub, repo: string, site: ClaimSite) {
   const trusted = new Map<string, boolean>(),
     posted: Claim[] = [],
     releases: Claim[] = [];
+  const read = (issue: number, legacy: boolean) =>
+    h
+      .list<Comment>(`repos/${repo}/issues/${issue}/comments`)
+      .map((c) => ({ c, legacy }));
+  const old = site.issue && site.issue !== site.specIssue ? site.issue : 0;
   let top = 0;
-  for (const c of h
-    .list<Comment>(`repos/${repo}/issues/${issue}/comments`)
-    .sort((a, b) => a.id - b.id)) {
+  for (const { c, legacy } of [
+    ...read(site.specIssue, false),
+    ...(old ? read(old, true) : []),
+  ].sort((a, b) => a.c.id - b.c.id)) {
     const kind = (["claim", "release"] as const).find((k) =>
       c.body.includes(`<!-- avoozl:${k} `),
     );
     const r = kind && parseState<ClaimRecord>(c.body, kind);
     if (!r || !Number.isSafeInteger(r.generation) || r.generation < 1) continue;
+    if (legacy ? r.task !== undefined : r.task !== site.task) continue;
     const login = c.user.login;
     if (!trusted.has(login)) trusted.set(login, h.writer(repo, login));
     if (!trusted.get(login)) continue;
@@ -65,15 +81,16 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 function block(record: ClaimRecord, kind: string, repo: string) {
   return stateBlock(storable(record, claimShape, repo), kind);
 }
-/** Whether the claim comment `id` still holds the task (IS4.5). */
-export function holds(h: GitHub, repo: string, issue: number, id: number) {
-  const { current } = claims(h, repo, issue);
+/** Whether the claim comment `id` still holds the task (IS5.4). */
+export function holds(h: GitHub, repo: string, site: ClaimSite, id: number) {
+  const { current } = claims(h, repo, site);
   return current?.id === id && !current.released;
 }
 /**
- * IS4.1-IS4.3: posts a claim for the next generation, rereads the issue and
- * keeps the claim only when it is the first one for that generation. A
- * retry finds the comment it already posted by its attempt ID.
+ * IS5.1-IS5.2: posts a claim for the task's next generation on the spec
+ * issue, rereads the issue and keeps the claim only when it is the first one
+ * for that task and generation. A retry finds the comment it already posted
+ * by its attempt ID.
  */
 export function claimTask(
   h: GitHub,
@@ -83,11 +100,12 @@ export function claimTask(
   session: string | undefined,
   floor = 0,
 ): { claim: Claim } | { holder: Claim } {
-  let seen = claims(h, repo, a.issue),
+  let seen = claims(h, repo, a),
     mine = seen.posted.find((p) => p.attempt === a.attempt);
   if (!mine) {
     if (seen.current && !seen.current.released) return { holder: seen.current };
     const record: ClaimRecord = {
+      task: a.task,
       generation: Math.max(seen.next, floor + 1),
       ...(session ? { session } : {}),
       attempt: a.attempt,
@@ -95,34 +113,33 @@ export function claimTask(
       text: taskText(a),
     };
     const body = [
-      `Claimed by @${login} for this task. Work on any branch and link this`,
-      `issue from the PR with \`Closes ${repo}#${a.issue}\`.`,
+      `Claimed \`${a.task}\` by @${login}, generation ${record.generation}.`,
       block(record, "claim", repo),
     ].join("\n");
-    h.api(`repos/${repo}/issues/${a.issue}/comments`, "POST", { body });
-    seen = claims(h, repo, a.issue);
+    h.api(`repos/${repo}/issues/${a.specIssue}/comments`, "POST", { body });
+    seen = claims(h, repo, a);
     mine = seen.posted.find((p) => p.attempt === a.attempt);
-    if (!mine) throw Error(`GitHub did not keep the claim on #${a.issue}.`);
+    if (!mine) throw Error(`GitHub did not keep the claim on #${a.specIssue}.`);
   }
   const holder = seen.holders.get(mine.generation)!;
   if (holder.id !== mine.id) {
     h.deleteComment(repo, mine.id);
     return { holder };
   }
-  try {
-    h.assign(repo, a.issue, login);
-  } catch {
-    // IS4.3: the claim holds even when GitHub refuses the assignee.
-  }
   return { claim: mine };
 }
-/** IS4.4: releases the current generation by comment. */
-export function releaseClaim(h: GitHub, repo: string, issue: number, c: Claim) {
+/** IS5.3: releases the task's current generation by comment. */
+export function releaseClaim(
+  h: GitHub,
+  repo: string,
+  site: ClaimSite,
+  c: Claim,
+) {
   const body = [
-    `Released claim generation ${c.generation}. The next claim takes generation ${c.generation + 1}.`,
-    block({ generation: c.generation }, "release", repo),
+    `Released \`${site.task}\` generation ${c.generation}. The next claim takes generation ${c.generation + 1}.`,
+    block({ task: site.task, generation: c.generation }, "release", repo),
   ].join("\n");
-  h.api(`repos/${repo}/issues/${issue}/comments`, "POST", { body });
+  h.api(`repos/${repo}/issues/${site.specIssue}/comments`, "POST", { body });
 }
 export function leasePrefix(a: { lease?: string }) {
   if (!a.lease) return "";
@@ -190,7 +207,6 @@ export function claimedText(
       : taskText({ title: lease.title, acceptance: lease.acceptance });
   }
   return at.claim
-    ? claims(h, repo, at.assignment.issue).posted.find((p) => p.id === at.claim)
-        ?.text
+    ? claims(h, repo, at.assignment).posted.find((p) => p.id === at.claim)?.text
     : undefined;
 }
