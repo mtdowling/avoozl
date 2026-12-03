@@ -279,6 +279,8 @@ export function mergedEpics(
   repo: string,
   p: Policy,
   hub: GitHub,
+  /** Keeps only the epics this takes, given the root and its specs, unread. */
+  wanted?: (name: string, specs: string[]) => boolean,
 ) {
   return withSpecs(
     root,
@@ -286,7 +288,9 @@ export function mergedEpics(
     p,
     hub,
     (source, tip, folders) => {
-      return epicRoots([...folders.values()]).filter((name) => {
+      const all = [...folders.values()];
+      return epicRoots(all).filter((name) => {
+        if (wanted && !wanted(name, compile(name, all).specs)) return false;
         const { sha, state } = new Ledger(hub, repo, name).read();
         if (
           state.completed &&

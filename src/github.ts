@@ -188,11 +188,35 @@ export class GitHub extends GitHubApi {
   }
   compare(repo: string, ancestor: string, tip: string) {
     if (ancestor === tip) return true;
+    const local = this.clone;
+    if (local && local.repo.toLowerCase() === repo.toLowerCase()) {
+      const has = (sha: string) => {
+        try {
+          git(local.root, ["cat-file", "-e", `${sha}^{commit}`]);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      if (has(ancestor) && has(tip))
+        try {
+          git(local.root, ["merge-base", "--is-ancestor", ancestor, tip]);
+          return true;
+        } catch (e) {
+          if ((e as { status?: number }).status === 1) return false;
+          throw e;
+        }
+    }
     const result = this.api<{ status: string }>(
       `repos/${repo}/compare/${ancestor}...${tip}`,
     );
     return result.status === "ahead" || result.status === "identical";
   }
+  /**
+   * A full clone of `repo` that answers `compare()` for commits it holds,
+   * with no API call.
+   */
+  clone?: { repo: string; root: string };
   writer(repo: string, login: string) {
     const data = this.optional<{
       permission: string;
