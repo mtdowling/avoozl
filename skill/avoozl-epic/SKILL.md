@@ -232,26 +232,29 @@ including event wakes and status retries. Resume with the same cursors.
 
 ## Execute one assignment
 
-- Use the assignment's destination repository, claim `branch`, claim
-  `generation` (or `lease` for an older claim), `start`, pinned
-  `approval.sha`, and prerequisite commits. Read the task
-  in the approved spec, then implement and test its acceptance criteria.
+- Use the assignment's destination repository, `branch`, claim
+  `generation`, `start`, pinned `approval.sha` and prerequisite commits.
+  Read the task in the approved spec, then implement and test its
+  acceptance criteria.
 - If ordinary development builds repeatedly run the same expensive step,
   tell the driver what ran, which inputs changed and how long it took.
   Give it a run link or a reproducible local command with timings.
 - Before pushing, check that the spec issue's newest claim comment for
-  your task still has your generation and no release, or for an older
-  claim that the newest lease is unchanged. Stop on a changed claim or material spec
-  change. When the tracker uses worker-recorded progress
-  and the spec lives in the destination, tick the task in its claim PR.
+  your task still has your generation and no release. Stop on a changed
+  claim or material spec change. When the tracker uses worker-recorded
+  progress and the spec lives in the destination, tick the task in its
+  task PR.
   In the same commit, `git mv` the spec's files, with no other edit, to
   the path `avoozl validate SPEC` names in `spec.misplaced`:
   `done/<category>/` after its last tick, back to `todo/<category>/`
   while a box is open. When the toolkit policy sets `progress` to `pull`,
   leave the spec's boxes and files alone: Avoozl records them in its own
   progress PR.
-- Open or update the PR from the claim branch to `destination.base`.
-  Request the configured reviewers. Return the attempt ID, PR URL and head
+- Push to the assigned `branch` by name, never another branch. Open or
+  update the PR from that branch to `destination.base`. Write
+  `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never
+  `Closes`, so the merge leaves the spec issue open. Request the
+  configured reviewers. Return the attempt ID, PR URL and head
   commit, or the blocker and decision needed, to whoever dispatched you.
   Leave further calls to `advance` and landing decisions to the driver.
 
