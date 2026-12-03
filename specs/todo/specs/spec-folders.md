@@ -142,7 +142,7 @@ pass compares.
   - `status --list` with 50 specs in `done/` reads none of them.
   - A `todo/` spec whose prerequisite is in `done/` still resolves it.
 - [ ] `sf-build` Author and document specs in the new layout (**PARALLEL**)
-  - [ ] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]
+  - [x] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]
     - An authoring task's assignment names `todo/<category>/<name>.md`.
     - `validate --draft` accepts a new spec at that path.
   - [ ] `sf-docs` Document the layout and move this repository's specs [SF1.1, SF4.1, SF5.1] (§D1)
