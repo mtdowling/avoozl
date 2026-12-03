@@ -114,8 +114,8 @@ avoozl status union-mapping
 ```
 
 From an SDK checkout, add `--repo OWNER/TRACKER` to select its tracker.
-Avoozl scopes new claims to that SDK. GitHub task issue assignees can
-reserve work for specific developers. The laptop chat owns its wake-ups.
+Avoozl scopes new claims to that SDK. A spec issue's assignees choose
+which developers drive that spec. The laptop chat owns its wake-ups.
 A team that already runs coding agents can drive the same workflow with
 an [external runner](docs/external-runner.md).
 
