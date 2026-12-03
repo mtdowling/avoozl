@@ -150,6 +150,10 @@ An open spec PR that falls behind or conflicts gets no row at all.
    an update under way or waits only on checks or its merge.
 3. Each other behind PR MUST show `queued`, naming the PR it waits for.
 4. The progress PR MUST come after every task PR into its base.
+5. When the recorded progress PR closed unmerged, or none is recorded, and
+   one open PR from an `avoozl-progress/<epic>/` branch targets the base,
+   a pass MUST treat that PR as the epic's progress PR. The closed PR MUST
+   NOT hold a wait, and the pass MUST NOT open another.
 
 ## Design
 
@@ -220,6 +224,11 @@ as soon as one lands. A pass collects the behind PRs in landing order and,
 after reading every task, updates the first one in each line that nothing
 holds. A PR holds its line while its update is under way, and while it
 waits only on checks or its merge. Rows keep their task order.
+
+The driver rebuilds a conflicting progress PR on a new branch and closes
+the old one. The pass then follows the open PR from the epic's progress
+branches, so the rebuilt PR gets updates and auto-merge like any progress
+PR.
 
 ## Tasks
 

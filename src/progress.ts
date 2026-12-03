@@ -110,27 +110,53 @@ export function progressPR(
   land?: Land,
 ) {
   let progress = s.progress;
+  type Row = {
+    number: number;
+    head: { ref: string; sha: string; repo: { full_name: string } | null };
+    base: { ref: string };
+    state: string;
+    merged_at: string | null;
+    html_url: string;
+  };
+  const path = `repos/${repo}/pulls`,
+    ours = (p: Row) =>
+      p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+      p.base.ref === base;
+  let pr: Row | undefined;
   if (progress) {
-    const path = `repos/${repo}/pulls`,
-      rows = h
-        .list<{
-          number: number;
-          head: { ref: string; repo: { full_name: string } | null };
-          base: { ref: string };
-          state: string;
-          merged_at: string | null;
-          html_url: string;
-        }>(
-          `${path}?state=all&head=${encodeURIComponent(repo.split("/")[0] + ":" + progress.branch)}&base=${encodeURIComponent(base)}`,
-        )
-        .filter(
-          (p) =>
-            p.head.ref === progress!.branch &&
-            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
-            p.base.ref === base,
-        );
+    const rows = h
+      .list<Row>(
+        `${path}?state=all&head=${encodeURIComponent(repo.split("/")[0] + ":" + progress.branch)}&base=${encodeURIComponent(base)}`,
+      )
+      .filter((p) => ours(p) && p.head.ref === progress!.branch);
     if (rows.length > 1) throw Error("Multiple PRs claim the progress branch.");
-    const pr = rows[0];
+    pr = rows[0];
+  }
+  // BU8.5: a person may close the progress PR and rebuild it on another
+  // progress branch. The open one is the epic's progress PR from then on.
+  if (pr ? pr.state !== "open" && !pr.merged_at : !progress && edits.length) {
+    const open = h
+      .list<Row>(`${path}?state=open&base=${encodeURIComponent(base)}`)
+      .filter(
+        (p) =>
+          ours(p) &&
+          p.state === "open" &&
+          p.head.ref.startsWith(`avoozl-progress/${s.epic}/`) &&
+          p.head.ref !== progress?.branch,
+      );
+    if (open.length > 1)
+      throw Error(`Multiple open progress PRs for ${s.epic}.`);
+    if (open[0]) {
+      pr = open[0];
+      progress = s.progress = {
+        branch: pr.head.ref,
+        head: pr.head.sha,
+        requested: true,
+      };
+      if (write) save();
+    }
+  }
+  if (progress) {
     if (pr && !pr.merged_at) {
       if (pr.state !== "open" || !land)
         return {
