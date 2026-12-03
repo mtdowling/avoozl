@@ -60,10 +60,13 @@ defines what proves a landing or a human sign-off.
   work when a later task needs a separately reviewed result. A group's
   criteria live on its leaves. Tick the group once its children are all
   checked. Checkboxes inside fenced examples are ignored.
-- Siblings run top to bottom. A group ending in `(**PARALLEL**)` makes
-  its immediate children eligible together and needs at least two of
-  them. The following sibling waits for every parallel branch. Phase
-  headings inside the task list run in file order. In the example,
+- Siblings run top to bottom, so a task waits for every task above it.
+  A group ending in `(**PARALLEL**)` makes its immediate children
+  eligible together and needs at least two of them, so put tasks that
+  don't need each other in one. A child can be an ordinary group, which
+  runs as a chain. The following sibling waits for every parallel
+  branch. Phase headings inside the task list run in file order. In the
+  example,
   `union-accept` waits for both `union-generator` and `union-fixtures`.
 - End a leaf title with `(**MANUAL**)` when a person performs the task.
   Keep an agent-written design as an ordinary task and require a review
