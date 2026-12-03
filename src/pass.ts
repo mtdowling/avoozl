@@ -2646,11 +2646,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       landing ??
       (status === "review"
         ? "human-review"
-        : status === "closed"
-          ? "conflict"
-          : status === "unknown"
-            ? "dispatch-unknown"
-            : "ready");
+        : status === "unknown"
+          ? "dispatch-unknown"
+          : "ready");
     wait(
       "record checkboxes",
       kind,

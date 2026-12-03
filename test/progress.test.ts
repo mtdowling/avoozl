@@ -266,6 +266,89 @@ test("a closed progress PR gives way to the open one rebuilt on another progress
   }
 });
 
+test("a closed progress PR with no open replacement gives way to one new PR for the missing ticks", () => {
+  const row = (number: number, ref: string, merged: boolean) => ({
+    number,
+    head: { ref, sha: `head-${number}`, repo: { full_name: "o/r" } },
+    base: { ref: "main" },
+    state: "closed",
+    merged_at: merged ? now : null,
+    merge_commit_sha: merged ? `merge-${number}` : null,
+    html_url: `https://github.com/o/r/pull/${number}`,
+  });
+  const edit = { path: "specs/ship.md", mode: "100644", content: "x" };
+  for (const edits of [[edit], []])
+    for (const write of [false, true]) {
+      const t = tracker(),
+        j = journal(),
+        posts: string[] = [];
+      let opened: { ref: string; sha: string } | undefined;
+      const fresh = () =>
+        opened
+          ? [
+              {
+                ...row(9, opened.ref, false),
+                state: "open",
+                head: { ...opened, repo: { full_name: "o/r" } },
+              },
+            ]
+          : [];
+      Object.assign(t.hub, {
+        // #7 closed unmerged, and its hand-built replacement #8 merged
+        // without every tick. No open progress PR is left to follow.
+        list: (q: string) =>
+          q.includes("state=all")
+            ? [row(7, progressBranch, false), ...fresh()]
+            : [row(8, "avoozl-progress/ship/hand-built", true), ...fresh()],
+        commit: () => ({
+          tree: { sha: "tip-tree" },
+          parents: [{ sha: "tip" }],
+        }),
+        api: (path: string, method?: string) => {
+          posts.push(`${method} ${path}`);
+          return {
+            sha: "fedcba9876543210ff",
+            html_url: "https://github.com/o/r/pull/9",
+          };
+        },
+        newCommit: () => "fresh",
+        ref: () => null,
+        createRef: (_: string, ref: string, sha: string) => {
+          opened = { ref, sha };
+        },
+      });
+      const pass = () =>
+        progressPR(t.hub, "o/r", "main", "tip", j, edits, write, () => {}, {
+          dest: dest(),
+          auto: true,
+        });
+      const r = pass();
+      if (!edits.length) {
+        assert.deepEqual(r, { state: "recorded" });
+        assert.deepEqual(posts, []);
+        assert.equal(!!j.progress, !write);
+        continue;
+      }
+      if (!write) {
+        assert.deepEqual(r, { state: "pending", files: ["specs/ship.md"] });
+        assert.deepEqual(posts, []);
+        continue;
+      }
+      assert.deepEqual(r, {
+        state: "review",
+        url: "https://github.com/o/r/pull/9",
+      });
+      assert.deepEqual(posts, [
+        "POST repos/o/r/git/trees",
+        "POST repos/o/r/pulls",
+      ]);
+      assert.equal(j.progress?.head, "fresh");
+      // The next pass follows the new PR and opens no other.
+      assert.equal(pass().state, "review");
+      assert.equal(posts.filter((p) => p.endsWith("/pulls")).length, 1);
+    }
+});
+
 test("a progress PR needs strict checks and a writing pass to land", () => {
   let t = tracker({}, false);
   assert.equal(run(t, { dest: dest(), auto: true }).wait, "configuration");
