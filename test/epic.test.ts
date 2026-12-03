@@ -3095,6 +3095,7 @@ function updating() {
     assert.equal(repo, slug);
     updates.push({ number, head });
   };
+  hub.conflictPaths = () => ["docs/guide.md"];
   const [assignment] = runPass(c, true).assignments;
   const pr = pull("design", {
     incorporated: false,
@@ -3156,15 +3157,14 @@ test("a pending required check holds the base update unless GitHub reports a con
   pr.pending = [];
   runPass(c, true);
   assert.deepEqual(updates, [{ number: 11, head: "head-design" }]);
-  // A conflicting head can't land, so it is updated at once.
+  // A conflicting head can't land, so its round goes out at once instead.
   Object.assign(pr, {
     head: "pushed",
     pending: ["test"],
     mergeable: false,
   });
-  runPass(c, true);
-  assert.deepEqual(updates.at(-1), { number: 11, head: "pushed" });
-  assert.equal(updates.length, 2);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.equal(updates.length, 1);
 });
 test("a refused update is not retried for the same heads", () => {
   const { c, hub, pr } = updating();
@@ -3260,4 +3260,203 @@ test("the real GitHub reader reports a head behind its base, its mergeability an
   assert.equal(read().behind, false);
   assert.equal(read().incorporated, true);
   assert.deepEqual(read().pending, []);
+});
+
+// BU2: a conflicting base goes to the task's worker as one repair round.
+function conflicting() {
+  const { c, hub, pr, updates } = updating();
+  const reads: { base: string; head: string }[] = [];
+  hub.conflictPaths = (repo, base, head) => {
+    assert.equal(repo, slug);
+    reads.push({ base, head });
+    return ["docs/guide.md", "src/default.ts"];
+  };
+  Object.assign(pr, { mergeable: false, pending: ["test"], missing: ["test"] });
+  return { c, pr, updates, reads };
+}
+const conflictSource = (head = "head-design", base = "moved-base") => ({
+  kind: "conflict",
+  name: "main",
+  head,
+  base,
+  paths: ["docs/guide.md", "src/default.ts"],
+  url: `https://github.com/${slug}/pull/11`,
+});
+// A remote claim whose PR doesn't merge its moved base cleanly.
+function remoteConflict(worker: NonNullable<Context["worker"]>) {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  delete c.session;
+  c.worker = worker;
+  hub.conflictPaths = () => ["docs/guide.md", "src/default.ts"];
+  runPass(c, true);
+  const pr = pull("design", {
+    incorporated: false,
+    behind: true,
+    baseHead: "moved-base",
+    mergeable: false,
+    pending: [],
+  });
+  return { c, hub, pr };
+}
+test("a conflicting PR sends one repair with a conflict source naming the PR head, the base head and each path", () => {
+  const { c, pr, updates, reads } = conflicting();
+  const first = runPass(c, true);
+  const [row] = first.rows;
+  assert.equal(row.phase.kind, "repair");
+  assert.equal(row.phase.owner, "driver (one)");
+  assert.deepEqual(row.feedback, [conflictSource()]);
+  assert.ok(first.actions.includes("Requested a conflict round for design"));
+  assert.equal(first.assignments.length, 1);
+  assert.deepEqual(reads, [{ base: "moved-base", head: "head-design" }]);
+  // GitHub can't merge a conflict, so no update-branch call is made.
+  assert.equal(updates.length, 0);
+  // The stored round holds only paths and SHAs, not the brief.
+  const repairs = () =>
+    Object.values(c.ledger.read().state.tasks.design.attempt!.repairs ?? {});
+  assert.deepEqual(repairs()[0].sources, [conflictSource()]);
+  assert.equal(repairs()[0].finding, undefined);
+  assert.equal(repairs()[0].head, "head-design");
+  // A second pass on the same heads sends no second round.
+  const again = runPass(c, true);
+  assert.equal(again.rows[0].phase.kind, "repair");
+  assert.ok(!again.actions.some((a) => a.includes("conflict round")));
+  assert.equal(reads.length, 1);
+  assert.equal(repairs().length, 1);
+  // A read-only pass sends nothing for a new pair.
+  pr.baseHead = "newer-base";
+  assert.match(runPass(c, false).rows[0].phase.next, /on a writing pass/);
+  assert.equal(reads.length, 1);
+  // A new base head is a new pair, which gets its own round.
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.deepEqual(reads.at(-1), { base: "newer-base", head: "head-design" });
+  assert.equal(repairs().length, 2);
+});
+test("the conflict brief says which resolutions are clear-cut, to report blocked otherwise, and to comment how each path was resolved", () => {
+  const { c } = conflicting();
+  const next = runPass(c, true).rows[0].phase.next;
+  for (const part of [
+    /main at moved-base doesn't merge cleanly into avoozl\/mapping\/design at head-design/,
+    /docs\/guide\.md, src\/default\.ts/,
+    /Merge main into the existing branch/,
+    /keep both changes/,
+    /reapply one side's change to code the other side moved or renamed/,
+    /a change the other side already made in another way/,
+    /push without force/,
+    /one PR comment that names each resolved path .* any base line you dropped and why/,
+    /choice between outcomes .* push nothing and report blocked, naming those paths/,
+  ])
+    assert.match(next, part);
+  // The brief is rebuilt the same after the stored state drops it.
+  assert.equal(runPass(c, true).rows[0].phase.next, next);
+});
+test("a remote worker gets the conflict round once on its run", () => {
+  const calls: { operation: string; run?: string; sources?: unknown }[] = [];
+  const { c, hub, pr } = remoteConflict({
+    call(operation, _a, run, feedback) {
+      calls.push({ operation, run, sources: feedback?.sources });
+      return { state: "accepted", id: "original" };
+    },
+  });
+  hub.pulls.set(branch("design"), pr);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair");
+  assert.equal(row.phase.owner, "original");
+  runPass(c, true);
+  assert.deepEqual(
+    calls.filter((x) => x.operation === "repair"),
+    [{ operation: "repair", run: "original", sources: [conflictSource()] }],
+  );
+});
+test("a task whose run is gone gets the conflict round as a new assignment on the same branch", () => {
+  const dispatched: {
+    attempt: string;
+    branch: string;
+    run?: string;
+    existingHead?: string;
+    sources?: unknown;
+  }[] = [];
+  let gone = false;
+  const { c, hub, pr } = remoteConflict({
+    call(operation, a, run, feedback) {
+      if (operation === "repair" && gone) return { state: "not-started" };
+      if (operation === "dispatch")
+        dispatched.push({
+          attempt: a.attempt,
+          branch: a.branch,
+          run,
+          existingHead: a.existingHead,
+          sources: feedback?.sources,
+        });
+      return {
+        state: "accepted",
+        id: dispatched.length > 1 ? "replacement" : "original",
+      };
+    },
+  });
+  const first = c.ledger.read().state.tasks.design.attempt!;
+  assert.equal(first.run, "original");
+  gone = true;
+  hub.pulls.set(branch("design"), pr);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair");
+  assert.equal(row.phase.owner, "replacement");
+  assert.equal(dispatched.length, 2);
+  const round = dispatched[1];
+  assert.equal(round.branch, branch("design"));
+  assert.notEqual(round.attempt, first.assignment.attempt);
+  assert.equal(round.run, undefined);
+  assert.equal(round.existingHead, "head-design");
+  assert.deepEqual(round.sources, [conflictSource()]);
+  const after = c.ledger.read().state.tasks.design.attempt!;
+  assert.equal(after.run, "replacement");
+  // The claim and its assignment stay; only the run is new.
+  assert.equal(after.assignment.attempt, first.assignment.attempt);
+  assert.equal(after.claim, first.claim);
+  // A second pass on the same heads sends nothing more.
+  runPass(c, true);
+  assert.equal(dispatched.length, 2);
+});
+test("an unacknowledged conflict round shows repair-failed and isn't resent", () => {
+  let repairs = 0;
+  const { c, hub, pr } = remoteConflict({
+    call(operation) {
+      if (operation !== "repair") return { state: "accepted", id: "original" };
+      repairs++;
+      return { state: "failed", detail: "Run closed." };
+    },
+  });
+  hub.pulls.set(branch("design"), pr);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair-failed");
+  assert.match(row.phase.next, /Run closed/);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair-failed");
+  assert.equal(repairs, 1);
+});
+test("GitHub's conflict paths are the paths both sides changed since their merge base", () => {
+  const hub = new GitHub(),
+    asked: string[] = [];
+  hub.api = <T>(endpoint: string): T => {
+    asked.push(endpoint);
+    const files = endpoint.endsWith("/compare/base...head")
+      ? [
+          { filename: "src/b.ts" },
+          { filename: "docs/new.md", previous_filename: "docs/old.md" },
+          { filename: "only-head.ts" },
+        ]
+      : [
+          { filename: "docs/old.md" },
+          { filename: "src/b.ts" },
+          { filename: "only-base.ts" },
+        ];
+    return { files } as T;
+  };
+  assert.deepEqual(hub.conflictPaths(slug, "base", "head"), [
+    "docs/old.md",
+    "src/b.ts",
+  ]);
+  assert.deepEqual(asked.sort(), [
+    `repos/${slug}/compare/base...head`,
+    `repos/${slug}/compare/head...base`,
+  ]);
 });

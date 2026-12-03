@@ -36,7 +36,15 @@ const repair: Shape = {
   finding: "drop",
   detail: "drop",
   sources: [
-    { kind: "id", name: "id", head: "id", url: "url", comments: "drop" },
+    {
+      kind: "id",
+      name: "id",
+      head: "id",
+      url: "url",
+      comments: "drop",
+      base: "id",
+      paths: ["id"],
+    },
   ],
   head: "id",
   at: "time",
