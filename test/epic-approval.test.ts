@@ -195,6 +195,19 @@ test("a move keeps approval, landed tasks, claims and completion; an edited move
   commit(undefined, "specs/done/delivery/mapping.md");
   assert.deepEqual(discover(), []);
   assert.deepEqual(read().approvals, before.approvals);
+  const finalPass = () =>
+    mergedEpics(root, slug, { ...settings, progress: "pull" }, hub);
+  assert.deepEqual(finalPass(), []);
+  const finished = ledger.read();
+  ledger.save(finished, {
+    ...finished.state,
+    completed: false,
+    completedTip: undefined,
+  });
+  assert.deepEqual(finalPass(), ["mapping"]);
+  hub.tickets[0].state = "closed";
+  assert.deepEqual(finalPass(), []);
+  hub.tickets[0].state = "open";
 
   // A move that also edits a byte is a revision.
   commit(
