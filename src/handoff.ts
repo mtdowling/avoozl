@@ -29,7 +29,7 @@ export function handoff(
       state.specIssues[spec]?.number,
     );
     const owners = i?.assignees.map((a) => a.login) ?? [];
-    const stopped = !!i && c.hub.stopped(c.repo, i);
+    const stopped = !!i && c.hub.stopped(i);
     return {
       spec,
       number: i?.number,

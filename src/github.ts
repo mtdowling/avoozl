@@ -132,6 +132,8 @@ export interface PullFact {
   reviewAt: string | null;
 }
 /** GitHub's own squash commit title: the PR title and its number. */
+/** GP9.5: the spec issue label that pauses a spec. */
+export const STOPPED = "avoozl:stopped";
 const squashTitle = (p: PullFact) => `${p.title} (#${p.number})`;
 export class GitHub extends GitHubApi {
   ref(repo: string, branch: string) {
@@ -239,23 +241,29 @@ export class GitHub extends GitHubApi {
       ["admin", "maintain", "write"].includes(data?.permission ?? "")
     );
   }
-  stopped(repo: string, issue: Issue) {
-    if (issue.labels.some((l) => l.name === "avoozl:stopped")) return true;
-    let stopped = false;
-    const events = this.list<{
-      event: string;
-      label?: { name: string };
-      actor: { login: string } | null;
-    }>(`repos/${repo}/issues/${issue.number}/events`);
-    for (const e of events) {
-      if (e.label?.name !== "avoozl:stopped" || !e.actor) continue;
-      if (
-        (e.event === "labeled" || e.event === "unlabeled") &&
-        this.writer(repo, e.actor.login)
-      )
-        stopped = e.event === "labeled";
+  /**
+   * GP9.5: whether the label is on the issue. The workflow removes a
+   * non-writer's label, so its presence is enough.
+   */
+  stopped(issue: Issue) {
+    return issue.labels.some((l) => l.name === STOPPED);
+  }
+  private apps = new Map<string, number | undefined>();
+  /**
+   * GP9.4: the App whose receipts count in `repo`, from the workflow's
+   * `AVOOZL_APP_ID` or else the repository variable of that name.
+   */
+  gateAppId(repo: string): number | undefined {
+    const env = process.env.AVOOZL_APP_ID;
+    if (env) return Number(env);
+    const key = repo.toLowerCase();
+    if (!this.apps.has(key)) {
+      const v = this.optional<{ value: string }>(
+        `repos/${repo}/actions/variables/AVOOZL_APP_ID`,
+      );
+      this.apps.set(key, v && /^\d+$/.test(v.value) ? +v.value : undefined);
     }
-    return stopped;
+    return this.apps.get(key);
   }
   /**
    * IS7.1: whether a writer removed `login` from the issue's assignees after

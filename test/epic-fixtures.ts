@@ -7,9 +7,13 @@ import { type SpecFolder } from "../src/spec/folders.ts";
 import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { Ledger } from "../src/state.ts";
+import { acceptedMark } from "../src/commands.ts";
 import type { Destination } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
 
+/** The gate App's ID and bot login in fixtures. */
+export const GATE_APP = 77,
+  APP_LOGIN = "avoozl-gate[bot]";
 export const slug = "test/sdk",
   now = "2026-01-01T12:00:00.000Z";
 
@@ -78,9 +82,29 @@ export class Forge extends GitHub {
     body: string;
     id: number;
     issue: number;
-    user: { login: string };
+    user: { login: string; type?: string };
     created_at?: string;
+    performed_via_github_app?: { id: number };
   }[] = [];
+  /** The gate App's ID, whose comments are Avoozl's answers. */
+  app: number | undefined = GATE_APP;
+  override gateAppId() {
+    return this.app;
+  }
+  /** While set, posted comments come from the gate App. */
+  asApp = false;
+  /** Posts a writer's command and the App's receipt, as the workflow does. */
+  command(issue: number, body: string, login: string) {
+    const made = this.post(issue, body, login),
+      [, word, task] = body.split("\n")[0].trim().split(/\s+/);
+    this.asApp = true;
+    this.post(
+      issue,
+      `Avoozl accepted this command for \`${task}\`.\n${acceptedMark(made.id, word, task)}`,
+    );
+    this.asApp = false;
+    return made;
+  }
   /** When the next comment is posted. */
   clock = now;
   /** Issue events, as `/issues/N/events` lists them. */
@@ -88,6 +112,7 @@ export class Forge extends GitHub {
     issue: number;
     event: string;
     assignee?: { login: string };
+    label?: { name: string };
     actor: { login: string };
     created_at: string;
   }[] = [];
@@ -112,9 +137,12 @@ export class Forge extends GitHub {
     const made = {
       id: ++this.commentSerial,
       issue,
-      user: { login },
+      user: this.asApp ? { login: APP_LOGIN, type: "Bot" } : { login },
       body,
       created_at: this.clock,
+      ...(this.asApp && this.app
+        ? { performed_via_github_app: { id: this.app } }
+        : {}),
     };
     this.comments.push(made);
     return made;
@@ -182,6 +210,15 @@ export class Forge extends GitHub {
       this.writes++;
       this.beforeComment?.(body.body);
       return structuredClone(this.post(+issue[1], body.body)) as T;
+    }
+    const label = /\/issues\/(\d+)\/labels\/([^/]+)$/.exec(endpoint);
+    if (label && method === "DELETE") {
+      this.writes++;
+      const t = this.tickets[+label[1] - 1];
+      t.labels = t.labels.filter(
+        (l) => l.name !== decodeURIComponent(label[2]),
+      );
+      return null as T;
     }
     const assignees = /\/issues\/(\d+)\/assignees$/.exec(endpoint);
     if (assignees && method === "POST") {

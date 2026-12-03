@@ -68,9 +68,8 @@ import { fromRow } from "./gate.ts";
 import type { HostResult, Worker } from "./host.ts";
 import {
   commentRule,
-  handleThread,
+  receipts,
   type Command,
-  type Thread,
   type ThreadComment,
 } from "./commands.ts";
 export interface Context {
@@ -316,7 +315,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   }
   const specIssues = new Map<string, Issue>(),
     authority = (spec: string) => [...(plan.parents[spec] ?? []), spec];
-  const active = (i: Issue) => !hub.stopped(repo, i);
+  const active = (i: Issue) => !hub.stopped(i);
   for (const name of plan.specs) {
     const approval = c.approvals[name];
     if (!approval || authority(name).some((n) => !c.approvals[n])) continue;
@@ -380,43 +379,35 @@ function advance(c: Context, write: boolean, report: Report): Report {
     flush();
   }
   report.retired = state.retired ?? [];
-  // CS2.7: a pass reads each command author's write access once.
-  const writers = new Map<string, boolean>();
-  const writer = (r: string, login: string) => {
-    const key = `${r}\n${login}`.toLowerCase();
-    if (!writers.has(key)) writers.set(key, hub.writer(r, login));
-    return writers.get(key)!;
-  };
-  // CS3: a thread's comments above its mark are handled once, and the new
-  // mark rides in the state comment edit the pass already makes.
+  // CS3, GP9.4: the App's receipts above a thread's mark are handled once,
+  // and the new mark rides in the state comment edit the pass already
+  // makes. The workflow checked each command's author and task.
   function commands(
-    thread: Omit<Thread, "tasks">,
+    thread: { repo: string; url: string },
     comments: ThreadComment[],
     mark?: number,
   ) {
-    const handled = handleThread(
-      hub,
-      { ...thread, tasks: plan.tasks.filter((t) => t.spec === thread.spec) },
+    const found = receipts(
+      thread,
       comments,
+      hub.gateAppId(thread.repo),
       mark,
-      {
-        runner: policy.runner,
-        writer,
-        landed: (id) => !!state.tasks[id]?.finished,
-      },
+    ).flatMap((r) =>
+      // A task that landed after its receipt takes no steer or stop.
+      r.command.word !== "resume" && state.tasks[r.command.task]?.finished
+        ? []
+        : [r.command],
     );
-    report.commands.push(...handled.commands);
+    report.commands.push(...found);
     // CS5.1: a steer waits on its task's state until a round carries it.
-    for (const x of handled.commands)
+    for (const x of found)
       if (x.word === "steer")
         ((state.tasks[x.task] ??= {}).steers ??= []).push({
           name: x.author,
           url: x.url,
         });
-    for (const cmd of handled.commands) stopOrResume(cmd);
-    for (const url of handled.replies)
-      report.actions.push(`Refused the command ${url}`);
-    return handled.mark;
+    for (const cmd of found) stopOrResume(cmd);
+    return Math.max(mark ?? 0, ...comments.map((c) => c.id)) || undefined;
   }
   // CS7.1, CS4.4: a stop holds only its task and a resume undoes it. Threads
   // are read one by one, so a command older than the task's last stop or
@@ -437,14 +428,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
   function pullCommands(
     rec: TaskState,
     repository: string,
-    spec: string,
     p: { number: number; url: string },
   ) {
     const key = `${repository}#${p.number}`;
     if (!canWrite || readPulls.has(key)) return;
     readPulls.add(key);
     const mark = commands(
-      { repo: repository, number: p.number, url: p.url, spec },
+      { repo: repository, url: p.url },
       hub.list<ThreadComment>(
         `repos/${repository}/issues/${p.number}/comments`,
       ),
@@ -459,12 +449,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (canWrite)
     for (const [name, issue] of specIssues) {
       const mark = commands(
-        {
-          repo,
-          number: issue.number,
-          url: `https://github.com/${repo}/issues/${issue.number}`,
-          spec: name,
-        },
+        { repo, url: `https://github.com/${repo}/issues/${issue.number}` },
         threads[issue.number] ??
           hub.list<ThreadComment>(
             `repos/${repo}/issues/${issue.number}/comments`,
@@ -1111,7 +1096,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           : null;
       if (open?.open) {
         pullUrl = open.url;
-        pullCommands(rec, dest.repository, t.spec, open);
+        pullCommands(rec, dest.repository, open);
       }
       if (halt(open?.head)) continue;
       if (t.manual) {
@@ -1884,7 +1869,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           return true;
         };
         // CS1.1, CS8.3: one paged read of each open task PR's conversation.
-        pullCommands(rec, dest.repository, t.spec, pull);
+        pullCommands(rec, dest.repository, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
         if (halt(pull.head)) continue;
         feedback = pull.sources;

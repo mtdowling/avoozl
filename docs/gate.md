@@ -98,6 +98,14 @@ run checks the current PR and base again. Merge-method destinations and
 PRs published from forks keep their driver updates. Removing the alias
 returns the base to the driver.
 
+## Answer commands and stops
+
+The workflow answers `/avoozl` commands and removes a non-writer's
+`avoozl:stopped` label, as [Steer a task by comment](github-workflow.md#steer-a-task-by-comment)
+describes. Grant the installed App **Issues** and **Pull requests** read
+and write access and approve the installation change. Until then the
+workflow's comment writes fail, and no command counts.
+
 ## Pilot on mtdowling/avoozl
 
 The advisory gate ran on `mtdowling/avoozl` from 2026-12-03 17:44Z, after
