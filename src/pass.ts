@@ -57,7 +57,7 @@ import {
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
 import { StoredField } from "./stored.ts";
-import type { Worker } from "./host.ts";
+import type { HostResult, Worker } from "./host.ts";
 export interface Context {
   repo: string;
   policy: Policy;
@@ -392,18 +392,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
     // IS3.2: a runner's detail is never stored. A row that shows it asks the
     // runner with lookup unless this pass already heard from it.
-    let detail: string | undefined,
-      heard = false;
-    const hear = <T extends { detail?: string }>(reply: T) => {
-      heard = true;
+    let detail: string | undefined, heard: HostResult | undefined;
+    const hear = (reply: HostResult) => {
+      heard = reply;
       detail = reply.detail;
       return reply;
     };
-    const runnerDetail = () => {
+    const runnerReply = () => {
       if (!heard && c.worker && attempt?.host === "remote" && attempt.run)
         hear(c.worker.call("lookup", attempt.assignment, attempt.run));
-      return detail;
+      return heard;
     };
+    const runnerDetail = () => (runnerReply(), detail);
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
     function row(
@@ -1214,8 +1214,51 @@ function advance(c: Context, write: boolean, report: Report): Report {
             base &&
             controlsAttempt
           ) {
-            const key = hash(`conflict ${pull.head}..${base}`);
+            const pair = `${pull.head}..${base}`,
+              key = hash(`conflict ${pair}`);
             let round = attempt.repairs?.[key];
+            // BU4: a conflict the round didn't clear goes to the owner, and no
+            // round runs again until the PR head or the base head moves.
+            const last = Object.values(attempt.repairs ?? {})
+                .filter((r) => r.sources?.[0]?.kind === "conflict")
+                .sort((x, y) => x.at.localeCompare(y.at))
+                .at(-1),
+              escalated = Object.values(attempt.conflicts ?? {})
+                .sort()
+                .at(-1);
+            const blocked = "The worker reported blocked",
+              pushed = "The conflict round's push still doesn't merge cleanly";
+            const why = attempt.conflicts?.[pair]
+              ? round
+                ? blocked
+                : pushed
+              : round
+                ? round.sent !== false && runnerReply()?.wait === "human"
+                  ? blocked
+                  : undefined
+                : last &&
+                    last.sent !== false &&
+                    last.sources![0].base === base &&
+                    !(escalated && escalated >= last.at)
+                  ? pushed
+                  : undefined;
+            if (why) {
+              if (canWrite && !attempt.conflicts?.[pair]) {
+                (attempt.conflicts ??= {})[pair] = now;
+                flush();
+              }
+              const paths =
+                round?.sources![0].paths ??
+                hub.conflictPaths(repository, base, pull.head);
+              const said = why === blocked ? runnerDetail() : undefined;
+              row(
+                "conflict",
+                driver,
+                `${pull.url} at ${pull.head} doesn't merge ${dest.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
+                pull.head,
+              );
+              continue;
+            }
             if (!round && canWrite) {
               const source: RepairSource = {
                 kind: "conflict",
@@ -1414,7 +1457,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           row(
             "conflict",
             driver,
-            `${pull.url} at ${pull.head} ${unresolved}. Conflict round on ${round!.head}: ${sent!.paths?.join(", ") || "no listed path"}.`,
+            `${pull.url} at ${pull.head} ${unresolved}. Conflict round for ${sent!.name} at ${sent!.base} on ${round!.head}: ${sent!.paths?.join(", ") || "no listed path"}.`,
             pull.head,
           );
           continue;

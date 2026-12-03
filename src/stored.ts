@@ -120,6 +120,7 @@ export const taskShape: Shape = {
     repairs: any(repair),
     repair,
     updates: any("time"),
+    conflicts: any("time"),
     merged: evidence,
     reviews: any("time"),
   },
