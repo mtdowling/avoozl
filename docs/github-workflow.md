@@ -155,8 +155,8 @@ Other integration fields default to the destination's values. When the
 repositories differ, the shadow's base and the final branch can share a
 name. The integration's `checks`, `reviews`, `reviewers`, `reviewRoles`,
 `landing` and `shareTaskText` govern the final PR. Task claims, task PRs
-and their checks stay in `example/widget-sdk-next`, and task issues stay in
-the tracker.
+and their checks stay in `example/widget-sdk-next`, and the spec issue
+stays in the tracker.
 
 Once every task's merge commit is on the shadow's base, `advance` opens the
 final PR into `example/widget-sdk:main`.
