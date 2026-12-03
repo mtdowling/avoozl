@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import { parseSpec } from "./spec/parse.ts";
 import { specItems } from "./spec/items.ts";
-import { readFolders, specName, type SpecFolder } from "./spec/folders.ts";
+import {
+  categoryFolder,
+  expectedPlace,
+  readFolders,
+  specName,
+  type SpecFolder,
+} from "./spec/folders.ts";
+import { specsPath } from "./spec/specs-path.ts";
 import { linkedReader, waitsOf } from "./spec/order.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
 
@@ -65,6 +72,39 @@ export function revision(spec: SpecFolder) {
 export function draft(root: string, name: string) {
   return compile(specName(name), readFolders(root));
 }
+// `draft` with the layout checks of `avoozl validate`: each spec of the plan
+// names a category and sits in the folder its category and ticks select.
+export function validate(root: string, name: string): Plan {
+  const folders = readFolders(root),
+    plan = compile(specName(name), folders),
+    links = linkedReader(folders),
+    prefix = specsPath(root);
+  for (const f of folders) {
+    const task = specTasks(f.files, f.flat);
+    if (!plan.specs.includes(f.name) || !task) continue;
+    const { items, category } = parseSpec({ ...f, linked: links }),
+      at = (code: string, message: string) =>
+        plan.diagnostics.push({
+          spec: f.name,
+          file: task.file,
+          line: 1,
+          code,
+          message,
+        });
+    if (!category || !categoryFolder(category)) {
+      at(
+        "spec.category-missing",
+        `Give ${f.name} a category in its front matter, such as category: Delivery.`,
+      );
+      continue;
+    }
+    const done = items.length > 0 && items.every((i) => i.mark === "x"),
+      expected = expectedPlace(f, category, done);
+    if (f.places?.[0] !== expected)
+      at("spec.misplaced", `Move ${f.name} to ${prefix}/${expected}.`);
+  }
+  return plan;
+}
 export function epicRoots(folders: SpecFolder[]) {
   const links = linkedReader(folders);
   return folders
@@ -101,6 +141,14 @@ export function compile(name: string, folders: SpecFolder[]): Plan {
     const folder = byName.get(n) ?? { name: n, exists: false, files: {} };
     const parsed = parseSpec({ ...folder, linked: links });
     const file = specTasks(folder.files, folder.flat)?.file ?? n;
+    if ((folder.places?.length ?? 0) > 1)
+      diagnostics.push({
+        spec: n,
+        file,
+        line: 1,
+        code: "spec.duplicate",
+        message: `Spec ${n} exists at ${folder.places!.join(" and ")}. Keep one.`,
+      });
     for (const d of parsed.diagnostics)
       diagnostics.push({
         spec: n,

@@ -21,6 +21,7 @@ import {
   taskText,
 } from "./claims.ts";
 import {
+  GitHubHttpError,
   SetupNeeded,
   type GitHub,
   type Issue,
@@ -1138,6 +1139,37 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         if (!pull.incorporated) {
+          // BU1: GitHub merges the base into a clean branch, once per pair of
+          // heads. Pending checks finish first unless the base conflicts.
+          const base = pull.baseHead;
+          if (pull.behind && base && controlsAttempt) {
+            const key = `${pull.head}..${base}`,
+              pending = pull.mergeable === false ? [] : (pull.pending ?? []);
+            let next = `Requested a merge of ${dest.base} at ${base} into ${pull.url}; required checks rerun on the new head.`;
+            if (pending.length)
+              next = `Waiting for ${pending.join(", ")} on ${pull.url} before merging ${dest.base} into it.`;
+            else if (!canWrite && !attempt.updates?.[key])
+              next = `Merge ${dest.base} at ${base} into ${pull.url} on a writing pass.`;
+            else if (!attempt.updates?.[key]) {
+              // Pairs for older heads can't recur, so only this head's stay.
+              attempt.updates = Object.fromEntries(
+                Object.entries(attempt.updates ?? {}).filter(([k]) =>
+                  k.startsWith(`${pull.head}..`),
+                ),
+              );
+              attempt.updates[key] = now;
+              flush();
+              try {
+                hub.updateBranch(repository, pull.number, pull.head);
+                report.actions.push(`Requested a base update for ${t.id}`);
+              } catch (e) {
+                if (!(e instanceof GitHubHttpError)) throw e;
+                next = `GitHub refused to update ${pull.url} at ${pull.head}: ${e.message}`;
+              }
+            }
+            row("base-update", driver, next, pull.head);
+            continue;
+          }
           row(
             "base-update",
             holder,
