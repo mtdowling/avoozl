@@ -283,6 +283,10 @@ including event wakes and status retries. Resume with the same cursors.
 
 ## Draft a spec
 
+- Write a new spec at `todo/<category>/<name>.md` under the specs path,
+  for example `specs/todo/<category>/<name>.md`, with its `category` in
+  the front matter. Name the folder with the category in lower case and
+  each run of other characters replaced by `-`.
 - Write the outcome, stable task IDs and observable acceptance criteria for
   each leaf. List tasks in dependency order.
 - Make a task wait only for work it truly needs: code it calls, a format

@@ -56,6 +56,7 @@ import {
   Contention,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
 import type { HostResult, Worker } from "./host.ts";
 import {
@@ -434,6 +435,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
     return briefs.get(lens)!;
   }
   let claims = 0;
+  // IS6.1 / D4: one read of open PRs per destination base for each pass.
+  const openPulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
+  function taskPulls(d: Destination, t: Leaf) {
+    const key = `${d.repository}:${d.base}`.toLowerCase();
+    if (!openPulls.has(key)) openPulls.set(key, hub.taskPulls(d));
+    return openPulls
+      .get(key)!
+      .filter((p) =>
+        taskBranch(branchTemplate(d), t.spec, t.key ?? t.id, p.branch),
+      );
+  }
+  const same = (a?: string, b?: string) =>
+    !!a && !!b && a.toLowerCase() === b.toLowerCase();
   const deliveryOrder = publicationTask
     ? [
         ...ordered.filter((t) => t.id !== publicationTask),
@@ -556,7 +570,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               branch: attempt.assignment.branch,
               generation: generationOf(attempt.assignment),
               host: attempt.host,
-              session: attempt.session,
+              session: attempt.session ?? "",
               actor: attempt.actor ?? policy.runner,
               destination: attempt.assignment.destination,
             }
@@ -820,6 +834,94 @@ function advance(c: Context, write: boolean, report: Report): Report {
         report.actions.push(`Opened task issue #${result.number}`);
         flush();
       }
+      const assign = (
+        over: Pick<
+          Assignment,
+          "branch" | "generation" | "start" | "existingHead" | "feedback"
+        >,
+      ): Assignment => ({
+        epic: plan.name,
+        task: t.id,
+        title: t.title,
+        acceptance: t.acceptance,
+        commentRule,
+        spec: t.spec,
+        ...(t.authors ? { authors: t.authors } : {}),
+        ...(writes ? { writes } : {}),
+        tracking: repo,
+        approval: c.approvals[t.spec]!,
+        authorities: Object.fromEntries(chain.map((n) => [n, c.approvals[n]!])),
+        prerequisites: t.requires.map((id) => done.get(id)!),
+        destination: dest,
+        ...over,
+        attempt: attemptId(),
+        issue: rec.issue!,
+        specIssue: issue.number,
+      });
+      // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
+      const found =
+        attempt || (c.destination && !same(dest.repository, c.destination))
+          ? []
+          : taskPulls(dest, t);
+      if (found.length > 1) {
+        row(
+          "conflict",
+          driver,
+          `Close all but one PR from the task's branch: ${found.map((p) => p.url).join(", ")}.`,
+        );
+        continue;
+      }
+      if (found.length) {
+        const p = found[0],
+          site = { specIssue: issue.number, task: t.id, issue: rec.issue },
+          posted = claimsOn(hub, repo, site),
+          current = posted.current?.released ? undefined : posted.current,
+          lease = recordedLease(
+            hub,
+            dest.repository,
+            `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
+          ),
+          rival = current
+            ? !same(current.login, p.author) && `@${current.login}`
+            : lease && !lease.released && "an older lease";
+        if (rival) {
+          row(
+            "conflict",
+            driver,
+            `${p.url} by @${p.author} is from the task's branch, but ${rival} holds the task.`,
+          );
+          continue;
+        }
+        if (!canWrite) {
+          row("ready", driver, `Adopt ${p.url} on a writing pass.`);
+          continue;
+        }
+        attempt = {
+          assignment: assign({
+            branch: p.branch,
+            generation:
+              current?.generation ??
+              Math.max(posted.next, (lease?.generation ?? 0) + 1),
+            existingHead: p.head,
+            start: hub.mergeBase(dest.repository, dest.base, p.head),
+          }),
+          // IS6.2: a claim the author already holds keeps its session.
+          ...(current?.session
+            ? { session: current.session, host: "local" as const }
+            : { host: "adopted" as const }),
+          actor: p.author,
+          published: {
+            number: p.number,
+            repo: p.repo,
+            branch: p.branch,
+            head: p.head,
+          },
+          ...(current ? { claim: current.id } : {}),
+        };
+        rec.attempt = attempt;
+        flush();
+        if (current) report.actions.push(`Adopted ${p.url} for ${t.id}`);
+      }
       if (!attempt) {
         const prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
           lease = recordedLease(hub, dest.repository, prefix),
@@ -1016,22 +1118,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
         }
         const start = (!fresh && old?.start) || baseHead;
-        const assignment: Assignment = {
-          epic: plan.name,
-          task: t.id,
-          title: t.title,
-          acceptance: t.acceptance,
-          commentRule,
-          spec: t.spec,
-          ...(t.authors ? { authors: t.authors } : {}),
-          ...(writes ? { writes } : {}),
-          tracking: repo,
-          approval: c.approvals[t.spec]!,
-          authorities: Object.fromEntries(
-            chain.map((n) => [n, c.approvals[n]!]),
-          ),
-          prerequisites: t.requires.map((id) => done.get(id)!),
-          destination: dest,
+        const assignment = assign({
           branch,
           // IS4.4: the next claim takes the generation after every claim
           // and release on the issue, and after a pre-IS4 lease.
@@ -1039,10 +1126,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           existingHead: existingHead ?? undefined,
           feedback: old?.feedback,
           start,
-          attempt: attemptId(),
-          issue: rec.issue,
-          specIssue: issue.number,
-        };
+        });
         attempt = {
           assignment,
           session: c.session ?? "external runner",
@@ -1053,12 +1137,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
         claims++;
         flush();
       }
+      // IS6.6: the author owns the repairs and base updates of an adopted PR.
+      const adopted = attempt.host === "adopted";
       const holder =
         attempt.host === "local"
           ? `${attempt.actor ?? policy.runner} (${attempt.session})`
-          : (attempt.run ?? attempt.session);
+          : adopted
+            ? attempt.actor!
+            : (attempt.run ?? attempt.session ?? driver);
       const controlsAttempt =
         owns(c, attempt) || (attempt.host === "remote" && !!c.worker);
+      // An adopted PR with no session lands from the runner or a session
+      // allowed to land the task, after the same verification.
+      const lands = adopted
+        ? !c.session || c.land === t.id || c.land === "*"
+        : controlsAttempt;
       const a = attempt.assignment,
         repository = dest.repository;
       // A claim made before IS4 keeps its lease ref until it lands.
@@ -1067,13 +1160,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ? hasLease(hub, at.assignment, at.leaseSha)
           : !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
-        if (!canWrite || !controlsAttempt) {
+        if (!canWrite || !(controlsAttempt || adopted)) {
           row("claim", driver, "Reconcile the reserved claim.");
           continue;
         }
         // The claim comment carries the durable attempt ID, so a retry finds
-        // it. Never adopt a moved branch.
-        const prev = hub.ref(repository, a.branch);
+        // it. Never adopt a moved branch. An adopted PR's branch is its own.
+        const prev = adopted ? null : hub.ref(repository, a.branch);
         // A fresh claim moves a kept branch with no work up to its start.
         const behind =
           !!prev &&
@@ -1090,8 +1183,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           repo,
           a,
           c.login,
-          c.session,
+          adopted ? undefined : c.session,
           generationOf(a) - 1,
+          adopted ? attempt.actor : undefined,
         );
         if ("holder" in won) {
           // IS4.2: another session holds this generation; this one stands down.
@@ -1107,7 +1201,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         a.generation = won.claim.generation;
-        if (!prev) hub.createRef(repository, a.branch, a.start);
+        if (!prev && !adopted) hub.createRef(repository, a.branch, a.start);
         else if (behind)
           hub.api(`repos/${repository}/git/refs/heads/${a.branch}`, "PATCH", {
             sha: a.start,
@@ -1115,13 +1209,51 @@ function advance(c: Context, write: boolean, report: Report): Report {
           });
         attempt.claim = won.claim.id;
         flush();
-        report.actions.push(`Claimed ${t.id}`);
+        report.actions.push(
+          adopted
+            ? `Adopted PR #${attempt.published!.number} for ${t.id}`
+            : `Claimed ${t.id}`,
+        );
       }
       if (!held(attempt)) {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
       let pull = hub.observe(dest, a.branch, a.start, attempt.published);
+      // IS6.3: another PR from the task's branch doesn't take a claimed task.
+      // A PR by the holder of a local claim with none yet becomes its PR.
+      // A remote host may publish from a fork, so its PR counts only once
+      // the host names it.
+      const rivals =
+        pull?.merged || (attempt.host === "remote" && !pull)
+          ? []
+          : taskPulls(dest, t).filter(
+              (p) =>
+                p.number !== (pull?.number ?? attempt!.published?.number) &&
+                !(same(p.repo, repository) && p.branch === a.branch),
+            );
+      if (
+        rivals.length === 1 &&
+        !pull &&
+        !attempt.published &&
+        attempt.host === "local" &&
+        same(rivals[0].author, attempt.actor) &&
+        canWrite
+      ) {
+        const { number, repo: from, branch, head } = rivals[0];
+        attempt.published = { number, repo: from, branch, head };
+        flush();
+        pull = hub.observe(dest, a.branch, a.start, attempt.published);
+        report.actions.push(`Adopted ${rivals[0].url} for ${t.id}`);
+      } else if (rivals.length) {
+        row(
+          "conflict",
+          driver,
+          `${rivals.map((p) => `${p.url} by @${p.author}`).join(", ")} ${rivals.length > 1 ? "are" : "is"} from the task's branch, but ${attempt.actor ? `@${attempt.actor}` : holder} holds the task${pull ? ` with ${pull.url}` : ""}.`,
+          pull?.head,
+        );
+        continue;
+      }
       const changedPublishedHead = !!(
         pull &&
         attempt.published &&
@@ -1199,7 +1331,23 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
       }
       pullUrl = pull?.url;
-      if (pull && attempt.published && pull.head !== attempt.published.head) {
+      // An adopted PR's author pushes to it, so its head is the PR's head.
+      if (
+        pull &&
+        attempt.published &&
+        attempt.host !== "remote" &&
+        pull.head !== attempt.published.head &&
+        canWrite
+      ) {
+        attempt.published.head = pull.head;
+        flush();
+      }
+      if (
+        pull &&
+        attempt.published &&
+        attempt.host === "remote" &&
+        pull.head !== attempt.published.head
+      ) {
         row(
           "conflict",
           driver,
@@ -1462,7 +1610,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             const owner =
               attempt.host === "local"
                 ? holder
-                : (attempt.run ?? attempt.session);
+                : (attempt.run ?? attempt.session ?? driver);
             if (!round) {
               row(
                 "base-update",
@@ -1620,8 +1768,29 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        // IS6.7: a task PR says `Part of` its spec issue, so its merge
+        // leaves the spec issue open.
+        const closing = closedIssues(
+          pull.body,
+          repository,
+          repo,
+          chain.flatMap((n) => specIssues.get(n)?.number ?? []),
+        );
+        if (closing.length) {
+          const refs = closing.map((n) =>
+            same(repo, repository) ? `#${n}` : `${repo}#${n}`,
+          );
+          row(
+            "repair",
+            holder,
+            `Write \`Part of ${refs.join(", ")}\` in place of the closing keyword in the body of ${pull.url}, so its merge leaves the spec issue open.`,
+            pull.head,
+          );
+          continue;
+        }
         if (
           dest.landing === "human" ||
+          (adopted && !lands) ||
           (attempt.host === "local" &&
             !(owns(c, attempt) && (c.land === t.id || c.land === "*")))
         ) {
@@ -1633,7 +1802,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        if (canWrite && controlsAttempt) {
+        if (canWrite && lands) {
           if (!hub.strictBase(repository, dest.base)) {
             row(
               "configuration",
@@ -1668,6 +1837,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // start with the first assignment.
       const branchHead = () =>
         (attempt!.ack && hub.ref(repository, a.branch)) || a.start;
+      if (adopted) {
+        row(
+          "conflict",
+          driver,
+          "Inspect the adopted PR, which GitHub no longer lists.",
+        );
+        continue;
+      }
       if (attempt.host === "local") {
         let round: Repair | undefined;
         if (canWrite && owns(c, attempt)) {
@@ -1800,7 +1977,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             ? "human-host"
             : "running"
           : "dispatch-unknown",
-        attempt.run ?? attempt.session,
+        attempt.run ?? attempt.session ?? driver,
         runnerDetail() ??
           (attempt.ack
             ? "Observe the PR or inspect the bound worker."

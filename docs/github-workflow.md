@@ -180,8 +180,9 @@ and claim generation and requests an immediate GitHub PR merge pinned to
 the head SHA. The destination must enforce up-to-date required checks for
 automatic landing. Configure classic strict checks enforced for admins, or
 a strict required-check ruleset without bypass actors. A later pass
-verifies the landed commit. If the base moves, the worker updates the PR
-and reruns CI.
+verifies the landed commit. When the base moves, a pass brings the PR up
+to date as described in
+[Update a PR behind its base](#update-a-pr-behind-its-base).
 
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the task PR. Set `progress` to `pull`
@@ -194,6 +195,18 @@ and `--land '*'`, merges it once its checks pass. Otherwise a person
 merges it. A progress PR that conflicts with its base is closed and
 rebuilt on the current tip. Dependent work can start from verified task merges while that
 progress PR waits.
+
+The progress change also keeps each spec in its
+[folder](task-format.md#files). When it ticks a spec's last box, it moves
+the spec from `todo/<category>/` to `done/<category>/` in the same commit
+or PR. A spec in `done/` that gains an open box moves back to `todo/`. A
+spec that `avoozl validate` reports as `spec.misplaced` on the base moves
+to its expected path with the next box Avoozl ticks. A move keeps every
+file's bytes and opens no extra PR. With `progress` set to `worker`, the
+worker moves the spec with `git mv` in the claim PR that ticks the box.
+`avoozl validate` reports `spec.category-missing` for a spec with no
+`category`, and Avoozl doesn't move it. `avoozl status --list` skips the
+specs in `done/`, except one that a `todo/` spec names as a prerequisite.
 
 For a manual task, a person records completion by ticking its checkbox in
 a PR. Avoozl accepts an eligible human who merges the PR or approves its
@@ -229,6 +242,71 @@ authorizes eligible automatic final merges. `--land TASK` applies only
 to that task's PR. Set `publicationTask` to the ID of a final manual
 leaf so sign-off must follow all verified integrations. The release
 owner then publishes the SDK.
+
+## Update a PR behind its base
+
+When a task PR's head doesn't contain the destination base, a pass updates
+the branch or sends the worker a conflict round. For example, PR #34 on
+`avoozl/union-mapping/union-fixtures` falls behind `main`.
+
+```text
+task PR behind main
+  -> merges cleanly:  GitHub merges main into the branch, checks run again
+  -> conflicts:       the worker resolves, explains each file, checks run again
+  -> not clear-cut:   the worker reports blocked, the owner gets a conflict row
+```
+
+When the base merges cleanly, a pass asks GitHub's update-branch API to
+merge `main` into the PR branch, with the head it read as the expected
+head. It waits while a required check on that head is pending, and it
+requests one update for each pair of PR head and base head. No pass
+rebases or force pushes a task branch. The row shows `base-update` until
+the new head appears. The new head needs the destination's checks, reviews
+and lenses again before it lands. A squash landing leaves the update's
+merge commit off `main`. An adopted PR with no session gets no update, and
+its row names the PR author.
+
+When GitHub reports that `main` doesn't merge cleanly, a pass sends the
+task's worker one `repair` with a `conflict` source. The source names the
+PR head, the base head and each path both sides changed. GitHub doesn't
+name the conflicting files, so the list can include paths that merge
+cleanly. The row shows `repair` with the round's brief, and a pass sends at
+most one round for each pair of heads. When the host reports the task's
+run as `not-started`, the pass dispatches the round as a new assignment on
+the same branch.
+
+The worker merges `main` into the existing branch, resolves each conflict
+that is clear-cut, runs the destination's checks and pushes without force.
+A resolution is clear-cut when it keeps the intent of both sides.
+
+- Both sides added a section to `docs/guide.md` in the same place, and the
+  worker keeps both.
+- One side moved or renamed code the other side changed, and the worker
+  reapplies the change in its new place.
+- The other side already made the change in another way, and the worker
+  drops the duplicate.
+
+The worker then posts one PR comment that names each resolved path and
+says how it resolved it, including any base line it dropped and why. When
+any path needs a choice between outcomes the two sides want, such as two
+different values for the same default, the worker pushes nothing and
+reports blocked with those paths.
+
+A head from a conflict round passes the same checks, reviews and lenses as
+any task PR head. Before landing it, a pass also verifies that the head
+contains the base head the round named, and that the worker's login posted
+a PR comment after the push. The pass stores only paths, SHAs and counts.
+The resolution text stays on the PR.
+
+A pass shows a `conflict` row and sends a notice in these cases.
+
+- The worker reported blocked.
+- The round's push still doesn't merge `main` cleanly.
+- The head lacks the round's base head or the resolution comment.
+
+The row names the PR, its head, the base head and the paths, and asks the
+owner to choose a resolution or push a new head. No pass sends another
+round for that PR until its head or the base head changes.
 
 ## Integrate from a shadow repository
 
@@ -383,10 +461,10 @@ issue as blockers appear or clear.
   Inspect the spec issue's claim comments and the existing run.
 - `running` means the worker has the task. Reconnect to that worker after
   30 minutes or three sweeps, whichever is longer.
-- For `checks`, inspect CI on the named head. For `base-update`, update
-  the existing PR. A pass alerts after 30 minutes plus one sweep in the
-  same phase or continuously observed across checks, base updates,
-  repairs and landing on a PR. A new head keeps that elapsed time. An
+- For `checks`, inspect CI on the named head. For `base-update`, check
+  that GitHub accepted the update the row names. A pass alerts after 30
+  minutes plus one sweep in the same phase or continuously observed across
+  checks, base updates, repairs and landing on a PR. A new head keeps that elapsed time. An
   observed human gate or explicit pause ends the continuous wait.
 - `repair` gives the worker the failed check or change request on the
   existing PR. Each entry in `feedback` names the check or reviewer, links
@@ -398,7 +476,8 @@ issue as blockers appear or clear.
   named owner for the decision. `reminderMinutes` sets the reminder
   interval (default 1,440).
 - `conflict` and `configuration` trigger an immediate notice. The row
-  identifies the evidence to inspect and the next action.
+  identifies the evidence to inspect and the next action. A base conflict
+  the worker couldn't resolve names the PR, both heads and the paths.
 
 For a laptop handoff, inspect the claims, pause the epic, then stop the
 owning session's workers. From that login and session, release its claims
