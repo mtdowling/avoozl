@@ -14,6 +14,7 @@ import {
   rmSync,
 } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { git, loadApproved, mergedEpics } from "../src/source.ts";
@@ -1489,7 +1490,7 @@ test("a move keeps approval, landed tasks, claims and completion; an edited move
 
 test("moving this repository's specs into todo and done keeps every epic", (t) => {
   const root = specRepo(t, "own-move");
-  const own = readFolders(new URL("..", import.meta.url).pathname);
+  const own = readFolders(fileURLToPath(new URL("..", import.meta.url)));
   assert.ok(own.length > 0);
   mkdirSync(join(root, "specs"));
   writeFileSync(
