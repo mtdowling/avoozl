@@ -129,6 +129,8 @@ export interface TaskState {
   stopped?: { comment: number; url: string; at: string; sent?: string };
   /** CS7.1: the comment ID of the last `resume` that undid a stop. */
   resumed?: number;
+  /** IS7.3: the session whose claim a reassignment released, until it hears. */
+  reassigned?: { session: string; actor: string; at: string };
 }
 export interface Journal {
   version: 1;

@@ -255,6 +255,30 @@ export class GitHub extends GitHubApi {
     }
     return stopped;
   }
+  /**
+   * IS7.1: whether a writer removed `login` from the issue's assignees after
+   * `since` and it is not assigned again. A claim of a login that was never
+   * assigned, or that only went quiet, stays.
+   */
+  unassigned(repo: string, issue: Issue, login: string, since?: string) {
+    const is = (l: string) => l.toLowerCase() === login.toLowerCase();
+    if (issue.assignees.some((a) => is(a.login))) return false;
+    const after = since ? Date.parse(since) : -Infinity;
+    return this.list<{
+      event: string;
+      assignee?: { login: string } | null;
+      actor: { login: string } | null;
+      created_at: string;
+    }>(`repos/${repo}/issues/${issue.number}/events`).some(
+      (e) =>
+        e.event === "unassigned" &&
+        !!e.assignee &&
+        is(e.assignee.login) &&
+        !!e.actor &&
+        Date.parse(e.created_at) > after &&
+        this.writer(repo, e.actor.login),
+    );
+  }
   trackingIssue(
     repo: string,
     marker: string,

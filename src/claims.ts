@@ -6,6 +6,7 @@ interface Comment {
   id: number;
   body: string;
   user: { login: string };
+  created_at?: string;
 }
 interface ClaimRecord {
   task?: string;
@@ -17,6 +18,8 @@ interface ClaimRecord {
   /** IS6.2: the PR author a pass claimed an adopted PR for. */
   login?: string;
   branch?: string;
+  /** IS7.1: a release posted because the holder left the assignees. */
+  reason?: "reassigned";
 }
 export interface Claim extends ClaimRecord {
   id: number;
@@ -25,6 +28,10 @@ export interface Claim extends ClaimRecord {
   /** The writer who posted the comment. */
   by: string;
   released: boolean;
+  /** IS7.2: the holder lost the claim by leaving the spec issue's assignees. */
+  reassigned?: boolean;
+  /** When the comment was posted. */
+  at?: string;
 }
 /** IS3: a claim stores a digest of the task text, never the text. */
 export const taskText = (t: { title: string; acceptance: string[] }) =>
@@ -39,7 +46,8 @@ export interface ClaimSite {
 }
 // IS5.2 / D3: GitHub gives each new comment a larger ID across a repository,
 // so the first claim posted for a task and generation holds it. A release
-// counts only from the holder. A claim posted on a task issue before IS5
+// counts only from the holder, or from any writer when the holder left the
+// spec issue's assignees (IS7.1). A claim posted on a task issue before IS5
 // names no task and still counts for that task.
 export function claims(h: GitHub, repo: string, site: ClaimSite) {
   const trusted = new Map<string, boolean>(),
@@ -71,6 +79,7 @@ export function claims(h: GitHub, repo: string, site: ClaimSite) {
       login: (kind === "claim" && r.login) || by,
       by,
       released: false,
+      ...(c.created_at ? { at: c.created_at } : {}),
     });
   }
   const holders = new Map<number, Claim>();
@@ -81,9 +90,13 @@ export function claims(h: GitHub, repo: string, site: ClaimSite) {
     if (
       held &&
       r.id > held.id &&
-      (same(held.by, r.by) || same(held.login, r.by))
-    )
+      (r.reason === "reassigned" ||
+        same(held.by, r.by) ||
+        same(held.login, r.by))
+    ) {
       held.released = true;
+      if (r.reason === "reassigned") held.reassigned = true;
+    }
   }
   const current = holders.get(Math.max(0, ...holders.keys()));
   return { current, next: top + 1, posted, holders };
@@ -143,16 +156,22 @@ export function claimTask(
   }
   return { claim: mine };
 }
-/** IS5.3: releases the task's current generation by comment. */
+/** IS5.3, IS7.1: releases the task's current generation by comment. */
 export function releaseClaim(
   h: GitHub,
   repo: string,
   site: ClaimSite,
   c: Claim,
+  reason?: "reassigned",
 ) {
+  const why = reason ? ` from @${c.login}, who left the assignees` : "";
   const body = [
-    `Released \`${site.task}\` generation ${c.generation}. The next claim takes generation ${c.generation + 1}.`,
-    block({ task: site.task, generation: c.generation }, "release", repo),
+    `Released \`${site.task}\` generation ${c.generation}${why}. The next claim takes generation ${c.generation + 1}.`,
+    block(
+      { task: site.task, generation: c.generation, ...(reason && { reason }) },
+      "release",
+      repo,
+    ),
   ].join("\n");
   h.api(`repos/${repo}/issues/${site.specIssue}/comments`, "POST", { body });
 }

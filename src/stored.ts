@@ -132,6 +132,7 @@ export const taskShape: Shape = {
     reviews: any("time"),
     restart: "time",
   },
+  reassigned: { session: "id", actor: "login", at: "time" },
   phase,
   humanMs: "number",
   incidents: any({ since: "time", published: "time" }),
@@ -151,6 +152,7 @@ export const claimShape: Shape = {
   text: "id",
   login: "login",
   branch: "id",
+  reason: "id",
 };
 export const epicShape: Shape = {
   version: "number",
