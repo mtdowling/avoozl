@@ -6,7 +6,7 @@ import { progressPR } from "../src/progress.ts";
 import { runPass } from "../src/pass.ts";
 import {
   branch,
-  landDesign,
+  mergeDesign,
   now,
   pull,
   settings,
@@ -366,7 +366,8 @@ test("a progress PR needs strict checks and a writing pass to land", () => {
 
 test("switching progress to pull mid-epic keeps a landed task done and its dependents' phases", () => {
   const { c, hub } = setup();
-  landDesign(c, hub);
+  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+  mergeDesign(c, hub);
   const worker = runPass(c, true),
     phases = (p: typeof worker) => p.rows.map((r) => [r.task, r.phase.kind]);
   assert.equal(worker.rows[0].phase.kind, "done");

@@ -9,7 +9,7 @@ import {
   atMinute,
   branch,
   markdown,
-  now,
+  mergeDesign,
   pull,
   settings,
   setup,
@@ -23,16 +23,7 @@ function landed() {
     progress: "pull",
     tasks: { design: { landing: "auto" } },
   };
-  runPass(c, true);
-  hub.pulls.set(
-    branch("design"),
-    pull("design", {
-      merged: now,
-      contained: true,
-      commit: "merged-design",
-      open: false,
-    }),
-  );
+  mergeDesign(c, hub);
   assert.equal(runPass(c, true).rows[0].phase.kind, "done");
   return { c, hub };
 }

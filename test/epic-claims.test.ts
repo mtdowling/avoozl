@@ -443,8 +443,9 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
   const row = (p: ReturnType<typeof runPass>, id: string) =>
     p.rows.find((r) => r.task === id)!;
 
-  // A landed task stays done even when the revision rewrites its own text,
-  // and the in-flight claims of unchanged tasks are kept.
+  // A landed task whose own text is unchanged stays done when the revision
+  // rewrites another task, and the in-flight claims of unchanged tasks are
+  // kept. test/revision-reopen.test.ts covers a landed task's changed text.
   {
     const { c, hub } = setup();
     c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
@@ -452,7 +453,7 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     hub.pulls.set(branch("design"), landedPull());
     assertLanded(c);
     const claimed = c.ledger.read().state.tasks.generate.attempt!;
-    const later = revise(c, "Review the mapping.", "Review it twice.");
+    const later = revise(c, "Fixtures compile.", "Fixtures compile on CI.");
     for (const write of [true, false]) {
       const pass = runPass(later, write);
       assert.equal(row(pass, "design").phase.kind, "done");

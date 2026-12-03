@@ -564,7 +564,23 @@ test("the pilot report lists differences in both directions, but no manual proof
       },
       // A manual task's proof is a spec merge commit, never a PR head.
       m: {
+        phase: {
+          kind: "done",
+          head: "M",
+          since: "",
+          last: "2026-01-02T00:00:00Z",
+        },
         finished: { head: "M", commit: "M", at: "2026-01-02T00:00:00Z" },
+      },
+      // A landed task's done row names its PR head, which still counts.
+      z: {
+        phase: {
+          kind: "done",
+          head: "Z",
+          since: "",
+          last: "2026-01-02T00:00:00Z",
+        },
+        finished: { head: "Z", commit: "Z2", at: "2026-01-02T00:00:00Z" },
       },
     },
   } as unknown as Journal;
@@ -578,6 +594,7 @@ test("the pilot report lists differences in both directions, but no manual proof
     [
       ["C", "pending", "landing"],
       ["B", "missing", "done"],
+      ["Z", "missing", "done"],
     ],
   );
 });

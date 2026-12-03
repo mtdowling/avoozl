@@ -3,14 +3,21 @@ import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
 import { claims } from "../src/claims.ts";
 import { parseState, stateBlock, type Journal } from "../src/state.ts";
-import { slug, landDesign, setup, type Forge } from "./epic-fixtures.ts";
+import {
+  slug,
+  mergeDesign,
+  settings,
+  setup,
+  type Forge,
+} from "./epic-fixtures.ts";
 
 const secret = "SECRET free text";
 
 /** Design landed, and generate and fixtures are claimed at generation 1. */
 function started() {
   const { c, hub } = setup();
-  landDesign(c, hub);
+  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+  mergeDesign(c, hub);
   assert.deepEqual(
     runPass(c, true).assignments.map((a) => a.task),
     ["generate", "fixtures"],

@@ -426,9 +426,8 @@ export const approve = (login: string, commit_id: string, type = "User") => ({
   submitted_at: now,
 });
 
-/** Claims design, whose PR merged as merged-design for the next pass. */
-export function landDesign(c: Context, hub: Forge) {
-  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+/** Claims the ready tasks, then merges `design`'s PR at `now`. */
+export function mergeDesign(c: Context, hub: Forge) {
   runPass(c, true);
   hub.pulls.set(
     branch("design"),

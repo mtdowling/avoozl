@@ -37,8 +37,9 @@ gives the prerequisites of each leaf. `checked` is true for a box marked
 The files alone tell a reader which open leaves have all their prerequisites
 checked, including steps a person can take. To decide whether a worker can
 claim a task, `advance` also needs the merged spec and verified evidence for
-each prerequisite. A checkbox edit records progress, and unticking a
-landed task's box reopens it. The GitHub workflow defines what proves a
+each prerequisite. A checkbox edit records progress. Unticking a landed
+task's box reopens it, and so does an approved revision that changes the
+task's own text. The GitHub workflow defines what proves a
 landing or a human sign-off.
 
 ## Files
