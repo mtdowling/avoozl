@@ -130,6 +130,7 @@ export const taskShape: Shape = {
 };
 // IS3.1: a claim or release comment holds a generation, IDs and a commit.
 export const claimShape: Shape = {
+  task: "id",
   generation: "number",
   session: "id",
   attempt: "id",
