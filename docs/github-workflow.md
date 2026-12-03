@@ -111,6 +111,18 @@ merges it. A progress PR that conflicts with its base is closed and
 rebuilt on the current tip. Dependent work can start from verified task merges while that
 progress PR waits.
 
+The progress change also keeps each spec in its
+[folder](task-format.md#files). When it ticks a spec's last box, it moves
+the spec from `todo/<category>/` to `done/<category>/` in the same commit
+or PR. A spec in `done/` that gains an open box moves back to `todo/`. A
+spec that `avoozl validate` reports as `spec.misplaced` on the base moves
+to its expected path with the next box Avoozl ticks. A move keeps every
+file's bytes and opens no extra PR. With `progress` set to `worker`, the
+worker moves the spec with `git mv` in the claim PR that ticks the box.
+`avoozl validate` reports `spec.category-missing` for a spec with no
+`category`, and Avoozl doesn't move it. `avoozl status --list` skips the
+specs in `done/`, except one that a `todo/` spec names as a prerequisite.
+
 For a manual task, a person records completion by ticking its checkbox in
 a PR. Avoozl accepts an eligible human who merges the PR or approves its
 head before merge. The `approvers` list limits sign-off to those GitHub
