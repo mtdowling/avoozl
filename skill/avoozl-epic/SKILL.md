@@ -10,7 +10,8 @@ description: Drive this repo or one Avoozl epic and watch its PRs and issues.
 "Drive this repo" starts a watch for every eligible epic in the tracker.
 "Drive union-mapping" watches one epic until it finishes or the user
 stops the watch. Follow PRs and tracking issues in this chat and delegate
-coding assignments to workers when available.
+coding assignments to workers when available. Drive from the chat that
+dispatches workers, so every worker is one the user can see from it.
 
 For a first epic, lead the first chat update with what the team can ship.
 For example, "I can turn your SDK change into a spec PR. Merging it lets
@@ -142,11 +143,16 @@ including event wakes and status retries. Resume with the same cursors.
    or a worker's report of repeated local work, follow
    [Measure and fix repeated build work](references/build-savings.md).
    Successful builds can spend the same unnecessary time on every run.
-   Use the returned `assignments` for task pickup. For each new `attempt`,
-   hand the assignment to one available subagent in its own worktree when
-   delegation is enabled, or execute it yourself. Keep the attempt ID with
-   its worker. A later pass can return the same attempt while work is in
-   flight. Check on that worker before dispatching again.
+   Use the returned `assignments` for task pickup. Dispatch every new
+   `attempt` from a pass at once, each to its own worker in its own
+   worktree. Give each one a worker session that the user can open, follow
+   and message, and that reports back to this chat, such as a separate
+   chat or a tracked work item. When the host offers other machines or
+   crews, place workers there first and keep this machine for what they
+   can't take. Use a hidden helper such as a subagent only when the host
+   has no such session, or execute the assignment yourself. Keep the
+   attempt ID with its worker. A later pass can return the same attempt
+   while work is in flight. Check on that worker before dispatching again.
 2. For `repair` on a claim this session owns, send the row's `feedback`,
    `phase.head` and `pullUrl` to its worker. Open each failed check or
    review at its listed `head`. Push the repair to that PR. For
@@ -154,8 +160,8 @@ including event wakes and status retries. Resume with the same cursors.
    session owns, have its worker update the existing PR against its
    destination base and rerun checks. This phase can arrive without an
    assignment. Advance again after the worker pushes.
-3. For each entry in `reviews`, start a new subagent to follow **Review one
-   lens**. Never give the entry to the task's writer or to the agent named
+3. For each entry in `reviews`, start a new worker session, chosen as in
+   step 1, to follow **Review one lens**. Never give the entry to the task's writer or to the agent named
    by its `writer` login and session. Keep the entry `id` with that
    reviewer. A later pass can return the same `id` while it works. Check
    on that reviewer before dispatching again. A `changes` verdict comes
