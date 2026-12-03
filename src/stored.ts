@@ -136,6 +136,7 @@ export const claimShape: Shape = {
   attempt: "id",
   start: "id",
   text: "id",
+  branch: "id",
 };
 export const epicShape: Shape = {
   version: "number",
