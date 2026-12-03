@@ -50,6 +50,7 @@ const repair: Shape = {
   at: "time",
   attempt: "id",
   sent: "boolean",
+  closed: "time",
 };
 const phase: Shape = {
   kind: "id",

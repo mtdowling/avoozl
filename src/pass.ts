@@ -1588,6 +1588,47 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        // CS6.1-CS6.3: a steering round holds landing until the PR head moves
+        // or a lookup shows the run ended its turn or is gone. A closed round
+        // never holds again.
+        const steered = Object.values(attempt.repairs ?? {})
+          .filter((r) => r.sources?.some((s) => s.kind === "comment"))
+          .sort((x, y) => x.at.localeCompare(y.at))
+          .at(-1);
+        if (steered && !steered.closed && steered.head === pull.head) {
+          const reply = runnerReply();
+          if (
+            steered.sent !== false &&
+            (reply?.state === "not-started" || reply?.wait === "human")
+          ) {
+            if (canWrite) {
+              steered.closed = now;
+              flush();
+            }
+          } else {
+            feedback = steered.sources;
+            if (steered.sent === false)
+              row(
+                "repair-failed",
+                driver,
+                steered.detail ??
+                  detail ??
+                  `Inspect the unacknowledged steering round for ${pull.url}.`,
+                pull.head,
+              );
+            // CS6.4: the held row is `repair` and names the PR.
+            else
+              row(
+                "repair",
+                attempt.host === "local"
+                  ? holder
+                  : (attempt.run ?? attempt.session),
+                `Landing of ${pull.url} waits for the worker to push for the steering or end its turn.`,
+                pull.head,
+              );
+            continue;
+          }
+        }
         if (
           dest.landing === "human" ||
           (attempt.host === "local" &&
