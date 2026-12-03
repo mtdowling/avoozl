@@ -10,6 +10,7 @@ import {
 import { specsPath } from "./spec/specs-path.ts";
 import { linkedReader, waitsOf } from "./spec/order.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
+import { branchDiagnostics } from "./branch.ts";
 
 export type Diagnostic = {
   spec: string;
@@ -99,6 +100,7 @@ export function validate(root: string, name: string): Plan {
     else if (f.places?.[0] !== expected)
       at("spec.misplaced", `Move ${f.name} to ${prefix}/${expected}.`);
   }
+  plan.diagnostics.push(...branchDiagnostics(root, plan));
   return plan;
 }
 export function epicRoots(folders: SpecFolder[]) {

@@ -1,4 +1,5 @@
 import { RateLimited } from "./poll-cache.ts";
+import { branchName } from "./branch.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
@@ -766,7 +767,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         flush();
       }
       if (!attempt) {
-        const branch = `avoozl/${t.spec}/${t.key ?? t.id}`,
+        const branch = branchName(dest, t.spec, t.key ?? t.id, c.login),
           prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
           existingHead = hub.ref(dest.repository, branch),
           lease = recordedLease(hub, dest.repository, prefix),

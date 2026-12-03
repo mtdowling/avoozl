@@ -94,6 +94,7 @@ export const taskShape: Shape = {
         shareTaskText: "boolean",
         publishedHeads: ["id"],
         publication: "id",
+        branch: "id",
       },
       prerequisites: [evidence],
       existingHead: "id",

@@ -12,6 +12,12 @@ export interface Destination {
   shareTaskText: boolean;
   publishedHeads: string[];
   publication: "human" | "auto";
+  /**
+   * IS8.1: the task branch template, using `{spec}`, `{task}` and
+   * `{login}`. Omitted means `avoozl/{spec}/{task}`.
+   * shortcut: is-branch adds its validation and assignment expansion.
+   */
+  branch?: string;
 }
 export interface Policy {
   progress: "worker" | "pull";
@@ -62,13 +68,16 @@ function integer(v: unknown, min: number) {
     throw Error(`Expected a policy integer of at least ${min}.`);
   return v;
 }
+/** Whether `v` is a branch name Git accepts, within a safe character set. */
+export function isBranch(v: unknown): v is string {
+  return (
+    typeof v === "string" &&
+    /^[a-z\d][a-z\d._/-]*$/i.test(v) &&
+    !/\.\.|\/\.|\/\/|\.lock(?:\/|$)|[/.]$/.test(v)
+  );
+}
 function branch(v: unknown) {
-  if (
-    typeof v !== "string" ||
-    !/^[a-z\d][a-z\d._/-]*$/i.test(v) ||
-    /\.\.|\/\.|\/\/|\.lock(?:\/|$)|[/.]$/.test(v)
-  )
-    throw Error("Invalid branch in toolkit policy.");
+  if (!isBranch(v)) throw Error("Invalid branch in toolkit policy.");
   return v;
 }
 function destination(v: Record<string, unknown>): Destination {
@@ -118,6 +127,7 @@ function destination(v: Record<string, unknown>): Destination {
     reviews,
     landing,
     method,
+    ...(typeof v.branch === "string" ? { branch: v.branch } : {}),
   };
 }
 export function policy(input: unknown): Policy {
