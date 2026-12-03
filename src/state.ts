@@ -90,6 +90,8 @@ export interface Attempt {
   conflicts?: Record<string, string>;
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
+  /** CS7.5: when a resume asked for a new attempt on this claim. */
+  restart?: string;
 }
 export interface Phase {
   kind: string;
@@ -113,6 +115,10 @@ export interface TaskState {
   finished?: Evidence;
   /** CS3.2: the highest comment ID a pass handled on each task PR, by number. */
   handled?: Record<string, number>;
+  /** CS7: the `stop` comment holding this task, and when its worker was told. */
+  stopped?: { comment: number; url: string; at: string; sent?: string };
+  /** CS7.1: the comment ID of the last `resume` that undid a stop. */
+  resumed?: number;
 }
 export interface Journal {
   version: 1;
