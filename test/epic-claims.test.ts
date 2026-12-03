@@ -1,0 +1,909 @@
+import { integrate } from "../src/integration.ts";
+import { handoff } from "../src/handoff.ts";
+import { claimTask, claimedText, taskText } from "../src/claims.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GitHub, type PullFact } from "../src/github.ts";
+import { compile, revision } from "../src/plan.ts";
+import { policy, target } from "../src/policy.ts";
+import { runPass, type Context } from "../src/pass.ts";
+import { parseState } from "../src/state.ts";
+import type { Destination } from "../src/policy.ts";
+import {
+  slug,
+  now,
+  markdown,
+  folder,
+  settings,
+  Forge,
+  setup,
+  pull,
+  branch,
+} from "./epic-fixtures.ts";
+
+test("a second harness recovers an issue, respects the active claim and releases parallel tasks after a missed merge", () => {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    publicationTask: "release",
+    integrations: {
+      sdk: {
+        ...settings.repositories.sdk,
+        base: "stable",
+        checks: ["ci"],
+        landing: "human",
+      },
+    },
+  };
+  hub.lostIssue = true;
+  assert.throws(() => runPass(c, true), /lost issue/);
+  const first = runPass(c, true);
+  assert.deepEqual(
+    first.assignments.map((a) => a.task),
+    ["design"],
+  );
+  assert.equal(hub.tickets.length, 2);
+  assert.equal(first.publication?.authorized, false);
+  const other = { ...c, session: "two" };
+  assert.deepEqual(runPass(other, true).assignments, []);
+  hub.tickets[1].state = "closed";
+  assert.equal(runPass(other, false).rows[1].phase.kind, "prerequisites");
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      merged: now,
+      contained: true,
+      commit: "merged-design",
+      missing: ["test"],
+    }),
+  );
+  assert.equal(runPass(other, true).rows[0].phase.kind, "conflict");
+  hub.pulls.get(branch("design"))!.missing = [];
+  const next = runPass(other, true);
+  assert.deepEqual(
+    next.assignments.map((a) => a.task),
+    ["generate", "fixtures"],
+  );
+  assert.equal(next.assignments[0].prerequisites[0].commit, "merged-design");
+  for (const a of next.assignments) hub.pulls.set(a.branch, pull(a.task));
+  hub.branches.set("stable", "stable-base");
+  const finalPull = pull("integrate", { head: "base", missing: ["ci"] });
+  hub.pulls.set("main", finalPull);
+  runPass(other, true);
+  assert.equal(runPass(other, true).waits[0].phase.kind, "checks");
+  const overdue = runPass({ ...other, now: "2026-01-01T13:00:00.000Z" }, true);
+  assert.equal(overdue.waits[0].notice, "checks stalled");
+  assert.match(hub.notices[0].body, /integrate test\/sdk:stable/);
+  Object.assign(finalPull, {
+    missing: [],
+    contained: true,
+    merged: now,
+    commit: "integrated",
+  });
+  assert.equal(runPass(other, true).rows.at(-1)?.phase.kind, "manual");
+  c.plan.tasks.at(-1)!.checked = true;
+  c.manual.release = {
+    task: "release",
+    repository: slug,
+    url: `https://github.com/${slug}/pull/12`,
+    head: "sign",
+    commit: "sign",
+    at: "2025-12-31T12:00:00Z",
+  };
+  const premature = runPass(c, true);
+  assert.equal(premature.publication?.authorized, false);
+  assert.equal(premature.rows.at(-1)?.phase.kind, "manual");
+  c.manual.release.at = now;
+  assert.equal(runPass(c, true).done, true);
+  assert.ok(hub.tickets.every((t) => t.state === "closed"));
+  assert.equal(runPass(c, false).done, true);
+});
+
+test("lost dispatch is looked up and bound once; a lease timeout cannot replace the run", () => {
+  const { c } = setup();
+  let count = 0;
+  delete c.session;
+  c.worker = {
+    call(op) {
+      if (op === "dispatch") {
+        count++;
+        throw Error("lost dispatch reply");
+      }
+      return { state: "accepted", id: "original" };
+    },
+  };
+  assert.equal(runPass(c, true).rows[0].phase.kind, "dispatch-unknown");
+  c.now = "2026-01-03T12:00:00.000Z";
+  assert.equal(runPass(c, true).rows[0].phase.kind, "running");
+  assert.equal(count, 1);
+  assert.equal(c.ledger.read().state.tasks.design.attempt?.run, "original");
+});
+
+test("handoff recovers a checked legacy task after its claim branch was cleaned up", () => {
+  const { c, hub } = setup();
+  c.plan.tasks[0].checked = true;
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { merged: now, contained: true, commit: "landed" }),
+  );
+  const pass = runPass(c, true);
+  assert.equal(pass.rows[0].artifact?.commit, "landed");
+  assert.ok(
+    pass.assignments.every((a) => a.prerequisites[0].commit === "landed"),
+  );
+  assert.equal(hub.ref(slug, branch("design")), null);
+});
+
+test("a claim whose PR merged before a policy change is verified under the current policy", () => {
+  const claimed = () => {
+    const { c, hub } = setup();
+    assert.deepEqual(
+      runPass(c, true).assignments.map((a) => a.task),
+      ["design"],
+    );
+    // The fixture PR has no approving review, so only reviews: 0 verifies it.
+    const observe = hub.observe.bind(hub);
+    hub.observe = (d, b, start, binding) => {
+      const p = observe(d, b, start, binding);
+      return p && { ...p, reviewed: d.reviews === 0 };
+    };
+    const changed = (design: Partial<Destination>) => ({
+      ...c,
+      policy: { ...settings, tasks: { design } },
+    });
+    return { c, hub, changed };
+  };
+  const landed = (over: Partial<PullFact> = {}) =>
+    pull("design", {
+      merged: now,
+      contained: true,
+      commit: "merged-design",
+      open: false,
+      ...over,
+    });
+  const reconcile = "Reconcile the changed assignment with its existing claim.";
+
+  // Merged PR, then the policy dropped the review: recorded as landed, dependents released.
+  {
+    const { c, hub, changed } = claimed();
+    hub.pulls.set(branch("design"), landed());
+    assert.equal(runPass(c, false).rows[0].phase.kind, "conflict");
+    assertLanded(c, changed({ landing: "auto", method: "squash" }));
+  }
+  // Deleted claim branch: the merged PR is still found by its head name.
+  {
+    const { c, hub, changed } = claimed();
+    hub.branches.delete(branch("design"));
+    hub.pulls.set(branch("design"), landed());
+    const pass = runPass(changed({ landing: "auto" }), true);
+    assert.equal(pass.rows[0].phase.kind, "done");
+    assert.equal(pass.rows[0].artifact?.commit, "merged-design");
+    assert.equal(
+      c.ledger.read().state.tasks.design.finished?.commit,
+      "merged-design",
+    );
+  }
+  // Merged PR that fails the current checks is not recorded as landed.
+  {
+    const { c, hub, changed } = claimed();
+    hub.pulls.set(branch("design"), landed({ failed: ["test"] }));
+    const pass = runPass(changed({ landing: "auto" }), true);
+    assert.equal(pass.rows[0].phase.kind, "conflict");
+    assert.equal(pass.rows[0].artifact, undefined);
+    assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  }
+  // No PR, an open PR, or a merged PR on another repository still waits for reconciliation.
+  {
+    const { hub, changed } = claimed();
+    const current = changed({ landing: "auto" });
+    assert.equal(runPass(current, true).rows[0].phase.next, reconcile);
+    hub.pulls.set(branch("design"), pull("design"));
+    assert.equal(runPass(current, true).rows[0].phase.next, reconcile);
+    hub.pulls.set(branch("design"), landed());
+    const moved = changed({
+      landing: "auto",
+      repository: "test/other",
+      shareTaskText: true,
+    });
+    assert.equal(runPass(moved, true).rows[0].phase.next, reconcile);
+  }
+});
+
+test("a claim whose branch was deleted after its PR merged is recovered from its lease", () => {
+  const release =
+    "Inspect the existing claim and obtain an explicit release from its owner.";
+  // The journal lost the claim; only its lease remains and its branch is gone.
+  const orphan = (over: { title?: string; squash?: boolean } = {}) => {
+    const { c, hub } = setup();
+    const design = c.plan.tasks[0];
+    hub.commits.set("lease-1", {
+      sha: "lease-1",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: [
+        "Lease mapping/design generation 1",
+        "",
+        "Start: base",
+        `Task: ${over.title ?? design.title}`,
+        ...design.acceptance.map((v) => `Done: ${v}`),
+      ].join("\n"),
+    });
+    hub.branches.set("avoozl-lease/mapping/design/1", "lease-1");
+    if (over.squash)
+      c.policy = { ...settings, tasks: { design: { method: "squash" } } };
+    return { c, hub };
+  };
+  const landed = landedPull;
+  const kind = (c: Context) => runPass(c, true).rows[0].phase;
+
+  // A verified merged PR lands the task and releases its dependents.
+  {
+    const { c, hub } = orphan();
+    hub.pulls.set(branch("design"), landed());
+    assertLanded(c);
+  }
+  // A squash merge whose head missed the base verifies by its merge commit's checks.
+  {
+    const { c, hub } = orphan({ squash: true });
+    hub.pulls.set(branch("design"), landed({ incorporated: false }));
+    hub.pushed.set("merged-design", { failed: [], missing: [] });
+    const pass = runPass(c, true);
+    assert.equal(pass.rows[0].phase.kind, "done");
+    assert.deepEqual(
+      pass.rows[0].artifact?.checks?.map((x) => x.head),
+      ["merged-design"],
+    );
+  }
+  // The same squash merge with a failed or missing check on its merge commit does not.
+  for (const result of [
+    { failed: ["test"], missing: [] },
+    { failed: [], missing: ["test"] },
+  ]) {
+    const { c, hub } = orphan({ squash: true });
+    hub.pulls.set(branch("design"), landed({ incorporated: false }));
+    hub.pushed.set("merged-design", result);
+    assert.equal(kind(c).next, release);
+    assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  }
+  // A merge-method destination keeps requiring the base update.
+  {
+    const { c, hub } = orphan();
+    hub.pulls.set(branch("design"), landed({ incorporated: false }));
+    hub.pushed.set("merged-design", { failed: [], missing: [] });
+    assert.equal(kind(c).next, release);
+  }
+  // A merged head that does not extend the lease start, or adds nothing to it.
+  for (const head of ["unrelated", "base"]) {
+    const { c, hub } = orphan({ squash: true });
+    hub.unrelated.add("unrelated");
+    hub.pulls.set(branch("design"), landed({ head, incorporated: false }));
+    hub.pushed.set("merged-design", { failed: [], missing: [] });
+    assert.equal(kind(c).next, release);
+  }
+  // A failed PR check, a lease for other task text, no PR, or a closed unmerged PR still needs a release.
+  {
+    const { c, hub } = orphan();
+    hub.pulls.set(branch("design"), landed({ failed: ["test"] }));
+    assert.equal(kind(c).next, release);
+  }
+  {
+    const { c, hub } = orphan({ title: "Another task" });
+    hub.pulls.set(branch("design"), landed());
+    assert.equal(kind(c).next, release);
+  }
+  {
+    const { c, hub } = orphan();
+    assert.equal(kind(c).next, release);
+    hub.pulls.set(branch("design"), pull("design", { open: false }));
+    assert.equal(kind(c).next, release);
+    assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  }
+});
+
+test("a bound claim's squash merge that missed the base verifies by its merge commit's checks", () => {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    tasks: { design: { method: "squash", landing: "auto" } },
+  };
+  runPass(c, true);
+  const pr = landedPull({ incorporated: false });
+  hub.pulls.set(branch("design"), pr);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "conflict");
+  hub.pushed.set("merged-design", { failed: [], missing: [] });
+  assert.equal(runPass(c, true).rows[0].phase.kind, "done");
+});
+
+/** The design task landed as merged-design and released its dependents. */
+function assertLanded(c: Context, current = c) {
+  const pass = runPass(current, true);
+  assert.equal(pass.rows[0].phase.kind, "done");
+  assert.equal(pass.rows[0].artifact?.commit, "merged-design");
+  assert.deepEqual(
+    pass.assignments.map((a) => a.task),
+    ["generate", "fixtures"],
+  );
+  assert.equal(
+    c.ledger.read().state.tasks.design.finished?.commit,
+    "merged-design",
+  );
+  assert.equal(runPass(current, false).rows[0].phase.kind, "done");
+}
+
+function landedPull(over: Partial<PullFact> = {}) {
+  return pull("design", {
+    merged: now,
+    contained: true,
+    commit: "merged-design",
+    open: false,
+    ...over,
+  });
+}
+
+test("resume ignores a landed task's leftover lease but not a live foreign one", () => {
+  const leftover = (hub: Forge) => {
+    hub.commits.set("lease-1", {
+      sha: "lease-1",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: "Lease mapping/design generation 1\n\nStart: base",
+    });
+    hub.branches.set("avoozl-lease/mapping/design/1", "lease-1");
+  };
+  // The landed task's unreleased lease from another holder does not block.
+  {
+    const { c, hub } = setup();
+    c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+    runPass(c, true);
+    hub.pulls.set(branch("design"), landedPull());
+    assertLanded(c);
+    // A pre-IS4 claim: only the lease records it, and the journal holds none.
+    const design = c.ledger.read().state.tasks.design;
+    hub.comments = hub.comments.filter(
+      (m) => !(m.issue === design.issue && m.body.includes("avoozl:claim")),
+    );
+    const snap = c.ledger.read(),
+      state = structuredClone(snap.state);
+    delete state.tasks.design.attempt;
+    c.ledger.save(snap, state);
+    leftover(hub);
+    handoff(c, "pause");
+    const row = handoff(c, "resume").tasks[0];
+    assert.equal(row.lease?.released, false);
+    assert.equal(row.foreign, false);
+    assert.equal(c.ledger.read().state.paused, false);
+  }
+  // The same lease on a task that has not landed still blocks.
+  {
+    const { c, hub } = setup();
+    runPass({ ...c, session: undefined }, true);
+    leftover(hub);
+    handoff(c, "pause");
+    assert.throws(() => handoff(c, "resume"), /foreign leases/);
+    assert.equal(c.ledger.read().state.paused, true);
+  }
+});
+
+test("a spec revision keeps landed tasks done and claims whose own task text is unchanged", () => {
+  const reconcile = "Reconcile the changed assignment with its existing claim.";
+  // The owner merges a new spec revision that rewrites one task line.
+  const revise = (c: Context, from: string, to: string) => {
+    const next = {
+      ...folder,
+      files: { "mapping.md": markdown.replace(from, to) },
+    };
+    assert.notEqual(revision(next), revision(folder));
+    return {
+      ...c,
+      plan: compile(next.name, [next]),
+      approvals: {
+        mapping: {
+          ...c.approvals.mapping!,
+          sha: "revised",
+          revision: revision(next),
+        },
+      },
+    };
+  };
+  const row = (p: ReturnType<typeof runPass>, id: string) =>
+    p.rows.find((r) => r.task === id)!;
+
+  // A landed task stays done even when the revision rewrites its own text,
+  // and the in-flight claims of unchanged tasks are kept.
+  {
+    const { c, hub } = setup();
+    c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+    runPass(c, true);
+    hub.pulls.set(branch("design"), landedPull());
+    assertLanded(c);
+    const claimed = c.ledger.read().state.tasks.generate.attempt!;
+    const later = revise(c, "Review the mapping.", "Review it twice.");
+    for (const write of [true, false]) {
+      const pass = runPass(later, write);
+      assert.equal(row(pass, "design").phase.kind, "done");
+      assert.equal(row(pass, "design").artifact?.commit, "merged-design");
+      assert.notEqual(row(pass, "generate").phase.next, reconcile);
+      assert.equal(
+        row(pass, "generate").claim?.attempt,
+        claimed.assignment.attempt,
+      );
+    }
+    assert.equal(
+      c.ledger.read().state.tasks.design.finished?.commit,
+      "merged-design",
+    );
+  }
+  // An in-flight claim whose own text is unchanged keeps its claim.
+  {
+    const { c } = setup();
+    runPass(c, true);
+    const claimed = c.ledger.read().state.tasks.design.attempt!;
+    const later = revise(c, "Fixtures compile.", "Fixtures compile on CI.");
+    const pass = runPass(later, true);
+    assert.notEqual(row(pass, "design").phase.kind, "approval");
+    assert.equal(
+      row(pass, "design").claim?.attempt,
+      claimed.assignment.attempt,
+    );
+    assert.equal(
+      c.ledger.read().state.tasks.design.attempt?.assignment.attempt,
+      claimed.assignment.attempt,
+    );
+    // The same claim moved to another repository is still reconciled.
+    const moved = {
+      ...later,
+      policy: {
+        ...settings,
+        tasks: { design: { repository: "test/other", shareTaskText: true } },
+      },
+    };
+    assert.equal(row(runPass(moved, true), "design").phase.next, reconcile);
+  }
+  // An in-flight claim whose own text changed is reconciled first.
+  {
+    const { c } = setup();
+    runPass(c, true);
+    const later = revise(c, "Review the mapping.", "Review it twice.");
+    assert.equal(row(runPass(later, true), "design").phase.next, reconcile);
+    assert.ok(c.ledger.read().state.tasks.design.attempt);
+  }
+  // A claim made under a lease ref compares the task text its lease records.
+  for (const [from, to, kept] of [
+    ["Fixtures compile.", "Fixtures compile on CI.", true],
+    ["Review the mapping.", "Review it twice.", false],
+  ] as const) {
+    const { c, hub } = setup();
+    const design = c.plan.tasks[0];
+    runPass(c, true);
+    const lease = "avoozl-lease/mapping/design/1";
+    hub.commits.set("lease-1", {
+      sha: "lease-1",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: [
+        "Lease mapping/design generation 1",
+        "",
+        "Start: base",
+        `Task: ${design.title}`,
+        ...design.acceptance.map((v) => `Done: ${v}`),
+      ].join("\n"),
+    });
+    hub.branches.set(lease, "lease-1");
+    hub.comments = hub.comments.filter((m) => !m.body.includes("avoozl:claim"));
+    const snap = c.ledger.read(),
+      legacy = structuredClone(snap.state),
+      attempt = legacy.tasks.design.attempt!;
+    delete attempt.claim;
+    delete attempt.assignment.generation;
+    attempt.assignment.lease = lease;
+    attempt.leaseSha = "lease-1";
+    c.ledger.save(snap, legacy);
+    const next = row(runPass(revise(c, from, to), true), "design").phase;
+    assert.equal(next.next === reconcile, !kept);
+    if (kept) assert.notEqual(next.kind, "conflict");
+    if (kept) continue;
+    // Its owner releases the lease with no task branch, once, and the
+    // changed task is claimed again for its new text.
+    const later = revise(c, from, to);
+    hub.branches.delete(branch("design"));
+    handoff(later, "pause");
+    const freed = handoff(later, "release").tasks[0];
+    assert.equal(freed.lease?.released, true);
+    const released = hub.ref("", lease);
+    assert.notEqual(released, "lease-1");
+    assert.equal(handoff(later, "release").tasks[0].lease?.released, true);
+    assert.equal(hub.ref("", lease), released);
+    handoff(later, "resume");
+    const again = row(runPass(later, true), "design");
+    assert.notEqual(again.phase.kind, "approval");
+    assert.notEqual(again.claim?.attempt, attempt.assignment.attempt);
+    assert.equal(
+      claimedText(hub, "", c.ledger.read().state.tasks.design.attempt!),
+      taskText(later.plan.tasks[0]),
+    );
+  }
+});
+
+test("explicit non-start allows one retry after ten minutes and never restarts on unknown", () => {
+  const { c } = setup();
+  delete c.session;
+  let sends = 0;
+  let lookup: "unknown" | "not-started" = "unknown";
+  c.worker = {
+    call(op) {
+      if (op === "dispatch") {
+        sends++;
+        return { state: "unknown" };
+      }
+      return { state: lookup };
+    },
+  };
+  runPass(c, true);
+  c.now = "2026-01-01T12:10:00Z";
+  runPass(c, true);
+  assert.equal(sends, 1);
+  lookup = "not-started";
+  runPass(c, true);
+  assert.equal(sends, 2);
+  c.now = "2026-01-01T14:10:00Z";
+  runPass(c, true);
+  assert.equal(sends, 2);
+});
+
+test("a paused local session releases the recorded lease and the next owner resumes the same branch", () => {
+  const { c, hub } = setup();
+  const a = runPass(c, true).assignments[0];
+  hub.branches.set(a.branch, "base");
+  handoff(c, "pause");
+  assert.deepEqual(runPass({ ...c, session: "other" }, true).assignments, []);
+  assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
+  hub.tickets[0].assignees = [{ login: "other" }];
+  hub.tickets[0].labels = [{ name: "avoozl:stopped" }];
+  assert.throws(() => handoff(c, "resume"), /stop labels/);
+  hub.tickets[0].labels = [];
+  handoff(c, "resume");
+  const next = runPass({ ...c, login: "other", session: "other" }, true)
+    .assignments[0];
+  assert.equal(next.branch, a.branch);
+  assert.equal(next.start, a.start);
+  assert.notEqual(next.attempt, a.attempt);
+  // IS5.3: the release names generation 1 and the next claim takes 2, both
+  // on the spec issue.
+  assert.equal(next.generation, 2);
+  assert.equal(next.lease, undefined);
+  assert.equal(hub.claimComments(next.issue).length, 0);
+  assert.deepEqual(
+    hub
+      .claimComments(next.specIssue)
+      .map((m) => parseState<{ generation: number }>(m.body, "claim")),
+    [
+      {
+        task: "design",
+        generation: 1,
+        session: "one",
+        attempt: a.attempt,
+        start: a.start,
+        text: taskText(a),
+      },
+      {
+        task: "design",
+        generation: 2,
+        session: "other",
+        attempt: next.attempt,
+        start: a.start,
+        text: taskText(a),
+      },
+    ],
+  );
+  assert.equal(
+    hub.comments.filter((m) => m.body.includes("<!-- avoozl:release ")).length,
+    1,
+  );
+});
+
+test("a re-claimed task ignores the earlier claim's merged PR on the same branch", () => {
+  const { c, hub } = setup();
+  const a = runPass(c, true).assignments[0];
+  // Generation 1 merged its PR, then its branch was deleted and released.
+  hub.unrelated.add("old-head");
+  hub.pulls.set(a.branch, landedPull({ head: "old-head" }));
+  hub.branches.delete(a.branch);
+  handoff(c, "pause");
+  assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
+  handoff(c, "resume");
+  const report = runPass(c, true);
+  const row = report.rows.find((r) => r.task === "design")!;
+  assert.notEqual(row.phase.kind, "conflict");
+  assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  const [next] = report.assignments;
+  assert.equal(next.task, "design");
+  assert.equal(next.branch, a.branch);
+  assert.equal(next.start, "base");
+  assert.equal(hub.ref(slug, a.branch), "base");
+  assert.equal(next.generation, 2);
+  // The new claim's own PR is still found.
+  hub.pulls.set(a.branch, pull("design", { head: "new-head" }));
+  const found = runPass(c, true).rows.find((r) => r.task === "design")!;
+  assert.equal(found.phase.head, "new-head");
+  assert.equal(found.pullUrl, `https://github.com/${slug}/pull/11`);
+});
+
+test("GitHub.observe skips a PR on the branch whose head does not extend the claim start", () => {
+  const dest = target(settings, "design", "sdk");
+  const pr = (number: number, sha: string, merged: boolean) => ({
+    number,
+    state: merged ? "closed" : "open",
+    draft: false,
+    merged,
+    merged_at: merged ? now : null,
+    merge_commit_sha: merged ? `merge-${number}` : null,
+    head: { ref: "task", sha, repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    created_at: now,
+    user: { login: "worker" },
+    merged_by: null,
+    html_url: `https://github.com/${slug}/pull/${number}`,
+    requested_reviewers: [],
+  });
+  class Api extends GitHub {
+    pulls = [pr(1, "old-head", true), pr(2, "new-head", false)];
+    override list<T>(endpoint: string): T[] {
+      return (endpoint.includes("/pulls?") ? this.pulls : []) as T[];
+    }
+    override api<T>(endpoint: string): T {
+      const n = Number(endpoint.match(/pulls\/(\d+)$/)?.[1]);
+      if (n) return this.pulls.find((p) => p.number === n) as T;
+      if (endpoint.includes("/compare/"))
+        return {
+          status: endpoint.endsWith("...new-head") ? "ahead" : "diverged",
+        } as T;
+      throw Error(`Unexpected ${endpoint}`);
+    }
+    override ref() {
+      return "start";
+    }
+    override commit(_repo: string, sha: string) {
+      return { sha, tree: { sha: "tree" }, parents: [], message: "" };
+    }
+    override checks() {
+      return {
+        runs: [],
+        statuses: [],
+        sources: [],
+        checkEvidence: [],
+        missing: [],
+        failed: [],
+      };
+    }
+  }
+  const hub = new Api();
+  assert.equal(hub.observe(dest, "task", "start")?.number, 2);
+  hub.pulls = [hub.pulls[0]];
+  assert.equal(hub.observe(dest, "task", "start"), null);
+  // A lookup that is not for a claim still finds it.
+  assert.equal(
+    hub.observe(dest, "task", "start", undefined, slug, false)?.number,
+    1,
+  );
+});
+
+test("two sessions claiming one task at once leave one claim comment on the spec issue", () => {
+  const { c, hub } = setup();
+  const [mine] = runPass(c, true).assignments;
+  assert.equal(mine.task, "design");
+  assert.equal(mine.generation, 1);
+  // Another session read the issue before this claim and posted its own
+  // claim for generation 1 just after it, so it stands down.
+  const rival = { ...mine, attempt: "rival" };
+  hub.post(
+    mine.specIssue,
+    `<!-- avoozl:claim ${JSON.stringify({ task: "design", generation: 1, session: "two", attempt: "rival" })} -->`,
+  );
+  const lost = claimTask(hub, slug, rival, "driver", "two");
+  assert.ok("holder" in lost && lost.holder.attempt === mine.attempt);
+  assert.equal(hub.claimComments(mine.issue).length, 0);
+  assert.deepEqual(
+    hub.claimComments(mine.specIssue).map((m) => parseState(m.body, "claim")),
+    [
+      {
+        task: "design",
+        generation: 1,
+        session: "one",
+        attempt: mine.attempt,
+        start: mine.start,
+        text: taskText(mine),
+      },
+    ],
+  );
+  assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
+});
+
+test("two sessions claiming different tasks of one spec each hold a claim", () => {
+  const { c, hub } = setup();
+  const [mine] = runPass(c, true).assignments;
+  // IS5.2: generations count per task, so another task's generation 1 on
+  // the same spec issue is its own claim.
+  const other = { ...mine, task: "generate", attempt: "other-task" };
+  const won = claimTask(hub, slug, other, "bob", "two");
+  assert.ok("claim" in won && won.claim.generation === 1);
+  assert.deepEqual(
+    hub
+      .claimComments(mine.specIssue)
+      .map((m) => parseState<{ task: string }>(m.body, "claim")?.task),
+    ["design", "generate"],
+  );
+  assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
+  assert.equal(
+    runPass(c, true).rows.find((r) => r.task === "design")!.phase.kind,
+    "running",
+  );
+});
+
+test("a session whose claim lands second deletes it and gets no assignment", () => {
+  const { c, hub } = setup();
+  // Another session posts its claim for generation 1 just before this one.
+  hub.beforeComment = (body) => {
+    if (!body.includes("<!-- avoozl:claim ")) return;
+    hub.beforeComment = undefined;
+    hub.post(
+      c.ledger.read().state.specIssues.mapping.number!,
+      `<!-- avoozl:claim ${JSON.stringify({ task: "design", generation: 1, session: "two", attempt: "rival" })} -->`,
+      "bob",
+    );
+  };
+  const report = runPass(c, true);
+  assert.deepEqual(report.assignments, []);
+  const design = report.rows.find((r) => r.task === "design")!;
+  assert.equal(design.phase.kind, "conflict");
+  assert.equal(design.claim, undefined);
+  const state = c.ledger.read().state;
+  assert.equal(state.tasks.design.attempt, undefined);
+  assert.deepEqual(
+    hub
+      .claimComments(state.specIssues.mapping.number)
+      .map((m) => parseState<{ attempt: string }>(m.body, "claim")?.attempt),
+    ["rival"],
+  );
+  assert.deepEqual(runPass(c, true).assignments, []);
+});
+
+test("a PR on a superseded claim generation doesn't land and no pass creates a lease ref", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const [work] = runPass(c, true).assignments;
+  const pr = pull(work.task);
+  hub.pulls.set(work.branch, pr);
+  // The holder released generation 1 and another session took generation 2.
+  hub.post(
+    work.specIssue,
+    `<!-- avoozl:release ${JSON.stringify({ task: work.task, generation: 1 })} -->`,
+  );
+  hub.post(
+    work.specIssue,
+    `<!-- avoozl:claim ${JSON.stringify({ task: work.task, generation: 2, session: "two", attempt: "next" })} -->`,
+  );
+  const row = runPass(c, true).rows.find((r) => r.task === work.task)!;
+  assert.equal(row.phase.kind, "conflict");
+  assert.equal(pr.merged, null);
+  assert.deepEqual(
+    [...hub.branches.keys()].filter((b) => b.startsWith("avoozl-lease/")),
+    [],
+  );
+});
+
+test("a claim posted on the task issue before IS5 still holds and lands", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const [work] = runPass(c, true).assignments;
+  // Rewrite the claim into its pre-IS5 form: on the task issue, no task.
+  const claim = hub.claimComments(work.specIssue)[0];
+  claim.issue = work.issue;
+  claim.body = claim.body.replace(/"task":"[^"]*",/, "");
+  const pr = pull(work.task);
+  hub.pulls.set(work.branch, pr);
+  const land = { ...c, land: work.task };
+  const rival = hub.post(
+    work.issue,
+    `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
+  );
+  // A spec issue claim for another task never counts for this one.
+  hub.post(
+    work.specIssue,
+    `<!-- avoozl:release ${JSON.stringify({ task: "generate", generation: 1 })} -->`,
+  );
+  assert.equal(
+    runPass(land, true).rows.find((r) => r.task === work.task)!.claim
+      ?.generation,
+    1,
+  );
+  assert.ok(pr.merged);
+  assert.ok(hub.comments.includes(rival));
+});
+
+test("a claim made under a lease ref still verifies and lands, and a newer lease stops it", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const [work] = runPass(c, true).assignments;
+  // Rewrite the claim into its pre-IS4 form: a lease ref and no comment.
+  const lease = `avoozl-lease/mapping/${work.task}/1`;
+  hub.commits.set("lease-1", {
+    sha: "lease-1",
+    tree: { sha: "tree" },
+    parents: [{ sha: "base" }],
+    message: `Lease mapping/${work.task} generation 1`,
+  });
+  hub.branches.set(lease, "lease-1");
+  hub.comments = hub.comments.filter((m) => !m.body.includes("avoozl:claim"));
+  const snap = c.ledger.read(),
+    legacy = structuredClone(snap.state),
+    attempt = legacy.tasks[work.task].attempt!;
+  delete attempt.claim;
+  delete attempt.assignment.generation;
+  attempt.assignment.lease = lease;
+  attempt.leaseSha = "lease-1";
+  c.ledger.save(snap, legacy);
+  const pr = pull(work.task);
+  hub.pulls.set(work.branch, pr);
+  const land = { ...c, land: work.task };
+  hub.branches.set(`avoozl-lease/mapping/${work.task}/2`, "lease-1");
+  assert.equal(
+    runPass(land, true).rows.find((r) => r.task === work.task)!.phase.kind,
+    "conflict",
+  );
+  assert.equal(pr.merged, null);
+  hub.branches.delete(`avoozl-lease/mapping/${work.task}/2`);
+  assert.equal(
+    runPass(land, true).rows.find((r) => r.task === work.task)!.claim
+      ?.generation,
+    1,
+  );
+  assert.ok(pr.merged);
+  assert.equal(hub.claimComments().length, 0);
+});
+
+test("personal GitHub writers pick up scoped work and equal session names stay separate", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, runner: "", unattended: false };
+  c.login = "alice";
+  c.mine = true;
+  // IS5.5: `--mine` skips a spec whose issue isn't assigned to the login.
+  assert.deepEqual(runPass(c, true).assignments, []);
+  hub.tickets[0].assignees = [{ login: "Bob" }];
+  const bob = { ...c, login: "bob" };
+  assert.deepEqual(
+    runPass({ ...bob, destination: "team/other" }, true).assignments,
+    [],
+  );
+  assert.deepEqual(runPass({ ...c, mine: false }, true).assignments, []);
+  const [work] = runPass(bob, true).assignments;
+  assert.equal(work.task, "design");
+  assert.equal(runPass(c, false).rows[0].claim?.actor, "bob");
+  assert.deepEqual(runPass(c, true).assignments, []);
+  handoff(bob, "pause");
+  assert.equal(handoff(c, "release").tasks[0].claim?.released, false);
+  assert.equal(handoff(bob, "release").tasks[0].claim?.released, true);
+});
+
+test("local pickup checks repository access and managed mode checks its service identity", () => {
+  const { c, hub } = setup();
+  hub.writer = () => false;
+  assert.throws(() => runPass({ ...c, login: "reader" }, true), /write access/);
+  assert.throws(
+    () =>
+      runPass(
+        {
+          ...c,
+          login: "writer",
+          session: undefined,
+          worker: {
+            call: () => {
+              throw Error("unexpected");
+            },
+          },
+        },
+        true,
+      ),
+    /managed operations/i,
+  );
+  assert.equal(c.ledger.read().sha, null);
+});

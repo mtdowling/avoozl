@@ -1,0 +1,381 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GitHub, type PullFact } from "../src/github.ts";
+import { git } from "../src/source.ts";
+import { compile, revision } from "../src/plan.ts";
+import { type SpecFolder } from "../src/spec/folders.ts";
+import { policy } from "../src/policy.ts";
+import { type Context } from "../src/pass.ts";
+import { Ledger } from "../src/state.ts";
+import type { Destination } from "../src/policy.ts";
+
+export const slug = "test/sdk",
+  now = "2026-01-01T12:00:00.000Z";
+
+export const atMinute = (n: number) =>
+  new Date(Date.parse(now) + n * 60000).toISOString();
+
+export const markdown = [
+  "---",
+  "repo: sdk",
+  "---",
+  "# Mapping",
+  "## Tasks",
+  "- [ ] `design` Define union mapping",
+  "  - Review the mapping.",
+  "- [ ] `build` Build the mapping (**PARALLEL**)",
+  "  - [ ] `generate` Generate unions",
+  "    - The generator emits a union.",
+  "  - [ ] `fixtures` Write fixtures",
+  "    - Fixtures compile.",
+  "- [ ] `release` Authorize release (**MANUAL**)",
+  "  - The owner signs the release.",
+].join("\n");
+
+export const folder = {
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: { "mapping.md": markdown },
+};
+
+export const settings = policy({
+  specsPath: "specs",
+  specsBranch: "main",
+  runner: "driver",
+  repositories: {
+    sdk: {
+      repository: slug,
+      base: "main",
+      checks: ["test"],
+      reviews: 0,
+      landing: "auto",
+    },
+  },
+  tasks: { design: { landing: "human", reviews: 1 } },
+  unattended: true,
+});
+
+export type Ticket = NonNullable<ReturnType<GitHub["trackingIssue"]>>;
+
+export class Forge extends GitHub {
+  branches = new Map([["main", "base"]]);
+  commits = new Map([
+    [
+      "base",
+      {
+        sha: "base",
+        tree: { sha: "tree" },
+        parents: [] as { sha: string }[],
+        message: "",
+      },
+    ],
+  ]);
+  tickets: Ticket[] = [];
+  pulls = new Map<string, PullFact>();
+  comments: {
+    body: string;
+    id: number;
+    issue: number;
+    user: { login: string };
+  }[] = [];
+  writes = 0;
+  get notices() {
+    return this.comments.filter((c) => c.body.includes("avoozl-attention"));
+  }
+  stateComments(issue?: number) {
+    return this.comments.filter(
+      (c) =>
+        c.body.includes("<!-- avoozl:state ") &&
+        (issue === undefined || c.issue === issue),
+    );
+  }
+  serial = 0;
+  commentSerial = 0;
+  poster = "driver";
+  /** Runs just before a comment is posted, to interleave another writer. */
+  beforeComment?: (body: string) => void;
+  /** Posts a comment as another writer. */
+  post(issue: number, body: string, login = this.poster) {
+    const made = { id: ++this.commentSerial, issue, user: { login }, body };
+    this.comments.push(made);
+    return made;
+  }
+  claimComments(issue?: number) {
+    return this.comments.filter(
+      (c) =>
+        c.body.includes("<!-- avoozl:claim ") &&
+        (issue === undefined || c.issue === issue),
+    );
+  }
+  lostIssue = false;
+  race?: () => void;
+  override ref(_repo: string, name: string) {
+    return this.branches.get(name) ?? null;
+  }
+  override commit(_repo: string, sha: string) {
+    return this.commits.get(sha)!;
+  }
+  override newCommit(
+    _repo: string,
+    tree: string,
+    parents: string[],
+    message: string,
+  ) {
+    const sha = String(++this.serial);
+    this.commits.set(sha, {
+      sha,
+      tree: { sha: tree },
+      parents: parents.map((sha) => ({ sha })),
+      message,
+    });
+    return sha;
+  }
+  override createRef(_repo: string, name: string, sha: string) {
+    if (this.branches.has(name)) throw Error("HTTP 422");
+    this.branches.set(name, sha);
+  }
+  override api<T>(endpoint: string, method = "GET", input?: unknown): T {
+    const prefix = endpoint.split("/git/matching-refs/heads/")[1];
+    if (prefix)
+      return [...this.branches.entries()]
+        .filter(([branch]) => branch.startsWith(prefix))
+        .map(([branch, sha]) => ({
+          ref: "refs/heads/" + branch,
+          object: { sha },
+        })) as T;
+    if (method === "GET" && /\/issues\/\d+$/.test(endpoint))
+      return structuredClone(
+        this.tickets[Number(endpoint.split("/").at(-1)) - 1],
+      ) as T;
+    const body = input as { sha: string; body: string };
+    if (endpoint.includes("/git/refs/heads/")) {
+      this.race?.();
+      const branch = endpoint.split("/git/refs/heads/")[1];
+      if (this.commit("", body.sha).parents[0].sha !== this.ref("", branch))
+        throw Error("HTTP 422");
+      this.branches.set(branch, body.sha);
+      return null as T;
+    }
+    const issue = /\/issues\/(\d+)\/comments$/.exec(endpoint),
+      comment = /\/issues\/comments\/(\d+)$/.exec(endpoint),
+      found = comment && this.comments.find((c) => c.id === +comment[1]);
+    if (issue && method === "POST") {
+      this.writes++;
+      this.beforeComment?.(body.body);
+      return structuredClone(this.post(+issue[1], body.body)) as T;
+    }
+    const assignees = /\/issues\/(\d+)\/assignees$/.exec(endpoint);
+    if (assignees && method === "POST") {
+      const t = this.tickets[+assignees[1] - 1];
+      for (const login of (input as { assignees: string[] }).assignees)
+        if (!t.assignees.some((a) => a.login === login))
+          t.assignees.push({ login });
+      return structuredClone(t) as T;
+    }
+    if (found && method === "DELETE") {
+      this.comments = this.comments.filter((c) => c !== found);
+      return null as T;
+    }
+    if (found && method === "PATCH") {
+      this.writes++;
+      found.body = body.body;
+      return structuredClone(found) as T;
+    }
+    if (found) return structuredClone(found) as T;
+    throw Error(endpoint);
+  }
+  reviews: {
+    id: number;
+    user: { login: string; type: string };
+    state: string;
+    commit_id: string;
+    submitted_at: string;
+  }[] = [];
+  override list<T>(endpoint: string): T[] {
+    if (endpoint.endsWith("/events")) return [];
+    if (endpoint.endsWith("/reviews"))
+      return structuredClone(this.reviews) as T[];
+    const issue = /\/issues\/(\d+)\/comments$/.exec(endpoint);
+    if (issue)
+      return structuredClone(
+        this.comments.filter((c) => c.issue === +issue[1]),
+      ) as T[];
+    throw Error(endpoint);
+  }
+  override writer() {
+    return true;
+  }
+  files = new Map<string, string>();
+  override file(_repo: string, path: string) {
+    return this.files.get(path) ?? null;
+  }
+  override trackingIssue(_repo: string, marker: string, known?: number) {
+    return structuredClone(
+      known
+        ? this.tickets[known - 1]
+        : this.tickets.find((t) => t.body?.split("\n").includes(marker)),
+    );
+  }
+  override openIssue(
+    _repo: string,
+    title: string,
+    body: string,
+    assignees: string[],
+  ) {
+    const t = {
+      number: this.tickets.length + 1,
+      state: "open",
+      body,
+      user: { login: "driver" },
+      assignees: assignees.map((login) => ({ login })),
+      labels: [],
+      html_url: title,
+    };
+    this.tickets.push(t);
+    if (this.lostIssue) {
+      this.lostIssue = false;
+      throw Error("lost issue response");
+    }
+    return t;
+  }
+  issueWrites: string[] = [];
+  override openSubIssue(
+    repo: string,
+    parent: Ticket,
+    title: string,
+    body: string,
+  ) {
+    const t = this.openIssue(repo, title, body, []);
+    Object.assign(t, {
+      id: t.number + 1000,
+      parent_issue_url: `issues/${parent.number}`,
+    });
+    this.issueWrites.push(`create #${t.number} parent #${parent.number}`);
+    return { number: t.number, id: t.number + 1000, html_url: t.html_url };
+  }
+  override linkSubIssue(_repo: string, parent: number, child: number) {
+    this.tickets[child - 1001].parent_issue_url = `issues/${parent}`;
+    this.issueWrites.push(`link #${child - 1000} parent #${parent}`);
+  }
+  override updateIssue(
+    _repo: string,
+    id: number,
+    fields: Record<string, unknown>,
+  ) {
+    this.issueWrites.push(`${"body" in fields ? "body" : "edit"} #${id}`);
+    return Object.assign(this.tickets[id - 1], fields);
+  }
+  unrelated = new Set<string>();
+  override compare(_repo: string, _ancestor: string, tip: string) {
+    return !this.unrelated.has(tip);
+  }
+  pushed = new Map<string, { failed: string[]; missing: string[] }>();
+  override checks(d: Destination, head: string) {
+    const r = this.pushed.get(head) ?? { failed: [], missing: d.checks };
+    return {
+      runs: [],
+      statuses: [],
+      sources: [],
+      missing: r.missing,
+      failed: r.failed,
+      checkEvidence: d.checks
+        .filter((name) => !r.failed.includes(name) && !r.missing.includes(name))
+        .map((name) => ({ name, head, at: now, runs: [] })),
+    };
+  }
+  override strictBase() {
+    return true;
+  }
+  override observe(
+    _d: Destination,
+    b: string,
+    start: string,
+    binding?: Parameters<GitHub["observe"]>[3],
+    _from?: string,
+    claimed = true,
+  ) {
+    const p = this.pulls.get(b) ?? null;
+    // As GitHub.observe: an unbound PR that does not extend the claim's
+    // start belongs to an earlier claim.
+    return p && claimed && !binding && !this.compare("", start, p.head)
+      ? null
+      : p;
+  }
+  specs: ReturnType<GitHub["specPulls"]> = [];
+  override specPulls() {
+    return structuredClone(this.specs);
+  }
+  override merge(_d: Destination, p: PullFact) {
+    p.merged = now;
+    p.contained = true;
+    p.commit = "landed-" + p.head;
+    p.open = false;
+    p.merger = { login: "driver", type: "User" };
+  }
+}
+
+export function setup(spec: SpecFolder = folder) {
+  const hub = new Forge(),
+    plan = compile(spec.name, [spec]),
+    approval = {
+      sha: "approved",
+      actor: "owner",
+      via: "merged PR",
+      revision: revision(spec),
+      pull: 11,
+      at: now,
+    };
+  assert.deepEqual(plan.diagnostics, []);
+  const c: Context = {
+    repo: slug,
+    hub,
+    ledger: new Ledger(hub, slug, spec.name),
+    policy: settings,
+    plan,
+    approvals: { [spec.name]: approval },
+    tip: "base",
+    login: "driver",
+    now,
+    session: "one",
+    land: "*",
+    manual: {},
+  };
+  return { c, hub };
+}
+
+export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
+  return {
+    number: 11,
+    url: `https://github.com/${slug}/pull/11`,
+    head: "head-" + id,
+    created: now,
+    merged: null,
+    commit: null,
+    incorporated: true,
+    contained: false,
+    open: true,
+    draft: false,
+    missing: [],
+    failed: [],
+    sources: [],
+    reviewed: true,
+    reviewers: [],
+    changes: false,
+    queueAt: null,
+    startAt: null,
+    finishAt: null,
+    reviewAt: null,
+    ...over,
+  };
+}
+
+export const branch = (id: string) => `avoozl/mapping/${id}`;
+
+export const approve = (login: string, commit_id: string, type = "User") => ({
+  id: 1,
+  user: { login, type },
+  state: "APPROVED",
+  commit_id,
+  submitted_at: now,
+});
