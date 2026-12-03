@@ -1,13 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BOT_LINE, GitHubApi, fromBot } from "../src/github-api.ts";
+import {
+  BOT_LINE,
+  GitHubApi,
+  fromBot,
+  type ApiRequest,
+} from "../src/github-api.ts";
 import { GitHub } from "../src/github.ts";
 
 class Recorder extends GitHubApi {
   sent: { endpoint: string; input: unknown }[] = [];
-  override gh(args: string[], input?: unknown) {
-    this.sent.push({ endpoint: args[4], input });
-    return 'HTTP/2.0 200 OK\r\n\r\n{"id":1}';
+  override exchange(requests: ApiRequest[]) {
+    return requests.map((r) => {
+      this.sent.push({ endpoint: r.endpoint, input: r.body });
+      return { status: 200, headers: new Map(), text: '{"id":1}' };
+    });
   }
 }
 
@@ -43,11 +50,18 @@ test("a sub-issue opened through GraphQL starts with the bot line", () => {
     override login() {
       return "me";
     }
-    override gh(args: string[], input?: unknown) {
-      sent.push(input);
-      return args[4] === "graphql"
-        ? 'HTTP/2.0 200 OK\r\n\r\n{"data":{"createIssue":{"issue":{"number":5,"databaseId":9,"url":"u"}}}}'
-        : 'HTTP/2.0 200 OK\r\n\r\n{"node_id":"R"}';
+    override exchange(requests: ApiRequest[]) {
+      return requests.map((r) => {
+        sent.push(r.body);
+        return {
+          status: 200,
+          headers: new Map(),
+          text:
+            r.endpoint === "graphql"
+              ? '{"data":{"createIssue":{"issue":{"number":5,"databaseId":9,"url":"u"}}}}'
+              : '{"node_id":"R"}',
+        };
+      });
     }
   }
   new Graph().openSubIssue(

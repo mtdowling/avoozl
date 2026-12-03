@@ -19,8 +19,8 @@ import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 import { reportLens } from "./review.ts";
 import { readFileSync, writeFileSync } from "node:fs";
-import type { UpdateCandidate } from "./branch-updates.ts";
 import { Evaluation, pilotReport, type Gate } from "./gate.ts";
+import { readEpics } from "./gate-epics.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -189,32 +189,22 @@ function gateOf(a: Args, r: Remote): Gate {
     GITHUB_REPOSITORY: run,
     GITHUB_RUN_ID: id,
   } = process.env;
+  // The gate and its passes write only statuses, so each read can answer
+  // once a run, and the open PR query answers the passes' PR reads too.
+  const s = { ...r, hub: r.hub.snapshot() };
+  if (fullClone(r.root, r.repo)) s.hub.clone = { repo: r.repo, root: r.root };
   return {
-    hub: r.hub,
+    hub: s.hub,
     repo: r.repo,
     policy: r.p,
     link:
       server && run && id ? `${server}/${run}/actions/runs/${id}` : undefined,
-    epics: (wanted) => {
-      // The passes write nothing, so each read can answer once a run.
-      const s = { ...r, hub: r.hub.snapshot() };
-      if (fullClone(r.root, r.repo))
-        s.hub.clone = { repo: r.repo, root: r.root };
-      return mergedEpics(s.root, s.repo, s.p, s.hub, wanted).map((name) => {
-        const updates: UpdateCandidate[] = [];
-        const report = pass(a, false, name, {
-          ...s,
-          onUpdateCandidate: a.values["plan-updates"]
-            ? (candidate) => updates.push(candidate)
-            : undefined,
-        }) as Report;
-        return {
-          report,
-          state: new Ledger(s.hub, s.repo, name).read().state,
-          updates,
-        };
-      });
-    },
+    epics: (wanted) =>
+      readEpics(
+        mergedEpics(s.root, s.repo, s.p, s.hub, wanted),
+        s,
+        !!a.values["plan-updates"],
+      ),
   };
 }
 /** Whether `root` is a full, not shallow, clone of `repo`. */
