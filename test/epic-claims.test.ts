@@ -562,19 +562,23 @@ test("a paused local session releases the recorded lease and the next owner resu
   assert.throws(() => handoff(c, "resume"), /stop labels/);
   hub.tickets[0].labels = [];
   handoff(c, "resume");
-  const next = runPass({ ...c, session: "other" }, true).assignments[0];
+  const next = runPass({ ...c, login: "other", session: "other" }, true)
+    .assignments[0];
   assert.equal(next.branch, a.branch);
   assert.equal(next.start, a.start);
   assert.notEqual(next.attempt, a.attempt);
-  // IS4.4: the release names generation 1 and the next claim takes 2.
+  // IS5.3: the release names generation 1 and the next claim takes 2, both
+  // on the spec issue.
   assert.equal(next.generation, 2);
   assert.equal(next.lease, undefined);
+  assert.equal(hub.claimComments(next.issue).length, 0);
   assert.deepEqual(
     hub
-      .claimComments(next.issue)
+      .claimComments(next.specIssue)
       .map((m) => parseState<{ generation: number }>(m.body, "claim")),
     [
       {
+        task: "design",
         generation: 1,
         session: "one",
         attempt: a.attempt,
@@ -582,6 +586,7 @@ test("a paused local session releases the recorded lease and the next owner resu
         text: taskText(a),
       },
       {
+        task: "design",
         generation: 2,
         session: "other",
         attempt: next.attempt,
@@ -682,7 +687,7 @@ test("GitHub.observe skips a PR on the branch whose head does not extend the cla
   );
 });
 
-test("two sessions claiming one task at once leave one claim comment and one assignment", () => {
+test("two sessions claiming one task at once leave one claim comment on the spec issue", () => {
   const { c, hub } = setup();
   const [mine] = runPass(c, true).assignments;
   assert.equal(mine.task, "design");
@@ -691,15 +696,17 @@ test("two sessions claiming one task at once leave one claim comment and one ass
   // claim for generation 1 just after it, so it stands down.
   const rival = { ...mine, attempt: "rival" };
   hub.post(
-    mine.issue,
-    `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
+    mine.specIssue,
+    `<!-- avoozl:claim ${JSON.stringify({ task: "design", generation: 1, session: "two", attempt: "rival" })} -->`,
   );
   const lost = claimTask(hub, slug, rival, "driver", "two");
   assert.ok("holder" in lost && lost.holder.attempt === mine.attempt);
+  assert.equal(hub.claimComments(mine.issue).length, 0);
   assert.deepEqual(
-    hub.claimComments(mine.issue).map((m) => parseState(m.body, "claim")),
+    hub.claimComments(mine.specIssue).map((m) => parseState(m.body, "claim")),
     [
       {
+        task: "design",
         generation: 1,
         session: "one",
         attempt: mine.attempt,
@@ -708,11 +715,28 @@ test("two sessions claiming one task at once leave one claim comment and one ass
       },
     ],
   );
-  // IS4.3: the holder is assigned the task issue.
-  assert.deepEqual(hub.tickets[mine.issue - 1].assignees, [
-    { login: "driver" },
-  ]);
   assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
+});
+
+test("two sessions claiming different tasks of one spec each hold a claim", () => {
+  const { c, hub } = setup();
+  const [mine] = runPass(c, true).assignments;
+  // IS5.2: generations count per task, so another task's generation 1 on
+  // the same spec issue is its own claim.
+  const other = { ...mine, task: "generate", attempt: "other-task" };
+  const won = claimTask(hub, slug, other, "bob", "two");
+  assert.ok("claim" in won && won.claim.generation === 1);
+  assert.deepEqual(
+    hub
+      .claimComments(mine.specIssue)
+      .map((m) => parseState<{ task: string }>(m.body, "claim")?.task),
+    ["design", "generate"],
+  );
+  assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
+  assert.equal(
+    runPass(c, true).rows.find((r) => r.task === "design")!.phase.kind,
+    "running",
+  );
 });
 
 test("a session whose claim lands second deletes it and gets no assignment", () => {
@@ -722,8 +746,8 @@ test("a session whose claim lands second deletes it and gets no assignment", () 
     if (!body.includes("<!-- avoozl:claim ")) return;
     hub.beforeComment = undefined;
     hub.post(
-      c.ledger.read().state.tasks.design.issue!,
-      `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
+      c.ledger.read().state.specIssues.mapping.number!,
+      `<!-- avoozl:claim ${JSON.stringify({ task: "design", generation: 1, session: "two", attempt: "rival" })} -->`,
       "bob",
     );
   };
@@ -732,15 +756,14 @@ test("a session whose claim lands second deletes it and gets no assignment", () 
   const design = report.rows.find((r) => r.task === "design")!;
   assert.equal(design.phase.kind, "conflict");
   assert.equal(design.claim, undefined);
-  const state = c.ledger.read().state.tasks.design;
-  assert.equal(state.attempt, undefined);
+  const state = c.ledger.read().state;
+  assert.equal(state.tasks.design.attempt, undefined);
   assert.deepEqual(
     hub
-      .claimComments(state.issue)
+      .claimComments(state.specIssues.mapping.number)
       .map((m) => parseState<{ attempt: string }>(m.body, "claim")?.attempt),
     ["rival"],
   );
-  assert.deepEqual(hub.tickets[state.issue! - 1].assignees, []);
   assert.deepEqual(runPass(c, true).assignments, []);
 });
 
@@ -752,12 +775,12 @@ test("a PR on a superseded claim generation doesn't land and no pass creates a l
   hub.pulls.set(work.branch, pr);
   // The holder released generation 1 and another session took generation 2.
   hub.post(
-    work.issue,
-    `<!-- avoozl:release ${JSON.stringify({ generation: 1 })} -->`,
+    work.specIssue,
+    `<!-- avoozl:release ${JSON.stringify({ task: work.task, generation: 1 })} -->`,
   );
   hub.post(
-    work.issue,
-    `<!-- avoozl:claim ${JSON.stringify({ generation: 2, session: "two", attempt: "next" })} -->`,
+    work.specIssue,
+    `<!-- avoozl:claim ${JSON.stringify({ task: work.task, generation: 2, session: "two", attempt: "next" })} -->`,
   );
   const row = runPass(c, true).rows.find((r) => r.task === work.task)!;
   assert.equal(row.phase.kind, "conflict");
@@ -766,6 +789,35 @@ test("a PR on a superseded claim generation doesn't land and no pass creates a l
     [...hub.branches.keys()].filter((b) => b.startsWith("avoozl-lease/")),
     [],
   );
+});
+
+test("a claim posted on the task issue before IS5 still holds and lands", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const [work] = runPass(c, true).assignments;
+  // Rewrite the claim into its pre-IS5 form: on the task issue, no task.
+  const claim = hub.claimComments(work.specIssue)[0];
+  claim.issue = work.issue;
+  claim.body = claim.body.replace(/"task":"[^"]*",/, "");
+  const pr = pull(work.task);
+  hub.pulls.set(work.branch, pr);
+  const land = { ...c, land: work.task };
+  const rival = hub.post(
+    work.issue,
+    `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
+  );
+  // A spec issue claim for another task never counts for this one.
+  hub.post(
+    work.specIssue,
+    `<!-- avoozl:release ${JSON.stringify({ task: "generate", generation: 1 })} -->`,
+  );
+  assert.equal(
+    runPass(land, true).rows.find((r) => r.task === work.task)!.claim
+      ?.generation,
+    1,
+  );
+  assert.ok(pr.merged);
+  assert.ok(hub.comments.includes(rival));
 });
 
 test("a claim made under a lease ref still verifies and lands, and a newer lease stops it", () => {
@@ -814,8 +866,9 @@ test("personal GitHub writers pick up scoped work and equal session names stay s
   c.policy = { ...settings, runner: "", unattended: false };
   c.login = "alice";
   c.mine = true;
+  // IS5.5: `--mine` skips a spec whose issue isn't assigned to the login.
   assert.deepEqual(runPass(c, true).assignments, []);
-  hub.tickets[1].assignees = [{ login: "Bob" }];
+  hub.tickets[0].assignees = [{ login: "Bob" }];
   const bob = { ...c, login: "bob" };
   assert.deepEqual(
     runPass({ ...bob, destination: "team/other" }, true).assignments,

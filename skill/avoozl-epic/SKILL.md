@@ -239,9 +239,9 @@ including event wakes and status retries. Resume with the same cursors.
 - If ordinary development builds repeatedly run the same expensive step,
   tell the driver what ran, which inputs changed and how long it took.
   Give it a run link or a reproducible local command with timings.
-- Before pushing, check that the task issue's newest claim comment still
-  has your generation and no release, or for an older claim that the
-  newest lease is unchanged. Stop on a changed claim or material spec
+- Before pushing, check that the spec issue's newest claim comment for
+  your task still has your generation and no release, or for an older
+  claim that the newest lease is unchanged. Stop on a changed claim or material spec
   change. When the tracker uses worker-recorded progress
   and the spec lives in the destination, tick the task in its claim PR.
   In the same commit, `git mv` the spec's files, with no other edit, to

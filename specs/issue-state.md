@@ -221,7 +221,7 @@ landings stay as they are.
   - Text a person adds outside the checklist survives the next edit.
   - Unticking a landed task's box is reverted on the next pass.
   - A pass with no task change leaves the body alone.
-- [ ] `is-claims` Claim tasks by comment on the spec issue in place of claim and lease refs [IS5.1, IS5.2, IS5.3, IS5.4, IS5.5] (§D3)
+- [x] `is-claims` Claim tasks by comment on the spec issue in place of claim and lease refs [IS5.1, IS5.2, IS5.3, IS5.4, IS5.5] (§D3)
   - Two sessions claiming the same task at once leave one claim comment.
   - Two sessions claiming different tasks of one spec each hold a claim.
   - A release followed by a claim uses the next generation.
