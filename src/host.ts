@@ -15,6 +15,7 @@ export interface Worker {
       | "dispatch"
       | "lookup"
       | "repair"
+      | "stop"
       | "publish-branch"
       | "open-pull"
       | "review",
