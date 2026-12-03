@@ -90,9 +90,10 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
    label changes, `main` moves, and on a manual or repository dispatch.
    Each run MUST evaluate every open PR from current state, so the event
    only starts it.
-4. Runs in one repository MUST run one at a time with at most one
-   waiting. A newer run MUST replace the waiting one and MUST NOT cancel
-   the running one. The caller MUST start no run for an event that can't
+4. Runs in one repository MUST run one at a time. A run MUST NOT end
+   cancelled or failed because a newer run took its place: a run that
+   finds another run waiting behind it MUST end with success before it
+   evaluates or writes. The caller MUST start no run for an event that can't
    change a gate: a CI run for a push to `main`; a `pending` status, the
    gate's own, or a status that is neither a lens nor named in the
    repository variable `AVOOZL_STATUS_CHECKS`; an issue without an Avoozl
@@ -160,7 +161,8 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 1. `mtdowling/avoozl` MUST hold the reusable workflow and call it by local
    path. Every other repo MUST call it at the `v1` tag or a full commit
    SHA, from a caller with no steps that holds the triggers, the GP3.4
-   filter, the `uses` line, its inputs and the key passed by name.
+   filter, the `uses` line, Actions read, its inputs and the key passed
+   by name.
 2. `avoozl gate setup` MUST name each trigger or activity type a caller
    lacks.
 3. A tracker in another repository MUST route its events to each
@@ -326,10 +328,23 @@ passes none fail instead of running with an empty key
 The caller skips until `AVOOZL_APP_ID` is set. A spoofed event only makes
 the gate reread state. A fork's PR may need approval before the hop runs, so the
 next event or the pass's dispatch evaluates it. The runs share one
-concurrency group with GitHub's default queue of one waiting run
-([concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
-A burst of events costs at most two runs. `queue: max` would keep up to
-100 waiting runs that each redo the same work, and cancels the rest.
+concurrency group with `queue: max`
+([concurrency](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)).
+GitHub's default queue cancels the waiting run when a newer one arrives,
+and a cancelled run marks the commit red; no setting changes that
+conclusion. With `queue: max`, up to 100 runs wait in order and none is
+replaced. A run's first step after the branch check lists this
+workflow's unfinished default-branch runs with the caller's
+`GITHUB_TOKEN`, which needs Actions read. If one holds a called job
+that is neither running nor finished, the run ends with success. That
+job waits behind the running one, so it starts later, sees this run's
+event and evaluates or passes the work on the same way, and the last
+run in the queue evaluates. A job named without ` / ` hasn't been
+called yet and may be skipped, and a running job may have read state
+before this run's event, so neither counts. An API error evaluates. A
+burst of events costs one evaluation for the running run and one for
+the last, plus a few seconds for each run between. Past 100 waiting,
+GitHub cancels the newest, which the waiting runs cover.
 
 ### D3 Shared heads
 
@@ -404,6 +419,8 @@ jobs:
     # Followed by the GP3.4 filter.
     if: vars.AVOOZL_APP_ID != ''
     uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1
+    permissions:
+      actions: read
     with:
       tracker: example/widget-plans
       repositories: widget-plans

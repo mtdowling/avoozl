@@ -45,6 +45,9 @@ jobs:
             contains(github.event.changes.body.from, '<!-- avoozl:') ||
             contains(github.event.changes.body.from, '/avoozl'))))
     uses: ./.github/workflows/avoozl-gate.yml
+    # Lets the called job see whether another gate run is waiting.
+    permissions:
+      actions: read
     # The called job reads AVOOZL_APP_KEY from its avoozl-gate environment
     # only when the caller inherits secrets.
     secrets: inherit

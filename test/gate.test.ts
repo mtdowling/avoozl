@@ -675,13 +675,27 @@ test("GP3.3: every event that can change the answer reaches the gate", () => {
   assert.ok(types(caller, "issues").includes("unlabeled"));
 });
 
-test("GP3.4: runs go one at a time with one waiting, and events that can't change a gate start none", () => {
-  // GitHub's default queue keeps one waiting run and never cancels the running one.
+test("GP3.4: runs go one at a time, a run with one waiting ends green, and events that can't change a gate start none", () => {
+  // Waiting runs queue, since GitHub marks a replaced run cancelled.
   assert.match(
     reusable,
-    /concurrency:\n {6}group: avoozl-gate-\$\{\{ github\.repository \}\}\n {4}[a-z]/,
+    /concurrency:\n {6}group: avoozl-gate-\$\{\{ github\.repository \}\}\n {6}queue: max\n {4}[a-z]/,
   );
-  assert.doesNotMatch(reusable + caller, /queue:|cancel-in-progress/);
+  assert.doesNotMatch(reusable + caller, /cancel-in-progress/);
+  assert.match(caller, /permissions:\n {6}actions: read\n/);
+  // After the branch check, every step waits on the defer step.
+  const steps = reusable.split("\n      - ").slice(1);
+  assert.match(
+    steps[1],
+    /^name: Leave the work to a waiting run\n {8}id: defer\n/,
+  );
+  for (const step of steps
+    .slice(2)
+    .filter((s) => !/\n {8}if: .*updates/.test(s)))
+    assert.match(
+      step,
+      /\n {8}if: .*steps\.defer\.outputs\.superseded != 'true'/,
+    );
   assert.match(caller, /github\.event\.workflow_run\.event != 'push'/);
   assert.match(caller, /github\.event\.context != 'avoozl\/gate'/);
   assert.match(caller, /github\.event\.state != 'pending'/);
