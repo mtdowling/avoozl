@@ -17,19 +17,25 @@ export function taskBranch(
   task: string,
   ref: string,
 ) {
+  return branchPattern(template, spec, escape(task)).test(ref);
+}
+/** Whether `ref` is under the template for `spec` with any task name. */
+export const specBranch = (template: string, spec: string, ref: string) =>
+  branchPattern(template, spec, ".+").test(ref);
+function branchPattern(template: string, spec: string, task: string) {
   const pattern = template
     .split(/(\{spec\}|\{task\}|\{login\})/)
     .map((part) =>
       part === "{spec}"
         ? escape(spec)
         : part === "{task}"
-          ? escape(task)
+          ? task
           : part === "{login}"
             ? login
             : escape(part),
     )
     .join("");
-  return new RegExp(`^${pattern}$`).test(ref);
+  return new RegExp(`^${pattern}$`);
 }
 
 const keyword = "(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)";

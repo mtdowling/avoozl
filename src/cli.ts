@@ -19,7 +19,7 @@ import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 import { reportLens } from "./review.ts";
 import { readFileSync } from "node:fs";
-import { Evaluation, pilotReport, targets, type Gate } from "./gate.ts";
+import { Evaluation, pilotReport, type Gate } from "./gate.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -186,12 +186,28 @@ function gateOf(a: Args, r: Remote): Gate {
     policy: r.p,
     link:
       server && run && id ? `${server}/${run}/actions/runs/${id}` : undefined,
-    epics: () =>
-      mergedEpics(r.root, r.repo, r.p, r.hub).map((name) => ({
-        report: pass(a, false, name, r) as Report,
-        state: new Ledger(r.hub, r.repo, name).read().state,
-      })),
+    epics: (wanted) => {
+      // The passes write nothing, so each read can answer once a run.
+      const s = { ...r, hub: r.hub.snapshot() };
+      if (fullClone(r.root, r.repo))
+        s.hub.clone = { repo: r.repo, root: r.root };
+      return mergedEpics(s.root, s.repo, s.p, s.hub, wanted).map((name) => ({
+        report: pass(a, false, name, s) as Report,
+        state: new Ledger(s.hub, s.repo, name).read().state,
+      }));
+    },
   };
+}
+/** Whether `root` is a full, not shallow, clone of `repo`. */
+function fullClone(root: string, repo: string) {
+  try {
+    return (
+      checkoutRepo(root).toLowerCase() === repo.toLowerCase() &&
+      git(root, ["rev-parse", "--is-shallow-repository"]).trim() === "false"
+    );
+  } catch {
+    return false;
+  }
 }
 function evaluate(g: Gate, pulls: { repo: string; number: number }[]) {
   const runs = new Map<string, Evaluation>(),
@@ -410,15 +426,12 @@ const commands = [
     command: "event",
     help: "event EVENT.json [--repo OWNER/TRACKER] [--json]",
     run: (a: Args) => {
-      const name = process.env.GITHUB_EVENT_NAME;
-      if (a.positionals.length !== 1 || !name)
-        throw Error("Give one event file and set GITHUB_EVENT_NAME.");
+      if (a.positionals.length !== 1) throw Error("Give one event file.");
+      // The event names only the destination: every open PR is evaluated.
       const payload = JSON.parse(readFileSync(a.positionals[0], "utf8"));
       const r = remote(a),
-        g = gateOf(a, r),
-        dest = repository(payload.repository?.full_name ?? r.repo),
-        e = new Evaluation(g, dest);
-      return unreadable(e.run(targets(e, name, payload)));
+        dest = repository(payload.repository?.full_name ?? r.repo);
+      return unreadable(new Evaluation(gateOf(a, r), dest).runAll());
     },
   },
   {

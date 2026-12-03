@@ -14,20 +14,36 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      pr:
-        description: PR number to evaluate; empty evaluates every open PR
-        required: false
   repository_dispatch:
     types: [avoozl-gate]
 permissions: {}
 jobs:
   gate:
-    # Waits for the App setup, and skips the gate's own statuses, which
-    # fire `status` too.
+    # Waits for the App setup, and starts no runner for an event that can't
+    # change a gate (GP3.4): a CI run on main, which `push` covers; a pending
+    # status, the gate's own, or one that isn't a lens or named in
+    # AVOOZL_STATUS_CHECKS; an issue without an Avoozl marker; and a
+    # comment that isn't Avoozl state or a command, before or after an edit.
     if: >-
       vars.AVOOZL_APP_ID != '' &&
-      (github.event_name != 'status' || github.event.context != 'avoozl/gate')
+      (github.event_name != 'workflow_run' ||
+        github.event.workflow_run.head_branch != github.event.repository.default_branch ||
+        github.event.workflow_run.event != 'push') &&
+      (github.event_name != 'status' ||
+        (github.event.state != 'pending' &&
+          github.event.context != 'avoozl/gate' &&
+          (startsWith(github.event.context, 'avoozl/lens/') ||
+            contains(fromJSON(vars.AVOOZL_STATUS_CHECKS || '[]'), github.event.context)))) &&
+      (github.event_name != 'issues' ||
+        contains(github.event.issue.body, '<!-- avoozl-') ||
+        contains(github.event.changes.body.from, '<!-- avoozl-')) &&
+      (github.event_name != 'issue_comment' ||
+        ((github.event.issue.pull_request ||
+            contains(github.event.issue.body, '<!-- avoozl-')) &&
+          (contains(github.event.comment.body, '<!-- avoozl:') ||
+            contains(github.event.comment.body, '/avoozl') ||
+            contains(github.event.changes.body.from, '<!-- avoozl:') ||
+            contains(github.event.changes.body.from, '/avoozl'))))
     uses: ./.github/workflows/avoozl-gate.yml
     # The called job reads AVOOZL_APP_KEY from its avoozl-gate environment
     # only when the caller inherits secrets.

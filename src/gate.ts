@@ -1,4 +1,5 @@
-import { branchTemplate, taskBranch } from "./adopt.ts";
+import { branchTemplate, specBranch, taskBranch } from "./adopt.ts";
+import { progressPrefix } from "./progress.ts";
 import { commandComments, type ThreadComment } from "./commands.ts";
 import type { GitHub } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
@@ -35,8 +36,11 @@ export interface Gate {
   /** The tracker, whose policy and epics the gate reads. */
   repo: string;
   policy: Policy;
-  /** Read-only passes over every merged epic, read once a run. */
-  epics: () => Epic[];
+  /**
+   * Read-only passes over the merged epics `wanted` keeps, given each
+   * root and its specs, read once a run.
+   */
+  epics: (wanted: (name: string, specs: string[]) => boolean) => Epic[];
   /** Where a status links, such as the workflow run. */
   link?: string;
 }
@@ -112,22 +116,31 @@ export class Evaluation {
       `repos/${this.dest}/pulls?state=open`,
     ));
   }
-  /** GP3.1: open PRs whose head is one of `shas`. */
-  withHeads(shas: string[]) {
-    return this.openPulls()
-      .filter((p) => shas.includes(p.head.sha))
-      .map((p) => p.number);
-  }
+
   private writer(repo: string, login: string) {
     const key = `${repo}\n${login}`.toLowerCase();
     if (!this.writers.has(key))
       this.writers.set(key, this.g.hub.writer(repo, login));
     return this.writers.get(key)!;
   }
+  /**
+   * An epic can hold an open PR only through a task branch of one of its
+   * specs or its progress branch, so the gate loads just those epics.
+   */
+  private wanted(name: string, specs: string[]) {
+    return this.openPulls().some((p) => {
+      const d = destinationOf(this.g.policy, this.dest, p.base.ref);
+      return (
+        !!d &&
+        (p.head.ref.startsWith(progressPrefix(name)) ||
+          specs.some((s) => specBranch(branchTemplate(d), s, p.head.ref)))
+      );
+    });
+  }
   private epics() {
     if (!this.loaded)
       try {
-        this.loaded = this.g.epics();
+        this.loaded = this.g.epics((name, specs) => this.wanted(name, specs));
       } catch (e) {
         this.loaded = e instanceof Error ? e : Error(String(e));
       }
@@ -338,6 +351,13 @@ export class Evaluation {
     this.posted.set(v.head, v.state + text);
     return true;
   }
+  /**
+   * GP3.3: evaluates every open PR, since any event can change any PR's
+   * answer and each run rereads current state.
+   */
+  runAll() {
+    return this.run(this.openPulls().map((p) => p.number));
+  }
   /** Evaluates and posts each PR once, in order. */
   run(numbers: number[]) {
     const out: (Verdict & { posted: boolean })[] = [];
@@ -381,62 +401,6 @@ export function fromRow(row: Row): [GateState, string] {
     waits.has(kind) || steerOnly ? "pending" : "failure",
     `${kind}: ${next}`,
   ];
-}
-
-/** GP3: the PRs an event can change, or every open PR. */
-export function targets(
-  e: Evaluation,
-  name: string,
-  payload: Record<string, any>,
-): number[] {
-  return [...new Set(affected(e, name, payload))];
-}
-function affected(
-  e: Evaluation,
-  name: string,
-  payload: Record<string, any>,
-): number[] {
-  const all = () => e.openPulls().map((p) => p.number);
-  const shas = (...s: unknown[]) =>
-    e.withHeads(s.filter((x): x is string => typeof x === "string"));
-  switch (name) {
-    case "pull_request_target":
-    case "pull_request":
-    case "pull_request_review": {
-      const p = payload.pull_request;
-      // GP3.1: `closed`, `reopened` and `synchronize` reach every open PR
-      // on the old head and the new one.
-      return [p.number, ...shas(p.head?.sha, payload.before)];
-    }
-    case "workflow_run": {
-      const run = payload.workflow_run;
-      // GP3.1: the hop's run doesn't carry a PR's old head, so a PR or
-      // review event reaches every open PR.
-      if (run.path === ".github/workflows/avoozl-hop.yml") return all();
-      return [
-        ...(run.pull_requests ?? []).map((p: { number: number }) => p.number),
-        ...shas(run.head_sha),
-      ];
-    }
-    case "status":
-      return payload.context === GATE ? [] : shas(payload.sha);
-    case "check_run":
-      return shas(payload.check_run?.head_sha);
-    case "issue_comment":
-      return payload.issue?.pull_request ? [payload.issue.number] : all();
-    case "workflow_dispatch":
-      return payload.inputs?.pr ? [Number(payload.inputs.pr)] : all();
-    case "repository_dispatch":
-      return Array.isArray(payload.client_payload?.prs)
-        ? payload.client_payload.prs.map(Number)
-        : all();
-    case "issues":
-    case "push":
-    case "schedule":
-      return all();
-    default:
-      return [];
-  }
 }
 
 export interface Disagreement {

@@ -130,7 +130,26 @@ export class GitHubApi {
       });
     }
   }
+  /**
+   * A copy whose reads each answer once, from the first response, for a
+   * read-only job that reads one moment of GitHub, such as the gate's
+   * epic passes. Writes still go through.
+   */
+  snapshot(): this {
+    return Object.assign(Object.create(Object.getPrototypeOf(this)), this, {
+      memo: new Map<string, unknown>(),
+    });
+  }
+  private memo?: Map<string, unknown>;
   api<T>(endpoint: string, method = "GET", input?: unknown): T {
+    const read = method === "GET" && input === undefined;
+    if (!read || !this.memo) return this.request<T>(endpoint, method, input);
+    if (!this.memo.has(endpoint))
+      this.memo.set(endpoint, this.request<T>(endpoint, method, input));
+    // A copy, so a caller that edits what it read can't change a later read.
+    return structuredClone(this.memo.get(endpoint)) as T;
+  }
+  private request<T>(endpoint: string, method: string, input?: unknown): T {
     const body = signed(endpoint, method, input);
     const key =
       method === "GET" && body === undefined

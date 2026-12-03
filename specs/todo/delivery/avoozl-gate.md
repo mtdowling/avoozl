@@ -74,19 +74,22 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 
 ### Requirement GP3: Evaluate on every event that can change the answer
 
-1. When two open PRs share a head SHA, both MUST be `pending`. `opened`,
-   `reopened`, `closed` and `synchronize` MUST evaluate every open PR whose
-   head is the PR's new or old head.
+1. When two open PRs share a head SHA, both MUST be `pending`.
 2. The gate MUST find sharing PRs by listing open PRs, not by the commit's
    associated PRs.
-3. The workflow MUST evaluate the affected PRs when CI finishes, a status
-   or review arrives, a PR opens, moves, closes or changes draft state, a
-   comment or label changes, `main` moves, and on a manual or repository
-   dispatch. The payload MUST only choose PRs; the verdict MUST come from
-   current state.
-4. Runs in one repository MUST run one at a time and queue, not cancel,
-   the runs behind them, and MUST skip `status` events from
-   `avoozl/gate`.
+3. The workflow MUST run when CI finishes, a status or review arrives, a
+   PR opens, moves, closes or changes draft state, an Avoozl comment or
+   label changes, `main` moves, and on a manual or repository dispatch.
+   Each run MUST evaluate every open PR from current state, so the event
+   only starts it.
+4. Runs in one repository MUST run one at a time with at most one
+   waiting. A newer run MUST replace the waiting one and MUST NOT cancel
+   the running one. The caller MUST start no run for an event that can't
+   change a gate: a CI run for a push to `main`; a `pending` status, the
+   gate's own, or a status that is neither a lens nor named in the
+   repository variable `AVOOZL_STATUS_CHECKS`; an issue without an Avoozl
+   marker; or a comment, before or after an edit, that holds neither
+   Avoozl state nor `/avoozl`.
 
 ### Requirement GP4: Verify who produced each check
 
@@ -142,7 +145,7 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 3. A repo with no branch rules MUST keep human merges, and final
    integration PRs MUST keep the SHA-pinned merge.
 4. When a task PR's gate is missing or disagrees with the pass for longer
-   than one sweep, the pass MUST send a `workflow_dispatch` for that PR.
+   than one sweep, the pass MUST send a `workflow_dispatch`.
 
 ### Requirement GP8: Share one workflow
 
@@ -195,9 +198,12 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 `avoozl gate` loads each merged epic as `avoozl status` does and runs the
 pass with writes off and no worker, then maps the PR's row to a state. No
 landing rule is written twice. Without a worker, the steering hold lasts
-until a writing pass records `closed`. Each run costs one read-only pass
-per epic. An installation token has no GraphQL viewer, so `AVOOZL_LOGIN`
-names the App's bot login.
+until a writing pass records `closed`. A PR belongs to an epic only
+through a task branch of one of its specs or its progress branch, so a
+run loads only the epics an open PR's branch names. Those passes write
+nothing, so each GitHub read answers once a run, and the tracker's full
+clone answers commit comparisons it can. An installation token has no
+GraphQL viewer, so `AVOOZL_LOGIN` names the App's bot login.
 
 ### D2 Triggers and trust
 
@@ -208,8 +214,7 @@ names the App's bot login.
 `pull_request` and `pull_request_review` run the PR's copy, and GitHub
 blocks `pull_request_target` in public repositories by default, so
 `avoozl-hop.yml` takes those events with no secret and no permission. Its
-completion fires `workflow_run`, which evaluates every open PR because the
-hop carries no old head. `workflow_dispatch` can name a branch, and a
+completion fires `workflow_run`. `workflow_dispatch` can name a branch, and a
 branch can add triggers to its own copy; the environment gives the key
 only to jobs on `main`
 ([deployment branches](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#deployment-branches-and-tags)).
@@ -218,8 +223,10 @@ environment secret needs; it uses `job.workflow_sha` for its own checkout
 and skips until `AVOOZL_APP_ID` is set. A spoofed event only makes the gate
 reread state. A fork's PR may need approval before the hop runs, so the
 next event or the pass's dispatch evaluates it. The runs share one
-concurrency group with `queue: max`
+concurrency group with GitHub's default queue of one waiting run
 ([concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+A burst of events costs at most two runs. `queue: max` would keep up to
+100 waiting runs that each redo the same work, and cancels the rest.
 
 ### D3 Shared heads
 
