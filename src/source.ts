@@ -284,7 +284,7 @@ export class Source {
     return null;
   }
 }
-function withSpecs<T>(
+export function withSpecs<T>(
   root: string,
   repo: string,
   p: Policy,

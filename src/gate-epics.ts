@@ -127,6 +127,7 @@ if (!isMainThread && workerData?.gateEpic) {
     const hub = new GitHub().snapshot();
     hub.remember(job.answers);
     hub.clone = job.clone;
+    hub.gateApp = job.p.gateApp;
     const epic = readEpic(job.name, { ...job, hub }, job.updates);
     reply = { epic, answers: hub.answers() };
   } catch (e) {

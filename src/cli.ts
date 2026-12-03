@@ -21,6 +21,7 @@ import { reportLens } from "./review.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Evaluation, pilotReport, type Gate } from "./gate.ts";
 import { readEpics } from "./gate-epics.ts";
+import { plannedSpecIssues } from "./spec-issues.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -48,6 +49,7 @@ const flags = {
   body: { type: "string" },
   since: { type: "string" },
   "plan-updates": { type: "string" },
+  "plan-issues": { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -86,8 +88,10 @@ function nameOf(args: Args) {
 function remote(args: Args) {
   const hub = new GitHub(),
     root = rootOf(args),
-    repo = args.values.repo ? repository(args.values.repo) : checkoutRepo(root);
-  return { root, hub, repo, p: trackerPolicy(hub, repo) };
+    repo = args.values.repo ? repository(args.values.repo) : checkoutRepo(root),
+    p = trackerPolicy(hub, repo);
+  hub.gateApp = p.gateApp;
+  return { root, hub, repo, p };
 }
 function checkCurrentTracker() {
   let repo: string;
@@ -433,7 +437,7 @@ const commands = [
   },
   {
     command: "event",
-    help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--json]",
+    help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--plan-issues FILE] [--json]",
     run: (a: Args) => {
       if (a.positionals.length !== 1) throw Error("Give one event file.");
       // The event names only the destination: every open PR is evaluated.
@@ -446,6 +450,17 @@ const commands = [
         writeFileSync(
           a.values["plan-updates"],
           JSON.stringify(evaluation.branchUpdates()),
+        );
+      // GP9.2: any tracker run checks, since a queued run may end early
+      // and leave a push's task file to the next one (D2).
+      if (a.values["plan-issues"])
+        writeFileSync(
+          a.values["plan-issues"],
+          JSON.stringify(
+            dest.toLowerCase() === r.repo.toLowerCase()
+              ? plannedSpecIssues(r.root, r.repo, r.p, r.hub)
+              : [],
+          ),
         );
       return verdicts;
     },

@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { runPass, type Context } from "../src/pass.ts";
 import { git, Source } from "../src/source.ts";
 import {
@@ -13,6 +10,7 @@ import {
   pull,
   settings,
   setup,
+  specRepo,
 } from "./epic-fixtures.ts";
 
 // A pass where `design` landed at `now`, then had its box read as open.
@@ -162,24 +160,8 @@ test("a reopened task never takes a live claim with no merged PR", () => {
   assert.deepEqual(claimLines(hub), before);
 });
 
-function specRepo(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "avoozl-untick-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  git(root, ["init", "-q", "-b", "main"]);
-  git(root, ["config", "user.name", "Tester"]);
-  git(root, ["config", "user.email", "tester@example.invalid"]);
-  mkdirSync(join(root, "specs"));
-  const commit = (text: string) => {
-    writeFileSync(join(root, "specs/mapping.md"), text);
-    git(root, ["add", "."]);
-    git(root, ["commit", "-qm", "Edit"]);
-    return git(root, ["rev-parse", "HEAD"]).trim();
-  };
-  return { root, commit };
-}
-
 test("the newest commit that unticked a box is read from the spec's history", (t) => {
-  const { root, commit } = specRepo(t),
+  const { root, commit } = specRepo(t, "untick"),
     ticked = markdown.replace("[ ] `design`", "[x] `design`");
   commit(markdown);
   commit(ticked);

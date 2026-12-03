@@ -35,6 +35,10 @@ export interface Policy {
   repositories: Record<string, Destination>;
   /** Destination aliases whose squash PRs are updated by the Actions workflow. */
   workflowBranchUpdates?: string[];
+  /** The gate App's bot login, such as `avoozl-gate[bot]`. */
+  gateApp?: string;
+  /** GP9.2: the workflow, not the pass, opens spec issues. */
+  workflowSpecIssues?: boolean;
   tasks: Record<string, Partial<Destination>>;
   integrations: Record<string, Destination>;
   publicationTask?: string;
@@ -173,6 +177,15 @@ export function policy(input: unknown): Policy {
   for (const key of workflowBranchUpdates)
     if (!Object.hasOwn(repos, key))
       throw Error(`Unknown branch update destination ${key}.`);
+  if (p.gateApp !== undefined && typeof p.gateApp !== "string")
+    throw Error("Name the gate App's bot login in gateApp.");
+  if (
+    p.workflowSpecIssues !== undefined &&
+    typeof p.workflowSpecIssues !== "boolean"
+  )
+    throw Error("Expected boolean workflowSpecIssues.");
+  if (p.workflowSpecIssues && !p.gateApp)
+    throw Error("Set gateApp before workflowSpecIssues.");
   const approvers = strings(p.approvers ?? []);
   if (
     (p.runner !== undefined || p.unattended === true) &&
@@ -246,6 +259,8 @@ export function policy(input: unknown): Policy {
     runner: typeof p.runner === "string" ? p.runner : "",
     repositories: repos,
     ...(workflowBranchUpdates.length ? { workflowBranchUpdates } : {}),
+    ...(p.gateApp ? { gateApp: p.gateApp as string } : {}),
+    ...(p.workflowSpecIssues ? { workflowSpecIssues: true } : {}),
     integrations,
     publicationTask: p.publicationTask as string | undefined,
     tasks,
