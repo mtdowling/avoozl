@@ -292,8 +292,13 @@ export class Forge extends GitHub {
     return Object.assign(this.tickets[id - 1], fields);
   }
   unrelated = new Set<string>();
-  override compare(_repo: string, _ancestor: string, tip: string) {
-    return !this.unrelated.has(tip);
+  /** Commits with work of their own: no other commit contains them. */
+  ahead = new Set<string>();
+  override compare(_repo: string, ancestor: string, tip: string) {
+    return (
+      !this.unrelated.has(tip) &&
+      (ancestor === tip || !this.ahead.has(ancestor))
+    );
   }
   pushed = new Map<string, { failed: string[]; missing: string[] }>();
   override checks(d: Destination, head: string) {
