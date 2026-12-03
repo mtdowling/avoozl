@@ -82,6 +82,8 @@ export interface Attempt {
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;
+  /** BU1.4: `<PR head>..<base head>` to when Avoozl asked GitHub to update. */
+  updates?: Record<string, string>;
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
 }
