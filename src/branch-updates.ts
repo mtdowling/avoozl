@@ -49,11 +49,8 @@ export function updateCandidate(
     return;
   const ci = (name: string) =>
     name !== "avoozl/gate" && d.checks.includes(name);
-  if (
-    p.behind &&
-    (p.mergeable !== true || p.missing.some(ci) || p.pending?.some(ci))
-  )
-    return;
+  // GitHub answers null while it computes mergeability; the write rechecks.
+  if (p.behind && (p.missing.some(ci) || p.pending?.some(ci))) return;
   if (!p.behind && (!p.incorporated || (!p.missing.some(ci) && !p.autoMerge)))
     return;
   return {
@@ -88,8 +85,11 @@ export function nextBranchUpdates(
   return updates;
 }
 
+const pause = (ms: number) =>
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 /** Check both ends again after the evaluation and pin the write to the head. */
-export function applyBranchUpdate(hub: GitHub, u: BranchUpdate) {
+export function applyBranchUpdate(hub: GitHub, u: BranchUpdate, wait = pause) {
   type Ref = { sha: string; ref: string; repo: { full_name: string } | null };
   const current = () =>
     hub.api<{
@@ -99,11 +99,16 @@ export function applyBranchUpdate(hub: GitHub, u: BranchUpdate) {
       head: Ref;
       mergeable: boolean | null;
     }>(`repos/${u.repository}/pulls/${u.number}`);
-  const p = current();
+  let p = current();
+  // GitHub computes mergeability after a base push; give it a few reads.
+  for (let read = 1; p.mergeable === null && read < 3; read++) {
+    wait(2000);
+    p = current();
+  }
   if (
     p.state !== "open" ||
     p.draft ||
-    p.mergeable !== true ||
+    p.mergeable === false ||
     p.base.ref !== u.base ||
     p.base.sha !== u.baseHead ||
     p.head.sha !== u.head ||

@@ -46,7 +46,6 @@ test("updates require completed CI on the old head and never wait for the gate o
     { missing: ["test"] },
     { pending: ["test"] },
     { failed: ["test"] },
-    { mergeable: null },
     { mergeable: false },
     { draft: true },
   ])
@@ -60,6 +59,10 @@ test("updates require completed CI on the old head and never wait for the gate o
       { ...behind, missing: ["avoozl/lens/style"], failed: ["avoozl/gate"] },
       false,
     ),
+    first,
+  );
+  assert.deepEqual(
+    updateCandidate(dest, { ...behind, mergeable: null }, false),
     first,
   );
 });
@@ -99,4 +102,48 @@ test("an update rechecks the destination and pins the write to the observed head
     throw new GitHubHttpError(422, "rejected");
   };
   assert.throws(() => applyBranchUpdate(hub, first), /rejected/);
+});
+
+test("an update waits for GitHub to compute mergeability and skips only a conflict", () => {
+  const answers: (boolean | null)[] = [];
+  const reads: (boolean | null)[] = [];
+  const waits: number[] = [];
+  const updated: number[] = [];
+  const hub = new GitHub();
+  hub.api = <T>() => {
+    const mergeable = answers.length ? answers.shift()! : null;
+    reads.push(mergeable);
+    return {
+      state: "open",
+      draft: false,
+      mergeable,
+      base: { sha: "base", ref: "main" },
+      head: { sha: behind.head, repo: { full_name: slug } },
+    } as T;
+  };
+  hub.updateBranch = (_repo, pr) => {
+    updated.push(pr);
+  };
+  const run = (...seen: (boolean | null)[]) => {
+    answers.splice(0, answers.length, ...seen);
+    reads.length = waits.length = 0;
+    return applyBranchUpdate(hub, first, (ms) => {
+      waits.push(ms);
+      return "ok";
+    });
+  };
+  assert.equal(run(null, null, true), true);
+  assert.deepEqual(
+    [reads, waits],
+    [
+      [null, null, true],
+      [2000, 2000],
+    ],
+  );
+  assert.equal(run(null, false), false);
+  assert.deepEqual(reads, [null, false]);
+  // Still unknown after three reads: GitHub's update refuses a conflict.
+  assert.equal(run(null, null, null), true);
+  assert.deepEqual(waits, [2000, 2000]);
+  assert.equal(updated.length, 2);
 });

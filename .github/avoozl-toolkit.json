@@ -1,7 +1,6 @@
 {
   "specsPath": "specs",
   "progress": "pull",
-  "workflowBranchUpdates": ["self"],
   "repositories": {
     "self": {
       "repository": "mtdowling/avoozl",
