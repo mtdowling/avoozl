@@ -101,10 +101,14 @@ landed commit. If the base moves, the worker updates the PR and reruns CI.
 
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the claim PR. Set `progress` to `pull`
-when progress belongs in the tracker. Avoozl opens a tracker PR with
-verified checkbox edits and waits for them to land before reporting the
-epic complete. Dependent work can start from verified task merges while
-that progress PR awaits review.
+when progress belongs in the tracker. Workers then leave the boxes alone.
+Avoozl opens a tracker PR with verified checkbox edits and waits for them
+to land before reporting the epic complete. When a destination names the
+tracker repository and spec branch, the progress PR follows its checks,
+reviews and landing: Avoozl updates a PR behind its base and, with `auto`
+and `--land '*'`, merges it once its checks pass. Otherwise a person
+merges it. Dependent work can start from verified task merges while that
+progress PR waits.
 
 For a manual task, a person records completion by ticking its checkbox in
 a PR. Avoozl accepts an eligible human who merges the PR or approves its

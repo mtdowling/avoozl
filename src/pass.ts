@@ -1564,7 +1564,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
   report.done =
     report.done && integrated && (report.publication?.authorized ?? true);
   if (policy.progress === "pull" && c.edits && done.size) {
-    const owner = specIssues.get(plan.name);
+    const owner = specIssues.get(plan.name),
+      tracker = Object.values(policy.repositories).find(
+        (d) =>
+          d.repository.toLowerCase() === repo.toLowerCase() &&
+          d.base === policy.specsBranch,
+      );
     report.progress = progressPR(
       hub,
       repo,
@@ -1574,6 +1579,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       c.edits(new Set(done.keys())),
       !!(canWrite && owner && active(owner)),
       flush,
+      tracker && { dest: tracker, auto: !c.session || c.land === "*" },
     );
     if (report.progress.state !== "recorded") report.done = false;
   }
@@ -1615,22 +1621,30 @@ function advance(c: Context, write: boolean, report: Report): Report {
         i.source,
       );
   if (report.progress && report.progress.state !== "recorded") {
-    const { state: status, url } = report.progress;
+    const { state: status, url } = report.progress,
+      { wait: landing, next } =
+        "wait" in report.progress ? report.progress : {};
     const kind =
-      status === "review"
+      landing ??
+      (status === "review"
         ? "human-review"
         : status === "closed"
           ? "conflict"
           : status === "unknown"
             ? "dispatch-unknown"
-            : "ready";
+            : "ready");
     wait(
       "record checkboxes",
       kind,
-      status === "review" ? "spec PR reviewers" : driver,
-      url
-        ? `Inspect the progress PR ${url}.`
-        : "Look up the progress branch and its PR.",
+      kind === "human-review" || kind === "human-merge"
+        ? "spec PR reviewers"
+        : kind === "checks"
+          ? "CI"
+          : driver,
+      next ??
+        (url
+          ? `Inspect the progress PR ${url}.`
+          : "Look up the progress branch and its PR."),
       state.progress?.head,
     );
   }

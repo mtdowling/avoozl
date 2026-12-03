@@ -247,7 +247,9 @@ including event wakes and status retries. Resume with the same cursors.
   In the same commit, `git mv` the spec's files, with no other edit, to
   the path `avoozl validate SPEC` names in `spec.misplaced`:
   `done/<category>/` after its last tick, back to `todo/<category>/`
-  while a box is open.
+  while a box is open. When the toolkit policy sets `progress` to `pull`,
+  leave the spec's boxes and files alone: Avoozl records them in its own
+  progress PR.
 - Open or update the PR from the claim branch to `destination.base`.
   Request the configured reviewers. Return the attempt ID, PR URL and head
   commit, or the blocker and decision needed, to whoever dispatched you.

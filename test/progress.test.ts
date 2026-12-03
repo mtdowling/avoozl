@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { GitHub, PullFact } from "../src/github.ts";
+import { policy } from "../src/policy.ts";
+import { progressPR } from "../src/progress.ts";
+import { runPass } from "../src/pass.ts";
+import { branch, now, pull, settings, setup } from "./epic-fixtures.ts";
+import type { Journal } from "../src/state.ts";
+
+const url = "https://github.com/o/r/pull/7",
+  progressBranch = "avoozl-progress/ship/0123456789abcdef";
+
+function tracker(over: Partial<PullFact> = {}, strict = true) {
+  const calls: string[] = [],
+    hub = {
+      list: () => [
+        {
+          number: 7,
+          head: { ref: progressBranch, repo: { full_name: "o/r" } },
+          base: { ref: "main" },
+          state: "open",
+          merged_at: null,
+          html_url: url,
+        },
+      ],
+      commit: () => ({ parents: [{ sha: "tip" }] }),
+      observe: (): PullFact => ({
+        number: 7,
+        url,
+        head: "progress-head",
+        created: "2026-01-01T00:00:00Z",
+        merged: null,
+        commit: null,
+        incorporated: true,
+        contained: false,
+        open: true,
+        draft: false,
+        missing: [],
+        failed: [],
+        pending: [],
+        sources: [],
+        reviewed: true,
+        reviewers: [],
+        changes: false,
+        queueAt: null,
+        startAt: null,
+        finishAt: null,
+        reviewAt: null,
+        ...over,
+      }),
+      strictBase: () => strict,
+      updateBranch: (_: string, n: number, head: string) =>
+        calls.push(`update ${n} ${head}`),
+      merge: (_: unknown, p: PullFact) => calls.push(`merge ${p.number}`),
+    } as unknown as GitHub;
+  return { calls, hub };
+}
+const journal = () =>
+  ({
+    epic: "ship",
+    progress: {
+      branch: progressBranch,
+      head: "progress-head",
+      requested: true,
+    },
+  }) as Journal;
+const dest = (landing = "auto") =>
+  policy({
+    specsPath: "specs",
+    specsBranch: "main",
+    runner: "driver",
+    repositories: {
+      self: {
+        repository: "o/r",
+        base: "main",
+        checks: ["test"],
+        reviews: 0,
+        landing,
+        method: "squash",
+      },
+    },
+  }).repositories.self;
+const run = (
+  t: ReturnType<typeof tracker>,
+  land?: Parameters<typeof progressPR>[8],
+  write = true,
+) => {
+  const r = progressPR(
+    t.hub,
+    "o/r",
+    "main",
+    "tip",
+    journal(),
+    [],
+    write,
+    () => {},
+    land,
+  );
+  return { ...r, wait: "wait" in r ? r.wait : undefined };
+};
+
+test("an auto-landing tracker merges its passing progress PR under the destination's rules", () => {
+  const t = tracker();
+  assert.deepEqual(run(t, { dest: dest(), auto: true }), {
+    state: "review",
+    url,
+    wait: "landing",
+  });
+  assert.deepEqual(t.calls, ["merge 7"]);
+});
+
+test("a progress PR waits for a person without auto landing, and without a tracker destination", () => {
+  for (const land of [
+    { dest: dest("human"), auto: true },
+    { dest: dest(), auto: false },
+  ]) {
+    const t = tracker();
+    assert.equal(run(t, land).wait, "human-merge");
+    assert.deepEqual(t.calls, []);
+  }
+  const t = tracker();
+  assert.deepEqual(run(t), { state: "review", url, wait: undefined });
+  assert.deepEqual(t.calls, []);
+});
+
+test("a progress PR behind its base is updated once checks finish, and lands only after its checks pass", () => {
+  let t = tracker({ behind: true });
+  assert.equal(run(t, { dest: dest(), auto: true }).wait, "base-update");
+  assert.deepEqual(t.calls, ["update 7 progress-head"]);
+  t = tracker({ behind: true, pending: ["test"] });
+  assert.equal(run(t, { dest: dest(), auto: true }).wait, "base-update");
+  assert.deepEqual(t.calls, []);
+  t = tracker({ missing: ["test"] });
+  assert.equal(run(t, { dest: dest(), auto: true }).wait, "checks");
+  t = tracker({ failed: ["test"] });
+  assert.equal(run(t, { dest: dest(), auto: true }).wait, "conflict");
+  t = tracker({ reviewed: false });
+  assert.equal(run(t, { dest: dest(), auto: true }).wait, "human-review");
+  assert.deepEqual(t.calls, []);
+});
+
+test("a progress PR needs strict checks and a writing pass to land", () => {
+  let t = tracker({}, false);
+  assert.equal(run(t, { dest: dest(), auto: true }).wait, "configuration");
+  t = tracker();
+  assert.equal(run(t, { dest: dest(), auto: true }, false).wait, "landing");
+  assert.deepEqual(t.calls, []);
+});
+
+test("switching progress to pull mid-epic keeps a landed task done and its dependents' phases", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+  runPass(c, true);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      merged: now,
+      contained: true,
+      commit: "merged-design",
+      open: false,
+    }),
+  );
+  const worker = runPass(c, true),
+    phases = (p: typeof worker) => p.rows.map((r) => [r.task, r.phase.kind]);
+  assert.equal(worker.rows[0].phase.kind, "done");
+  const pulled = runPass(
+    { ...c, policy: { ...c.policy, progress: "pull" } },
+    true,
+  );
+  assert.deepEqual(phases(pulled), phases(worker));
+  assert.equal(pulled.rows[0].artifact?.commit, "merged-design");
+});
