@@ -458,9 +458,11 @@ class Pilot extends GitHub {
       created_at: string;
     }[]
   >;
-  constructor(statuses: Pilot["statuses"]) {
+  commits: string[];
+  constructor(statuses: Pilot["statuses"], commits = ["A", "C", "D"]) {
     super();
     this.statuses = statuses;
+    this.commits = commits;
   }
   override *paginate<T>(): Generator<T> {
     yield {
@@ -478,18 +480,18 @@ class Pilot extends GitHub {
   }
   override list<T>(endpoint: string): T[] {
     if (endpoint.endsWith("/pulls/5/commits"))
-      return [{ sha: "A" }, { sha: "C" }, { sha: "D" }] as T[];
+      return this.commits.map((sha) => ({ sha })) as T[];
     const sha = /commits\/(\w+)\/statuses$/.exec(endpoint)![1];
     return (this.statuses[sha] ?? []) as T[];
   }
 }
+const s = (state: string, pass: string) => ({
+  context: GATE,
+  state,
+  description: `r [pass: ${pass}]`,
+  created_at: "2026-01-02T00:00:00Z",
+});
 test("the pilot report lists differences in both directions", () => {
-  const s = (state: string, pass: string) => ({
-    context: GATE,
-    state,
-    description: `r [pass: ${pass}]`,
-    created_at: "2026-01-02T00:00:00Z",
-  });
   const hub = new Pilot({
     A: [s("success", "repair")],
     C: [s("pending", "landing")],
@@ -520,6 +522,38 @@ test("the pilot report lists differences in both directions", () => {
       ["B", "missing", "done"],
     ],
   );
+});
+
+test("GP5.2-GP5.3: an unseen tag takes the pass's later decision, and a failed landing head is listed", () => {
+  const hub = new Pilot(
+    {
+      E: [s("success", "unseen")],
+      G: [s("success", "unseen")],
+      F: [s("failure", "landing")],
+      I: [s("success", "none")],
+    },
+    ["E", "G", "F", "I"],
+  );
+  const phase = (kind: string, head: string) => ({
+    phase: { kind, head, since: "", last: "2026-01-02T00:00:00Z" },
+  });
+  const state = {
+    tasks: { e: phase("checks", "E"), g: phase("landing", "G") },
+  } as unknown as Journal;
+  const r = pilotReport(hub, slug, "main", [state], "2026-01-01T00:00:00Z");
+  // GP5.2: E went green before the pass saw it, and the pass then held it.
+  // G's later decision would land it, and I is no task's PR.
+  assert.deepEqual(
+    r.approvedWhileHeld.map((d) => [d.head, d.task, d.pass]),
+    [["E", "e", "checks"]],
+  );
+  // GP5.3: the gate failed F, a head the pass would land.
+  assert.deepEqual(
+    r.eligibleNotGreen.map((d) => [d.head, d.gate, d.pass]),
+    [["F", "failure", "landing"]],
+  );
+  assert.equal(r.heads, 4);
+  assert.equal(r.statuses, 4);
 });
 
 // GP6: the workflows run only reviewed code.
