@@ -83,6 +83,15 @@ may include `run`, the ID returned on acceptance.
   earlier commit. Keep the assignment, run and PR when applying a repair.
 - `publish-branch` and `open-pull` perform the requested publication step
   for the bound run. Report the destination PR when available.
+- `review` asks for one [lens review](github-workflow.md#review-with-lenses)
+  of the task PR. `review` carries the same entry as the report's
+  `reviews`: `id`, `task`, `lens`, `brief`, `pullUrl`, `head` and the
+  `writer` login and session or run ID. `run` names the writer's run.
+  Start a new agent that isn't the writer. Give it the brief and have it
+  run `avoozl review TASK --lens ID --head SHA --start`, then report its
+  result with `--verdict approve|changes --body FILE`. Return `accepted`
+  once the review is running. Avoozl requests the same `id` again only
+  after 30 minutes without a final lens status.
 
 Return `accepted` with the same nonempty `id` for the same run. Include
 `wait` (`running` or `human`), an actionable `detail`, or `pullUrl` when
