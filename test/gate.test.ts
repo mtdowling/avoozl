@@ -190,6 +190,26 @@ test("a draft, a failed check and a PR on a task branch the claim doesn't hold a
   });
   const v = verdict(c, 30);
   assert.deepEqual([v.kind, v.state], ["ambiguous", "pending"]);
+  assert.match(v.reason, /design's branch, but its claim holds another PR/);
+});
+
+test("a PR on the branch of a task with no claim stays pending and says so", () => {
+  const { c, hub } = green();
+  hub.others.push({
+    ...other(31, "early"),
+    head: { ref: branch("generate"), sha: "early" },
+  });
+  hub.pushed.set("early", { failed: [], missing: [] });
+  const v = verdict(c, 31);
+  assert.deepEqual(
+    [v.kind, v.state, v.task, v.reason],
+    [
+      "ambiguous",
+      "pending",
+      "generate",
+      "generate has no claim, so its branch can't land yet.",
+    ],
+  );
 });
 
 test("a shared head holds both PRs, and closing one makes the other green, for a task PR and an ordinary PR", () => {
