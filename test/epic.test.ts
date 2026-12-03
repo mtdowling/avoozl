@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { GitHub, type PullFact } from "../src/github.ts";
+import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { git, loadApproved, mergedEpics } from "../src/source.ts";
 import { compile, epicRoots, revision } from "../src/plan.ts";
 import type { SpecFolder } from "../src/spec/folders.ts";
@@ -255,6 +255,7 @@ class Forge extends GitHub {
     b: string,
     _start?: string,
     _binding?: Parameters<GitHub["observe"]>[3],
+    _from?: string,
   ) {
     return this.pulls.get(b) ?? null;
   }
@@ -1691,6 +1692,7 @@ test("an integration names its final repository, whose checks and reviews govern
   };
   const done = new Map([["design", proof]]);
   hub.ref = (repo) => (repo === "team/sdk-next" ? "shadow-head" : "final-base");
+  hub.forkOf = () => true;
   hub.compare = () => true;
   const facts = pull("integrate", { head: "shadow-head", missing: ["ci"] });
   const seen: Destination[] = [];
@@ -1716,6 +1718,194 @@ test("an integration names its final repository, whose checks and reviews govern
   assert.equal(state.integrated?.sdk.commit, "landed");
 });
 
+function shadowSetup(integration: Record<string, unknown> = {}) {
+  const p = policy({
+    ...settings,
+    repositories: {
+      sdk: { repository: "fork/sdk-next", base: "main", checks: ["test"] },
+    },
+    integrations: {
+      sdk: {
+        repository: "team/sdk",
+        base: "main",
+        checks: ["ci"],
+        landing: "human",
+        ...integration,
+      },
+    },
+  });
+  const { c, hub } = setup();
+  const [assignment] = runPass(c, true).assignments;
+  const state = c.ledger.read().state;
+  const proof = {
+    task: "design",
+    head: "task-design",
+    repository: "fork/sdk-next",
+    commit: "merged-design",
+    url: "https://github.com/fork/sdk-next/pull/3",
+    at: now,
+  };
+  state.tasks = {
+    design: {
+      finished: proof,
+      attempt: {
+        assignment: { ...assignment, destination: p.repositories.sdk },
+        session: "one",
+        host: "local",
+      },
+    },
+  };
+  const refs: Record<string, string> = { "fork/sdk-next:main": "shadow-1" };
+  hub.ref = (repo, base) => refs[`${repo}:${base}`] ?? null;
+  hub.compare = () => true;
+  const opened: { head: string; body: string }[] = [],
+    pushes: string[][] = [],
+    seen: string[] = [];
+  let open: PullFact | null = null;
+  hub.api = <T>(endpoint: string, method = "GET", body?: unknown) => {
+    assert.deepEqual([endpoint, method], ["repos/team/sdk/pulls", "POST"]);
+    opened.push(body as { head: string; body: string });
+    open = pull("integrate", { head: refs["fork/sdk-next:main"] });
+    return null as T;
+  };
+  hub.push = (...args) => {
+    pushes.push(args);
+    refs[`${args[3]}:${args[4]}`] = args[2];
+  };
+  hub.observe = (_d, branch, _start, _binding, from) => {
+    seen.push(`${from}:${branch}`);
+    if (open) open.head = refs["fork/sdk-next:main"];
+    return open;
+  };
+  const run = () =>
+    integrate(hub, p, state, new Map([["design", proof]]), true, () => {})[0];
+  const current = () => open;
+  return { hub, state, refs, opened, pushes, seen, run, current };
+}
+test("a shadow fork opens a cross-repository final PR that follows the shadow's base", () => {
+  const t = shadowSetup();
+  t.hub.forkOf = (repo, upstream) =>
+    repo === "fork/sdk-next" && upstream === "team/sdk";
+  let row = t.run();
+  assert.deepEqual(t.pushes, []);
+  assert.equal(t.opened[0].head, "fork:main");
+  assert.match(t.opened[0].body, /fork\/sdk-next:main/);
+  assert.doesNotMatch(t.opened[0].body, /pull\/3/);
+  assert.deepEqual(t.seen.at(-1), "fork/sdk-next:main");
+  assert.deepEqual(
+    [row.state, row.head, row.source],
+    ["ready", "shadow-1", "fork/sdk-next:main"],
+  );
+  assert.deepEqual(t.state.freeze, {});
+  t.refs["fork/sdk-next:main"] = "shadow-2";
+  row = t.run();
+  assert.equal(t.opened.length, 1);
+  assert.deepEqual([row.state, row.head], ["ready", "shadow-2"]);
+});
+test("a non-fork shadow pushes its base head to a final branch and moves the PR with it", () => {
+  const t = shadowSetup({ shareTaskText: true });
+  t.hub.forkOf = () => false;
+  const branch = "avoozl-final/mapping/sdk";
+  let row = t.run();
+  assert.deepEqual(t.pushes, [
+    ["fork/sdk-next", "main", "shadow-1", "team/sdk", branch],
+  ]);
+  assert.equal(t.opened[0].head, branch);
+  assert.match(t.opened[0].body, /fork\/sdk-next:main/);
+  assert.match(
+    t.opened[0].body,
+    /https:\/\/github\.com\/fork\/sdk-next\/pull\/3/,
+  );
+  assert.equal(t.seen.at(-1), `team/sdk:${branch}`);
+  assert.deepEqual([row.state, row.head], ["ready", "shadow-1"]);
+  t.run();
+  assert.equal(t.pushes.length, 1);
+  t.refs["fork/sdk-next:main"] = "shadow-2";
+  row = t.run();
+  assert.deepEqual(t.pushes[1], [
+    "fork/sdk-next",
+    "main",
+    "shadow-2",
+    "team/sdk",
+    branch,
+  ]);
+  assert.deepEqual([row.state, row.head], ["ready", "shadow-2"]);
+  assert.equal(t.opened.length, 1);
+  Object.assign(t.current()!, {
+    merged: now,
+    contained: true,
+    commit: "landed",
+  });
+  row = t.run();
+  assert.equal(row.state, "merged");
+  assert.deepEqual(
+    [row.artifact?.repository, row.artifact?.source],
+    ["team/sdk", "fork/sdk-next:main"],
+  );
+});
+test("a refused push or final PR shows configuration with GitHub's message", () => {
+  const t = shadowSetup();
+  t.hub.forkOf = () => false;
+  t.hub.push = () => {
+    throw Error("remote: Permission to team/sdk.git denied to driver.");
+  };
+  let row = t.run();
+  assert.deepEqual(
+    [row.wait, row.next],
+    [
+      "configuration",
+      "GitHub refused the final PR: remote: Permission to team/sdk.git denied to driver.",
+    ],
+  );
+  assert.equal(t.opened.length, 0);
+  const u = shadowSetup();
+  u.hub.forkOf = () => true;
+  u.hub.api = () => {
+    throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
+  };
+  row = u.run();
+  assert.deepEqual(
+    [row.wait, row.next],
+    [
+      "configuration",
+      "GitHub refused the final PR: Validation Failed (HTTP 422)",
+    ],
+  );
+  assert.equal(u.state.integrationRequests?.sdk, undefined);
+  assert.equal(u.run().wait, "configuration");
+});
+test("a shadow integration's wait row names the shadow as its source", () => {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    publicationTask: "release",
+    integrations: {
+      sdk: {
+        ...settings.repositories.sdk,
+        repository: "upstream/sdk",
+        checks: ["ci"],
+        landing: "human",
+      },
+    },
+  };
+  hub.forkOf = () => true;
+  for (let i = 0; i < 4; i++)
+    for (const a of runPass(c, true).assignments)
+      hub.pulls.set(
+        a.branch,
+        pull(a.task, {
+          merged: now,
+          contained: true,
+          commit: "merged-" + a.task,
+        }),
+      );
+  hub.pulls.set("main", pull("integrate", { head: "base", missing: ["ci"] }));
+  const wait = runPass(c, true).waits[0];
+  assert.deepEqual(
+    [wait.task, wait.phase.kind, wait.source],
+    ["integrate upstream/sdk:main", "checks", "test/sdk:main"],
+  );
+});
 test("discovery enrolls root task specs and leaves linked children under their parent", () => {
   const parent = {
     name: "parent",

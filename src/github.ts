@@ -1,5 +1,5 @@
-import { GitHubApi } from "./github-api.ts";
-export { SetupNeeded } from "./github-api.ts";
+import { fetched, ghAuth, git, GitHubApi } from "./github-api.ts";
+export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
 import { requiredChecks, type Destination } from "./policy.ts";
 export interface Commit {
   sha: string;
@@ -115,6 +115,37 @@ export class GitHub extends GitHubApi {
       ref: `refs/heads/${branch}`,
       sha,
     });
+  }
+  /** Whether repo is a fork whose parent or network root is upstream. */
+  forkOf(repo: string, upstream: string) {
+    const r = this.api<{
+      fork: boolean;
+      parent?: { full_name: string };
+      source?: { full_name: string };
+    }>(`repos/${repo}`);
+    return (
+      r.fork &&
+      [r.parent?.full_name, r.source?.full_name].some(
+        (n) => n?.toLowerCase() === upstream.toLowerCase(),
+      )
+    );
+  }
+  /** Push sha from one repository's branch to a branch of another, without force. */
+  push(from: string, branch: string, sha: string, to: string, target: string) {
+    try {
+      fetched(from, branch, (dir) =>
+        git(dir, [
+          ...ghAuth,
+          "push",
+          "--quiet",
+          `https://github.com/${to}.git`,
+          `${sha}:refs/heads/${target}`,
+        ]),
+      );
+    } catch (e) {
+      const err = e as Error & { stderr?: string };
+      throw Error(String(err.stderr || err.message).trim());
+    }
   }
   compare(repo: string, ancestor: string, tip: string) {
     if (ancestor === tip) return true;
@@ -403,11 +434,12 @@ export class GitHub extends GitHubApi {
     branch: string,
     start: string,
     binding?: { number: number; repo: string; branch: string; head: string },
+    from = d.repository,
   ): PullFact | null {
     const repo = d.repository,
       base = d.base,
       path = `repos/${repo}`,
-      owner = repo.split("/")[0];
+      owner = from.split("/")[0];
     const candidates = binding
       ? [{ number: binding.number }]
       : this.list<Pull>(
@@ -415,7 +447,7 @@ export class GitHub extends GitHubApi {
         ).filter(
           (p) =>
             p.head.ref === branch &&
-            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+            p.head.repo?.full_name.toLowerCase() === from.toLowerCase() &&
             p.base.ref === base &&
             p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
         );
@@ -427,7 +459,7 @@ export class GitHub extends GitHubApi {
     if (
       p.head.ref !== (binding?.branch ?? branch) ||
       p.head.repo?.full_name.toLowerCase() !==
-        (binding?.repo ?? repo).toLowerCase() ||
+        (binding?.repo ?? from).toLowerCase() ||
       p.base.ref !== base ||
       p.base.repo.full_name.toLowerCase() !== repo.toLowerCase()
     )

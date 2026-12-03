@@ -1,8 +1,6 @@
 import { checkboxEdits } from "./progress.ts";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { fetched, git } from "./github-api.ts";
 import { SPEC_NAME } from "./spec/specs-path.ts";
 import { SPEC_TEXT, specTasks } from "./spec/spec-tasks.ts";
 import { specItems } from "./spec/items.ts";
@@ -18,14 +16,6 @@ export interface Approval {
   via: string;
   pull: number;
   at: string;
-}
-export function git(root: string, args: string[]) {
-  return execFileSync("git", ["-C", root, ...args], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120000,
-    maxBuffer: 64 * 1024 * 1024,
-  });
 }
 // Read an existing complete checkout when it contains the observed tip. A shallow CI
 // checkout needs full first-parent history. Keep the temporary object store private.
@@ -43,26 +33,12 @@ export function withHistory<T>(
       git(root, ["cat-file", "-t", tip]).trim() === "commit";
   } catch {}
   if (usable) return body(root);
-  const dir = mkdtempSync(join(tmpdir(), "avoozl-epic-"));
-  try {
-    git(dir, ["init", "--bare", "--quiet"]);
-    git(dir, [
-      "-c",
-      "credential.helper=",
-      "-c",
-      "credential.helper=!gh auth git-credential",
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      `https://github.com/${repo}.git`,
-      `refs/heads/${branch}`,
-    ]);
+  return fetched(repo, branch, (dir) => {
     git(dir, ["cat-file", "-e", `${tip}^{commit}`]);
     return body(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
+export { git };
 export class Source {
   constructor(readonlyRoot: string, readonlyPath: string) {
     this.root = readonlyRoot;
