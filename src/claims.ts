@@ -1,6 +1,131 @@
 import type { GitHub } from "./github.ts";
-import type { Assignment } from "./state.ts";
-export function leasePrefix(a: { lease: string }) {
+import { hash } from "./plan.ts";
+import { parseState, stateBlock, type Assignment } from "./state.ts";
+import { claimShape, storable } from "./stored.ts";
+interface Comment {
+  id: number;
+  body: string;
+  user: { login: string };
+}
+interface ClaimRecord {
+  generation: number;
+  session?: string;
+  attempt?: string;
+  start?: string;
+  text?: string;
+}
+export interface Claim extends ClaimRecord {
+  id: number;
+  login: string;
+  released: boolean;
+}
+/** IS3: a claim stores a digest of the task text, never the text. */
+export const taskText = (t: { title: string; acceptance: string[] }) =>
+  hash(JSON.stringify([t.title, t.acceptance]));
+export const generationOf = (a: Assignment) =>
+  a.generation ?? Number(a.lease!.slice(a.lease!.lastIndexOf("/") + 1));
+// IS4.2 / D2: GitHub gives each new comment a larger ID, so the first claim
+// posted for a generation holds it. A release counts only from the holder.
+export function claims(h: GitHub, repo: string, issue: number) {
+  const trusted = new Map<string, boolean>(),
+    posted: Claim[] = [],
+    releases: Claim[] = [];
+  let top = 0;
+  for (const c of h
+    .list<Comment>(`repos/${repo}/issues/${issue}/comments`)
+    .sort((a, b) => a.id - b.id)) {
+    const kind = (["claim", "release"] as const).find((k) =>
+      c.body.includes(`<!-- avoozl:${k} `),
+    );
+    const r = kind && parseState<ClaimRecord>(c.body, kind);
+    if (!r || !Number.isSafeInteger(r.generation) || r.generation < 1) continue;
+    const login = c.user.login;
+    if (!trusted.has(login)) trusted.set(login, h.writer(repo, login));
+    if (!trusted.get(login)) continue;
+    top = Math.max(top, r.generation);
+    (kind === "claim" ? posted : releases).push({
+      ...r,
+      id: c.id,
+      login,
+      released: false,
+    });
+  }
+  const holders = new Map<number, Claim>();
+  for (const p of posted)
+    if (!holders.has(p.generation)) holders.set(p.generation, p);
+  for (const r of releases) {
+    const held = holders.get(r.generation);
+    if (held && r.id > held.id && same(held.login, r.login))
+      held.released = true;
+  }
+  const current = holders.get(Math.max(0, ...holders.keys()));
+  return { current, next: top + 1, posted, holders };
+}
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+function block(record: ClaimRecord, kind: string, repo: string) {
+  return stateBlock(storable(record, claimShape, repo), kind);
+}
+/** Whether the claim comment `id` still holds the task (IS4.5). */
+export function holds(h: GitHub, repo: string, issue: number, id: number) {
+  const { current } = claims(h, repo, issue);
+  return current?.id === id && !current.released;
+}
+/**
+ * IS4.1-IS4.3: posts a claim for the next generation, rereads the issue and
+ * keeps the claim only when it is the first one for that generation. A
+ * retry finds the comment it already posted by its attempt ID.
+ */
+export function claimTask(
+  h: GitHub,
+  repo: string,
+  a: Assignment,
+  login: string,
+  session: string | undefined,
+  floor = 0,
+): { claim: Claim } | { holder: Claim } {
+  let seen = claims(h, repo, a.issue),
+    mine = seen.posted.find((p) => p.attempt === a.attempt);
+  if (!mine) {
+    if (seen.current && !seen.current.released) return { holder: seen.current };
+    const record: ClaimRecord = {
+      generation: Math.max(seen.next, floor + 1),
+      ...(session ? { session } : {}),
+      attempt: a.attempt,
+      start: a.start,
+      text: taskText(a),
+    };
+    const body = [
+      `Claimed by @${login} for this task. Work on any branch and link this`,
+      `issue from the PR with \`Closes ${repo}#${a.issue}\`.`,
+      block(record, "claim", repo),
+    ].join("\n");
+    h.api(`repos/${repo}/issues/${a.issue}/comments`, "POST", { body });
+    seen = claims(h, repo, a.issue);
+    mine = seen.posted.find((p) => p.attempt === a.attempt);
+    if (!mine) throw Error(`GitHub did not keep the claim on #${a.issue}.`);
+  }
+  const holder = seen.holders.get(mine.generation)!;
+  if (holder.id !== mine.id) {
+    h.deleteComment(repo, mine.id);
+    return { holder };
+  }
+  try {
+    h.assign(repo, a.issue, login);
+  } catch {
+    // IS4.3: the claim holds even when GitHub refuses the assignee.
+  }
+  return { claim: mine };
+}
+/** IS4.4: releases the current generation by comment. */
+export function releaseClaim(h: GitHub, repo: string, issue: number, c: Claim) {
+  const body = [
+    `Released claim generation ${c.generation}. The next claim takes generation ${c.generation + 1}.`,
+    block({ generation: c.generation }, "release", repo),
+  ].join("\n");
+  h.api(`repos/${repo}/issues/${issue}/comments`, "POST", { body });
+}
+export function leasePrefix(a: { lease?: string }) {
+  if (!a.lease) return "";
   return a.lease.slice(0, a.lease.lastIndexOf("/") + 1);
 }
 export function newestLease(h: GitHub, repo: string, prefix: string) {
@@ -18,7 +143,9 @@ export function newestLease(h: GitHub, repo: string, prefix: string) {
     .sort((a, b) => b.generation - a.generation);
   return refs[0];
 }
+/** Whether a claim made before IS4 still holds its lease ref. */
 export function held(h: GitHub, a: Assignment, sha: string) {
+  if (!a.lease) return false;
   const newest = newestLease(h, a.destination.repository, leasePrefix(a));
   return newest?.ref === a.lease && newest.sha === sha;
 }
@@ -44,18 +171,4 @@ export function recordedLease(h: GitHub, repo: string, prefix: string) {
       .map((l) => l.slice(6)),
     feedback: lines.filter((l) => l.startsWith("Feedback: ")),
   };
-}
-export function message(a: Assignment) {
-  const gen = a.lease.slice(a.lease.lastIndexOf("/") + 1),
-    key = a.branch.slice("avoozl/".length);
-  return [
-    `Lease ${key} generation ${gen}`,
-    "",
-    `Start: ${a.start}`,
-    `Task: ${a.title}`,
-    ...a.acceptance.map((v) => `Done: ${v}`),
-    ...(a.feedback ?? []),
-    `Attempt: ${a.attempt}`,
-    `Approved: ${a.approval.sha}`,
-  ].join("\n");
 }

@@ -90,6 +90,7 @@ export const taskShape: Shape = {
       existingHead: "id",
       branch: "id",
       lease: "id",
+      generation: "number",
       start: "id",
       attempt: "id",
       issue: "number",
@@ -99,6 +100,7 @@ export const taskShape: Shape = {
     actor: "login",
     host: "id",
     leaseSha: "id",
+    claim: "number",
     requested: "time",
     ack: "time",
     run: "id",
@@ -116,6 +118,14 @@ export const taskShape: Shape = {
   humanMs: "number",
   incidents: any({ since: "time", published: "time" }),
   finished: evidence,
+};
+// IS3.1: a claim or release comment holds a generation, IDs and a commit.
+export const claimShape: Shape = {
+  generation: "number",
+  session: "id",
+  attempt: "id",
+  start: "id",
+  text: "id",
 };
 export const epicShape: Shape = {
   version: "number",

@@ -173,7 +173,7 @@ which no longer need Avoozl's names.
     state or claim comment, and status still shows the runner's `detail`.
   - A write with a disallowed field fails before any GitHub call, and the
     pass reports `configuration` naming the field.
-- [ ] `is-claims` Claim tasks by issue comment in place of claim and lease refs [IS4.1, IS4.2, IS4.3, IS4.4, IS4.5] (§D2)
+- [x] `is-claims` Claim tasks by issue comment in place of claim and lease refs [IS4.1, IS4.2, IS4.3, IS4.4, IS4.5] (§D2)
   - Two sessions claiming the same task at once leave one claim comment,
     and only that session gets the assignment.
   - Claiming assigns the issue to the holder.
