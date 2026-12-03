@@ -32,6 +32,8 @@ export interface Assignment {
   destination: Destination;
   prerequisites: Evidence[];
   feedback?: string[];
+  /** CS2.5: text for the worker, rebuilt each pass. */
+  commentRule?: string;
   existingHead?: string;
   branch: string;
   /** A claim made before IS4 holds an `avoozl-lease/` ref of this name. */
@@ -109,12 +111,18 @@ export interface TaskState {
   humanMs?: number;
   incidents?: Record<string, { since: string; published?: string }>;
   finished?: Evidence;
+  /** CS3.2: the highest comment ID a pass handled on each task PR, by number. */
+  handled?: Record<string, number>;
 }
 export interface Journal {
   version: 1;
   epic: string;
   tracking: string;
-  specIssues: Record<string, { number?: number; intent?: string }>;
+  /** CS3.2: `handled` is the highest spec issue comment ID a pass handled. */
+  specIssues: Record<
+    string,
+    { number?: number; intent?: string; handled?: number }
+  >;
   tasks: Record<string, TaskState>;
   progress?: { branch: string; head: string; requested?: boolean };
   activatedAt?: string;
@@ -135,6 +143,8 @@ export interface Snapshot {
   sha: string | null;
   state: Journal;
   comments?: Record<string, { id: number; body: string }>;
+  /** CS8.2: each issue's comments as the read found them, by issue number. */
+  threads?: Record<number, Comment[]>;
 }
 interface Comment {
   id: number;
@@ -242,6 +252,7 @@ export class Ledger {
   epic: string;
   private issue?: number;
   private writers = new Map<string, boolean>();
+  private threads: Record<number, Comment[]> = {};
   constructor(hub: GitHub, repo: string, epic: string) {
     this.hub = hub;
     this.repo = repo;
@@ -256,6 +267,7 @@ export class Ledger {
     const comments = this.hub
       .list<Comment>(`repos/${this.repo}/issues/${issue}/comments`)
       .sort((a, b) => a.id - b.id);
+    this.threads[issue] = comments;
     for (const comment of comments) {
       if (!comment.body.includes(open) || !this.trusted(comment.user.login))
         continue;
@@ -277,6 +289,7 @@ export class Ledger {
     return this.issue;
   }
   read(): Snapshot {
+    this.threads = {};
     const state: Journal = {
         version: 1,
         epic: this.epic,
@@ -287,7 +300,8 @@ export class Ledger {
       comments: NonNullable<Snapshot["comments"]> = {},
       issue = this.specIssue(),
       epic = issue ? this.find(issue, "epic") : undefined;
-    if (!epic) return { sha: null, state, comments };
+    if (!epic)
+      return { sha: null, state, comments, threads: { ...this.threads } };
     const record = epic.record as EpicRecord;
     if (record.tracking !== this.repo)
       throw Error("State belongs to a different epic.");
@@ -305,7 +319,12 @@ export class Ledger {
         ? { ...(found.record as TaskRecord).state, issue: t.issue }
         : t;
     }
-    return { sha: fingerprint(comments), state, comments };
+    return {
+      sha: fingerprint(comments),
+      state,
+      comments,
+      threads: { ...this.threads },
+    };
   }
   // D2: reread each comment before replacing it. A changed or newly posted
   // comment means another pass wrote first.
