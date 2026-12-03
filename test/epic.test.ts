@@ -2487,14 +2487,14 @@ test("progress PR edits preserve approved prose and leave human sign-off to the 
     plan,
     new Set(["design", "generate", "fixtures", "release"]),
     "specs",
-    () => "100644",
+    (path) => [{ path, mode: "100644", sha: "blob" }],
   );
   assert.equal(edits[0].path, "specs/mapping.md");
-  assert.match(edits[0].content, /\[x\] `build`/);
-  assert.match(edits[0].content, /\[ \] `release`/);
+  assert.match(edits[0].content!, /\[x\] `build`/);
+  assert.match(edits[0].content!, /\[ \] `release`/);
   assert.equal(
     revision(folder),
-    revision({ ...folder, files: { "mapping.md": edits[0].content } }),
+    revision({ ...folder, files: { "mapping.md": edits[0].content! } }),
   );
 });
 test("final integration retains the first merge during a partial multi-repository landing", () => {

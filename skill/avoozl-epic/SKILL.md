@@ -239,6 +239,10 @@ including event wakes and status retries. Resume with the same cursors.
   newest lease is unchanged. Stop on a changed claim or material spec
   change. When the tracker uses worker-recorded progress
   and the spec lives in the destination, tick the task in its claim PR.
+  In the same commit, `git mv` the spec's files, with no other edit, to
+  the path `avoozl validate SPEC` names in `spec.misplaced`:
+  `done/<category>/` after its last tick, back to `todo/<category>/`
+  while a box is open.
 - Open or update the PR from the claim branch to `destination.base`.
   Request the configured reviewers. Return the attempt ID, PR URL and head
   commit, or the blocker and decision needed, to whoever dispatched you.

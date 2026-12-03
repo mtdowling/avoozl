@@ -95,7 +95,10 @@ function specOfTarget(
     place = specPlace(relative);
   if (!place) return null;
   const known = taskPath?.(place.name);
-  if (known !== undefined) return known === relative ? place.name : null;
+  // A spec keeps its name across folders, so a link written before a move
+  // still finds its task file (SF4).
+  if (known !== undefined)
+    return path.posix.basename(known) === place.file ? place.name : null;
   return place.flat || ["tasks.md", `${place.name}.md`].includes(place.file)
     ? place.name
     : null;
