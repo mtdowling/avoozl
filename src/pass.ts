@@ -102,7 +102,7 @@ export interface Report {
   reviews: LensReview[];
   done: boolean;
   integrations: Integration[];
-  waits: Pick<Row, "task" | "phase" | "notice">[];
+  waits: (Pick<Row, "task" | "phase" | "notice"> & { source?: string })[];
   progress?: ReturnType<typeof progressPR>;
   publication: { task: string; authorized: boolean } | null;
   wake: string;
@@ -1298,6 +1298,7 @@ export function runPass(c: Context, write: boolean): Report {
     owner: string,
     next: string,
     head?: string,
+    source?: string,
   ) {
     const p = phase(
       state.finalWaits?.[task],
@@ -1309,7 +1310,12 @@ export function runPass(c: Context, write: boolean): Report {
       head,
     );
     finalWaits[task] = unscheduled(p);
-    report.waits.push({ task, phase: p, notice: alarm(p, now, policy) });
+    report.waits.push({
+      task,
+      phase: p,
+      notice: alarm(p, now, policy),
+      ...(source ? { source } : {}),
+    });
   }
   for (const i of report.integrations)
     if (i.state !== "merged")
@@ -1319,6 +1325,7 @@ export function runPass(c: Context, write: boolean): Report {
         i.owner,
         i.next,
         i.head,
+        i.source,
       );
   if (report.progress && report.progress.state !== "recorded") {
     const { state: status, url } = report.progress;
