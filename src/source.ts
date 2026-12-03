@@ -1,11 +1,10 @@
 import { checkboxEdits } from "./progress.ts";
 import { execFileSync } from "node:child_process";
 import { fetched, git } from "./github-api.ts";
-import { SPEC_NAME } from "./spec/specs-path.ts";
-import { SPEC_TEXT, specTasks } from "./spec/spec-tasks.ts";
+import { specTasks } from "./spec/spec-tasks.ts";
 import { specItems } from "./spec/items.ts";
 import { Ledger, type Evidence } from "./state.ts";
-import type { SpecFolder } from "./spec/folders.ts";
+import { placeSpecs, type SpecFolder } from "./spec/folders.ts";
 import { compile, epicRoots, revision } from "./plan.ts";
 import { GitHub } from "./github.ts";
 import { target, type Policy } from "./policy.ts";
@@ -47,32 +46,19 @@ export class Source {
   root: string;
   path: string;
   folders(sha: string, only?: string) {
-    const prefix = this.path + "/",
-      paths = only ? [`${prefix}${only}.md`, `${prefix}${only}/`] : [prefix];
-    const result = new Map<string, SpecFolder>();
-    const entries = git(this.root, ["ls-tree", "-rz", sha, "--", ...paths])
+    const prefix = this.path + "/";
+    const oids = new Map<string, string>();
+    for (const entry of git(this.root, ["ls-tree", "-rz", sha, "--", prefix])
       .split("\0")
-      .filter(Boolean);
-    const blobs: { folder: SpecFolder; file: string; oid: string }[] = [];
-    for (const entry of entries) {
+      .filter(Boolean)) {
       const [meta, filePath] = entry.split("\t"),
         [mode, type, oid] = meta.split(" ");
-      if (type !== "blob" || !["100644", "100755"].includes(mode)) continue;
-      const parts = filePath.slice(prefix.length).split("/"),
-        flat = parts.length === 1,
-        file = parts.at(-1)!,
-        name = flat ? file.replace(/\.md$/, "") : parts[0];
-      if (parts.length > 2 || !SPEC_NAME.test(name) || !SPEC_TEXT.test(file))
-        continue;
-      let f = result.get(name);
-      if (f && Boolean(f.flat) !== flat)
-        throw Error(`Spec ${name} exists in both layouts.`);
-      if (!f) {
-        f = { name, exists: true, flat, files: {} };
-        result.set(name, f);
-      }
-      blobs.push({ folder: f, file, oid });
+      if (type === "blob" && ["100644", "100755"].includes(mode))
+        oids.set(filePath.slice(prefix.length), oid);
     }
+    const placed = placeSpecs([...oids.keys()], only),
+      result = new Map(placed.folders.map((f) => [f.name, f]));
+    const blobs = placed.files.map((f) => ({ ...f, oid: oids.get(f.path)! }));
     if (blobs.length) {
       const output = execFileSync(
         "git",
@@ -149,7 +135,8 @@ export class Source {
     return null;
   }
   history(tip: string, name: string) {
-    const prefix = `${this.path}/${name}`;
+    const prefix = `${this.path}/${name}`,
+      placed = `${this.path}/*/${name}`;
     return git(this.root, [
       "rev-list",
       "--first-parent",
@@ -157,6 +144,8 @@ export class Source {
       "--",
       prefix + "/",
       prefix + ".md",
+      placed + "/",
+      placed + ".md",
     ])
       .trim()
       .split("\n")

@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { GitHub, SetupNeeded } from "./github.ts";
-import { draft } from "./plan.ts";
+import { draft, validate } from "./plan.ts";
 import { git, loadApproved, mergedEpics } from "./source.ts";
 import { repository } from "./policy.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
@@ -228,7 +228,7 @@ const commands = [
     command: "validate",
     help: "validate SPEC [--root PATH] [--json]",
     run: (a: Args) => {
-      const plan = draft(rootOf(a), nameOf(a));
+      const plan = validate(rootOf(a), nameOf(a));
       if (plan.diagnostics.length) process.exitCode = 1;
       return plan;
     },

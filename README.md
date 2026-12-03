@@ -9,7 +9,7 @@ The chat checks every five minutes by default for approved epics, changes
 to their PRs and tracking issues, and newly opened issues that affect them.
 To follow one epic, say "Drive union-mapping."
 
-In the [SDK example](pilot/specs/union-mapping.md), a developer reviews a
+In the [SDK example](pilot/specs/todo/sdk/union-mapping.md), a developer reviews a
 PR defining how Smithy unions map to the language. Once that PR lands, two
 workers can implement the generator and write its fixtures in parallel. A
 third task tests both changes together. The release owner signs off last.

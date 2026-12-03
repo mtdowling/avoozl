@@ -188,7 +188,9 @@ export function parseSpec({
     items = specItems(name, text);
   if (task && !items.length)
     problem("task.empty", 1, `Give ${name} at least one task.`);
-  const repo = metadata(rows, file, diagnostics).get("repo"),
+  const facts = metadata(rows, file, diagnostics),
+    repo = facts.get("repo"),
+    category = facts.get("category"),
     defs = linkDefinitions(text);
   const parents = new Set(items.map((i) => i.parent?.line));
   const acceptance = bullets(
@@ -285,5 +287,5 @@ export function parseSpec({
   }
   for (const p of [...orderProblems(items), ...linkProblems(items, linked)])
     problem(p.code, p.line, p.message);
-  return { items, leaves, diagnostics };
+  return { items, leaves, diagnostics, category };
 }

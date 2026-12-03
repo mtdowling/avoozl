@@ -116,7 +116,7 @@ pass compares.
 
 ## Tasks
 
-- [ ] `sf-layout` Read and validate the todo and done layout [SF1.1, SF1.2, SF1.3, SF1.4, SF1.5, SF2.1, SF2.2, SF2.3] (§D1, §D2)
+- [x] `sf-layout` Read and validate the todo and done layout [SF1.1, SF1.2, SF1.3, SF1.4, SF1.5, SF2.1, SF2.2, SF2.3] (§D1, §D2)
   - A spec at `todo/delivery/base-updates.md` and a spec folder at
     `done/review/review-lenses/` both load under their names.
   - `category: Release Notes` expects the folder `release-notes`.
