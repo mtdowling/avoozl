@@ -95,6 +95,7 @@ export const taskShape: Shape = {
         shareTaskText: "boolean",
         publishedHeads: ["id"],
         publication: "id",
+        branch: "id",
       },
       prerequisites: [evidence],
       existingHead: "id",
@@ -144,6 +145,7 @@ export const claimShape: Shape = {
   attempt: "id",
   start: "id",
   text: "id",
+  login: "login",
 };
 export const epicShape: Shape = {
   version: "number",
