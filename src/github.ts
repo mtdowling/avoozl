@@ -29,6 +29,7 @@ export interface Issue {
 }
 interface Pull {
   number: number;
+  title: string;
   state: string;
   draft: boolean;
   merged: boolean;
@@ -78,6 +79,8 @@ export interface CheckEvidence {
 export interface PullFact {
   sources?: RepairSource[];
   number: number;
+  /** The PR title, which GitHub's squash commit title starts with. */
+  title: string;
   /** GitHub's node ID, which auto-merge takes. */
   id?: string;
   /** BU6: GitHub has auto-merge turned on for the PR. */
@@ -116,6 +119,8 @@ export interface PullFact {
   finishAt: string | null;
   reviewAt: string | null;
 }
+/** GitHub's own squash commit title: the PR title and its number. */
+const squashTitle = (p: PullFact) => `${p.title} (#${p.number})`;
 export class GitHub extends GitHubApi {
   ref(repo: string, branch: string) {
     return (
@@ -714,6 +719,7 @@ export class GitHub extends GitHubApi {
       a.filter((s): s is string => !!s).sort();
     return {
       number: p.number,
+      title: p.title,
       ...(p.node_id ? { id: p.node_id } : {}),
       autoMerge: !!p.auto_merge,
       url: p.html_url,
@@ -869,7 +875,7 @@ export class GitHub extends GitHubApi {
       {
         sha: p.head,
         merge_method: d.method,
-        commit_title: `Land PR #${p.number}`,
+        commit_title: squashTitle(p),
         commit_message: "",
       },
     );
@@ -965,7 +971,7 @@ export class GitHub extends GitHubApi {
         id: p.id!,
         head: p.head,
         method: d.method.toUpperCase(),
-        title: `Land PR #${p.number}`,
+        title: squashTitle(p),
       },
     );
   }
