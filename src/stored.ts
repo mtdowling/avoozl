@@ -29,6 +29,7 @@ const evidence: Shape = {
     },
   ],
   reviews: [{ login: "login", head: "id", at: "time", role: "id" }],
+  source: "id",
 };
 const repair: Shape = {
   key: "id",
@@ -109,6 +110,7 @@ export const taskShape: Shape = {
     repairs: any(repair),
     repair,
     merged: evidence,
+    reviews: any("time"),
   },
   phase,
   humanMs: "number",

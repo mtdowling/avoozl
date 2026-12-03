@@ -21,7 +21,7 @@ import {
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
-import { type Policy, target } from "./policy.ts";
+import { type Policy, lensCheck, target } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -38,6 +38,7 @@ import {
   type Attempt,
   type Evidence,
   type Journal,
+  type LensReview,
   type Ledger,
   type Phase,
   type Repair,
@@ -99,9 +100,10 @@ export interface Report {
   rows: Row[];
   actions: string[];
   assignments: Assignment[];
+  reviews: LensReview[];
   done: boolean;
   integrations: Integration[];
-  waits: Pick<Row, "task" | "phase" | "notice">[];
+  waits: (Pick<Row, "task" | "phase" | "notice"> & { source?: string })[];
   progress?: ReturnType<typeof progressPR>;
   publication: { task: string; authorized: boolean } | null;
   wake: string;
@@ -124,6 +126,7 @@ export function runPass(c: Context, write: boolean): Report {
     rows: [],
     actions: [],
     assignments: [],
+    reviews: [],
     done: false,
     integrations: [],
     waits: [],
@@ -282,6 +285,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
     open: (id) => !state.tasks[id]?.finished,
   }))
     visit(task);
+  const briefs = new Map<string, string>();
+  function brief(lens: string) {
+    if (!briefs.has(lens)) {
+      const path = policy.lenses[lens],
+        text = hub.file(repo, path, c.tip);
+      if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
+      briefs.set(lens, text);
+    }
+    return briefs.get(lens)!;
+  }
   let claims = 0;
   const deliveryOrder = publicationTask
     ? [
@@ -1061,6 +1074,47 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         if (pull.missing.length) {
+          // Lenses run once every other check passed on a ready head. A
+          // pending lens is requested again only after 30 minutes.
+          const lenses = new Map(
+            (dest.lenses ?? []).map((id) => [lensCheck(id), id]),
+          );
+          if (!pull.draft && pull.missing.every((name) => lenses.has(name)))
+            for (const name of pull.missing) {
+              const since = pull.pendingSince?.[name];
+              if (since && minutes(since, now) < 30) continue;
+              const lens = lenses.get(name)!,
+                session =
+                  attempt.host === "local" ? attempt.session : attempt.run;
+              const review: LensReview = {
+                id: `${t.id}/${lens}/${pull.head}`,
+                task: t.id,
+                lens,
+                brief: brief(lens),
+                pullUrl: pull.url,
+                head: pull.head,
+                writer: {
+                  ...(attempt.actor ? { login: attempt.actor } : {}),
+                  ...(session ? { session } : {}),
+                },
+              };
+              report.reviews.push(review);
+              const sent = attempt.reviews?.[review.id];
+              if (canWrite && c.worker && (!sent || minutes(sent, now) >= 30)) {
+                const reply = c.worker.call(
+                  "review",
+                  a,
+                  attempt.run,
+                  undefined,
+                  review,
+                );
+                if (reply.state === "accepted") {
+                  (attempt.reviews ??= {})[review.id] = now;
+                  flush();
+                  report.actions.push(`Requested ${lens} review for ${t.id}`);
+                }
+              }
+            }
           row(
             "checks",
             "CI",
@@ -1255,6 +1309,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     owner: string,
     next: string,
     head?: string,
+    source?: string,
   ) {
     const p = phase(
       state.finalWaits?.[task],
@@ -1266,7 +1321,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       head,
     );
     finalWaits[task] = unscheduled(p);
-    report.waits.push({ task, phase: p, notice: alarm(p, now, policy) });
+    report.waits.push({
+      task,
+      phase: p,
+      notice: alarm(p, now, policy),
+      ...(source ? { source } : {}),
+    });
   }
   for (const i of report.integrations)
     if (i.state !== "merged")
@@ -1276,6 +1336,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         i.owner,
         i.next,
         i.head,
+        i.source,
       );
   if (report.progress && report.progress.state !== "recorded") {
     const { state: status, url } = report.progress;

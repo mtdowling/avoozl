@@ -1,4 +1,4 @@
-import { type GitHub, type PullFact } from "./github.ts";
+import { type GitHub, GitHubHttpError, type PullFact } from "./github.ts";
 import type { Evidence, Journal } from "./state.ts";
 import type { Destination, Policy } from "./policy.ts";
 export function eligible(p: PullFact) {
@@ -72,7 +72,13 @@ export interface Integration {
   wait: string;
   owner: string;
   next: string;
+  /** The shadow repository and branch a shadow integration follows. */
+  source?: string;
   artifact?: Evidence;
+}
+function refused(row: Integration, e: unknown) {
+  row.wait = "configuration";
+  row.next = `GitHub refused the final PR: ${(e as Error).message}`;
 }
 export function integrate(
   hub: GitHub,
@@ -92,6 +98,10 @@ export function integrate(
   );
   const rows: Integration[] = [];
   if (!entries.length) return rows;
+  // A shadow integration follows its shadow's base instead of freezing it.
+  const shadow = (alias: string) =>
+    p.integrations[alias].repository.toLowerCase() !==
+    p.repositories[alias].repository.toLowerCase();
   const heads = Object.fromEntries(
     entries.map(([alias]) => {
       const src = p.repositories[alias],
@@ -104,13 +114,16 @@ export function integrate(
     }),
   );
   if (!s.freeze) {
-    s.freeze = heads;
+    s.freeze = Object.fromEntries(
+      Object.entries(heads).filter(([alias]) => !shadow(alias)),
+    );
     if (write) save();
   }
   const frozen = s.freeze;
   for (const [alias, dest] of entries) {
     const source = p.repositories[alias],
-      head = frozen[alias],
+      followed = shadow(alias),
+      head = followed ? heads[alias] : frozen[alias],
       id = `integration/${alias}`,
       row: Integration = {
         repository: dest.repository,
@@ -121,6 +134,7 @@ export function integrate(
         wait: "ready",
         owner: p.runner || "repository writer",
         next: "Open the final integration PR.",
+        ...(followed ? { source: `${source.repository}:${source.base}` } : {}),
       };
     rows.push(row);
     const prior = s.integrated?.[alias];
@@ -138,7 +152,7 @@ export function integrate(
     }
     if (
       Object.keys(heads).some(
-        (k) => heads[k] !== frozen[k] && !s.integrated?.[k],
+        (k) => !shadow(k) && heads[k] !== frozen[k] && !s.integrated?.[k],
       )
     ) {
       row.wait = "conflict";
@@ -165,20 +179,62 @@ export function integrate(
       row.next = "Verify every required commit on the integration head.";
       continue;
     }
-    let pull = hub.observe(dest, source.base, first.start);
+    // A fork opens the PR from the shadow's base. Any other shadow pushes
+    // that head to a branch of the final repository.
+    let from = dest.repository,
+      branch = source.base;
+    if (followed && hub.forkOf(source.repository, dest.repository))
+      from = source.repository;
+    else if (followed) {
+      branch = `avoozl-final/${s.epic}/${alias}`;
+      if (write && hub.ref(dest.repository, branch) !== head)
+        try {
+          hub.push(
+            source.repository,
+            source.base,
+            head,
+            dest.repository,
+            branch,
+          );
+        } catch (e) {
+          refused(row, e);
+          continue;
+        }
+    }
+    const observe = () =>
+      hub.observe(dest, branch, first.start, undefined, from);
+    let pull = observe();
     if (!pull && write) {
       const old = s.integrationRequests?.[alias];
       if (!old) {
         (s.integrationRequests ??= {})[alias] = head;
         save();
-        hub.api(`repos/${dest.repository}/pulls`, "POST", {
-          title: `Integrate ${s.epic}`,
-          head: source.base,
-          base: dest.base,
-          body: `Integrate the reviewed changes from ${source.base}.`,
-        });
+        const body = [
+          `Integrate the reviewed changes from ${source.repository}:${source.base}.`,
+          ...(dest.shareTaskText
+            ? ["", "Task PRs:", ...members.map((t) => `- ${t.finished!.url}`)]
+            : []),
+        ].join("\n");
+        try {
+          hub.api(`repos/${dest.repository}/pulls`, "POST", {
+            title: `Integrate ${s.epic}`,
+            head:
+              from === dest.repository
+                ? branch
+                : `${from.split("/")[0]}:${branch}`,
+            base: dest.base,
+            body,
+          });
+        } catch (e) {
+          // A refusal is retried on a later pass; a lost reply is looked up.
+          if (!(e instanceof GitHubHttpError)) throw e;
+          delete s.integrationRequests[alias];
+          save();
+          refused(row, e);
+          continue;
+        }
       }
-      pull = hub.observe(dest, source.base, first.start);
+      pull = observe();
     }
     if (!pull) {
       if (s.integrationRequests?.[alias]) row.wait = "dispatch-unknown";
@@ -200,7 +256,10 @@ export function integrate(
     }
     if (pull.merged && pull.contained) {
       row.state = "merged";
-      row.artifact = receipt(id, dest.repository, pull);
+      row.artifact = {
+        ...receipt(id, dest.repository, pull),
+        ...(row.source ? { source: row.source } : {}),
+      };
       row.next = "Verified on the destination.";
       (s.integrated ??= {})[alias] = row.artifact;
       if (write) save();

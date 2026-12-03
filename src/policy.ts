@@ -31,9 +31,11 @@ export interface Policy {
   unattended: boolean;
 }
 const lensId = /^[a-z\d][a-z\d_.-]*$/i;
+/** The status context a lens reports. */
+export const lensCheck = (id: string) => `avoozl/lens/${id}`;
 /** The checks a head needs: the configured ones, then one per lens. */
 export function requiredChecks(d: Destination) {
-  return [...d.checks, ...(d.lenses ?? []).map((id) => `avoozl/lens/${id}`)];
+  return [...d.checks, ...(d.lenses ?? []).map(lensCheck)];
 }
 const repoName = /^[a-z\d_.-]+\/[a-z\d_.-]+$/i;
 export function repository(value: unknown): string {

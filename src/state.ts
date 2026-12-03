@@ -13,6 +13,8 @@ export interface Evidence {
   base?: string;
   checks?: CheckEvidence[];
   reviews?: { login: string; head: string; at: string; role?: string }[];
+  /** The shadow repository and branch a final integration PR came from. */
+  source?: string;
 }
 // IS3.2: title, acceptance and feedback are task text. A state comment
 // leaves them out, and a pass refills them from the approved plan.
@@ -49,6 +51,16 @@ export interface Repair {
   sent?: boolean;
   detail?: string;
 }
+/** A request to run one lens on one task PR head. */
+export interface LensReview {
+  id: string; // <task>/<lens>/<head>
+  task: string;
+  lens: string;
+  brief: string;
+  pullUrl: string;
+  head: string;
+  writer: { login?: string; session?: string };
+}
 export interface Attempt {
   assignment: Assignment;
   session: string;
@@ -65,6 +77,7 @@ export interface Attempt {
   repairs?: Record<string, Repair>;
   repair?: Repair;
   merged?: Evidence;
+  reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
 }
 export interface Phase {
   kind: string;

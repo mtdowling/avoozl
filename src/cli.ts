@@ -327,6 +327,10 @@ function human(value: unknown) {
           ]
         : []),
       ...r.actions,
+      ...r.reviews.map(
+        (v) =>
+          `Review ${v.pullUrl} at ${v.head} with lens ${v.lens} (${v.id}).`,
+      ),
       ...performanceNotices(r.performance),
       ...r.assignments.map((a) => JSON.stringify(a, null, 2)),
       `Next wake: ${r.wake}`,

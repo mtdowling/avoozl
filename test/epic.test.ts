@@ -1,14 +1,20 @@
-import type { HostResult } from "../src/host.ts";
+import { externalWorker, type HostResult } from "../src/host.ts";
 import { integrate } from "../src/integration.ts";
 import { checkboxEdits } from "../src/progress.ts";
-import type { Evidence } from "../src/state.ts";
+import type { Assignment, Evidence } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { GitHub, type PullFact } from "../src/github.ts";
+import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { git, loadApproved, mergedEpics } from "../src/source.ts";
 import { compile, epicRoots, revision } from "../src/plan.ts";
 import type { SpecFolder } from "../src/spec/folders.ts";
@@ -184,6 +190,10 @@ class Forge extends GitHub {
   override writer() {
     return true;
   }
+  files = new Map<string, string>();
+  override file(_repo: string, path: string) {
+    return this.files.get(path) ?? null;
+  }
   override trackingIssue(_repo: string, marker: string, known?: number) {
     return structuredClone(
       known
@@ -246,6 +256,7 @@ class Forge extends GitHub {
     b: string,
     _start?: string,
     _binding?: Parameters<GitHub["observe"]>[3],
+    _from?: string,
   ) {
     return this.pulls.get(b) ?? null;
   }
@@ -1290,8 +1301,10 @@ test("a head verifies only when its checks and every lens status succeed, and a 
   hub.compare = () => true;
   const read = () => hub.observe(dest, "work", "start")!;
   assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
+  assert.deepEqual(read().pendingSince, {});
   lens.correctness = "pending";
   assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
+  assert.deepEqual(read().pendingSince, { "avoozl/lens/correctness": now });
   lens.correctness = "success";
   assert.deepEqual(read().missing, []);
   assert.deepEqual(
@@ -1336,6 +1349,128 @@ test("a failed lens sends the task to repair with the review link", () => {
   assert.equal(row.phase.kind, "repair");
   assert.match(row.phase.next, /avoozl\/lens\/correctness/);
   assert.deepEqual(received, [[source]]);
+});
+function lensSetup() {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    lenses: { correctness: "review/correctness.md" },
+    repositories: {
+      sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+    },
+  };
+  hub.files.set("review/correctness.md", "Check the mapping is correct.\n");
+  return { c, hub };
+}
+const lensCheck = "avoozl/lens/correctness";
+test("advance requests a lens review once the other checks pass, never for a draft, and holds a pending lens for 30 minutes", () => {
+  const { c, hub } = lensSetup();
+  runPass(c, true);
+  const reviews = () =>
+    runPass(c, true).reviews.filter((r) => r.task === "design");
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { missing: ["test", lensCheck] }),
+  );
+  assert.deepEqual(reviews(), []);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { missing: [lensCheck], draft: true }),
+  );
+  assert.deepEqual(reviews(), []);
+  hub.pulls.set(branch("design"), pull("design", { missing: [lensCheck] }));
+  const entry = {
+    id: "design/correctness/head-design",
+    task: "design",
+    lens: "correctness",
+    brief: "Check the mapping is correct.\n",
+    pullUrl: `https://github.com/${slug}/pull/11`,
+    head: "head-design",
+    writer: { login: "driver", session: "one" },
+  };
+  assert.deepEqual(reviews(), [entry]);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      missing: [lensCheck],
+      pendingSince: { [lensCheck]: atMinute(-29) },
+    }),
+  );
+  assert.deepEqual(reviews(), []);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      missing: [lensCheck],
+      pendingSince: { [lensCheck]: atMinute(-30) },
+    }),
+  );
+  assert.deepEqual(reviews(), [entry]);
+  hub.files.clear();
+  const row = runPass(c, true).rows.find((r) => r.task === "design")!;
+  assert.equal(row.phase.kind, "configuration");
+  assert.match(row.phase.next, /review\/correctness\.md/);
+});
+test("an external runner receives each lens review once per 30 minutes", () => {
+  const { c, hub } = lensSetup();
+  const received: { operation: string; review?: unknown }[] = [];
+  delete c.session;
+  c.worker = {
+    call(operation, _assignment, _run, _feedback, review) {
+      received.push({ operation, review });
+      return { state: "accepted", id: "original" };
+    },
+  };
+  runPass(c, true);
+  hub.pulls.set(branch("design"), pull("design", { missing: [lensCheck] }));
+  const first = runPass(c, true);
+  const sent = received.filter((r) => r.operation === "review");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].review, first.reviews[0]);
+  assert.deepEqual(first.reviews[0].writer, {
+    login: "driver",
+    session: "original",
+  });
+  assert.equal(runPass(c, true).reviews.length, 1);
+  assert.equal(received.filter((r) => r.operation === "review").length, 1);
+  c.now = atMinute(30);
+  runPass(c, true);
+  assert.equal(received.filter((r) => r.operation === "review").length, 2);
+});
+test("the external runner passes a lens review in its request", {
+  skip: process.platform === "win32",
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), "avoozl-runner-")),
+    input = join(dir, "input.json"),
+    script = join(dir, "runner");
+  try {
+    writeFileSync(
+      script,
+      `#!/bin/sh\ncat > '${input}'\necho '{"state":"accepted","id":"r1"}'\n`,
+      { mode: 0o755 },
+    );
+    const review = {
+      id: "t/l/h",
+      task: "t",
+      lens: "l",
+      brief: "b",
+      pullUrl: "u",
+      head: "h",
+      writer: {},
+    };
+    const reply = externalWorker(script).call(
+      "review",
+      { task: "t" } as Assignment,
+      "run",
+      undefined,
+      review,
+    );
+    assert.equal(reply.state, "accepted");
+    const sent = JSON.parse(readFileSync(input, "utf8"));
+    assert.equal(sent.operation, "review");
+    assert.deepEqual(sent.review, review);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 test("a planned spec may be written by an earlier task, and executing a linked child alone cannot bypass the parent", () => {
   const parent = {
@@ -1628,6 +1763,7 @@ test("an integration names its final repository, whose checks and reviews govern
   };
   const done = new Map([["design", proof]]);
   hub.ref = (repo) => (repo === "team/sdk-next" ? "shadow-head" : "final-base");
+  hub.forkOf = () => true;
   hub.compare = () => true;
   const facts = pull("integrate", { head: "shadow-head", missing: ["ci"] });
   const seen: Destination[] = [];
@@ -1653,6 +1789,194 @@ test("an integration names its final repository, whose checks and reviews govern
   assert.equal(state.integrated?.sdk.commit, "landed");
 });
 
+function shadowSetup(integration: Record<string, unknown> = {}) {
+  const p = policy({
+    ...settings,
+    repositories: {
+      sdk: { repository: "fork/sdk-next", base: "main", checks: ["test"] },
+    },
+    integrations: {
+      sdk: {
+        repository: "team/sdk",
+        base: "main",
+        checks: ["ci"],
+        landing: "human",
+        ...integration,
+      },
+    },
+  });
+  const { c, hub } = setup();
+  const [assignment] = runPass(c, true).assignments;
+  const state = c.ledger.read().state;
+  const proof = {
+    task: "design",
+    head: "task-design",
+    repository: "fork/sdk-next",
+    commit: "merged-design",
+    url: "https://github.com/fork/sdk-next/pull/3",
+    at: now,
+  };
+  state.tasks = {
+    design: {
+      finished: proof,
+      attempt: {
+        assignment: { ...assignment, destination: p.repositories.sdk },
+        session: "one",
+        host: "local",
+      },
+    },
+  };
+  const refs: Record<string, string> = { "fork/sdk-next:main": "shadow-1" };
+  hub.ref = (repo, base) => refs[`${repo}:${base}`] ?? null;
+  hub.compare = () => true;
+  const opened: { head: string; body: string }[] = [],
+    pushes: string[][] = [],
+    seen: string[] = [];
+  let open: PullFact | null = null;
+  hub.api = <T>(endpoint: string, method = "GET", body?: unknown) => {
+    assert.deepEqual([endpoint, method], ["repos/team/sdk/pulls", "POST"]);
+    opened.push(body as { head: string; body: string });
+    open = pull("integrate", { head: refs["fork/sdk-next:main"] });
+    return null as T;
+  };
+  hub.push = (...args) => {
+    pushes.push(args);
+    refs[`${args[3]}:${args[4]}`] = args[2];
+  };
+  hub.observe = (_d, branch, _start, _binding, from) => {
+    seen.push(`${from}:${branch}`);
+    if (open) open.head = refs["fork/sdk-next:main"];
+    return open;
+  };
+  const run = () =>
+    integrate(hub, p, state, new Map([["design", proof]]), true, () => {})[0];
+  const current = () => open;
+  return { hub, state, refs, opened, pushes, seen, run, current };
+}
+test("a shadow fork opens a cross-repository final PR that follows the shadow's base", () => {
+  const t = shadowSetup();
+  t.hub.forkOf = (repo, upstream) =>
+    repo === "fork/sdk-next" && upstream === "team/sdk";
+  let row = t.run();
+  assert.deepEqual(t.pushes, []);
+  assert.equal(t.opened[0].head, "fork:main");
+  assert.match(t.opened[0].body, /fork\/sdk-next:main/);
+  assert.doesNotMatch(t.opened[0].body, /pull\/3/);
+  assert.deepEqual(t.seen.at(-1), "fork/sdk-next:main");
+  assert.deepEqual(
+    [row.state, row.head, row.source],
+    ["ready", "shadow-1", "fork/sdk-next:main"],
+  );
+  assert.deepEqual(t.state.freeze, {});
+  t.refs["fork/sdk-next:main"] = "shadow-2";
+  row = t.run();
+  assert.equal(t.opened.length, 1);
+  assert.deepEqual([row.state, row.head], ["ready", "shadow-2"]);
+});
+test("a non-fork shadow pushes its base head to a final branch and moves the PR with it", () => {
+  const t = shadowSetup({ shareTaskText: true });
+  t.hub.forkOf = () => false;
+  const branch = "avoozl-final/mapping/sdk";
+  let row = t.run();
+  assert.deepEqual(t.pushes, [
+    ["fork/sdk-next", "main", "shadow-1", "team/sdk", branch],
+  ]);
+  assert.equal(t.opened[0].head, branch);
+  assert.match(t.opened[0].body, /fork\/sdk-next:main/);
+  assert.match(
+    t.opened[0].body,
+    /https:\/\/github\.com\/fork\/sdk-next\/pull\/3/,
+  );
+  assert.equal(t.seen.at(-1), `team/sdk:${branch}`);
+  assert.deepEqual([row.state, row.head], ["ready", "shadow-1"]);
+  t.run();
+  assert.equal(t.pushes.length, 1);
+  t.refs["fork/sdk-next:main"] = "shadow-2";
+  row = t.run();
+  assert.deepEqual(t.pushes[1], [
+    "fork/sdk-next",
+    "main",
+    "shadow-2",
+    "team/sdk",
+    branch,
+  ]);
+  assert.deepEqual([row.state, row.head], ["ready", "shadow-2"]);
+  assert.equal(t.opened.length, 1);
+  Object.assign(t.current()!, {
+    merged: now,
+    contained: true,
+    commit: "landed",
+  });
+  row = t.run();
+  assert.equal(row.state, "merged");
+  assert.deepEqual(
+    [row.artifact?.repository, row.artifact?.source],
+    ["team/sdk", "fork/sdk-next:main"],
+  );
+});
+test("a refused push or final PR shows configuration with GitHub's message", () => {
+  const t = shadowSetup();
+  t.hub.forkOf = () => false;
+  t.hub.push = () => {
+    throw Error("remote: Permission to team/sdk.git denied to driver.");
+  };
+  let row = t.run();
+  assert.deepEqual(
+    [row.wait, row.next],
+    [
+      "configuration",
+      "GitHub refused the final PR: remote: Permission to team/sdk.git denied to driver.",
+    ],
+  );
+  assert.equal(t.opened.length, 0);
+  const u = shadowSetup();
+  u.hub.forkOf = () => true;
+  u.hub.api = () => {
+    throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
+  };
+  row = u.run();
+  assert.deepEqual(
+    [row.wait, row.next],
+    [
+      "configuration",
+      "GitHub refused the final PR: Validation Failed (HTTP 422)",
+    ],
+  );
+  assert.equal(u.state.integrationRequests?.sdk, undefined);
+  assert.equal(u.run().wait, "configuration");
+});
+test("a shadow integration's wait row names the shadow as its source", () => {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    publicationTask: "release",
+    integrations: {
+      sdk: {
+        ...settings.repositories.sdk,
+        repository: "upstream/sdk",
+        checks: ["ci"],
+        landing: "human",
+      },
+    },
+  };
+  hub.forkOf = () => true;
+  for (let i = 0; i < 4; i++)
+    for (const a of runPass(c, true).assignments)
+      hub.pulls.set(
+        a.branch,
+        pull(a.task, {
+          merged: now,
+          contained: true,
+          commit: "merged-" + a.task,
+        }),
+      );
+  hub.pulls.set("main", pull("integrate", { head: "base", missing: ["ci"] }));
+  const wait = runPass(c, true).waits[0];
+  assert.deepEqual(
+    [wait.task, wait.phase.kind, wait.source],
+    ["integrate upstream/sdk:main", "checks", "test/sdk:main"],
+  );
+});
 test("discovery enrolls root task specs and leaves linked children under their parent", () => {
   const parent = {
     name: "parent",
