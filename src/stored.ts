@@ -130,6 +130,7 @@ export const taskShape: Shape = {
   incidents: any({ since: "time", published: "time" }),
   finished: evidence,
   handled: any("number"),
+  steers: [{ name: "login", url: "url" }],
 };
 // IS3.1: a claim or release comment holds a generation, IDs and a commit.
 export const claimShape: Shape = {
