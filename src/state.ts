@@ -92,6 +92,8 @@ export interface Attempt {
   updates?: Record<string, string>;
   /** BU4.3: `<PR head>..<base head>` to when a pass escalated its conflict. */
   conflicts?: Record<string, string>;
+  /** BU6: the head GitHub may auto-merge, the PR's node ID and when. */
+  armed?: { head: string; id: string; at: string };
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
 }
@@ -130,7 +132,13 @@ export interface Journal {
     { number?: number; intent?: string; handled?: number }
   >;
   tasks: Record<string, TaskState>;
-  progress?: { branch: string; head: string; requested?: boolean };
+  /** BU6: `armed` is the progress PR head GitHub may auto-merge. */
+  progress?: {
+    branch: string;
+    head: string;
+    requested?: boolean;
+    armed?: string;
+  };
   activatedAt?: string;
   heartbeat?: string;
   freeze?: Record<string, string>;

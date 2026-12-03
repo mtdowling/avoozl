@@ -184,14 +184,24 @@ verifies the landed commit. When the base moves, a pass brings the PR up
 to date as described in
 [Update a PR behind its base](#update-a-pr-behind-its-base).
 
+When a PR holds its base and waits only on running checks, Avoozl turns
+on GitHub auto-merge pinned to that head, so GitHub merges the moment the
+checks pass. It does so only when the base's rules require every check in
+`checks` and `lenses`, and at least `reviews` approvals that a push
+dismisses, and the destination names no `reviewers` or `reviewRoles`.
+Otherwise the next pass merges the PR. Avoozl turns auto-merge off when it
+stops landing the PR, for example after a failed check, a change request,
+a `steer` or the `avoozl:stopped` label.
+
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the task PR. Set `progress` to `pull`
 when progress belongs in the tracker. Workers then leave the boxes alone.
 Avoozl opens a tracker PR with verified checkbox edits and waits for them
 to land before reporting the epic complete. When a destination names the
 tracker repository and spec branch, the progress PR follows its checks,
-reviews and landing: Avoozl updates a PR behind its base and, with `auto`
-and `--land '*'`, merges it once its checks pass. Otherwise a person
+reviews and landing: Avoozl updates a PR behind its base after every task
+PR in line and, with `auto` and `--land '*'`, lands it as a task PR once
+its checks pass. Otherwise a person
 merges it. A progress PR that conflicts with its base is closed and
 rebuilt on the current tip. Dependent work can start from verified task merges while that
 progress PR waits.
@@ -265,6 +275,12 @@ the new head appears. The new head needs the destination's checks, reviews
 and lenses again before it lands. A squash landing leaves the update's
 merge commit off `main`. An adopted PR with no session gets no update, and
 its row names the PR author.
+
+A pass updates one behind PR for each base at a time, the first in landing
+order. The others show `queued`, naming the PR ahead, until that PR lands
+or drops out. A PR holds its base while its update is under way and while
+it waits only on checks or its merge, so CI reruns only on the PR that
+lands next.
 
 When GitHub reports that `main` doesn't merge cleanly, a pass sends the
 task's worker one `repair` with a `conflict` source. The source names the
@@ -462,7 +478,8 @@ issue as blockers appear or clear.
 - `running` means the worker has the task. Reconnect to that worker after
   30 minutes or three sweeps, whichever is longer.
 - For `checks`, inspect CI on the named head. For `base-update`, check
-  that GitHub accepted the update the row names. A pass alerts after 30
+  that GitHub accepted the update the row names. `queued` names the PR
+  ahead in line and needs nothing. A pass alerts after 30
   minutes plus one sweep in the same phase or continuously observed across
   checks, base updates, repairs and landing on a PR. A new head keeps that elapsed time. An
   observed human gate or explicit pause ends the continuous wait.
