@@ -35,13 +35,7 @@ import {
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
-import {
-  type Destination,
-  type Policy,
-  lensCheck,
-  requiredChecks,
-  target,
-} from "./policy.ts";
+import { type Destination, type Policy, lensCheck, target } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -70,6 +64,7 @@ import {
 import { updateNotices } from "./notice.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
+import { fromRow } from "./gate.ts";
 import type { HostResult, Worker } from "./host.ts";
 import {
   commentRule,
@@ -215,23 +210,16 @@ function updateBase(
   }
   return `Requested a merge of ${base} at ${pull.baseHead} into ${pull.url}; required checks rerun on the new head.`;
 }
-// BU6.2: GitHub may merge a PR on its own only when the base's rules require
-// every check and approval the destination requires, so no head it merges
-// skips them. Each destination's answer is read once a pass.
+// GP7.1-GP7.2: GitHub merges a PR on its own only where the base's rules
+// require the App's `avoozl/gate`, which is green only when every landing
+// condition holds on the head. Each destination's answer is read once a pass.
 function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
-  const key = JSON.stringify(d);
-  if (!cache.has(key)) {
-    const rules = hub.branchRules(d.repository, d.base);
+  const key = `${d.repository}:${d.base}`.toLowerCase();
+  if (!cache.has(key))
     cache.set(
       key,
-      !!rules &&
-        requiredChecks(d).every((name) => rules.checks.includes(name)) &&
-        !d.reviewers.length &&
-        !Object.keys(d.reviewRoles).length &&
-        rules.approvals >= d.reviews &&
-        hub.strictBase(d.repository, d.base),
+      hub.gated(d.repository, d.base) && hub.strictBase(d.repository, d.base),
     );
-  }
   return cache.get(key)!;
 }
 export function runPass(c: Context, write: boolean): Report {
@@ -571,7 +559,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     state.tasks[t.id] = rec;
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
-      observed: PullFact | null = null;
+      observed: PullFact | null = null,
+      landsAt: Destination | undefined;
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
@@ -762,6 +751,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       const dest = target(policy, t.id, t.repo);
+      landsAt = dest;
       // An authoring PR approves its linked specs, so it needs a human sign-off.
       const signed = (p: PullFact) =>
         !t.authors ||
@@ -1826,11 +1816,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               !(owns(c, at) && (c.land === t.id || c.land === "*"))
             ),
           armable = () =>
-            canWrite &&
-            lands &&
-            landable &&
-            !t.authors &&
-            covered(hub, dest, rules);
+            canWrite && lands && landable && covered(hub, dest, rules);
         // IS6.7: a PR that closes its spec issue doesn't land.
         const closesSpec = (p: PullFact) =>
           closedIssues(
@@ -2352,6 +2338,35 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
+          // GP7.2: where the rules require the gate, GitHub merges the head
+          // once the gate is green, and the pass only turns auto-merge on.
+          if (armable()) {
+            const on = arm(pull);
+            if (on === "off") {
+              row(
+                "human-merge",
+                attempt.actor || driver,
+                `Merge ${pull.url}; auto-merge was turned off on ${pull.head}.`,
+                pull.head,
+              );
+              continue;
+            }
+            // shortcut: GitHub refuses auto-merge on a PR it could merge now,
+            // so a head whose gate is already green gets the SHA-pinned merge,
+            // which the same rules hold. Drop it if GitHub arms clean PRs.
+            if (on || !/clean status/i.test(refusal)) {
+              keep = on;
+              row(
+                "landing",
+                driver,
+                on
+                  ? `GitHub auto-merges ${pull.url} once avoozl/gate is green; verify the merged commit on the destination.`
+                  : `Verify the merged commit on the destination.${refusal}`,
+                pull.head,
+              );
+              continue;
+            }
+          }
           authorized();
           const fresh = hub.observe(dest, prBranch, a.start, attempt.published);
           if (
@@ -2574,6 +2589,44 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (off) {
           delete at.armed;
           flush();
+        }
+      }
+      // GP7.4: a task PR whose gate is missing or disagrees with this pass
+      // for longer than one sweep gets one run of the gate workflow.
+      const shown = report.rows.at(-1),
+        head = observed?.open ? observed.head : undefined,
+        seen = at?.gate;
+      if (
+        canWrite &&
+        at &&
+        head &&
+        landsAt &&
+        shown?.task === t.id &&
+        shown.phase.head === head &&
+        covered(hub, landsAt, rules)
+      ) {
+        if (hub.gateStatus(landsAt.repository, head) === fromRow(shown)[0]) {
+          if (seen) {
+            delete at.gate;
+            flush();
+          }
+        } else if (seen?.head !== head) {
+          at.gate = { head, at: now };
+          flush();
+        } else if (!seen.sent && minutes(seen.at, now) >= policy.sweepMinutes) {
+          seen.sent = now;
+          flush();
+          try {
+            hub.dispatchGate(landsAt.repository);
+            report.actions.push(
+              `Asked GitHub Actions to run the gate for ${t.id}`,
+            );
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            report.actions.push(
+              `GitHub refused to run the gate for ${t.id}: ${e.message}`,
+            );
+          }
         }
       }
     }
