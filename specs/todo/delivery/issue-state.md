@@ -195,7 +195,7 @@ landings stay as they are.
 
 ## Tasks
 
-- [ ] `is-store` Keep task and epic state on the spec issue [IS1.1, IS1.2, IS1.3, IS1.4, IS1.5] (§D1, §D2)
+- [x] `is-store` Keep task and epic state on the spec issue [IS1.1, IS1.2, IS1.3, IS1.4, IS1.5] (§D1, §D2)
   - A pass on a fresh epic opens one issue per spec and none per task, and
     no `avoozl-run` branch.
   - A spec's task states share state comments in task ID order, and a
