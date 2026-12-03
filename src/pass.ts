@@ -1384,6 +1384,36 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        // BU3.2-BU3.3: a head after a conflict round lands only when it holds
+        // the round's base head and the worker explained it after the push.
+        const round = Object.values(attempt.repairs ?? {})
+          .filter((r) => r.sources?.[0]?.kind === "conflict")
+          .sort((x, y) => x.at.localeCompare(y.at))
+          .at(-1);
+        const sent = round?.sources![0],
+          writer = attempt.actor ?? c.login;
+        const unresolved = !sent
+          ? undefined
+          : !sent.base || !hub.compare(repository, sent.base, pull.head)
+            ? `doesn't contain ${sent.name} at ${sent.base}`
+            : !hub.resolution(
+                  repository,
+                  pull.number,
+                  round!.head,
+                  pull.head,
+                  writer,
+                )
+              ? `has no resolution comment from @${writer} after the push`
+              : undefined;
+        if (unresolved) {
+          row(
+            "conflict",
+            driver,
+            `${pull.url} at ${pull.head} ${unresolved}. Conflict round on ${round!.head}: ${sent!.paths?.join(", ") || "no listed path"}.`,
+            pull.head,
+          );
+          continue;
+        }
         if (
           dest.landing === "human" ||
           (attempt.host === "local" &&
