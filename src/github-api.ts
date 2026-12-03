@@ -163,6 +163,19 @@ function signed(endpoint: string, method: string, body: unknown) {
     ? { ...fields, body: fromBot(fields.body) }
     : body;
 }
+/**
+ * A write makes a snapshot forget reads of its own path and of each parent
+ * below the repository, so a comment post drops the comment list and a
+ * label change drops the issue.
+ */
+function forget(memo: Map<string, unknown>, endpoint: string) {
+  const parts = endpoint.split("?")[0].split("/"),
+    paths = new Set<string>();
+  for (let n = parts.length; n >= 5; n--)
+    paths.add(parts.slice(0, n).join("/"));
+  for (const key of [...memo.keys()])
+    if (paths.has(key.split("?")[0])) memo.delete(key);
+}
 export class GitHubApi {
   private cache?: PollCache;
   private viewer?: string;
@@ -259,6 +272,7 @@ export class GitHubApi {
   }
   api<T>(endpoint: string, method = "GET", input?: unknown): T {
     const read = method === "GET" && input === undefined;
+    if (!read && this.memo) forget(this.memo, endpoint);
     if (!read || !this.memo) return this.request<T>(endpoint, method, input);
     if (!this.memo.has(endpoint))
       this.memo.set(endpoint, this.request<T>(endpoint, method, input));

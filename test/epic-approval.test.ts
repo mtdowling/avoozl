@@ -484,9 +484,8 @@ test("an authoring PR waits for a human approval of its head before automatic la
   assert.notEqual(run.phase.kind, "prerequisites");
 });
 
-test("BU6.3: an approved authoring PR waiting only on checks never gets auto-merge, and the pass merges it", () => {
+test("BU6.3: outside a gate repo, an approved authoring PR waiting only on checks never gets auto-merge, and the pass merges it", () => {
   const { hub, pr, rows } = authoring();
-  hub.rules = { checks: ["test"], approvals: 1 };
   hub.reviews = [approve("owner", pr.head)];
   pr.missing = ["test"];
   assert.equal(rows().write.phase.kind, "checks");

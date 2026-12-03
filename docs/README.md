@@ -15,6 +15,9 @@ avoozl validate union-mapping --root pilot --json
   work, shares claims, verifies a landing and reports a stalled task.
 - [Gate status](gate.md) describes the `avoozl/gate` status, its report
   and the workflows that post it.
+- [Set up the gate](gate-setup.md) takes another repository from no setup
+  to its first green `avoozl/gate`, with a private tracker, a required gate,
+  a new major and undoing setup.
 - [External runner](external-runner.md) describes the executable a team
   can provide when its own service hosts the workers and wakes the driver.
 - [Epic skill](../skill/avoozl-epic/SKILL.md) gives a harness instructions

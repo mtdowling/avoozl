@@ -1,7 +1,7 @@
 import { branchTemplate, specBranch, taskBranch } from "./adopt.ts";
 import { progressPrefix } from "./progress.ts";
 import { nextBranchUpdates, type UpdateCandidate } from "./branch-updates.ts";
-import { commandComments, type ThreadComment } from "./commands.ts";
+import { receipts, type ThreadComment } from "./commands.ts";
 import type { GitHub } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
 import type { Destination, Policy } from "./policy.ts";
@@ -91,10 +91,21 @@ export function description(v: Pick<Verdict, "reason" | "pass">) {
     v.reason.length > room ? v.reason.slice(0, room - 1) + "…" : v.reason;
   return reason + tag;
 }
+/**
+ * GP8.5: only what the posted status shows, for a public log of a run
+ * whose tracker is private.
+ */
+export const statusFields = (v: Verdict) => ({
+  repository: v.repo,
+  pr: v.pr,
+  head: v.head,
+  state: v.state,
+  description: description(v),
+});
 const tagOf = (s: Status) =>
   /\[pass: ([a-z-]+)\]$/.exec(s.description ?? "")?.[1] ?? "unseen";
 
-function destinationOf(p: Policy, repo: string, base: string) {
+export function destinationOf(p: Policy, repo: string, base: string) {
   return Object.values(p.repositories).find(
     (d) => d.repository.toLowerCase() === repo.toLowerCase() && d.base === base,
   );
@@ -108,6 +119,8 @@ export class Evaluation {
   private writers = new Map<string, boolean>();
   readonly g: Gate;
   readonly dest: string;
+  /** Specs whose epics load even with no open PR, such as an event's. */
+  readonly specs = new Set<string>();
   constructor(g: Gate, dest = g.repo) {
     this.g = g;
     this.dest = dest;
@@ -123,7 +136,7 @@ export class Evaluation {
     return (this.open ??= this.g.hub.openPulls<Pull>(this.dest, sources));
   }
 
-  private writer(repo: string, login: string) {
+  writer(repo: string, login: string) {
     const key = `${repo}\n${login}`.toLowerCase();
     if (!this.writers.has(key))
       this.writers.set(key, this.g.hub.writer(repo, login));
@@ -134,6 +147,7 @@ export class Evaluation {
    * specs or its progress branch, so the gate loads just those epics.
    */
   private wanted(name: string, specs: string[]) {
+    if (specs.some((s) => this.specs.has(s))) return true;
     return this.openPulls().some((p) => {
       const d = destinationOf(this.g.policy, this.dest, p.base.ref);
       return (
@@ -143,7 +157,7 @@ export class Evaluation {
       );
     });
   }
-  private epics() {
+  epics() {
     if (!this.loaded)
       try {
         // The passes read each task PR's conversation, so read them together.
@@ -216,6 +230,12 @@ export class Evaluation {
         say("pending", `Waiting for ${d.reviews} approvals on this head.`);
       return v;
     }
+    // GP9.5: a paused spec's pass reads none of its PRs, and its task PRs
+    // fail.
+    const paused = found.epic.report.rows.find(
+      (r) => r.task === found.task && r.phase.kind === "paused",
+    );
+    if (!found.row && paused) return say(...fromRow(paused));
     // GP2.5: a task branch with no row for this PR holds, claimed or not.
     if (!found.row)
       return say(
@@ -281,17 +301,10 @@ export class Evaluation {
     row: Row,
     v: Verdict,
   ): [GateState, string] | null {
-    const { hub, policy } = this.g,
+    const { hub } = this.g,
       { state, report } = epic,
       rec = state.tasks[row.task] ?? {},
-      tasks = report.rows
-        .filter((r) => r.spec === row.spec)
-        .map((r) => r.definition),
       issue = report.trackingIssues.find((i) => i.spec === row.spec)?.number;
-    const o = {
-      runner: policy.runner,
-      writer: (r: string, login: string) => this.writer(r, login),
-    };
     const threads = [
       ...(issue
         ? [
@@ -310,26 +323,28 @@ export class Evaluation {
         mark: rec.handled?.[v.pr],
       },
     ];
+    // GP9.4: the App's receipts, which the workflow posts before it
+    // evaluates, say which commands count.
     const seen = threads.flatMap((t) =>
-      commandComments(
-        { ...t, spec: row.spec, tasks },
+      receipts(
+        t,
         hub.list<ThreadComment>(`repos/${t.repo}/issues/${t.number}/comments`),
-        undefined,
-        o,
+        hub.gateAppId(t.repo),
       ).flatMap((x) =>
-        x.parsed.refusal === undefined && x.parsed.task === row.task
-          ? [{ ...x, word: x.parsed.word, fresh: x.c.id > (t.mark ?? 0) }]
+        x.command.task === row.task
+          ? [{ ...x.command, fresh: x.receipt > (t.mark ?? 0) }]
           : [],
       ),
     );
     // Comment IDs grow across a repository's issues and PRs.
     const last = seen
       .filter((x) => x.word !== "steer")
-      .sort((a, b) => a.c.id - b.c.id)
+      .sort((a, b) => a.id - b.id)
       .at(-1);
     if (last?.word === "stop") return ["failure", `Task stopped: ${last.url}`];
     const unread = seen.find((x) => x.word === "steer" && x.fresh);
-    if (unread) return ["pending", `Steer not yet accepted: ${unread.url}`];
+    if (unread)
+      return ["pending", `Steer not yet read by the pass: ${unread.url}`];
     if (rec.steers?.length)
       return ["pending", `Steer not yet delivered: ${rec.steers[0].url}`];
     // CS6 (#1296): the round holds the head until the pass records it closed.
@@ -396,7 +411,7 @@ export class Evaluation {
 }
 
 /** GP2.1, GP2.5: the task row bound to the PR, or a task whose branch it uses. */
-function bind(epics: Epic[], pull: Pull, d: Destination) {
+export function bind(epics: Epic[], pull: Pull, d: Destination) {
   for (const epic of epics) {
     const row = epic.report.rows.find((r) => r.pullUrl === pull.html_url);
     if (row) return { epic, row, task: row.task };
