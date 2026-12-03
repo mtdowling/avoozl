@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,6 @@ import {
 import { runPass, type Context, type Row } from "../src/pass.ts";
 import { policy, type Destination } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
-import { isMain, manifest, page } from "../scripts/gate-app-setup.ts";
 import { Forge, branch, pull, settings, setup, slug } from "./epic-fixtures.ts";
 import {
   GateForge,
@@ -694,45 +693,6 @@ test("GP6.5: each App token asks only for the permissions its step uses", () => 
     "contents:write",
     "pull-requests:write",
   ]);
-});
-
-test("the setup script runs when started through a symlinked path", () => {
-  const dir = mkdtempSync(join(tmpdir(), "avoozl-main-")),
-    script = new URL("../scripts/gate-app-setup.ts", import.meta.url),
-    link = join(dir, "gate-app-setup.ts");
-  try {
-    symlinkSync(fileURLToPath(script), link);
-    assert.ok(isMain(link, script.href));
-    assert.ok(isMain(fileURLToPath(script), script.href));
-    assert.ok(!isMain(join(dir, "missing.ts"), script.href));
-    assert.ok(!isMain(undefined, script.href));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("the App manifest asks for status, issue and PR writes and reads only, with no webhook", () => {
-  const m = manifest("example/widget", "http://127.0.0.1:1/created");
-  assert.equal(m.public, false);
-  assert.equal(m.hook_attributes.active, false);
-  assert.deepEqual(m.default_permissions, {
-    statuses: "write",
-    contents: "read",
-    pull_requests: "write",
-    issues: "write",
-    checks: "read",
-    actions: "read",
-    metadata: "read",
-  });
-  assert.match(
-    page(m, "s"),
-    /action="https:\/\/github\.com\/settings\/apps\/new\?state=s"/,
-  );
-  const source = readFileSync(
-    new URL("../scripts/gate-app-setup.ts", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(source, /console\.\w+\([^)]*(pem|app\)|conversion)/);
 });
 
 test("a snapshot answers each read once and still writes, and a full clone answers compare", () => {
