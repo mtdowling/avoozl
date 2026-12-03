@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -8,7 +14,8 @@ import { compile, draft, validate } from "../src/plan.ts";
 import { checkboxEdits, progressPR, type Edit } from "../src/progress.ts";
 import type { GitHub } from "../src/github.ts";
 import type { Journal } from "../src/state.ts";
-import { Source } from "../src/source.ts";
+import { mergedEpics, Source } from "../src/source.ts";
+import { policy } from "../src/policy.ts";
 import { categoryFolder, readFolders } from "../src/spec/folders.ts";
 
 const spec = (category: string | null, mark = " ", id = "work") =>
@@ -300,4 +307,71 @@ test("a link still finds a spec that moved between folders", (t) => {
   const plan = draft(root, "parent");
   assert.deepEqual(plan.diagnostics, []);
   assert.deepEqual(plan.specs, ["parent", "child"]);
+});
+
+test("listing epics reads no done spec but the ones an open spec links", (t) => {
+  const files: Record<string, string> = {
+    "todo/delivery/parent.md": [
+      "---",
+      "category: Delivery",
+      "---",
+      "## Tasks",
+      "- [ ] `child-group` Run [the child](../../done/review/child.md)",
+      "",
+    ].join("\n"),
+    "todo/delivery/solo.md": spec("Delivery", " ", "solo-work"),
+    "done/review/child.md": spec("Review", "x", "child-work"),
+  };
+  for (let i = 0; i < 50; i++)
+    files[`done/review/old-${i}.md`] = spec("Review", "x", `old-${i}`);
+  const root = checkout(t, files);
+  const run = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  run("init", "-q", "-b", "main");
+  run("add", "specs");
+  run(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "-qm",
+    "Add specs",
+  );
+  // Drop the 50 finished specs' blobs, so reading any of them fails.
+  for (let i = 0; i < 50; i++) {
+    const oid = run("rev-parse", `HEAD:specs/done/review/old-${i}.md`);
+    unlinkSync(join(root, ".git/objects", oid.slice(0, 2), oid.slice(2)));
+  }
+  assert.throws(() => new Source(root, "specs").folders("HEAD"));
+  // The linked child in done/ still resolves for its open parent.
+  const open = [...new Source(root, "specs").open("HEAD").values()];
+  assert.deepEqual(open.map((f) => f.name).sort(), ["child", "parent", "solo"]);
+  const plan = compile("parent", open);
+  assert.deepEqual(plan.diagnostics, []);
+  assert.deepEqual(
+    plan.tasks.map((t) => t.id),
+    ["child-work"],
+  );
+  const tip = run("rev-parse", "HEAD"),
+    hub = {
+      ref: () => tip,
+      trackingIssue: () => null,
+      mergedPull: (_repo: string, sha: string) => ({
+        sha,
+        number: 1,
+        at: "2026-01-01T00:00:00Z",
+        merger: { login: "owner", type: "User" },
+        commits: 1,
+      }),
+    } as unknown as GitHub;
+  const p = policy({
+    specsPath: "specs",
+    specsBranch: "main",
+    runner: "driver",
+    repositories: {
+      sdk: { repository: "o/r", base: "main", checks: ["test"], reviews: 0 },
+    },
+  });
+  assert.deepEqual(mergedEpics(root, "o/r", p, hub), ["parent", "solo"]);
 });
