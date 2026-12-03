@@ -1711,13 +1711,92 @@ test("an integration names its final repository, whose checks and reviews govern
   facts.reviewed = true;
   row = run();
   assert.deepEqual([row.state, row.wait], ["ready", "human-merge"]);
-  Object.assign(facts, { merged: now, contained: true, commit: "landed" });
-  row = run();
+  const r = remotes("team/sdk-next");
+  try {
+    r.land(r.squash);
+    proof.commit = r.task;
+    Object.assign(facts, {
+      merged: now,
+      head: r.head,
+      contained: true,
+      commit: r.squash,
+    });
+    row = run();
+  } finally {
+    r.close();
+  }
   assert.equal(row.state, "merged");
   assert.equal(row.artifact?.repository, "team/sdk");
-  assert.equal(state.integrated?.sdk.commit, "landed");
+  assert.equal(state.integrated?.sdk.commit, r.squash);
 });
 
+/**
+ * Local bare repositories that stand in for github.com: a shadow whose base
+ * holds a task commit, and the commits a final PR can land as.
+ */
+function remotes(shadow = "fork/sdk-next", final = "team/sdk") {
+  const root = mkdtempSync(join(tmpdir(), "avoozl-remotes-")),
+    work = join(root, "work"),
+    saved = { ...process.env };
+  git(root, ["init", "--quiet", work]);
+  const tree = (text: string) => {
+    writeFileSync(join(work, "a.txt"), text);
+    git(work, ["add", "a.txt"]);
+    return git(work, ["write-tree"]).trim();
+  };
+  const commit = (t: string, ...parents: string[]) =>
+    git(work, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit-tree",
+      t,
+      ...parents.flatMap((p) => ["-p", p]),
+      "-m",
+      "c",
+    ]).trim();
+  const [baseTree, taskTree, nextTree] = ["base", "task", "next"].map(tree);
+  const base = commit(baseTree),
+    task = commit(taskTree, base),
+    next = commit(nextTree, task),
+    moved = commit(baseTree, base),
+    rebased = commit(taskTree, base);
+  for (const repo of [shadow, final])
+    git(root, ["init", "--quiet", "--bare", join(root, `${repo}.git`)]);
+  Object.assign(process.env, {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.file://${root}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+  });
+  const push = (repo: string, ...refs: string[]) =>
+    git(work, ["push", "--quiet", join(root, `${repo}.git`), ...refs]);
+  return {
+    task,
+    head: task,
+    other: commit(nextTree, base),
+    merge: commit(taskTree, base, task),
+    squash: commit(taskTree, base),
+    stale: commit(taskTree, moved),
+    rebaseHead: next,
+    rebased: commit(nextTree, rebased),
+    /** Put head on the shadow's base and the PR, and landed on the final base. */
+    land(landed: string, head = task) {
+      push(shadow, `+${head}:refs/heads/main`);
+      push(final, `+${landed}:refs/heads/main`, `+${head}:refs/pull/11/head`);
+    },
+    close() {
+      for (const key of [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+      ])
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
 function shadowSetup(integration: Record<string, unknown> = {}) {
   const p = policy({
     ...settings,
@@ -1831,17 +1910,59 @@ test("a non-fork shadow pushes its base head to a final branch and moves the PR 
   ]);
   assert.deepEqual([row.state, row.head], ["ready", "shadow-2"]);
   assert.equal(t.opened.length, 1);
-  Object.assign(t.current()!, {
-    merged: now,
-    contained: true,
-    commit: "landed",
-  });
-  row = t.run();
+  const r = remotes();
+  try {
+    r.land(r.merge);
+    t.state.tasks.design.finished!.commit = r.task;
+    t.refs["fork/sdk-next:main"] = r.head;
+    Object.assign(t.current()!, {
+      merged: now,
+      contained: true,
+      commit: r.merge,
+    });
+    row = t.run();
+  } finally {
+    r.close();
+  }
   assert.equal(row.state, "merged");
   assert.deepEqual(
     [row.artifact?.repository, row.artifact?.source],
     ["team/sdk", "fork/sdk-next:main"],
   );
+});
+test("a shadow's final PR verifies a merge, an up-to-date squash or rebase, and nothing else", () => {
+  const r = remotes();
+  try {
+    const verdict = (landed: string, head = r.head, task = r.task) => {
+      const t = shadowSetup();
+      t.hub.forkOf = () => true;
+      t.state.tasks.design.finished!.commit = task;
+      t.refs["fork/sdk-next:main"] = head;
+      r.land(landed, head);
+      t.run();
+      Object.assign(t.current()!, { merged: now, commit: landed });
+      const row = t.run();
+      return [row.state, row.wait, row.state === "merged" ? "" : row.next];
+    };
+    const merged = ["merged", "ready", ""];
+    assert.deepEqual(verdict(r.merge), merged);
+    assert.deepEqual(verdict(r.squash), merged);
+    assert.deepEqual(verdict(r.rebased, r.rebaseHead), merged);
+    assert.deepEqual(verdict(r.merge, r.head, r.other), [
+      "waiting",
+      "conflict",
+      `The final PR head ${r.head} is missing task commit ${r.other}.`,
+    ]);
+    const mismatch = (landed: string) => [
+      "waiting",
+      "conflict",
+      `The final PR head ${r.head} doesn't match its landing ${landed}.`,
+    ];
+    assert.deepEqual(verdict(r.other), mismatch(r.other));
+    assert.deepEqual(verdict(r.stale), mismatch(r.stale));
+  } finally {
+    r.close();
+  }
 });
 test("a refused push or final PR shows configuration with GitHub's message", () => {
   const t = shadowSetup();
