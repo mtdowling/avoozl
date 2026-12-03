@@ -499,6 +499,7 @@ export class GitHub extends GitHubApi {
     start: string,
     binding?: { number: number; repo: string; branch: string; head: string },
     from = d.repository,
+    claimed = true,
   ): PullFact | null {
     const repo = d.repository,
       base = d.base,
@@ -513,7 +514,11 @@ export class GitHub extends GitHubApi {
             p.head.ref === branch &&
             p.head.repo?.full_name.toLowerCase() === from.toLowerCase() &&
             p.base.ref === base &&
-            p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
+            p.base.repo.full_name.toLowerCase() === repo.toLowerCase() &&
+            // A claim's branch starts at its recorded start commit, so a PR
+            // whose head does not extend it belongs to an earlier claim that
+            // reused the branch name.
+            (!claimed || this.compare(repo, start, p.head.sha)),
         );
     if (!candidates.length) return null;
     if (candidates.length !== 1)

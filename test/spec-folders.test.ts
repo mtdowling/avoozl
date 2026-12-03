@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { compile, draft, validate } from "../src/plan.ts";
-import { checkboxEdits } from "../src/progress.ts";
+import { checkboxEdits, progressPR, type Edit } from "../src/progress.ts";
+import type { GitHub } from "../src/github.ts";
+import type { Journal } from "../src/state.ts";
 import { Source } from "../src/source.ts";
-import { categoryFolder } from "../src/spec/folders.ts";
+import { categoryFolder, readFolders } from "../src/spec/folders.ts";
 
 const spec = (category: string | null, mark = " ", id = "work") =>
   [
@@ -146,8 +148,156 @@ test("links, progress edits and Git reads follow a spec's folder", (t) => {
       plan,
       new Set(["work"]),
       "specs",
-      () => "100644",
+      tree([
+        "specs/todo/delivery/parent.md",
+        "specs/done/review/child/tasks.md",
+      ]),
     ).map((e) => e.path),
-    ["specs/todo/delivery/parent.md", "specs/done/review/child/tasks.md"],
+    [
+      "specs/todo/delivery/parent.md",
+      "specs/done/delivery/parent.md",
+      "specs/done/review/child/tasks.md",
+    ],
   );
+});
+
+// Every blob under `paths`, each with a stand-in SHA.
+const tree = (paths: string[]) => (at: string) =>
+  paths
+    .filter((p) => p === at || p.startsWith(`${at}/`))
+    .map((path) => ({ path, mode: "100644", sha: `sha:${path}` }));
+function progress(
+  t: TestContext,
+  files: Record<string, string>,
+  ids: string[],
+) {
+  const folders = readFolders(checkout(t, files));
+  return checkboxEdits(
+    new Map(folders.map((f) => [f.name, f])),
+    compile(folders[0].name, folders),
+    new Set(ids),
+    "specs",
+    tree(Object.keys(files).map((f) => `specs/${f}`)),
+  );
+}
+const two = (first: string, second: string, third = "") =>
+  [
+    "---",
+    "category: Delivery",
+    "---",
+    "## Tasks",
+    `- [${first}] \`one\` Do one`,
+    "  - One works.",
+    `- [${second}] \`two\` Do two`,
+    "  - Two works.",
+    ...(third ? [`- [${third}] \`three\` Do three`, "  - Three works."] : []),
+    "",
+  ].join("\n");
+
+test("ticking a spec's last box moves it to done in the same change", (t) => {
+  const edits = progress(t, { "todo/delivery/ship.md": two("x", " ") }, [
+    "one",
+    "two",
+  ]);
+  assert.deepEqual(
+    edits.map((e) => [e.path, e.sha]),
+    [
+      ["specs/todo/delivery/ship.md", null],
+      ["specs/done/delivery/ship.md", undefined],
+    ],
+  );
+  assert.equal(edits[1].content, two("x", "x"));
+  // A spec folder moves whole, and its untouched files keep their blobs.
+  const folder = progress(
+    t,
+    {
+      "todo/review/lenses/tasks.md": spec("Review"),
+      "todo/review/lenses/design.md": "# Design\n",
+    },
+    ["work"],
+  );
+  assert.deepEqual(
+    folder.map((e) => [e.path, e.content ?? e.sha]),
+    [
+      ["specs/todo/review/lenses/tasks.md", null],
+      ["specs/done/review/lenses/tasks.md", spec("Review", "x")],
+      ["specs/todo/review/lenses/design.md", null],
+      [
+        "specs/done/review/lenses/design.md",
+        "sha:specs/todo/review/lenses/design.md",
+      ],
+    ],
+  );
+});
+
+test("a misplaced spec moves to its expected path on the next progress change", (t) => {
+  assert.deepEqual(
+    progress(t, { "ship.md": two(" ", " ") }, ["one"]).map((e) => e.path),
+    ["specs/ship.md", "specs/todo/delivery/ship.md"],
+  );
+  // With no box to tick there is no progress change, so nothing moves.
+  assert.deepEqual(progress(t, { "ship.md": two("x", " ") }, ["one"]), []);
+});
+
+test("a done spec that gains an unticked box moves back to todo", (t) => {
+  const edits = progress(t, { "done/delivery/ship.md": two("x", " ", " ") }, [
+    "one",
+    "two",
+  ]);
+  assert.deepEqual(
+    edits.map((e) => e.path),
+    ["specs/done/delivery/ship.md", "specs/todo/delivery/ship.md"],
+  );
+  assert.equal(edits[1].content, two("x", "x", " "));
+});
+
+test("a move rides the one progress PR", (t) => {
+  const edits = progress(t, { "todo/delivery/ship.md": two("x", " ") }, [
+      "one",
+      "two",
+    ]),
+    calls: [string, string, unknown][] = [],
+    hub = {
+      commit: () => ({ tree: { sha: "base-tree" } }),
+      api: (path: string, method: string, body: unknown) => {
+        calls.push([path, method, body]);
+        return { sha: "0123456789abcdef0123", html_url: "https://pr/1" };
+      },
+      newCommit: () => "progress-commit",
+      ref: () => null,
+      createRef: () => {},
+    } as unknown as GitHub,
+    journal = { epic: "ship" } as Journal;
+  assert.deepEqual(
+    progressPR(hub, "o/r", "main", "tip", journal, edits, true, () => {}),
+    { state: "review", url: "https://pr/1" },
+  );
+  assert.deepEqual(
+    calls.map(([path]) => path),
+    ["repos/o/r/git/trees", "repos/o/r/pulls"],
+  );
+  assert.deepEqual(
+    (calls[0][2] as { tree: Edit[] }).tree.map((e) => [e.path, e.sha]),
+    [
+      ["specs/todo/delivery/ship.md", null],
+      ["specs/done/delivery/ship.md", undefined],
+    ],
+  );
+});
+
+test("a link still finds a spec that moved between folders", (t) => {
+  const root = checkout(t, {
+    "todo/delivery/parent.md": [
+      "---",
+      "category: Delivery",
+      "---",
+      "## Tasks",
+      "- [ ] `child-group` Run [the child](../review/child.md)",
+      "",
+    ].join("\n"),
+    "done/review/child.md": spec("Review", "x"),
+  });
+  const plan = draft(root, "parent");
+  assert.deepEqual(plan.diagnostics, []);
+  assert.deepEqual(plan.specs, ["parent", "child"]);
 });
