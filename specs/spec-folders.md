@@ -138,16 +138,17 @@ pass compares.
     progress change.
   - A done spec that gains an unticked box moves back to `todo/`.
   - A move under `landing: "pr"` opens no PR beyond the progress PR.
-- [ ] `sf-list` Skip done specs in the list [SF2.4]
-  - `status --list` with 50 specs in `done/` reads none of them.
-  - A `todo/` spec whose prerequisite is in `done/` still resolves it.
-- [ ] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]
-  - An authoring task's assignment names `todo/<category>/<name>.md`.
-  - `validate --draft` accepts a new spec at that path.
-- [ ] `sf-docs` Document the layout and move this repository's specs [SF1.1, SF4.1, SF5.1] (§D1)
-  - `docs/task-format.md` and `docs/github-workflow.md` describe the
-    layout, the moves and the two report codes.
-  - `AGENTS.md` and the prompts tell agents to write new specs under
-    `specs/todo/<category>/`.
-  - Every spec in this repository sits at its expected path, and
-    `avoozl validate` reports no `spec.misplaced`.
+- [ ] `sf-build` List, author and document specs in the new layout (**PARALLEL**)
+  - [ ] `sf-list` Skip done specs in the list [SF2.4]
+    - `status --list` with 50 specs in `done/` reads none of them.
+    - A `todo/` spec whose prerequisite is in `done/` still resolves it.
+  - [ ] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]
+    - An authoring task's assignment names `todo/<category>/<name>.md`.
+    - `validate --draft` accepts a new spec at that path.
+  - [ ] `sf-docs` Document the layout and move this repository's specs [SF1.1, SF4.1, SF5.1] (§D1)
+    - `docs/task-format.md` and `docs/github-workflow.md` describe the
+      layout, the moves and the two report codes.
+    - `AGENTS.md` and the prompts tell agents to write new specs under
+      `specs/todo/<category>/`.
+    - Every spec in this repository sits at its expected path, and
+      `avoozl validate` reports no `spec.misplaced`.
