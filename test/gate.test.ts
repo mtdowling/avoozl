@@ -4,17 +4,18 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GitHub } from "../src/github.ts";
+import { GitHub, type RepairSource } from "../src/github.ts";
 import { Ledger } from "../src/state.ts";
 import {
   Evaluation,
   GATE,
   description,
+  fromRow,
   pilotReport,
   targets,
   type Gate,
 } from "../src/gate.ts";
-import { runPass, type Context } from "../src/pass.ts";
+import { runPass, type Context, type Row } from "../src/pass.ts";
 import { policy, type Destination } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
 import { isMain, manifest, page } from "../scripts/gate-app-setup.ts";
@@ -279,6 +280,56 @@ test("the description fits GitHub's 140 characters and ends with the pass tag", 
   const d = description({ reason: "x".repeat(300), pass: "human-review" });
   assert.equal(d.length, 140);
   assert.ok(d.endsWith(" [pass: human-review]"));
+});
+
+test("GP1.4: green rereads the PR and posts nothing once its head moved, it closed or it became a draft", () => {
+  const { c, hub } = green();
+  const pr = hub.pulls.get(branch("design"))!,
+    e = new Evaluation(gate(c)),
+    v = e.verdict(11)!;
+  assert.equal(v.state, "success");
+  pr.head = "moved";
+  assert.equal(e.post(v), false);
+  pr.head = v.head;
+  pr.draft = true;
+  assert.equal(e.post(v), false);
+  pr.draft = false;
+  pr.open = false;
+  assert.equal(e.post(v), false);
+  assert.deepEqual(hub.posts, []);
+  pr.open = true;
+  assert.equal(e.post(v), true);
+  assert.deepEqual(hub.posts, [`${v.head} success ${description(v)}`]);
+});
+
+test("GP2.2: landing and human-merge rows are green, waits and steer-only repairs pending, the rest failure", () => {
+  const row = (kind: string, feedback?: RepairSource["kind"][]) =>
+    ({
+      phase: { kind, next: "next" },
+      feedback: feedback?.map((k) => ({
+        kind: k,
+        name: "a",
+        head: "h",
+        url: "u",
+      })),
+    }) as unknown as Row;
+  const state = (r: Row) => fromRow(r)[0];
+  assert.equal(state(row("landing")), "success");
+  assert.equal(state(row("human-merge")), "success");
+  for (const kind of [
+    "checks",
+    "human-review",
+    "base-update",
+    "queued",
+    "running",
+    "prerequisites",
+  ])
+    assert.equal(state(row(kind)), "pending", kind);
+  assert.equal(state(row("repair", ["comment", "comment"])), "pending");
+  assert.equal(state(row("repair", ["comment", "review"])), "failure");
+  assert.equal(state(row("repair")), "failure");
+  assert.equal(state(row("blocked")), "failure");
+  assert.deepEqual(fromRow(row("checks")), ["pending", "checks: next"]);
 });
 
 // GP4: GitHub.checks against one head's check runs and statuses.
