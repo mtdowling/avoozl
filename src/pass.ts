@@ -300,6 +300,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
   state.tasks = Object.assign(Object.create(null), state.tasks);
   state.specIssues = Object.assign(Object.create(null), state.specIssues);
   const canWrite = write && !state.paused;
+  // An epic that was never saved has nothing to migrate (IS9).
+  const fresh = !state.activatedAt;
   state.activatedAt ??= now;
   if (plan.diagnostics.length)
     return { ...report, trackingIssues: trackingIssues(state) };
@@ -370,7 +372,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
   }
   // IS9: the first writing pass moves an older epic's claims and task
   // issues onto its spec issues. Later passes read none of them.
-  if (canWrite && !state.migrated) {
+  if (canWrite && !state.migrated && fresh) state.migrated = now;
+  else if (canWrite && !state.migrated) {
     report.actions.push(
       ...migrate(
         hub,

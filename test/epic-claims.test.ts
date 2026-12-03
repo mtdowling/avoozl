@@ -286,6 +286,28 @@ test("a claim whose branch was deleted after its PR merged is recovered from its
       ].join("\n"),
     });
     hub.branches.set("avoozl-lease/mapping/design/1", "lease-1");
+    // IS9.1: the epic's journal on avoozl-run names its spec issue only.
+    const issue = hub.openIssue(
+      slug,
+      "Run spec mapping",
+      "<!-- avoozl-spec:mapping -->",
+      [],
+    ).number;
+    const journal = {
+      version: 1,
+      epic: "mapping",
+      tracking: slug,
+      specIssues: { mapping: { number: issue } },
+      tasks: {},
+      activatedAt: now,
+    };
+    hub.commits.set("journal", {
+      sha: "journal",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: `Avoozl epic state v1\n\nrun-1\n${JSON.stringify(journal)}`,
+    });
+    hub.branches.set("avoozl-run/mapping", "journal");
     if (over.squash)
       c.policy = { ...settings, tasks: { design: { method: "squash" } } };
     return { c, hub };
