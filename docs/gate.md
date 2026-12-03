@@ -59,6 +59,11 @@ a lens. To count another commit status, name it in the repository
 variable `AVOOZL_STATUS_CHECKS` as a JSON list, such as
 `["ci/circleci"]`.
 
+`.github/workflows/test.yml` skips a PR's test matrix when the push run on
+the PR's head commit already tested the same tree, and the push run's
+checks count. To retry a failed push run, re-run the push run, not the PR
+run.
+
 Create the App once with `node scripts/gate-app-setup.ts --repo
 OWNER/REPO`. It opens a local page that sends the App manifest to GitHub,
 stores the ID and key, and prints the install URL.
