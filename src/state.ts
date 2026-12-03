@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Approval } from "./source.ts";
 import type { Destination } from "./policy.ts";
 import type { CheckEvidence, GitHub, RepairSource } from "./github.ts";
-import { epicShape, storable, taskShape } from "./stored.ts";
+import { epicShape, pruned, storable, taskShape } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
 export interface Evidence {
   task: string;
@@ -163,6 +163,10 @@ export interface Journal {
   publicationTask?: string;
   paused?: boolean;
   incident?: string;
+  /** IS9.4: when a pass moved the epic off its branch, leases and task issues. */
+  migrated?: string;
+  /** IS9.4: `<repository>:<ref>` for each ref no pass reads again. */
+  retired?: string[];
 }
 export interface Snapshot {
   sha: string | null;
@@ -346,6 +350,30 @@ export class Ledger {
     )?.number;
     return this.issue;
   }
+  // IS9.1: an epic with no epic comment may still have the state an earlier
+  // pass kept as JSON in the newest commit message on `avoozl-run/<epic>`.
+  // Only its IS3 fields carry over, and the first save moves it to comments.
+  private journal(): Journal | undefined {
+    const sha = this.hub.ref(this.repo, `avoozl-run/${this.epic}`);
+    if (!sha) return undefined;
+    const raw = this.hub.commit(this.repo, sha).message,
+      marker = "Avoozl epic state v1\n\n";
+    if (!raw.startsWith(marker)) throw Error("Unrecognized epic state commit.");
+    const old = JSON.parse(
+      raw.slice(raw.indexOf("\n", marker.length) + 1),
+    ) as Journal;
+    if (
+      old.version !== 1 ||
+      old.epic !== this.epic ||
+      old.tracking !== this.repo
+    )
+      throw Error("State belongs to a different epic.");
+    const state = pruned(old, epicShape, this.repo);
+    state.tasks = Object.assign(Object.create(null), state.tasks);
+    state.specIssues = Object.assign(Object.create(null), state.specIssues);
+    delete state.migrated;
+    return state;
+  }
   read(): Snapshot {
     this.threads = {};
     const state: Journal = {
@@ -360,7 +388,13 @@ export class Ledger {
       root = issue ? this.scan(issue) : [],
       epic = root.find((f) => isEpic(f.record));
     if (!epic)
-      return { sha: null, state, comments, threads: { ...this.threads } };
+      return {
+        sha: null,
+        // Only an epic that opened its spec issue can have a journal.
+        state: (issue && this.journal()) || state,
+        comments,
+        threads: { ...this.threads },
+      };
     const record = epic.record as EpicRecord;
     if (record.tracking !== this.repo)
       throw Error("State belongs to a different epic.");
@@ -409,9 +443,12 @@ export class Ledger {
           id: found.comment.id,
           body: found.comment.body,
         };
-      state.tasks[id] = found
-        ? { ...(found.record as TaskRecord).state, issue: t.issue }
-        : t;
+      // IS9.3: only its IS3 fields carry over.
+      state.tasks[id] = pruned(
+        found ? { ...(found.record as TaskRecord).state, issue: t.issue } : t,
+        taskShape,
+        this.repo,
+      );
     }
     return {
       sha: fingerprint(comments),

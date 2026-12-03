@@ -9,7 +9,7 @@ interface Comment {
   created_at?: string;
 }
 type Reason = "reassigned" | "reopened" | "revised";
-interface ClaimRecord {
+export interface ClaimRecord {
   task?: string;
   generation: number;
   session?: string;
@@ -166,6 +166,42 @@ export function claimTask(
   }
   return { claim: mine };
 }
+/**
+ * IS9.2-IS9.3: posts a claim moved from a lease ref or a task issue at its
+ * own generation, and its release when it was released. Returns the claim
+ * comment's ID.
+ */
+export function postClaim(
+  h: GitHub,
+  repo: string,
+  specIssue: number,
+  record: ClaimRecord,
+  released: boolean,
+) {
+  const path = `repos/${repo}/issues/${specIssue}/comments`;
+  const made = h.api<{ id: number }>(path, "POST", {
+    body: [
+      `Moved the claim on \`${record.task}\` here, generation ${record.generation}.`,
+      block(record, "claim", repo),
+    ].join("\n"),
+  });
+  if (released)
+    h.api(path, "POST", {
+      body: [
+        `Released \`${record.task}\` generation ${record.generation}.`,
+        block(
+          {
+            task: record.task,
+            generation: record.generation,
+            ...(record.reason && { reason: record.reason }),
+          },
+          "release",
+          repo,
+        ),
+      ].join("\n"),
+    });
+  return made.id;
+}
 /** IS5.3, IS7.1: releases the task's current generation by comment. */
 export function releaseClaim(
   h: GitHub,
@@ -192,13 +228,10 @@ export function releaseClaim(
   ].join("\n");
   h.api(`repos/${repo}/issues/${site.specIssue}/comments`, "POST", { body });
 }
-export function leasePrefix(a: { lease?: string }) {
-  if (!a.lease) return "";
-  return a.lease.slice(0, a.lease.lastIndexOf("/") + 1);
-}
-export function newestLease(h: GitHub, repo: string, prefix: string) {
+/** A task's `avoozl-lease/` refs from before IS5, newest first. */
+export function leaseRefs(h: GitHub, repo: string, prefix: string) {
   // GitHub returns all matching refs in a single, unpaginated response.
-  const refs = h
+  return h
     .api<{ ref: string; object: { sha: string } }[]>(
       `repos/${repo}/git/matching-refs/heads/${prefix}`,
     )
@@ -209,17 +242,14 @@ export function newestLease(h: GitHub, repo: string, prefix: string) {
     }))
     .filter((r) => Number.isSafeInteger(r.generation) && r.generation > 0)
     .sort((a, b) => b.generation - a.generation);
-  return refs[0];
 }
-/** Whether a claim made before IS4 still holds its lease ref. */
-export function held(h: GitHub, a: Assignment, sha: string) {
-  if (!a.lease) return false;
-  const newest = newestLease(h, a.destination.repository, leasePrefix(a));
-  return newest?.ref === a.lease && newest.sha === sha;
-}
-export function recordedLease(h: GitHub, repo: string, prefix: string) {
-  const ref = newestLease(h, repo, prefix);
-  if (!ref) return null;
+/** IS9.2: what the commit of a task's newest lease ref records. */
+export function recordedLease(
+  h: GitHub,
+  repo: string,
+  prefix: string,
+  ref: ReturnType<typeof leaseRefs>[number],
+) {
   const commit = h.commit(repo, ref.sha),
     released =
       commit.message.split("\n")[0] ===
@@ -229,34 +259,22 @@ export function recordedLease(h: GitHub, repo: string, prefix: string) {
         ? h.commit(repo, commit.parents[0].sha)
         : commit,
     lines = record.message.split("\n");
-  return { ...ref, released, ...leaseFields(lines) };
-}
-function leaseFields(lines: string[]) {
   return {
+    ...ref,
+    released,
     start: lines.find((l) => l.startsWith("Start: "))?.slice(7),
     title: lines.find((l) => l.startsWith("Task: "))?.slice(6),
     acceptance: lines
       .filter((l) => l.startsWith("Done: "))
       .map((l) => l.slice(6)),
-    feedback: lines.filter((l) => l.startsWith("Feedback: ")),
   };
 }
-/** The task text digest that an attempt's claim comment or lease records. */
+/** The task text digest that an attempt's claim comment records. */
 export function claimedText(
   h: GitHub,
   repo: string,
-  at: { assignment: Assignment; leaseSha?: string; claim?: number },
+  at: { assignment: Assignment; claim?: number },
 ) {
-  if (at.leaseSha) {
-    const lease = leaseFields(
-      h
-        .commit(at.assignment.destination.repository, at.leaseSha)
-        .message.split("\n"),
-    );
-    return lease.title === undefined
-      ? undefined
-      : taskText({ title: lease.title, acceptance: lease.acceptance });
-  }
   return at.claim
     ? claims(h, repo, at.assignment).posted.find((p) => p.id === at.claim)?.text
     : undefined;
