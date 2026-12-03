@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PollCache } from "./poll-cache.ts";
 
 export class SetupNeeded extends Error {
@@ -14,7 +17,44 @@ function loginRequired() {
     "Avoozl needs a working GitHub login. Sign in with gh auth login.",
   );
 }
-class GitHubHttpError extends Error {
+export function git(root: string, args: string[]) {
+  return execFileSync("git", ["-C", root, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+/** Git arguments that sign in to github.com with the GitHub CLI's login. */
+export const ghAuth = [
+  "-c",
+  "credential.helper=",
+  "-c",
+  "credential.helper=!gh auth git-credential",
+];
+/** Run body in a private bare repository holding repo's branch. */
+export function fetched<T>(
+  repo: string,
+  branch: string,
+  body: (dir: string) => T,
+): T {
+  const dir = mkdtempSync(join(tmpdir(), "avoozl-epic-"));
+  try {
+    git(dir, ["init", "--bare", "--quiet"]);
+    git(dir, [
+      ...ghAuth,
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      `https://github.com/${repo}.git`,
+      `refs/heads/${branch}`,
+    ]);
+    return body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+export class GitHubHttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);

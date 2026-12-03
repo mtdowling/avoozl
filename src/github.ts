@@ -1,5 +1,5 @@
-import { GitHubApi } from "./github-api.ts";
-export { SetupNeeded } from "./github-api.ts";
+import { fetched, ghAuth, git, GitHubApi } from "./github-api.ts";
+export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
 import { requiredChecks, type Destination } from "./policy.ts";
 export interface Commit {
   sha: string;
@@ -72,6 +72,8 @@ export interface PullFact {
   draft: boolean;
   missing: string[];
   failed: string[];
+  /** Required contexts whose latest status is pending, with its time. */
+  pendingSince?: Record<string, string>;
   reviewed: boolean;
   reviewers: string[];
   changes: boolean;
@@ -91,6 +93,16 @@ export class GitHub extends GitHubApi {
   commit(repo: string, sha: string) {
     return this.api<Commit>(`repos/${repo}/git/commits/${sha}`);
   }
+  /** A file's text at a ref, or null when it doesn't exist. */
+  file(repo: string, path: string, ref: string) {
+    const f = this.optional<{ content: string; encoding: string }>(
+      `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`,
+    );
+    if (!f) return null;
+    if (f.encoding !== "base64")
+      throw Error(`Unrecognized encoding of ${path}.`);
+    return Buffer.from(f.content, "base64").toString("utf8");
+  }
   newCommit(repo: string, tree: string, parents: string[], message: string) {
     return this.api<Commit>(`repos/${repo}/git/commits`, "POST", {
       tree,
@@ -103,6 +115,37 @@ export class GitHub extends GitHubApi {
       ref: `refs/heads/${branch}`,
       sha,
     });
+  }
+  /** Whether repo is a fork whose parent or network root is upstream. */
+  forkOf(repo: string, upstream: string) {
+    const r = this.api<{
+      fork: boolean;
+      parent?: { full_name: string };
+      source?: { full_name: string };
+    }>(`repos/${repo}`);
+    return (
+      r.fork &&
+      [r.parent?.full_name, r.source?.full_name].some(
+        (n) => n?.toLowerCase() === upstream.toLowerCase(),
+      )
+    );
+  }
+  /** Push sha from one repository's branch to a branch of another, without force. */
+  push(from: string, branch: string, sha: string, to: string, target: string) {
+    try {
+      fetched(from, branch, (dir) =>
+        git(dir, [
+          ...ghAuth,
+          "push",
+          "--quiet",
+          `https://github.com/${to}.git`,
+          `${sha}:refs/heads/${target}`,
+        ]),
+      );
+    } catch (e) {
+      const err = e as Error & { stderr?: string };
+      throw Error(String(err.stderr || err.message).trim());
+    }
   }
   compare(repo: string, ancestor: string, tip: string) {
     if (ancestor === tip) return true;
@@ -391,11 +434,12 @@ export class GitHub extends GitHubApi {
     branch: string,
     start: string,
     binding?: { number: number; repo: string; branch: string; head: string },
+    from = d.repository,
   ): PullFact | null {
     const repo = d.repository,
       base = d.base,
       path = `repos/${repo}`,
-      owner = repo.split("/")[0];
+      owner = from.split("/")[0];
     const candidates = binding
       ? [{ number: binding.number }]
       : this.list<Pull>(
@@ -403,7 +447,7 @@ export class GitHub extends GitHubApi {
         ).filter(
           (p) =>
             p.head.ref === branch &&
-            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+            p.head.repo?.full_name.toLowerCase() === from.toLowerCase() &&
             p.base.ref === base &&
             p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
         );
@@ -415,14 +459,19 @@ export class GitHub extends GitHubApi {
     if (
       p.head.ref !== (binding?.branch ?? branch) ||
       p.head.repo?.full_name.toLowerCase() !==
-        (binding?.repo ?? repo).toLowerCase() ||
+        (binding?.repo ?? from).toLowerCase() ||
       p.base.ref !== base ||
       p.base.repo.full_name.toLowerCase() !== repo.toLowerCase()
     )
       throw Error("PR destination changed during observation.");
     const { runs, statuses, sources, checkEvidence, missing, failed } =
       this.checks(d, head, `${p.html_url}/checks?sha=${head}`, p.merged_at);
-    const required = requiredChecks(d);
+    const required = requiredChecks(d),
+      pendingSince: Record<string, string> = {};
+    for (const key of required) {
+      const status = statuses.find((s) => s.context === key);
+      if (status?.state === "pending") pendingSince[key] = status.created_at;
+    }
     const reviews = this.list<Review>(`${path}/pulls/${p.number}/reviews`).sort(
         (a, b) => a.id - b.id,
       ),
@@ -500,6 +549,7 @@ export class GitHub extends GitHubApi {
       draft: p.draft,
       missing,
       failed,
+      pendingSince,
       reviewed:
         eligible.length >= d.reviews &&
         Object.values(d.reviewRoles).every((names) =>
