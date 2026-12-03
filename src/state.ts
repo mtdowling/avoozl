@@ -34,7 +34,10 @@ export interface Assignment {
   feedback?: string[];
   existingHead?: string;
   branch: string;
-  lease: string;
+  /** A claim made before IS4 holds an `avoozl-lease/` ref of this name. */
+  lease?: string;
+  /** IS4.1: the claim comment's generation on the task issue. */
+  generation?: number;
   start: string;
   attempt: string;
   issue: number;
@@ -68,6 +71,8 @@ export interface Attempt {
   actor?: string;
   host: "local" | "remote";
   leaseSha?: string;
+  /** IS4: the ID of the claim comment that holds this attempt's task. */
+  claim?: number;
   requested?: string;
   ack?: string;
   run?: string;
@@ -132,24 +137,26 @@ interface Comment {
 }
 const open = "<!-- avoozl:state ",
   close = " -->";
+const opener = (name: string) => `<!-- avoozl:${name} `;
 export const stateLimit = 60000;
 // D1: JSON holds no "--" outside strings, and strings write "-", "<" and
 // ">" as escapes, so the block cannot end its HTML comment early.
-export function stateBlock(value: unknown) {
+export function stateBlock(value: unknown, name = "state") {
   const json = JSON.stringify(value).replace(/"(?:[^"\\]|\\.)*"/g, (s) =>
     s.replace(
       /[-<>]/g,
       (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
     ),
   );
-  return `${open}${json}${close}`;
+  return `${opener(name)}${json}${close}`;
 }
-export function parseState<T>(body: string): T | undefined {
-  const at = body.lastIndexOf(open),
+export function parseState<T>(body: string, name = "state"): T | undefined {
+  const start = opener(name),
+    at = body.lastIndexOf(start),
     end = body.lastIndexOf(close);
-  if (at < 0 || end < at + open.length) return undefined;
+  if (at < 0 || end < at + start.length) return undefined;
   try {
-    return JSON.parse(body.slice(at + open.length, end)) as T;
+    return JSON.parse(body.slice(at + start.length, end)) as T;
   } catch {
     return undefined;
   }

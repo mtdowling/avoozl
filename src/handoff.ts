@@ -1,5 +1,5 @@
 import { authorize, owns } from "./identity.ts";
-import { held, recordedLease } from "./claims.ts";
+import { claims, held, recordedLease, releaseClaim } from "./claims.ts";
 import { type Context } from "./pass.ts";
 import { target } from "./policy.ts";
 export function handoff(
@@ -43,8 +43,22 @@ export function handoff(
         key = `${t.spec}/${t.key ?? t.id}`,
         branch = `avoozl/${key}`,
         head = c.hub.ref(dest.repository, branch),
-        attempt = state.tasks[t.id]?.attempt;
+        attempt = state.tasks[t.id]?.attempt,
+        issue = state.tasks[t.id]?.issue;
       let lease = recordedLease(c.hub, dest.repository, `avoozl-lease/${key}/`);
+      // IS4: the task issue's claim comments replace the lease for new claims.
+      let claim = issue ? claims(c.hub, c.repo, issue).current : undefined;
+      if (
+        mode === "release" &&
+        issue &&
+        attempt?.claim &&
+        owns(c, attempt) &&
+        claim?.id === attempt.claim &&
+        !claim.released
+      ) {
+        releaseClaim(c.hub, c.repo, issue, claim);
+        claim = { ...claim, released: true };
+      }
       if (
         mode === "release" &&
         head &&
@@ -67,8 +81,10 @@ export function handoff(
         );
         lease = { ...lease!, sha, released: true };
       }
-      const active = lease && !lease.released,
-        ours = !!attempt?.leaseSha && lease?.sha === attempt.leaseSha;
+      const active = claim ? !claim.released : !!lease && !lease.released,
+        ours = claim
+          ? !!attempt?.claim && claim.id === attempt.claim
+          : !!attempt?.leaseSha && lease?.sha === attempt.leaseSha;
       return {
         task: t.id,
         spec: t.spec,
@@ -77,6 +93,13 @@ export function handoff(
         branch,
         head,
         lease,
+        claim: claim
+          ? {
+              generation: claim.generation,
+              login: claim.login,
+              released: claim.released,
+            }
+          : null,
         session: attempt?.session ?? null,
         actor: attempt ? (attempt.actor ?? c.policy.runner) : null,
         run: attempt?.run ?? null,
@@ -102,7 +125,7 @@ export function handoff(
       );
     for (const t of tasks)
       if (
-        t.lease?.released &&
+        (t.claim ? t.claim.released : t.lease?.released) &&
         state.tasks[t.task]?.attempt &&
         !state.tasks[t.task].finished
       )

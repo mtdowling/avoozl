@@ -259,6 +259,15 @@ export class GitHub extends GitHubApi {
       sub_issue_id: child,
     });
   }
+  /** Adds an assignee. GitHub skips a login it cannot assign. */
+  assign(repo: string, number: number, login: string) {
+    this.api(`repos/${repo}/issues/${number}/assignees`, "POST", {
+      assignees: [login],
+    });
+  }
+  deleteComment(repo: string, id: number) {
+    this.api(`repos/${repo}/issues/comments/${id}`, "DELETE");
+  }
   updateIssue(repo: string, number: number, fields: Record<string, unknown>) {
     return this.api<Issue>(`repos/${repo}/issues/${number}`, "PATCH", fields);
   }

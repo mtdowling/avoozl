@@ -215,14 +215,17 @@ including event wakes and status retries. Resume with the same cursors.
 
 ## Execute one assignment
 
-- Use the assignment's destination repository, claim `branch`, `lease`,
-  `start`, pinned `approval.sha`, and prerequisite commits. Read the task
+- Use the assignment's destination repository, claim `branch`, claim
+  `generation` (or `lease` for an older claim), `start`, pinned
+  `approval.sha`, and prerequisite commits. Read the task
   in the approved spec, then implement and test its acceptance criteria.
 - If ordinary development builds repeatedly run the same expensive step,
   tell the driver what ran, which inputs changed and how long it took.
   Give it a run link or a reproducible local command with timings.
-- Fetch the claim and newest lease before pushing. Stop on a changed lease
-  or material spec change. When the tracker uses worker-recorded progress
+- Before pushing, check that the task issue's newest claim comment still
+  has your generation and no release, or for an older claim that the
+  newest lease is unchanged. Stop on a changed claim or material spec
+  change. When the tracker uses worker-recorded progress
   and the spec lives in the destination, tick the task in its claim PR.
 - Open or update the PR from the claim branch to `destination.base`.
   Request the configured reviewers. Return the attempt ID, PR URL and head
