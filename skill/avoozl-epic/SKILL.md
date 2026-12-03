@@ -270,8 +270,15 @@ including event wakes and status retries. Resume with the same cursors.
 ## Draft a spec
 
 - Write the outcome, stable task IDs and observable acceptance criteria for
-  each leaf. List tasks in dependency order. Put independent siblings in a
-  group whose title ends in `(**PARALLEL**)`.
+  each leaf. List tasks in dependency order.
+- Make a task wait only for work it truly needs: code it calls, a format
+  it reads or a file it edits after another task. Put every set of tasks
+  that don't need each other in a group whose title ends in
+  `(**PARALLEL**)`, and nest an ordinary group inside it for a short
+  chain. Docs, tests of existing behavior and separate commands usually
+  run beside the code. A chain of more than three leaves needs a reason.
+  Check the shape with `avoozl validate SPEC --json`: `tasks[].requires`
+  lists what each leaf waits for.
 - Use an ordinary task for a design PR reviewed by a person. Configure its
   reviewer and landing policy in the tracker. Use `(**MANUAL**)` for work
   the person performs, including release sign-off.
