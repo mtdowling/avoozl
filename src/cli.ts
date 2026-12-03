@@ -19,7 +19,7 @@ import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 import { reportLens } from "./review.ts";
 import { readFileSync, writeFileSync } from "node:fs";
-import { Evaluation, pilotReport, type Gate } from "./gate.ts";
+import { Evaluation, pilotReport, statusFields, type Gate } from "./gate.ts";
 import { readEpics } from "./gate-epics.ts";
 
 const flags = {
@@ -48,6 +48,7 @@ const flags = {
   body: { type: "string" },
   since: { type: "string" },
   "plan-updates": { type: "string" },
+  "status-only": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -433,7 +434,7 @@ const commands = [
   },
   {
     command: "event",
-    help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--json]",
+    help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--status-only] [--json]",
     run: (a: Args) => {
       if (a.positionals.length !== 1) throw Error("Give one event file.");
       // The event names only the destination: every open PR is evaluated.
@@ -447,7 +448,7 @@ const commands = [
           a.values["plan-updates"],
           JSON.stringify(evaluation.branchUpdates()),
         );
-      return verdicts;
+      return a.values["status-only"] ? verdicts.map(statusFields) : verdicts;
     },
   },
   {
