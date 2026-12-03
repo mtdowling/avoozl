@@ -38,3 +38,6 @@ jobs:
       vars.AVOOZL_APP_ID != '' &&
       (github.event_name != 'status' || github.event.context != 'avoozl/gate')
     uses: ./.github/workflows/avoozl-gate.yml
+    # The called job reads AVOOZL_APP_KEY from its avoozl-gate environment
+    # only when the caller inherits secrets.
+    secrets: inherit
