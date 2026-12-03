@@ -5,20 +5,20 @@ category: Delivery
 
 # Keep epic state on GitHub issues
 
-Avoozl keeps an epic's state in comments on its tracking issues and claims
-a task by posting on the task's issue. A PR that links the task issue
-counts as its work, from any branch. Reassigning the issue hands the task
-to someone else.
+Avoozl keeps each spec on one GitHub issue. The issue body lists the spec's
+tasks as a checklist that Avoozl ticks as tasks land, and comments on the
+same issue hold the state and the claims. A task gets no issue of its own.
+A PR from the task's branch counts as its work.
 
 ```markdown
-Claimed by @alice for this task. Work on any branch and link this issue
-from the PR with `Closes example/widget-plans#12`.
-<!-- avoozl:claim {"generation":1,"session":"alice-union-watch"} -->
+- [x] `union-design` Design the union mapping (#31)
+- [ ] `union-fixtures` Generate fixtures, claimed by @alice (#34)
+- [ ] `union-release` Publish the release notes
 ```
 
-Avoozl posts that comment on task issue #12 and assigns the issue to
-`@alice`. When Bob opens a PR from `bob/union-fixtures` that closes #12,
-Avoozl adopts it as the task's work.
+Avoozl writes that checklist in spec issue #12. When Bob opens #34 from
+`bob/union-fixtures` with `Part of example/widget-plans#12`, Avoozl adopts
+it as the work of `union-fixtures`.
 
 ## Requirements
 
@@ -27,19 +27,24 @@ branch, writing a commit on almost every pass. Every clone of the tracker
 downloads that history. Each destination also gets an `avoozl/<spec>/<key>`
 claim branch and an `avoozl-lease/<spec>/<key>/<n>` ref for each handoff. A
 task's work counts only from its claim branch, and a claim lasts until its
-holder runs `avoozl handoff`.
+holder runs `avoozl handoff`. A pass also opens one issue per task, so a
+20-task spec makes 21 issues and their notifications.
 
-### Requirement IS1: State in issue comments
+### Requirement IS1: State on the spec issue
 
-1. A pass MUST keep each task's state in one comment on the task issue, and
-   the epic's state in one comment on the spec's tracking issue.
-2. Each state comment MUST show a short readable summary, with the state in
+1. A pass MUST NOT open an issue for a task. Each spec MUST have exactly one
+   tracking issue, its spec issue.
+2. A pass MUST keep every task's state in state comments on its spec issue,
+   and the epic's state in one comment on the root spec's issue.
+3. Task states MUST be packed into state comments in task ID order, each
+   comment at most 60,000 characters. A pass MUST start a new state comment
+   only when the last one is full. A state that alone would pass 60,000
+   characters MUST drop the oldest wait history first. A pass MUST NOT drop
+   claims, attempts or verified landings.
+4. Each state comment MUST show a short readable summary, with the state in
    an `avoozl:state` HTML comment below it.
-3. A pass MUST NOT create or update an `avoozl-run/<epic>` branch or any
+5. A pass MUST NOT create or update an `avoozl-run/<epic>` branch or any
    `avoozl-lease/` ref.
-4. A state comment that would pass 60,000 characters MUST drop the oldest
-   wait history first. A pass MUST NOT drop claims, attempts or verified
-   landings.
 
 ### Requirement IS2: Write only real changes
 
@@ -60,66 +65,87 @@ holder runs `avoozl handoff`.
 3. A write that would store anything else MUST fail before it reaches
    GitHub, and the pass MUST report a `configuration` row naming the field.
 
-### Requirement IS4: Claim on the task issue
+### Requirement IS4: Task checklist
 
-1. A pass MUST claim a task by posting a claim comment on its issue with the
-   next generation number, then rereading the issue's comments.
-2. The claim comment with the lowest comment ID for a generation MUST hold
-   the claim. Every other session that posted for that generation MUST
-   delete its comment and treat the task as taken.
-3. On claiming, the pass MUST assign the issue to the holder's login when
-   GitHub allows it.
-4. A release MUST post a release comment for the current generation. The
-   next claim MUST use the next generation.
-5. Before landing a PR, a pass MUST verify that the PR's claim is the
+1. The spec issue body MUST hold one checklist line per task in file order:
+   the task ID, its title from the approved spec, the holder's login while
+   claimed, and its PR number once it has one.
+2. A pass MUST tick a task's box when its landing is verified, and only
+   then. A manual task's box MUST be ticked only by its person's commit, as
+   today.
+3. A pass MUST edit the body only when a line changes, and MUST keep the
+   spec issue's marker line and any text outside the checklist.
+4. Unticking a landed task's box on GitHub MUST NOT change its state. The
+   next pass MUST tick it again.
+
+### Requirement IS5: Claim on the spec issue
+
+1. A pass MUST claim a task by posting a claim comment on the spec issue
+   naming the task and the next generation number, then rereading the
+   issue's comments.
+2. The claim comment with the lowest comment ID for a task and generation
+   MUST hold the claim. Every other session that posted for that task and
+   generation MUST delete its comment and treat the task as taken.
+3. A release MUST post a release comment for the task's current
+   generation. The next claim MUST use the next generation.
+4. Before landing a PR, a pass MUST verify that the PR's claim is the
    current generation.
+5. `--mine` MUST limit a session to specs whose issue is assigned to its
+   login.
 
-### Requirement IS5: Adopt a linked PR
+### Requirement IS6: Adopt a task PR
 
-1. A pass MUST adopt an open PR into the task's destination base that
-   closes the task issue, from any branch in the destination or in a
-   repository listed in `publishedHeads`.
+1. A pass MUST adopt an open PR into the task's destination base whose head
+   branch is the task's expanded `branch` name for some login, from the
+   destination or a repository listed in `publishedHeads`.
 2. An unclaimed task MUST be claimed for the PR author with no session. A
    task already claimed by the PR author MUST keep its claim and adopt the
    PR.
 3. A pass MUST NOT adopt a PR for a task claimed by another login. It MUST
    show a `conflict` row naming both PRs.
-4. When two open PRs close the same task issue, a pass MUST adopt neither
-   and MUST show a `conflict` row listing them.
+4. When two open PRs match the same task, a pass MUST adopt neither and
+   MUST show a `conflict` row listing them.
 5. An adopted PR MUST pass the same checks, review and base verification as
    any task PR. Its start MUST be its merge base with the destination base
    at adoption.
 6. A task with an adopted PR and no session MUST name the PR author as the
    owner of each repair and base update.
+7. A task PR body MUST say `Part of` the spec issue, never `Closes`, so a
+   merge doesn't close the spec issue.
 
-### Requirement IS6: Release by reassignment
+### Requirement IS7: Release by reassignment
 
-1. When the holder's login leaves the task issue's assignees, the next pass
-   MUST release the claim.
-2. When the issue then has an assignee, the next claim MUST go to that
-   login. The new holder MUST keep the task's open PR and branch.
+1. When a login leaves the spec issue's assignees, the next pass MUST
+   release every claim that login holds on the spec.
+2. Each released task's next claim MUST go to an assignee of the spec issue
+   when it has one. The new holder MUST keep the task's open PR and branch.
 3. The released session's next pass MUST report that its claim was
    released by reassignment and that its worker should stop.
 4. `avoozl handoff` MUST keep its pause, release and resume operations for
-   transfers between sessions of one login.
+   transfers of one task between sessions.
 
-### Requirement IS7: Name branches
+### Requirement IS8: Name branches
 
-1. A destination MAY set `branch`, a template that uses `{spec}`, `{task}`,
-   `{issue}` and `{login}`. The default MUST be `avoozl/{spec}/{task}`.
-2. An assignment MUST suggest the expanded name, and the PR from any branch
-   MUST still count under IS5.
-3. `avoozl validate` MUST report `claim.invalid-id` when a template expands
-   to a name Git rejects.
+1. A destination MAY set `branch`, a template that uses `{spec}`, `{task}`
+   and `{login}`. The default MUST be `avoozl/{spec}/{task}`.
+2. A template MUST use `{task}`, so each branch names one task.
+3. An assignment MUST give the expanded name.
+4. `avoozl validate` MUST report `claim.invalid-id` when a template expands
+   to a name Git rejects or has no `{task}`.
 
-### Requirement IS8: Migrate
+### Requirement IS9: Migrate
 
 1. When an epic has an `avoozl-run/<epic>` branch and no state comments, a
    pass MUST copy its tasks, claims, attempts and landings into comments,
    keeping only the IS3 fields.
 2. A lease generation MUST carry over as the claim generation.
-3. After migrating, a pass MUST NOT read the branch or lease refs again,
-   and it MUST show the owner the refs that can be deleted.
+3. When a spec has task issues, a pass MUST copy their state and current
+   claims into the spec issue's comments, keeping claim generations, then
+   close each task issue as not planned with a comment linking the spec
+   issue.
+4. After migrating, a pass MUST NOT read the branch, the lease refs or the
+   task issues again, and it MUST show the owner the refs that can be
+   deleted.
 
 ## Design
 
@@ -131,39 +157,55 @@ send no notifications. The state block writes `-` as `\u002d` so it
 can't close the HTML comment. The comment and its edit history are visible to
 anyone who can read the issue, which is why IS3 checks every write.
 
-### D2 Claims without refs
+### D2 One issue per spec
+
+A task issue gave each task a hand-off point and its own thread, but the
+spec issue's assignee already decides which login drives a spec, and talk
+about a change happens on its PR. One issue per spec cuts the issues and
+their notifications to one per spec and cuts the API calls each pass makes.
+The checklist gives the progress view that sub-issues gave. Body and
+comment edits send no notifications, so ticking a box is quiet.
+
+Packing task states in ID order keeps each comment's set of tasks stable,
+so a change to one task rewrites one comment. A spec with many large states
+uses a few comments, never one per task.
+
+### D3 Claims without refs
 
 GitHub has no compare-and-swap for comments, but it gives every new comment
 a larger ID. Posting a claim and rereading the comments therefore elects one
-holder for each generation, which replaces both the claim branch and the
-lease refs. State comments use last-write-wins: a pass rereads the comment
-just before it saves and merges per task. A lost write only repeats an
-observation or a feedback delivery, and the attempt ID lets a runner ignore
-the duplicate.
+holder for each task and generation, which replaces both the claim branch
+and the lease refs. State comments use last-write-wins: a pass rereads the
+comment just before it saves and merges per task. A lost write only repeats
+an observation or a feedback delivery, and the attempt ID lets a runner
+ignore the duplicate.
 
-### D3 Linking
+### D4 Finding task PRs
 
-A pass finds linked PRs through the GraphQL field `closingIssuesReferences`,
-which covers both `Closes #12` and the cross-repository `Closes
-example/widget-plans#12`. The activity poller already reads those PRs, so
-adoption needs no extra sweep.
+With no task issue, a PR can't name its task by closing an issue. The head
+branch names it instead, through the destination's `branch` template, which
+Git already records. The activity poller reads open PRs into each
+destination base, so adoption needs no extra sweep. A PR on any other
+branch isn't a task PR.
 
-### D4 What stays
+### D5 What stays
 
-Task issues, the `avoozl:stopped` label, `avoozl handoff` and verified
-landings stay as they are. The destination keeps only the task PR branches,
-which no longer need Avoozl's names.
+Spec issues, the `avoozl:stopped` label, `avoozl handoff` and verified
+landings stay as they are.
 
 ## Tasks
 
-- [x] `is-store` Keep task and epic state in issue comments [IS1.1, IS1.2, IS1.3, IS1.4] (§D1)
-  - A pass on a fresh epic creates one state comment per task issue and one
-    on the spec issue, and no `avoozl-run` branch.
+- [ ] `is-store` Keep task and epic state on the spec issue [IS1.1, IS1.2, IS1.3, IS1.4, IS1.5] (§D1, §D2)
+  - A pass on a fresh epic opens one issue per spec and none per task, and
+    no `avoozl-run` branch.
+  - A spec's task states share state comments in task ID order, and a
+    change to one task edits one comment.
   - Each state comment shows a readable summary and parses back to the same
     state.
   - A state containing `--` stays inside its HTML comment.
   - An oversized task state drops old wait history and keeps claims,
     attempts and landings.
+  - No pass calls the sub-issue API.
 - [x] `is-quiet` Write only real changes and an hourly heartbeat [IS2.1, IS2.2, IS2.3]
   - Two passes with no GitHub changes in between edit no comment.
   - An unattended epic edits its heartbeat at most once an hour, and
@@ -173,40 +215,52 @@ which no longer need Avoozl's names.
     state or claim comment, and status still shows the runner's `detail`.
   - A write with a disallowed field fails before any GitHub call, and the
     pass reports `configuration` naming the field.
-- [x] `is-claims` Claim tasks by issue comment in place of claim and lease refs [IS4.1, IS4.2, IS4.3, IS4.4, IS4.5] (§D2)
-  - Two sessions claiming the same task at once leave one claim comment,
-    and only that session gets the assignment.
-  - Claiming assigns the issue to the holder.
+- [ ] `is-checklist` Show tasks as a checklist on the spec issue [IS4.1, IS4.2, IS4.3, IS4.4] (§D2)
+  - The spec issue body lists every task with its title, holder and PR.
+  - A box is ticked when, and only when, the task's landing is verified.
+  - Text a person adds outside the checklist survives the next edit.
+  - Unticking a landed task's box is reverted on the next pass.
+  - A pass with no task change leaves the body alone.
+- [ ] `is-claims` Claim tasks by comment on the spec issue in place of claim and lease refs [IS5.1, IS5.2, IS5.3, IS5.4, IS5.5] (§D3)
+  - Two sessions claiming the same task at once leave one claim comment.
+  - Two sessions claiming different tasks of one spec each hold a claim.
   - A release followed by a claim uses the next generation.
   - A PR on a superseded generation doesn't land.
+  - `--mine` skips specs whose issue isn't assigned to the session's login.
   - No pass creates an `avoozl-lease/` ref.
-- [ ] `is-adopt` Adopt a PR that closes the task issue [IS5.1, IS5.2, IS5.3, IS5.4, IS5.5, IS5.6] (§D3)
-  - A PR from `bob/union-fixtures` that closes the task issue becomes the
-    task's work and lands after normal verification.
-  - A PR closing an issue claimed by another login, and two PRs closing one
-    issue, each show `conflict`.
+- [ ] `is-adopt` Adopt a PR from the task's branch [IS6.1, IS6.2, IS6.3, IS6.4, IS6.5, IS6.6, IS6.7] (§D4)
+  - A PR from `bob/union-fixtures` under `"branch": "{login}/{task}"`
+    becomes the task's work and lands after normal verification.
+  - A PR for a task claimed by another login, and two PRs for one task,
+    each show `conflict`.
   - A fork PR counts only from a `publishedHeads` repository.
   - The PR author owns repairs on an adopted PR with no session.
-- [ ] `is-reassign` Release a claim when the task issue is reassigned [IS6.1, IS6.2, IS6.3, IS6.4]
-  - Unassigning the holder releases the claim on the next pass.
-  - Reassigning to another login moves the claim and keeps the PR.
+  - Merging a task PR leaves the spec issue open.
+- [ ] `is-reassign` Release claims when the spec issue is reassigned [IS7.1, IS7.2, IS7.3, IS7.4]
+  - Unassigning a login releases its claims on the next pass.
+  - Reassigning to another login moves the claims and keeps the PRs.
   - The old session reports the release and the stop request.
-  - `avoozl handoff` still pauses, releases and resumes.
-- [ ] `is-branch` Let each destination name its task branches [IS7.1, IS7.2, IS7.3]
+  - `avoozl handoff` still pauses, releases and resumes one task.
+- [ ] `is-branch` Let each destination name its task branches [IS8.1, IS8.2, IS8.3, IS8.4] (§D4)
   - `"branch": "{login}/{task}"` produces `alice/union-fixtures` in the
     assignment.
   - Omitting `branch` keeps `avoozl/{spec}/{task}`.
-  - A template expanding to `a..b` fails `validate` with
-    `claim.invalid-id`.
-- [ ] `is-migrate` Move existing epics off the journal branch and lease refs [IS8.1, IS8.2, IS8.3]
+  - A template expanding to `a..b`, and one without `{task}`, fail
+    `validate` with `claim.invalid-id`.
+- [ ] `is-migrate` Move existing epics onto their spec issues [IS9.1, IS9.2, IS9.3, IS9.4]
   - An epic with `avoozl-run/<epic>` and lease refs continues from comments
     with the same claims, generations and landings.
-  - Free text from the branch doesn't reach the comments.
-  - Later passes read neither ref, and status lists the refs to delete.
-- [ ] `is-docs` Document issue state, claims, adoption and branch names [IS1.1, IS4.1, IS5.1, IS6.1, IS7.1] (§D4)
-  - `docs/github-workflow.md` describes the state comments, claims by
-    comment, linked PRs, release by reassignment and `branch`.
-  - `docs/external-runner.md` drops claim branches and lease refs from the
-    assignment description.
-  - The driver skill tells workers that any branch works if the PR closes
-    the task issue.
+  - A spec with task issues continues from its spec issue with the same
+    claims and generations, and its task issues are closed as not planned.
+  - Free text from the branch or the task issues doesn't reach the
+    comments.
+  - Later passes read neither ref nor the task issues, and status lists the
+    refs to delete.
+- [ ] `is-docs` Document spec issues, claims, task PRs and branch names [IS1.1, IS4.1, IS5.1, IS6.1, IS7.1, IS8.1] (§D5)
+  - `docs/github-workflow.md` describes the spec issue checklist, the state
+    and claim comments, task PRs by branch, release by reassignment and
+    `branch`, with no task issues.
+  - `docs/external-runner.md` and `README.md` drop task issues, claim
+    branches and lease refs.
+  - The driver skill tells workers to push to the assigned branch and to
+    write `Part of` the spec issue.
