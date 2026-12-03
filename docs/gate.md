@@ -53,8 +53,11 @@ needs no runner. The gate job reads `AVOOZL_APP_KEY` from the
 `avoozl-gate` environment, which only `main` may use, and skips until the
 variable `AVOOZL_APP_ID` exists.
 
-One run goes at a time, and a newer event replaces the run waiting behind
-it. A run reads every open PR with its checks, statuses and reviews in one
+One run goes at a time, and later runs wait in order. A run that finds
+another run waiting behind it ends with success at once, since that run
+sees the same events, so a burst never marks `main` red with cancelled
+runs. The caller's job needs `permissions: actions: read` for that
+check. A run reads every open PR with its checks, statuses and reviews in one
 GraphQL query per 25 PRs, reads lists that don't wait on each other six
 at a time, and runs each epic's read-only pass in its own thread. Avoozl
 calls GitHub's API with the token in `GH_TOKEN` or `GITHUB_TOKEN`, or

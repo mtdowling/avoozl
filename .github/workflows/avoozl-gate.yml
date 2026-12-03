@@ -18,11 +18,14 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     environment: avoozl-gate
-    # One run at a time and at most one waiting: a newer run replaces the
-    # waiting one, which is safe because every run evaluates every open PR
-    # from current state. A running one is never cancelled.
+    # One run at a time. Waiting runs queue instead of replacing each other,
+    # because GitHub marks a replaced run cancelled and the commit red. A
+    # run that finds another one waiting ends at once with success: that
+    # run starts after this one and evaluates every open PR from current
+    # state. Past 100 waiting, GitHub cancels the newest.
     concurrency:
       group: avoozl-gate-${{ github.repository }}
+      queue: max
     timeout-minutes: 15
     steps:
       - name: Run only from the default branch
@@ -30,7 +33,33 @@ jobs:
           REF: ${{ github.ref }}
           DEFAULT: ${{ github.event.repository.default_branch }}
         run: test "$REF" = "refs/heads/$DEFAULT"
+      - name: Leave the work to a waiting run
+        id: defer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        # This job holds the queue, so a called job still waiting in another
+        # default-branch run of this workflow starts after it ends and sees
+        # this run's event. A job whose name has no " / " hasn't been called
+        # yet and may still be skipped, so it doesn't count. On any API
+        # error this run evaluates.
+        run: |
+          workflow=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .workflow_id) || exit 0
+          runs=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?per_page=100" --jq \
+            ".workflow_runs[] | select(.status != \"completed\" and .id != $RUN and .head_branch == \"$DEFAULT\") | .id") || exit 0
+          for run in $runs; do
+            waiting=$(gh api "repos/$REPO/actions/runs/$run/jobs" --jq \
+              '[.jobs[] | select((.name | contains(" / ")) and .status != "completed" and .status != "in_progress")] | length') || continue
+            if [ "$waiting" -gt 0 ]; then
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              echo "Run $run is waiting and evaluates after this one." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
       - id: app
+        if: steps.defer.outputs.superseded != 'true'
         uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.AVOOZL_APP_ID }}
@@ -46,6 +75,7 @@ jobs:
           permission-actions: read
           permission-metadata: read
       - name: Check out Avoozl at this workflow's commit
+        if: steps.defer.outputs.superseded != 'true'
         uses: actions/checkout@v6
         with:
           repository: ${{ job.workflow_repository }}
@@ -53,6 +83,7 @@ jobs:
           path: .avoozl
           persist-credentials: false
       - name: Check out the tracker's default branch
+        if: steps.defer.outputs.superseded != 'true'
         uses: actions/checkout@v6
         with:
           repository: ${{ inputs.tracker || github.repository }}
@@ -61,9 +92,11 @@ jobs:
           path: .tracker
           persist-credentials: false
       - uses: actions/setup-node@v6
+        if: steps.defer.outputs.superseded != 'true'
         with:
           node-version: 24
       - name: Evaluate the gate
+        if: steps.defer.outputs.superseded != 'true'
         id: evaluate
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -92,7 +125,7 @@ jobs:
           GH_TOKEN: ${{ steps.updater.outputs.token }}
         run: node .avoozl/scripts/apply-branch-updates.ts branch-updates.json
       - name: Record the pilot log
-        if: always()
+        if: always() && steps.defer.outputs.superseded != 'true'
         run: |
           test -s gate-log.json || exit 0
           {
@@ -102,7 +135,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.defer.outputs.superseded != 'true'
         with:
           name: avoozl-gate-${{ github.run_id }}-${{ github.run_attempt }}
           path: gate-log.json
