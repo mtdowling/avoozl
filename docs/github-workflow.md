@@ -44,6 +44,15 @@ merge for the design and permits automatic implementation merges. See the
 For a private tracker with a public destination, set `shareTaskText` on
 that destination only if the team intends to share its task text there.
 
+`branch` names each task's branch in that destination. The template uses
+`{spec}`, `{task}` and `{login}`, where `{login}` is the claim holder's
+GitHub login. It defaults to `avoozl/{spec}/{task}`. With
+`"branch": "{login}/{task}"`, Alice's claim on `union-fixtures` is assigned
+the branch `alice/union-fixtures`. A template must contain `{task}`, so each
+branch names one task. `avoozl validate` reports `claim.invalid-id` for a
+template without `{task}` or one that expands to a name Git rejects, such as
+`a..b`.
+
 ## Approve and claim work
 
 1. Merge the spec PR into `specsBranch` (the tracker's default branch unless
@@ -57,30 +66,104 @@ that destination only if the team intends to share its task text there.
    `status --list` discovers root epics with approval or recorded work.
    It skips completed epics while the specs directory is unchanged. Use
    `status SPEC` or `graph SPEC` to inspect a completed epic by name.
-   `status` reads the evidence. `advance` opens or adopts the spec issue
-   and a tracker issue for each ready worker task. Preserve the identifying
-   marker in the issue body. A writer can pause the spec by adding
-   `avoozl:stopped` to its tracking issue.
-3. An unassigned task is available to a GitHub writer in its tracker and
-   destination. Assign the task issue to reserve **new** pickup for a login.
-   `--mine` limits a laptop session to its own assigned issues. From the
-   tracker, `--destination OWNER/SDK` limits pickup to one destination.
+   `status` reads the evidence. `advance` opens or adopts one spec issue
+   for each spec. A task gets no issue of its own. Preserve the
+   identifying marker in the issue body. A writer can pause the spec by
+   adding `avoozl:stopped` to its spec issue.
+3. A spec is available to any GitHub writer in its tracker and
+   destination. Assign the spec issue to choose which logins drive it.
+   `--mine` limits a laptop session to specs whose issue is assigned to
+   its login. From the tracker, `--destination OWNER/SDK` limits pickup to
+   one destination.
 4. Each pass claims up to `maxClaims` new tasks (default 4). It favors work
    that unblocks more open tasks, then longer dependency chains, then file
-   order. The assignment includes the task, approval, criteria, destination
-   and verified prerequisite commits. A second session can take a different
-   ready task while the first continues working.
+   order. The assignment includes the task, approval, criteria, destination,
+   expanded `branch`, claim `generation` and verified prerequisite commits.
+   A second session can take a different ready task while the first
+   continues working.
 
-The epic journal lives on `avoozl-run/<epic>` in the tracker. The claim
-branch `avoozl/<spec>/<key>` and its numbered `avoozl-lease/<spec>/<key>/`
-refs live in the destination. Allow participating writers to create and
-update those refs and manage tracker issues and PRs. The recorded attempt,
-login and session or run ID let the next pass recognize work already in
-flight. An idle or disconnected holder keeps its claim.
+## Track work on the spec issue
+
+The spec issue body lists the spec's tasks as a checklist in file order.
+Each line gives the task ID, its title from the approved spec, the holder's
+login while claimed and the PR number once the task has one.
+
+```markdown
+- [x] `union-design` Design the union mapping (#31)
+- [ ] `union-fixtures` Generate fixtures, claimed by @alice (#34)
+- [ ] `union-release` Publish the release notes
+```
+
+`advance` ticks a box when it verifies the task's landing, and only then. A
+manual task's box is ticked by its person's commit. A pass edits the body
+only when a line changes and keeps the marker line and any text a person
+adds outside the checklist. Unticking a landed task's box changes nothing:
+the next pass ticks it again.
+
+Comments on the same issue hold the state. State comments pack the spec's
+task states in task ID order, each up to 60,000 characters, so a change to
+one task edits one comment. The root spec's issue also carries one epic
+comment with the epic's state and, for an unattended epic, an hourly
+heartbeat. Each comment shows a short summary, with the state in an
+`avoozl:state` HTML comment below it. A pass edits a comment only when its
+stored fields change. Stored state holds only task IDs, commit SHAs, enum
+values, times, numbers, GitHub logins, tracker or destination URLs and IDs
+of at most 200 characters. A write with any other field fails before it
+reaches GitHub, and the pass reports a `configuration` row naming the
+field. Anyone who can read the issue can read these comments and their
+edit history.
+
+To claim a task, a pass posts a claim comment naming the task and the next
+generation, then rereads the issue's comments.
+
+```markdown
+Claimed `union-fixtures` by @alice, generation 3.
+```
+
+The claim comment with the lowest comment ID for that task and generation
+holds the claim. Every other session that posted for the same generation
+deletes its comment and treats the task as taken. A release posts a release
+comment for the current generation, and the next claim takes the next one.
+Before landing a PR, a pass checks that its claim is still the current
+generation. The recorded attempt, login and session or run ID let the next
+pass recognize work already in flight. An idle or disconnected holder keeps
+its claim. Allow participating writers to manage tracker issues and
+comments, push task branches and manage PRs.
+
+When a login leaves the spec issue's assignees, the next pass releases
+every claim that login holds on the spec. Each released task's next claim
+goes to an assignee of the spec issue when it has one, and the new holder
+keeps the task's open PR and branch. The released session's next pass
+reports that its claim was released by reassignment and that its worker
+should stop. Use `avoozl handoff` to move one task between sessions.
+
+## Adopt a task PR
+
+A task PR is a PR into the task's destination base whose head branch is the
+task's `branch` name for some login. Avoozl reads it from the destination,
+or from a repository listed in `publishedHeads`. A PR from any other branch
+isn't a task PR. When Bob opens #34 from `bob/union-fixtures` under
+`"branch": "{login}/{task}"`, the next pass adopts it as the work of
+`union-fixtures`.
+
+- An unclaimed task is claimed for the PR author with no session. A task
+  the PR author already holds keeps its claim and adopts the PR.
+- A PR for a task claimed by another login isn't adopted. Its row shows
+  `conflict` naming the PR and the holder.
+- When two open PRs come from one task's branch, neither is adopted, and
+  the row shows `conflict` listing both.
+- An adopted PR needs the same checks, review and base verification as any
+  task PR. Its start is its merge base with the destination base at
+  adoption. With no session, the PR author owns its repairs and base
+  updates.
+
+A task PR body says `Part of` the spec issue, for example
+`Part of example/widget-plans#12`. It never says `Closes`, so merging the
+PR leaves the spec issue open.
 
 ## Verify a landing
 
-The worker opens a PR from the claim branch to the assigned base. Before
+The worker opens a PR from the assigned branch to the assigned base. Before
 releasing dependent work, Avoozl SHALL verify that the candidate descends
 from the claim start, includes the relevant base, and earned the configured
 checks and approvals on that head by merge time. Each required check or
@@ -93,14 +176,15 @@ commit, check results and review evidence for that worker task.
 With `landing` set to `human`, a person merges the PR in GitHub. With
 `auto`, the owning laptop session can pass `--land TASK` or `--land '*'`.
 An external runner follows the destination policy. Avoozl rechecks the head
-and lease and requests an immediate GitHub PR merge pinned to the head SHA.
-The destination must enforce up-to-date required checks for automatic
-landing. Configure classic strict checks enforced for admins, or a strict
-required-check ruleset without bypass actors. A later pass verifies the
-landed commit. If the base moves, the worker updates the PR and reruns CI.
+and claim generation and requests an immediate GitHub PR merge pinned to
+the head SHA. The destination must enforce up-to-date required checks for
+automatic landing. Configure classic strict checks enforced for admins, or
+a strict required-check ruleset without bypass actors. A later pass
+verifies the landed commit. If the base moves, the worker updates the PR
+and reruns CI.
 
 `progress` defaults to `worker`. When the spec lives in the destination,
-its worker includes the task tick in the claim PR. Set `progress` to `pull`
+its worker includes the task tick in the task PR. Set `progress` to `pull`
 when progress belongs in the tracker. Workers then leave the boxes alone.
 Avoozl opens a tracker PR with verified checkbox edits and waits for them
 to land before reporting the epic complete. When a destination names the
@@ -224,8 +308,7 @@ commits. The `waits` row and the receipt give the shadow as `source`.
 The GitHub login that runs `advance` needs these permissions:
 
 - Read access to the shadow and the final repository, to fetch both bases.
-- Write access to the shadow, to manage claim branches, lease refs and task
-  PRs.
+- Write access to the shadow, to push task branches and manage task PRs.
 - Write access to the final repository, to push `avoozl-final/<epic>/<key>`
   when the shadow is not a fork and to merge the final PR with
   `landing: "auto"`. Opening the final PR needs only access to create PRs
@@ -309,7 +392,7 @@ and progress PRs. An active pass updates one attention comment on the epic
 issue as blockers appear or clear.
 
 - `ready` or `dispatch-unknown` waits trigger a notice at 20 minutes.
-  Inspect the task issue, claim and existing run.
+  Inspect the spec issue's claim comments and the existing run.
 - `running` means the worker has the task. Reconnect to that worker after
   30 minutes or three sweeps, whichever is longer.
 - For `checks`, inspect CI on the named head. For `base-update`, update
