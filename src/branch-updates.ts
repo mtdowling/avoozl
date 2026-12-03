@@ -91,6 +91,8 @@ const pause = (ms: number) =>
 /** Check both ends again after the evaluation and pin the write to the head. */
 export function applyBranchUpdate(hub: GitHub, u: BranchUpdate, wait = pause) {
   type Ref = { sha: string; ref: string; repo: { full_name: string } | null };
+  // A PR's base.sha is the base when its head last moved, so read the branch.
+  const baseMoved = () => hub.ref(u.repository, u.base) !== u.baseHead;
   const current = () =>
     hub.api<{
       state: string;
@@ -110,9 +112,9 @@ export function applyBranchUpdate(hub: GitHub, u: BranchUpdate, wait = pause) {
     p.draft ||
     p.mergeable === false ||
     p.base.ref !== u.base ||
-    p.base.sha !== u.baseHead ||
     p.head.sha !== u.head ||
-    p.head.repo?.full_name.toLowerCase() !== u.repository.toLowerCase()
+    p.head.repo?.full_name.toLowerCase() !== u.repository.toLowerCase() ||
+    baseMoved()
   )
     return false;
   try {
@@ -120,11 +122,7 @@ export function applyBranchUpdate(hub: GitHub, u: BranchUpdate, wait = pause) {
   } catch (e) {
     if (!(e instanceof GitHubHttpError) || e.status !== 422) throw e;
     const latest = current();
-    if (
-      latest.state !== "open" ||
-      latest.head.sha !== u.head ||
-      latest.base.sha !== u.baseHead
-    )
+    if (latest.state !== "open" || latest.head.sha !== u.head || baseMoved())
       return false;
     throw e;
   }
