@@ -265,7 +265,7 @@ export function integrate(
         }
     }
     const observe = () =>
-      hub.observe(dest, branch, first.start, undefined, from);
+      hub.observe(dest, branch, first.start, undefined, from, false);
     let pull = observe();
     if (!pull && write) {
       const old = s.integrationRequests?.[alias];

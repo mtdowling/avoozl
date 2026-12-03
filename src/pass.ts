@@ -21,6 +21,7 @@ import {
   taskText,
 } from "./claims.ts";
 import {
+  GitHubHttpError,
   SetupNeeded,
   type GitHub,
   type Issue,
@@ -28,7 +29,7 @@ import {
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
-import { type Policy, lensCheck, target } from "./policy.ts";
+import { type Destination, type Policy, lensCheck, target } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -110,6 +111,15 @@ export interface Report {
   reviews: LensReview[];
   done: boolean;
   integrations: Integration[];
+  /** BU5.4: conflicting spec PRs, for the driver to rebuild. */
+  specPulls: {
+    number: number;
+    url: string;
+    branch: string;
+    head: string;
+    base: string;
+    paths: string[];
+  }[];
   waits: (Pick<Row, "task" | "phase" | "notice"> & { source?: string })[];
   progress?: ReturnType<typeof progressPR>;
   publication: { task: string; authorized: boolean } | null;
@@ -126,6 +136,54 @@ function trackingIssues(state: Journal): Report["trackingIssues"] {
     if (issue) issues.push({ task, number: issue });
   return issues;
 }
+// BU2.2-BU2.5, §D2: the worker resolves what keeps both sides' intent and
+// explains each path; a choice between outcomes goes to the owner.
+function conflictBrief(s: RepairSource, branch: string) {
+  return [
+    `${s.name} at ${s.base} doesn't merge cleanly into ${branch} at ${s.head} (${s.url}).`,
+    `Both sides changed: ${s.paths?.length ? s.paths.join(", ") : "no path GitHub listed"}.`,
+    `Merge ${s.name} into the existing branch and resolve each conflict that is clear-cut, keeping the intent of both sides: keep both changes, reapply one side's change to code the other side moved or renamed, or drop a change the other side already made in another way.`,
+    "Run the destination's checks and push without force.",
+    "Then post one PR comment that names each resolved path and says how you resolved it, including any base line you dropped and why.",
+    "If any path needs a choice between outcomes the two sides want, push nothing and report blocked, naming those paths.",
+  ].join(" ");
+}
+// BU1.1-BU1.4: GitHub merges the base into a clean branch, once per pair of
+// heads, after pending required checks finish. Returns the row's next step.
+function updateBase(
+  c: Context,
+  store: { updates?: Record<string, string> },
+  pull: PullFact,
+  { repository, base }: Pick<Destination, "repository" | "base">,
+  canWrite: boolean,
+  flush: () => void,
+  done: () => void,
+) {
+  const key = `${pull.head}..${pull.baseHead}`,
+    pending = pull.pending ?? [];
+  if (pending.length)
+    return `Waiting for ${pending.join(", ")} on ${pull.url} before merging ${base} into it.`;
+  if (store.updates?.[key])
+    return `Requested a merge of ${base} at ${pull.baseHead} into ${pull.url}; required checks rerun on the new head.`;
+  if (!canWrite)
+    return `Merge ${base} at ${pull.baseHead} into ${pull.url} on a writing pass.`;
+  // Pairs for older heads can't recur, so only this head's stay.
+  store.updates = Object.fromEntries(
+    Object.entries(store.updates ?? {}).filter(([k]) =>
+      k.startsWith(`${pull.head}..`),
+    ),
+  );
+  store.updates[key] = c.now;
+  flush();
+  try {
+    c.hub.updateBranch(repository, pull.number, pull.head);
+    done();
+  } catch (e) {
+    if (!(e instanceof GitHubHttpError)) throw e;
+    return `GitHub refused to update ${pull.url} at ${pull.head}: ${e.message}`;
+  }
+  return `Requested a merge of ${base} at ${pull.baseHead} into ${pull.url}; required checks rerun on the new head.`;
+}
 export function runPass(c: Context, write: boolean): Report {
   const report: Report = {
     epic: c.plan.name,
@@ -136,6 +194,7 @@ export function runPass(c: Context, write: boolean): Report {
     reviews: [],
     done: false,
     integrations: [],
+    specPulls: [],
     waits: [],
     publication: null,
     wake: c.policy.unattended
@@ -783,6 +842,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
             dest,
             branch,
             pinned ? c.approvals[t.spec]!.sha : baseHead,
+            undefined,
+            dest.repository,
+            false,
           );
           if (prior) {
             const proof = pinned
@@ -1143,6 +1205,108 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         if (!pull.incorporated) {
+          const base = pull.baseHead;
+          // BU2: a base that doesn't merge cleanly goes to the task's worker
+          // at once, as one conflict repair per pair of PR head and base head.
+          if (
+            pull.behind &&
+            pull.mergeable === false &&
+            base &&
+            controlsAttempt
+          ) {
+            const key = hash(`conflict ${pull.head}..${base}`);
+            let round = attempt.repairs?.[key];
+            if (!round && canWrite) {
+              const source: RepairSource = {
+                kind: "conflict",
+                name: dest.base,
+                head: pull.head,
+                base,
+                paths: hub.conflictPaths(repository, base, pull.head),
+                url: pull.url,
+              };
+              round = {
+                key,
+                finding: conflictBrief(source, a.branch),
+                sources: [source],
+                head: pull.head,
+                at: now,
+                attempt: attemptId(),
+              };
+              if (attempt.host === "remote") round.sent = false;
+              attempt.repair = (attempt.repairs ??= {})[key] = round;
+              flush();
+              if (c.worker && attempt.host === "remote") {
+                let reply = c.worker.call("repair", a, attempt.run, round);
+                // BU2.6: a run the host proves gone gets the round as a new
+                // assignment on the same branch and claim.
+                if (reply.state === "not-started") {
+                  reply = c.worker.call(
+                    "dispatch",
+                    { ...a, attempt: round.attempt, existingHead: pull.head },
+                    undefined,
+                    round,
+                  );
+                  if (reply.state === "accepted") {
+                    attempt.run = reply.id;
+                    attempt.providerWait = reply.wait;
+                  }
+                }
+                round.sent = reply.state === "accepted";
+                round.detail = reply.detail;
+                flush();
+              }
+              report.actions.push(`Requested a conflict round for ${t.id}`);
+            }
+            const owner =
+              attempt.host === "local"
+                ? holder
+                : (attempt.run ?? attempt.session);
+            if (!round) {
+              row(
+                "base-update",
+                driver,
+                `Send ${owner} a conflict round for ${pull.url} on a writing pass.`,
+                pull.head,
+              );
+              continue;
+            }
+            feedback = round.sources;
+            if (round.sent === false) {
+              row(
+                "repair-failed",
+                driver,
+                round.detail ??
+                  runnerDetail() ??
+                  `Inspect the unacknowledged conflict round for ${pull.url}.`,
+                pull.head,
+              );
+              continue;
+            }
+            if (canWrite && owns(c, attempt)) report.assignments.push(a);
+            row(
+              "repair",
+              owner,
+              conflictBrief(round.sources![0], a.branch),
+              pull.head,
+            );
+            continue;
+          }
+          // BU1: GitHub merges the base into a clean branch, once per pair of
+          // heads, after pending required checks finish.
+          if (pull.behind && base && controlsAttempt) {
+            const next = updateBase(
+              c,
+              attempt,
+              pull,
+              dest,
+              canWrite,
+              flush,
+              () => report.actions.push(`Requested a base update for ${t.id}`),
+            );
+            row("base-update", driver, next, pull.head);
+            continue;
+          }
           row(
             "base-update",
             holder,
@@ -1445,7 +1609,71 @@ function advance(c: Context, write: boolean, report: Report): Report {
       state.progress?.head,
     );
   }
+  // BU5: an open spec PR is kept current as a task PR is. It has no worker,
+  // so its conflict goes to the driver, which rebuilds it. No pass merges it.
+  const specDest = Object.values(policy.repositories).find(
+      (d) =>
+        d.repository.toLowerCase() === repo.toLowerCase() &&
+        d.base === policy.specsBranch,
+    ),
+    seen = new Set<string>();
+  // shortcut: a spec PR is only read through the destination for the
+  // tracker's specsBranch; add one when specs live elsewhere.
+  for (const s of specDest
+    ? hub.specPulls(repo, policy.specsBranch, policy.specsPath)
+    : []) {
+    const names = s.paths.flatMap((p) =>
+      p
+        .slice(policy.specsPath.length + 1)
+        .replace(/\.md$/, "")
+        .split("/"),
+    );
+    // BU5.2: a changed spec belongs to its epic; a new one to every epic.
+    if (!s.added && !names.some((n) => plan.specs.includes(n))) continue;
+    seen.add(String(s.number));
+    const pull = hub.observe(specDest!, s.branch, s.head, {
+        number: s.number,
+        repo,
+        branch: s.branch,
+        head: s.head,
+      }),
+      base = pull?.baseHead;
+    if (!pull?.open || !pull.behind || !base) continue;
+    const task = `spec PR #${s.number}`;
+    if (pull.mergeable === false) {
+      const paths = hub.conflictPaths(repo, base, pull.head);
+      report.specPulls.push({
+        number: s.number,
+        url: pull.url,
+        branch: s.branch,
+        head: pull.head,
+        base,
+        paths,
+      });
+      wait(
+        task,
+        "conflict",
+        driver,
+        `${policy.specsBranch} at ${base} doesn't merge cleanly into ${pull.url} at ${pull.head}. Both sides changed: ${paths.length ? paths.join(", ") : "no path GitHub listed"}. Rebuild ${s.branch} on ${policy.specsBranch} in a new PR and close this one.`,
+        pull.head,
+      );
+      continue;
+    }
+    const slot = ((state.specPulls ??= {})[s.number] ??= {});
+    wait(
+      task,
+      "base-update",
+      driver,
+      updateBase(c, slot, pull, specDest!, canWrite, flush, () =>
+        report.actions.push(`Requested a base update for ${task}`),
+      ),
+      pull.head,
+    );
+  }
   if (canWrite) {
+    // Closed spec PRs' update pairs can't recur.
+    for (const n of Object.keys(state.specPulls ?? {}))
+      if (!seen.has(n)) delete state.specPulls![n];
     state.finalWaits = finalWaits;
     // IS4: each spec issue lists its tasks. A box is ticked only for a
     // verified landing, so a person's tick or untick is reverted here.

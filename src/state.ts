@@ -82,6 +82,8 @@ export interface Attempt {
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;
+  /** BU1.4: `<PR head>..<base head>` to when Avoozl asked GitHub to update. */
+  updates?: Record<string, string>;
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
 }
@@ -119,6 +121,8 @@ export interface Journal {
   integrated?: Record<string, Evidence>;
   integrationRequests?: Record<string, string>;
   finalWaits?: Record<string, Phase>;
+  /** BU5.3: each open spec PR's update pairs, by PR number. */
+  specPulls?: Record<string, { updates?: Record<string, string> }>;
   completed?: boolean;
   completedTip?: string;
   publicationTask?: string;

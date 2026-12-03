@@ -173,6 +173,11 @@ including event wakes and status retries. Resume with the same cursors.
 5. Read `waits` for final integration and progress PRs. Inspect the existing
    run or PR for `dispatch-unknown`. Honor a `paused` row. After a CLI
    error, read status before retrying with the same session.
+   For each entry in `specPulls`, a `conflict` row on a spec PR, start one
+   fix worker. It rebuilds the change as one commit on current
+   `origin/main`, runs `avoozl validate`, pushes `<branch>-2`, opens a new
+   PR with the same title and body, and closes the old PR with a link to
+   it. Never merge a spec PR; the owner approves it.
 6. When `done` is `true`, report the verified PRs and merge commits for
    that epic. Continue any separate fix the user asked you to land.
    For unfinished work, schedule the next pass at the earliest `phase.until`
@@ -239,6 +244,10 @@ including event wakes and status retries. Resume with the same cursors.
   claim that the newest lease is unchanged. Stop on a changed claim or material spec
   change. When the tracker uses worker-recorded progress
   and the spec lives in the destination, tick the task in its claim PR.
+  In the same commit, `git mv` the spec's files, with no other edit, to
+  the path `avoozl validate SPEC` names in `spec.misplaced`:
+  `done/<category>/` after its last tick, back to `todo/<category>/`
+  while a box is open.
 - Open or update the PR from the claim branch to `destination.base`.
   Request the configured reviewers. Return the attempt ID, PR URL and head
   commit, or the blocker and decision needed, to whoever dispatched you.
@@ -270,8 +279,15 @@ including event wakes and status retries. Resume with the same cursors.
 ## Draft a spec
 
 - Write the outcome, stable task IDs and observable acceptance criteria for
-  each leaf. List tasks in dependency order. Put independent siblings in a
-  group whose title ends in `(**PARALLEL**)`.
+  each leaf. List tasks in dependency order.
+- Make a task wait only for work it truly needs: code it calls, a format
+  it reads or a file it edits after another task. Put every set of tasks
+  that don't need each other in a group whose title ends in
+  `(**PARALLEL**)`, and nest an ordinary group inside it for a short
+  chain. Docs, tests of existing behavior and separate commands usually
+  run beside the code. A chain of more than three leaves needs a reason.
+  Check the shape with `avoozl validate SPEC --json`: `tasks[].requires`
+  lists what each leaf waits for.
 - Use an ordinary task for a design PR reviewed by a person. Configure its
   reviewer and landing policy in the tracker. Use `(**MANUAL**)` for work
   the person performs, including release sign-off.

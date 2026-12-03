@@ -4,7 +4,7 @@ import { checkboxEdits } from "../src/progress.ts";
 import type { Assignment, Evidence } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { claimTask, claimedText, taskText } from "../src/claims.ts";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
@@ -14,11 +14,18 @@ import {
   rmSync,
 } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { git, loadApproved, mergedEpics } from "../src/source.ts";
-import { compile, epicRoots, revision } from "../src/plan.ts";
-import type { SpecFolder } from "../src/spec/folders.ts";
+import { compile, epicRoots, revision, validate } from "../src/plan.ts";
+import {
+  expectedPlace,
+  readFolders,
+  type SpecFolder,
+} from "../src/spec/folders.ts";
+import { parseSpec } from "../src/spec/parse.ts";
+import { linkedReader } from "../src/spec/order.ts";
 import { policy, requiredChecks, target } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { reportLens } from "../src/review.ts";
@@ -308,11 +315,21 @@ class Forge extends GitHub {
   override observe(
     _d: Destination,
     b: string,
-    _start?: string,
-    _binding?: Parameters<GitHub["observe"]>[3],
+    start: string,
+    binding?: Parameters<GitHub["observe"]>[3],
     _from?: string,
+    claimed = true,
   ) {
-    return this.pulls.get(b) ?? null;
+    const p = this.pulls.get(b) ?? null;
+    // As GitHub.observe: an unbound PR that does not extend the claim's
+    // start belongs to an earlier claim.
+    return p && claimed && !binding && !this.compare("", start, p.head)
+      ? null
+      : p;
+  }
+  specs: ReturnType<GitHub["specPulls"]> = [];
+  override specPulls() {
+    return structuredClone(this.specs);
   }
   override merge(_d: Destination, p: PullFact) {
     p.merged = now;
@@ -1303,12 +1320,17 @@ test("cycling CI and base updates alert on one PR and clear on recovery", () => 
   assert.equal(observe(243).artifact?.commit, "landed");
   assert.equal(hub.notices.length, 1);
 });
-test("approval reads real Git history; progress cannot approve a material edit", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "avoozl-authority-"));
+// A Git repository for spec history, removed after the test.
+function specRepo(t: TestContext, prefix: string) {
+  const root = mkdtempSync(join(tmpdir(), `avoozl-${prefix}-`));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   git(root, ["init", "-b", "main"]);
   git(root, ["config", "user.name", "Tester"]);
   git(root, ["config", "user.email", "tester@example.invalid"]);
+  return root;
+}
+test("approval reads real Git history; progress cannot approve a material edit", (t) => {
+  const root = specRepo(t, "authority");
   mkdirSync(join(root, "specs"));
   function commit(text: string) {
     writeFileSync(join(root, "specs/mapping.md"), text);
@@ -1384,6 +1406,193 @@ test("approval reads real Git history; progress cannot approve a material edit",
   ]);
   assert.equal(read().approvals.mapping?.sha, end);
   assert.deepEqual(discover(), ["mapping"]);
+});
+
+test("a move keeps approval, landed tasks, claims and completion; an edited move is a revision", (t) => {
+  const root = specRepo(t, "move");
+  mkdirSync(join(root, "specs/todo/delivery"), { recursive: true });
+  mkdirSync(join(root, "specs/done/delivery"), { recursive: true });
+  let at = "specs/mapping.md";
+  const head = () => git(root, ["rev-parse", "HEAD"]).trim();
+  const commit = (text?: string, to?: string) => {
+    if (to) git(root, ["mv", at, to]);
+    at = to ?? at;
+    if (text !== undefined) writeFileSync(join(root, at), text);
+    git(root, ["add", "specs"]);
+    git(root, ["commit", "-qm", "Update spec"]);
+    return head();
+  };
+  const hub = new Forge(),
+    allowed = new Set<string>();
+  hub.mergedPull = (_r, sha) =>
+    allowed.has(sha)
+      ? {
+          sha,
+          at: now,
+          number: 94,
+          merger: { login: "repo-maintainer", type: "User" },
+          head: sha,
+          commits: 1,
+        }
+      : null;
+  const read = () => {
+    const tip = head();
+    hub.branches.set("main", tip);
+    hub.commits.set(tip, { ...hub.commits.get("base")!, sha: tip });
+    return loadApproved(root, slug, settings, "mapping", hub);
+  };
+  const discover = () => {
+    hub.branches.set("main", head());
+    return mergedEpics(root, slug, settings, hub);
+  };
+  const pass = () => {
+    const facts = read();
+    return runPass(
+      { ...setup().c, ...facts, hub, ledger: new Ledger(hub, slug, "mapping") },
+      true,
+    );
+  };
+  const approved = commit(markdown);
+  allowed.add(approved);
+  const landed = markdown.replace("[ ] `generate`", "[x] `generate`");
+  allowed.add(commit(landed));
+  const before = read();
+  assert.equal(before.approvals.mapping?.sha, approved);
+  assert.deepEqual(
+    pass().assignments.map((a) => a.task),
+    ["design"],
+  );
+  const claims = hub.claimComments().map((c) => c.body);
+  assert.equal(claims.length, 1);
+
+  // A move that keeps every byte is no revision (SF3.1).
+  commit(undefined, "specs/todo/delivery/mapping.md");
+  const moved = read();
+  assert.deepEqual(moved.approvals, before.approvals);
+  assert.deepEqual(
+    moved.plan.tasks.filter((t) => t.checked).map((t) => t.id),
+    ["generate"],
+  );
+  const rows = pass().rows;
+  assert.deepEqual(
+    hub.claimComments().map((c) => c.body),
+    claims,
+  );
+  assert.ok(rows.some((r) => r.task === "design" && r.claim));
+
+  // A completed epic stays completed across a pure move (SF3.2).
+  const ledger = new Ledger(hub, slug, "mapping"),
+    snap = ledger.read();
+  ledger.save(snap, { ...snap.state, completed: true, completedTip: head() });
+  assert.deepEqual(discover(), []);
+  commit(undefined, "specs/done/delivery/mapping.md");
+  assert.deepEqual(discover(), []);
+  assert.deepEqual(read().approvals, before.approvals);
+
+  // A move that also edits a byte is a revision.
+  commit(
+    landed.replace("Review the mapping.", "Review the mapping!"),
+    "specs/todo/delivery/mapping.md",
+  );
+  assert.equal(read().approvals.mapping, null);
+  assert.deepEqual(discover(), ["mapping"]);
+});
+
+test("moving this repository's specs into todo and done keeps every epic", (t) => {
+  const root = specRepo(t, "own-move");
+  const own = readFolders(fileURLToPath(new URL("..", import.meta.url)));
+  assert.ok(own.length > 0);
+  mkdirSync(join(root, "specs"));
+  writeFileSync(
+    join(root, ".avoozl.json"),
+    JSON.stringify({ specs: { path: "specs" } }),
+  );
+  for (const f of own)
+    for (const [file, text] of Object.entries(f.files))
+      writeFileSync(
+        join(root, "specs", f.flat ? file : `${f.name}/${file}`),
+        text,
+      );
+  git(root, ["add", "specs"]);
+  git(root, ["commit", "-qm", "Approve specs"]);
+  const approved = git(root, ["rev-parse", "HEAD"]).trim(),
+    hub = new Forge(),
+    self = policy({
+      ...settings,
+      tasks: {},
+      repositories: { self: settings.repositories.sdk },
+    });
+  hub.mergedPull = (_r, sha) =>
+    sha === approved
+      ? {
+          sha,
+          at: now,
+          number: 95,
+          merger: { login: "repo-maintainer", type: "User" },
+          head: sha,
+          commits: 1,
+        }
+      : null;
+  const facts = () => {
+    hub.branches.set("main", git(root, ["rev-parse", "HEAD"]).trim());
+    const epics = mergedEpics(root, slug, self, hub);
+    return {
+      epics,
+      plans: epics.map((name) => {
+        const { approvals, plan } = loadApproved(root, slug, self, name, hub);
+        return [
+          name,
+          approvals,
+          plan.tasks.filter((t) => t.checked).map((t) => t.id),
+        ];
+      }),
+    };
+  };
+  hub.branches.set("main", approved);
+  for (const f of own) {
+    const { items } = parseSpec({ ...f, linked: linkedReader(own) });
+    if (!items.every((i) => i.mark === "x")) continue;
+    hub.openIssue(slug, f.name, `<!-- avoozl-spec:${f.name} -->`, []);
+    const ledger = new Ledger(hub, slug, f.name),
+      snap = ledger.read();
+    ledger.save(snap, {
+      ...snap.state,
+      completed: true,
+      completedTip: approved,
+    });
+  }
+  const before = facts();
+  assert.ok(before.epics.length > 0);
+  assert.ok(before.epics.length < own.length);
+  for (const f of own) {
+    const { items, category } = parseSpec({ ...f, linked: linkedReader(own) }),
+      to = expectedPlace(
+        f,
+        category!,
+        items.every((i) => i.mark === "x"),
+      );
+    mkdirSync(join(root, "specs", to, ".."), {
+      recursive: true,
+    });
+    git(root, [
+      "mv",
+      join("specs", f.flat ? `${f.name}.md` : f.name),
+      join("specs", to),
+    ]);
+  }
+  git(root, ["commit", "-qm", "Move specs into todo and done"]);
+  const moved = readFolders(root);
+  assert.deepEqual(
+    moved
+      .map((f) =>
+        validate(root, f.name).diagnostics.filter(
+          (d) => d.code === "spec.misplaced",
+        ),
+      )
+      .flat(),
+    [],
+  );
+  assert.deepEqual(facts(), before);
 });
 
 test("the real GitHub reader binds each required role and check to the same head and verifies the pre-merge base", () => {
@@ -2158,6 +2367,91 @@ test("a paused local session releases the recorded lease and the next owner resu
   );
 });
 
+test("a re-claimed task ignores the earlier claim's merged PR on the same branch", () => {
+  const { c, hub } = setup();
+  const a = runPass(c, true).assignments[0];
+  // Generation 1 merged its PR, then its branch was deleted and released.
+  hub.unrelated.add("old-head");
+  hub.pulls.set(a.branch, landedPull({ head: "old-head" }));
+  hub.branches.delete(a.branch);
+  handoff(c, "pause");
+  assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
+  handoff(c, "resume");
+  const report = runPass(c, true);
+  const row = report.rows.find((r) => r.task === "design")!;
+  assert.notEqual(row.phase.kind, "conflict");
+  assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  const [next] = report.assignments;
+  assert.equal(next.task, "design");
+  assert.equal(next.branch, a.branch);
+  assert.equal(next.start, "base");
+  assert.equal(hub.ref(slug, a.branch), "base");
+  assert.equal(next.generation, 2);
+  // The new claim's own PR is still found.
+  hub.pulls.set(a.branch, pull("design", { head: "new-head" }));
+  const found = runPass(c, true).rows.find((r) => r.task === "design")!;
+  assert.equal(found.phase.head, "new-head");
+  assert.equal(found.pullUrl, `https://github.com/${slug}/pull/11`);
+});
+test("GitHub.observe skips a PR on the branch whose head does not extend the claim start", () => {
+  const dest = target(settings, "design", "sdk");
+  const pr = (number: number, sha: string, merged: boolean) => ({
+    number,
+    state: merged ? "closed" : "open",
+    draft: false,
+    merged,
+    merged_at: merged ? now : null,
+    merge_commit_sha: merged ? `merge-${number}` : null,
+    head: { ref: "task", sha, repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    created_at: now,
+    user: { login: "worker" },
+    merged_by: null,
+    html_url: `https://github.com/${slug}/pull/${number}`,
+    requested_reviewers: [],
+  });
+  class Api extends GitHub {
+    pulls = [pr(1, "old-head", true), pr(2, "new-head", false)];
+    override list<T>(endpoint: string): T[] {
+      return (endpoint.includes("/pulls?") ? this.pulls : []) as T[];
+    }
+    override api<T>(endpoint: string): T {
+      const n = Number(endpoint.match(/pulls\/(\d+)$/)?.[1]);
+      if (n) return this.pulls.find((p) => p.number === n) as T;
+      if (endpoint.includes("/compare/"))
+        return {
+          status: endpoint.endsWith("...new-head") ? "ahead" : "diverged",
+        } as T;
+      throw Error(`Unexpected ${endpoint}`);
+    }
+    override ref() {
+      return "start";
+    }
+    override commit(_repo: string, sha: string) {
+      return { sha, tree: { sha: "tree" }, parents: [], message: "" };
+    }
+    override checks() {
+      return {
+        runs: [],
+        statuses: [],
+        sources: [],
+        checkEvidence: [],
+        missing: [],
+        failed: [],
+      };
+    }
+  }
+  const hub = new Api();
+  assert.equal(hub.observe(dest, "task", "start")?.number, 2);
+  hub.pulls = [hub.pulls[0]];
+  assert.equal(hub.observe(dest, "task", "start"), null);
+  // A lookup that is not for a claim still finds it.
+  assert.equal(
+    hub.observe(dest, "task", "start", undefined, slug, false)?.number,
+    1,
+  );
+});
+
 test("two sessions claiming one task at once leave one claim comment on the spec issue", () => {
   const { c, hub } = setup();
   const [mine] = runPass(c, true).assignments;
@@ -2340,14 +2634,14 @@ test("progress PR edits preserve approved prose and leave human sign-off to the 
     plan,
     new Set(["design", "generate", "fixtures", "release"]),
     "specs",
-    () => "100644",
+    (path) => [{ path, mode: "100644", sha: "blob" }],
   );
   assert.equal(edits[0].path, "specs/mapping.md");
-  assert.match(edits[0].content, /\[x\] `build`/);
-  assert.match(edits[0].content, /\[ \] `release`/);
+  assert.match(edits[0].content!, /\[x\] `build`/);
+  assert.match(edits[0].content!, /\[ \] `release`/);
   assert.equal(
     revision(folder),
-    revision({ ...folder, files: { "mapping.md": edits[0].content } }),
+    revision({ ...folder, files: { "mapping.md": edits[0].content! } }),
   );
 });
 test("final integration retains the first merge during a partial multi-repository landing", () => {
@@ -3131,4 +3425,555 @@ test("pace uses comparable machine time by default and respects explicit targets
   delete journal.tasks["0"];
   assert.equal(pace().baseline, null);
   assert.equal(pace().investigate, false);
+});
+
+// BU1: Avoozl merges the base into a clean task branch through GitHub.
+function updating() {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const calls: { method: string; endpoint: string; input: unknown }[] = [],
+    updates: { number: number; head: string }[] = [],
+    api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    calls.push({ method, endpoint, input });
+    return api<T>(endpoint, method, input);
+  };
+  hub.updateBranch = (repo, number, head) => {
+    assert.equal(repo, slug);
+    updates.push({ number, head });
+  };
+  hub.conflictPaths = () => ["docs/guide.md"];
+  const [assignment] = runPass(c, true).assignments;
+  const pr = pull("design", {
+    incorporated: false,
+    behind: true,
+    baseHead: "moved-base",
+    mergeable: true,
+    pending: [],
+  });
+  hub.pulls.set(assignment.branch, pr);
+  return { c, hub, pr, calls, updates, assignment };
+}
+test("a task PR behind its base gets one update with its head as the expected head and lands only after checks pass on the new head", () => {
+  const { c, pr, calls, updates } = updating();
+  const first = runPass(c, true);
+  assert.deepEqual(updates, [{ number: 11, head: "head-design" }]);
+  assert.equal(first.rows[0].phase.kind, "base-update");
+  assert.equal(first.rows[0].phase.owner, "driver");
+  assert.ok(first.actions.includes("Requested a base update for design"));
+  assert.equal(pr.merged, null);
+  // A pass on the same PR head and base head makes no second call.
+  assert.equal(runPass(c, true).rows[0].phase.kind, "base-update");
+  assert.equal(updates.length, 1);
+  // A read-only pass never calls GitHub's update.
+  pr.baseHead = "newer-base";
+  assert.match(runPass(c, false).rows[0].phase.next, /on a writing pass/);
+  assert.equal(updates.length, 1);
+  // GitHub merged the base: the new head waits for its own checks.
+  Object.assign(pr, {
+    head: "merged-head",
+    incorporated: true,
+    behind: false,
+    missing: ["test"],
+  });
+  assert.equal(runPass(c, true).rows[0].phase.kind, "checks");
+  assert.equal(pr.merged, null);
+  pr.missing = [];
+  assert.equal(runPass(c, true).rows[0].phase.kind, "landing");
+  assert.equal(pr.commit, "landed-merged-head");
+  assert.equal(runPass(c, true).rows[0].phase.kind, "done");
+  assert.equal(updates.length, 1);
+  // No pass rebases or force pushes a task branch.
+  assert.ok(
+    calls.every(
+      (call) =>
+        !/update-branch|\/git\/refs\//.test(call.endpoint) ||
+        (call.input as { force?: boolean } | undefined)?.force !== true,
+    ),
+  );
+  const stored = JSON.stringify(c.ledger.read().state);
+  assert.match(stored, /"head-design\.\.moved-base":/);
+});
+test("a pending required check holds the base update unless GitHub reports a conflict", () => {
+  const { c, pr, updates } = updating();
+  Object.assign(pr, { pending: ["test"], missing: ["test"] });
+  const held = runPass(c, true).rows[0];
+  assert.equal(held.phase.kind, "base-update");
+  assert.match(held.phase.next, /Waiting for test/);
+  assert.equal(updates.length, 0);
+  pr.pending = [];
+  runPass(c, true);
+  assert.deepEqual(updates, [{ number: 11, head: "head-design" }]);
+  // A conflicting head can't land, so its round goes out at once instead.
+  Object.assign(pr, {
+    head: "pushed",
+    pending: ["test"],
+    mergeable: false,
+  });
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.equal(updates.length, 1);
+});
+test("a refused update is not retried for the same heads", () => {
+  const { c, hub, pr } = updating();
+  let tries = 0;
+  hub.updateBranch = () => {
+    tries++;
+    throw new GitHubHttpError(422, "expected head sha didn't match");
+  };
+  assert.match(
+    runPass(c, true).rows[0].phase.next,
+    /GitHub refused to update .* expected head sha/,
+  );
+  runPass(c, true);
+  assert.equal(tries, 1);
+  pr.head = "moved";
+  runPass(c, true);
+  assert.equal(tries, 2);
+  // Only the current head's pairs stay in the stored state.
+  assert.deepEqual(
+    Object.keys(c.ledger.read().state.tasks.design.attempt?.updates ?? {}),
+    ["moved..moved-base"],
+  );
+});
+test("a pass that doesn't hold the attempt makes no update and names its holder", () => {
+  const { c, updates } = updating();
+  const other = runPass({ ...c, session: "other" }, true).rows[0];
+  assert.equal(other.phase.kind, "base-update");
+  assert.equal(other.phase.owner, "driver (one)");
+  assert.equal(updates.length, 0);
+});
+test("GitHub's update merges the base with the read head as the expected head", () => {
+  const hub = new GitHub(),
+    sent: unknown[] = [];
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    sent.push({ endpoint, method, input });
+    return { message: "Updating pull request branch." } as T;
+  };
+  hub.updateBranch(slug, 34, "abc");
+  assert.deepEqual(sent, [
+    {
+      endpoint: `repos/${slug}/pulls/34/update-branch`,
+      method: "PUT",
+      input: { expected_head_sha: "abc" },
+    },
+  ]);
+});
+test("the real GitHub reader reports a head behind its base, its mergeability and pending checks", () => {
+  const hub = new GitHub(),
+    dest = policy({ ...settings, tasks: {} }).repositories.sdk;
+  const pr = {
+    number: 34,
+    head: { ref: "work", sha: "head", repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    state: "open",
+    merged: false,
+    merged_at: null,
+    merge_commit_sha: null,
+    created_at: now,
+    html_url: "pr",
+    draft: false,
+    user: { login: "author" },
+    requested_reviewers: [],
+    mergeable: false,
+  };
+  let running = true;
+  hub.api = <T>() => pr as T;
+  hub.list = <T>(endpoint: string) =>
+    (endpoint.includes("/pulls?")
+      ? [pr]
+      : endpoint.includes("check-runs")
+        ? [
+            {
+              name: "test",
+              head_sha: "head",
+              id: 1,
+              status: running ? "in_progress" : "completed",
+              conclusion: running ? null : "success",
+              started_at: now,
+              completed_at: running ? null : now,
+            },
+          ]
+        : []) as T[];
+  hub.ref = () => "moved-base";
+  hub.writer = () => true;
+  hub.compare = (_repo, a) => a !== "moved-base";
+  const read = () => hub.observe(dest, "work", "start")!;
+  assert.equal(read().behind, true);
+  assert.equal(read().incorporated, false);
+  assert.equal(read().mergeable, false);
+  assert.deepEqual(read().pending, ["test"]);
+  running = false;
+  hub.compare = () => true;
+  assert.equal(read().behind, false);
+  assert.equal(read().incorporated, true);
+  assert.deepEqual(read().pending, []);
+});
+
+// BU2: a conflicting base goes to the task's worker as one repair round.
+function conflicting() {
+  const { c, hub, pr, updates } = updating();
+  const reads: { base: string; head: string }[] = [];
+  hub.conflictPaths = (repo, base, head) => {
+    assert.equal(repo, slug);
+    reads.push({ base, head });
+    return ["docs/guide.md", "src/default.ts"];
+  };
+  Object.assign(pr, { mergeable: false, pending: ["test"], missing: ["test"] });
+  return { c, pr, updates, reads };
+}
+const conflictSource = (head = "head-design", base = "moved-base") => ({
+  kind: "conflict",
+  name: "main",
+  head,
+  base,
+  paths: ["docs/guide.md", "src/default.ts"],
+  url: `https://github.com/${slug}/pull/11`,
+});
+// A remote claim whose PR doesn't merge its moved base cleanly.
+function remoteConflict(worker: NonNullable<Context["worker"]>) {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  delete c.session;
+  c.worker = worker;
+  hub.conflictPaths = () => ["docs/guide.md", "src/default.ts"];
+  runPass(c, true);
+  const pr = pull("design", {
+    incorporated: false,
+    behind: true,
+    baseHead: "moved-base",
+    mergeable: false,
+    pending: [],
+  });
+  return { c, hub, pr };
+}
+test("a conflicting PR sends one repair with a conflict source naming the PR head, the base head and each path", () => {
+  const { c, pr, updates, reads } = conflicting();
+  const first = runPass(c, true);
+  const [row] = first.rows;
+  assert.equal(row.phase.kind, "repair");
+  assert.equal(row.phase.owner, "driver (one)");
+  assert.deepEqual(row.feedback, [conflictSource()]);
+  assert.ok(first.actions.includes("Requested a conflict round for design"));
+  assert.equal(first.assignments.length, 1);
+  assert.deepEqual(reads, [{ base: "moved-base", head: "head-design" }]);
+  // GitHub can't merge a conflict, so no update-branch call is made.
+  assert.equal(updates.length, 0);
+  // The stored round holds only paths and SHAs, not the brief.
+  const repairs = () =>
+    Object.values(c.ledger.read().state.tasks.design.attempt!.repairs ?? {});
+  assert.deepEqual(repairs()[0].sources, [conflictSource()]);
+  assert.equal(repairs()[0].finding, undefined);
+  assert.equal(repairs()[0].head, "head-design");
+  // A second pass on the same heads sends no second round.
+  const again = runPass(c, true);
+  assert.equal(again.rows[0].phase.kind, "repair");
+  assert.ok(!again.actions.some((a) => a.includes("conflict round")));
+  assert.equal(reads.length, 1);
+  assert.equal(repairs().length, 1);
+  // A read-only pass sends nothing for a new pair.
+  pr.baseHead = "newer-base";
+  assert.match(runPass(c, false).rows[0].phase.next, /on a writing pass/);
+  assert.equal(reads.length, 1);
+  // A new base head is a new pair, which gets its own round.
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.deepEqual(reads.at(-1), { base: "newer-base", head: "head-design" });
+  assert.equal(repairs().length, 2);
+});
+test("the conflict brief says which resolutions are clear-cut, to report blocked otherwise, and to comment how each path was resolved", () => {
+  const { c } = conflicting();
+  const next = runPass(c, true).rows[0].phase.next;
+  for (const part of [
+    /main at moved-base doesn't merge cleanly into avoozl\/mapping\/design at head-design/,
+    /docs\/guide\.md, src\/default\.ts/,
+    /Merge main into the existing branch/,
+    /keep both changes/,
+    /reapply one side's change to code the other side moved or renamed/,
+    /a change the other side already made in another way/,
+    /push without force/,
+    /one PR comment that names each resolved path .* any base line you dropped and why/,
+    /choice between outcomes .* push nothing and report blocked, naming those paths/,
+  ])
+    assert.match(next, part);
+  // The brief is rebuilt the same after the stored state drops it.
+  assert.equal(runPass(c, true).rows[0].phase.next, next);
+});
+test("a remote worker gets the conflict round once on its run", () => {
+  const calls: { operation: string; run?: string; sources?: unknown }[] = [];
+  const { c, hub, pr } = remoteConflict({
+    call(operation, _a, run, feedback) {
+      calls.push({ operation, run, sources: feedback?.sources });
+      return { state: "accepted", id: "original" };
+    },
+  });
+  hub.pulls.set(branch("design"), pr);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair");
+  assert.equal(row.phase.owner, "original");
+  runPass(c, true);
+  assert.deepEqual(
+    calls.filter((x) => x.operation === "repair"),
+    [{ operation: "repair", run: "original", sources: [conflictSource()] }],
+  );
+});
+test("a task whose run is gone gets the conflict round as a new assignment on the same branch", () => {
+  const dispatched: {
+    attempt: string;
+    branch: string;
+    run?: string;
+    existingHead?: string;
+    sources?: unknown;
+  }[] = [];
+  let gone = false;
+  const { c, hub, pr } = remoteConflict({
+    call(operation, a, run, feedback) {
+      if (operation === "repair" && gone) return { state: "not-started" };
+      if (operation === "dispatch")
+        dispatched.push({
+          attempt: a.attempt,
+          branch: a.branch,
+          run,
+          existingHead: a.existingHead,
+          sources: feedback?.sources,
+        });
+      return {
+        state: "accepted",
+        id: dispatched.length > 1 ? "replacement" : "original",
+      };
+    },
+  });
+  const first = c.ledger.read().state.tasks.design.attempt!;
+  assert.equal(first.run, "original");
+  gone = true;
+  hub.pulls.set(branch("design"), pr);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair");
+  assert.equal(row.phase.owner, "replacement");
+  assert.equal(dispatched.length, 2);
+  const round = dispatched[1];
+  assert.equal(round.branch, branch("design"));
+  assert.notEqual(round.attempt, first.assignment.attempt);
+  assert.equal(round.run, undefined);
+  assert.equal(round.existingHead, "head-design");
+  assert.deepEqual(round.sources, [conflictSource()]);
+  const after = c.ledger.read().state.tasks.design.attempt!;
+  assert.equal(after.run, "replacement");
+  // The claim and its assignment stay; only the run is new.
+  assert.equal(after.assignment.attempt, first.assignment.attempt);
+  assert.equal(after.claim, first.claim);
+  // A second pass on the same heads sends nothing more.
+  runPass(c, true);
+  assert.equal(dispatched.length, 2);
+});
+test("an unacknowledged conflict round shows repair-failed and isn't resent", () => {
+  let repairs = 0;
+  const { c, hub, pr } = remoteConflict({
+    call(operation) {
+      if (operation !== "repair") return { state: "accepted", id: "original" };
+      repairs++;
+      return { state: "failed", detail: "Run closed." };
+    },
+  });
+  hub.pulls.set(branch("design"), pr);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "repair-failed");
+  assert.match(row.phase.next, /Run closed/);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair-failed");
+  assert.equal(repairs, 1);
+});
+test("GitHub's conflict paths are the paths both sides changed since their merge base", () => {
+  const hub = new GitHub(),
+    asked: string[] = [];
+  hub.api = <T>(endpoint: string): T => {
+    asked.push(endpoint);
+    const files = endpoint.endsWith("/compare/base...head")
+      ? [
+          { filename: "src/b.ts" },
+          { filename: "docs/new.md", previous_filename: "docs/old.md" },
+          { filename: "only-head.ts" },
+        ]
+      : [
+          { filename: "docs/old.md" },
+          { filename: "src/b.ts" },
+          { filename: "only-base.ts" },
+        ];
+    return { files } as T;
+  };
+  assert.deepEqual(hub.conflictPaths(slug, "base", "head"), [
+    "docs/old.md",
+    "src/b.ts",
+  ]);
+  assert.deepEqual(asked.sort(), [
+    `repos/${slug}/compare/base...head`,
+    `repos/${slug}/compare/head...base`,
+  ]);
+});
+
+// BU5: an open spec PR is kept current, and its conflict goes to the driver.
+function specPull(over: Partial<PullFact> = {}) {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const updates: { number: number; head: string }[] = [],
+    merged: number[] = [];
+  hub.updateBranch = (repo, number, head) => {
+    assert.equal(repo, slug);
+    updates.push({ number, head });
+  };
+  const merge = hub.merge.bind(hub);
+  hub.merge = (d, p) => {
+    merged.push(p.number);
+    merge(d, p);
+  };
+  hub.conflictPaths = () => ["specs/mapping.md"];
+  hub.specs = [
+    {
+      number: 36,
+      branch: "spec/mapping-limits",
+      head: "spec-head",
+      paths: ["specs/mapping.md"],
+      added: false,
+    },
+  ];
+  const pr = pull("spec", {
+    number: 36,
+    url: `https://github.com/${slug}/pull/36`,
+    head: "spec-head",
+    incorporated: false,
+    behind: true,
+    baseHead: "moved-base",
+    mergeable: true,
+    pending: [],
+    ...over,
+  });
+  hub.pulls.set("spec/mapping-limits", pr);
+  const wait = (r: ReturnType<typeof runPass>) =>
+    r.waits.find((w) => w.task === "spec PR #36");
+  return { c, hub, pr, updates, merged, wait };
+}
+test("a spec PR behind its base gets one update-branch call and a second pass makes none", () => {
+  const { c, pr, updates, wait } = specPull({ pending: ["test"] });
+  assert.match(wait(runPass(c, true))!.phase.next, /Waiting for test/);
+  assert.equal(updates.length, 0);
+  pr.pending = [];
+  assert.match(
+    wait(runPass(c, false))!.phase.next,
+    /Merge main at moved-base into .*pull\/36 on a writing pass/,
+  );
+  const first = runPass(c, true);
+  assert.deepEqual(updates, [{ number: 36, head: "spec-head" }]);
+  assert.equal(wait(first)!.phase.kind, "base-update");
+  assert.ok(first.actions.includes("Requested a base update for spec PR #36"));
+  runPass(c, true);
+  assert.equal(updates.length, 1);
+  assert.deepEqual(c.ledger.read().state.specPulls, {
+    36: { updates: { "spec-head..moved-base": now } },
+  });
+  // A head that holds the base needs nothing, and a closed PR's pairs go.
+  Object.assign(pr, { head: "merged", behind: false });
+  assert.equal(wait(runPass(c, true)), undefined);
+  c.hub.specPulls = () => [];
+  runPass(c, true);
+  assert.deepEqual(c.ledger.read().state.specPulls, {});
+});
+test("a conflicting spec PR shows a conflict row and notice for the driver and gets no write", () => {
+  const { c, hub, updates, merged, wait } = specPull({ mergeable: false });
+  const report = runPass(c, true),
+    row = wait(report)!;
+  assert.equal(row.phase.kind, "conflict");
+  assert.equal(row.phase.owner, "driver");
+  assert.equal(row.notice, "conflict");
+  assert.match(
+    row.phase.next,
+    /main at moved-base doesn't merge cleanly into .*pull\/36 at spec-head\. Both sides changed: specs\/mapping\.md\./,
+  );
+  assert.deepEqual(report.specPulls, [
+    {
+      number: 36,
+      url: `https://github.com/${slug}/pull/36`,
+      branch: "spec/mapping-limits",
+      head: "spec-head",
+      base: "moved-base",
+      paths: ["specs/mapping.md"],
+    },
+  ]);
+  assert.match(
+    hub.notices[0].body,
+    /spec PR #36: conflict\..*specs\/mapping\.md/,
+  );
+  assert.equal(updates.length, 0);
+  assert.equal(merged.length, 0);
+});
+test("a pass never merges a spec PR, even with --land '*'", () => {
+  const { c, pr, merged, wait } = specPull({
+    behind: false,
+    incorporated: true,
+  });
+  assert.equal(c.land, "*");
+  for (let i = 0; i < 3; i++) assert.equal(wait(runPass(c, true)), undefined);
+  assert.equal(merged.length, 0);
+  assert.equal(pr.merged, null);
+});
+test("a pass reads only the spec PRs that change its epic's specs or add new ones", () => {
+  const { c, hub, pr, updates } = specPull();
+  hub.specs = [
+    { ...hub.specs[0], paths: ["specs/other.md"] },
+    {
+      number: 37,
+      branch: "spec/new",
+      head: "spec-head",
+      paths: ["specs/new.md"],
+      added: true,
+    },
+  ];
+  hub.pulls.set("spec/new", { ...pr, number: 37 });
+  const report = runPass(c, true);
+  assert.deepEqual(
+    report.waits.map((w) => w.task),
+    ["spec PR #37"],
+  );
+  assert.deepEqual(updates, [{ number: 37, head: "spec-head" }]);
+});
+test("GitHub's spec PR reader keeps open spec branches that change only specs", () => {
+  const hub = new GitHub(),
+    head = (ref: string, repo = slug) => ({
+      ref,
+      sha: ref + "-sha",
+      repo: { full_name: repo },
+    });
+  const pulls = [
+    { number: 1, head: head("spec/a") },
+    { number: 2, head: head("task/b") },
+    { number: 3, head: head("spec/c", "fork/sdk") },
+    { number: 4, head: head("spec/d") },
+    { number: 5, head: head("spec/e") },
+  ];
+  const files: Record<number, unknown[]> = {
+    1: [{ filename: "specs/a.md", status: "modified" }],
+    4: [
+      { filename: "specs/d.md", status: "added" },
+      { filename: "src/d.ts", status: "added" },
+    ],
+    5: [
+      {
+        filename: "specs/e.md",
+        status: "renamed",
+        previous_filename: "docs/e.md",
+      },
+    ],
+  };
+  const asked: string[] = [];
+  hub.list = <T>(endpoint: string) => {
+    asked.push(endpoint);
+    const n = /pulls\/(\d+)\/files$/.exec(endpoint);
+    return (n ? files[+n[1]] : pulls) as T[];
+  };
+  assert.deepEqual(hub.specPulls(slug, "main", "specs"), [
+    {
+      number: 1,
+      branch: "spec/a",
+      head: "spec/a-sha",
+      paths: ["specs/a.md"],
+      added: false,
+    },
+  ]);
+  assert.equal(asked[0], `repos/${slug}/pulls?state=open&base=main`);
 });

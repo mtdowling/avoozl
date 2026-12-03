@@ -3,12 +3,14 @@ repo: self
 category: Delivery
 ---
 
-# Update task PRs when the base moves
+# Update task and spec PRs when the base moves
 
 When a task PR falls behind its destination base, Avoozl updates the branch
 itself. When the base conflicts, an agent resolves it on the same branch
 whenever the right resolution is clear, and explains each file on the PR.
 Only a conflict whose sides want different outcomes reaches the owner.
+An open spec PR is updated the same way, and its conflict goes to the
+driver.
 
 ```text
 task PR behind main
@@ -22,13 +24,16 @@ For `union-fixtures`, PR #34 falls behind `main`. GitHub merges `main` into
 `docs/guide.md` conflicts because both sides added a section in the same
 place, the agent keeps both sections, pushes, and comments how it resolved
 the file. When both sides change the same default to different values, the
-agent reports blocked and the owner chooses.
+agent reports blocked and the owner chooses. When spec PR #36 from
+`spec/union-limits` falls behind, GitHub merges `main` into it too. When it
+conflicts, the pass shows a `conflict` row and the driver rebuilds it.
 
 ## Requirements
 
 Today a pass shows a `base-update` row and tells the task's worker to
 integrate the destination. Avoozl never updates a branch itself, can't tell
 a clean merge from a conflict, and waits on a worker that may have stopped.
+An open spec PR that falls behind or conflicts gets no row at all.
 
 ### Requirement BU1: Update a clean branch
 
@@ -88,6 +93,23 @@ a clean merge from a conflict, and waits on a worker that may have stopped.
 3. A pass MUST NOT send another round for that PR until its head or the
    base head changes.
 
+### Requirement BU5: Keep spec PRs current
+
+1. A spec PR MUST be an open PR into the policy's `specsBranch` from a
+   `spec/` branch of the tracker repository whose changed files all sit
+   under the policy's `specsPath`.
+2. A pass MUST handle a spec PR that changes a file of one of its epic's
+   specs, or whose changed files are all new.
+3. When a spec PR's head doesn't contain the current base, a pass MUST
+   update it as BU1.1 to BU1.4 require, using the destination for the
+   tracker repository and `specsBranch` for its checks.
+4. When GitHub reports that the base doesn't merge cleanly into a spec PR,
+   a pass MUST make no update, show a `conflict` row with a notice naming
+   the PR, its paths, its head and the base head, and list the PR in its
+   output for the driver.
+5. A pass MUST NOT merge, approve or close a spec PR. Approval stays the
+   owner's.
+
 ## Design
 
 ### D1 GitHub's update
@@ -122,9 +144,19 @@ A conflict round reuses the `repair` path, its feedback list and its
 the conflict in its own checkout, so the round needs nothing from the host
 beyond what a failed check needs.
 
+### D4 Spec PRs have no worker
+
+A spec PR has no claim and no worker attempt, so a pass can't send it a
+round. The driver reads the `specPulls` list in the pass output and starts
+its own fix chat, which rebuilds the change on the current base and opens a
+new PR. Each epic's pass looks only at the spec PRs that touch its specs,
+so a conflict reaches one tracking issue. A new spec touches no epic, so
+every pass shows it. The pass stores each spec PR's update pairs by PR
+number and drops PRs that closed.
+
 ## Tasks
 
-- [ ] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
+- [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
   - A task PR behind its base gets one update-branch call with its head as
     the expected head, and lands only after checks pass on the new head.
   - A PR with a pending required check isn't updated until the check
@@ -133,7 +165,7 @@ beyond what a failed check needs.
   - An adopted PR with no session gets no call, and its row names the
     author.
   - No pass rebases or force pushes a task branch.
-- [ ] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4, BU2.5, BU2.6, BU2.7] (§D2, §D3)
+- [x] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4, BU2.5, BU2.6, BU2.7] (§D2, §D3)
   - A conflicting PR sends one `repair` with a `conflict` source listing
     the PR head, the base head and each path.
   - The round's brief says which resolutions are clear-cut, to report
@@ -154,3 +186,9 @@ beyond what a failed check needs.
     round, what counts as clear-cut and the `conflict` row.
   - `docs/external-runner.md` describes the `conflict` repair source and
     the resolution comment.
+- [x] `bu-spec` Keep open spec PRs current [BU5.1, BU5.2, BU5.3, BU5.4, BU5.5] (§D1, §D4)
+  - A spec PR behind its base gets one update-branch call with its head as
+    the expected head, and a second pass on the same heads makes none.
+  - A conflicting spec PR shows a `conflict` row and a notice naming the
+    PR and its paths, appears in the pass output, and gets no write.
+  - A pass with `--land '*'` never merges a spec PR.

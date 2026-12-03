@@ -34,6 +34,7 @@ interface Pull {
   merged_by?: { login: string; type: string } | null;
   html_url: string;
   requested_reviewers: { login: string }[];
+  mergeable?: boolean | null;
 }
 interface Review {
   user: { login: string };
@@ -44,10 +45,14 @@ interface Review {
 }
 export interface RepairSource {
   comments?: string[];
-  kind: "review" | "check";
+  kind: "review" | "check" | "conflict";
   name: string;
   head: string;
   url: string;
+  /** BU2.1: for a `conflict`, the base head that doesn't merge cleanly. */
+  base?: string;
+  /** BU2.1: for a `conflict`, the paths both sides changed. */
+  paths?: string[];
 }
 export interface CheckEvidence {
   name: string;
@@ -71,6 +76,12 @@ export interface PullFact {
   merged: string | null;
   commit: string | null;
   incorporated: boolean;
+  /** BU1.1: the head doesn't contain the destination base head. */
+  behind?: boolean;
+  /** GitHub's mergeability of the base into the head; null while unknown. */
+  mergeable?: boolean | null;
+  /** BU1.3: required checks still running on the head. */
+  pending?: string[];
   contained: boolean;
   open: boolean;
   draft: boolean;
@@ -482,6 +493,7 @@ export class GitHub extends GitHubApi {
     start: string,
     binding?: { number: number; repo: string; branch: string; head: string },
     from = d.repository,
+    claimed = true,
   ): PullFact | null {
     const repo = d.repository,
       base = d.base,
@@ -496,7 +508,11 @@ export class GitHub extends GitHubApi {
             p.head.ref === branch &&
             p.head.repo?.full_name.toLowerCase() === from.toLowerCase() &&
             p.base.ref === base &&
-            p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
+            p.base.repo.full_name.toLowerCase() === repo.toLowerCase() &&
+            // A claim's branch starts at its recorded start commit, so a PR
+            // whose head does not extend it belongs to an earlier claim that
+            // reused the branch name.
+            (!claimed || this.compare(repo, start, p.head.sha)),
         );
     if (!candidates.length) return null;
     if (candidates.length !== 1)
@@ -514,10 +530,16 @@ export class GitHub extends GitHubApi {
     const { runs, statuses, sources, checkEvidence, missing, failed } =
       this.checks(d, head, `${p.html_url}/checks?sha=${head}`, p.merged_at);
     const required = requiredChecks(d),
-      pendingSince: Record<string, string> = {};
+      pendingSince: Record<string, string> = {},
+      pending: string[] = [];
     for (const key of required) {
       const status = statuses.find((s) => s.context === key);
       if (status?.state === "pending") pendingSince[key] = status.created_at;
+      if (
+        status?.state === "pending" ||
+        runs.some((r) => r.name === key && r.status !== "completed")
+      )
+        pending.push(key);
     }
     const reviews = this.list<Review>(`${path}/pulls/${p.number}/reviews`).sort(
         (a, b) => a.id - b.id,
@@ -567,6 +589,7 @@ export class GitHub extends GitHubApi {
     if (!baseHead) throw Error(`Missing destination ${repo}:${base}.`);
     const merged = p.merged_at ? p.merge_commit_sha : null,
       previous = merged ? this.commit(repo, merged).parents[0]?.sha : baseHead;
+    const holdsBase = !!previous && this.compare(repo, previous, head);
     const times = (a: (string | null)[]) =>
       a.filter((s): s is string => !!s).sort();
     return {
@@ -587,10 +610,10 @@ export class GitHub extends GitHubApi {
       merged: p.merged_at,
       commit: merged,
       incorporated:
-        head !== start &&
-        !!previous &&
-        this.compare(repo, start, head) &&
-        this.compare(repo, previous, head),
+        head !== start && holdsBase && this.compare(repo, start, head),
+      behind: !merged && !holdsBase,
+      mergeable: p.mergeable ?? null,
+      pending,
       contained: !!merged && this.compare(repo, merged, baseHead),
       open: p.state === "open",
       draft: p.draft,
@@ -619,6 +642,70 @@ export class GitHub extends GitHubApi {
       finishAt: times(runs.map((r) => r.completed_at)).at(-1) ?? null,
       reviewAt: times(eligible.map((r) => r.submitted_at)).at(-1) ?? null,
     };
+  }
+  /**
+   * BU2.1: GitHub names no conflicting paths, so these are the paths both
+   * sides changed since their merge base, which hold every conflict.
+   * shortcut: a compare lists at most 300 files per side; read the merge
+   * locally if a conflict ever touches more.
+   */
+  conflictPaths(repo: string, base: string, head: string) {
+    const changed = (from: string, to: string) =>
+      new Set(
+        (
+          this.api<{
+            files?: { filename: string; previous_filename?: string }[];
+          }>(`repos/${repo}/compare/${from}...${to}`).files ?? []
+        ).flatMap((f) => [
+          f.filename,
+          ...(f.previous_filename ? [f.previous_filename] : []),
+        ]),
+      );
+    const theirs = changed(head, base);
+    return [...changed(base, head)].filter((p) => theirs.has(p)).sort();
+  }
+  /**
+   * BU5.1: open PRs into `base` from a `spec/` branch of `repo` whose
+   * changed files all sit under `specsPath`.
+   */
+  specPulls(repo: string, base: string, specsPath: string) {
+    const under = (name?: string) => !name || name.startsWith(`${specsPath}/`);
+    return this.list<Pull>(
+      `repos/${repo}/pulls?state=open&base=${encodeURIComponent(base)}`,
+    )
+      .filter(
+        (p) =>
+          p.head.ref.startsWith("spec/") &&
+          p.head.repo?.full_name.toLowerCase() === repo.toLowerCase(),
+      )
+      .flatMap((p) => {
+        const files = this.list<{
+          filename: string;
+          status: string;
+          previous_filename?: string;
+        }>(`repos/${repo}/pulls/${p.number}/files`);
+        return files.length &&
+          files.every((f) => under(f.filename) && under(f.previous_filename))
+          ? [
+              {
+                number: p.number,
+                branch: p.head.ref,
+                head: p.head.sha,
+                paths: files.map((f) => f.filename),
+                added: files.every((f) => f.status === "added"),
+              },
+            ]
+          : [];
+      });
+  }
+  /**
+   * BU1.1-BU1.2: GitHub merges the base into the PR branch on the server,
+   * and answers 422 when the head is no longer `head`.
+   */
+  updateBranch(repo: string, number: number, head: string) {
+    this.api(`repos/${repo}/pulls/${number}/update-branch`, "PUT", {
+      expected_head_sha: head,
+    });
   }
   merge(d: Destination, p: PullFact) {
     const result = this.api<{ merged: boolean; message: string }>(
