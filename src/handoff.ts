@@ -46,17 +46,19 @@ export function handoff(
         attempt = state.tasks[t.id]?.attempt,
         issue = state.tasks[t.id]?.issue;
       let lease = recordedLease(c.hub, dest.repository, `avoozl-lease/${key}/`);
-      // IS4: the task issue's claim comments replace the lease for new claims.
-      let claim = issue ? claims(c.hub, c.repo, issue).current : undefined;
+      // IS5: claim comments on the spec issue replace the lease for new claims.
+      const specIssue = issues.find((i) => i.spec === t.spec)?.number,
+        site = specIssue && { specIssue, task: t.id, issue };
+      let claim = site ? claims(c.hub, c.repo, site).current : undefined;
       if (
         mode === "release" &&
-        issue &&
+        site &&
         attempt?.claim &&
         owns(c, attempt) &&
         claim?.id === attempt.claim &&
         !claim.released
       ) {
-        releaseClaim(c.hub, c.repo, issue, claim);
+        releaseClaim(c.hub, c.repo, site, claim);
         claim = { ...claim, released: true };
       }
       // The release moves only the lease ref, so a deleted task branch does

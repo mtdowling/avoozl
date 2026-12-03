@@ -649,9 +649,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
           prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
           existingHead = hub.ref(dest.repository, branch),
           lease = recordedLease(hub, dest.repository, prefix),
-          posted = claimsOn(hub, repo, rec.issue);
-        // IS4: the task issue's newest claim comment wins over a claim made
-        // before IS4, which only an `avoozl-lease/` ref records.
+          posted = claimsOn(hub, repo, {
+            specIssue: issue.number,
+            task: t.id,
+            issue: rec.issue,
+          });
+        // IS5: the task's newest claim comment wins over a claim made before
+        // claim comments, which only an `avoozl-lease/` ref records.
         const old = posted.current
           ? {
               ...posted.current,
@@ -700,7 +704,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        const assignees = ticket?.assignees ?? [];
+        // IS5.5: the spec issue's assignees decide who claims its tasks.
+        const assignees = issue.assignees;
         if (
           (assignees.length || c.mine) &&
           !assignees.some(
@@ -858,7 +863,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const held = (at: Attempt) =>
         at.leaseSha
           ? hasLease(hub, at.assignment, at.leaseSha)
-          : !!at.claim && holds(hub, repo, at.assignment.issue, at.claim);
+          : !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
         if (!canWrite || !controlsAttempt) {
           row("claim", driver, "Reconcile the reserved claim.");
