@@ -75,6 +75,6 @@ from new policy keys.
   - Approvals from a bot, the runner, the author or an earlier head don't
     count, and a runner merge without an approval shows `conflict`.
   - The waiting row names the spec, the PR and its requested reviewers.
-- [ ] `sr-docs` Document spec sign-off [SR2.1]
+- [x] `sr-docs` Document spec sign-off [SR2.1]
   - `docs/task-format.md` says an authoring PR needs a human sign-off.
   - `docs/github-workflow.md` shows the CODEOWNERS setup above.

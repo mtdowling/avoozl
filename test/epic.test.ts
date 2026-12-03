@@ -770,6 +770,125 @@ function landedPull(over: Partial<PullFact> = {}) {
     ...over,
   });
 }
+test("a spec revision keeps landed tasks done and claims whose own task text is unchanged", () => {
+  const reconcile = "Reconcile the changed assignment with its existing claim.";
+  // The owner merges a new spec revision that rewrites one task line.
+  const revise = (c: Context, from: string, to: string) => {
+    const next = {
+      ...folder,
+      files: { "mapping.md": markdown.replace(from, to) },
+    };
+    assert.notEqual(revision(next), revision(folder));
+    return {
+      ...c,
+      plan: compile(next.name, [next]),
+      approvals: {
+        mapping: {
+          ...c.approvals.mapping!,
+          sha: "revised",
+          revision: revision(next),
+        },
+      },
+    };
+  };
+  const row = (p: ReturnType<typeof runPass>, id: string) =>
+    p.rows.find((r) => r.task === id)!;
+
+  // A landed task stays done even when the revision rewrites its own text,
+  // and the in-flight claims of unchanged tasks are kept.
+  {
+    const { c, hub } = setup();
+    c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+    runPass(c, true);
+    hub.pulls.set(branch("design"), landedPull());
+    assertLanded(c);
+    const claimed = c.ledger.read().state.tasks.generate.attempt!;
+    const later = revise(c, "Review the mapping.", "Review it twice.");
+    for (const write of [true, false]) {
+      const pass = runPass(later, write);
+      assert.equal(row(pass, "design").phase.kind, "done");
+      assert.equal(row(pass, "design").artifact?.commit, "merged-design");
+      assert.notEqual(row(pass, "generate").phase.next, reconcile);
+      assert.equal(
+        row(pass, "generate").claim?.attempt,
+        claimed.assignment.attempt,
+      );
+    }
+    assert.equal(
+      c.ledger.read().state.tasks.design.finished?.commit,
+      "merged-design",
+    );
+  }
+  // An in-flight claim whose own text is unchanged keeps its claim.
+  {
+    const { c } = setup();
+    runPass(c, true);
+    const claimed = c.ledger.read().state.tasks.design.attempt!;
+    const later = revise(c, "Fixtures compile.", "Fixtures compile on CI.");
+    const pass = runPass(later, true);
+    assert.notEqual(row(pass, "design").phase.kind, "approval");
+    assert.equal(
+      row(pass, "design").claim?.attempt,
+      claimed.assignment.attempt,
+    );
+    assert.equal(
+      c.ledger.read().state.tasks.design.attempt?.assignment.attempt,
+      claimed.assignment.attempt,
+    );
+    // The same claim moved to another repository is still reconciled.
+    const moved = {
+      ...later,
+      policy: {
+        ...settings,
+        tasks: { design: { repository: "test/other", shareTaskText: true } },
+      },
+    };
+    assert.equal(row(runPass(moved, true), "design").phase.next, reconcile);
+  }
+  // An in-flight claim whose own text changed is reconciled first.
+  {
+    const { c } = setup();
+    runPass(c, true);
+    const later = revise(c, "Review the mapping.", "Review it twice.");
+    assert.equal(row(runPass(later, true), "design").phase.next, reconcile);
+    assert.ok(c.ledger.read().state.tasks.design.attempt);
+  }
+  // A claim made under a lease ref compares the task text its lease records.
+  for (const [from, to, kept] of [
+    ["Fixtures compile.", "Fixtures compile on CI.", true],
+    ["Review the mapping.", "Review it twice.", false],
+  ] as const) {
+    const { c, hub } = setup();
+    const design = c.plan.tasks[0];
+    runPass(c, true);
+    const lease = "avoozl-lease/mapping/design/1";
+    hub.commits.set("lease-1", {
+      sha: "lease-1",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: [
+        "Lease mapping/design generation 1",
+        "",
+        "Start: base",
+        `Task: ${design.title}`,
+        ...design.acceptance.map((v) => `Done: ${v}`),
+      ].join("\n"),
+    });
+    hub.branches.set(lease, "lease-1");
+    hub.comments = hub.comments.filter((m) => !m.body.includes("avoozl:claim"));
+    const snap = c.ledger.read(),
+      legacy = structuredClone(snap.state),
+      attempt = legacy.tasks.design.attempt!;
+    delete attempt.claim;
+    delete attempt.assignment.generation;
+    attempt.assignment.lease = lease;
+    attempt.leaseSha = "lease-1";
+    c.ledger.save(snap, legacy);
+    const next = row(runPass(revise(c, from, to), true), "design").phase;
+    assert.equal(next.next === reconcile, !kept);
+    if (kept) assert.notEqual(next.kind, "conflict");
+  }
+});
 test("concurrent journal compare-and-swap rejects the stale writer", () => {
   const { c } = setup();
   runPass(c, true);

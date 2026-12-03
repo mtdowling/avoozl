@@ -10,6 +10,7 @@ import {
   type Integration,
 } from "./integration.ts";
 import {
+  claimedText,
   claims as claimsOn,
   claimTask,
   generationOf,
@@ -444,15 +445,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       const assigned = attempt?.assignment;
-      // A claim whose PR merged before its destination policy changed is
-      // verified below under the current policy, on the same branch.
+      // A later spec revision keeps a claim whose own task text, as its claim
+      // comment or lease records it, did not change. A claim with changed
+      // text, or one not yet posted, is reconciled first.
+      const sameText = () => claimedText(hub, repo, attempt!) === taskText(t);
+      // A verified landing keeps its receipt across a later spec revision or
+      // policy change; the done check below still needs its commit on the
+      // destination. A claim whose PR merged before its destination policy
+      // changed is verified below under the current policy, on the same branch.
       const compatible =
         !assigned ||
-        (chain.every(
+        !!rec.finished ||
+        ((chain.every(
           (n) => assigned.authorities[n]?.revision === c.approvals[n]?.revision,
-        ) &&
+        ) ||
+          sameText()) &&
           (JSON.stringify(assigned.destination) === JSON.stringify(dest) ||
-            !!rec.finished ||
             (assigned.destination.repository.toLowerCase() ===
               dest.repository.toLowerCase() &&
               assigned.destination.base === dest.base &&

@@ -16,7 +16,7 @@ avoozl validate union-mapping --root pilot --json
 - [External runner](external-runner.md) describes the executable a team
   can provide when its own service hosts the workers and wakes the driver.
 - [Epic skill](../skill/avoozl-epic/SKILL.md) gives a harness instructions
-  to draft a spec, drive an epic or execute one assignment.
+  to draft a spec, drive an epic, execute one assignment or review one lens.
 - [Measure and fix repeated build work](../skill/avoozl-epic/references/build-savings.md)
   shows how the driver investigates a green build, estimates the time a fix
   could save and takes an accepted change through merge and verification.

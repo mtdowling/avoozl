@@ -33,6 +33,8 @@ with a passing `test` check and one independent review.
 Each destination SHALL name its repository, base branch and at least one
 independent check. Use the exact check name or status context that CI
 reports on the PR head. `reviews` defaults to 1 and `landing` to `human`.
+`lenses` adds agent reviews as required checks, described in
+[Review with lenses](#review-with-lenses).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
 `reviewRoles` and `landing` by task ID. The SDK example requires a human
@@ -47,8 +49,10 @@ that destination only if the team intends to share its task text there.
 1. Merge the spec PR into `specsBranch` (the tracker's default branch unless
    configured). The first pass binds the assignment to the approved commit.
    GitHub's normal review and merge rules govern approval. Checkbox changes
-   preserve the approved text. A material revision needs a merged PR and an
-   active claim with changed terms waits for reconciliation.
+   preserve the approved text. A material revision needs a merged PR. A
+   verified landing stays done after a later revision. An active claim keeps
+   working when its claim comment records the same task text. A claim with
+   changed text or a changed destination waits for reconciliation.
 2. Start a laptop watch or wake the [external runner](external-runner.md).
    `status --list` discovers root epics with approval or recorded work.
    It skips completed epics while the specs directory is unchanged. Use
@@ -108,6 +112,24 @@ head before merge. The `approvers` list limits sign-off to those GitHub
 users. With no list, a human merger or a human reviewer with tracker
 write access can sign. The configured runner login cannot sign. A worker
 may write the design and still need a person to review its ordinary task PR.
+
+An authoring task's PR writes a linked spec, and merging it approves that
+spec. Avoozl lands the PR only after a person signs off, even with
+`reviews: 0` and `landing: "auto"`. A `User` account other than the runner
+and the PR author approves the PR head, or a `User` other than the runner
+merges the PR. While the PR waits, its row has phase `human-review`, names
+the spec and PR and lists the PR's requested reviewers as owners. A PR
+merged without a sign-off shows `conflict`, and the linked spec's tasks
+keep waiting. Choose who reviews with GitHub's code owners.
+
+```text
+# .github/CODEOWNERS
+/specs/ @example/plan-owners
+```
+
+Turn on **Require review from Code Owners** for the tracker's
+`specsBranch`. GitHub then requests `@example/plan-owners` on every
+authoring PR.
 
 For a coordinated release, use `repositories.<key>.base` as each SDK's
 integration branch and `integrations.<key>.base` as its final branch. Once
@@ -195,6 +217,72 @@ The GitHub login that runs `advance` needs these permissions:
 A counted final reviewer needs write access to the final repository. For
 automatic landing, configure strict required checks on the final base as
 described in [Verify a landing](#verify-a-landing).
+
+## Review with lenses
+
+A lens is an agent review with a named focus that reports a required status
+check. Map each lens ID to the tracker path of its brief under `lenses`,
+then list the lenses a destination runs.
+
+```json
+{
+  "lenses": {
+    "conventions": "review/conventions.md",
+    "correctness": "review/correctness.md"
+  },
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "lenses": [
+        "conventions",
+        "correctness"
+      ]
+    }
+  }
+}
+```
+
+Each listed lens adds the required check `avoozl/lens/<id>`, so a task PR
+here verifies only when `test`, `avoozl/lens/conventions` and
+`avoozl/lens/correctness` succeed on its head. A `tasks.<id>.lenses` list
+replaces its destination's list for that task. A lens ID starts with a
+letter or digit and may contain letters, digits, `_`, `.` and `-`.
+
+Once every other required check passes on an open, non-draft task PR head,
+`avoozl advance --json` returns a `reviews` entry for each lens with no
+status on that head. A lens with a `pending` status returns again once the
+status is 30 minutes old. Each entry has these fields.
+
+- `id` is `<task>/<lens>/<head>`.
+- `task`, `lens`, `pullUrl` and `head` name the PR head to review.
+- `brief` holds the lens brief's text from the tracker.
+- `writer` gives the task writer's `login` and `session` or run ID when
+  the attempt records them.
+
+The reviewer reports through `avoozl review`. `--start` sets the lens
+status to `pending`. `--verdict` posts the body file as a comment review on
+that head and sets the status to `success` for `approve` or `failure` for
+`changes`, linked to the review. Add `--repo OWNER/TRACKER` from outside
+the tracker checkout. The command refuses a head that is no longer the
+task PR's head.
+
+```sh
+avoozl review mapping-generator --lens correctness --head "$HEAD" --start
+avoozl review mapping-generator --lens correctness --head "$HEAD" \
+  --verdict changes --body review.md
+```
+
+A `failure` status sends the task to `repair` with the review link, like a
+failing check. A new head has no lens statuses, so every lens runs again.
+The driver gives each entry to a new agent, never the writer, and the
+entry names the writer so the host can check. Avoozl doesn't prove the
+reviewer's independence. A team that needs proof keeps a human review in
+`reviews`. A team that runs a review agent in CI can list that job under
+`checks` instead.
 
 ## Recover a stalled epic
 
