@@ -261,33 +261,33 @@ caller or the ruleset rule and reverting its PR.
 
 ## Tasks
 
-- [ ] `gp-build` Build the advisory gate (**PARALLEL**)
-  - [ ] `gp-sources` Verify check producers [GP4.1, GP4.2, GP4.3]
+- [x] `gp-build` Build the advisory gate (**PARALLEL**)
+  - [x] `gp-sources` Verify check producers [GP4.1, GP4.2, GP4.3]
     - A `test` run from app 999 doesn't count when `checkSources` names
       app 15368, one from 15368 does, and a status from another creator
       doesn't.
     - Adding `checkSources` keeps an open claim.
-  - [ ] `gp-core` Gate and report
-    - [ ] `gp-gate` Evaluate and post the gate [GP1.1, GP1.2, GP1.3, GP1.4, GP1.5, GP2.1, GP2.2, GP2.3, GP2.4, GP2.5, GP2.6, GP3.1, GP3.2] (§D1, §D3)
+  - [x] `gp-core` Gate and report
+    - [x] `gp-gate` Evaluate and post the gate [GP1.1, GP1.2, GP1.3, GP1.4, GP1.5, GP2.1, GP2.2, GP2.3, GP2.4, GP2.5, GP2.6, GP3.1, GP3.2] (§D1, §D3)
       - A green task PR that gets a steer isn't green, stays so on a
         second evaluation, and goes green on the same head once the pass
         records the round closed.
       - A task stop gives `failure`, and a later `resume` clears it.
       - Two open PRs on one head are `pending`; closing one makes the
         other green, for a task PR and an ordinary PR.
-    - [ ] `gp-report` Report differences both ways [GP5.1, GP5.2, GP5.3] (§D5)
+    - [x] `gp-report` Report differences both ways [GP5.1, GP5.2, GP5.3] (§D5)
       - A green status tagged `repair` is in the first list; a landed
         head with no status and a `landing` head left `pending` are in
         the second.
-  - [ ] `gp-workflows` Add the caller, reusable and hop workflows [GP3.3, GP3.4, GP6.3, GP6.4, GP6.5] (§D2)
+  - [x] `gp-workflows` Add the caller, reusable and hop workflows [GP3.3, GP3.4, GP6.3, GP6.4, GP6.5] (§D2)
     - A test reads the workflows: no `pull_request` trigger, `push` only
       for `main`, `workflow_run` names `Test Avoozl`, the job uses the
       `avoozl-gate` environment, and no checkout names a PR ref.
-  - [ ] `gp-app` Add the App setup script [GP6.1, GP6.2]
+  - [x] `gp-app` Add the App setup script [GP6.1, GP6.2]
     - The script serves a manifest page on `127.0.0.1`, exchanges the
       code with `gh api`, creates the `main`-only environment, its secret
       and the variable, prints the install URL and prints no key.
-- [ ] `gp-install` Create and install the App on mtdowling/avoozl (**MANUAL**)
+- [x] `gp-install` Create and install the App on mtdowling/avoozl (**MANUAL**)
   - `gh api` lists `AVOOZL_APP_ID`, the `avoozl-gate` environment for
     `main` and its `AVOOZL_APP_KEY` secret by name.
 - [ ] `gate-pilot` Run the gate advisory and compare it with the pass [GP5.2, GP5.3] (§D5)

@@ -13,6 +13,8 @@ avoozl validate union-mapping --root pilot --json
   spec, including parallel work, human tasks and linked specs.
 - [GitHub workflow](github-workflow.md) defines how a pass finds approved
   work, shares claims, verifies a landing and reports a stalled task.
+- [Gate status](gate.md) describes the `avoozl/gate` status, its report
+  and the workflows that post it.
 - [External runner](external-runner.md) describes the executable a team
   can provide when its own service hosts the workers and wakes the driver.
 - [Epic skill](../skill/avoozl-epic/SKILL.md) gives a harness instructions

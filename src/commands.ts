@@ -73,6 +73,41 @@ export interface Thread {
 }
 
 /**
+ * CS2: each comment above `mark`, in ID order, that a writer other than the
+ * runner posted as a command, with its parse. It makes no write.
+ */
+export function commandComments(
+  thread: Thread,
+  comments: ThreadComment[],
+  mark: number | undefined,
+  o: { runner: string; writer: (repo: string, login: string) => boolean },
+) {
+  return comments
+    .filter((c) => c.id > (mark ?? 0))
+    .sort((a, b) => a.id - b.id)
+    .flatMap((c) => {
+      const login = c.user?.login;
+      if (
+        !login ||
+        c.body.startsWith(BOT_LINE) ||
+        c.body.includes("<!-- avoozl") ||
+        !commandLine(c.body) ||
+        login.toLowerCase() === o.runner.toLowerCase() ||
+        !o.writer(thread.repo, login)
+      )
+        return [];
+      return [
+        {
+          c,
+          login,
+          url: `${thread.url}#issuecomment-${c.id}`,
+          parsed: parseCommand(c.body, thread.tasks, thread.spec),
+        },
+      ];
+    });
+}
+
+/**
  * CS2, CS3, CS4: handles each comment above `mark` once, in ID order. A
  * counted command comes back for the pass to act on. A refused one gets one
  * reply in the thread. Returns the new mark, which the caller stores in the
@@ -91,24 +126,13 @@ export function handleThread(
 ) {
   const commands: Command[] = [],
     replies: string[] = [];
-  let top = mark ?? 0;
-  const fresh = comments
-    .filter((c) => c.id > (mark ?? 0))
-    .sort((a, b) => a.id - b.id);
-  for (const c of fresh) {
-    top = Math.max(top, c.id);
-    const login = c.user?.login;
-    if (
-      !login ||
-      c.body.startsWith(BOT_LINE) ||
-      c.body.includes("<!-- avoozl") ||
-      !commandLine(c.body) ||
-      login.toLowerCase() === o.runner.toLowerCase() ||
-      !o.writer(thread.repo, login)
-    )
-      continue;
-    const url = `${thread.url}#issuecomment-${c.id}`,
-      parsed = parseCommand(c.body, thread.tasks, thread.spec);
+  const top = Math.max(mark ?? 0, ...comments.map((c) => c.id));
+  for (const { c, login, url, parsed } of commandComments(
+    thread,
+    comments,
+    mark,
+    o,
+  )) {
     let refusal = parsed.refusal;
     if (parsed.refusal === undefined) {
       const { word, task } = parsed;
