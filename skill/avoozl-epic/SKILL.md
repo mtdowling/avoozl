@@ -236,6 +236,12 @@ including event wakes and status retries. Resume with the same cursors.
   `generation`, `start`, pinned `approval.sha` and prerequisite commits.
   Read the task in the approved spec, then implement and test its
   acceptance criteria.
+- Never start a PR or issue comment with `/avoozl`. You post under the
+  owner's login, and Avoozl reads such a comment as the owner's
+  [command](../../docs/github-workflow.md#steer-a-task-by-comment).
+- On a `comment` repair source, read the input at its `url`. Push a change
+  for it, or reply on that comment's thread saying why you made none.
+- On a stop request, stop working and keep your branch and PR.
 - If ordinary development builds repeatedly run the same expensive step,
   tell the driver what ran, which inputs changed and how long it took.
   Give it a run link or a reproducible local command with timings.
