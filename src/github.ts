@@ -665,6 +665,38 @@ export class GitHub extends GitHubApi {
     return [...changed(base, head)].filter((p) => theirs.has(p)).sort();
   }
   /**
+   * BU3.2: whether `login` commented on PR `number` after pushing work on
+   * top of `from`. The push time is the committer date of the first commit
+   * built on `from`, since GitHub records no push time on a PR.
+   * shortcut: a compare lists at most 250 commits; page it if a round's push
+   * ever holds more.
+   */
+  resolution(
+    repo: string,
+    number: number,
+    from: string,
+    head: string,
+    login: string,
+  ) {
+    const commits =
+      this.api<{
+        commits?: {
+          parents: { sha: string }[];
+          commit: { committer: { date: string } | null };
+        }[];
+      }>(`repos/${repo}/compare/${from}...${head}`).commits ?? [];
+    const pushed = commits.find((c) => c.parents.some((p) => p.sha === from))
+      ?.commit.committer?.date;
+    if (!pushed) return false;
+    return this.list<{ user: { login: string } | null; created_at: string }>(
+      `repos/${repo}/issues/${number}/comments`,
+    ).some(
+      (c) =>
+        c.user?.login.toLowerCase() === login.toLowerCase() &&
+        Date.parse(c.created_at) >= Date.parse(pushed),
+    );
+  }
+  /**
    * BU5.1: open PRs into `base` from a `spec/` branch of `repo` whose
    * changed files all sit under `specsPath`.
    */
