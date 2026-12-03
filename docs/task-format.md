@@ -66,8 +66,8 @@ defines what proves a landing or a human sign-off.
   don't need each other in one. A child can be an ordinary group, which
   runs as a chain. The following sibling waits for every parallel
   branch. Phase headings inside the task list run in file order. In the
-  example,
-  `union-accept` waits for both `union-generator` and `union-fixtures`.
+  example, `union-accept` waits for both `union-generator` and
+  `union-fixtures`.
 - End a leaf title with `(**MANUAL**)` when a person performs the task.
   Keep an agent-written design as an ordinary task and require a review
   on its PR in the [GitHub workflow](github-workflow.md).
