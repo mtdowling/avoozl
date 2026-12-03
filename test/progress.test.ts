@@ -139,6 +139,41 @@ test("a progress PR behind its base is updated once checks finish, and lands onl
   assert.deepEqual(t.calls, []);
 });
 
+test("a conflicting progress PR is closed and rebuilt on the current tip, and only on a writing pass", () => {
+  for (const write of [false, true]) {
+    const t = tracker({ mergeable: false }),
+      j = journal(),
+      calls: [string, string?][] = [];
+    Object.assign(t.hub, {
+      commit: () => ({ tree: { sha: "tip-tree" }, parents: [{ sha: "old" }] }),
+      api: (path: string, method?: string) => {
+        calls.push([path, method]);
+        return { sha: "fedcba9876543210ff", html_url: "https://pr/8" };
+      },
+      newCommit: () => "rebuilt",
+      ref: () => null,
+      createRef: () => {},
+    });
+    const edit = { path: "specs/ship.md", mode: "100644", content: "x" },
+      r = progressPR(t.hub, "o/r", "main", "tip", j, [edit], write, () => {}, {
+        dest: dest(),
+        auto: true,
+      });
+    if (!write) {
+      assert.deepEqual(r, { state: "review", url, wait: "conflict" });
+      assert.deepEqual(calls, []);
+      continue;
+    }
+    assert.deepEqual(r, { state: "review", url: "https://pr/8" });
+    assert.deepEqual(calls, [
+      ["repos/o/r/pulls/7", "PATCH"],
+      ["repos/o/r/git/trees", "POST"],
+      ["repos/o/r/pulls", "POST"],
+    ]);
+    assert.equal(j.progress?.head, "rebuilt");
+  }
+});
+
 test("a progress PR needs strict checks and a writing pass to land", () => {
   let t = tracker({}, false);
   assert.equal(run(t, { dest: dest(), auto: true }).wait, "configuration");

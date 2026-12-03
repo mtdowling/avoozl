@@ -107,7 +107,8 @@ to land before reporting the epic complete. When a destination names the
 tracker repository and spec branch, the progress PR follows its checks,
 reviews and landing: Avoozl updates a PR behind its base and, with `auto`
 and `--land '*'`, merges it once its checks pass. Otherwise a person
-merges it. Dependent work can start from verified task merges while that
+merges it. A progress PR that conflicts with its base is closed and
+rebuilt on the current tip. Dependent work can start from verified task merges while that
 progress PR waits.
 
 For a manual task, a person records completion by ticking its checkbox in
