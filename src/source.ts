@@ -222,6 +222,30 @@ export class Source {
     return null;
   }
 
+  // The newest first-parent commit that unticked each of `ids`, open at `tip`.
+  // shortcut: walks the spec's whole history while an id was never ticked;
+  // bound it by the landing time if long-lived specs make passes slow.
+  unticks(tip: string, name: string, ids: Set<string>) {
+    const found: Record<string, { commit: string; at: string }> = {},
+      pending = new Set(ids);
+    let later: string | undefined;
+    for (const sha of this.history(tip, name)) {
+      if (!pending.size) break;
+      const f = this.folders(sha, name).get(name),
+        items = f
+          ? specItems(f.name, specTasks(f.files, f.flat)?.text ?? "")
+          : [];
+      for (const i of items)
+        if (i.id && i.mark === "x" && pending.delete(i.id) && later)
+          found[i.id] = {
+            commit: later,
+            at: git(this.root, ["show", "-s", "--format=%cI", later]).trim(),
+          };
+      later = sha;
+    }
+    return found;
+  }
+
   approval(
     hub: GitHub,
     repo: string,
@@ -360,7 +384,9 @@ export function loadApproved(
       const f = folders.get(n);
       approvals[n] = f ? source.approval(hub, repo, p, tip, f) : null;
     }
-    const manual: Record<string, Evidence> = Object.create(null);
+    const manual: Record<string, Evidence> = Object.create(null),
+      unticked: Record<string, { commit: string; at: string }> =
+        Object.create(null);
     const bySpec = Map.groupBy(
       plan.tasks.filter((t) => !t.linked),
       (t) => t.spec,
@@ -416,6 +442,11 @@ export function loadApproved(
             }
           }
         }
+        const open = new Set(
+          tasks.filter((t) => !t.manual && !t.checked).map((t) => t.id),
+        );
+        if (open.size)
+          Object.assign(unticked, doneSource.unticks(checkedTip, name, open));
       });
     }
     const blobs: Blob[] = [];
@@ -439,6 +470,6 @@ export function loadApproved(
         if (!found.length) throw Error(`Missing spec file ${path}.`);
         return found;
       });
-    return { plan, approvals, tip, manual, edits };
+    return { plan, approvals, tip, manual, unticked, edits };
   });
 }

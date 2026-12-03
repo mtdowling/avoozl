@@ -98,8 +98,10 @@ login while claimed and the PR number once the task has one.
 `advance` ticks a box when it verifies the task's landing, and only then. A
 manual task's box is ticked by its person's commit. A pass edits the body
 only when a line changes and keeps the marker line and any text a person
-adds outside the checklist. Unticking a landed task's box changes nothing:
-the next pass ticks it again.
+adds outside the checklist. Unticking a landed task's box on the spec issue
+changes nothing: the next pass ticks it again. To reopen a landed task,
+untick its box in the spec file, as described in
+[Verify a landing](#verify-a-landing).
 
 Comments on the same issue hold the state. State comments pack the spec's
 task states in task ID order, each up to 60,000 characters, so a change to
@@ -298,6 +300,17 @@ Avoozl updates a PR behind its base after every task PR in line and, with
 Otherwise a person merges it. Avoozl closes a conflicting progress PR and
 rebuilds it on the current tip. Dependent tasks can start as soon as
 their prerequisites have verified landings.
+
+A person reopens a landed task by unticking its box in the spec file on
+the branch Avoozl reads boxes from. Avoozl finds the newest first-parent
+commit there that changed the box from `[x]` to `[ ]`. When that commit is
+later than the task's verified landing, the box was ticked at or after the
+landing and then unticked on purpose. The next writing pass drops the
+landing record, releases the spent claim, reopens the task issue and makes
+the task ready for a fresh claim. An open box with no untick after the
+landing means the tick is still to come, as with `progress` set to `pull`,
+so the task stays done. Each untick reopens the task once. Its redo lands
+after that commit and is done again. Its box is ticked as usual.
 
 The progress change also keeps each spec in its
 [folder](task-format.md#files). When it ticks a spec's last box, it moves

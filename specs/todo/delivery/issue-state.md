@@ -76,7 +76,8 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
 3. A pass MUST edit the body only when a line changes, and MUST keep the
    spec issue's marker line and any text outside the checklist.
 4. Unticking a landed task's box on GitHub MUST NOT change its state. The
-   next pass MUST tick it again.
+   next pass MUST tick it again. Unticking its box in the spec file after
+   the landing reopens it, as the GitHub workflow describes.
 
 ### Requirement IS5: Claim on the spec issue
 
@@ -87,7 +88,9 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    MUST hold the claim. Every other session that posted for that task and
    generation MUST delete its comment and treat the task as taken.
 3. A release MUST post a release comment for the task's current
-   generation. The next claim MUST use the next generation.
+   generation. The next claim MUST use the next generation. A pass that
+   reopens a landed task MUST release its spent claim, and that release
+   MUST count from any writer.
 4. Before landing a PR, a pass MUST verify that the PR's claim is the
    current generation.
 5. `--mine` MUST limit a session to specs whose issue is assigned to its
