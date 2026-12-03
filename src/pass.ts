@@ -2401,7 +2401,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (!publicationTask) integrated = verifyIntegration();
   report.done =
     report.done && integrated && (report.publication?.authorized ?? true);
-  if (policy.progress === "pull" && c.edits && done.size) {
+  if (
+    policy.progress === "pull" &&
+    c.edits &&
+    (report.done || state.progress)
+  ) {
     const owner = specIssues.get(plan.name),
       tracker = Object.values(policy.repositories).find(
         (d) =>
@@ -2414,7 +2418,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       policy.specsBranch,
       c.tip,
       state,
-      c.edits(new Set(done.keys())),
+      // Finish an older in-flight PR, but create edits only for a landed epic.
+      report.done ? c.edits(new Set(done.keys())) : [],
       !!(canWrite && owner && active(owner)),
       flush,
       tracker && {

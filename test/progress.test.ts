@@ -127,6 +127,37 @@ test("an auto-landing tracker merges its passing progress PR under the destinati
   assert.deepEqual(t.calls, ["merge 7"]);
 });
 
+test("a merged progress PR waits for the spec snapshot that contains its merge", () => {
+  const { hub } = tracker();
+  const [row] = hub.list<object>("pulls");
+  hub.list = <T>() =>
+    [
+      { ...row, state: "closed", merged_at: now, merge_commit_sha: "landed" },
+    ] as T[];
+  hub.compare = (_repo, ancestor, tip) => {
+    assert.equal(ancestor, "landed");
+    return tip === "fresh";
+  };
+  const j = journal();
+  const check = (tip: string) =>
+    progressPR(
+      hub,
+      "o/r",
+      "main",
+      tip,
+      j,
+      tip === "fresh"
+        ? []
+        : [{ path: "specs/ship.md", mode: "100644", content: "old" }],
+      true,
+      () => {},
+    );
+  assert.deepEqual(check("stale"), { state: "review", url });
+  assert.equal(j.progress?.branch, progressBranch);
+  assert.deepEqual(check("fresh"), { state: "recorded" });
+  assert.equal(j.progress, undefined);
+});
+
 test("a progress PR waits for a person without auto landing, and without a tracker destination", () => {
   for (const land of [
     { dest: dest("human"), auto: true },
