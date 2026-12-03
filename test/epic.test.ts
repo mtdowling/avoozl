@@ -709,7 +709,7 @@ test("concurrent journal compare-and-swap rejects the stale writer", () => {
   const both = c.ledger.read();
   c.ledger.save(both, { ...both.state, paused: true }, "base");
   assert.throws(
-    () => c.ledger.save(both, { ...both.state, lastSweep: now }, "base"),
+    () => c.ledger.save(both, { ...both.state, heartbeat: now }, "base"),
     Contention,
   );
   assert.equal(c.ledger.read().state.paused, true);
@@ -749,6 +749,52 @@ test("a fresh epic keeps its state in one comment per tracking issue and no bran
     task: "design",
     state: state.tasks.design,
   });
+});
+test("two passes with no GitHub changes in between edit no comment", () => {
+  const { c, hub } = setup();
+  c.scheduled = true;
+  const [assignment] = runPass(c, true).assignments;
+  hub.pulls.set(assignment.branch, pull("design", { missing: ["test"] }));
+  c.now = atMinute(5);
+  runPass(c, true);
+  const writes = hub.writes,
+    bodies = hub.comments.map((n) => n.body);
+  for (const minute of [10, 15]) {
+    c.now = atMinute(minute);
+    assert.ok(runPass(c, true).rows.every((r) => r.phase.until > c.now));
+  }
+  assert.equal(hub.writes, writes);
+  assert.deepEqual(
+    hub.comments.map((n) => n.body),
+    bodies,
+  );
+  for (const { body } of hub.stateComments())
+    assert.doesNotMatch(body, /"until"/);
+});
+test("an unattended epic edits its heartbeat at most once an hour", () => {
+  const { c, hub } = setup();
+  c.scheduled = true;
+  const [assignment] = runPass(c, true).assignments;
+  hub.pulls.set(assignment.branch, pull("design", { missing: ["test"] }));
+  const beats: string[] = [];
+  for (let minute = 0; minute <= 125; minute += 5) {
+    c.now = atMinute(minute);
+    runPass(c, true);
+    const spec = hub.tickets.find((t) => t.body?.includes("avoozl-spec:"))!,
+      [epic] = hub.stateComments(spec.number),
+      beat = parseState<{ heartbeat?: string }>(epic.body)?.heartbeat;
+    if (beat && beat !== beats.at(-1)) beats.push(beat);
+  }
+  assert.deepEqual(beats, [atMinute(0), atMinute(60), atMinute(120)]);
+  const last = c.ledger.read().state.heartbeat;
+  assert.equal(last, atMinute(120));
+  assert.equal(heartbeat(last, atMinute(239), settings).overdue, false);
+  assert.equal(heartbeat(last, atMinute(240), settings).overdue, true);
+  assert.equal(heartbeat(undefined, now, settings).overdue, true);
+  assert.equal(
+    heartbeat(last, atMinute(240), { unattended: false }).overdue,
+    false,
+  );
 });
 test("a state containing -- stays inside its HTML comment", () => {
   const { c, hub } = setup();
@@ -817,8 +863,6 @@ test("one failed repair opens one incident and read-only passes leave Git untouc
   assert.match(row.phase.next, /head-design and repair-head/);
   runPass(c, true);
   assert.equal(hub.notices.length, 1);
-  assert.equal(heartbeat(now, "2026-01-01T12:09:00Z", settings).overdue, false);
-  assert.equal(heartbeat(now, "2026-01-01T12:10:00Z", settings).overdue, true);
 });
 test("cycling CI and base updates alert on one PR and clear on recovery", () => {
   const { c, hub } = setup();
