@@ -723,26 +723,43 @@ test("GP6.4: the privileged job checks out reviewed code, never the PR", () => {
   assert.doesNotMatch(reusable, /run: [^\n]*\$\{\{/);
 });
 
-test("GP6.5: the App token names its owner and repositories and only the gate's permissions", () => {
-  assert.match(reusable, /owner: \$\{\{ github\.repository_owner \}\}/);
+test("GP6.5: each App token asks only for the permissions its step uses", () => {
+  // One entry per create-github-app-token step, in file order.
+  const tokens = reusable
+    .split(/\n {6}- /)
+    .filter((step) => step.includes("uses: actions/create-github-app-token@"))
+    .map((step) => ({
+      // A step's id is its first line, or an indented line under its name.
+      id: step.match(/^(?: {8})?id: ([a-z-]+)$/m)?.[1],
+      step,
+      permissions: [
+        ...step.matchAll(/^ {10}permission-([a-z-]+): ([a-z]+)$/gm),
+      ].map((m) => `${m[1]}:${m[2]}`),
+    }));
+  const [gate, updater] = tokens;
+  assert.equal(tokens.length, 2);
+  // The gate's token names its owner and repositories, and reads plus posts statuses.
+  assert.equal(gate.id, "app");
+  assert.match(gate.step, /owner: \$\{\{ github\.repository_owner \}\}/);
   assert.match(
-    reusable,
+    gate.step,
     /^ {10}repositories: \$\{\{ github\.event\.repository\.name \}\}/m,
   );
-  assert.deepEqual(
-    [...reusable.matchAll(/^ {10}permission-([a-z-]+): ([a-z]+)$/gm)].map(
-      (m) => `${m[1]}:${m[2]}`,
-    ),
-    [
-      "statuses:write",
-      "contents:read",
-      "pull-requests:read",
-      "issues:read",
-      "checks:read",
-      "actions:read",
-      "metadata:read",
-    ],
-  );
+  assert.deepEqual(gate.permissions, [
+    "statuses:write",
+    "contents:read",
+    "pull-requests:read",
+    "issues:read",
+    "checks:read",
+    "actions:read",
+    "metadata:read",
+  ]);
+  // The branch update token only writes the branches it updates.
+  assert.equal(updater.id, "updater");
+  assert.deepEqual(updater.permissions, [
+    "contents:write",
+    "pull-requests:write",
+  ]);
 });
 
 test("the setup script runs when started through a symlinked path", () => {
