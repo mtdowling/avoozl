@@ -131,7 +131,7 @@ pass compares.
     tasks and claims.
   - Moving a completed spec to `done/` doesn't reopen its epic.
   - A move that also edits a byte counts as a revision.
-- [ ] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4] (§D3)
+- [x] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4] (§D3)
   - Ticking a spec's last box moves it to `done/<category>/` in the same
     commit or PR.
   - A misplaced spec on the base moves to its expected path on the next

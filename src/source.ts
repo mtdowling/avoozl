@@ -1,4 +1,4 @@
-import { checkboxEdits } from "./progress.ts";
+import { checkboxEdits, type Blob } from "./progress.ts";
 import { execFileSync } from "node:child_process";
 import { fetched, git } from "./github-api.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
@@ -351,7 +351,7 @@ export function loadApproved(
         }
       });
     }
-    const modes = new Map<string, string>();
+    const blobs: Blob[] = [];
     if (p.progress === "pull")
       for (const entry of git(dir, [
         "ls-tree",
@@ -360,14 +360,17 @@ export function loadApproved(
         "--",
         p.specsPath + "/",
       ]).split("\0")) {
-        const [meta, name] = entry.split("\t");
-        if (name) modes.set(name, meta.split(" ")[0]);
+        const [meta, path] = entry.split("\t"),
+          [mode, type, sha] = meta.split(" ");
+        if (path && type === "blob") blobs.push({ path, mode, sha });
       }
     const edits = (ids: Set<string>) =>
       checkboxEdits(folders, plan, ids, p.specsPath, (path) => {
-        const mode = modes.get(path);
-        if (!mode) throw Error(`Missing spec file ${path}.`);
-        return mode;
+        const found = blobs.filter(
+          (b) => b.path === path || b.path.startsWith(path + "/"),
+        );
+        if (!found.length) throw Error(`Missing spec file ${path}.`);
+        return found;
       });
     return { plan, approvals, tip, manual, edits };
   });
