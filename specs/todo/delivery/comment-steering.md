@@ -205,57 +205,64 @@ A pass with no claimed tasks makes no comment reads.
 
 ## Tasks
 
-- [ ] `cs-source` Send writer comments to the worker as `comment` sources [CS1.1, CS1.2, CS1.3, CS1.4, CS1.5, CS1.6, CS2.1, CS2.2, CS2.3, CS2.4, CS2.5, CS4.1, CS4.2, CS4.3, CS4.4, CS4.5, CS7.1] (§D1, §D3, §D5)
-  - A writer's conversation comment on a task PR, `COMMENTED` review with
-    line comments, and task issue comment each produce one `comment`
-    source with the author, the head and the URL, and the review's source
-    lists its line comment URLs.
-  - A comment by the PR author who is a writer counts. A comment by the
-    `runner` login, one starting with the bot line, one holding an
-    `<!-- avoozl` marker, and one by a login without write access don't.
-  - A line comment of a `CHANGES_REQUESTED` review appears only in its
-    `review` source.
-  - A comment on a running attempt reaches that attempt as a `repair` with
-    no new head, and shares one round with a failed check found in the
-    same pass.
-  - A run the host proves gone gets the round as a new assignment on the
-    same branch and claim.
-  - A comment-only round on two heads doesn't show `repair-failed`.
-  - A comment whose text reads like a command changes nothing but its
-    source.
-  - The stored state holds only IDs, logins, SHAs and URLs.
-- [ ] `cs-once` Deliver each comment once by its GitHub ID [CS3.1, CS3.2, CS3.3, CS3.4, CS3.5, CS8.1, CS8.2, CS8.3, CS8.5] (§D2, §D5)
-  - Two passes over the same comments send them once.
-  - A comment edited after delivery isn't sent again.
-  - A comment deleted before the pass that would send it is never sent.
-  - An issue comment and a review with the same numeric ID are tracked
-    separately.
-  - A new attempt or claim on the task doesn't resend delivered comments.
-  - A pass with no claimed task makes no comment reads, and a claimed task
-    with no new `COMMENTED` review makes no line comment read.
-  - Delivery adds no GitHub write beyond the state comment edit.
-- [ ] `cs-hold` Hold a ready PR's landing for one comment round [CS5.1, CS5.2, CS5.3, CS5.4] (§D3)
-  - A PR with passing checks and reviews and a new writer comment doesn't
-    land, and its row is `repair`.
-  - The PR lands on the next pass after the worker pushes a new head that
-    passes, or after the worker posts a reply starting with the bot line.
-  - After the round closes, the same comments don't hold the PR again.
-- [ ] `cs-stop` Stop and resume one task with its label [CS6.1, CS6.2, CS6.3, CS6.4, CS6.5, CS6.6, CS7.2, CS8.4] (§D4)
-  - A writer's `avoozl:stopped` on a task issue pauses that task, and the
-    spec's other tasks keep claiming and landing.
-  - A stopped task gets no claim, dispatch, repair, branch update or
-    landing, and its row is `paused` naming the task issue.
-  - A running attempt gets one stop request per label event and keeps its
-    claim, branch and PR.
-  - A comment made while stopped reaches the worker after resume.
-  - Removing the label starts a new attempt on the same branch and claim.
-  - A label added by a login without write access doesn't stop the task.
-  - A spec issue's label still pauses every task of the spec.
-  - A pass reads a task issue's events only when it carries the label or
-    the task is recorded as stopped.
-- [ ] `cs-docs` Document comment steering and the task stop [CS1.1, CS2.4, CS5.1, CS6.1, CS6.3] (§D1, §D4)
-  - `docs/github-workflow.md` describes which comments reach the worker,
-    whose comments count, the one-round hold and `avoozl:stopped` on a
-    task issue.
-  - `docs/external-runner.md` lists the `comment` source kind, the reply
-    that closes a round and the stop operation.
+- [ ] `cs-build` Steer tasks from comments and the task label (**PARALLEL**)
+  - [ ] `cs-comments` Deliver comments, then hold and stop on them
+    - [ ] `cs-source` Send each writer comment to the worker once as a `comment` source [CS1.1, CS1.2, CS1.3, CS1.4, CS1.5, CS1.6, CS2.1, CS2.2, CS2.3, CS2.4, CS2.5, CS3.1, CS3.2, CS3.3, CS3.4, CS3.5, CS4.1, CS4.2, CS4.3, CS4.4, CS4.5, CS7.1, CS8.1, CS8.2, CS8.3, CS8.5] (§D1, §D2, §D3, §D5)
+      - A writer's conversation comment on a task PR, `COMMENTED` review
+        with line comments, and task issue comment each produce one
+        `comment` source with the author, the head and the URL, and the
+        review's source lists its line comment URLs.
+      - A comment by the PR author who is a writer counts. A comment by the
+        `runner` login, one starting with the bot line, one holding an
+        `<!-- avoozl` marker, and one by a login without write access
+        don't.
+      - A line comment of a `CHANGES_REQUESTED` review appears only in its
+        `review` source.
+      - A comment on a running attempt reaches that attempt as a `repair`
+        with no new head, and shares one round with a failed check found in
+        the same pass.
+      - A run the host proves gone gets the round as a new assignment on
+        the same branch and claim.
+      - A comment-only round on two heads doesn't show `repair-failed`.
+      - Two passes over the same comments send them once, and a new attempt
+        or claim doesn't resend them.
+      - A comment edited after delivery isn't sent again, and one deleted
+        before the pass that would send it is never sent.
+      - An issue comment and a review with the same numeric ID are tracked
+        separately.
+      - A comment whose text reads like a command changes nothing but its
+        source.
+      - A pass with no claimed task makes no comment reads, and a claimed
+        task with no new `COMMENTED` review makes no line comment read.
+      - Delivery adds no GitHub write beyond the state comment edit, and
+        the stored state holds only IDs, logins, SHAs and URLs.
+    - [ ] `cs-after` Act on delivered comments (**PARALLEL**)
+      - [ ] `cs-hold` Hold a ready PR's landing for one comment round [CS5.1, CS5.2, CS5.3, CS5.4] (§D3)
+        - A PR with passing checks and reviews and a new writer comment
+          doesn't land, and its row is `repair`.
+        - The PR lands on the next pass after the worker pushes a new head
+          that passes, or after the worker posts a reply starting with the
+          bot line.
+        - After the round closes, the same comments don't hold the PR
+          again.
+      - [ ] `cs-stop` Stop and resume one task with its label [CS6.1, CS6.2, CS6.3, CS6.4, CS6.5, CS6.6, CS7.2, CS8.4] (§D4)
+        - A writer's `avoozl:stopped` on a task issue pauses that task, and
+          the spec's other tasks keep claiming and landing.
+        - A stopped task gets no claim, dispatch, repair, branch update or
+          landing, and its row is `paused` naming the task issue.
+        - A running attempt gets one `stop` request per label event and
+          keeps its claim, branch and PR.
+        - A comment made while stopped reaches the worker after resume.
+        - Removing the label starts a new attempt on the same branch and
+          claim.
+        - A label added by a login without write access doesn't stop the
+          task.
+        - A spec issue's label still pauses every task of the spec.
+        - A pass reads a task issue's events only when it carries the label
+          or the task is recorded as stopped.
+  - [ ] `cs-docs` Document comment steering and the task stop [CS1.1, CS2.4, CS5.1, CS6.1, CS6.3] (§D1, §D4)
+    - `docs/github-workflow.md` describes which comments reach the worker,
+      whose comments count, the one-round hold and `avoozl:stopped` on a
+      task issue.
+    - `docs/external-runner.md` lists the `comment` source kind, the reply
+      that closes a round and the `stop` operation.
