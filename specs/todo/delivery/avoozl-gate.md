@@ -122,8 +122,8 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
    deployment branch policy allows only `main`. The key MUST NOT be
    printed, logged or committed.
 3. The caller workflow MUST use only triggers that run the default
-   branch's workflow file, and `push` only for `main`. A review MUST reach
-   it through a workflow with no secret and no permission.
+   branch's workflow file, and `push` only for `main`. A PR or review
+   event MUST reach it through a workflow with no secret and no permission.
 4. The privileged job MUST check out Avoozl at the reusable workflow's own
    commit and the tracker at its default branch, and MUST NOT check out or
    run PR code.
@@ -201,20 +201,24 @@ names the App's bot login.
 
 ### D2 Triggers and trust
 
-`pull_request_target`, `workflow_run`, `issue_comment`, `issues`,
-`status`, `repository_dispatch` and `push` to `main` run the default
-branch's `.github/workflows/avoozl.yml`
+`workflow_run`, `issue_comment`, `issues`, `status`,
+`repository_dispatch` and `push` to `main` run the default branch's
+`.github/workflows/avoozl.yml`
 ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)).
-`pull_request_review` runs the PR's copy, so `avoozl-review-hop.yml` holds
-nothing, and its completion fires `workflow_run`. `workflow_dispatch` can
-name a branch, and a branch can add triggers to its own copy; the
-environment gives the key only to jobs on `main`
+`pull_request` and `pull_request_review` run the PR's copy, and GitHub
+blocks `pull_request_target` in public repositories by default, so
+`avoozl-hop.yml` takes those events with no secret and no permission. Its
+completion fires `workflow_run`, which evaluates every open PR because the
+hop carries no old head. `workflow_dispatch` can name a branch, and a
+branch can add triggers to its own copy; the environment gives the key
+only to jobs on `main`
 ([deployment branches](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#deployment-branches-and-tags)).
-The caller runs `avoozl-gate.yml`, which uses `job.workflow_sha` for its
-own checkout, and skips until `AVOOZL_APP_ID` is set. A spoofed event only
-makes the gate reread state. A fork's review has no secret, so the next
-event or the pass's dispatch evaluates that PR. The runs share one concurrency group with
-`queue: max`
+The caller runs `avoozl-gate.yml` with `secrets: inherit`, which an
+environment secret needs; it uses `job.workflow_sha` for its own checkout
+and skips until `AVOOZL_APP_ID` is set. A spoofed event only makes the gate
+reread state. A fork's PR may need approval before the hop runs, so the
+next event or the pass's dispatch evaluates it. The runs share one
+concurrency group with `queue: max`
 ([concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
 
 ### D3 Shared heads
