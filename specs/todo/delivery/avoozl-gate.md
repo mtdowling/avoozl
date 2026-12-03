@@ -507,8 +507,8 @@ an older major.
     `main` and its `AVOOZL_APP_KEY` secret by name.
 - [ ] `gate-pilot` Run the gate advisory and compare it with the pass [GP5.2, GP5.3] (§D5)
   - The gate runs on `mtdowling/avoozl` for at least 3 hours and at least
-    5 landed task PRs, then `avoozl gate report --since` covers that
-    window.
+    5 PRs it rated land on `main`, counting task, progress, fix and spec
+    PRs, then `avoozl gate report --since` covers that window.
   - The report lists no head in either direction. Any difference fails
     this task and is fixed in code before it passes.
 - [ ] `ga-move` Move the GitHub-only jobs and share the gate (**PARALLEL**)

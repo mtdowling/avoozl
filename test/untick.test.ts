@@ -105,6 +105,73 @@ test("a box still open from before the landing leaves the task done", () => {
   assert.equal(design(runPass(c, true)).phase.kind, "done");
 });
 
+// `design` reopened by an untick with its claim left unreleased, as a claim
+// from before claim comments is, and the base moved past its merged PR.
+function reopenedUnreleased() {
+  const { c, hub } = landed();
+  untick(c, atMinute(5));
+  const session = c.session;
+  delete c.session;
+  runPass(c, true);
+  c.session = session;
+  hub.comments = hub.comments.filter(
+    (n) => !n.body.startsWith("Released `design`"),
+  );
+  hub.branches.delete(branch("design"));
+  hub.branches.set("main", "moved");
+  hub.commits.set("moved", { ...hub.commits.get("base")!, sha: "moved" });
+  c.tip = "moved";
+  hub.compare = (_r, ancestor, tip) =>
+    !(tip === "head-design" && ancestor === "moved");
+  return { c, hub };
+}
+const claimLines = (hub: ReturnType<typeof landed>["hub"]) =>
+  hub
+    .claimComments()
+    .filter((n) => n.body.includes("`design`"))
+    .map((n) => n.body.split("\n")[0]);
+
+test("a reopened task claims afresh past its spent, unreleased claim", () => {
+  const { c, hub } = reopenedUnreleased();
+  assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  const r = runPass(c, true);
+  assert.equal(design(r).phase.kind, "running");
+  assert.deepEqual(
+    r.assignments.map((a) => a.task),
+    ["design"],
+  );
+  assert.equal(r.assignments[0].start, "moved");
+  assert.deepEqual(claimLines(hub), [
+    "Claimed `design` by @driver, generation 1.",
+    "Claimed `design` by @driver, generation 2.",
+  ]);
+  assert.equal(
+    hub.comments.filter((n) => n.body.startsWith("Released `design`")).length,
+    1,
+  );
+});
+
+test("a reopened task never takes a live claim with no merged PR", () => {
+  const { c, hub } = reopenedUnreleased();
+  // Another session claims the reopened task and opens its PR.
+  runPass({ ...c, session: "two" }, true);
+  const snap = c.ledger.read(),
+    live = snap.state.tasks.design.attempt!.assignment;
+  hub.pulls.set(
+    live.branch,
+    pull("design", { number: 12, head: "head-live", open: true }),
+  );
+  // This session can't see that session's attempt, only its claim.
+  delete snap.state.tasks.design.attempt;
+  c.ledger.save(snap, snap.state);
+  hub.branches.delete(live.branch);
+  const before = claimLines(hub),
+    r = runPass(c, true);
+  assert.equal(design(r).phase.kind, "conflict");
+  assert.deepEqual(r.assignments, []);
+  assert.deepEqual(claimLines(hub), before);
+});
+
 function specRepo(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "avoozl-untick-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
