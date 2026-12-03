@@ -138,7 +138,7 @@ pass compares.
     progress change.
   - A done spec that gains an unticked box moves back to `todo/`.
   - A move under `landing: "pr"` opens no PR beyond the progress PR.
-- [ ] `sf-list` Skip done specs in the list [SF2.4]
+- [x] `sf-list` Skip done specs in the list [SF2.4]
   - `status --list` with 50 specs in `done/` reads none of them.
   - A `todo/` spec whose prerequisite is in `done/` still resolves it.
 - [ ] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]
