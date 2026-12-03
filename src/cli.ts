@@ -23,6 +23,7 @@ import { Evaluation, pilotReport, statusFields, type Gate } from "./gate.ts";
 import { readEpics } from "./gate-epics.ts";
 import { plannedSpecIssues } from "./spec-issues.ts";
 import { answer } from "./answer.ts";
+import { gateSetup } from "./gate-setup.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -52,6 +53,10 @@ const flags = {
   "plan-updates": { type: "string" },
   "plan-issues": { type: "string" },
   "status-only": { type: "boolean" },
+  preview: { type: "boolean" },
+  key: { type: "string" },
+  require: { type: "boolean" },
+  yes: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -404,8 +409,14 @@ const commands = [
   },
   {
     command: "gate",
-    help: "gate [OWNER/REPO#]PR ... | gate report --since DATE [--repo OWNER/TRACKER] [--json]",
+    help: "gate [OWNER/REPO#]PR ... | gate report --since DATE [--repo OWNER/TRACKER] [--json] | gate setup --repo OWNER/REPO [--preview] [--key FILE] [--require [--yes]]",
     run: (a: Args) => {
+      if (a.positionals[0] === "setup") {
+        const { repo, preview, key, require, yes } = a.values;
+        if (a.positionals.length !== 1 || !repo)
+          throw Error("Give gate setup one --repo OWNER/REPO.");
+        return gateSetup({ repo, preview, key, require, yes });
+      }
       const r = remote(a);
       if (a.positionals[0] === "report") {
         if (a.positionals.length !== 1 || !a.values.since)
@@ -517,7 +528,7 @@ function human(value: unknown) {
   }
   return JSON.stringify(value, null, 2);
 }
-function main(argv = process.argv.slice(2)) {
+async function main(argv = process.argv.slice(2)) {
   try {
     const [word, ...rest] = argv,
       entry = commands.find((e) => e.command === word);
@@ -534,6 +545,13 @@ function main(argv = process.argv.slice(2)) {
       throw Error("Use --pr, --issue, --cursor and --quiet with activity.");
     if (args.values.since !== undefined && entry?.command !== "gate")
       throw Error("Use --since with gate report.");
+    if (
+      (["preview", "key", "require", "yes"] as const).some(
+        (f) => args.values[f] !== undefined,
+      ) &&
+      (entry?.command !== "gate" || args.positionals[0] !== "setup")
+    )
+      throw Error("Use --preview, --key, --require and --yes with gate setup.");
     if (args.values.draft && entry?.command !== "graph")
       throw Error("--draft selects a local spec for graph.");
     if (args.values.harness !== undefined && entry?.command !== "setup")
@@ -558,7 +576,7 @@ function main(argv = process.argv.slice(2)) {
       if (!word) checkCurrentTracker();
       return;
     }
-    const result = entry.run(args);
+    const result = await entry.run(args);
     if (result === undefined) return;
     console.log(
       typeof result === "string"
@@ -594,4 +612,4 @@ function main(argv = process.argv.slice(2)) {
   }
 }
 
-main();
+void main();

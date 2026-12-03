@@ -9,13 +9,10 @@ avoozl gate setup --repo example/widget --preview
 avoozl gate setup --repo example/widget
 ```
 
-**Not built yet.** `avoozl gate setup`, its `--require`, `--key` and
-`--yes` flags, the packaged caller templates, `scripts/release.ts`,
-`scripts/check/gate-caller.ts` and the `v1` tag are defined in the
-[gate spec](../specs/todo/delivery/avoozl-gate.md) but aren't on `main` or
-published yet. Until they land, only `mtdowling/avoozl` runs the gate. This
-page describes how setup works once they ship. [Gate status](gate.md)
-describes the status and what makes it green.
+**Not published yet.** The `v1` tag that callers pin to doesn't exist
+until the first v1.0.0 release, so a caller that setup opens can't run the
+gate before then. [Gate status](gate.md) describes the status and what
+makes it green.
 
 ## Before you start
 
@@ -54,16 +51,19 @@ the `AVOOZL_APP_ID` variable, the `avoozl-gate` environment and its branch
 policy, the caller files, the App's installations and the rulesets. It then
 lists the writes setup would make, in this order, and makes none.
 
-1. Create the App from a manifest. The App is private, has no webhook and
-   asks only for the permissions the gate workflow's tokens use.
+1. Create the App `Avoozl gate (OWNER)` from a manifest. The App is
+   private, has no webhook and asks only for the permissions the gate
+   workflow's tokens use.
 2. Create the `avoozl-gate` environment with a policy that lets only the
    default branch deploy, store the App's key as its `AVOOZL_APP_KEY`
    secret, then set the repository variable `AVOOZL_APP_ID`.
 3. Print the App's install URL, then open a PR on branch
    `avoozl/gate-setup` that adds the caller and hop workflows.
 
-A rerun skips each write whose result already holds. On a complete setup,
-setup makes no write and says so.
+A rerun finds the App by its name or by `AVOOZL_APP_ID` and skips each write
+whose result already holds. On a complete setup, setup makes no write and
+says so. Setup also names each caller PR still waiting to merge and each
+repository the installation doesn't cover.
 
 ## Run setup
 
@@ -139,8 +139,8 @@ gh api repos/example/widget/commits/HEAD_SHA/status --jq '.statuses[] | select(.
 shows the status the App posted. Replace `HEAD_SHA` with the PR's head
 commit.
 
-`node scripts/check/gate-caller.ts --repo example/widget`, run from an
-Avoozl checkout, checks the same thing end to end. It opens a PR, waits for
+`node scripts/check/gate-caller.ts --repo example/widget --app
+avoozl-gate-example`, run from an Avoozl checkout, checks the same thing end to end. It opens a PR, waits for
 a green `avoozl/gate` from the repository's App, checks that the run used
 `avoozl-gate.yml` at the commit `v1` names, then closes the PR and deletes
 its branch. It uses your `gh` login and writes no credential to a file.
@@ -176,12 +176,14 @@ destination's job summary and artifact keep only the repository, PR, head,
 state and description that its statuses already show. Task text reaches
 the destination only when its policy sets `shareTaskText`.
 
-To add a repository after the App exists, generate a private key on the
-App's settings page and pass it with `--key`. Setup reads the key from that
-file and leaves it in place, so delete it yourself afterward.
+To add a destination after the App exists, add it to the tracker's
+`repositories`, generate a private key on the App's settings page and rerun
+setup on the tracker with `--key`. Setup names the missing key and the page
+when you leave `--key` out. It reads the key from that file and leaves the
+file in place, so delete it yourself afterward.
 
 ```sh
-avoozl gate setup --repo example/widget-docs --key ~/Downloads/avoozl-gate.pem
+avoozl gate setup --repo example/widget-plans --key ~/Downloads/avoozl-gate.pem
 ```
 
 ## Require the gate
@@ -195,7 +197,8 @@ avoozl gate setup --repo example/widget --require
 ```
 
 Setup names the repository, ruleset and rule and asks in the terminal.
-`--yes` skips only that question. Without a terminal, setup changes no
+When no ruleset targets the default branch, it offers to create one named
+`Avoozl gate`. `--yes` skips only that question. Without a terminal, setup changes no
 ruleset and prints the command to run. Before the App has posted a gate
 status there, setup refuses. Leave `--require` to a person: the epic skill
 tells agents not to run it.
