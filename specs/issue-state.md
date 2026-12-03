@@ -215,7 +215,7 @@ landings stay as they are.
     state or claim comment, and status still shows the runner's `detail`.
   - A write with a disallowed field fails before any GitHub call, and the
     pass reports `configuration` naming the field.
-- [ ] `is-checklist` Show tasks as a checklist on the spec issue [IS4.1, IS4.2, IS4.3, IS4.4] (§D2)
+- [x] `is-checklist` Show tasks as a checklist on the spec issue [IS4.1, IS4.2, IS4.3, IS4.4] (§D2)
   - The spec issue body lists every task with its title, holder and PR.
   - A box is ticked when, and only when, the task's landing is verified.
   - Text a person adds outside the checklist survives the next edit.
