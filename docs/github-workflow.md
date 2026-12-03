@@ -307,10 +307,14 @@ commit there that changed the box from `[x]` to `[ ]`. When that commit is
 later than the task's verified landing, the box was ticked at or after the
 landing and then unticked on purpose. The next writing pass drops the
 landing record, releases the spent claim, reopens the task issue and makes
-the task ready for a fresh claim. An open box with no untick after the
-landing means the tick is still to come, as with `progress` set to `pull`,
-so the task stays done. Each untick reopens the task once. Its redo lands
-after that commit and is done again. Its box is ticked as usual.
+the task ready for a fresh claim. A claim whose PR merged before the
+untick is spent even when no release reached GitHub, such as a lease from
+before claim comments, so the next claim takes a new generation. A claim
+with no merged PR stays live and is never taken. An open box with no
+untick after the landing means the tick is still to come, as with
+`progress` set to `pull`, so the task stays done. Each untick reopens the
+task once. Its redo lands after that commit and is done again. Its box is
+ticked as usual.
 
 The progress change also keeps each spec in its
 [folder](task-format.md#files). When it ticks a spec's last box, it moves
