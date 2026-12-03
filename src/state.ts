@@ -113,6 +113,8 @@ export interface TaskState {
   finished?: Evidence;
   /** CS3.2: the highest comment ID a pass handled on each task PR, by number. */
   handled?: Record<string, number>;
+  /** CS5.1: handled `steer` commands not yet sent in a round. */
+  steers?: { name: string; url: string }[];
 }
 export interface Journal {
   version: 1;
