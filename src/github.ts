@@ -467,6 +467,8 @@ export class GitHub extends GitHubApi {
     const path = `repos/${d.repository}`,
       repo = d.repository;
     const required = requiredChecks(d);
+    // GP4.1: a check counts only from the producer the policy names.
+    const from = (name: string) => d.checkSources?.[name];
     const runs = this.list<{
       name: string;
       head_sha: string;
@@ -475,15 +477,31 @@ export class GitHub extends GitHubApi {
       started_at: string | null;
       completed_at: string | null;
       id: number;
+      app?: { id: number } | null;
     }>(`${path}/commits/${head}/check-runs?filter=latest`, "check_runs").filter(
-      (r) => r.head_sha === head && required.includes(r.name),
+      (r) => {
+        const source = from(r.name);
+        return (
+          r.head_sha === head &&
+          required.includes(r.name) &&
+          (!source || ("app" in source && r.app?.id === source.app))
+        );
+      },
     );
     const statuses = this.list<{
       context: string;
       state: string;
       created_at: string;
       target_url?: string | null;
-    }>(`${path}/commits/${head}/statuses`);
+      creator?: { login: string } | null;
+    }>(`${path}/commits/${head}/statuses`).filter((s) => {
+      const source = from(s.context);
+      return (
+        !source ||
+        ("creator" in source &&
+          s.creator?.login.toLowerCase() === source.creator)
+      );
+    });
     const sources: RepairSource[] = [];
     const checkEvidence: CheckEvidence[] = [];
     const runUrl = (id: number) => `https://github.com/${repo}/runs/${id}`;

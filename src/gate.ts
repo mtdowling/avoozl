@@ -1,0 +1,528 @@
+import { branchTemplate, taskBranch } from "./adopt.ts";
+import { commandComments, type ThreadComment } from "./commands.ts";
+import type { GitHub } from "./github.ts";
+import type { Report, Row } from "./pass.ts";
+import type { Destination, Policy } from "./policy.ts";
+import type { Journal } from "./state.ts";
+
+/** GP1.1: the one commit status context the gate posts. */
+export const GATE = "avoozl/gate";
+
+export type GateState = "pending" | "failure" | "success";
+/** One read-only pass over an epic, with the state it read. */
+export interface Epic {
+  report: Report;
+  state: Journal;
+}
+export interface Verdict {
+  repo: string;
+  pr: number;
+  url: string;
+  head: string;
+  kind: "task" | "ambiguous" | "other";
+  task?: string;
+  state: GateState;
+  reason: string;
+  /**
+   * GP5.1: the landing decision the pass last recorded for this head: a
+   * phase kind, `done`, `unseen` when it hasn't recorded this head, or
+   * `none` for a PR no task holds.
+   */
+  pass: string;
+}
+export interface Gate {
+  hub: GitHub;
+  /** The tracker, whose policy and epics the gate reads. */
+  repo: string;
+  policy: Policy;
+  /** Read-only passes over every merged epic, read once a run. */
+  epics: () => Epic[];
+  /** Where a status links, such as the workflow run. */
+  link?: string;
+}
+interface Pull {
+  number: number;
+  state: string;
+  draft: boolean;
+  html_url: string;
+  head: { ref: string; sha: string };
+  base: { ref: string };
+  user: { login: string };
+}
+interface Status {
+  context: string;
+  state: string;
+  description: string | null;
+  created_at: string;
+}
+
+/** GP2.2: kinds where the pass would land the head, or a person would. */
+const ready = new Set(["landing", "human-merge"]);
+/** Kinds that wait on something that moves by itself. */
+const waits = new Set([
+  "checks",
+  "human-review",
+  "base-update",
+  "queued",
+  "running",
+  "review",
+  "ready",
+  "claim",
+  "dispatch",
+  "dispatch-unknown",
+  "prerequisites",
+  "manual",
+]);
+export const eligible = (pass: string) => pass === "done" || ready.has(pass);
+const held = (pass: string) =>
+  !!pass && !eligible(pass) && pass !== "unseen" && pass !== "none";
+
+/** GP1.3: the status description, at most 140 characters, ending in the pass tag. */
+export function description(v: Pick<Verdict, "reason" | "pass">) {
+  const tag = ` [pass: ${v.pass}]`,
+    room = 140 - tag.length;
+  const reason =
+    v.reason.length > room ? v.reason.slice(0, room - 1) + "…" : v.reason;
+  return reason + tag;
+}
+const tagOf = (s: Status) =>
+  /\[pass: ([a-z-]+)\]$/.exec(s.description ?? "")?.[1] ?? "unseen";
+
+function destinationOf(p: Policy, repo: string, base: string) {
+  return Object.values(p.repositories).find(
+    (d) => d.repository.toLowerCase() === repo.toLowerCase() && d.base === base,
+  );
+}
+
+/** GP1, GP2, GP3: evaluates PRs in one destination repository. */
+export class Evaluation {
+  private open?: Pull[];
+  private loaded?: Epic[] | Error;
+  private posted = new Map<string, string>();
+  private writers = new Map<string, boolean>();
+  readonly g: Gate;
+  readonly dest: string;
+  constructor(g: Gate, dest = g.repo) {
+    this.g = g;
+    this.dest = dest;
+  }
+  /** GP3.2: every open PR, read from the pull list, not commit association. */
+  openPulls() {
+    return (this.open ??= this.g.hub.list<Pull>(
+      `repos/${this.dest}/pulls?state=open`,
+    ));
+  }
+  /** GP3.1: open PRs whose head is one of `shas`. */
+  withHeads(shas: string[]) {
+    return this.openPulls()
+      .filter((p) => shas.includes(p.head.sha))
+      .map((p) => p.number);
+  }
+  private writer(repo: string, login: string) {
+    const key = `${repo}\n${login}`.toLowerCase();
+    if (!this.writers.has(key))
+      this.writers.set(key, this.g.hub.writer(repo, login));
+    return this.writers.get(key)!;
+  }
+  private epics() {
+    if (!this.loaded)
+      try {
+        this.loaded = this.g.epics();
+      } catch (e) {
+        this.loaded = e instanceof Error ? e : Error(String(e));
+      }
+    return this.loaded;
+  }
+  /** The verdict for PR `number`, or null for a PR the gate doesn't cover. */
+  verdict(number: number): Verdict | null {
+    const { hub, policy } = this.g,
+      pull = hub.api<Pull>(`repos/${this.dest}/pulls/${number}`);
+    if (pull.state !== "open") return null;
+    const d = destinationOf(policy, this.dest, pull.base.ref);
+    if (!d) return null;
+    const v: Verdict = {
+      repo: this.dest,
+      pr: pull.number,
+      url: pull.html_url,
+      head: pull.head.sha,
+      kind: "other",
+      state: "pending",
+      reason: "",
+      pass: "none",
+    };
+    const say = (state: GateState, reason: string) =>
+      Object.assign(v, { state, reason });
+    const epics = this.epics();
+    // GP2.5: without every epic the gate can't tell a task PR, so it holds.
+    if (epics instanceof Error)
+      return say("pending", `Avoozl state unreadable: ${epics.message}`);
+    const found = bind(epics, pull, d);
+    if (found) {
+      v.kind = found.row ? "task" : "ambiguous";
+      v.task = found.task;
+      const rec = found.epic.state.tasks[found.task];
+      v.pass =
+        rec?.finished?.head === v.head
+          ? "done"
+          : rec?.phase?.head === v.head
+            ? rec.phase.kind
+            : "unseen";
+    }
+    if (pull.draft) return say("pending", "Draft PR.");
+    const shared = this.openPulls().filter(
+      (p) => p.head.sha === v.head && p.number !== v.pr,
+    );
+    // GP3.1: a status belongs to a SHA, so a shared head stays pending.
+    if (shared.length)
+      return say(
+        "pending",
+        `Head shared with ${shared.map((p) => `#${p.number}`).join(", ")}.`,
+      );
+    if (!found) {
+      this.checksOnly(v, d);
+      const progress = epics.some((e) => e.report.progress?.url === v.url);
+      if (
+        v.state === "success" &&
+        progress &&
+        d.reviews > this.approvals(v, pull)
+      )
+        say("pending", `Waiting for ${d.reviews} approvals on this head.`);
+      return v;
+    }
+    if (!found.row)
+      return say(
+        "pending",
+        `${pull.head.ref} is ${found.task}'s branch, but its claim holds another PR.`,
+      );
+    const steer = this.steering(found.epic, found.row, v);
+    if (steer) return say(...steer);
+    return say(...fromRow(found.row));
+  }
+  // GP2.6: a destination's checks alone decide a spec, progress or other PR.
+  private checksOnly(v: Verdict, d: Destination) {
+    // Lenses review task PRs only.
+    const { failed, missing } = this.g.hub.checks(
+      { ...d, lenses: undefined },
+      v.head,
+      `${v.url}/checks?sha=${v.head}`,
+      null,
+    );
+    if (failed.length)
+      return Object.assign(v, {
+        state: "failure",
+        reason: `Failed: ${failed.join(", ")}.`,
+      });
+    if (missing.length)
+      return Object.assign(v, {
+        state: "pending",
+        reason: `Waiting for ${missing.join(", ")}.`,
+      });
+    return Object.assign(v, { state: "success", reason: "Checks passed." });
+  }
+  /** Writers other than the author whose latest review approves the head. */
+  private approvals(v: Verdict, pull: Pull) {
+    const latest = new Map<string, { state: string; commit_id: string }>();
+    for (const r of this.g.hub
+      .list<{
+        id: number;
+        user: { login: string };
+        state: string;
+        commit_id: string;
+      }>(`repos/${v.repo}/pulls/${v.pr}/reviews`)
+      .sort((a, b) => a.id - b.id))
+      if (
+        r.user.login.toLowerCase() !== pull.user.login.toLowerCase() &&
+        ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state)
+      )
+        latest.set(r.user.login.toLowerCase(), r);
+    return [...latest].filter(
+      ([login, r]) =>
+        r.state === "APPROVED" &&
+        r.commit_id === v.head &&
+        this.writer(v.repo, login),
+    ).length;
+  }
+  /**
+   * GP2.3-GP2.4: a task stop, a steer the pass hasn't accepted or
+   * delivered, and an open steering round each hold the head.
+   */
+  private steering(
+    epic: Epic,
+    row: Row,
+    v: Verdict,
+  ): [GateState, string] | null {
+    const { hub, policy } = this.g,
+      { state, report } = epic,
+      rec = state.tasks[row.task] ?? {},
+      tasks = report.rows
+        .filter((r) => r.spec === row.spec)
+        .map((r) => r.definition),
+      issue = report.trackingIssues.find((i) => i.spec === row.spec)?.number;
+    const o = {
+      runner: policy.runner,
+      writer: (r: string, login: string) => this.writer(r, login),
+    };
+    const threads = [
+      ...(issue
+        ? [
+            {
+              repo: this.g.repo,
+              number: issue,
+              url: `https://github.com/${this.g.repo}/issues/${issue}`,
+              mark: state.specIssues[row.spec]?.handled,
+            },
+          ]
+        : []),
+      {
+        repo: this.dest,
+        number: v.pr,
+        url: v.url,
+        mark: rec.handled?.[v.pr],
+      },
+    ];
+    const seen = threads.flatMap((t) =>
+      commandComments(
+        { ...t, spec: row.spec, tasks },
+        hub.list<ThreadComment>(`repos/${t.repo}/issues/${t.number}/comments`),
+        undefined,
+        o,
+      ).flatMap((x) =>
+        x.parsed.refusal === undefined && x.parsed.task === row.task
+          ? [{ ...x, word: x.parsed.word, fresh: x.c.id > (t.mark ?? 0) }]
+          : [],
+      ),
+    );
+    // Comment IDs grow across a repository's issues and PRs.
+    const last = seen
+      .filter((x) => x.word !== "steer")
+      .sort((a, b) => a.c.id - b.c.id)
+      .at(-1);
+    if (last?.word === "stop") return ["failure", `Task stopped: ${last.url}`];
+    const unread = seen.find((x) => x.word === "steer" && x.fresh);
+    if (unread) return ["pending", `Steer not yet accepted: ${unread.url}`];
+    if (rec.steers?.length)
+      return ["pending", `Steer not yet delivered: ${rec.steers[0].url}`];
+    // CS6 (#1296): the round holds the head until the pass records it closed.
+    const round = Object.values(rec.attempt?.repairs ?? {})
+      .filter((r) => r.sources?.some((s) => s.kind === "comment"))
+      .sort((x, y) => x.at.localeCompare(y.at))
+      .at(-1);
+    if (round && !round.closed && round.head === v.head)
+      return ["pending", "Steering round open on this head."];
+    return null;
+  }
+  /**
+   * GP1.4-GP1.5: posts the verdict on its head, unless the newest gate
+   * status already says it. A green verdict rereads the PR first and is
+   * posted only when the head and draft state are unchanged.
+   */
+  post(v: Verdict) {
+    const { hub } = this.g,
+      text = description(v);
+    if (this.posted.get(v.head) === v.state + text) return false;
+    const latest = hub
+      .list<Status>(`repos/${v.repo}/commits/${v.head}/statuses`)
+      .find((s) => s.context === GATE);
+    if (latest?.state === v.state && latest.description === text) return false;
+    if (v.state === "success") {
+      const fresh = hub.api<Pull>(`repos/${v.repo}/pulls/${v.pr}`);
+      if (fresh.state !== "open" || fresh.draft || fresh.head.sha !== v.head)
+        return false;
+    }
+    hub.api(`repos/${v.repo}/statuses/${v.head}`, "POST", {
+      state: v.state,
+      context: GATE,
+      description: text,
+      target_url: this.g.link ?? v.url,
+    });
+    this.posted.set(v.head, v.state + text);
+    return true;
+  }
+  /** Evaluates and posts each PR once, in order. */
+  run(numbers: number[]) {
+    const out: (Verdict & { posted: boolean })[] = [];
+    for (const n of [...new Set(numbers)]) {
+      const v = this.verdict(n);
+      if (v) out.push({ ...v, posted: this.post(v) });
+    }
+    return out;
+  }
+}
+
+/** GP2.1, GP2.5: the task row bound to the PR, or a task whose branch it uses. */
+function bind(epics: Epic[], pull: Pull, d: Destination) {
+  for (const epic of epics) {
+    const row = epic.report.rows.find((r) => r.pullUrl === pull.html_url);
+    if (row) return { epic, row, task: row.task };
+  }
+  for (const epic of epics)
+    for (const r of epic.report.rows)
+      if (
+        taskBranch(
+          branchTemplate(d),
+          r.spec,
+          r.definition.key ?? r.task,
+          pull.head.ref,
+        )
+      )
+        return { epic, row: undefined, task: r.task };
+  return undefined;
+}
+
+/** GP2.2: the pass's row for the head, as a gate state. */
+export function fromRow(row: Row): [GateState, string] {
+  const { kind, next } = row.phase;
+  if (ready.has(kind)) return ["success", "Every landing condition holds."];
+  const steerOnly =
+    kind === "repair" &&
+    !!row.feedback?.length &&
+    row.feedback.every((s) => s.kind === "comment");
+  return [
+    waits.has(kind) || steerOnly ? "pending" : "failure",
+    `${kind}: ${next}`,
+  ];
+}
+
+/** GP3: the PRs an event can change, or every open PR. */
+export function targets(
+  e: Evaluation,
+  name: string,
+  payload: Record<string, any>,
+): number[] {
+  return [...new Set(affected(e, name, payload))];
+}
+function affected(
+  e: Evaluation,
+  name: string,
+  payload: Record<string, any>,
+): number[] {
+  const all = () => e.openPulls().map((p) => p.number);
+  const shas = (...s: unknown[]) =>
+    e.withHeads(s.filter((x): x is string => typeof x === "string"));
+  switch (name) {
+    case "pull_request_target":
+    case "pull_request":
+    case "pull_request_review": {
+      const p = payload.pull_request;
+      // GP3.1: `closed`, `reopened` and `synchronize` reach every open PR
+      // on the old head and the new one.
+      return [p.number, ...shas(p.head?.sha, payload.before)];
+    }
+    case "workflow_run": {
+      const run = payload.workflow_run;
+      return [
+        ...(run.pull_requests ?? []).map((p: { number: number }) => p.number),
+        ...shas(run.head_sha),
+      ];
+    }
+    case "status":
+      return payload.context === GATE ? [] : shas(payload.sha);
+    case "check_run":
+      return shas(payload.check_run?.head_sha);
+    case "issue_comment":
+      return payload.issue?.pull_request ? [payload.issue.number] : all();
+    case "workflow_dispatch":
+      return payload.inputs?.pr ? [Number(payload.inputs.pr)] : all();
+    case "repository_dispatch":
+      return Array.isArray(payload.client_payload?.prs)
+        ? payload.client_payload.prs.map(Number)
+        : all();
+    case "issues":
+    case "push":
+    case "schedule":
+      return all();
+    default:
+      return [];
+  }
+}
+
+export interface Disagreement {
+  url?: string;
+  head: string;
+  task?: string;
+  gate: string;
+  pass: string;
+  at: string;
+}
+/**
+ * GP5.2-GP5.3: compares the gate's statuses with the pass's recorded
+ * decisions for task heads since `since`, in both directions.
+ */
+export function pilotReport(
+  hub: GitHub,
+  dest: string,
+  base: string,
+  states: Journal[],
+  since: string,
+) {
+  const from = Date.parse(since);
+  if (!Number.isFinite(from)) throw Error("Give --since a date.");
+  const after = (at?: string | null) => !!at && Date.parse(at) >= from;
+  const decisions = new Map<string, { task: string; pass: string }>();
+  for (const s of states)
+    for (const [task, rec] of Object.entries(s.tasks)) {
+      if (rec.phase?.head && after(rec.phase.last))
+        decisions.set(rec.phase.head, { task, pass: rec.phase.kind });
+      if (rec.finished && after(rec.finished.at))
+        decisions.set(rec.finished.head, { task, pass: "done" });
+    }
+  const heads = new Map<string, string | undefined>();
+  for (const p of hub.paginate<{
+    number: number;
+    html_url: string;
+    updated_at: string;
+    base: { ref: string };
+  }>(`repos/${dest}/pulls?state=all&sort=updated&direction=desc`)) {
+    if (!after(p.updated_at)) break;
+    if (p.base.ref !== base) continue;
+    for (const c of hub.list<{ sha: string }>(
+      `repos/${dest}/pulls/${p.number}/commits`,
+    ))
+      heads.set(c.sha, p.html_url);
+  }
+  for (const h of decisions.keys()) if (!heads.has(h)) heads.set(h, undefined);
+  const approvedWhileHeld: Disagreement[] = [],
+    eligibleNotGreen: Disagreement[] = [];
+  let statuses = 0;
+  for (const [head, url] of heads) {
+    const gate = hub
+      .list<Status>(`repos/${dest}/commits/${head}/statuses`)
+      .filter((s) => s.context === GATE && after(s.created_at));
+    statuses += gate.length;
+    // The pass's decision now, for a status posted before the pass saw
+    // the head.
+    const now = decisions.get(head),
+      later = now?.pass ?? "unseen",
+      where = { url, head, task: now?.task };
+    // Direction 1: green while the pass held the head.
+    const green = gate.find(
+      (s) =>
+        s.state === "success" &&
+        (held(tagOf(s)) || (tagOf(s) === "unseen" && held(later))),
+    );
+    if (green)
+      approvedWhileHeld.push({
+        ...where,
+        gate: "success",
+        pass: held(tagOf(green)) ? tagOf(green) : later,
+        at: green.created_at,
+      });
+    // Direction 2: the pass would land the head, and it never went green.
+    const tagged = gate.find((s) => eligible(tagOf(s))),
+      pass = eligible(later) ? later : tagged && tagOf(tagged);
+    if (pass && !gate.some((s) => s.state === "success"))
+      eligibleNotGreen.push({
+        ...where,
+        gate: gate[0]?.state ?? "missing",
+        pass,
+        at: gate[0]?.created_at ?? "",
+      });
+  }
+  return {
+    since,
+    heads: heads.size,
+    statuses,
+    approvedWhileHeld,
+    eligibleNotGreen,
+  };
+}

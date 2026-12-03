@@ -55,7 +55,12 @@ function readBaseline(): number | null {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Both sides resolve symlinks, such as macOS's /tmp to /private/tmp.
+if (
+  process.argv[1] &&
+  fs.realpathSync(process.argv[1]) ===
+    fs.realpathSync(fileURLToPath(import.meta.url))
+) {
   const count = markedFiles().length,
     baseline = readBaseline();
   console.log(`Files with // @ts-nocheck: ${count} (baseline ${baseline}).`);

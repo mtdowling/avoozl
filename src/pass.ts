@@ -693,7 +693,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           (n) => assigned.authorities[n]?.revision === c.approvals[n]?.revision,
         ) ||
           sameText()) &&
-          (JSON.stringify(assigned.destination) === JSON.stringify(dest) ||
+          // GP4.2: check sources tighten how a head is verified, so a
+          // change to them keeps the claim; each pass reads them from `dest`.
+          (JSON.stringify({ ...assigned.destination, checkSources: 0 }) ===
+            JSON.stringify({ ...dest, checkSources: 0 }) ||
             (assigned.destination.repository.toLowerCase() ===
               dest.repository.toLowerCase() &&
               assigned.destination.base === dest.base &&

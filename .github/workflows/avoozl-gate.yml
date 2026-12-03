@@ -1,0 +1,89 @@
+# Reusable gate run. It checks out Avoozl at this workflow's own commit and
+# the tracker at its default branch, never a PR head, and reads the App key
+# from the avoozl-gate environment, which only main may deploy to.
+name: Avoozl gate
+on:
+  workflow_call:
+    inputs:
+      tracker:
+        description: OWNER/REPO that holds the specs and Avoozl state
+        type: string
+        default: ""
+      repositories:
+        description: Extra repositories the App token may read, comma-separated
+        type: string
+        default: ""
+permissions: {}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    environment: avoozl-gate
+    concurrency:
+      group: avoozl-gate-${{ github.repository }}
+      queue: max
+    timeout-minutes: 15
+    steps:
+      - name: Run only from the default branch
+        env:
+          REF: ${{ github.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: test "$REF" = "refs/heads/$DEFAULT"
+      - id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.AVOOZL_APP_ID }}
+          private-key: ${{ secrets.AVOOZL_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          # Scoped to this repository plus any named tracker or destination.
+          repositories: ${{ github.event.repository.name }}${{ inputs.repositories && format(',{0}', inputs.repositories) || '' }}
+          permission-statuses: write
+          permission-contents: read
+          permission-pull-requests: read
+          permission-issues: read
+          permission-checks: read
+          permission-actions: read
+          permission-metadata: read
+      - name: Check out Avoozl at this workflow's commit
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .avoozl
+          persist-credentials: false
+      - name: Check out the tracker's default branch
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.tracker || github.repository }}
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+          path: .tracker
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Evaluate the gate
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          AVOOZL_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
+          TRACKER: ${{ inputs.tracker || github.repository }}
+        run: |
+          set -o pipefail
+          node .avoozl/src/cli.ts event "$GITHUB_EVENT_PATH" \
+            --repo "$TRACKER" --root .tracker --json | tee gate-log.json
+      - name: Record the pilot log
+        if: always()
+        run: |
+          test -s gate-log.json || exit 0
+          {
+            echo '### avoozl/gate'
+            echo '```json'
+            cat gate-log.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: avoozl-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: gate-log.json
+          if-no-files-found: ignore
+          retention-days: 90
