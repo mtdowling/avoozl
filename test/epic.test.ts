@@ -487,6 +487,92 @@ test("handoff recovers a checked legacy task after its claim branch was cleaned 
   );
   assert.equal(hub.ref(slug, branch("design")), null);
 });
+test("a claim whose PR merged before a policy change is verified under the current policy", () => {
+  const claimed = () => {
+    const { c, hub } = setup();
+    assert.deepEqual(
+      runPass(c, true).assignments.map((a) => a.task),
+      ["design"],
+    );
+    // The fixture PR has no approving review, so only reviews: 0 verifies it.
+    const observe = hub.observe.bind(hub);
+    hub.observe = (d, b, start, binding) => {
+      const p = observe(d, b, start, binding);
+      return p && { ...p, reviewed: d.reviews === 0 };
+    };
+    const changed = (design: Partial<Destination>) => ({
+      ...c,
+      policy: { ...settings, tasks: { design } },
+    });
+    return { c, hub, changed };
+  };
+  const landed = (over: Partial<PullFact> = {}) =>
+    pull("design", {
+      merged: now,
+      contained: true,
+      commit: "merged-design",
+      open: false,
+      ...over,
+    });
+  const reconcile = "Reconcile the changed assignment with its existing claim.";
+
+  // Merged PR, then the policy dropped the review: recorded as landed, dependents released.
+  {
+    const { c, hub, changed } = claimed();
+    hub.pulls.set(branch("design"), landed());
+    assert.equal(runPass(c, false).rows[0].phase.kind, "conflict");
+    const current = changed({ landing: "auto", method: "squash" });
+    const pass = runPass(current, true);
+    assert.equal(pass.rows[0].phase.kind, "done");
+    assert.equal(pass.rows[0].artifact?.commit, "merged-design");
+    assert.deepEqual(
+      pass.assignments.map((a) => a.task),
+      ["generate", "fixtures"],
+    );
+    assert.equal(
+      c.ledger.read().state.tasks.design.finished?.commit,
+      "merged-design",
+    );
+    assert.equal(runPass(current, false).rows[0].phase.kind, "done");
+  }
+  // Deleted claim branch: the merged PR is still found by its head name.
+  {
+    const { c, hub, changed } = claimed();
+    hub.branches.delete(branch("design"));
+    hub.pulls.set(branch("design"), landed());
+    const pass = runPass(changed({ landing: "auto" }), true);
+    assert.equal(pass.rows[0].phase.kind, "done");
+    assert.equal(pass.rows[0].artifact?.commit, "merged-design");
+    assert.equal(
+      c.ledger.read().state.tasks.design.finished?.commit,
+      "merged-design",
+    );
+  }
+  // Merged PR that fails the current checks is not recorded as landed.
+  {
+    const { c, hub, changed } = claimed();
+    hub.pulls.set(branch("design"), landed({ failed: ["test"] }));
+    const pass = runPass(changed({ landing: "auto" }), true);
+    assert.equal(pass.rows[0].phase.kind, "conflict");
+    assert.equal(pass.rows[0].artifact, undefined);
+    assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  }
+  // No PR, an open PR, or a merged PR on another repository still waits for reconciliation.
+  {
+    const { hub, changed } = claimed();
+    const current = changed({ landing: "auto" });
+    assert.equal(runPass(current, true).rows[0].phase.next, reconcile);
+    hub.pulls.set(branch("design"), pull("design"));
+    assert.equal(runPass(current, true).rows[0].phase.next, reconcile);
+    hub.pulls.set(branch("design"), landed());
+    const moved = changed({
+      landing: "auto",
+      repository: "test/other",
+      shareTaskText: true,
+    });
+    assert.equal(runPass(moved, true).rows[0].phase.next, reconcile);
+  }
+});
 test("concurrent journal compare-and-swap rejects the stale writer", () => {
   const { c } = setup();
   runPass(c, true);
