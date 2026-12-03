@@ -126,7 +126,7 @@ pass compares.
     `spec.misplaced` with the expected path.
   - Two specs named `base-updates` in different categories report
     `spec.duplicate`.
-- [ ] `sf-identity` Keep approval and completion across a move [SF3.1, SF3.2, SF3.3] (§D3)
+- [x] `sf-identity` Keep approval and completion across a move [SF3.1, SF3.2, SF3.3] (§D3)
   - Moving an approved spec with unchanged bytes keeps its approval, landed
     tasks and claims.
   - Moving a completed spec to `done/` doesn't reopen its epic.
