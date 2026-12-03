@@ -126,28 +126,30 @@ pass compares.
     `spec.misplaced` with the expected path.
   - Two specs named `base-updates` in different categories report
     `spec.duplicate`.
-- [ ] `sf-identity` Keep approval and completion across a move [SF3.1, SF3.2, SF3.3] (§D3)
-  - Moving an approved spec with unchanged bytes keeps its approval, landed
-    tasks and claims.
-  - Moving a completed spec to `done/` doesn't reopen its epic.
-  - A move that also edits a byte counts as a revision.
-- [ ] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4] (§D3)
-  - Ticking a spec's last box moves it to `done/<category>/` in the same
-    commit or PR.
-  - A misplaced spec on the base moves to its expected path on the next
-    progress change.
-  - A done spec that gains an unticked box moves back to `todo/`.
-  - A move under `landing: "pr"` opens no PR beyond the progress PR.
-- [ ] `sf-list` Skip done specs in the list [SF2.4]
-  - `status --list` with 50 specs in `done/` reads none of them.
-  - A `todo/` spec whose prerequisite is in `done/` still resolves it.
-- [ ] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]
-  - An authoring task's assignment names `todo/<category>/<name>.md`.
-  - `validate --draft` accepts a new spec at that path.
-- [ ] `sf-docs` Document the layout and move this repository's specs [SF1.1, SF4.1, SF5.1] (§D1)
-  - `docs/task-format.md` and `docs/github-workflow.md` describe the
-    layout, the moves and the two report codes.
-  - `AGENTS.md` and the prompts tell agents to write new specs under
-    `specs/todo/<category>/`.
-  - Every spec in this repository sits at its expected path, and
-    `avoozl validate` reports no `spec.misplaced`.
+- [ ] `sf-build` Move, list, author and document specs in the new layout (**PARALLEL**)
+  - [ ] `sf-moves` Keep identity across moves, then move specs
+    - [ ] `sf-identity` Keep approval and completion across a move [SF3.1, SF3.2, SF3.3] (§D3)
+      - Moving an approved spec with unchanged bytes keeps its approval, landed
+        tasks and claims.
+      - Moving a completed spec to `done/` doesn't reopen its epic.
+      - A move that also edits a byte counts as a revision.
+    - [ ] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4] (§D3)
+      - Ticking a spec's last box moves it to `done/<category>/` in the same
+        commit or PR.
+      - A misplaced spec on the base moves to its expected path on the next
+        progress change.
+      - A done spec that gains an unticked box moves back to `todo/`.
+      - A move under `landing: "pr"` opens no PR beyond the progress PR.
+  - [ ] `sf-list` Skip done specs in the list [SF2.4]
+    - `status --list` with 50 specs in `done/` reads none of them.
+    - A `todo/` spec whose prerequisite is in `done/` still resolves it.
+  - [ ] `sf-authoring` Write new specs under todo [SF5.1, SF5.2]
+    - An authoring task's assignment names `todo/<category>/<name>.md`.
+    - `validate --draft` accepts a new spec at that path.
+  - [ ] `sf-docs` Document the layout and move this repository's specs [SF1.1, SF4.1, SF5.1] (§D1)
+    - `docs/task-format.md` and `docs/github-workflow.md` describe the
+      layout, the moves and the two report codes.
+    - `AGENTS.md` and the prompts tell agents to write new specs under
+      `specs/todo/<category>/`.
+    - Every spec in this repository sits at its expected path, and
+      `avoozl validate` reports no `spec.misplaced`.
