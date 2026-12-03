@@ -1199,12 +1199,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
           existingHead = hub.ref(dest.repository, branch);
         // A claim whose branch was deleted after its PR merged keeps only its
         // comment or lease. Its merged PR for the same task text is verified here.
+        // A reopened task's claim may keep its branch, so its PR is read too.
         const merged =
-          old && !existingHead && !old.released && old.start
+          old && (!existingHead || untick) && !old.released && old.start
             ? hub.observe(dest, branch, old.start)
             : null;
+        // A claim whose PR merged before the task's box was unticked made the
+        // landing a person reopened. It is spent, so the next claim is fresh,
+        // as after a release. A claim with no merged PR is still live.
+        const spent =
+          !!untick &&
+          !!merged?.merged &&
+          Date.parse(merged.merged) < Date.parse(untick.at);
         const proof =
-          merged && old!.same && after(merged) && signed(merged)
+          merged &&
+          !existingHead &&
+          !spent &&
+          old!.same &&
+          after(merged) &&
+          signed(merged)
             ? landing(hub, dest, old!.start!, merged)
             : null;
         if (proof) {
@@ -1285,19 +1298,31 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const generation = Math.max(posted.next, (lease?.generation ?? 0) + 1);
         // A released claim whose branch is gone has nothing to resume, so
         // the task is claimed afresh from the base for its current text.
-        let fresh = !!old?.released && !existingHead;
+        let fresh = (!!old?.released || spent) && !existingHead;
+        // A spent claim comment is released first, so the claim below holds.
+        if (spent && posted.current && !posted.current.released) {
+          authorized();
+          releaseClaim(
+            hub,
+            repo,
+            { specIssue: issue.number, task: t.id, issue: rec.issue },
+            posted.current,
+            "reopened",
+          );
+        }
         // So is a released claim whose kept branch can't be resumed for the
         // current text. A kept branch with no work past the base moves up to
         // it on claim. One with work is left alone, and the claim takes a new
         // branch named for its generation.
         if (
-          old?.released &&
           existingHead &&
-          !(
-            old.start &&
-            old.same &&
-            hub.compare(dest.repository, old.start, existingHead)
-          )
+          (spent ||
+            (old?.released &&
+              !(
+                old.start &&
+                old.same &&
+                hub.compare(dest.repository, old.start, existingHead)
+              )))
         ) {
           if (!hub.compare(dest.repository, existingHead, baseHead))
             branch = `${named}-${generation}`;
