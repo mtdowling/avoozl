@@ -1,0 +1,248 @@
+// IS3: a state comment holds only the fields listed here. A field marked
+// "drop" is derived text that a pass rebuilds, so it is left out of the
+// comment. Any other field, or a value of the wrong kind, fails the write.
+type Kind = "id" | "time" | "number" | "boolean" | "login" | "url" | "drop";
+type Shape = Kind | [Shape] | { [field: string]: Shape };
+const any = (shape: Shape) => ({ "*": shape });
+const approval = {
+  sha: "id",
+  revision: "id",
+  actor: "login",
+  via: "id",
+  pull: "number",
+  at: "time",
+} as const;
+const evidence: Shape = {
+  task: "id",
+  repository: "id",
+  head: "id",
+  commit: "id",
+  url: "url",
+  at: "time",
+  base: "id",
+  checks: [
+    {
+      name: "id",
+      head: "id",
+      at: "time",
+      runs: [{ url: "url", startedAt: "time", completedAt: "time" }],
+    },
+  ],
+  reviews: [{ login: "login", head: "id", at: "time", role: "id" }],
+  source: "id",
+};
+const repair: Shape = {
+  key: "id",
+  finding: "drop",
+  detail: "drop",
+  sources: [
+    { kind: "id", name: "id", head: "id", url: "url", comments: "drop" },
+  ],
+  head: "id",
+  at: "time",
+  attempt: "id",
+  sent: "boolean",
+};
+const phase: Shape = {
+  kind: "id",
+  since: "time",
+  prWaitSince: "time",
+  head: "id",
+  last: "time",
+  owner: "drop",
+  next: "drop",
+};
+export const taskShape: Shape = {
+  issue: "number",
+  issueIntent: "time",
+  issueClosed: "boolean",
+  history: [{ kind: "id", since: "time", end: "time" }],
+  events: any(any("time")),
+  ready: "time",
+  firstDispatch: "time",
+  attempt: {
+    assignment: {
+      epic: "id",
+      task: "id",
+      title: "drop",
+      acceptance: "drop",
+      feedback: "drop",
+      spec: "id",
+      authors: ["id"],
+      tracking: "id",
+      approval,
+      authorities: any(approval),
+      destination: {
+        repository: "id",
+        base: "id",
+        checks: ["id"],
+        lenses: ["id"],
+        reviewers: ["id"],
+        reviews: "number",
+        reviewRoles: any(["id"]),
+        landing: "id",
+        method: "id",
+        shareTaskText: "boolean",
+        publishedHeads: ["id"],
+        publication: "id",
+      },
+      prerequisites: [evidence],
+      existingHead: "id",
+      branch: "id",
+      lease: "id",
+      start: "id",
+      attempt: "id",
+      issue: "number",
+      specIssue: "number",
+    },
+    session: "id",
+    actor: "login",
+    host: "id",
+    leaseSha: "id",
+    requested: "time",
+    ack: "time",
+    run: "id",
+    providerDetail: "drop",
+    providerWait: "id",
+    publishRequests: any("time"),
+    published: { number: "number", repo: "id", branch: "id", head: "id" },
+    retries: "number",
+    repairs: any(repair),
+    repair,
+    merged: evidence,
+    reviews: any("time"),
+  },
+  phase,
+  humanMs: "number",
+  incidents: any({ since: "time", published: "time" }),
+  finished: evidence,
+};
+export const epicShape: Shape = {
+  version: "number",
+  epic: "id",
+  tracking: "id",
+  specIssues: any({ number: "number", intent: "time" }),
+  tasks: any(taskShape),
+  progress: { branch: "id", head: "id", requested: "boolean" },
+  activatedAt: "time",
+  heartbeat: "time",
+  freeze: any("id"),
+  integrated: any(evidence),
+  integrationRequests: any("id"),
+  finalWaits: any(phase),
+  completed: "boolean",
+  completedTip: "id",
+  publicationTask: "id",
+  paused: "boolean",
+  incident: "id",
+};
+export class StoredField extends Error {
+  field: string;
+  constructor(field: string, reason: string) {
+    super(`Avoozl does not store ${field} in a state comment: ${reason}.`);
+    this.field = field;
+  }
+}
+const id = /^[^\p{Cc}]{0,200}$/u,
+  login = /^[a-z\d](?:[a-z\d-]{0,38})(?:\[bot\])?$/i,
+  time = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/;
+// The repositories a stored URL may point into: the tracker and every
+// destination the record names.
+function repositories(value: unknown, into: Set<string>) {
+  if (Array.isArray(value)) for (const v of value) repositories(v, into);
+  else if (value && typeof value === "object")
+    for (const [k, v] of Object.entries(value)) {
+      if (
+        ["repository", "repo", "tracking"].includes(k) &&
+        typeof v === "string"
+      )
+        into.add(v.toLowerCase());
+      else if (k === "publishedHeads" && Array.isArray(v))
+        for (const r of v)
+          if (typeof r === "string") into.add(r.toLowerCase());
+          else repositories(v, into);
+    }
+  return into;
+}
+function scalar(kind: Kind, v: unknown, repos: Set<string>) {
+  if (v === null) return true;
+  switch (kind) {
+    case "number":
+      return typeof v === "number" && Number.isFinite(v);
+    case "boolean":
+      return typeof v === "boolean";
+    case "id":
+      return typeof v === "string" && id.test(v);
+    case "login":
+      return typeof v === "string" && login.test(v);
+    case "time":
+      return typeof v === "string" && time.test(v) && !isNaN(Date.parse(v));
+    case "url": {
+      if (typeof v !== "string" || v.length > 2000 || /\s/.test(v))
+        return false;
+      try {
+        const u = new URL(v),
+          [owner, name] = u.pathname.split("/").slice(1);
+        return (
+          u.protocol === "https:" && repos.has(`${owner}/${name}`.toLowerCase())
+        );
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+function project(
+  v: unknown,
+  shape: Shape,
+  at: string,
+  repos: Set<string>,
+): unknown {
+  if (v === undefined) return undefined;
+  if (typeof shape === "string") {
+    if (!scalar(shape, v, repos))
+      throw new StoredField(at, `the value is not ${article(shape)}`);
+    return v;
+  }
+  if (Array.isArray(shape)) {
+    if (!Array.isArray(v)) throw new StoredField(at, "the value is not a list");
+    return v.map((item, i) => project(item, shape[0], `${at}.${i}`, repos));
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v))
+    throw new StoredField(at, "the value is not an object");
+  const out: Record<string, unknown> = {};
+  for (const [k, item] of Object.entries(v)) {
+    const path = at ? `${at}.${k}` : k,
+      field = "*" in shape ? shape["*"] : shape[k];
+    if ("*" in shape && !id.test(k))
+      throw new StoredField(path, "the key is not an ID");
+    if (field === undefined)
+      throw new StoredField(path, "the field is not on the allowlist");
+    if (field === "drop") continue;
+    const kept = project(item, field, path, repos);
+    if (kept !== undefined) out[k] = kept;
+  }
+  return out;
+}
+const article = (kind: Kind) =>
+  ({
+    id: "an ID of at most 200 characters on one line",
+    time: "a time",
+    number: "a number",
+    boolean: "a boolean",
+    login: "a GitHub login",
+    url: "a URL into the tracker or a destination",
+    drop: "stored",
+  })[kind];
+/** Returns the stored form of a record, or throws StoredField naming the
+ * first field that is not on the allowlist. */
+export function storable<T>(
+  record: T,
+  shape: Shape,
+  tracker: string,
+  at = "",
+): T {
+  const repos = repositories(record, new Set([tracker.toLowerCase()]));
+  return project(record, shape, at, repos) as T;
+}

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Approval } from "./source.ts";
 import type { Destination } from "./policy.ts";
 import type { CheckEvidence, GitHub, RepairSource } from "./github.ts";
+import { epicShape, storable, taskShape } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
 export interface Evidence {
   task: string;
@@ -16,6 +17,8 @@ export interface Evidence {
   /** The shadow repository and branch a final integration PR came from. */
   source?: string;
 }
+// IS3.2: title, acceptance and feedback are task text. A state comment
+// leaves them out, and a pass refills them from the approved plan.
 export interface Assignment {
   epic: string;
   task: string;
@@ -37,6 +40,18 @@ export interface Assignment {
   issue: number;
   specIssue: number;
 }
+// IS3.2: finding and detail are text for the worker and the status row. A
+// state comment leaves them out, so a repair is matched by its key.
+export interface Repair {
+  key: string;
+  finding?: string;
+  sources?: RepairSource[];
+  head: string;
+  at: string;
+  attempt: string;
+  sent?: boolean;
+  detail?: string;
+}
 /** A request to run one lens on one task PR head. */
 export interface LensReview {
   id: string; // <task>/<lens>/<head>
@@ -56,21 +71,12 @@ export interface Attempt {
   requested?: string;
   ack?: string;
   run?: string;
-  providerDetail?: string;
   providerWait?: "running" | "human";
   publishRequests?: Record<string, string>;
   published?: { number: number; repo: string; branch: string; head: string };
   retries?: number;
-  repairs?: Record<string, NonNullable<Attempt["repair"]>>;
-  repair?: {
-    finding: string;
-    sources?: RepairSource[];
-    head: string;
-    at: string;
-    attempt: string;
-    sent?: boolean;
-    detail?: string;
-  };
+  repairs?: Record<string, Repair>;
+  repair?: Repair;
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
 }
@@ -78,8 +84,6 @@ export interface Phase {
   kind: string;
   since: string;
   prWaitSince?: string;
-  owner: string;
-  next: string;
   head?: string;
   last: string;
 }
@@ -293,14 +297,30 @@ export class Ledger {
   // D2: reread each comment before replacing it. A changed or newly posted
   // comment means another pass wrote first.
   save(before: Snapshot, state: Journal, _base?: string): Snapshot {
+    // IS3.3: every comment body is checked before the first GitHub call.
+    const tasks: Journal["tasks"] = Object.create(null),
+      bodies: [string, number, string][] = [];
+    for (const [id, t] of Object.entries(state.tasks)) {
+      const kept = storable(t, taskShape, this.repo, `tasks.${id}`);
+      if (!t.issue) {
+        tasks[id] = kept;
+        continue;
+      }
+      const { body, state: shed } = taskComment(this.epic, id, kept);
+      bodies.push([`task:${id}`, t.issue, body]);
+      tasks[id] = shed;
+    }
+    const saved: Journal = {
+      ...storable({ ...state, tasks: {} }, epicShape, this.repo),
+      tasks,
+    };
     const issue = state.specIssues[this.epic]?.number ?? this.specIssue();
     // Until the spec issue exists there is nowhere to keep state.
-    if (!issue) return { sha: null, state, comments: {} };
+    if (!issue) return { sha: null, state: saved, comments: {} };
     this.issue = issue;
     const path = `repos/${this.repo}/issues`,
       prior = before.comments ?? {},
-      comments = { ...prior },
-      saved: Journal = { ...state, tasks: Object.create(null) };
+      comments = { ...prior };
     const write = (key: string, on: number, text: string) => {
       // Compare what GitHub will hold, so an unchanged record is not rewritten.
       const body = fromBot(text),
@@ -321,16 +341,8 @@ export class Ledger {
     };
     // Task comments go first, so the epic comment never names a task issue
     // before that issue holds the task's state.
-    for (const [id, t] of Object.entries(state.tasks)) {
-      if (!t.issue) {
-        saved.tasks[id] = t;
-        continue;
-      }
-      const { body, state: kept } = taskComment(this.epic, id, t);
-      write(`task:${id}`, t.issue, body);
-      saved.tasks[id] = kept;
-    }
-    write("epic", issue, epicComment(state));
+    bodies.push(["epic", issue, epicComment(saved)]);
+    for (const [key, on, body] of bodies) write(key, on, body);
     return { sha: fingerprint(comments), state: saved, comments };
   }
 }

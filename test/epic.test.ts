@@ -30,6 +30,7 @@ import {
 } from "../src/state.ts";
 import { heartbeat, performance, performanceNotices } from "../src/health.ts";
 import type { Destination } from "../src/policy.ts";
+import { StoredField } from "../src/stored.ts";
 
 const slug = "test/sdk",
   now = "2026-01-01T12:00:00.000Z";
@@ -308,7 +309,7 @@ function setup(spec: SpecFolder = folder) {
 function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   return {
     number: 11,
-    url: "https://example.invalid/pull/11",
+    url: `https://github.com/${slug}/pull/11`,
     head: "head-" + id,
     created: now,
     merged: null,
@@ -478,7 +479,7 @@ test("a second harness recovers an issue, respects the active claim and releases
   c.manual.release = {
     task: "release",
     repository: slug,
-    url: "proof",
+    url: `https://github.com/${slug}/pull/12`,
     head: "sign",
     commit: "sign",
     at: "2025-12-31T12:00:00Z",
@@ -859,7 +860,7 @@ test("an oversized task state drops old wait history and keeps claims, attempts 
     repository: slug,
     head: "head-design",
     commit: "landed",
-    url: "pr",
+    url: `https://github.com/${slug}/pull/12`,
     at: now,
   };
   c.ledger.save(snap, state, "base");
@@ -872,6 +873,76 @@ test("an oversized task state drops old wait history and keeps claims, attempts 
   assert.deepEqual(kept.attempt, design.attempt);
   assert.deepEqual(kept.finished, design.finished);
   assert.deepEqual(kept.incidents, design.incidents);
+});
+test("a runner detail, an error message and a task title never reach a state comment, and status still shows the detail", () => {
+  const { c, hub } = setup();
+  delete c.session;
+  const detail = "Waiting on the mapping review in the private channel.",
+    lookups: string[] = [];
+  c.worker = {
+    call(operation, assignment, run) {
+      if (operation === "lookup") lookups.push(run!);
+      return { state: "accepted", id: `run-${assignment.task}`, detail };
+    },
+  };
+  const first = runPass(c, true);
+  assert.equal(first.rows[0].phase.next, detail);
+  const observe = hub.observe;
+  hub.observe = () => {
+    throw Error("Token leak in a GitHub error");
+  };
+  const failed = runPass(c, true);
+  assert.equal(failed.rows[0].phase.kind, "configuration");
+  assert.equal(failed.rows[0].phase.next, "Token leak in a GitHub error");
+  hub.observe = observe;
+  const title = c.plan.tasks.find((t) => t.id === "design")!.title;
+  assert.ok(hub.stateComments().length);
+  for (const { body } of hub.stateComments()) {
+    assert.doesNotMatch(body, /private channel|Token leak|Review the mapping/);
+    assert.ok(!body.includes(title));
+  }
+  lookups.length = 0;
+  const status = runPass(c, false);
+  assert.equal(status.rows[0].phase.next, detail);
+  assert.deepEqual(lookups, ["run-design"]);
+  assert.equal(status.assignments.length, 0);
+});
+test("a write with a disallowed field fails before any GitHub call and the pass names the field", () => {
+  const { c, hub } = setup();
+  delete c.session;
+  c.worker = {
+    call: () => ({ state: "accepted", id: "run-1\nThe runner wrote prose." }),
+  };
+  const writes = hub.writes,
+    report = runPass(c, true),
+    refused = report.waits.find((w) => w.phase.kind === "configuration");
+  assert.equal(refused?.task, "tasks.design.attempt.run");
+  assert.match(refused!.phase.next, /tasks\.design\.attempt\.run/);
+  assert.equal(refused!.notice, "configuration");
+  assert.equal(report.done, false);
+  assert.equal(c.ledger.read().state.tasks.design.attempt?.run, undefined);
+  assert.ok(hub.writes > writes);
+  const snap = c.ledger.read(),
+    after = hub.comments.map((n) => n.body);
+  const offline = () => {
+    throw Error("GitHub was called");
+  };
+  hub.api = offline;
+  hub.list = offline;
+  hub.trackingIssue = offline;
+  assert.throws(
+    () =>
+      c.ledger.save(
+        snap,
+        { ...snap.state, note: "free text" } as typeof snap.state,
+        "base",
+      ),
+    (e: unknown) => e instanceof StoredField && e.field === "note",
+  );
+  assert.deepEqual(
+    hub.comments.map((n) => n.body),
+    after,
+  );
 });
 test("one failed repair opens one incident and read-only passes leave Git untouched", () => {
   const { c, hub } = setup();
@@ -1282,7 +1353,7 @@ test("a failed lens sends the task to repair with the review link", () => {
     kind: "check" as const,
     name: "avoozl/lens/correctness",
     head: "head-design",
-    url: "https://example.invalid/pull/11#pullrequestreview-9",
+    url: `https://github.com/${slug}/pull/11#pullrequestreview-9`,
   };
   hub.pulls.set(
     branch("design"),
@@ -1327,7 +1398,7 @@ test("advance requests a lens review once the other checks pass, never for a dra
     task: "design",
     lens: "correctness",
     brief: "Check the mapping is correct.\n",
-    pullUrl: "https://example.invalid/pull/11",
+    pullUrl: `https://github.com/${slug}/pull/11`,
     head: "head-design",
     writer: { login: "driver", session: "one" },
   };
@@ -1813,7 +1884,7 @@ test("final integration retains the first merge during a partial multi-repositor
       head: "task-" + key,
       repository: dest.repository,
       commit: "merged-" + key,
-      url: "url",
+      url: `https://github.com/${slug}/pull/12`,
       at: now,
     };
     done.set(key, proof);
@@ -1893,7 +1964,7 @@ test("an integration names its final repository, whose checks and reviews govern
     head: "task-design",
     repository: "team/sdk-next",
     commit: "merged-design",
-    url: "url",
+    url: `https://github.com/${slug}/pull/12`,
     at: now,
   };
   state.tasks = {
@@ -2396,7 +2467,7 @@ function comparableLandings() {
         repository: slug,
         head: id,
         commit: id,
-        url: "pr",
+        url: `https://github.com/${slug}/pull/12`,
         at: atMinute(start + 40),
       },
       history:
