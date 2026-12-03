@@ -44,7 +44,8 @@ export interface Assignment {
   generation?: number;
   start: string;
   attempt: string;
-  issue: number;
+  /** The task's own issue, only for a task saved before IS1. */
+  issue?: number;
   specIssue: number;
 }
 // IS3.2: finding and detail are text for the worker and the status row. A
@@ -166,7 +167,8 @@ export interface Journal {
 export interface Snapshot {
   sha: string | null;
   state: Journal;
-  comments?: Record<string, { id: number; body: string }>;
+  /** Each state comment by key, with the issue a spec's comment is on. */
+  comments?: Record<string, { id: number; body: string; issue?: number }>;
   /** CS8.2: each issue's comments as the read found them, by issue number. */
   threads?: Record<number, Comment[]>;
 }
@@ -202,12 +204,24 @@ export function parseState<T>(body: string, name = "state"): T | undefined {
   }
 }
 type EpicRecord = Journal;
+/** IS1.2: a state comment on a spec issue holds some of the spec's tasks. */
+interface SpecRecord {
+  version: 1;
+  epic: string;
+  spec: string;
+  tasks: Record<string, TaskState>;
+}
+/** A task state kept on its own task issue before IS1. */
 interface TaskRecord {
   version: 1;
   epic: string;
   task: string;
   state: TaskState;
 }
+type Record1 = EpicRecord | SpecRecord | TaskRecord;
+const isSpec = (r: Record1): r is SpecRecord => "spec" in r;
+const isEpic = (r: Record1) => !("spec" in r) && !("task" in r);
+const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 function epicSummary(state: Journal) {
   const tasks = Object.values(state.tasks),
     landed = tasks.filter((t) => t.finished).length,
@@ -215,40 +229,53 @@ function epicSummary(state: Journal) {
     flags = [state.paused && "paused", state.completed && "completed"];
   return [
     `**Avoozl state** for epic \`${state.epic}\`: ${[`${tasks.length} tasks`, `${landed} landed`, `${claimed} claimed`, ...flags.filter(Boolean)].join(", ")}.`,
-    "Avoozl edits this comment. Each task issue holds its own task state.",
+    "Avoozl edits this comment. Task states are in the state comments on each spec issue.",
   ].join("\n");
 }
-function taskSummary(task: string, t: TaskState) {
+function taskLine(task: string, t: TaskState) {
   const parts = [`phase \`${t.phase?.kind ?? "none"}\``];
   if (t.attempt) parts.push(`attempt \`${t.attempt.assignment.attempt}\``);
   if (t.finished) parts.push(`landed ${t.finished.commit}`);
-  return [
-    `**Avoozl state** for task \`${task}\`: ${parts.join(", ")}.`,
-    "Avoozl edits this comment.",
-  ].join("\n");
+  return `- \`${task}\`: ${parts.join(", ")}`;
 }
-// IS1.4: an oversized task comment sheds its oldest wait history first and
-// never drops its claim, attempts or verified landing.
-export function taskComment(epic: string, task: string, state: TaskState) {
+// IS1.4: a readable summary, then the state in an HTML comment.
+export function specComment(
+  epic: string,
+  spec: string,
+  tasks: Record<string, TaskState>,
+) {
+  const ids = Object.keys(tasks).sort(byId),
+    record: SpecRecord = {
+      version: 1,
+      epic,
+      spec,
+      tasks: Object.fromEntries(ids.map((id) => [id, tasks[id]])),
+    };
+  return fromBot(
+    [
+      `**Avoozl state** for spec \`${spec}\`:`,
+      ...ids.map((id) => taskLine(id, tasks[id])),
+      "",
+      "Avoozl edits this comment.",
+      "",
+      stateBlock(record),
+    ].join("\n"),
+  );
+}
+// IS1.3: a task state that alone would pass the limit sheds its oldest wait
+// history first, and never its claim, attempts or verified landing.
+function fit(epic: string, spec: string, task: string, state: TaskState) {
   let kept = state;
-  for (;;) {
-    const record: TaskRecord = { version: 1, epic, task, state: kept },
-      body = `${taskSummary(task, kept)}\n\n${stateBlock(record)}`;
-    if (body.length <= stateLimit) return { body, state: kept };
+  while (specComment(epic, spec, { [task]: kept }).length > stateLimit) {
     const history = kept.history ?? [];
     if (!history.length)
       throw Error(`State for task ${task} exceeds ${stateLimit} characters.`);
-    kept = {
-      ...kept,
-      history: history.slice(Math.ceil(history.length / 10)),
-    };
+    kept = { ...kept, history: history.slice(Math.ceil(history.length / 10)) };
   }
+  return kept;
 }
 export function epicComment(state: Journal) {
-  const tasks: Journal["tasks"] = {};
-  for (const [id, t] of Object.entries(state.tasks))
-    tasks[id] = t.issue ? { issue: t.issue } : t;
-  const record: EpicRecord = { ...state, tasks },
+  const record: EpicRecord = { ...state, tasks: {} },
     body = `${epicSummary(state)}\n\n${stateBlock(record)}`;
   if (body.length > stateLimit)
     throw Error(
@@ -268,8 +295,17 @@ const fingerprint = (comments: NonNullable<Snapshot["comments"]>) =>
         )
         .digest("hex")
     : null;
-// IS1: an epic keeps its state in one comment on its spec issue and one
-// comment on each task issue. No branch or ref holds it.
+/** The state comments of one spec, in comment order, as a save lays them out. */
+interface Group {
+  key?: string;
+  id?: number;
+  issue: number;
+  first?: string;
+  tasks: string[];
+}
+// IS1, D1, D2: the epic's state is one comment on the root spec issue, and
+// each spec's task states are packed in task ID order into state comments on
+// that spec's issue. No branch, ref or task issue holds it.
 export class Ledger {
   hub: GitHub;
   repo: string;
@@ -287,23 +323,21 @@ export class Ledger {
       this.writers.set(login, this.hub.writer(this.repo, login));
     return this.writers.get(login)!;
   }
-  private find(issue: number, key: string) {
+  /** This epic's state comments on an issue, oldest first. */
+  private scan(issue: number) {
     const comments = this.hub
       .list<Comment>(`repos/${this.repo}/issues/${issue}/comments`)
       .sort((a, b) => a.id - b.id);
     this.threads[issue] = comments;
+    const found: { comment: Comment; record: Record1 }[] = [];
     for (const comment of comments) {
       if (!comment.body.includes(open) || !this.trusted(comment.user.login))
         continue;
-      const record = parseState<EpicRecord | TaskRecord>(comment.body);
-      if (
-        record?.version === 1 &&
-        record.epic === this.epic &&
-        ("task" in record ? `task:${record.task}` : "epic") === key
-      )
-        return { comment, record };
+      const record = parseState<Record1>(comment.body);
+      if (record?.version === 1 && record.epic === this.epic)
+        found.push({ comment, record });
     }
-    return undefined;
+    return found;
   }
   private specIssue() {
     this.issue ??= this.hub.trackingIssue(
@@ -323,7 +357,8 @@ export class Ledger {
       },
       comments: NonNullable<Snapshot["comments"]> = {},
       issue = this.specIssue(),
-      epic = issue ? this.find(issue, "epic") : undefined;
+      root = issue ? this.scan(issue) : [],
+      epic = root.find((f) => isEpic(f.record));
     if (!epic)
       return { sha: null, state, comments, threads: { ...this.threads } };
     const record = epic.record as EpicRecord;
@@ -334,16 +369,46 @@ export class Ledger {
       specIssues: Object.assign(Object.create(null), record.specIssues),
       tasks: Object.create(null),
     });
+    const issues = [
+        ...new Set([
+          issue!,
+          ...Object.values(record.specIssues).flatMap((s) =>
+            s.number ? [s.number] : [],
+          ),
+        ]),
+      ],
+      legacy = Object.entries(record.tasks ?? {});
     this.hub.prefetch(
-      Object.values(record.tasks).flatMap((t) =>
-        t.issue ? [`repos/${this.repo}/issues/${t.issue}/comments`] : [],
-      ),
+      [
+        ...issues.slice(1),
+        ...legacy.flatMap(([, t]) => (t.issue ? [t.issue] : [])),
+      ].map((n) => `repos/${this.repo}/issues/${n}/comments`),
     );
-    for (const [id, t] of Object.entries(record.tasks)) {
-      const key = `task:${id}`,
-        found = t.issue ? this.find(t.issue, key) : undefined;
+    for (const n of issues)
+      for (const { comment, record: r } of n === issue ? root : this.scan(n)) {
+        if (!isSpec(r) || !r.tasks || typeof r.tasks !== "object") continue;
+        comments[`spec:${comment.id}`] = {
+          id: comment.id,
+          body: comment.body,
+          issue: n,
+        };
+        for (const [id, t] of Object.entries(r.tasks))
+          if (!(id in state.tasks)) state.tasks[id] = t;
+      }
+    // An epic saved before IS1 names each task's issue, or holds the task's
+    // state itself. Its first save here moves them onto the spec issues.
+    for (const [id, t] of legacy) {
+      if (id in state.tasks) continue;
+      const found = t.issue
+        ? this.scan(t.issue).find(
+            (f) => "task" in f.record && f.record.task === id,
+          )
+        : undefined;
       if (found)
-        comments[key] = { id: found.comment.id, body: found.comment.body };
+        comments[`task:${id}`] = {
+          id: found.comment.id,
+          body: found.comment.body,
+        };
       state.tasks[id] = found
         ? { ...(found.record as TaskRecord).state, issue: t.issue }
         : t;
@@ -356,54 +421,136 @@ export class Ledger {
     };
   }
   // D2: reread each comment before replacing it. A changed or newly posted
-  // comment means another pass wrote first.
-  save(before: Snapshot, state: Journal, _base?: string): Snapshot {
+  // comment means another pass wrote first. `specs` names each task's spec;
+  // a task it doesn't name stays where it is.
+  save(
+    before: Snapshot,
+    state: Journal,
+    _base?: string,
+    specs: Record<string, string> = {},
+  ): Snapshot {
     // IS3.3: every comment body is checked before the first GitHub call.
-    const tasks: Journal["tasks"] = Object.create(null),
-      bodies: [string, number, string][] = [];
-    for (const [id, t] of Object.entries(state.tasks)) {
-      const kept = storable(t, taskShape, this.repo, `tasks.${id}`);
-      if (!t.issue) {
-        tasks[id] = kept;
-        continue;
-      }
-      const { body, state: shed } = taskComment(this.epic, id, kept);
-      bodies.push([`task:${id}`, t.issue, body]);
-      tasks[id] = shed;
-    }
-    const saved: Journal = {
-      ...storable({ ...state, tasks: {} }, epicShape, this.repo),
-      tasks,
-    };
+    const kept: Journal["tasks"] = Object.create(null);
+    for (const [id, t] of Object.entries(state.tasks))
+      kept[id] = storable(t, taskShape, this.repo, `tasks.${id}`);
+    const epicPart = storable({ ...state, tasks: {} }, epicShape, this.repo);
     const issue = state.specIssues[this.epic]?.number ?? this.specIssue();
     // Until the spec issue exists there is nowhere to keep state.
-    if (!issue) return { sha: null, state: saved, comments: {} };
+    if (!issue)
+      return { sha: null, state: { ...epicPart, tasks: kept }, comments: {} };
     this.issue = issue;
-    const path = `repos/${this.repo}/issues`,
-      prior = before.comments ?? {},
-      comments = { ...prior };
-    const write = (key: string, on: number, text: string) => {
-      // Compare what GitHub will hold, so an unchanged record is not rewritten.
-      const body = fromBot(text),
-        old = prior[key];
-      if (old?.body === body) return;
-      if (old) {
-        const live = this.hub.api<Comment>(`${path}/comments/${old.id}`);
-        if (live.body !== old.body) throw new Contention();
-        this.hub.api(`${path}/comments/${old.id}`, "PATCH", { body });
-        comments[key] = { id: old.id, body };
-        return;
+    const prior = before.comments ?? {},
+      home = (spec: string) => state.specIssues[spec]?.number ?? issue,
+      groups = new Map<string, Group[]>(),
+      placed = new Map<string, string>(),
+      gone: Group[] = [];
+    for (const [key, c] of Object.entries(prior)) {
+      const r = key.startsWith("spec:") && parseState<SpecRecord>(c.body);
+      if (!r) continue;
+      const ids = Object.keys(r.tasks).sort(byId),
+        g = { key, id: c.id, issue: c.issue!, first: ids[0], tasks: ids };
+      // A spec whose issue opened later moves its tasks there.
+      if (g.issue !== home(r.spec)) {
+        gone.push(g);
+        continue;
       }
-      if (this.find(on, key)) throw new Contention();
+      if (!groups.has(r.spec)) groups.set(r.spec, []);
+      groups.get(r.spec)!.push(g);
+      for (const id of ids) placed.set(id, r.spec);
+    }
+    for (const gs of groups.values()) gs.sort((a, b) => a.id! - b.id!);
+    const specOf = (id: string) =>
+      specs[id] ??
+      placed.get(id) ??
+      kept[id].attempt?.assignment.spec ??
+      this.epic;
+    const tasks: Journal["tasks"] = Object.create(null);
+    for (const id of Object.keys(kept).sort(byId)) {
+      const spec = specOf(id);
+      tasks[id] = fit(this.epic, spec, id, kept[id]);
+      if (!groups.has(spec)) groups.set(spec, []);
+      const gs = groups.get(spec)!;
+      if (gs.some((g) => g.tasks.includes(id))) continue;
+      // A new task joins the comment whose ID range covers it.
+      const g =
+        gs.findLast((g) => g.first !== undefined && g.first <= id) ??
+        gs[0] ??
+        (gs[0] = { issue: home(spec), tasks: [] });
+      g.tasks.push(id);
+    }
+    const body = (spec: string, ids: string[]) =>
+      specComment(
+        this.epic,
+        spec,
+        Object.fromEntries(ids.map((id) => [id, tasks[id]])),
+      );
+    // IS1.3: a full comment passes its last tasks on, so a new comment
+    // starts only when the last one is full.
+    for (const [spec, gs] of groups)
+      for (let k = 0; k < gs.length; k++) {
+        const g = gs[k];
+        g.tasks = g.tasks
+          .filter((id) => id in tasks && specOf(id) === spec)
+          .sort(byId);
+        while (g.tasks.length > 1 && body(spec, g.tasks).length > stateLimit)
+          (gs[k + 1] ??= { issue: g.issue, tasks: [] }).tasks.unshift(
+            g.tasks.pop()!,
+          );
+      }
+    const path = `repos/${this.repo}/issues`,
+      comments: NonNullable<Snapshot["comments"]> = {};
+    if (prior.epic) comments.epic = prior.epic;
+    const known = new Set(Object.values(prior).map((c) => c.id));
+    const live = (id: number, body: string) => {
+      if (this.hub.api<Comment>(`${path}/comments/${id}`).body !== body)
+        throw new Contention();
+    };
+    const write = (
+      key: string | undefined,
+      on: number,
+      text: string,
+      fresh: () => boolean,
+    ) => {
+      const body = fromBot(text),
+        old = key ? prior[key] : undefined;
+      if (old?.body === body) return old;
+      if (old) {
+        live(old.id, old.body);
+        this.hub.api(`${path}/comments/${old.id}`, "PATCH", { body });
+        return { ...old, body };
+      }
+      if (!fresh()) throw new Contention();
       const made = this.hub.api<Comment>(`${path}/${on}/comments`, "POST", {
         body,
       });
-      comments[key] = { id: made.id, body };
+      known.add(made.id);
+      return { id: made.id, body, issue: on };
     };
-    // Task comments go first, so the epic comment never names a task issue
-    // before that issue holds the task's state.
-    bodies.push(["epic", issue, epicComment(saved)]);
-    for (const [key, on, body] of bodies) write(key, on, body);
+    for (const [spec, gs] of groups)
+      for (const g of gs) {
+        if (!g.tasks.length) {
+          if (g.key) gone.push(g);
+          continue;
+        }
+        const c = write(g.key, g.issue, body(spec, g.tasks), () =>
+          this.scan(g.issue).every(
+            (f) =>
+              !isSpec(f.record) ||
+              f.record.spec !== spec ||
+              known.has(f.comment.id),
+          ),
+        );
+        comments[`spec:${c.id}`] = c;
+      }
+    // A comment left with no tasks goes once its tasks are kept elsewhere.
+    for (const g of gone) {
+      live(g.id!, prior[g.key!].body);
+      this.hub.deleteComment(this.repo, g.id!);
+    }
+    const saved: Journal = { ...epicPart, tasks };
+    comments.epic = write("epic", issue, epicComment(saved), () =>
+      this.scan(issue).every((f) => !isEpic(f.record)),
+    );
     return { sha: fingerprint(comments), state: saved, comments };
   }
 }

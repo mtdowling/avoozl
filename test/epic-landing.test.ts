@@ -43,11 +43,7 @@ test("a build improvement waits for spec approval and independent review, then l
       (i) => i.spec === assignment.spec && i.number === assignment.specIssue,
     ),
   );
-  assert.ok(
-    active.trackingIssues.some(
-      (i) => i.task === task && i.number === assignment.issue,
-    ),
-  );
+  assert.ok(!active.trackingIssues.some((i) => i.task));
   const invalid = {
     ...c,
     plan: {

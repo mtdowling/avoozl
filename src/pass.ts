@@ -282,11 +282,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
     state: Journal = structuredClone(snap.state);
   let saveError: unknown,
     stored = JSON.stringify(snap.state);
+  // IS1.2: each task's state lives on its own spec's issue.
+  const specs = Object.fromEntries(plan.tasks.map((t) => [t.id, t.spec]));
   const flush = () => {
     try {
       const next = JSON.stringify(state);
       if (next === stored) return;
-      snap = c.ledger.save(snap, state, c.tip);
+      snap = c.ledger.save(snap, state, c.tip, specs);
       stored = next;
     } catch (e) {
       saveError = e;
@@ -1037,39 +1039,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         continue;
       }
-      const key = marker("task", `${plan.name}/${t.spec}/${t.id}`);
-      const ticket = hub.trackingIssue(repo, key, rec.issue);
-      if (ticket) rec.issue = ticket.number;
-      // Task issues opened before parents were set at create get one link.
-      if (canWrite && ticket?.id && ticket.parent_issue_url === null) {
-        hub.linkSubIssue(repo, issue.number, ticket.id);
-        report.actions.push(
-          `Linked task issue #${ticket.number} to #${issue.number}`,
-        );
-      }
-      if (!rec.issue) {
-        if (!canWrite || rec.issueIntent) {
-          row(
-            rec.issueIntent ? "dispatch-unknown" : "ready",
-            driver,
-            "Look up the task issue before creating or retrying it.",
-            undefined,
-            rec.issueIntent ?? rec.ready,
-          );
-          continue;
-        }
-        rec.issueIntent = now;
-        flush();
-        const result = hub.openSubIssue(
-          repo,
-          issue,
-          t.title,
-          `${key}\n\nPart of #${issue.number}.\nApproved at ${c.approvals[t.spec]!.sha}.\n\n${t.acceptance.map((v) => `- ${v}`).join("\n")}`,
-        );
-        rec.issue = result.number;
-        report.actions.push(`Opened task issue #${result.number}`);
-        flush();
-      }
       const assign = (
         over: Pick<
           Assignment,
@@ -1091,7 +1060,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         destination: dest,
         ...over,
         attempt: attemptId(),
-        issue: rec.issue!,
+        // IS1.1: only a task saved before IS1 has an issue of its own.
+        ...(rec.issue ? { issue: rec.issue } : {}),
         specIssue: issue.number,
       });
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
@@ -1728,11 +1698,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         rec.finished = evidence;
         if (canWrite) {
           flush();
-          hub.updateIssue(repo, rec.issue, {
-            state: "closed",
-            state_reason: "completed",
-          });
-          rec.issueClosed = true;
+          if (rec.issue) {
+            hub.updateIssue(repo, rec.issue, {
+              state: "closed",
+              state_reason: "completed",
+            });
+            rec.issueClosed = true;
+          }
           report.actions.push(`Verified ${pull.url}`);
         }
         row("done", driver, "Verified merge.", pull.head, pull.merged);

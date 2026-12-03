@@ -61,11 +61,11 @@ test("a second harness recovers an issue, respects the active claim and releases
     first.assignments.map((a) => a.task),
     ["design"],
   );
-  assert.equal(hub.tickets.length, 2);
+  // IS1.1: the spec issue is the epic's only issue.
+  assert.equal(hub.tickets.length, 1);
   assert.equal(first.publication?.authorized, false);
   const other = { ...c, session: "two" };
   assert.deepEqual(runPass(other, true).assignments, []);
-  hub.tickets[1].state = "closed";
   assert.equal(runPass(other, false).rows[1].phase.kind, "prerequisites");
   hub.pulls.set(
     branch("design"),
@@ -687,7 +687,11 @@ test("a paused local session releases the recorded lease and the next owner resu
   // on the spec issue.
   assert.equal(next.generation, 2);
   assert.equal(next.lease, undefined);
-  assert.equal(hub.claimComments(next.issue).length, 0);
+  assert.equal(next.issue, undefined);
+  assert.equal(
+    hub.claimComments().length,
+    hub.claimComments(next.specIssue).length,
+  );
   assert.deepEqual(
     hub
       .claimComments(next.specIssue)
@@ -906,7 +910,10 @@ test("two sessions claiming one task at once leave one claim comment on the spec
   );
   const lost = claimTask(hub, slug, rival, "driver", "two");
   assert.ok("holder" in lost && lost.holder.attempt === mine.attempt);
-  assert.equal(hub.claimComments(mine.issue).length, 0);
+  assert.equal(
+    hub.claimComments().length,
+    hub.claimComments(mine.specIssue).length,
+  );
   assert.deepEqual(
     hub.claimComments(mine.specIssue).map((m) => parseState(m.body, "claim")),
     [
@@ -1001,15 +1008,22 @@ test("a claim posted on the task issue before IS5 still holds and lands", () => 
   const { c, hub } = setup();
   c.policy = { ...settings, tasks: {} };
   const [work] = runPass(c, true).assignments;
-  // Rewrite the claim into its pre-IS5 form: on the task issue, no task.
+  // Rewrite the claim into its pre-IS5 form: on a task issue saved before
+  // IS1, with no task.
+  const legacy = hub.openIssue(slug, "Old task issue", "", []).number,
+    snap = c.ledger.read(),
+    saved = structuredClone(snap.state);
+  saved.tasks[work.task].issue = legacy;
+  saved.tasks[work.task].attempt!.assignment.issue = legacy;
+  c.ledger.save(snap, saved, "base");
   const claim = hub.claimComments(work.specIssue)[0];
-  claim.issue = work.issue;
+  claim.issue = legacy;
   claim.body = claim.body.replace(/"task":"[^"]*",/, "");
   const pr = pull(work.task);
   hub.pulls.set(work.branch, pr);
   const land = { ...c, land: work.task };
   const rival = hub.post(
-    work.issue,
+    legacy,
     `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
   );
   // A spec issue claim for another task never counts for this one.

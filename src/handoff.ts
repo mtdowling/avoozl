@@ -8,7 +8,8 @@ export function handoff(
   mode: "inspect" | "pause" | "resume" | "release",
 ) {
   const snapshot = c.ledger.read(),
-    state = structuredClone(snapshot.state);
+    state = structuredClone(snapshot.state),
+    specs = Object.fromEntries(c.plan.tasks.map((t) => [t.id, t.spec]));
   if (mode !== "inspect") authorize(c);
   if (mode === "pause") {
     state.paused = true;
@@ -17,7 +18,7 @@ export function handoff(
       ...Object.values(state.finalWaits ?? {}),
     ])
       if (p) delete p.prWaitSince;
-    c.ledger.save(snapshot, state, c.tip);
+    c.ledger.save(snapshot, state, c.tip, specs);
   }
   if (mode === "release" && (!state.paused || !c.session))
     throw Error("Pause the epic and specify the releasing session.");
@@ -138,7 +139,7 @@ export function handoff(
       )
         delete state.tasks[t.task].attempt;
     state.paused = false;
-    c.ledger.save(snapshot, state, c.tip);
+    c.ledger.save(snapshot, state, c.tip, specs);
   }
   return { epic: c.plan.name, paused: state.paused ?? false, issues, tasks };
 }

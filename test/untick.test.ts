@@ -62,8 +62,7 @@ test("a box unticked after its landing reopens the task once", () => {
   );
   const { state } = c.ledger.read();
   assert.equal(state.tasks.design.finished, undefined);
-  assert.equal(state.tasks.design.issueClosed, undefined);
-  assert.equal(hub.tickets[state.tasks.design.issue! - 1].state, "open");
+  assert.equal(state.tasks.design.issue, undefined);
   // The old claim's merged PR does not bring the landing back.
   const again = runPass(c, true);
   assert.notEqual(design(again).phase.kind, "done");

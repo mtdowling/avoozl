@@ -265,24 +265,6 @@ export class Forge extends GitHub {
     return t;
   }
   issueWrites: string[] = [];
-  override openSubIssue(
-    repo: string,
-    parent: Ticket,
-    title: string,
-    body: string,
-  ) {
-    const t = this.openIssue(repo, title, body, []);
-    Object.assign(t, {
-      id: t.number + 1000,
-      parent_issue_url: `issues/${parent.number}`,
-    });
-    this.issueWrites.push(`create #${t.number} parent #${parent.number}`);
-    return { number: t.number, id: t.number + 1000, html_url: t.html_url };
-  }
-  override linkSubIssue(_repo: string, parent: number, child: number) {
-    this.tickets[child - 1001].parent_issue_url = `issues/${parent}`;
-    this.issueWrites.push(`link #${child - 1000} parent #${parent}`);
-  }
   override updateIssue(
     _repo: string,
     id: number,
