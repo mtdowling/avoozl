@@ -154,14 +154,20 @@ including event wakes and status retries. Resume with the same cursors.
    session owns, have its worker update the existing PR against its
    destination base and rerun checks. This phase can arrive without an
    assignment. Advance again after the worker pushes.
-3. Default to review. For "land this task when green", carry `--land TASK`
+3. For each entry in `reviews`, start a new subagent to follow **Review one
+   lens**. Never give the entry to the task's writer or to the agent named
+   by its `writer` login and session. Keep the entry `id` with that
+   reviewer. A later pass can return the same `id` while it works. Check
+   on that reviewer before dispatching again. A `changes` verdict comes
+   back as `repair` for the writer.
+4. Default to review. For "land this task when green", carry `--land TASK`
    on subsequent passes. For "land all routine work", carry `--land '*'`.
    Honor required reviews and manual gates. Keep other work moving while
    a person decides.
-4. Read `waits` for final integration and progress PRs. Inspect the existing
+5. Read `waits` for final integration and progress PRs. Inspect the existing
    run or PR for `dispatch-unknown`. Honor a `paused` row. After a CLI
    error, read status before retrying with the same session.
-5. When `done` is `true`, report the verified PRs and merge commits for
+6. When `done` is `true`, report the verified PRs and merge commits for
    that epic. Continue any separate fix the user asked you to land.
    For unfinished work, schedule the next pass at the earliest `phase.until`
    among unfinished rows and final waits. Wake sooner on worker completion,
@@ -231,6 +237,29 @@ including event wakes and status retries. Resume with the same cursors.
   Request the configured reviewers. Return the attempt ID, PR URL and head
   commit, or the blocker and decision needed, to whoever dispatched you.
   Leave further calls to `advance` and landing decisions to the driver.
+
+## Review one lens
+
+- Use the entry's `task`, `lens`, `head`, `pullUrl` and `brief`. If you
+  wrote or repaired this task, return the entry to the driver unreviewed.
+- Mark the review started. Add `--repo OWNER/TRACKER` from an SDK checkout.
+
+  ```sh
+  avoozl review TASK --lens ID --head SHA --start
+  ```
+
+- Read the PR diff at `head` and review it for the brief's focus only.
+  Write findings with file and line references to a body file outside
+  the checkout. Report `approve` when the head meets the brief, otherwise
+  `changes`.
+
+  ```sh
+  avoozl review TASK --lens ID --head SHA --verdict changes --body FILE
+  ```
+
+- If the command says the head moved, stop. The next pass requests the
+  new head. Return the entry `id`, the verdict and the review URL to the
+  driver. Leave edits, merges and further `advance` calls to others.
 
 ## Draft a spec
 

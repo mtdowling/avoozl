@@ -97,7 +97,7 @@ human review in `reviews`.
 - [x] `lens-report` Add the review command [RL3.1, RL3.2]
   - `--start` sets `pending`, and `--verdict` posts a comment review and a
     linked `success` or `failure` status.
-- [ ] `lens-docs` Document lenses and their dispatch [RL1.1, RL2.1] (§D2)
+- [x] `lens-docs` Document lenses and their dispatch [RL1.1, RL2.1] (§D2)
   - The driver skill hands each entry to a new subagent that isn't the
     writer and that runs `avoozl review`.
   - `docs/github-workflow.md` and `docs/external-runner.md` cover lens
