@@ -549,16 +549,80 @@ test("GP5.2-GP5.3: an unseen tag takes the pass's later decision, and a failed l
   assert.equal(r.statuses, 4);
 });
 
-// GP6: the workflows run only reviewed code.
+// GP3.3, GP3.4, GP6.3-GP6.5: the workflows read as the spec says.
 const workflow = (name: string) =>
   readFileSync(
     new URL(`../.github/workflows/${name}`, import.meta.url),
     "utf8",
   );
-test("the gate workflows run only from the default branch and never check out PR code", () => {
-  const caller = workflow("avoozl.yml"),
-    reusable = workflow("avoozl-gate.yml"),
-    hop = workflow("avoozl-hop.yml");
+const caller = workflow("avoozl.yml"),
+  reusable = workflow("avoozl-gate.yml"),
+  hop = workflow("avoozl-hop.yml");
+// The activity types listed under one trigger, in either YAML list form.
+const types = (file: string, event: string): string[] =>
+  (file.split(`\n  ${event}:\n`)[1] ?? "")
+    .split(/\n {2}[a-z_]+:|\npermissions:/)[0]
+    .replace(/^ {4}types:/m, "")
+    .match(/[a-z_]+/g) ?? [];
+
+test("GP3.3: every event that can change the answer reaches the gate", () => {
+  for (const type of [
+    "opened",
+    "reopened",
+    "synchronize",
+    "closed",
+    "ready_for_review",
+    "converted_to_draft",
+    "labeled",
+    "unlabeled",
+  ])
+    assert.ok(types(hop, "pull_request").includes(type), type);
+  assert.deepEqual(types(hop, "pull_request_review"), [
+    "submitted",
+    "edited",
+    "dismissed",
+  ]);
+  assert.match(caller, /workflows: \[Test Avoozl, Avoozl hop]/);
+  assert.match(workflow("test.yml"), /^name: Test Avoozl$/m);
+  assert.deepEqual(types(caller, "issue_comment"), [
+    "created",
+    "edited",
+    "deleted",
+  ]);
+  assert.ok(types(caller, "issues").includes("labeled"));
+  assert.ok(types(caller, "issues").includes("unlabeled"));
+});
+
+test("GP3.4: runs go one at a time with one waiting, and events that can't change a gate start none", () => {
+  // GitHub's default queue keeps one waiting run and never cancels the running one.
+  assert.match(
+    reusable,
+    /concurrency:\n {6}group: avoozl-gate-\$\{\{ github\.repository \}\}\n {4}[a-z]/,
+  );
+  assert.doesNotMatch(reusable + caller, /queue:|cancel-in-progress/);
+  assert.match(caller, /github\.event\.workflow_run\.event != 'push'/);
+  assert.match(caller, /github\.event\.context != 'avoozl\/gate'/);
+  assert.match(caller, /github\.event\.state != 'pending'/);
+  assert.match(
+    caller,
+    /startsWith\(github\.event\.context, 'avoozl\/lens\/'\)/,
+  );
+  assert.match(caller, /vars\.AVOOZL_STATUS_CHECKS/);
+  assert.match(
+    caller,
+    /contains\(github\.event\.issue\.body, '<!-- avoozl-'\)/,
+  );
+  assert.match(
+    caller,
+    /contains\(github\.event\.comment\.body, '<!-- avoozl:'\)/,
+  );
+  assert.match(
+    caller,
+    /contains\(github\.event\.changes\.body\.from, '\/avoozl'\)/,
+  );
+});
+
+test("GP6.3: the caller runs only from the default branch, and PR events hop", () => {
   const triggers = [
     ...caller.split("\njobs:")[0].matchAll(/^ {2}([a-z_]+):/gm),
   ].map((m) => m[1]);
@@ -572,29 +636,55 @@ test("the gate workflows run only from the default branch and never check out PR
     "workflow_run",
   ]);
   assert.match(caller, /push:\n {4}branches: \[main\]\n/);
-  assert.match(caller, /workflows: \[Test Avoozl, Avoozl hop]/);
-  assert.match(workflow("test.yml"), /^name: Test Avoozl$/m);
+  assert.match(caller, /^permissions: \{\}$/m);
   assert.match(caller, /uses: \.\/\.github\/workflows\/avoozl-gate\.yml/);
-  assert.match(reusable, /environment: avoozl-gate/);
-  assert.match(reusable, /ref: \$\{\{ job\.workflow_sha \}\}/);
-  // GP3.4: one group and GitHub's default queue of one waiting run.
-  assert.match(reusable, /group: avoozl-gate-\$\{\{ github\.repository \}\}\n/);
-  assert.doesNotMatch(reusable, /queue:|cancel-in-progress/);
-  assert.match(caller, /github\.event\.context != 'avoozl\/gate'/);
-  assert.match(caller, /github\.event\.state != 'pending'/);
-  assert.match(
-    caller,
-    /contains\(github\.event\.comment\.body, '<!-- avoozl:'\)/,
+  assert.match(caller, /^ {4}secrets: inherit$/m);
+  assert.match(caller, /vars\.AVOOZL_APP_ID != ''/);
+  assert.match(hop, /^name: Avoozl hop$/m);
+  assert.match(hop, /^permissions: \{\}$/m);
+  assert.doesNotMatch(
+    hop,
+    /secrets|environment|uses:|^ {2}pull_request_target:/m,
   );
-  assert.match(reusable, /owner: \$\{\{ github\.repository_owner \}\}/);
+});
+
+test("GP6.4: the privileged job checks out reviewed code, never the PR", () => {
+  assert.match(reusable, /environment: avoozl-gate/);
+  assert.match(reusable, /run: test "\$REF" = "refs\/heads\/\$DEFAULT"/);
+  assert.match(reusable, /ref: \$\{\{ job\.workflow_sha \}\}/);
+  // The tracker checkout names no ref, so it takes the default branch.
+  assert.match(
+    reusable,
+    /repository: \$\{\{ inputs\.tracker \|\| github\.repository \}\}\n(?! {10}ref:)/,
+  );
+  assert.equal(reusable.match(/persist-credentials: false/g)?.length, 2);
   assert.doesNotMatch(
     reusable + caller,
     /head\.sha|head_ref|pull_request\.head|refs\/pull/,
   );
   assert.doesNotMatch(reusable, /run: [^\n]*\$\{\{/);
-  assert.match(hop, /^permissions: \{\}$/m);
-  assert.doesNotMatch(hop, /secrets|environment/);
-  assert.match(hop, /^name: Avoozl hop$/m);
+});
+
+test("GP6.5: the App token names its owner and repositories and only the gate's permissions", () => {
+  assert.match(reusable, /owner: \$\{\{ github\.repository_owner \}\}/);
+  assert.match(
+    reusable,
+    /^ {10}repositories: \$\{\{ github\.event\.repository\.name \}\}/m,
+  );
+  assert.deepEqual(
+    [...reusable.matchAll(/^ {10}permission-([a-z-]+): ([a-z]+)$/gm)].map(
+      (m) => `${m[1]}:${m[2]}`,
+    ),
+    [
+      "statuses:write",
+      "contents:read",
+      "pull-requests:read",
+      "issues:read",
+      "checks:read",
+      "actions:read",
+      "metadata:read",
+    ],
+  );
 });
 
 test("the setup script runs when started through a symlinked path", () => {
