@@ -77,7 +77,8 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    spec issue's marker line and any text outside the checklist.
 4. Unticking a landed task's box on GitHub MUST NOT change its state. The
    next pass MUST tick it again. Unticking its box in the spec file after
-   the landing reopens it, as the GitHub workflow describes.
+   the landing reopens it, and so does an approved revision that changes
+   the task text its claim recorded, as the GitHub workflow describes.
 
 ### Requirement IS5: Claim on the spec issue
 

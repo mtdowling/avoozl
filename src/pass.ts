@@ -787,11 +787,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             assigned!.start,
             attempt!.published,
           )?.merged);
-      const textKept = () =>
+      const unrevised = () =>
         chain.every(
           (n) =>
             assigned!.authorities[n]?.revision === c.approvals[n]?.revision,
-        ) || sameText();
+        );
+      const textKept = () => unrevised() || sameText();
       let compatible =
         !assigned || !!rec.finished || (textKept() && sameDest());
       // A claim comment whose task text changed before any work was pushed
@@ -889,16 +890,31 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         report.publication.authorized = true;
       }
-      // A writing pass voids the landing once, releases its spent claim and
-      // reopens the task's issue. The next claim starts afresh.
-      if (
-        rec.finished &&
-        untick &&
-        Date.parse(untick.at) > Date.parse(rec.finished.at)
-      ) {
-        const by = untick.commit.slice(0, 9);
+      // A landed task reopens when a person unticks its box after the
+      // landing, or when an approved revision changes its own text from the
+      // text its claim recorded. A writing pass voids the landing once,
+      // releases its spent claim and reopens the task's issue. The next claim
+      // starts afresh for the current text, so a later pass finds no change.
+      // shortcut: a landing recovered with no stored attempt has no recorded
+      // text here and stays done; read its claim comment if that matters.
+      const unticked =
+        !!rec.finished &&
+        !!untick &&
+        Date.parse(untick.at) > Date.parse(rec.finished.at);
+      const rewritten =
+        !unticked &&
+        !!rec.finished &&
+        !t.manual &&
+        !!assigned &&
+        !unrevised() &&
+        ((was) => was !== undefined && was !== taskText(t))(
+          claimedText(hub, repo, attempt!),
+        );
+      if (unticked || rewritten) {
+        const by = untick?.commit.slice(0, 9),
+          why = unticked ? `${by} unticked it` : "its approved text changed";
         if (!canWrite) {
-          row("ready", driver, `Reopen on a writing pass: ${by} unticked it.`);
+          row("ready", driver, `Reopen on a writing pass: ${why}.`);
           continue;
         }
         authorized();
@@ -910,7 +926,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
             },
             spent = claimsOn(hub, repo, site).current;
           if (spent && !spent.released)
-            releaseClaim(hub, repo, site, spent, "reopened");
+            releaseClaim(
+              hub,
+              repo,
+              site,
+              spent,
+              unticked ? "reopened" : "revised",
+            );
         }
         if (rec.issue && rec.issueClosed) {
           hub.updateIssue(repo, rec.issue, { state: "open" });
@@ -920,7 +942,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         delete rec.attempt;
         attempt = undefined;
         flush();
-        report.actions.push(`Reopened ${t.id}, unticked in ${by}`);
+        report.actions.push(
+          unticked
+            ? `Reopened ${t.id}, unticked in ${by}`
+            : `Reopened ${t.id} for its changed task text`,
+        );
       }
       if (rec.finished && !t.manual) {
         const tip = hub.ref(dest.repository, dest.base);
@@ -1213,9 +1239,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           : lease && {
               ...lease,
               same:
-                lease.title === t.title &&
-                JSON.stringify(lease.acceptance) ===
-                  JSON.stringify(t.acceptance),
+                lease.title !== undefined &&
+                taskText({ ...lease, title: lease.title }) === taskText(t),
             };
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
@@ -1230,6 +1255,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // A claim whose PR merged before the task's box was unticked made the
         // landing a person reopened. It is spent, so the next claim is fresh,
         // as after a release. A claim with no merged PR is still live.
+        // shortcut: a revision reopen releases only a claim comment, so a
+        // pre-IS4 lease left behind still asks for an explicit release.
         const spent =
           !!untick &&
           !!merged?.merged &&

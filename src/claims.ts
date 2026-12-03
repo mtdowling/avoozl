@@ -38,9 +38,14 @@ export interface Claim extends ClaimRecord {
   /** When the comment was posted. */
   at?: string;
 }
-/** IS3: a claim stores a digest of the task text, never the text. */
-export const taskText = (t: { title: string; acceptance: string[] }) =>
-  hash(JSON.stringify([t.title, t.acceptance]));
+/**
+ * IS3: a claim stores a digest of the task text, never the text. Runs of
+ * whitespace count as one space, so a formatting-only edit keeps the digest.
+ */
+export const taskText = (t: { title: string; acceptance: string[] }) => {
+  const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+  return hash(JSON.stringify([flat(t.title), t.acceptance.map(flat)]));
+};
 export const generationOf = (a: Assignment) =>
   a.generation ?? Number(a.lease!.slice(a.lease!.lastIndexOf("/") + 1));
 /** Where a task's claims live: the spec issue, and a task issue's older ones. */

@@ -5,7 +5,7 @@ import { git } from "../src/source.ts";
 import { compile, revision } from "../src/plan.ts";
 import { type SpecFolder } from "../src/spec/folders.ts";
 import { policy } from "../src/policy.ts";
-import { type Context } from "../src/pass.ts";
+import { runPass, type Context } from "../src/pass.ts";
 import { Ledger } from "../src/state.ts";
 import type { Destination } from "../src/policy.ts";
 
@@ -425,3 +425,17 @@ export const approve = (login: string, commit_id: string, type = "User") => ({
   commit_id,
   submitted_at: now,
 });
+
+/** Claims the ready tasks, then merges `design`'s PR at `now`. */
+export function mergeDesign(c: Context, hub: Forge) {
+  runPass(c, true);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      merged: now,
+      contained: true,
+      commit: "merged-design",
+      open: false,
+    }),
+  );
+}

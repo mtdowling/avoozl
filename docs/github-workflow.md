@@ -59,9 +59,13 @@ template without `{task}` or one that expands to a name Git rejects, such as
    configured). The first pass binds the assignment to the approved commit.
    GitHub's normal review and merge rules govern approval. Checkbox changes
    preserve the approved text. A material revision needs a merged PR. A
-   verified landing stays done after a later revision. An active claim keeps
-   working when its claim comment records the same task text. A claim with
-   changed text and no pushed work, meaning no commit past its start on its
+   task's own text is its task line, refs included, and its acceptance
+   bullets, with each run of whitespace read as one space; its box is not
+   part of it. A verified landing stays done after a later revision that
+   keeps its own text, and reopens after one that changes it, as described
+   in [Verify a landing](#verify-a-landing). An active claim keeps working
+   when its claim comment records the same task text. A claim with changed
+   text and no pushed work, meaning no commit past its start on its
    branch or in an open PR, is released on the next writing pass, and the
    task is claimed again for the new text on the same branch. A claim with
    changed text and pushed work, or with a changed destination, waits for
@@ -319,6 +323,16 @@ untick after the landing means the tick is still to come, as with
 `progress` set to `pull`, so the task stays done. Each untick reopens the
 task once. Its redo lands after that commit and is done again. Its box is
 ticked as usual.
+
+An approved revision that changes a landed task's own text reopens it the
+same way, whatever its box shows, so the revision PR may keep the box
+ticked. Avoozl compares the text the landed claim recorded with the
+approved text. When they differ, the next writing pass drops the landing
+record, releases the claim and makes the task ready for a fresh claim of
+the new text. The fresh claim records the new text, so later passes reopen
+nothing. A revision that only ticks a box, reformats the text or edits other
+tasks leaves the landing done. A landing whose claim recorded no text, such
+as one recovered with no stored claim, stays done.
 
 The progress change also keeps each spec in its
 [folder](task-format.md#files). When it ticks a spec's last box, it moves
