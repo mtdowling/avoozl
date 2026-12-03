@@ -477,6 +477,9 @@ function human(value: unknown) {
           ]
         : []),
       ...r.actions,
+      ...(r.retired.length
+        ? [`No pass reads these refs. Delete them: ${r.retired.join(", ")}`]
+        : []),
       ...r.reviews.map(
         (v) =>
           `Review ${v.pullUrl} at ${v.head} with lens ${v.lens} (${v.id}).`,

@@ -397,50 +397,6 @@ function landedPull(over: Partial<PullFact> = {}) {
   });
 }
 
-test("resume ignores a landed task's leftover lease but not a live foreign one", () => {
-  const leftover = (hub: Forge) => {
-    hub.commits.set("lease-1", {
-      sha: "lease-1",
-      tree: { sha: "tree" },
-      parents: [{ sha: "base" }],
-      message: "Lease mapping/design generation 1\n\nStart: base",
-    });
-    hub.branches.set("avoozl-lease/mapping/design/1", "lease-1");
-  };
-  // The landed task's unreleased lease from another holder does not block.
-  {
-    const { c, hub } = setup();
-    c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
-    runPass(c, true);
-    hub.pulls.set(branch("design"), landedPull());
-    assertLanded(c);
-    // A pre-IS4 claim: only the lease records it, and the journal holds none.
-    const design = c.ledger.read().state.tasks.design;
-    hub.comments = hub.comments.filter(
-      (m) => !(m.issue === design.issue && m.body.includes("avoozl:claim")),
-    );
-    const snap = c.ledger.read(),
-      state = structuredClone(snap.state);
-    delete state.tasks.design.attempt;
-    c.ledger.save(snap, state);
-    leftover(hub);
-    handoff(c, "pause");
-    const row = handoff(c, "resume").tasks[0];
-    assert.equal(row.lease?.released, false);
-    assert.equal(row.foreign, false);
-    assert.equal(c.ledger.read().state.paused, false);
-  }
-  // The same lease on a task that has not landed still blocks.
-  {
-    const { c, hub } = setup();
-    runPass({ ...c, session: undefined }, true);
-    leftover(hub);
-    handoff(c, "pause");
-    assert.throws(() => handoff(c, "resume"), /foreign leases/);
-    assert.equal(c.ledger.read().state.paused, true);
-  }
-});
-
 test("a spec revision keeps landed tasks done and claims whose own task text is unchanged", () => {
   const reconcile = "Reconcile the changed assignment with its existing claim.";
   // The owner merges a new spec revision that rewrites one task line.
@@ -570,7 +526,8 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     );
     assert.notEqual(row(runPass(later, true), "design").phase.next, reconcile);
   }
-  // A claim made under a lease ref compares the task text its lease records.
+  // IS9.2: a claim made under a lease ref moves to a claim comment that
+  // records the lease's task text, so a revision compares that text.
   for (const [from, to, kept] of [
     ["Fixtures compile.", "Fixtures compile on CI.", true],
     ["Review the mapping.", "Review it twice.", false],
@@ -596,34 +553,18 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     const snap = c.ledger.read(),
       legacy = structuredClone(snap.state),
       attempt = legacy.tasks.design.attempt!;
+    delete legacy.migrated;
     delete attempt.claim;
     delete attempt.assignment.generation;
     attempt.assignment.lease = lease;
     attempt.leaseSha = "lease-1";
     c.ledger.save(snap, legacy);
-    const next = row(runPass(revise(c, from, to), true), "design").phase;
-    assert.equal(next.next === reconcile, !kept);
-    if (kept) assert.notEqual(next.kind, "conflict");
-    if (kept) continue;
-    // Its owner releases the lease with no task branch, once, and the
-    // changed task is claimed again for its new text.
-    const later = revise(c, from, to);
-    hub.branches.delete(branch("design"));
-    handoff(later, "pause");
-    const freed = handoff(later, "release").tasks[0];
-    assert.equal(freed.lease?.released, true);
-    const released = hub.ref("", lease);
-    assert.notEqual(released, "lease-1");
-    assert.equal(handoff(later, "release").tasks[0].lease?.released, true);
-    assert.equal(hub.ref("", lease), released);
-    handoff(later, "resume");
-    const again = row(runPass(later, true), "design");
-    assert.notEqual(again.phase.kind, "approval");
-    assert.notEqual(again.claim?.attempt, attempt.assignment.attempt);
-    assert.equal(
-      claimedText(hub, "", c.ledger.read().state.tasks.design.attempt!),
-      taskText(later.plan.tasks[0]),
-    );
+    const later = revise(c, from, to),
+      next = row(runPass(later, true), "design");
+    assert.notEqual(next.phase.next, reconcile);
+    const now = c.ledger.read().state.tasks.design.attempt!;
+    assert.equal(now.assignment.generation, kept ? 1 : 2);
+    assert.equal(claimedText(hub, "", now), taskText(later.plan.tasks[0]));
   }
   // Its owner released a claim whose branch is kept, then the revision
   // rewrote the task. The claim is never read as foreign: an empty branch is
@@ -1084,47 +1025,6 @@ test("a claim posted on the task issue before IS5 still holds and lands", () => 
   );
   assert.ok(pr.merged);
   assert.ok(hub.comments.includes(rival));
-});
-
-test("a claim made under a lease ref still verifies and lands, and a newer lease stops it", () => {
-  const { c, hub } = setup();
-  c.policy = { ...settings, tasks: {} };
-  const [work] = runPass(c, true).assignments;
-  // Rewrite the claim into its pre-IS4 form: a lease ref and no comment.
-  const lease = `avoozl-lease/mapping/${work.task}/1`;
-  hub.commits.set("lease-1", {
-    sha: "lease-1",
-    tree: { sha: "tree" },
-    parents: [{ sha: "base" }],
-    message: `Lease mapping/${work.task} generation 1`,
-  });
-  hub.branches.set(lease, "lease-1");
-  hub.comments = hub.comments.filter((m) => !m.body.includes("avoozl:claim"));
-  const snap = c.ledger.read(),
-    legacy = structuredClone(snap.state),
-    attempt = legacy.tasks[work.task].attempt!;
-  delete attempt.claim;
-  delete attempt.assignment.generation;
-  attempt.assignment.lease = lease;
-  attempt.leaseSha = "lease-1";
-  c.ledger.save(snap, legacy);
-  const pr = pull(work.task);
-  hub.pulls.set(work.branch, pr);
-  const land = { ...c, land: work.task };
-  hub.branches.set(`avoozl-lease/mapping/${work.task}/2`, "lease-1");
-  assert.equal(
-    runPass(land, true).rows.find((r) => r.task === work.task)!.phase.kind,
-    "conflict",
-  );
-  assert.equal(pr.merged, null);
-  hub.branches.delete(`avoozl-lease/mapping/${work.task}/2`);
-  assert.equal(
-    runPass(land, true).rows.find((r) => r.task === work.task)!.claim
-      ?.generation,
-    1,
-  );
-  assert.ok(pr.merged);
-  assert.equal(hub.claimComments().length, 0);
 });
 
 test("personal GitHub writers pick up scoped work and equal session names stay separate", () => {

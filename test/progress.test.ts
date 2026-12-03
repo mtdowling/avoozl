@@ -4,7 +4,14 @@ import type { GitHub, PullFact } from "../src/github.ts";
 import { policy } from "../src/policy.ts";
 import { progressPR } from "../src/progress.ts";
 import { runPass } from "../src/pass.ts";
-import { branch, now, pull, settings, setup } from "./epic-fixtures.ts";
+import {
+  branch,
+  landDesign,
+  now,
+  pull,
+  settings,
+  setup,
+} from "./epic-fixtures.ts";
 import type { Journal } from "../src/state.ts";
 
 const url = "https://github.com/o/r/pull/7",
@@ -359,17 +366,7 @@ test("a progress PR needs strict checks and a writing pass to land", () => {
 
 test("switching progress to pull mid-epic keeps a landed task done and its dependents' phases", () => {
   const { c, hub } = setup();
-  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
-  runPass(c, true);
-  hub.pulls.set(
-    branch("design"),
-    pull("design", {
-      merged: now,
-      contained: true,
-      commit: "merged-design",
-      open: false,
-    }),
-  );
+  landDesign(c, hub);
   const worker = runPass(c, true),
     phases = (p: typeof worker) => p.rows.map((r) => [r.task, r.phase.kind]);
   assert.equal(worker.rows[0].phase.kind, "done");

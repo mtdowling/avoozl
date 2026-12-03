@@ -22,11 +22,10 @@ import {
   claimTask,
   releaseClaim,
   generationOf,
-  held as hasLease,
   holds,
-  recordedLease,
   taskText,
 } from "./claims.ts";
+import { migrate } from "./migrate.ts";
 import {
   GitHubHttpError,
   SetupNeeded,
@@ -152,6 +151,8 @@ export interface Report {
   wake: string;
   performance: ReturnType<typeof performance>;
   diagnostics: Plan["diagnostics"];
+  /** IS9.4: refs no pass reads since the epic moved onto its spec issues. */
+  retired: string[];
 }
 const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
 function trackingIssues(state: Journal): Report["trackingIssues"] {
@@ -252,6 +253,7 @@ export function runPass(c: Context, write: boolean): Report {
       : "reopen a harness and run advance",
     performance: [],
     diagnostics: c.plan.diagnostics,
+    retired: [],
   };
   try {
     return advance(c, write, report);
@@ -366,6 +368,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
     state.specIssues[name] = slot;
   }
+  // IS9: the first writing pass moves an older epic's claims and task
+  // issues onto its spec issues. Later passes read none of them.
+  if (canWrite && !state.migrated) {
+    report.actions.push(
+      ...migrate(
+        hub,
+        repo,
+        state,
+        plan.tasks
+          .filter((t) => !t.linked)
+          .map((t) => ({
+            task: t,
+            dest: target(policy, t.id, t.repo),
+            specIssue: specIssues.get(t.spec)?.number,
+          })),
+        now,
+      ),
+    );
+    flush();
+  }
+  report.retired = state.retired ?? [];
   // CS2.7: a pass reads each command author's write access once.
   const writers = new Map<string, boolean>();
   const writer = (r: string, login: string) => {
@@ -1147,14 +1170,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           site = { specIssue: issue.number, task: t.id, issue: rec.issue },
           posted = claimsOn(hub, repo, site),
           current = posted.current?.released ? undefined : posted.current,
-          lease = recordedLease(
-            hub,
-            dest.repository,
-            `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
-          ),
-          rival = current
-            ? !same(current.login, p.author) && `@${current.login}`
-            : lease && !lease.released && "an older lease";
+          rival =
+            current && !same(current.login, p.author) && `@${current.login}`;
         if (rival) {
           row(
             "conflict",
@@ -1170,9 +1187,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt = {
           assignment: assign({
             branch: p.branch,
-            generation:
-              current?.generation ??
-              Math.max(posted.next, (lease?.generation ?? 0) + 1),
+            generation: current?.generation ?? posted.next,
             existingHead: p.head,
             start: hub.mergeBase(dest.repository, dest.base, p.head),
           }),
@@ -1195,33 +1210,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       if (!attempt) {
         const named = branchName(dest, t.spec, t.key ?? t.id, c.login),
-          prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
-          lease = recordedLease(hub, dest.repository, prefix),
           posted = claimsOn(hub, repo, {
             specIssue: issue.number,
             task: t.id,
             issue: rec.issue,
           });
-        // IS5: the task's newest claim comment wins over a claim made before
-        // claim comments, which only an `avoozl-lease/` ref records.
-        const old = posted.current
-          ? {
-              ...posted.current,
-              same: posted.current.text === taskText(t),
-              feedback: undefined,
-            }
-          : lease && {
-              ...lease,
-              same:
-                lease.title === t.title &&
-                JSON.stringify(lease.acceptance) ===
-                  JSON.stringify(t.acceptance),
-            };
+        // IS5: the task's newest claim comment holds it.
+        const old = posted.current && {
+          ...posted.current,
+          same: posted.current.text === taskText(t),
+        };
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
         // A claim whose branch was deleted after its PR merged keeps only its
-        // comment or lease. Its merged PR for the same task text is verified here.
+        // comment. Its merged PR for the same task text is verified here.
         // A reopened task's claim may keep its branch, so its PR is read too.
         const merged =
           old && (!existingHead || untick) && !old.released && old.start
@@ -1318,7 +1321,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         const baseHead = hub.ref(dest.repository, dest.base);
         if (!baseHead) throw Error(`Missing ${dest.repository}:${dest.base}`);
-        const generation = Math.max(posted.next, (lease?.generation ?? 0) + 1);
+        const generation = posted.next;
         // A released claim whose branch is gone has nothing to resume, so
         // the task is claimed afresh from the base for its current text.
         let fresh = (!!old?.released || spent) && !existingHead;
@@ -1417,10 +1420,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const assignment = assign({
           branch,
           // IS4.4: the next claim takes the generation after every claim
-          // and release on the issue, and after a pre-IS4 lease.
+          // and release on the issue.
           generation,
           existingHead: existingHead ?? undefined,
-          feedback: old?.feedback,
           start,
         });
         attempt = {
@@ -1450,11 +1452,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         : controlsAttempt;
       const a = attempt.assignment,
         repository = dest.repository;
-      // A claim made before IS4 keeps its lease ref until it lands.
       const held = (at: Attempt) =>
-        at.leaseSha
-          ? hasLease(hub, at.assignment, at.leaseSha)
-          : !!at.claim && holds(hub, repo, at.assignment, at.claim);
+        !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
         if (!canWrite || !(controlsAttempt || adopted)) {
           row("claim", driver, "Reconcile the reserved claim.");

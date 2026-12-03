@@ -1,5 +1,5 @@
 import { authorize, owns } from "./identity.ts";
-import { claims, held, recordedLease, releaseClaim } from "./claims.ts";
+import { claims, releaseClaim } from "./claims.ts";
 import { type Context } from "./pass.ts";
 import { target } from "./policy.ts";
 import { branchName } from "./branch.ts";
@@ -42,15 +42,12 @@ export function handoff(
     .filter((t) => !t.linked)
     .map((t) => {
       const dest = target(c.policy, t.id, t.repo),
-        key = `${t.spec}/${t.key ?? t.id}`,
         attempt = state.tasks[t.id]?.attempt,
         branch =
           attempt?.assignment.branch ??
           branchName(dest, t.spec, t.key ?? t.id, c.login),
         head = c.hub.ref(dest.repository, branch),
         issue = state.tasks[t.id]?.issue;
-      let lease = recordedLease(c.hub, dest.repository, `avoozl-lease/${key}/`);
-      // IS5: claim comments on the spec issue replace the lease for new claims.
       const specIssue = issues.find((i) => i.spec === t.spec)?.number,
         site = specIssue && { specIssue, task: t.id, issue };
       let claim = site ? claims(c.hub, c.repo, site).current : undefined;
@@ -65,33 +62,8 @@ export function handoff(
         releaseClaim(c.hub, c.repo, site, claim);
         claim = { ...claim, released: true };
       }
-      // The release moves only the lease ref, so a deleted task branch does
-      // not keep a lease its owner holds.
-      if (
-        mode === "release" &&
-        attempt &&
-        owns(c, attempt) &&
-        attempt.leaseSha &&
-        held(c.hub, attempt.assignment, attempt.leaseSha)
-      ) {
-        const prev = c.hub.commit(dest.repository, attempt.leaseSha),
-          sha = c.hub.newCommit(
-            dest.repository,
-            prev.tree.sha,
-            [prev.sha],
-            `Release ${key} generation ${lease!.generation}`,
-          );
-        c.hub.api(
-          `repos/${dest.repository}/git/refs/heads/${lease!.ref}`,
-          "PATCH",
-          { sha, force: false },
-        );
-        lease = { ...lease!, sha, released: true };
-      }
-      const active = claim ? !claim.released : !!lease && !lease.released,
-        ours = claim
-          ? !!attempt?.claim && claim.id === attempt.claim
-          : !!attempt?.leaseSha && lease?.sha === attempt.leaseSha;
+      const active = !!claim && !claim.released,
+        ours = !!claim && !!attempt?.claim && claim.id === attempt.claim;
       return {
         task: t.id,
         spec: t.spec,
@@ -99,7 +71,6 @@ export function handoff(
         destination: dest,
         branch,
         head,
-        lease,
         claim: claim
           ? {
               generation: claim.generation,
@@ -129,11 +100,11 @@ export function handoff(
       tasks.some((t) => t.foreign)
     )
       throw Error(
-        "Verify merged specs, stop labels and foreign leases before resuming.",
+        "Verify merged specs, stop labels and foreign claims before resuming.",
       );
     for (const t of tasks)
       if (
-        (t.claim ? t.claim.released : t.lease?.released) &&
+        t.claim?.released &&
         state.tasks[t.task]?.attempt &&
         !state.tasks[t.task].finished
       )
