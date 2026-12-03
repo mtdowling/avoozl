@@ -20,6 +20,9 @@ on:
 permissions: {}
 jobs:
   hop:
+    # Only the run's completion matters, and a skipped job completes the
+    # run without waiting for a runner.
+    if: false
     runs-on: ubuntu-latest
     steps:
-      - run: echo "A PR changed; the Avoozl workflow evaluates open PRs."
+      - run: "true"

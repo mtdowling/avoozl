@@ -200,10 +200,30 @@ pass with writes off and no worker, then maps the PR's row to a state. No
 landing rule is written twice. Without a worker, the steering hold lasts
 until a writing pass records `closed`. A PR belongs to an epic only
 through a task branch of one of its specs or its progress branch, so a
-run loads only the epics an open PR's branch names. Those passes write
-nothing, so each GitHub read answers once a run, and the tracker's full
-clone answers commit comparisons it can. An installation token has no
-GraphQL viewer, so `AVOOZL_LOGIN` names the App's bot login.
+run loads only the epics an open PR's branch names. The passes write
+nothing and the gate writes only statuses, so they share one snapshot in
+which each GitHub read answers once a run, and the tracker's full clone answers
+commit comparisons it can. An installation token has no GraphQL viewer,
+so `AVOOZL_LOGIN` names the App's bot login.
+
+A run's reads grow with open PRs and the epics they name, so the run
+reads in batches:
+
+- One GraphQL query per 25 open PRs reads each PR with its head's latest
+  check runs and their Apps, its head's latest statuses and their
+  creators, its reviews and its mergeable state. Its answers stand in for
+  the REST reads of those PRs. A list with a further GraphQL page, or a
+  mergeable state GitHub hasn't computed, reads REST instead. So does a
+  head's statuses list when a context's latest status comes from a
+  creator some `checkSources` rejects, since an older status from the
+  named creator still counts (GP4.1).
+- Reads that don't wait on each other go six at a time: an epic's task
+  comment threads, the open PRs' conversations, and an observed PR's
+  check runs, statuses and reviews. When a run names more than one epic,
+  each epic's pass runs in its own worker thread.
+- Avoozl calls GitHub's API from its own process, reusing connections,
+  with the token in `GH_TOKEN` or `GITHUB_TOKEN`, or the GitHub CLI's
+  login.
 
 ### D2 Triggers and trust
 
@@ -214,7 +234,8 @@ GraphQL viewer, so `AVOOZL_LOGIN` names the App's bot login.
 `pull_request` and `pull_request_review` run the PR's copy, and GitHub
 blocks `pull_request_target` in public repositories by default, so
 `avoozl-hop.yml` takes those events with no secret and no permission. Its
-completion fires `workflow_run`. `workflow_dispatch` can name a branch, and a
+completion fires `workflow_run`, so its one job is skipped and the run
+completes without waiting for a runner. `workflow_dispatch` can name a branch, and a
 branch can add triggers to its own copy; the environment gives the key
 only to jobs on `main`
 ([deployment branches](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#deployment-branches-and-tags)).

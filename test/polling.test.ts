@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { activity } from "../src/activity.ts";
+import type { ApiRequest, ApiResponse } from "../src/github-api.ts";
 import { GitHub } from "../src/github.ts";
 import { newestLease } from "../src/claims.ts";
 import { hash } from "../src/plan.ts";
@@ -25,17 +26,23 @@ function fixture(t: TestContext) {
     return hub;
   };
 }
-function http(status: number, headers: Record<string, string>, body?: unknown) {
-  return [
-    `HTTP/2.0 ${status} test`,
-    ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`),
-    "",
-    body === undefined ? "" : JSON.stringify(body),
-  ].join("\r\n");
+function http(
+  status: number,
+  headers: Record<string, string>,
+  body?: unknown,
+): ApiResponse {
+  return {
+    status,
+    headers: new Map(
+      Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]),
+    ),
+    text: body === undefined ? "" : JSON.stringify(body),
+  };
 }
-function failed(response: string) {
-  return Object.assign(Error("gh: HTTP error"), { response });
-}
+/** Answers each request in a batch with `reply`. */
+const serve =
+  (reply: (r: ApiRequest) => ApiResponse | Error) => (requests: ApiRequest[]) =>
+    requests.map(reply);
 
 test("five-minute sweeps preserve explicit tracker schedules", () => {
   const config = {
@@ -54,35 +61,34 @@ test("each page revalidates across processes and credentials before using cached
     b = fresh();
   let changed = false;
   const firstPage = Array.from({ length: 100 }, (_, i) => i);
-  a.gh = (args) => {
-    assert.ok(args.includes("--include"));
-    assert.ok(!args.includes("-H"));
-    return args.includes("rows?per_page=100&page=1")
+  a.exchange = serve((r) => {
+    assert.equal(r.etag, undefined);
+    return r.endpoint === "rows?per_page=100&page=1"
       ? http(200, { ETag: 'W/"one"' }, firstPage)
       : http(200, { ETag: '"two"' }, [100]);
-  };
+  });
   assert.equal(a.list("rows").length, 101);
-  b.gh = (args) => {
-    if (args.includes("rows?per_page=100&page=1")) {
-      assert.ok(args.includes('If-None-Match: W/"one"'));
-      throw failed(http(304, {})); // gh exits 1 for 304
+  b.exchange = serve((r) => {
+    if (r.endpoint === "rows?per_page=100&page=1") {
+      assert.equal(r.etag, 'W/"one"');
+      return http(304, {});
     }
-    assert.ok(args.includes('If-None-Match: "two"'));
+    assert.equal(r.etag, '"two"');
     changed = true;
     return http(200, { etag: '"three"' }, [101]);
-  };
+  });
   assert.equal(b.list("rows").at(-1), 101);
   assert.ok(changed);
   b.login = () => "other";
-  b.gh = (args) => {
-    assert.ok(!args.includes("-H"));
-    throw failed(http(403, {}, { message: "Forbidden" }));
-  };
-  assert.throws(() => b.list("rows"), /gh: HTTP error/);
-  a.gh = (args) => {
-    assert.ok(!args.includes("-H"));
+  b.exchange = serve((r) => {
+    assert.equal(r.etag, undefined);
+    return http(403, {}, { message: "Forbidden" });
+  });
+  assert.throws(() => b.list("rows"), /^Error: Forbidden \(HTTP 403\)$/);
+  a.exchange = serve((r) => {
+    assert.equal(r.etag, undefined);
     return http(204, {});
-  };
+  });
   assert.equal(a.api("rows?per_page=100&page=1", "PATCH", {}), null);
 });
 
@@ -93,26 +99,24 @@ test("rate limits stop all processes and writes until the later deadline", (t) =
   const now = Date.parse("2026-01-01T00:00:00Z");
   t.mock.timers.enable({ apis: ["Date"], now });
   const retry = now + 120000;
-  a.gh = () => {
-    throw failed(
-      http(
-        403,
-        {
-          "Retry-After": "30",
-          "X-RateLimit-Remaining": "0",
-          "X-RateLimit-Reset": String(retry / 1000),
-        },
-        { message: "API rate limit exceeded" },
-      ),
-    );
-  };
+  a.exchange = serve(() =>
+    http(
+      403,
+      {
+        "Retry-After": "30",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": String(retry / 1000),
+      },
+      { message: "API rate limit exceeded" },
+    ),
+  );
   const until = (deadline: number) => (e: unknown) =>
     e instanceof RateLimited && e.retryAt === new Date(deadline).toISOString();
   assert.throws(() => a.api("a"), until(retry));
-  b.gh = () => assert.fail("a sleeping watch contacted GitHub");
+  b.exchange = () => assert.fail("a sleeping watch contacted GitHub");
   assert.throws(() => b.api("different-repo", "POST", {}), until(retry));
   t.mock.timers.tick(120000);
-  b.gh = () =>
+  b.exchange = serve(() =>
     http(
       200,
       {
@@ -120,22 +124,17 @@ test("rate limits stop all processes and writes until the later deadline", (t) =
         "X-RateLimit-Reset": String((retry + 60000) / 1000),
       },
       { number: 1 },
-    );
+    ),
+  );
   assert.deepEqual(b.api("issues", "POST", {}), { number: 1 });
   assert.throws(() => a.api("a"), until(retry + 60000));
 });
 
 test("optional reads distinguish an HTTP 404 from an error message quoting one", (t) => {
   const hub = fixture(t)();
-  hub.gh = () => {
-    throw failed(http(404, {}));
-  };
+  hub.exchange = serve(() => http(404, {}));
   assert.equal(hub.optional("missing"), null);
-  hub.gh = () => {
-    throw Object.assign(Error("proxy failed after HTTP 404"), {
-      response: http(502, {}),
-    });
-  };
+  hub.exchange = serve(() => Error("proxy failed after HTTP 404"));
   assert.throws(() => hub.optional("unavailable"), /proxy failed/);
 });
 
@@ -143,9 +142,11 @@ test("a full set of matching lease refs needs only one request", (t) => {
   const hub = fixture(t)();
   const prefix = "avoozl-lease/sdk/task/";
   let reads = 0;
-  hub.gh = (args) => {
+  hub.exchange = serve((r) => {
     assert.equal(++reads, 1);
-    assert.ok(args.includes(`repos/org/sdk/git/matching-refs/heads/${prefix}`));
+    assert.ok(
+      r.endpoint.startsWith(`repos/org/sdk/git/matching-refs/heads/${prefix}`),
+    );
     return http(
       200,
       {},
@@ -154,7 +155,7 @@ test("a full set of matching lease refs needs only one request", (t) => {
         object: { sha: `commit-${i + 1}` },
       })),
     );
-  };
+  });
   assert.equal(newestLease(hub, "org/sdk", prefix)?.generation, 100);
 });
 
@@ -163,11 +164,9 @@ test("secondary limits without a reset back off across repeated sweeps", (t) => 
     hub = fresh(),
     now = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now });
-  hub.gh = () => {
-    throw failed(
-      http(403, {}, { message: "You have exceeded a secondary rate limit" }),
-    );
-  };
+  hub.exchange = serve(() =>
+    http(403, {}, { message: "You have exceeded a secondary rate limit" }),
+  );
   assert.throws(() => hub.api("a"), RateLimited);
   t.mock.timers.tick(60000);
   assert.throws(
@@ -180,15 +179,18 @@ test("secondary limits without a reset back off across repeated sweeps", (t) => 
 test("a GraphQL secondary limit with HTTP 200 defers the REST watch", (t) => {
   const fresh = fixture(t);
   const hub = fresh();
-  hub.gh = () => {
-    const message = "You have exceeded a secondary rate limit";
-    throw Object.assign(Error(`gh: ${message}`), {
-      response: http(200, {}, { errors: [{ message }] }),
-    });
-  };
+  hub.exchange = serve(() =>
+    http(
+      200,
+      {},
+      {
+        errors: [{ message: "You have exceeded a secondary rate limit" }],
+      },
+    ),
+  );
   assert.throws(() => hub.api("graphql", "POST", {}), RateLimited);
   const next = fresh();
-  next.gh = () => assert.fail("REST read during a cooldown");
+  next.exchange = () => assert.fail("REST read during a cooldown");
   assert.throws(() => next.api("repos/org/sdk"), RateLimited);
 });
 
@@ -324,12 +326,12 @@ test("overlapping discussion pages deliver each change once and preserve idle cu
 
 test("a sub-issue is created with its parent in one write, and a link is one write", (t) => {
   const hub = fixture(t)();
-  const calls: { args: string[]; input: unknown }[] = [];
-  hub.gh = (args, input) => {
-    calls.push({ args, input });
-    if (args.includes("repos/org/sdk"))
+  const calls: ApiRequest[] = [];
+  hub.exchange = serve((r) => {
+    calls.push(r);
+    if (r.endpoint === "repos/org/sdk")
       return http(200, {}, { node_id: "R_repo" });
-    if (args.includes("graphql"))
+    if (r.endpoint === "graphql")
       return http(
         200,
         {},
@@ -342,7 +344,7 @@ test("a sub-issue is created with its parent in one write, and a link is one wri
         },
       );
     return http(201, {}, {});
-  };
+  });
   const parent = {
     number: 3,
     node_id: "I_parent",
@@ -358,9 +360,9 @@ test("a sub-issue is created with its parent in one write, and a link is one wri
     id: 90,
     html_url: "issues/9",
   });
-  const writes = calls.filter((c) => c.args.includes("POST"));
+  const writes = calls.filter((c) => c.method === "POST");
   assert.equal(writes.length, 1);
-  assert.deepEqual((writes[0].input as { variables: unknown }).variables, {
+  assert.deepEqual((writes[0].body as { variables: unknown }).variables, {
     repositoryId: "R_repo",
     parentIssueId: "I_parent",
     title: "Task",
@@ -370,16 +372,10 @@ test("a sub-issue is created with its parent in one write, and a link is one wri
   hub.linkSubIssue("org/sdk", 3, 90);
   assert.deepEqual(calls, [
     {
-      args: [
-        "api",
-        "--include",
-        "-X",
-        "POST",
-        "repos/org/sdk/issues/3/sub_issues",
-        "--input",
-        "-",
-      ],
-      input: { sub_issue_id: 90 },
+      method: "POST",
+      endpoint: "repos/org/sdk/issues/3/sub_issues",
+      etag: undefined,
+      body: { sub_issue_id: 90 },
     },
   ]);
 });

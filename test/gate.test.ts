@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ApiRequest } from "../src/github-api.ts";
 import { GitHub, type RepairSource } from "../src/github.ts";
 import type { UpdateCandidate } from "../src/branch-updates.ts";
 import { Ledger } from "../src/state.ts";
@@ -699,6 +700,8 @@ test("GP6.3: the caller runs only from the default branch, and PR events hop", (
   assert.match(caller, /^ {4}secrets: inherit$/m);
   assert.match(caller, /vars\.AVOOZL_APP_ID != ''/);
   assert.match(hop, /^name: Avoozl hop$/m);
+  // The hop's completion is the signal, so its job starts no runner.
+  assert.match(hop, /^ {4}if: false$/m);
   assert.match(hop, /^permissions: \{\}$/m);
   assert.doesNotMatch(
     hop,
@@ -807,9 +810,11 @@ test("a snapshot answers each read once and still writes, and a full clone answe
     override login() {
       return "me";
     }
-    override gh(args: string[]) {
-      sent.push(`${args[3]} ${args[4]}`);
-      return 'HTTP/2.0 200 OK\r\n\r\n{"status":"ahead"}';
+    override exchange(requests: ApiRequest[]) {
+      return requests.map((r) => {
+        sent.push(`${r.method} ${r.endpoint}`);
+        return { status: 200, headers: new Map(), text: '{"status":"ahead"}' };
+      });
     }
   }
   const hub = new Count(),

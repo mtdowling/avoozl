@@ -332,6 +332,11 @@ export class Ledger {
       specIssues: Object.assign(Object.create(null), record.specIssues),
       tasks: Object.create(null),
     });
+    this.hub.prefetch(
+      Object.values(record.tasks).flatMap((t) =>
+        t.issue ? [`repos/${this.repo}/issues/${t.issue}/comments`] : [],
+      ),
+    );
     for (const [id, t] of Object.entries(record.tasks)) {
       const key = `task:${id}`,
         found = t.issue ? this.find(t.issue, key) : undefined;
