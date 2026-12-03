@@ -1,4 +1,9 @@
 import { RateLimited } from "./poll-cache.ts";
+import {
+  updateCandidate,
+  workflowUpdates,
+  type UpdateCandidate,
+} from "./branch-updates.ts";
 import { branchName } from "./branch.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
@@ -91,6 +96,7 @@ export interface Context {
   mine?: boolean;
   land?: string;
   edits?: (ids: Set<string>) => Edit[];
+  onUpdateCandidate?: (candidate: UpdateCandidate) => void;
 }
 export interface Row {
   task: string;
@@ -1531,6 +1537,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       pullUrl = pull?.url;
       observed = pull;
+      const workflow =
+        !adopted && workflowUpdates(policy, dest, attempt.published?.repo);
+      const considerUpdate = (p: PullFact) => {
+        if (!workflow || !c.onUpdateCandidate) return;
+        const candidate = updateCandidate(dest, p, false);
+        if (
+          candidate &&
+          (!p.behind ||
+            (p.head !== a.start && hub.compare(repository, a.start, p.head)))
+        )
+          c.onUpdateCandidate(candidate);
+      };
       // An adopted PR's author pushes to it, so its head is the PR's head.
       if (
         pull &&
@@ -1548,6 +1566,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.host === "remote" &&
         pull.head !== attempt.published.head
       ) {
+        // A branch update can start CI before the host confirms the new head.
+        if (!pull.behind) considerUpdate(pull);
         row(
           "conflict",
           driver,
@@ -1704,6 +1724,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.failed.length ||
             actionable.length ||
             (pull.changes && !reviews.length);
+        const steered = prior
+          .filter((r) => r.sources?.some((s) => s.kind === "comment"))
+          .sort((x, y) => x.at.localeCompare(y.at))
+          .at(-1);
+        const steeringOpen =
+          steered && !steered.closed && steered.head === pull.head;
+        if (!steers.length && !steeringOpen && !actionable.length)
+          considerUpdate(pull);
         if (found || steers.length) {
           const reported = found
             ? [
@@ -1792,11 +1820,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // CS6.1-CS6.3: a steering round holds landing, and keeps auto-merge
         // off, until the PR head moves or a lookup shows the run ended its
         // turn or is gone. A closed round never holds again.
-        const steered = prior
-          .filter((r) => r.sources?.some((s) => s.kind === "comment"))
-          .sort((x, y) => x.at.localeCompare(y.at))
-          .at(-1);
-        if (steered && !steered.closed && steered.head === pull.head) {
+        if (steeringOpen) {
           const reply = runnerReply();
           if (
             steered.sent !== false &&
@@ -1943,6 +1967,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           // BU1: GitHub merges the base into a clean branch, once per pair of
           // heads, after pending required checks finish.
+          if (workflow && pull.behind && pull.mergeable !== false) {
+            keep = !!at.armed && !pull.draft && armable();
+            row(
+              "base-update",
+              "GitHub Actions",
+              `Waiting for the branch updater on ${pull.url}.`,
+              pull.head,
+            );
+            continue;
+          }
           if (pull.behind && base && controlsAttempt) {
             // BU7: an armed PR stays armed through GitHub's update, whose
             // only new commit merges the base; the rules hold it for checks.
@@ -2389,6 +2423,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // BU8: the progress PR comes last in its line.
         ahead: lines.get(`${repo}:${policy.specsBranch}`.toLowerCase()),
         cover: () => covered(hub, tracker, rules),
+        workflow: workflowUpdates(policy, tracker),
+        onUpdateCandidate:
+          !state.paused && owner && active(owner)
+            ? c.onUpdateCandidate
+            : undefined,
       },
     );
     if (report.progress.state !== "recorded") report.done = false;

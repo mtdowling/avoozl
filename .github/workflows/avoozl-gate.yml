@@ -64,6 +64,7 @@ jobs:
         with:
           node-version: 24
       - name: Evaluate the gate
+        id: evaluate
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           AVOOZL_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
@@ -71,7 +72,25 @@ jobs:
         run: |
           set -o pipefail
           node .avoozl/src/cli.ts event "$GITHUB_EVENT_PATH" \
-            --repo "$TRACKER" --root .tracker --json | tee gate-log.json
+            --repo "$TRACKER" --root .tracker --plan-updates branch-updates.json \
+            --json | tee gate-log.json
+          if jq -e 'length > 0' branch-updates.json >/dev/null; then
+            echo 'updates=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Get a token for the branch update
+        if: steps.evaluate.outputs.updates == 'true'
+        id: updater
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.AVOOZL_APP_ID }}
+          private-key: ${{ secrets.AVOOZL_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Update behind branches
+        if: steps.evaluate.outputs.updates == 'true'
+        env:
+          GH_TOKEN: ${{ steps.updater.outputs.token }}
+        run: node .avoozl/scripts/apply-branch-updates.ts branch-updates.json
       - name: Record the pilot log
         if: always()
         run: |

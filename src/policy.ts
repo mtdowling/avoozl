@@ -33,6 +33,8 @@ export interface Policy {
   lenses: Record<string, string>; // Lens ID to its brief's tracker path.
   runner: string;
   repositories: Record<string, Destination>;
+  /** Destination aliases whose squash PRs are updated by the Actions workflow. */
+  workflowBranchUpdates?: string[];
   tasks: Record<string, Partial<Destination>>;
   integrations: Record<string, Destination>;
   publicationTask?: string;
@@ -167,6 +169,10 @@ export function policy(input: unknown): Policy {
   );
   if (!Object.keys(repos).length)
     throw Error("Configure a destination repository.");
+  const workflowBranchUpdates = strings(p.workflowBranchUpdates ?? []);
+  for (const key of workflowBranchUpdates)
+    if (!Object.hasOwn(repos, key))
+      throw Error(`Unknown branch update destination ${key}.`);
   const approvers = strings(p.approvers ?? []);
   if (
     (p.runner !== undefined || p.unattended === true) &&
@@ -239,6 +245,7 @@ export function policy(input: unknown): Policy {
     lenses,
     runner: typeof p.runner === "string" ? p.runner : "",
     repositories: repos,
+    ...(workflowBranchUpdates.length ? { workflowBranchUpdates } : {}),
     integrations,
     publicationTask: p.publicationTask as string | undefined,
     tasks,

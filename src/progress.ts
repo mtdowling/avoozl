@@ -1,4 +1,5 @@
 import { type GitHub, GitHubHttpError } from "./github.ts";
+import { updateCandidate, type UpdateCandidate } from "./branch-updates.ts";
 import { eligible } from "./integration.ts";
 import type { Destination } from "./policy.ts";
 import type { Journal } from "./state.ts";
@@ -228,6 +229,8 @@ interface Land {
   auto: boolean;
   ahead?: string;
   cover?: () => boolean;
+  workflow?: boolean;
+  onUpdateCandidate?: (candidate: UpdateCandidate) => void;
 }
 // The progress PR lands under the destination that shares the tracker's
 // repository and branch: its checks, reviews, landing and method.
@@ -236,7 +239,7 @@ function landProgress(
   repo: string,
   progress: NonNullable<Journal["progress"]>,
   number: number,
-  { dest, auto, ahead, cover }: Land,
+  { dest, auto, ahead, cover, workflow, onUpdateCandidate }: Land,
   write: boolean,
   save: () => void,
 ): {
@@ -277,12 +280,21 @@ function landProgress(
   };
   // Closing a conflicting PR ends its auto-merge.
   if (pull.mergeable === false) return { ...at("conflict"), conflicted: true };
+  if (workflow && onUpdateCandidate) {
+    const candidate = updateCandidate(dest, pull, true);
+    if (candidate) onUpdateCandidate(candidate);
+  }
   if (pull.failed.length || pull.changes) {
     disarm();
     return at("conflict");
   }
   if (pull.behind) {
     if (!lands || pull.draft) disarm();
+    if (workflow)
+      return at(
+        "base-update",
+        `Waiting for the branch updater on ${pull.url}.`,
+      );
     if (pull.pending?.length || !write) return at("base-update");
     if (ahead)
       return at(

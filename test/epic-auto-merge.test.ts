@@ -4,6 +4,10 @@ import { GitHub, type PullFact } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
 import { progressPR } from "../src/progress.ts";
 import { policy } from "../src/policy.ts";
+import {
+  nextBranchUpdates,
+  type UpdateCandidate,
+} from "../src/branch-updates.ts";
 import type { Journal } from "../src/state.ts";
 import { branch, now, pull, settings, setup, slug } from "./epic-fixtures.ts";
 
@@ -138,9 +142,9 @@ test("an armed PR keeps auto-merge through GitHub's update of its branch", () =>
 });
 
 // BU8: generate (#12) and fixtures (#13) both fall behind main.
-function line() {
+function line(p = { ...settings, tasks: {} }) {
   const { c, hub } = setup();
-  c.policy = { ...settings, tasks: {} };
+  c.policy = p;
   hub.rules = { checks: ["test"], approvals: 0 };
   const updates: number[] = [];
   hub.updateBranch = (_r, n) => void updates.push(n);
@@ -169,6 +173,61 @@ const kinds = (c: Parameters<typeof runPass>[0]) =>
   Object.fromEntries(
     runPass(c, true).rows.map((r) => [r.task, r.phase.kind]),
   ) as Record<string, string>;
+
+test("Actions gets behind task PRs in landing order, including a human landing, and the driver releases its line", () => {
+  const p = policy({
+    ...settings,
+    repositories: { sdk: { ...settings.repositories.sdk, method: "squash" } },
+    tasks: { generate: { landing: "human" } },
+  });
+  const { c, generate, fixtures, updates } = line(p);
+  c.policy = { ...p, workflowBranchUpdates: ["sdk"] };
+  const plan = () => {
+    const candidates: UpdateCandidate[] = [];
+    runPass(
+      {
+        ...c,
+        session: undefined,
+        worker: undefined,
+        onUpdateCandidate: (item) => candidates.push(item),
+      },
+      false,
+    );
+    return nextBranchUpdates(candidates, slug).map((u) => u.number);
+  };
+  runPass(c, true);
+  assert.deepEqual(updates, []);
+  assert.deepEqual(plan(), [12]);
+  generate.missing = ["avoozl/gate"];
+  assert.deepEqual(plan(), [12]);
+  generate.failed = ["avoozl/gate"];
+  assert.deepEqual(plan(), [12]);
+  Object.assign(generate, {
+    behind: false,
+    incorporated: true,
+    missing: ["test"],
+    failed: [],
+  });
+  assert.deepEqual(plan(), []);
+  // CI on the workflow's new head holds the line until the host confirms it.
+  const snap = c.ledger.read();
+  const state = structuredClone(snap.state);
+  Object.assign(state.tasks.generate.attempt!, {
+    host: "remote",
+    published: {
+      number: generate.number,
+      repo: slug,
+      branch: branch("generate"),
+      head: "before-update",
+    },
+  });
+  c.ledger.save(snap, state, "base");
+  assert.deepEqual(plan(), []);
+  generate.failed = ["test"];
+  assert.deepEqual(plan(), [13]);
+  fixtures.mergeable = false;
+  assert.deepEqual(plan(), []);
+});
 
 test("only the first behind PR in landing order is updated, and the next waits until it lands", () => {
   const { c, hub, updates, generate, fixtures } = line();
