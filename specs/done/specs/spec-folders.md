@@ -59,7 +59,9 @@ one spec, so specs can't be grouped.
 3. A spec in the wrong state or category folder MUST be read the same way
    and reported the same way.
 4. `avoozl status --list` MUST NOT read the files under `done/` except for
-   a spec that a `todo/` spec names as a prerequisite.
+   a spec that a `todo/` spec names as a prerequisite, and an epic whose
+   final progress PR moved it to `done/` while its spec issue is still
+   open.
 
 ### Requirement SF3: Moves keep identity
 
@@ -75,11 +77,18 @@ one spec, so specs can't be grouped.
 1. When a pass ticks a spec's last box, the same progress change MUST move
    the spec to `done/<category>/`.
 2. When a pass finds a misplaced spec on the destination base, the next
-   progress change MUST move it to its expected path.
+   progress change MUST move it to its expected path. With `progress` set
+   to `pull`, that change MUST be the epic's final progress PR.
 3. A move MUST keep every file's bytes and MUST land by the repository's
    `landing` setting, as checkbox edits do.
 4. A spec in `done/` that gains an unticked box MUST move back to
    `todo/<category>/` the same way.
+5. With `progress` set to `pull`, a pass MUST tick a task on the spec
+   issue as soon as its PR's landing is verified, and MUST leave the spec
+   files alone until the epic is complete: every task and final
+   integration has landed and any required publication is authorized.
+   The pass MUST then open one progress PR holding every Markdown tick and
+   folder move, and MUST close the spec issue only after that PR lands.
 
 ### Requirement SF5: New specs start in todo
 
@@ -110,6 +119,10 @@ or PR under the `landing` setting. Moving the file in that same change adds
 no new write path and no extra PR, and it lands the tick and the move
 together.
 
+With `progress` set to `pull`, the spec issue shows each task as it lands,
+so the spec files change once. The final progress PR lands every tick and
+move for the epic, and the spec issue stays open until that PR lands.
+
 Git records the move as a rename. Approval and completion read the change
 with rename detection at 100% similarity, so a pure move changes nothing a
 pass compares.
@@ -131,13 +144,15 @@ pass compares.
     tasks and claims.
   - Moving a completed spec to `done/` doesn't reopen its epic.
   - A move that also edits a byte counts as a revision.
-- [x] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4] (§D3)
+- [x] `sf-move` Move specs in the progress change [SF4.1, SF4.2, SF4.3, SF4.4, SF4.5] (§D3)
   - Ticking a spec's last box moves it to `done/<category>/` in the same
     commit or PR.
   - A misplaced spec on the base moves to its expected path on the next
     progress change.
   - A done spec that gains an unticked box moves back to `todo/`.
   - A move under `landing: "pr"` opens no PR beyond the progress PR.
+  - Under `progress: "pull"`, each landed task ticks the spec issue, and
+    one progress PR opens only after the epic is complete.
 - [x] `sf-list` Skip done specs in the list [SF2.4]
   - `status --list` with 50 specs in `done/` reads none of them.
   - A `todo/` spec whose prerequisite is in `done/` still resolves it.

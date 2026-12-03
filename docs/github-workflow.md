@@ -287,15 +287,17 @@ a `steer` or the `avoozl:stopped` label.
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the task PR. Set `progress` to `pull`
 when progress belongs in the tracker. Workers then leave the boxes alone.
-Avoozl opens a tracker PR with verified checkbox edits and waits for them
-to land before reporting the epic complete. When a destination names the
-tracker repository and spec branch, the progress PR follows its checks,
-reviews and landing: Avoozl updates a PR behind its base after every task
-PR in line and, with `auto` and `--land '*'`, lands it as a task PR once
-its checks pass. Otherwise a person
-merges it. A progress PR that conflicts with its base is closed and
-rebuilt on the current tip. Dependent work can start from verified task merges while that
-progress PR waits.
+As task PRs land, Avoozl verifies them and ticks the tracking issue.
+After every task and final integration has landed and any required
+publication has been authorized, Avoozl opens one tracker PR for any
+remaining checkbox edits. It waits for that PR to land before closing the
+epic's tracking issue. When a destination names the tracker repository and spec
+branch, the progress PR follows its checks, reviews and landing policy.
+Avoozl updates a PR behind its base after every task PR in line and, with
+`auto` and `--land '*'`, lands it as a task PR once its checks pass.
+Otherwise a person merges it. Avoozl closes a conflicting progress PR and
+rebuilds it on the current tip. Dependent tasks can start as soon as
+their prerequisites have verified landings.
 
 The progress change also keeps each spec in its
 [folder](task-format.md#files). When it ticks a spec's last box, it moves
@@ -307,7 +309,8 @@ file's bytes and opens no extra PR. With `progress` set to `worker`, the
 worker moves the spec with `git mv` in the claim PR that ticks the box.
 `avoozl validate` reports `spec.category-missing` for a spec with no
 `category`, and Avoozl doesn't move it. `avoozl status --list` skips the
-specs in `done/`, except one that a `todo/` spec names as a prerequisite.
+specs in `done/`, except prerequisites of open specs and epics whose
+tracking issues still need to close after their final progress PR lands.
 
 For a manual task, a person records completion by ticking its checkbox in
 a PR. Avoozl accepts an eligible human who merges the PR or approves its

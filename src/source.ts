@@ -3,11 +3,12 @@ import { execFileSync } from "node:child_process";
 import { fetched, git } from "./github-api.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
 import { specItems } from "./spec/items.ts";
+import { SPEC_NAME } from "./spec/specs-path.ts";
 import { Ledger, type Evidence } from "./state.ts";
 import { placeSpecs, specPlace, type SpecFolder } from "./spec/folders.ts";
 import { linkedReader } from "./spec/order.ts";
 import { compile, epicRoots, revision } from "./plan.ts";
-import { GitHub } from "./github.ts";
+import { GitHub, type Issue } from "./github.ts";
 import { target, type Policy } from "./policy.ts";
 export interface Approval {
   sha: string;
@@ -289,7 +290,7 @@ export function mergedEpics(
     hub,
     (source, tip, folders) => {
       const all = [...folders.values()];
-      return epicRoots(all).filter((name) => {
+      const roots = epicRoots(all).filter((name) => {
         if (wanted && !wanted(name, compile(name, all).specs)) return false;
         const { sha, state } = new Ledger(hub, repo, name).read();
         if (
@@ -315,6 +316,31 @@ export function mergedEpics(
           !!sha || !!source.approval(hub, repo, p, tip, folders.get(name)!)
         );
       });
+      // A final progress PR can move the root to done/ before the next
+      // driver pass closes its tracking issue. Pick up that last pass.
+      if (!wanted && p.progress === "pull")
+        for (const issue of hub.list<Issue>(
+          `repos/${repo}/issues?state=open`,
+        )) {
+          const name = /^<!-- avoozl-spec:([^\s]+) -->\r?$/m.exec(
+            issue.body ?? "",
+          )?.[1];
+          if (
+            issue.pull_request ||
+            !name ||
+            !SPEC_NAME.test(name) ||
+            folders.has(name)
+          )
+            continue;
+          const { state } = new Ledger(hub, repo, name).read();
+          if (
+            !state.completed &&
+            state.specIssues[name]?.number === issue.number &&
+            source.folders(tip, name).has(name)
+          )
+            roots.push(name);
+        }
+      return roots;
     },
     true,
   );

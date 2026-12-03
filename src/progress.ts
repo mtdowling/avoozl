@@ -119,6 +119,7 @@ export function progressPR(
     base: { ref: string };
     state: string;
     merged_at: string | null;
+    merge_commit_sha: string | null;
     html_url: string;
   };
   const path = `repos/${repo}/pulls`,
@@ -184,6 +185,9 @@ export function progressPR(
       progress = undefined;
       save();
     } else if (pr?.merged_at) {
+      // The PR may have landed after this pass read the tracker's spec files.
+      if (pr.merge_commit_sha && !h.compare(repo, pr.merge_commit_sha, tip))
+        return { state: "review", url: pr.html_url };
       delete s.progress;
       progress = undefined;
     } else if (progress.requested)
