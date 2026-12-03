@@ -86,8 +86,10 @@ may include `run`, the ID returned on acceptance.
 
 Return `accepted` with the same nonempty `id` for the same run. Include
 `wait` (`running` or `human`), an actionable `detail`, or `pullUrl` when
-available. Avoozl can persist the ID and detail in Git or repeat them on the
-tracker. Keep internal diagnostics and private links in the host's logs or
+available. Avoozl stores the ID in a state comment on the tracker, so keep
+it to 200 characters on one line. It never stores `detail`. It calls
+`lookup` again when it reports status and can repeat the detail in a tracker
+notice. Keep internal diagnostics and private links in the host's logs or
 notifications. Return `failed` for a known failure, `unknown` when the
 outcome is ambiguous, and `not-started` only when the host can prove it.
 After a lost dispatch, a confirmed non-start permits one retry after ten

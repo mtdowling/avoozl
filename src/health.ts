@@ -6,9 +6,15 @@ const minute = 60000;
 export const heartbeatMinutes = 60;
 const prWaits = new Set(["checks", "base-update", "repair", "landing"]);
 // IS2.2: the next check time derives from the pass time, so a row reports
-// it and the stored phase leaves it out.
-export type Scheduled = Phase & { until: string };
-export function unscheduled({ until: _until, ...p }: Scheduled): Phase {
+// it and the stored phase leaves it out. IS3.2: so do the owner and next
+// step, which a pass rebuilds and which can carry runner or error text.
+export type Scheduled = Phase & { owner: string; next: string; until: string };
+export function unscheduled({
+  until: _until,
+  owner: _owner,
+  next: _next,
+  ...p
+}: Scheduled): Phase {
   return p;
 }
 export function phase(
