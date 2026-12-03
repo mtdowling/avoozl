@@ -225,8 +225,8 @@ PR adds no read.
 
 ## Tasks
 
-- [ ] `cs-build` Steer, stop and resume tasks from command comments (**PARALLEL**)
-  - [ ] `cs-commands` Read commands, then steer and stop
+- [x] `cs-build` Steer, stop and resume tasks from command comments (**PARALLEL**)
+  - [x] `cs-commands` Read commands, then steer and stop
     - [x] `cs-read` Read each writer's command once and refuse bad ones [CS1.1, CS1.2, CS1.3, CS1.4, CS1.5, CS2.1, CS2.2, CS2.3, CS2.4, CS2.5, CS2.6, CS2.7, CS3.1, CS3.2, CS3.3, CS3.4, CS4.1, CS4.2, CS4.3, CS4.4, CS8.1, CS8.2, CS8.3, CS8.4] (§D1, §D2, §D5)
       - A writer's `/avoozl steer union-fixtures` on the spec issue and on
         a task PR are each read once, and the command names the task, the
@@ -246,8 +246,8 @@ PR adds no read.
         comment read per open task PR.
       - Handled IDs are stored in the state comment edit, with no other
         write.
-    - [ ] `cs-act` Act on steer, stop and resume (**PARALLEL**)
-      - [ ] `cs-steering` Deliver steering, then hold landing for it
+    - [x] `cs-act` Act on steer, stop and resume (**PARALLEL**)
+      - [x] `cs-steering` Deliver steering, then hold landing for it
         - [x] `cs-steer` Send each `steer` to the task's worker as a `comment` source [CS5.1, CS5.2, CS5.3, CS5.4, CS5.5, CS5.6, CS5.7] (§D3)
           - A `steer` on a running attempt reaches it as a `repair` with
             the author, the head and the URL, without a new head.
@@ -260,14 +260,14 @@ PR adds no read.
           - A comment-only round on two heads doesn't show
             `repair-failed`.
           - The stored source holds only IDs, logins, SHAs and URLs.
-        - [ ] `cs-hold` Hold a ready PR's landing for one steering round [CS6.1, CS6.2, CS6.3, CS6.4] (§D3)
+        - [x] `cs-hold` Hold a ready PR's landing for one steering round [CS6.1, CS6.2, CS6.3, CS6.4] (§D3)
           - A PR with passing checks and reviews and a new `steer` doesn't
             land, and its row is `repair`.
           - The PR lands on the next pass after the worker pushes a head
             that passes, or after `lookup` shows the worker ended its turn.
           - After the round closes, the same command doesn't hold the PR
             again.
-      - [ ] `cs-stop` Stop and resume one task by command [CS7.1, CS7.2, CS7.3, CS7.4, CS7.5, CS7.6] (§D4)
+      - [x] `cs-stop` Stop and resume one task by command [CS7.1, CS7.2, CS7.3, CS7.4, CS7.5, CS7.6] (§D4)
         - `/avoozl stop union-fixtures` pauses that task, and the spec's
           other tasks keep claiming and landing.
         - A stopped task gets no claim, dispatch, repair, branch update or
