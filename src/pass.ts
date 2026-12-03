@@ -1396,7 +1396,29 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      let pull = hub.observe(dest, a.branch, a.start, attempt.published);
+      let prBranch = a.branch,
+        pull = hub.observe(dest, a.branch, a.start, attempt.published);
+      // BU8.6: a person may close the claim branch's PR and rebuild it on
+      // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
+      // is the task's PR. observe keeps only PRs that extend this claim's start.
+      if (pull && !pull.open && !pull.merged && !attempt.published) {
+        const found = hub.rebuilds(dest, a.branch).flatMap((b) => {
+            const p = hub.observe(dest, b, a.start);
+            return p && (p.open || p.merged) ? [{ b, p }] : [];
+          }),
+          merged = found.filter((f) => f.p.merged),
+          pick = merged.length ? merged : found;
+        if (pick.length > 1) {
+          row(
+            "conflict",
+            driver,
+            `${pick.map((f) => f.p.url).join(" and ")} each rebuild ${pull.url}; close all but one.`,
+            pull.head,
+          );
+          continue;
+        }
+        if (pick[0]) ({ b: prBranch, p: pull } = pick[0]);
+      }
       // IS6.3: another PR from the task's branch doesn't take a claimed task.
       // A PR by the holder of a local claim with none yet becomes its PR.
       // A remote host may publish from a fork, so its PR counts only once
@@ -1872,7 +1894,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               };
               round = {
                 key,
-                finding: conflictBrief(source, a.branch),
+                finding: conflictBrief(source, prBranch),
                 sources: [source],
                 head: pull.head,
                 at: now,
@@ -1914,7 +1936,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             row(
               "repair",
               owner,
-              conflictBrief(round.sources![0], a.branch),
+              conflictBrief(round.sources![0], prBranch),
               pull.head,
             );
             continue;
@@ -2098,7 +2120,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          const fresh = hub.observe(dest, a.branch, a.start, attempt.published);
+          const fresh = hub.observe(dest, prBranch, a.start, attempt.published);
           if (
             fresh?.open &&
             fresh.head === pull.head &&
