@@ -379,6 +379,7 @@ export function setup(spec: SpecFolder = folder) {
 export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   return {
     number: 11,
+    title: "Map " + id,
     id: "PR_" + id,
     url: `https://github.com/${slug}/pull/11`,
     head: "head-" + id,

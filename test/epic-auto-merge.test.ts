@@ -329,7 +329,7 @@ test("the real GitHub layer reads required checks and stale-dismissing approvals
     id: "PR_34",
     head: "head-design",
     method: "SQUASH",
-    title: "Land PR #34",
+    title: "Map design (#34)",
   });
 });
 
