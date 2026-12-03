@@ -279,7 +279,7 @@ PR adds no read.
         - `resume` starts a new attempt on the same branch and claim.
         - The spec issue's `avoozl:stopped` label still pauses every task,
           and a task resumed by command stays paused while it is on.
-  - [ ] `cs-docs` Document command comments [CS1.2, CS1.3, CS2.1, CS2.5, CS4.1, CS6.1, CS7.1] (§D1, §D4)
+  - [x] `cs-docs` Document command comments [CS1.2, CS1.3, CS2.1, CS2.5, CS4.1, CS6.1, CS7.1] (§D1, §D4)
     - `docs/github-workflow.md` gives the `steer`, `stop` and `resume`
       format, where to post it, whose commands count, the refusal reply,
       the one-round hold and the task stop.
