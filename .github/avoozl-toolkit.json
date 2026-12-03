@@ -1,5 +1,6 @@
 {
   "specsPath": "specs",
+  "progress": "pull",
   "repositories": {
     "self": {
       "repository": "mtdowling/avoozl",

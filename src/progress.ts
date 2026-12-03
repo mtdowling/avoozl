@@ -1,4 +1,6 @@
-import type { GitHub } from "./github.ts";
+import { type GitHub, GitHubHttpError } from "./github.ts";
+import { eligible } from "./integration.ts";
+import type { Destination } from "./policy.ts";
 import type { Journal } from "./state.ts";
 import type { Plan } from "./plan.ts";
 import { linkedReader } from "./spec/order.ts";
@@ -105,6 +107,7 @@ export function progressPR(
   edits: Edit[],
   write: boolean,
   save: () => void,
+  land?: { dest: Destination; auto: boolean },
 ) {
   let progress = s.progress;
   if (progress) {
@@ -129,10 +132,12 @@ export function progressPR(
     if (rows.length > 1) throw Error("Multiple PRs claim the progress branch.");
     const pr = rows[0];
     if (pr && !pr.merged_at)
-      return {
-        state: pr.state === "open" ? "review" : "closed",
-        url: pr.html_url,
-      };
+      return pr.state === "open" && land
+        ? landProgress(h, repo, progress, pr.number, land, write)
+        : {
+            state: pr.state === "open" ? "review" : "closed",
+            url: pr.html_url,
+          };
     if (pr?.merged_at) {
       delete s.progress;
       progress = undefined;
@@ -171,4 +176,56 @@ export function progressPR(
     body: "Verified task and group checkbox updates.",
   });
   return { state: "review", url: p.html_url };
+}
+// The progress PR lands under the destination that shares the tracker's
+// repository and branch: its checks, reviews, landing and method.
+function landProgress(
+  h: GitHub,
+  repo: string,
+  progress: NonNullable<Journal["progress"]>,
+  number: number,
+  { dest, auto }: { dest: Destination; auto: boolean },
+  write: boolean,
+): { state: "review"; url: string; wait: string; next?: string } {
+  const start = h.commit(repo, progress.head).parents[0].sha,
+    pull = h.observe(
+      dest,
+      progress.branch,
+      start,
+      { number, repo, branch: progress.branch, head: progress.head },
+      repo,
+      false,
+    )!,
+    at = (wait: string, next?: string) => ({
+      state: "review" as const,
+      url: pull.url,
+      wait,
+      ...(next ? { next } : {}),
+    });
+  if (pull.mergeable === false || pull.failed.length || pull.changes)
+    return at("conflict");
+  if (pull.behind) {
+    if (pull.pending?.length || !write) return at("base-update");
+    try {
+      h.updateBranch(repo, number, pull.head);
+    } catch (e) {
+      if (!(e instanceof GitHubHttpError)) throw e;
+      return at(
+        "base-update",
+        `GitHub refused to update ${pull.url}: ${e.message}`,
+      );
+    }
+    return at("base-update");
+  }
+  if (pull.missing.length) return at("checks");
+  if (pull.draft || !eligible(pull)) return at("human-review");
+  if (dest.landing === "human" || !auto) return at("human-merge");
+  if (!write) return at("landing");
+  if (!h.strictBase(repo, dest.base))
+    return at(
+      "configuration",
+      "Enable strict, enforced checks before automatic merge.",
+    );
+  h.merge(dest, pull);
+  return at("landing");
 }
