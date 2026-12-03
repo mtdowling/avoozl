@@ -78,6 +78,17 @@ export class Forge extends GitHub {
     id: number;
     issue: number;
     user: { login: string };
+    created_at?: string;
+  }[] = [];
+  /** When the next comment is posted. */
+  clock = now;
+  /** Issue events, as `/issues/N/events` lists them. */
+  events: {
+    issue: number;
+    event: string;
+    assignee?: { login: string };
+    actor: { login: string };
+    created_at: string;
   }[] = [];
   writes = 0;
   get notices() {
@@ -97,7 +108,13 @@ export class Forge extends GitHub {
   beforeComment?: (body: string) => void;
   /** Posts a comment as another writer. */
   post(issue: number, body: string, login = this.poster) {
-    const made = { id: ++this.commentSerial, issue, user: { login }, body };
+    const made = {
+      id: ++this.commentSerial,
+      issue,
+      user: { login },
+      body,
+      created_at: this.clock,
+    };
     this.comments.push(made);
     return made;
   }
@@ -197,7 +214,11 @@ export class Forge extends GitHub {
       return structuredClone(
         this.tickets.filter((t) => t.state === "open"),
       ) as T[];
-    if (endpoint.endsWith("/events")) return [];
+    const events = /\/issues\/(\d+)\/events$/.exec(endpoint);
+    if (events)
+      return structuredClone(
+        this.events.filter((e) => e.issue === +events[1]),
+      ) as T[];
     if (endpoint.endsWith("/reviews"))
       return structuredClone(this.reviews) as T[];
     const issue = /\/issues\/(\d+)\/comments$/.exec(endpoint);
