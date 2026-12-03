@@ -618,7 +618,10 @@ test("GP6.3: the caller runs only from the default branch, and PR events hop", (
   assert.match(caller, /push:\n {4}branches: \[main\]\n/);
   assert.match(caller, /^permissions: \{\}$/m);
   assert.match(caller, /uses: \.\/\.github\/workflows\/avoozl-gate\.yml/);
-  assert.match(caller, /^ {4}secrets: inherit$/m);
+  assert.match(
+    caller,
+    /^ {4}secrets:\n {6}AVOOZL_APP_KEY: \$\{\{ secrets\.AVOOZL_APP_KEY \}\}$/m,
+  );
   assert.match(caller, /vars\.AVOOZL_APP_ID != ''/);
   assert.match(hop, /^name: Avoozl hop$/m);
   // The hop's completion is the signal, so its job starts no runner.
@@ -660,8 +663,8 @@ test("GP6.5: each App token asks only for the permissions its step uses", () => 
         ...step.matchAll(/^ {10}permission-([a-z-]+): ([a-z]+)$/gm),
       ].map((m) => `${m[1]}:${m[2]}`),
     }));
-  const [gate, updater] = tokens;
-  assert.equal(tokens.length, 2);
+  const [gate, dispatcher, updater] = tokens;
+  assert.equal(tokens.length, 3);
   // The gate's token names its owner and repositories, reads, posts statuses,
   // and answers commands and stop labels (GP9.3, GP9.5).
   assert.equal(gate.id, "app");
@@ -679,6 +682,9 @@ test("GP6.5: each App token asks only for the permissions its step uses", () => 
     "actions:read",
     "metadata:read",
   ]);
+  // GP8.3: the dispatch token names only the destinations.
+  assert.equal(dispatcher.id, "dispatcher");
+  assert.deepEqual(dispatcher.permissions, ["contents:write"]);
   // The branch update token only writes the branches it updates.
   assert.equal(updater.id, "updater");
   assert.deepEqual(updater.permissions, [

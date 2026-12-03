@@ -91,6 +91,17 @@ export function description(v: Pick<Verdict, "reason" | "pass">) {
     v.reason.length > room ? v.reason.slice(0, room - 1) + "…" : v.reason;
   return reason + tag;
 }
+/**
+ * GP8.5: only what the posted status shows, for a public log of a run
+ * whose tracker is private.
+ */
+export const statusFields = (v: Verdict) => ({
+  repository: v.repo,
+  pr: v.pr,
+  head: v.head,
+  state: v.state,
+  description: description(v),
+});
 const tagOf = (s: Status) =>
   /\[pass: ([a-z-]+)\]$/.exec(s.description ?? "")?.[1] ?? "unseen";
 

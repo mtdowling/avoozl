@@ -2,8 +2,15 @@
 
 Avoozl's GitHub App posts one commit status, `avoozl/gate`, on the head of
 each open PR into a destination base. It is green only when the pass would
-land that head. On `mtdowling/avoozl` it is advisory: no ruleset requires
-it, and the pass still lands every PR.
+land that head. Green authorizes landing that exact head. A pause or steer
+whose run is still queued doesn't stop its merge, and holds the next head.
+
+When a base's ruleset requires `avoozl/gate` with the App as its source,
+GitHub merges a PR only on a green head, whoever merges it. The pass then
+turns on auto-merge instead of merging task and progress PRs itself.
+When a task PR's gate is missing or disagrees with the pass for longer
+than one sweep, the pass runs the caller workflow once with
+`workflow_dispatch`.
 
 ```sh
 avoozl gate 34 --repo example/widget --json

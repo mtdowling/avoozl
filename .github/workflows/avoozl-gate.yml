@@ -1,6 +1,7 @@
 # Reusable gate run. It checks out Avoozl at this workflow's own commit and
 # the tracker at its default branch, never a PR head, and reads the App key
-# from the avoozl-gate environment, which only main may deploy to.
+# from the avoozl-gate environment, which only the default branch may deploy
+# to. Other repos call it at @v1 or a full SHA (templates/gate/avoozl.yml).
 name: Avoozl gate
 on:
   workflow_call:
@@ -13,6 +14,16 @@ on:
         description: Extra repositories the App token may read, comma-separated
         type: string
         default: ""
+      destinations:
+        description: On a tracker, the repositories each event goes to, comma-separated
+        type: string
+        default: ""
+    secrets:
+      # Passed by name, since `secrets: inherit` works only inside one
+      # organization. The job's environment supplies the value. Required, so
+      # a caller that passes none fails instead of running with no key.
+      AVOOZL_APP_KEY:
+        required: true
 permissions: {}
 jobs:
   gate:
@@ -75,6 +86,44 @@ jobs:
           permission-checks: read
           permission-actions: read
           permission-metadata: read
+      - id: dispatcher
+        if: steps.defer.outputs.superseded != 'true' && inputs.destinations != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.AVOOZL_APP_ID }}
+          private-key: ${{ secrets.AVOOZL_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          # Names only the destinations, with the one permission a dispatch needs.
+          repositories: ${{ inputs.destinations }}
+          permission-contents: write
+      - name: Send the event to each destination
+        if: steps.defer.outputs.superseded != 'true' && inputs.destinations != ''
+        env:
+          GH_TOKEN: ${{ steps.dispatcher.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          DESTINATIONS: ${{ inputs.destinations }}
+        # Each destination's own caller then evaluates its open PRs.
+        run: |
+          for name in $(printf '%s' "$DESTINATIONS" | tr ',' ' '); do
+            gh api "repos/$OWNER/$name/dispatches" -f event_type=avoozl-gate
+          done
+      - name: Keep a private tracker out of public logs
+        if: steps.defer.outputs.superseded != 'true'
+        id: visibility
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          PUBLIC: ${{ !github.event.repository.private }}
+          TRACKER: ${{ inputs.tracker || github.repository }}
+        # A public repo's logs are public. When the tracker is another repo
+        # that may be private, the log, summary and artifact keep only what
+        # the statuses show. An API error counts as private.
+        run: |
+          lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+          if [ "$PUBLIC" = true ] && [ "$(lower "$TRACKER")" != "$(lower "$REPO")" ] &&
+            [ "$(gh api "repos/$TRACKER" --jq .private 2>/dev/null)" != false ]; then
+            echo 'flags=--status-only' >> "$GITHUB_OUTPUT"
+          fi
       - name: Check out Avoozl at this workflow's commit
         if: steps.defer.outputs.superseded != 'true'
         uses: actions/checkout@v6
@@ -105,11 +154,12 @@ jobs:
           # GP9.4: the App whose comments are Avoozl's answers.
           AVOOZL_APP_ID: ${{ vars.AVOOZL_APP_ID }}
           TRACKER: ${{ inputs.tracker || github.repository }}
+          FLAGS: ${{ steps.visibility.outputs.flags }}
         run: |
           set -o pipefail
           node .avoozl/src/cli.ts event "$GITHUB_EVENT_PATH" \
             --repo "$TRACKER" --root .tracker --plan-updates branch-updates.json \
-            --json | tee gate-log.json
+            --json $FLAGS | tee gate-log.json
           if jq -e 'length > 0' branch-updates.json >/dev/null; then
             echo 'updates=true' >> "$GITHUB_OUTPUT"
           fi

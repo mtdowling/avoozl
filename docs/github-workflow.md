@@ -302,14 +302,17 @@ verifies the landed commit. When the base moves, a pass brings the PR up
 to date as described in
 [Update a PR behind its base](#update-a-pr-behind-its-base).
 
-When a PR holds its base and waits only on running checks, Avoozl turns
-on GitHub auto-merge pinned to that head, so GitHub merges the moment the
-checks pass. It does so only when the base's rules require every check in
-`checks` and `lenses`, and at least `reviews` approvals that a push
-dismisses, and the destination names no `reviewers` or `reviewRoles`.
-Otherwise the next pass merges the PR. Avoozl turns auto-merge off when it
-stops landing the PR, for example after a failed check, a change request,
-a `steer` or the `avoozl:stopped` label.
+When the base's strict rules require `avoozl/gate` from the App that the
+repository variable `AVOOZL_APP_ID` names, the gate holds every landing
+condition, described in [Gate status](gate.md). There Avoozl doesn't merge
+task or progress PRs itself. Once a PR holds its base and waits only on
+running checks, or is ready to land, Avoozl turns on GitHub auto-merge
+pinned to that head, and GitHub merges it once the gate is green. GitHub
+refuses auto-merge on a PR it can merge at once, and that head gets the
+pinned merge instead. With `landing: human`, a person merges. Other bases
+get the pinned merge from the next pass. Avoozl turns auto-merge off when
+it stops landing the PR, for example after a failed check, a change
+request, a `steer` or the `avoozl:stopped` label.
 
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the task PR. Set `progress` to `pull`

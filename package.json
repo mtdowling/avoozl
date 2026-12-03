@@ -25,6 +25,7 @@
     "dist/",
     "skill/",
     "pilot/",
+    "templates/",
     "docs/"
   ],
   "scripts": {
