@@ -86,6 +86,8 @@ export interface Attempt {
   repair?: Repair;
   /** BU1.4: `<PR head>..<base head>` to when Avoozl asked GitHub to update. */
   updates?: Record<string, string>;
+  /** BU4.3: `<PR head>..<base head>` to when a pass escalated its conflict. */
+  conflicts?: Record<string, string>;
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
 }
@@ -111,6 +113,8 @@ export interface TaskState {
   finished?: Evidence;
   /** CS3.2: the highest comment ID a pass handled on each task PR, by number. */
   handled?: Record<string, number>;
+  /** CS5.1: handled `steer` commands not yet sent in a round. */
+  steers?: { name: string; url: string }[];
 }
 export interface Journal {
   version: 1;

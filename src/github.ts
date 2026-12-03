@@ -45,7 +45,8 @@ interface Review {
 }
 export interface RepairSource {
   comments?: string[];
-  kind: "review" | "check" | "conflict";
+  kind: "review" | "check" | "conflict" | "comment";
+  /** For a `comment`, the steering author's login. */
   name: string;
   head: string;
   url: string;

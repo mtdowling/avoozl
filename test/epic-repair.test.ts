@@ -12,6 +12,7 @@ import {
   setup,
   pull,
   branch,
+  atMinute,
 } from "./epic-fixtures.ts";
 
 // BU1: Avoozl merges the base into a clean task branch through GitHub.
@@ -528,6 +529,97 @@ test("the real GitHub reader finds the worker's resolution comment after the pus
   // A head with nothing built on the round's head has no push.
   hub.api = <T>(): T => ({ commits: [] }) as T;
   assert.equal(read(), false);
+});
+
+// BU4: a conflict that isn't clear-cut goes to the owner as a conflict row.
+const escalation = (head: string, base = "moved-base") =>
+  new RegExp(
+    `pull/11 at ${head} doesn't merge main at ${base} cleanly\\..*docs/guide\\.md, src/default\\.ts`,
+  );
+
+test("a worker that reports blocked shows conflict with a notice naming the paths, and no round runs until a head moves", () => {
+  let waiting = false,
+    repairs = 0;
+  const { c, hub, pr } = remoteConflict({
+    call(operation) {
+      if (operation === "repair") repairs++;
+      return operation === "lookup" && waiting
+        ? {
+            state: "accepted",
+            id: "original",
+            wait: "human",
+            detail: "src/default.ts needs a choice of default",
+          }
+        : { state: "accepted", id: "original" };
+    },
+  });
+  hub.pulls.set(branch("design"), pr);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  waiting = true;
+  c.now = atMinute(5);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "conflict");
+  assert.equal(row.phase.owner, "driver");
+  assert.match(row.phase.next, escalation("head-design"));
+  assert.match(row.phase.next, /reported blocked: src\/default\.ts needs/);
+  assert.equal(row.notice, "conflict");
+  assert.match(hub.notices.at(-1)!.body, escalation("head-design"));
+  // The same heads send no further round, even once the worker answers.
+  waiting = false;
+  c.now = atMinute(10);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "conflict");
+  assert.equal(repairs, 1);
+  // A new base head is a new pair, which gets its own round.
+  pr.baseHead = "newer-base";
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.equal(repairs, 2);
+});
+
+test("a round's push that still conflicts shows conflict, and a later head gets a new round", () => {
+  const { c, pr, reads } = conflicting();
+  const hub = c.hub as Forge;
+  const rounds = () =>
+    Object.values(c.ledger.read().state.tasks.design.attempt!.repairs ?? {})
+      .length;
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  // The worker pushed, but the base still doesn't merge cleanly.
+  pr.head = "pushed";
+  c.now = atMinute(5);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "conflict");
+  assert.match(row.phase.next, escalation("pushed"));
+  assert.match(row.phase.next, /round's push still doesn't merge cleanly/);
+  assert.equal(row.notice, "conflict");
+  assert.match(hub.notices.at(-1)!.body, escalation("pushed"));
+  assert.deepEqual(reads.at(-1), { base: "moved-base", head: "pushed" });
+  c.now = atMinute(10);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "conflict");
+  assert.equal(rounds(), 1);
+  // The stored escalation holds only the pair of SHAs and a time.
+  assert.deepEqual(c.ledger.read().state.tasks.design.attempt!.conflicts, {
+    "pushed..moved-base": atMinute(5),
+  });
+  // A head pushed after the escalation gets its own round.
+  pr.head = "owner-push";
+  c.now = atMinute(15);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.equal(rounds(), 2);
+});
+
+test("a resolved head that fails its check shows conflict with a notice naming the PR, paths and both heads", () => {
+  const { c, hub, comment } = resolving();
+  comment(false);
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "conflict");
+  assert.equal(row.notice, "conflict");
+  for (const part of [
+    /pull\/11 at resolved/,
+    /main at moved-base on head-design/,
+    /docs\/guide\.md, src\/default\.ts/,
+  ]) {
+    assert.match(row.phase.next, part);
+    assert.match(hub.notices.at(-1)!.body, part);
+  }
 });
 
 // BU5: an open spec PR is kept current, and its conflict goes to the driver.

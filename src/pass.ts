@@ -57,7 +57,7 @@ import {
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
 import { StoredField } from "./stored.ts";
-import type { Worker } from "./host.ts";
+import type { HostResult, Worker } from "./host.ts";
 import {
   commentRule,
   handleThread,
@@ -157,6 +157,10 @@ function conflictBrief(s: RepairSource, branch: string) {
     "If any path needs a choice between outcomes the two sides want, push nothing and report blocked, naming those paths.",
   ].join(" ");
 }
+// CS5.6, CS5.7: the source holds only the author, URL and head, so the worker
+// reads the input on GitHub.
+const steerLine = (s: RepairSource) =>
+  `Steering from ${s.name} at ${s.head} (${s.url}): push a change for it, or reply on that comment's thread saying why you made none`;
 // BU1.1-BU1.4: GitHub merges the base into a clean branch, once per pair of
 // heads, after pending required checks finish. Returns the row's next step.
 function updateBase(
@@ -350,6 +354,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       },
     );
     report.commands.push(...handled.commands);
+    // CS5.1: a steer waits on its task's state until a round carries it.
+    for (const x of handled.commands)
+      if (x.word === "steer")
+        ((state.tasks[x.task] ??= {}).steers ??= []).push({
+          name: x.author,
+          url: x.url,
+        });
     for (const url of handled.replies)
       report.actions.push(`Refused the command ${url}`);
     return handled.mark;
@@ -454,18 +465,60 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
     // IS3.2: a runner's detail is never stored. A row that shows it asks the
     // runner with lookup unless this pass already heard from it.
-    let detail: string | undefined,
-      heard = false;
-    const hear = <T extends { detail?: string }>(reply: T) => {
-      heard = true;
+    let detail: string | undefined, heard: HostResult | undefined;
+    const hear = (reply: HostResult) => {
+      heard = reply;
       detail = reply.detail;
       return reply;
     };
-    const runnerDetail = () => {
+    const runnerReply = () => {
       if (!heard && c.worker && attempt?.host === "remote" && attempt.run)
         hear(c.worker.call("lookup", attempt.assignment, attempt.run));
-      return detail;
+      return heard;
     };
+    const runnerDetail = () => (runnerReply(), detail);
+    // CS5.1: each waiting steer as a `comment` source on the head the pass read.
+    const steering = (head: string): RepairSource[] =>
+      (rec.steers ?? []).map((s) => ({ kind: "comment", ...s, head }));
+    // CS5.2, CS5.3: a round of only steers, for a task with no PR yet. The
+    // caller sends and stores it; the steers it holds stop waiting.
+    function steerRound(head: string): Repair {
+      const sources = steering(head),
+        finding = sources.map(steerLine).join(". "),
+        round: Repair = {
+          key: hash(finding),
+          finding,
+          sources,
+          head,
+          at: now,
+          attempt: attemptId(),
+        };
+      attempt!.repair = (attempt!.repairs ??= {})[round.key] = round;
+      delete rec.steers;
+      return round;
+    }
+    // BU2.6, CS5.4: with `replace`, a run the host proves gone gets the round
+    // as a new assignment on the same branch and claim.
+    function sendRound(round: Repair, head: string, replace: boolean) {
+      const at = attempt!,
+        a = at.assignment;
+      let reply = c.worker!.call("repair", a, at.run, round);
+      if (replace && reply.state === "not-started") {
+        reply = c.worker!.call(
+          "dispatch",
+          { ...a, attempt: round.attempt, existingHead: head },
+          undefined,
+          round,
+        );
+        if (reply.state === "accepted") {
+          at.run = reply.id;
+          at.providerWait = reply.wait;
+        }
+      }
+      round.sent = reply.state === "accepted";
+      round.detail = reply.detail;
+      flush();
+    }
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
     function row(
@@ -1200,22 +1253,33 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 repair.sources?.some((sent) => sent.url === source.url),
             ),
         );
-        if (
-          pull.failed.length ||
-          actionable.length ||
-          (pull.changes && !reviews.length)
-        ) {
-          const finding =
-            [
-              ...(pull.failed.length
-                ? [`Failed checks: ${[...pull.failed].sort().join(", ")}`]
-                : []),
-              ...actionable.map(
-                (source) =>
-                  `Changes requested by ${source.name} (${source.url})`,
-              ),
-            ].join(". ") || "Changes requested";
-          const key = hash(finding),
+        // CS5.2: waiting steers go in this head's round with any failed
+        // checks or requested changes, without waiting for a new head.
+        const steers = steering(pull.head),
+          found =
+            pull.failed.length ||
+            actionable.length ||
+            (pull.changes && !reviews.length);
+        if (found || steers.length) {
+          const reported = found
+            ? [
+                ...(pull.failed.length
+                  ? [`Failed checks: ${[...pull.failed].sort().join(", ")}`]
+                  : []),
+                ...actionable.map(
+                  (source) =>
+                    `Changes requested by ${source.name} (${source.url})`,
+                ),
+              ].join(". ") || "Changes requested"
+            : "";
+          const finding = [reported, ...steers.map(steerLine)]
+            .filter(Boolean)
+            .join(". ");
+          if (steers.length) feedback = [...(feedback ?? []), ...steers];
+          // A round keeps the key of what GitHub reported, so a later pass on
+          // the same head doesn't send those findings again. CS5.5: a round of
+          // only steers has a key no later finding repeats.
+          const key = hash(reported || finding),
             old =
               attempt.repairs?.[key] ??
               (attempt.repair?.key === key ? attempt.repair : undefined);
@@ -1238,7 +1302,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
-          if (canWrite && !old && controlsAttempt) {
+          let current = old ?? attempt.repair;
+          if (canWrite && (!old || steers.length) && controlsAttempt) {
             const repair: Repair = {
               key,
               finding,
@@ -1248,21 +1313,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
               attempt: attemptId(),
             };
             if (attempt.host === "remote") repair.sent = false;
-            attempt.repair = (attempt.repairs ??= {})[key] = repair;
+            current = attempt.repair = (attempt.repairs ??= {})[key] = repair;
+            delete rec.steers;
             flush();
-            if (c.worker && attempt.host === "remote") {
-              const reply = c.worker.call("repair", a, attempt.run, repair);
-              repair.sent = reply.state === "accepted";
-              repair.detail = reply.detail;
-              flush();
-            }
+            if (c.worker && attempt.host === "remote")
+              sendRound(repair, pull.head, steers.length > 0);
             report.actions.push(`Requested repair for ${t.id}`);
           }
-          if ((old ?? attempt.repair)?.sent === false) {
+          if (current?.sent === false) {
             row(
               "repair-failed",
               driver,
-              (old ?? attempt.repair)?.detail ??
+              current.detail ??
                 runnerDetail() ??
                 `Inspect the unacknowledged repair for ${pull.url}.`,
               pull.head,
@@ -1293,8 +1355,51 @@ function advance(c: Context, write: boolean, report: Report): Report {
             base &&
             controlsAttempt
           ) {
-            const key = hash(`conflict ${pull.head}..${base}`);
+            const pair = `${pull.head}..${base}`,
+              key = hash(`conflict ${pair}`);
             let round = attempt.repairs?.[key];
+            // BU4: a conflict the round didn't clear goes to the owner, and no
+            // round runs again until the PR head or the base head moves.
+            const last = Object.values(attempt.repairs ?? {})
+                .filter((r) => r.sources?.[0]?.kind === "conflict")
+                .sort((x, y) => x.at.localeCompare(y.at))
+                .at(-1),
+              escalated = Object.values(attempt.conflicts ?? {})
+                .sort()
+                .at(-1);
+            const blocked = "The worker reported blocked",
+              pushed = "The conflict round's push still doesn't merge cleanly";
+            const why = attempt.conflicts?.[pair]
+              ? round
+                ? blocked
+                : pushed
+              : round
+                ? round.sent !== false && runnerReply()?.wait === "human"
+                  ? blocked
+                  : undefined
+                : last &&
+                    last.sent !== false &&
+                    last.sources![0].base === base &&
+                    !(escalated && escalated >= last.at)
+                  ? pushed
+                  : undefined;
+            if (why) {
+              if (canWrite && !attempt.conflicts?.[pair]) {
+                (attempt.conflicts ??= {})[pair] = now;
+                flush();
+              }
+              const paths =
+                round?.sources![0].paths ??
+                hub.conflictPaths(repository, base, pull.head);
+              const said = why === blocked ? runnerDetail() : undefined;
+              row(
+                "conflict",
+                driver,
+                `${pull.url} at ${pull.head} doesn't merge ${dest.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
+                pull.head,
+              );
+              continue;
+            }
             if (!round && canWrite) {
               const source: RepairSource = {
                 kind: "conflict",
@@ -1315,26 +1420,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
               if (attempt.host === "remote") round.sent = false;
               attempt.repair = (attempt.repairs ??= {})[key] = round;
               flush();
-              if (c.worker && attempt.host === "remote") {
-                let reply = c.worker.call("repair", a, attempt.run, round);
-                // BU2.6: a run the host proves gone gets the round as a new
-                // assignment on the same branch and claim.
-                if (reply.state === "not-started") {
-                  reply = c.worker.call(
-                    "dispatch",
-                    { ...a, attempt: round.attempt, existingHead: pull.head },
-                    undefined,
-                    round,
-                  );
-                  if (reply.state === "accepted") {
-                    attempt.run = reply.id;
-                    attempt.providerWait = reply.wait;
-                  }
-                }
-                round.sent = reply.state === "accepted";
-                round.detail = reply.detail;
-                flush();
-              }
+              if (c.worker && attempt.host === "remote")
+                sendRound(round, pull.head, true);
               report.actions.push(`Requested a conflict round for ${t.id}`);
             }
             const owner =
@@ -1493,7 +1580,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           row(
             "conflict",
             driver,
-            `${pull.url} at ${pull.head} ${unresolved}. Conflict round on ${round!.head}: ${sent!.paths?.join(", ") || "no listed path"}.`,
+            `${pull.url} at ${pull.head} ${unresolved}. Conflict round for ${sent!.name} at ${sent!.base} on ${round!.head}: ${sent!.paths?.join(", ") || "no listed path"}.`,
             pull.head,
           );
           continue;
@@ -1542,16 +1629,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
+      // CS5.1, CS5.3: with no PR, a steer goes on the branch head, or on the
+      // start with the first assignment.
+      const branchHead = () =>
+        (attempt!.ack && hub.ref(repository, a.branch)) || a.start;
       if (attempt.host === "local") {
+        let round: Repair | undefined;
         if (canWrite && owns(c, attempt)) {
           authorized();
+          if (rec.steers?.length) round = steerRound(branchHead());
           if (!attempt.ack) {
             rec.firstDispatch ??= now;
             attempt.requested ??= now;
             attempt.ack = now;
-            flush();
           }
+          flush();
           report.assignments.push(a);
+        }
+        if (round) {
+          feedback = round.sources;
+          row(
+            "repair",
+            holder,
+            `${round.finding}. Push the claim branch and open its PR.`,
+            round.head,
+          );
+          continue;
         }
         row(
           "running",
@@ -1591,8 +1694,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
           authorized();
           rec.firstDispatch ??= now;
           attempt.requested ??= now;
+          // CS5.3: steers go with the first assignment; a retry resends them.
+          const round = rec.steers?.length
+            ? steerRound(a.start)
+            : attempt.repair;
           flush();
-          const result = hear(c.worker.call("dispatch", a));
+          const result = hear(c.worker.call("dispatch", a, undefined, round));
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -1608,6 +1715,49 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           report.actions.push(`Requested worker for ${t.id}`);
         }
+      }
+      // CS5.2: a running worker gets waiting steers at once on its branch head.
+      if (
+        canWrite &&
+        c.worker &&
+        controlsAttempt &&
+        attempt.ack &&
+        attempt.run &&
+        rec.steers?.length
+      ) {
+        const head = branchHead(),
+          round = steerRound(head);
+        round.sent = false;
+        flush();
+        sendRound(round, head, true);
+        report.actions.push(`Requested repair for ${t.id}`);
+        if (round.sent) {
+          feedback = round.sources;
+          row(
+            "repair",
+            attempt.run ?? attempt.session,
+            `${round.finding}. Push the claim branch and open its PR.`,
+            head,
+          );
+          continue;
+        }
+      }
+      // An unacknowledged steer round shows until a PR or a new round.
+      const steered = attempt.repair?.sources?.every(
+        (s) => s.kind === "comment",
+      )
+        ? attempt.repair
+        : undefined;
+      if (steered?.sent === false) {
+        row(
+          "repair-failed",
+          driver,
+          steered.detail ??
+            runnerDetail() ??
+            `Inspect the unacknowledged steering round for ${a.branch}.`,
+          steered.head,
+        );
+        continue;
       }
       row(
         attempt.ack
