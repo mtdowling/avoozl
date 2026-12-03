@@ -601,6 +601,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const key = marker("task", `${plan.name}/${t.spec}/${t.id}`);
       const ticket = hub.trackingIssue(repo, key, rec.issue);
       if (ticket) rec.issue = ticket.number;
+      // Task issues opened before parents were set at create get one link.
+      if (canWrite && ticket?.id && ticket.parent_issue_url === null) {
+        hub.linkSubIssue(repo, issue.number, ticket.id);
+        report.actions.push(
+          `Linked task issue #${ticket.number} to #${issue.number}`,
+        );
+      }
       if (!rec.issue) {
         if (!canWrite || rec.issueIntent) {
           row(
@@ -614,11 +621,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         rec.issueIntent = now;
         flush();
-        const result = hub.openIssue(
+        const result = hub.openSubIssue(
           repo,
+          issue,
           t.title,
           `${key}\n\nPart of #${issue.number}.\nApproved at ${c.approvals[t.spec]!.sha}.\n\n${t.acceptance.map((v) => `- ${v}`).join("\n")}`,
-          [],
         );
         rec.issue = result.number;
         report.actions.push(`Opened task issue #${result.number}`);
