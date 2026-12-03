@@ -14,6 +14,7 @@ interface ClaimRecord {
   attempt?: string;
   start?: string;
   text?: string;
+  branch?: string;
 }
 export interface Claim extends ClaimRecord {
   id: number;
@@ -111,6 +112,7 @@ export function claimTask(
       attempt: a.attempt,
       start: a.start,
       text: taskText(a),
+      branch: a.branch,
     };
     const body = [
       `Claimed \`${a.task}\` by @${login}, generation ${record.generation}.`,
