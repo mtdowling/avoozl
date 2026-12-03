@@ -3,7 +3,7 @@ import { integrate } from "../src/integration.ts";
 import { checkboxEdits } from "../src/progress.ts";
 import type { Assignment, Evidence } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
-import { claimTask, taskText } from "../src/claims.ts";
+import { claimTask, claimedText, taskText } from "../src/claims.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -887,6 +887,26 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     const next = row(runPass(revise(c, from, to), true), "design").phase;
     assert.equal(next.next === reconcile, !kept);
     if (kept) assert.notEqual(next.kind, "conflict");
+    if (kept) continue;
+    // Its owner releases the lease with no task branch, once, and the
+    // changed task is claimed again for its new text.
+    const later = revise(c, from, to);
+    hub.branches.delete(branch("design"));
+    handoff(later, "pause");
+    const freed = handoff(later, "release").tasks[0];
+    assert.equal(freed.lease?.released, true);
+    const released = hub.ref("", lease);
+    assert.notEqual(released, "lease-1");
+    assert.equal(handoff(later, "release").tasks[0].lease?.released, true);
+    assert.equal(hub.ref("", lease), released);
+    handoff(later, "resume");
+    const again = row(runPass(later, true), "design");
+    assert.notEqual(again.phase.kind, "approval");
+    assert.notEqual(again.claim?.attempt, attempt.assignment.attempt);
+    assert.equal(
+      claimedText(hub, "", c.ledger.read().state.tasks.design.attempt!),
+      taskText(later.plan.tasks[0]),
+    );
   }
 });
 test("concurrent journal compare-and-swap rejects the stale writer", () => {

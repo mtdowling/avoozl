@@ -59,9 +59,10 @@ export function handoff(
         releaseClaim(c.hub, c.repo, issue, claim);
         claim = { ...claim, released: true };
       }
+      // The release moves only the lease ref, so a deleted task branch does
+      // not keep a lease its owner holds.
       if (
         mode === "release" &&
-        head &&
         attempt &&
         owns(c, attempt) &&
         attempt.leaseSha &&
