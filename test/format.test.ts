@@ -116,7 +116,15 @@ test("draft reads the same policy path as the runner and excludes symlinks from 
     fingerprint(text.replace("schema", "package")),
   );
   writeFileSync(join(root, "epics", "mapping.md"), "## Tasks\n" + text);
-  assert.throws(() => draft(root, "mapping"), /both layouts/);
+  assert.deepEqual(
+    draft(root, "mapping").diagnostics.map((d) => [d.code, d.message]),
+    [
+      [
+        "spec.duplicate",
+        "Spec mapping exists at mapping.md and mapping/. Keep one.",
+      ],
+    ],
+  );
 });
 
 test("only an exact task file can supply a group's children", () => {

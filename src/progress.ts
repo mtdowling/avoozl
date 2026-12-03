@@ -54,7 +54,12 @@ export function checkboxEdits(
       changed ||= old !== rows[item.line - 1];
     }
     if (changed) {
-      const path = [prefix, ...(f.flat ? [] : [name]), taskFile.file].join("/");
+      const path = [
+        prefix,
+        ...(f.dir ? [f.dir] : []),
+        ...(f.flat ? [] : [name]),
+        taskFile.file,
+      ].join("/");
       edits.push({ path, content: rows.join("\n"), mode: mode(path) });
     }
   }
