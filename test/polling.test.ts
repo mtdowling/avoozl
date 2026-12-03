@@ -12,7 +12,7 @@ import test, { type TestContext } from "node:test";
 import { activity } from "../src/activity.ts";
 import type { ApiRequest, ApiResponse } from "../src/github-api.ts";
 import { GitHub } from "../src/github.ts";
-import { newestLease } from "../src/claims.ts";
+import { leaseRefs } from "../src/claims.ts";
 import { hash } from "../src/plan.ts";
 import { PollCache, RateLimited } from "../src/poll-cache.ts";
 import { policy } from "../src/policy.ts";
@@ -156,7 +156,7 @@ test("a full set of matching lease refs needs only one request", (t) => {
       })),
     );
   });
-  assert.equal(newestLease(hub, "org/sdk", prefix)?.generation, 100);
+  assert.equal(leaseRefs(hub, "org/sdk", prefix)[0]?.generation, 100);
 });
 
 test("secondary limits without a reset back off across repeated sweeps", (t) => {

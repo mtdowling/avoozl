@@ -173,6 +173,8 @@ export const epicShape: Shape = {
   publicationTask: "id",
   paused: "boolean",
   incident: "id",
+  migrated: "time",
+  retired: ["id"],
 };
 export class StoredField extends Error {
   field: string;
@@ -231,34 +233,45 @@ function scalar(kind: Kind, v: unknown, repos: Set<string>) {
   }
   return false;
 }
+// A pruning projection drops what a strict one refuses (IS9.1).
 function project(
   v: unknown,
   shape: Shape,
   at: string,
   repos: Set<string>,
+  prune = false,
 ): unknown {
   if (v === undefined) return undefined;
-  if (typeof shape === "string") {
-    if (!scalar(shape, v, repos))
-      throw new StoredField(at, `the value is not ${article(shape)}`);
-    return v;
-  }
+  const refuse = (path: string, reason: string) => {
+    if (prune) return undefined;
+    throw new StoredField(path, reason);
+  };
+  if (typeof shape === "string")
+    return scalar(shape, v, repos)
+      ? v
+      : refuse(at, `the value is not ${article(shape)}`);
   if (Array.isArray(shape)) {
-    if (!Array.isArray(v)) throw new StoredField(at, "the value is not a list");
-    return v.map((item, i) => project(item, shape[0], `${at}.${i}`, repos));
+    if (!Array.isArray(v)) return refuse(at, "the value is not a list");
+    return v
+      .map((item, i) => project(item, shape[0], `${at}.${i}`, repos, prune))
+      .filter((item) => item !== undefined);
   }
   if (!v || typeof v !== "object" || Array.isArray(v))
-    throw new StoredField(at, "the value is not an object");
+    return refuse(at, "the value is not an object");
   const out: Record<string, unknown> = {};
   for (const [k, item] of Object.entries(v)) {
     const path = at ? `${at}.${k}` : k,
       field = "*" in shape ? shape["*"] : shape[k];
-    if ("*" in shape && !id.test(k))
-      throw new StoredField(path, "the key is not an ID");
-    if (field === undefined)
-      throw new StoredField(path, "the field is not on the allowlist");
+    if ("*" in shape && !id.test(k)) {
+      refuse(path, "the key is not an ID");
+      continue;
+    }
+    if (field === undefined) {
+      refuse(path, "the field is not on the allowlist");
+      continue;
+    }
     if (field === "drop") continue;
-    const kept = project(item, field, path, repos);
+    const kept = project(item, field, path, repos, prune);
     if (kept !== undefined) out[k] = kept;
   }
   return out;
@@ -283,4 +296,10 @@ export function storable<T>(
 ): T {
   const repos = repositories(record, new Set([tracker.toLowerCase()]));
   return project(record, shape, at, repos) as T;
+}
+/** IS9.1: the stored form of a record saved before IS3. It keeps only the
+ * allowlisted fields and drops everything else. */
+export function pruned<T>(record: T, shape: Shape, tracker: string): T {
+  const repos = repositories(record, new Set([tracker.toLowerCase()]));
+  return project(record, shape, "", repos, true) as T;
 }
