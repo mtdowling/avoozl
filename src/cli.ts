@@ -17,6 +17,8 @@ import { runPass, type Report } from "./pass.ts";
 import { heartbeat, performanceNotices } from "./health.ts";
 import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
+import { reportLens } from "./review.ts";
+import { readFileSync } from "node:fs";
 
 const flags = {
   list: { type: "boolean" },
@@ -37,6 +39,11 @@ const flags = {
   land: { type: "string" },
   destination: { type: "string" },
   harness: { type: "string" },
+  lens: { type: "string" },
+  head: { type: "string" },
+  start: { type: "boolean" },
+  verdict: { type: "string" },
+  body: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -301,6 +308,33 @@ const commands = [
       ),
   },
   {
+    command: "review",
+    help: "review TASK --lens ID --head SHA (--start | --verdict approve|changes --body FILE) [--repo OWNER/REPO] [--json]",
+    run: (a: Args) => {
+      const { lens, head, start, verdict, body } = a.values;
+      if (a.positionals.length !== 1) throw Error("Name one task.");
+      if (!lens || !head) throw Error("Name the --lens and its --head SHA.");
+      if (!!start === !!(verdict || body))
+        throw Error("Choose --start or --verdict with --body.");
+      if (!start && (!body || (verdict !== "approve" && verdict !== "changes")))
+        throw Error("Give --verdict approve or changes, and a --body file.");
+      const { hub, p } = remote(a);
+      return reportLens(
+        hub,
+        p,
+        a.positionals[0],
+        lens,
+        head,
+        start
+          ? { start }
+          : {
+              verdict: verdict as "approve" | "changes",
+              body: readFileSync(body!, "utf8"),
+            },
+      );
+    },
+  },
+  {
     command: "monitor",
     help: "monitor SPEC [--repo OWNER/REPO] [--json]",
     run: (a: Args) => monitor(nameOf(a), remote(a)),
@@ -357,6 +391,15 @@ function main(argv = process.argv.slice(2)) {
       throw Error("--draft selects a local spec for graph.");
     if (args.values.harness !== undefined && entry?.command !== "setup")
       throw Error("--harness selects the skill to register with setup.");
+    if (
+      (["lens", "head", "start", "verdict", "body"] as const).some(
+        (f) => args.values[f] !== undefined,
+      ) &&
+      entry?.command !== "review"
+    )
+      throw Error(
+        "Use --lens, --head, --start, --verdict and --body with review.",
+      );
     if (!entry || args.values.help) {
       if (!word)
         console.log(
