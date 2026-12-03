@@ -124,7 +124,7 @@ beyond what a failed check needs.
 
 ## Tasks
 
-- [ ] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
+- [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
   - A task PR behind its base gets one update-branch call with its head as
     the expected head, and lands only after checks pass on the new head.
   - A PR with a pending required check isn't updated until the check
