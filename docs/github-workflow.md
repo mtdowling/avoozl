@@ -109,6 +109,24 @@ users. With no list, a human merger or a human reviewer with tracker
 write access can sign. The configured runner login cannot sign. A worker
 may write the design and still need a person to review its ordinary task PR.
 
+An authoring task's PR writes a linked spec, and merging it approves that
+spec. Avoozl lands the PR only after a person signs off, even with
+`reviews: 0` and `landing: "auto"`. A `User` account other than the runner
+and the PR author approves the PR head, or a `User` other than the runner
+merges the PR. While the PR waits, its row has phase `human-review`, names
+the spec and PR and lists the PR's requested reviewers as owners. A PR
+merged without a sign-off shows `conflict`, and the linked spec's tasks
+keep waiting. Choose who reviews with GitHub's code owners.
+
+```text
+# .github/CODEOWNERS
+/specs/ @example/plan-owners
+```
+
+Turn on **Require review from Code Owners** for the tracker's
+`specsBranch`. GitHub then requests `@example/plan-owners` on every
+authoring PR.
+
 For a coordinated release, use `repositories.<key>.base` as each SDK's
 integration branch and `integrations.<key>.base` as its final branch. Once
 implementation lands, `advance` freezes the participating integration
