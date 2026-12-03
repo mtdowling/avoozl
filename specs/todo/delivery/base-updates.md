@@ -150,6 +150,10 @@ An open spec PR that falls behind or conflicts gets no row at all.
    an update under way or waits only on checks or its merge.
 3. Each other behind PR MUST show `queued`, naming the PR it waits for.
 4. The progress PR MUST come after every task PR into its base.
+5. When the recorded progress PR closed unmerged, or none is recorded, and
+   one open PR from an `avoozl-progress/<epic>/` branch targets the base,
+   a pass MUST treat that PR as the epic's progress PR. The closed PR MUST
+   NOT hold a wait, and the pass MUST NOT open another.
 
 ## Design
 
@@ -221,6 +225,11 @@ after reading every task, updates the first one in each line that nothing
 holds. A PR holds its line while its update is under way, and while it
 waits only on checks or its merge. Rows keep their task order.
 
+The driver rebuilds a conflicting progress PR on a new branch and closes
+the old one. The pass then follows the open PR from the epic's progress
+branches, so the rebuilt PR gets updates and auto-merge like any progress
+PR.
+
 ## Tasks
 
 - [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
@@ -245,7 +254,7 @@ waits only on checks or its merge. Rows keep their task order.
     the worker after the push, doesn't land and shows `conflict`.
   - The stored state holds only paths, SHAs and counts.
 - [ ] `bu-build` Escalate conflicts and document base updates (**PARALLEL**)
-  - [ ] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
+  - [x] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
     - A blocked report, a push that still conflicts and a failed BU3 check
       each show `conflict` with a notice naming the paths.
     - No further round runs until the PR head or the base head changes.

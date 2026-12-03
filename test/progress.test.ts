@@ -174,6 +174,49 @@ test("a conflicting progress PR is closed and rebuilt on the current tip, and on
   }
 });
 
+test("a closed progress PR gives way to the open one rebuilt on another progress branch", () => {
+  const rebuilt = "avoozl-progress/ship/fedcba9876543210",
+    row = (number: number, ref: string, state: string) => ({
+      number,
+      head: { ref, sha: `head-${number}`, repo: { full_name: "o/r" } },
+      base: { ref: "main" },
+      state,
+      merged_at: null,
+      html_url: `https://github.com/o/r/pull/${number}`,
+    });
+  for (const recorded of [true, false]) {
+    const t = tracker({ behind: true, head: "head-9" }),
+      queries: string[] = [];
+    Object.assign(t.hub, {
+      list: (q: string) => {
+        queries.push(q);
+        return q.includes("state=all")
+          ? [row(7, progressBranch, "closed")]
+          : [
+              row(7, progressBranch, "closed"),
+              row(8, "avoozl-progress/other/0123456789abcdef", "open"),
+              row(9, rebuilt, "open"),
+            ];
+      },
+    });
+    const j = journal();
+    if (!recorded) delete j.progress;
+    const edit = { path: "specs/ship.md", mode: "100644", content: "x" },
+      r = progressPR(t.hub, "o/r", "main", "tip", j, [edit], true, () => {}, {
+        dest: dest(),
+        auto: true,
+      });
+    assert.equal("wait" in r && r.wait, "base-update");
+    assert.deepEqual(t.calls, ["update 9 head-9"]);
+    assert.deepEqual(j.progress, {
+      branch: rebuilt,
+      head: "head-9",
+      requested: true,
+    });
+    assert.equal(queries.length, recorded ? 2 : 1);
+  }
+});
+
 test("a progress PR needs strict checks and a writing pass to land", () => {
   let t = tracker({}, false);
   assert.equal(run(t, { dest: dest(), auto: true }).wait, "configuration");
