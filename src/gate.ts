@@ -410,6 +410,9 @@ function affected(
     }
     case "workflow_run": {
       const run = payload.workflow_run;
+      // GP3.1: the hop's run doesn't carry a PR's old head, so a PR or
+      // review event reaches every open PR.
+      if (run.path === ".github/workflows/avoozl-hop.yml") return all();
       return [
         ...(run.pull_requests ?? []).map((p: { number: number }) => p.number),
         ...shas(run.head_sha),

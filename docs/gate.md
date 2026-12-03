@@ -47,7 +47,8 @@ Use `{ "creator": "LOGIN" }` for a commit status.
 
 `.github/workflows/avoozl.yml` runs only on events that use the default
 branch's copy of the file, and calls `.github/workflows/avoozl-gate.yml`.
-`avoozl-review-hop.yml` turns a review into a `workflow_run` event. The job
+`avoozl-hop.yml` turns PR and review events, which run a PR's own copy of a
+workflow, into a `workflow_run` event that evaluates every open PR. The job
 reads `AVOOZL_APP_KEY` from the `avoozl-gate` environment, which only
 `main` may use, and skips until the variable `AVOOZL_APP_ID` exists.
 
