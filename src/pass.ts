@@ -15,6 +15,7 @@ import {
   claimedText,
   claims as claimsOn,
   claimTask,
+  releaseClaim,
   generationOf,
   held as hasLease,
   holds,
@@ -898,6 +899,63 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (!rec.ready) rec.ready = now;
+      const released =
+        "Released by reassignment of the spec issue. Stop working on this task; its branch and PR stay with the next holder.";
+      // IS7.3: a session whose claim another pass released hears it once.
+      const gone = rec.reassigned;
+      if (gone && c.session === gone.session && same(c.login, gone.actor)) {
+        if (canWrite) {
+          delete rec.reassigned;
+          flush();
+        }
+        row("paused", driver, released);
+        continue;
+      }
+      // IS7.1-IS7.2: a holder who left the spec issue's assignees gives up
+      // the claim, so the next claim keeps its branch and PR. A holder that
+      // only went quiet keeps it.
+      if (attempt?.claim && !attempt.leaseSha) {
+        const site = { specIssue: issue.number, task: t.id, issue: rec.issue },
+          taken = claimsOn(hub, repo, site).current;
+        if (
+          taken?.id === attempt.claim &&
+          !taken.released &&
+          hub.unassigned(repo, issue, taken.login, taken.at)
+        ) {
+          if (!canWrite) {
+            row(
+              "claim",
+              driver,
+              `Release the claim of @${taken.login}, who left the spec issue's assignees.`,
+            );
+            continue;
+          }
+          authorized();
+          releaseClaim(hub, repo, site, taken, "reassigned");
+          report.actions.push(
+            `Released ${t.id} from @${taken.login} after reassignment`,
+          );
+          const mine = owns(c, attempt);
+          if (!mine && attempt.host === "local" && attempt.session)
+            rec.reassigned = {
+              session: attempt.session,
+              actor: attempt.actor ?? policy.runner,
+              at: now,
+            };
+          const left = attempt;
+          delete rec.attempt;
+          attempt = undefined;
+          flush();
+          if (left.host === "remote" && c.worker && left.run) {
+            c.worker.call("stop", left.assignment, left.run);
+            report.actions.push(`Requested stop for ${t.id}`);
+          }
+          if (mine) {
+            row("paused", driver, released);
+            continue;
+          }
+        }
+      }
       // CS7.2: a stopped task's open PR is still read, so a resume posted
       // there counts.
       const open =
@@ -1004,7 +1062,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      if (found.length) {
+      // IS7.2: a PR author who left the assignees doesn't get the task back
+      // by adoption. The next claim takes the PR's branch instead.
+      const last =
+        found.length === 1 &&
+        claimsOn(hub, repo, {
+          specIssue: issue.number,
+          task: t.id,
+          issue: rec.issue,
+        }).current;
+      if (
+        found.length &&
+        !(last && last.reassigned && same(last.login, found[0].author))
+      ) {
         const p = found[0],
           site = { specIssue: issue.number, task: t.id, issue: rec.issue },
           posted = claimsOn(hub, repo, site),
