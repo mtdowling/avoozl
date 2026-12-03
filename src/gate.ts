@@ -204,10 +204,13 @@ export class Evaluation {
         say("pending", `Waiting for ${d.reviews} approvals on this head.`);
       return v;
     }
+    // GP2.5: a task branch with no row for this PR holds, claimed or not.
     if (!found.row)
       return say(
         "pending",
-        `${pull.head.ref} is ${found.task}'s branch, but its claim holds another PR.`,
+        found.epic.state.tasks[found.task]?.attempt
+          ? `${pull.head.ref} is ${found.task}'s branch, but its claim holds another PR.`
+          : `${found.task} has no claim, so its branch can't land yet.`,
       );
     const steer = this.steering(found.epic, found.row, v);
     if (steer) return say(...steer);
