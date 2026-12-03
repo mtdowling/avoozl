@@ -68,7 +68,7 @@ from new policy keys.
   - A group or bulletless leaf linking the same file reports no `authors`.
   - A link to `runtime/notes.md`, when `runtime/checks.md` holds the tasks,
     reports no `authors`.
-- [ ] `sr-gate` Hold authoring PRs for a human sign-off [SR2.1, SR2.2, SR2.3, SR2.4] (§D2)
+- [x] `sr-gate` Hold authoring PRs for a human sign-off [SR2.1, SR2.2, SR2.3, SR2.4] (§D2)
   - With `reviews: 0` and `landing: "auto"`, `advance --land '*'` leaves an
     authoring PR open until a human approves its head.
   - A human merge without an approval, including by the author, verifies.
