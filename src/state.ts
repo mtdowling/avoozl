@@ -58,6 +58,8 @@ export interface Repair {
   attempt: string;
   sent?: boolean;
   detail?: string;
+  /** CS6.2: when a lookup closed this steering round's hold. */
+  closed?: string;
 }
 /** A request to run one lens on one task PR head. */
 export interface LensReview {
