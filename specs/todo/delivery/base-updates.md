@@ -245,7 +245,7 @@ waits only on checks or its merge. Rows keep their task order.
     the worker after the push, doesn't land and shows `conflict`.
   - The stored state holds only paths, SHAs and counts.
 - [ ] `bu-build` Escalate conflicts and document base updates (**PARALLEL**)
-  - [ ] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
+  - [x] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
     - A blocked report, a push that still conflicts and a failed BU3 check
       each show `conflict` with a notice naming the paths.
     - No further round runs until the PR head or the base head changes.
