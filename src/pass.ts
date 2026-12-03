@@ -749,7 +749,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         const baseHead = hub.ref(dest.repository, dest.base);
         if (!baseHead) throw Error(`Missing ${dest.repository}:${dest.base}`);
-        if (existingHead || old) {
+        // A released claim whose branch is gone has nothing to resume, so
+        // the task is claimed afresh from the base for its current text.
+        const fresh = !!old?.released && !existingHead;
+        if (fresh) {
+          // Claimed below from the base head.
+        } else if (existingHead || old) {
           if (
             !existingHead ||
             !old?.released ||
@@ -805,7 +810,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
         }
-        const start = old?.start ?? baseHead;
+        const start = (!fresh && old?.start) || baseHead;
         const assignment: Assignment = {
           epic: plan.name,
           task: t.id,
