@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GitHub, type RepairSource } from "../src/github.ts";
+import type { UpdateCandidate } from "../src/branch-updates.ts";
 import { Ledger } from "../src/state.ts";
 import {
   Evaluation,
@@ -102,11 +103,11 @@ class GateForge extends Forge {
 
 // CS5: design is claimed by a remote worker whose PR #11 passes `test`.
 // `ended` makes a lookup say the worker ended its turn.
-function green() {
+function green(p = { ...settings, tasks: {} }) {
   const { c } = setup(),
     hub = new GateForge();
   Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
-  c.policy = { ...settings, tasks: {} };
+  c.policy = p;
   delete c.session;
   const lookup = { ended: false };
   c.worker = {
@@ -129,17 +130,54 @@ function gate(c: Context, hub: GitHub = c.hub): Gate {
     repo: slug,
     policy: c.policy,
     epics: () => {
+      const updates: UpdateCandidate[] = [];
       const read = {
         ...c,
         worker: undefined,
         session: undefined,
         land: undefined,
+        onUpdateCandidate: (u: UpdateCandidate) => updates.push(u),
       };
-      return [{ report: runPass(read, false), state: c.ledger.read().state }];
+      return [
+        { report: runPass(read, false), state: c.ledger.read().state, updates },
+      ];
     },
   };
 }
 const verdict = (c: Context, n = 11) => new Evaluation(gate(c)).verdict(n)!;
+
+test("an event shares the gate's snapshot and plans a branch update only for the claimed PR", () => {
+  const { c, hub } = green(
+    policy({
+      ...settings,
+      tasks: {},
+      workflowBranchUpdates: ["sdk"],
+      repositories: { sdk: { ...settings.repositories.sdk, method: "squash" } },
+    }),
+  );
+  Object.assign(hub.pulls.get(branch("design"))!, {
+    incorporated: false,
+    behind: true,
+    baseHead: "advanced",
+    mergeable: true,
+  });
+  hub.others.push(other(12, "ordinary"));
+  const source = gate(c);
+  let reads = 0;
+  const evaluation = new Evaluation({
+    ...source,
+    epics: (wanted) => {
+      reads++;
+      return source.epics(wanted);
+    },
+  });
+  assert.equal(evaluation.runAll().length, 2);
+  assert.deepEqual(
+    evaluation.branchUpdates().map((u) => u.number),
+    [11],
+  );
+  assert.equal(reads, 1);
+});
 
 test("a green task PR that gets a steer stays held until the pass records the round closed, on the same head", () => {
   const { c, hub, lookup } = green();
