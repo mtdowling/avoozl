@@ -100,6 +100,23 @@ const run = (
   return { ...r, wait: "wait" in r ? r.wait : undefined };
 };
 
+test("the workflow owns an opted-in behind progress PR, after task candidates", () => {
+  const t = tracker({ behind: true, baseHead: "new", mergeable: true });
+  const selected: number[] = [];
+  const r = run(t, {
+    dest: dest(),
+    auto: false,
+    workflow: true,
+    onUpdateCandidate: (c) => {
+      assert.equal(c.progress, true);
+      selected.push(c.number);
+    },
+  });
+  assert.equal(r.wait, "base-update");
+  assert.deepEqual(selected, [7]);
+  assert.deepEqual(t.calls, []);
+});
+
 test("an auto-landing tracker merges its passing progress PR under the destination's rules", () => {
   const t = tracker();
   assert.deepEqual(run(t, { dest: dest(), auto: true }), {

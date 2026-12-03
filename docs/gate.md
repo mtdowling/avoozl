@@ -62,3 +62,18 @@ variable `AVOOZL_STATUS_CHECKS` as a JSON list, such as
 Create the App once with `node scripts/gate-app-setup.ts --repo
 OWNER/REPO`. It opens a local page that sends the App manifest to GitHub,
 stores the ID and key, and prints the install URL.
+
+## Update behind branches
+
+Grant the installed App **Contents** and **Pull requests** read and write
+access in the destination repository and approve the installation change.
+Then add `"workflowBranchUpdates": ["self"]` to the tracker's
+`.github/avoozl-toolkit.json`, using the alias from `repositories`. Upgrade
+the driver before enabling the setting so it hands the same PRs to Actions.
+
+On a base push or CI result, the workflow updates at most one managed PR
+per opted-in squash base. It shares the gate's read of open epics and uses
+the task's CI results and landing order. Progress PRs come last. A new
+run checks the current PR and base again. Merge-method destinations and
+PRs published from forks keep their driver updates. Removing the alias
+returns the base to the driver.
