@@ -114,9 +114,13 @@ export class Evaluation {
   }
   /** GP3.2: every open PR, read from the pull list, not commit association. */
   openPulls() {
-    return (this.open ??= this.g.hub.list<Pull>(
-      `repos/${this.dest}/pulls?state=open`,
-    ));
+    const { policy } = this.g,
+      sources = [
+        ...Object.values(policy.repositories),
+        ...Object.values(policy.integrations),
+        ...Object.values(policy.tasks),
+      ].flatMap((d) => (d.checkSources ? [d.checkSources] : []));
+    return (this.open ??= this.g.hub.openPulls<Pull>(this.dest, sources));
   }
 
   private writer(repo: string, login: string) {
@@ -142,6 +146,14 @@ export class Evaluation {
   private epics() {
     if (!this.loaded)
       try {
+        // The passes read each task PR's conversation, so read them together.
+        this.g.hub.prefetch(
+          this.openPulls().flatMap((p) =>
+            destinationOf(this.g.policy, this.dest, p.base.ref)
+              ? [`repos/${this.dest}/issues/${p.number}/comments`]
+              : [],
+          ),
+        );
         this.loaded = this.g.epics((name, specs) => this.wanted(name, specs));
       } catch (e) {
         this.loaded = e instanceof Error ? e : Error(String(e));
@@ -343,7 +355,7 @@ export class Evaluation {
       .find((s) => s.context === GATE);
     if (latest?.state === v.state && latest.description === text) return false;
     if (v.state === "success") {
-      const fresh = hub.api<Pull>(`repos/${v.repo}/pulls/${v.pr}`);
+      const fresh = hub.fresh<Pull>(`repos/${v.repo}/pulls/${v.pr}`);
       if (fresh.state !== "open" || fresh.draft || fresh.head.sha !== v.head)
         return false;
     }
