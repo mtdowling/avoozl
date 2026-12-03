@@ -131,14 +131,29 @@ export function progressPR(
         );
     if (rows.length > 1) throw Error("Multiple PRs claim the progress branch.");
     const pr = rows[0];
-    if (pr && !pr.merged_at)
-      return pr.state === "open" && land
-        ? landProgress(h, repo, progress, pr.number, land, write)
-        : {
-            state: pr.state === "open" ? "review" : "closed",
-            url: pr.html_url,
-          };
-    if (pr?.merged_at) {
+    if (pr && !pr.merged_at) {
+      if (pr.state !== "open" || !land)
+        return {
+          state: pr.state === "open" ? "review" : "closed",
+          url: pr.html_url,
+        };
+      const { conflicted, ...r } = landProgress(
+        h,
+        repo,
+        progress,
+        pr.number,
+        land,
+        write,
+      );
+      if (!conflicted || !write) return r;
+      // The progress PR is Avoozl's own, built from verified landings, so a
+      // conflicting one is closed and rebuilt on the current tip.
+      // shortcut: the old progress branch stays; delete it if they pile up.
+      h.api(`repos/${repo}/pulls/${pr.number}`, "PATCH", { state: "closed" });
+      delete s.progress;
+      progress = undefined;
+      save();
+    } else if (pr?.merged_at) {
       delete s.progress;
       progress = undefined;
     } else if (progress.requested)
@@ -186,7 +201,13 @@ function landProgress(
   number: number,
   { dest, auto }: { dest: Destination; auto: boolean },
   write: boolean,
-): { state: "review"; url: string; wait: string; next?: string } {
+): {
+  state: "review";
+  url: string;
+  wait: string;
+  next?: string;
+  conflicted?: boolean;
+} {
   const start = h.commit(repo, progress.head).parents[0].sha,
     pull = h.observe(
       dest,
@@ -202,8 +223,8 @@ function landProgress(
       wait,
       ...(next ? { next } : {}),
     });
-  if (pull.mergeable === false || pull.failed.length || pull.changes)
-    return at("conflict");
+  if (pull.mergeable === false) return { ...at("conflict"), conflicted: true };
+  if (pull.failed.length || pull.changes) return at("conflict");
   if (pull.behind) {
     if (pull.pending?.length || !write) return at("base-update");
     try {
