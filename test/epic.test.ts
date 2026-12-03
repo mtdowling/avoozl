@@ -281,7 +281,7 @@ class Forge extends GitHub {
     id: number,
     fields: Record<string, unknown>,
   ) {
-    this.issueWrites.push(`edit #${id}`);
+    this.issueWrites.push(`${"body" in fields ? "body" : "edit"} #${id}`);
     return Object.assign(this.tickets[id - 1], fields);
   }
   unrelated = new Set<string>();
@@ -966,6 +966,7 @@ test("a task issue is created as a sub-issue of its spec issue, and an orphan is
   assert.match(task.body ?? "", new RegExp(`Part of #${spec.number}\\.`));
   assert.deepEqual(hub.issueWrites, [
     `create #${task.number} parent #${spec.number}`,
+    `body #${spec.number}`,
   ]);
   hub.issueWrites = [];
   task.parent_issue_url = null;
@@ -976,6 +977,50 @@ test("a task issue is created as a sub-issue of its spec issue, and an orphan is
   hub.issueWrites = [];
   runPass(c, true);
   assert.deepEqual(hub.issueWrites, []);
+});
+test("the spec issue lists its tasks and ticks only verified landings", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const spec = hub.tickets[0],
+    lines = () =>
+      (spec.body ?? "").split("\n").filter((l) => l.startsWith("- ["));
+  assert.ok(spec.body?.split("\n").includes("<!-- avoozl-spec:mapping -->"));
+  assert.deepEqual(lines(), [
+    "- [ ] `design` Define union mapping, claimed by @driver",
+    "- [ ] `generate` Generate unions",
+    "- [ ] `fixtures` Write fixtures",
+    "- [ ] `release` Authorize release (**MANUAL**)",
+  ]);
+  hub.pulls.set(branch("design"), pull("design", { missing: ["test"] }));
+  runPass(c, true);
+  assert.equal(
+    lines()[0],
+    "- [ ] `design` Define union mapping, claimed by @driver (#11)",
+  );
+  // A person's notes survive, and a tick on unlanded work is reverted.
+  spec.body = `${spec.body!.replace("- [ ] `generate`", "- [x] `generate`")}\r\n\r\nNotes from a person.`;
+  runPass(c, true);
+  assert.equal(lines()[1], "- [ ] `generate` Generate unions");
+  assert.match(spec.body!, /\r\n\r\nNotes from a person\.$/);
+  // A merge without its required checks is not a verified landing.
+  Object.assign(hub.pulls.get(branch("design"))!, {
+    merged: now,
+    contained: true,
+    commit: "merged-design",
+    open: false,
+  });
+  runPass(c, true);
+  assert.match(lines()[0], /^- \[ \] `design`/);
+  hub.pulls.get(branch("design"))!.missing = [];
+  runPass(c, true);
+  assert.equal(lines()[0], "- [x] `design` Define union mapping (#11)");
+  // Unticking a landed task is reverted on the next pass.
+  spec.body = spec.body!.replace("- [x] `design`", "- [ ] `design`");
+  runPass(c, true);
+  assert.equal(lines()[0], "- [x] `design` Define union mapping (#11)");
+  hub.issueWrites = [];
+  runPass(c, true);
+  assert.ok(!hub.issueWrites.includes(`body #${spec.number}`));
 });
 test("two passes with no GitHub changes in between edit no comment", () => {
   const { c, hub } = setup();

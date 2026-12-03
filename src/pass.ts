@@ -2,6 +2,7 @@ import { RateLimited } from "./poll-cache.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
+import { pullRef, withChecklist } from "./checklist.ts";
 import {
   eligible as verified,
   landing,
@@ -1441,6 +1442,29 @@ function advance(c: Context, write: boolean, report: Report): Report {
   }
   if (canWrite) {
     state.finalWaits = finalWaits;
+    // IS4: each spec issue lists its tasks. A box is ticked only for a
+    // verified landing, so a person's tick or untick is reverted here.
+    const pulls = new Map(report.rows.map((r) => [r.task, r.pullUrl]));
+    for (const [n, i] of specIssues) {
+      const body = withChecklist(
+        i.body ?? "",
+        plan.tasks
+          .filter((t) => t.spec === n && !t.linked)
+          .map((t) => {
+            const a = state.tasks[t.id]?.attempt;
+            return {
+              id: t.key ?? t.id,
+              title: t.title,
+              done: done.has(t.id),
+              holder: a?.claim || a?.leaseSha ? a.actor : undefined,
+              pull: pullRef(repo, pulls.get(t.id) ?? done.get(t.id)?.url),
+            };
+          }),
+      );
+      if (body === i.body || !active(i)) continue;
+      i.body = hub.updateIssue(repo, i.number, { body }).body;
+      report.actions.push(`Updated the checklist on #${i.number}`);
+    }
     for (const [n, i] of specIssues) {
       const members = ordered.filter((t) => authority(t.spec).includes(n));
       if (
