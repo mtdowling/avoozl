@@ -332,3 +332,19 @@ test("the real GitHub layer reads required checks and stale-dismissing approvals
     title: "Land PR #34",
   });
 });
+
+test("a steering round turns auto-merge off and keeps it off until the worker pushes", () => {
+  const { c, hub, pr } = armed();
+  runPass(c, true);
+  assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
+  hub.post(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  for (let i = 0; i < 2; i++)
+    assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.deepEqual(hub.autoMerges, [
+    "arm PR_design head-design",
+    "disarm PR_design",
+  ]);
+  pr.head = "head-design-2";
+  assert.equal(runPass(c, true).rows[0].phase.kind, "checks");
+  assert.equal(hub.autoMerges.at(-1), "arm PR_design head-design-2");
+});
