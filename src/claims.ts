@@ -8,6 +8,7 @@ interface Comment {
   user: { login: string };
   created_at?: string;
 }
+type Reason = "reassigned" | "reopened" | "revised";
 interface ClaimRecord {
   task?: string;
   generation: number;
@@ -20,9 +21,10 @@ interface ClaimRecord {
   branch?: string;
   /**
    * IS7.1: a release posted because the holder left the assignees, or
-   * because a person unticked the landed task's box.
+   * because a person unticked the landed task's box, or because a claim
+   * with no pushed work gave way to its task's changed text.
    */
-  reason?: "reassigned" | "reopened";
+  reason?: Reason;
 }
 export interface Claim extends ClaimRecord {
   id: number;
@@ -93,8 +95,7 @@ export function claims(h: GitHub, repo: string, site: ClaimSite) {
     if (
       held &&
       r.id > held.id &&
-      (r.reason === "reassigned" ||
-        r.reason === "reopened" ||
+      (["reassigned", "reopened", "revised"].includes(r.reason!) ||
         same(held.by, r.by) ||
         same(held.login, r.by))
     ) {
@@ -166,14 +167,16 @@ export function releaseClaim(
   repo: string,
   site: ClaimSite,
   c: Claim,
-  reason?: "reassigned" | "reopened",
+  reason?: Reason,
 ) {
   const why =
     reason === "reassigned"
       ? ` from @${c.login}, who left the assignees`
       : reason === "reopened"
         ? " after its box was unticked"
-        : "";
+        : reason === "revised"
+          ? " for its changed task text"
+          : "";
   const body = [
     `Released \`${site.task}\` generation ${c.generation}${why}. The next claim takes generation ${c.generation + 1}.`,
     block(
