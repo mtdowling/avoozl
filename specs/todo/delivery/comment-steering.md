@@ -248,7 +248,7 @@ PR adds no read.
         write.
     - [ ] `cs-act` Act on steer, stop and resume (**PARALLEL**)
       - [ ] `cs-steering` Deliver steering, then hold landing for it
-        - [ ] `cs-steer` Send each `steer` to the task's worker as a `comment` source [CS5.1, CS5.2, CS5.3, CS5.4, CS5.5, CS5.6, CS5.7] (§D3)
+        - [x] `cs-steer` Send each `steer` to the task's worker as a `comment` source [CS5.1, CS5.2, CS5.3, CS5.4, CS5.5, CS5.6, CS5.7] (§D3)
           - A `steer` on a running attempt reaches it as a `repair` with
             the author, the head and the URL, without a new head.
           - It shares one round with a failed check found in the same
