@@ -454,13 +454,16 @@ export function pilotReport(
   const decisions = new Map<string, { task: string; pass: string }>();
   for (const s of states)
     for (const [task, rec] of Object.entries(s.tasks)) {
-      if (rec.phase?.head && after(rec.phase.last))
-        decisions.set(rec.phase.head, { task, pass: rec.phase.kind });
       // A manual task's proof is the spec PR's merge commit, so its head
-      // is its commit. The gate rates PR heads only, and a landing's PR
-      // head always differs from its merge commit.
-      const f = rec.finished;
-      if (f && f.head !== f.commit && after(f.at))
+      // is its commit, and its done row names that head. The gate rates
+      // PR heads only, and a landing's PR head always differs from its
+      // merge commit.
+      const { phase: p, finished: f } = rec,
+        proof = f && f.head === f.commit ? f.head : undefined,
+        pr = (head?: string): head is string => !!head && head !== proof;
+      if (p && pr(p.head) && after(p.last))
+        decisions.set(p.head, { task, pass: p.kind });
+      if (f && pr(f.head) && after(f.at))
         decisions.set(f.head, { task, pass: "done" });
     }
   const heads = new Map<string, string | undefined>();
