@@ -1,6 +1,6 @@
 import { type GitHub, type PullFact } from "./github.ts";
 import type { Evidence, Journal } from "./state.ts";
-import type { Policy } from "./policy.ts";
+import type { Destination, Policy } from "./policy.ts";
 export function eligible(p: PullFact) {
   return (
     p.incorporated &&
@@ -9,6 +9,44 @@ export function eligible(p: PullFact) {
     p.reviewed &&
     !p.changes
   );
+}
+/**
+ * The merged PR verified under the destination's current policy, or null.
+ * A squash merge whose head missed the latest base also verifies when the
+ * merge commit on the base passed every required check; those checks join
+ * the evidence in place of the base update.
+ */
+export function landing(
+  hub: GitHub,
+  d: Destination,
+  start: string,
+  p: PullFact,
+): PullFact | null {
+  if (!p.merged || !p.commit || !p.contained) return null;
+  if (eligible(p)) return p;
+  if (
+    p.incorporated ||
+    d.method !== "squash" ||
+    p.failed.length ||
+    p.missing.length ||
+    !p.reviewed ||
+    p.changes ||
+    p.head === start ||
+    !hub.compare(d.repository, start, p.head)
+  )
+    return null;
+  const pushed = hub.checks(
+    d,
+    p.commit,
+    `https://github.com/${d.repository}/commit/${p.commit}`,
+    null,
+  );
+  if (pushed.failed.length || pushed.missing.length) return null;
+  return {
+    ...p,
+    incorporated: true,
+    checkEvidence: [...(p.checkEvidence ?? []), ...pushed.checkEvidence],
+  };
 }
 export function receipt(id: string, repository: string, p: PullFact): Evidence {
   if (!p.merged || !p.commit || !p.contained || !eligible(p))

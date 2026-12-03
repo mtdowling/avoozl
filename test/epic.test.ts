@@ -219,8 +219,23 @@ class Forge extends GitHub {
   ) {
     return Object.assign(this.tickets[id - 1], fields);
   }
-  override compare() {
-    return true;
+  unrelated = new Set<string>();
+  override compare(_repo: string, _ancestor: string, tip: string) {
+    return !this.unrelated.has(tip);
+  }
+  pushed = new Map<string, { failed: string[]; missing: string[] }>();
+  override checks(d: Destination, head: string) {
+    const r = this.pushed.get(head) ?? { failed: [], missing: d.checks };
+    return {
+      runs: [],
+      statuses: [],
+      sources: [],
+      missing: r.missing,
+      failed: r.failed,
+      checkEvidence: d.checks
+        .filter((name) => !r.failed.includes(name) && !r.missing.includes(name))
+        .map((name) => ({ name, head, at: now, runs: [] })),
+    };
   }
   override strictBase() {
     return true;
@@ -521,19 +536,7 @@ test("a claim whose PR merged before a policy change is verified under the curre
     const { c, hub, changed } = claimed();
     hub.pulls.set(branch("design"), landed());
     assert.equal(runPass(c, false).rows[0].phase.kind, "conflict");
-    const current = changed({ landing: "auto", method: "squash" });
-    const pass = runPass(current, true);
-    assert.equal(pass.rows[0].phase.kind, "done");
-    assert.equal(pass.rows[0].artifact?.commit, "merged-design");
-    assert.deepEqual(
-      pass.assignments.map((a) => a.task),
-      ["generate", "fixtures"],
-    );
-    assert.equal(
-      c.ledger.read().state.tasks.design.finished?.commit,
-      "merged-design",
-    );
-    assert.equal(runPass(current, false).rows[0].phase.kind, "done");
+    assertLanded(c, changed({ landing: "auto", method: "squash" }));
   }
   // Deleted claim branch: the merged PR is still found by its head name.
   {
@@ -573,6 +576,133 @@ test("a claim whose PR merged before a policy change is verified under the curre
     assert.equal(runPass(moved, true).rows[0].phase.next, reconcile);
   }
 });
+test("a claim whose branch was deleted after its PR merged is recovered from its lease", () => {
+  const release =
+    "Inspect the existing claim and obtain an explicit release from its owner.";
+  // The journal lost the claim; only its lease remains and its branch is gone.
+  const orphan = (over: { title?: string; squash?: boolean } = {}) => {
+    const { c, hub } = setup();
+    const design = c.plan.tasks[0];
+    hub.commits.set("lease-1", {
+      sha: "lease-1",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: [
+        "Lease mapping/design generation 1",
+        "",
+        "Start: base",
+        `Task: ${over.title ?? design.title}`,
+        ...design.acceptance.map((v) => `Done: ${v}`),
+      ].join("\n"),
+    });
+    hub.branches.set("avoozl-lease/mapping/design/1", "lease-1");
+    if (over.squash)
+      c.policy = { ...settings, tasks: { design: { method: "squash" } } };
+    return { c, hub };
+  };
+  const landed = landedPull;
+  const kind = (c: Context) => runPass(c, true).rows[0].phase;
+
+  // A verified merged PR lands the task and releases its dependents.
+  {
+    const { c, hub } = orphan();
+    hub.pulls.set(branch("design"), landed());
+    assertLanded(c);
+  }
+  // A squash merge whose head missed the base verifies by its merge commit's checks.
+  {
+    const { c, hub } = orphan({ squash: true });
+    hub.pulls.set(branch("design"), landed({ incorporated: false }));
+    hub.pushed.set("merged-design", { failed: [], missing: [] });
+    const pass = runPass(c, true);
+    assert.equal(pass.rows[0].phase.kind, "done");
+    assert.deepEqual(
+      pass.rows[0].artifact?.checks?.map((x) => x.head),
+      ["merged-design"],
+    );
+  }
+  // The same squash merge with a failed or missing check on its merge commit does not.
+  for (const result of [
+    { failed: ["test"], missing: [] },
+    { failed: [], missing: ["test"] },
+  ]) {
+    const { c, hub } = orphan({ squash: true });
+    hub.pulls.set(branch("design"), landed({ incorporated: false }));
+    hub.pushed.set("merged-design", result);
+    assert.equal(kind(c).next, release);
+    assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  }
+  // A merge-method destination keeps requiring the base update.
+  {
+    const { c, hub } = orphan();
+    hub.pulls.set(branch("design"), landed({ incorporated: false }));
+    hub.pushed.set("merged-design", { failed: [], missing: [] });
+    assert.equal(kind(c).next, release);
+  }
+  // A merged head that does not extend the lease start, or adds nothing to it.
+  for (const head of ["unrelated", "base"]) {
+    const { c, hub } = orphan({ squash: true });
+    hub.unrelated.add("unrelated");
+    hub.pulls.set(branch("design"), landed({ head, incorporated: false }));
+    hub.pushed.set("merged-design", { failed: [], missing: [] });
+    assert.equal(kind(c).next, release);
+  }
+  // A failed PR check, a lease for other task text, no PR, or a closed unmerged PR still needs a release.
+  {
+    const { c, hub } = orphan();
+    hub.pulls.set(branch("design"), landed({ failed: ["test"] }));
+    assert.equal(kind(c).next, release);
+  }
+  {
+    const { c, hub } = orphan({ title: "Another task" });
+    hub.pulls.set(branch("design"), landed());
+    assert.equal(kind(c).next, release);
+  }
+  {
+    const { c, hub } = orphan();
+    assert.equal(kind(c).next, release);
+    hub.pulls.set(branch("design"), pull("design", { open: false }));
+    assert.equal(kind(c).next, release);
+    assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+  }
+});
+test("a bound claim's squash merge that missed the base verifies by its merge commit's checks", () => {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    tasks: { design: { method: "squash", landing: "auto" } },
+  };
+  runPass(c, true);
+  const pr = landedPull({ incorporated: false });
+  hub.pulls.set(branch("design"), pr);
+  assert.equal(runPass(c, true).rows[0].phase.kind, "conflict");
+  hub.pushed.set("merged-design", { failed: [], missing: [] });
+  assert.equal(runPass(c, true).rows[0].phase.kind, "done");
+});
+/** The design task landed as merged-design and released its dependents. */
+function assertLanded(c: Context, current = c) {
+  const pass = runPass(current, true);
+  assert.equal(pass.rows[0].phase.kind, "done");
+  assert.equal(pass.rows[0].artifact?.commit, "merged-design");
+  assert.deepEqual(
+    pass.assignments.map((a) => a.task),
+    ["generate", "fixtures"],
+  );
+  assert.equal(
+    c.ledger.read().state.tasks.design.finished?.commit,
+    "merged-design",
+  );
+  assert.equal(runPass(current, false).rows[0].phase.kind, "done");
+}
+function landedPull(over: Partial<PullFact> = {}) {
+  return pull("design", {
+    merged: now,
+    contained: true,
+    commit: "merged-design",
+    open: false,
+    ...over,
+  });
+}
 test("concurrent journal compare-and-swap rejects the stale writer", () => {
   const { c } = setup();
   runPass(c, true);

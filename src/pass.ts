@@ -4,6 +4,7 @@ import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
 import {
   eligible as verified,
+  landing,
   receipt,
   integrate,
   type Integration,
@@ -262,7 +263,13 @@ export function runPass(c: Context, write: boolean): Report {
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
-      waits = t.requires.filter((id) => !done.has(id));
+      waits = t.requires.filter((id) => !done.has(id)),
+      // A recovered landing must follow every prerequisite's landing.
+      after = (p: { merged: string | null }) =>
+        !!p.merged &&
+        t.requires.every(
+          (id) => Date.parse(done.get(id)!.at) <= Date.parse(p.merged!),
+        );
     let attempt = rec.attempt;
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
@@ -535,6 +542,37 @@ export function runPass(c: Context, write: boolean): Report {
         flush();
       }
       if (!attempt) {
+        const branch = `avoozl/${t.spec}/${t.key ?? t.id}`,
+          prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
+          existingHead = hub.ref(dest.repository, branch),
+          old = recordedLease(hub, dest.repository, prefix);
+        // A claim whose branch was deleted after its PR merged keeps only its
+        // lease. Its merged PR for the same task text is verified here.
+        const merged =
+          old && !existingHead && !old.released && old.start
+            ? hub.observe(dest, branch, old.start)
+            : null;
+        const proof =
+          merged &&
+          old!.title === t.title &&
+          JSON.stringify(old!.acceptance) === JSON.stringify(t.acceptance) &&
+          after(merged)
+            ? landing(hub, dest, old!.start!, merged)
+            : null;
+        if (proof) {
+          const evidence = receipt(t.id, dest.repository, proof);
+          done.set(t.id, evidence);
+          rec.finished = evidence;
+          pullUrl = proof.url;
+          row(
+            "done",
+            driver,
+            "Recovered the verified landing from the claim's merged PR.",
+            proof.head,
+            proof.merged!,
+          );
+          continue;
+        }
         if (
           c.destination &&
           dest.repository.toLowerCase() !== c.destination.toLowerCase()
@@ -593,12 +631,8 @@ export function runPass(c: Context, write: boolean): Report {
           );
           continue;
         }
-        const branch = `avoozl/${t.spec}/${t.key ?? t.id}`,
-          baseHead = hub.ref(dest.repository, dest.base);
+        const baseHead = hub.ref(dest.repository, dest.base);
         if (!baseHead) throw Error(`Missing ${dest.repository}:${dest.base}`);
-        const prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
-          existingHead = hub.ref(dest.repository, branch),
-          old = recordedLease(hub, dest.repository, prefix);
         if (existingHead || old) {
           if (
             !existingHead ||
@@ -626,21 +660,17 @@ export function runPass(c: Context, write: boolean): Report {
             pinned ? c.approvals[t.spec]!.sha : baseHead,
           );
           if (prior) {
+            const proof = pinned
+              ? landing(hub, dest, c.approvals[t.spec]!.sha, prior)
+              : null;
             if (
-              pinned &&
-              prior.merged &&
-              prior.contained &&
-              prior.commit &&
-              verified(prior) &&
+              proof &&
               chain.every((n) =>
                 hub.compare(repo, c.approvals[n]!.sha, prior.head),
               ) &&
-              t.requires.every(
-                (id) =>
-                  Date.parse(done.get(id)!.at) <= Date.parse(prior.merged!),
-              )
+              after(prior)
             ) {
-              const evidence = receipt(t.id, dest.repository, prior);
+              const evidence = receipt(t.id, dest.repository, proof);
               done.set(t.id, evidence);
               rec.finished = evidence;
               row(
@@ -648,7 +678,7 @@ export function runPass(c: Context, write: boolean): Report {
                 driver,
                 "Recovered the verified landing from the completed claim PR.",
                 prior.head,
-                prior.merged,
+                proof.merged!,
               );
             } else
               row(
@@ -824,7 +854,8 @@ export function runPass(c: Context, write: boolean): Report {
         continue;
       }
       if (pull?.merged) {
-        if (!verified(pull) || !pull.contained || !pull.commit) {
+        const proof = landing(hub, dest, a.start, pull);
+        if (!proof) {
           row(
             "conflict",
             driver,
@@ -833,7 +864,7 @@ export function runPass(c: Context, write: boolean): Report {
           );
           continue;
         }
-        const evidence = receipt(t.id, repository, pull);
+        const evidence = receipt(t.id, repository, proof);
         done.set(t.id, evidence);
         rec.finished = evidence;
         if (canWrite) {
