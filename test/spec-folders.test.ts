@@ -17,6 +17,8 @@ import type { Journal } from "../src/state.ts";
 import { mergedEpics, Source } from "../src/source.ts";
 import { policy } from "../src/policy.ts";
 import { categoryFolder, readFolders } from "../src/spec/folders.ts";
+import { runPass } from "../src/pass.ts";
+import { setup } from "./epic-fixtures.ts";
 
 const spec = (category: string | null, mark = " ", id = "work") =>
   [
@@ -374,4 +376,56 @@ test("listing epics reads no done spec but the ones an open spec links", (t) => 
     },
   });
   assert.deepEqual(mergedEpics(root, "o/r", p, hub), ["parent", "solo"]);
+});
+
+const authoring = (category: string, link: string) =>
+  [
+    "---",
+    `category: ${category}`,
+    "---",
+    "# Mapping",
+    "## Tasks",
+    `- [ ] \`write\` Write the [runtime spec](${link})`,
+    "  - A reviewer can read it.",
+    "",
+  ].join("\n");
+
+test("an authoring task's assignment names the new spec's todo path", () => {
+  const writes = (dir: string, category: string, link: string) => {
+    const { c } = setup({
+      name: "mapping",
+      exists: true,
+      flat: true,
+      dir,
+      places: [dir ? `${dir}/mapping.md` : "mapping.md"],
+      files: { "mapping.md": authoring(category, link) },
+    });
+    return runPass(c, true).assignments[0].writes;
+  };
+  assert.deepEqual(writes("todo/delivery", "Delivery", "runtime.md"), [
+    "specs/todo/delivery/runtime.md",
+  ]);
+  // A spec outside the layout writes in its own category.
+  assert.deepEqual(writes("", "Release Notes", "runtime.md"), [
+    "specs/todo/release-notes/runtime.md",
+  ]);
+  // A link into another category, or into a spec folder, keeps that place.
+  assert.deepEqual(writes("todo/delivery", "Delivery", "../sdk/runtime.md"), [
+    "specs/todo/sdk/runtime.md",
+  ]);
+  assert.deepEqual(writes("todo/delivery", "Delivery", "runtime/tasks.md"), [
+    "specs/todo/delivery/runtime/tasks.md",
+  ]);
+});
+
+// SF5.2: plain `avoozl validate` checks a draft offline.
+test("validate accepts a new spec at its todo path", (t) => {
+  const root = checkout(t, {
+    "todo/delivery/mapping.md": authoring("Delivery", "runtime.md"),
+    "todo/delivery/runtime.md": spec("Delivery", " ", "run"),
+  });
+  const plan = validate(root, "mapping");
+  assert.deepEqual(plan.diagnostics, []);
+  assert.deepEqual(plan.tasks[0].writes, ["todo/delivery/runtime.md"]);
+  assert.deepEqual(codes(root, "runtime"), []);
 });
