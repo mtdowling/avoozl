@@ -18,6 +18,7 @@ import {
   SetupNeeded,
   type GitHub,
   type Issue,
+  type PullFact,
   type RepairSource,
 } from "./github.ts";
 import { type Leaf, type Plan } from "./plan.ts";
@@ -365,6 +366,21 @@ export function runPass(c: Context, write: boolean): Report {
         continue;
       }
       const dest = target(policy, t.id, t.repo);
+      // An authoring PR approves its linked specs, so it needs a human sign-off.
+      const signed = (p: PullFact) =>
+        !t.authors ||
+        hub.manualSigner(
+          dest.repository,
+          {
+            number: p.number,
+            head: p.head,
+            at: p.merged,
+            merger: p.merger,
+            author: p.author,
+          },
+          [],
+          policy.runner,
+        );
       if (
         dest.repository.toLowerCase() !== repo.toLowerCase() &&
         !dest.shareTaskText &&
@@ -578,7 +594,8 @@ export function runPass(c: Context, write: boolean): Report {
           merged &&
           old!.title === t.title &&
           JSON.stringify(old!.acceptance) === JSON.stringify(t.acceptance) &&
-          after(merged)
+          after(merged) &&
+          signed(merged)
             ? landing(hub, dest, old!.start!, merged)
             : null;
         if (proof) {
@@ -687,6 +704,7 @@ export function runPass(c: Context, write: boolean): Report {
               : null;
             if (
               proof &&
+              signed(prior) &&
               chain.every((n) =>
                 hub.compare(repo, c.approvals[n]!.sha, prior.head),
               ) &&
@@ -877,11 +895,13 @@ export function runPass(c: Context, write: boolean): Report {
       }
       if (pull?.merged) {
         const proof = landing(hub, dest, a.start, pull);
-        if (!proof) {
+        if (!proof || !signed(pull)) {
           row(
             "conflict",
             driver,
-            "Inspect the landed head, checks, reviews and destination.",
+            proof
+              ? `Inspect ${pull.url}, merged without a human sign-off of ${t.authors!.join(", ")}.`
+              : "Inspect the landed head, checks, reviews and destination.",
             pull.head,
           );
           continue;
@@ -1092,6 +1112,15 @@ export function runPass(c: Context, write: boolean): Report {
             "human-review",
             owners.join(", ") || "PR reviewers",
             `Review ${pull.url} at ${pull.head}.`,
+            pull.head,
+          );
+          continue;
+        }
+        if (!signed(pull)) {
+          row(
+            "human-review",
+            pull.reviewers.join(", ") || "PR reviewers",
+            `Sign off ${t.authors!.join(", ")}: approve ${pull.url} at ${pull.head}.`,
             pull.head,
           );
           continue;
