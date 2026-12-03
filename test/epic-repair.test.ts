@@ -715,6 +715,9 @@ test("a conflicting spec PR shows a conflict row and notice for the driver and g
     hub.notices[0].body,
     /spec PR #36: conflict\..*specs\/mapping\.md/,
   );
+  // BU5.4: the notice names the PR, its head and the base head.
+  assert.match(hub.notices[0].body, /pull\/36 at spec-head/);
+  assert.match(hub.notices[0].body, /main at moved-base/);
   assert.equal(updates.length, 0);
   assert.equal(merged.length, 0);
 });
@@ -728,6 +731,38 @@ test("a pass never merges a spec PR, even with --land '*'", () => {
   for (let i = 0; i < 3; i++) assert.equal(wait(runPass(c, true)), undefined);
   assert.equal(merged.length, 0);
   assert.equal(pr.merged, null);
+});
+
+test("BU5.5: a pass never merges, approves or closes a spec PR in any state", () => {
+  const { c, hub, pr, merged } = specPull();
+  const writes: string[] = [],
+    api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    if (method !== "GET" && /\/(pulls|issues)\/36(\/|$)/.test(endpoint))
+      writes.push(`${method} ${endpoint}`);
+    return api<T>(endpoint, method, input);
+  };
+  for (const state of [
+    { behind: true, mergeable: true },
+    { behind: true, mergeable: false },
+    { behind: false, incorporated: true, mergeable: true },
+  ]) {
+    Object.assign(pr, state);
+    for (let i = 0; i < 2; i++) runPass(c, true);
+  }
+  assert.deepEqual(writes, []);
+  assert.equal(merged.length, 0);
+  assert.deepEqual(hub.autoMerges, []);
+  assert.ok(!hub.issueWrites.some((w) => w.endsWith("#36")));
+  assert.equal(pr.open, true);
+  assert.equal(pr.merged, null);
+});
+
+test("BU5.2: a spec PR that changes a spec in a category folder belongs to its epic", () => {
+  const { c, hub, updates, wait } = specPull();
+  hub.specs[0].paths = ["specs/todo/delivery/mapping.md"];
+  assert.equal(wait(runPass(c, true))!.phase.kind, "base-update");
+  assert.deepEqual(updates, [{ number: 36, head: "spec-head" }]);
 });
 
 test("a pass reads only the spec PRs that change its epic's specs or add new ones", () => {
