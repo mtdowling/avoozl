@@ -218,7 +218,7 @@ landings stay as they are.
   - `--mine` skips specs whose issue isn't assigned to the session's login.
   - No pass creates an `avoozl-lease/` ref.
 - [ ] `is-core` Move state onto the spec issue and document it (**PARALLEL**)
-  - [x] `is-store` Keep task and epic state on the spec issue [IS1.1, IS1.2, IS1.3, IS1.4, IS1.5] (§D1, §D2)
+  - [ ] `is-store` Keep task and epic state on the spec issue [IS1.1, IS1.2, IS1.3, IS1.4, IS1.5] (§D1, §D2)
     - A pass on a fresh epic opens one issue per spec and none per task, and
       no `avoozl-run` branch.
     - A spec's task states share state comments in task ID order, and a
