@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,6 @@ import {
   description,
   fromRow,
   pilotReport,
-  targets,
   type Gate,
 } from "../src/gate.ts";
 import { runPass, type Context, type Row } from "../src/pass.ts";
@@ -30,12 +30,12 @@ interface Pull {
   base: { ref: string };
   user: { login: string };
 }
-const other = (number: number, sha: string): Pull => ({
+const other = (number: number, sha: string, ref = `topic-${number}`): Pull => ({
   number,
   state: "open",
   draft: false,
   html_url: `https://github.com/${slug}/pull/${number}`,
-  head: { ref: `topic-${number}`, sha },
+  head: { ref, sha },
   base: { ref: "main" },
   user: { login: "bob" },
 });
@@ -200,66 +200,59 @@ test("a shared head holds both PRs, and closing one makes the other green, for a
     other(21, "shared"),
     other(22, "head-design"),
   );
-  const run = (name: string, payload: Record<string, unknown>) => {
-    const e = new Evaluation(gate(c));
-    return e.run(targets(e, name, payload));
-  };
-  const opened = run("pull_request_target", {
-    action: "opened",
-    pull_request: { number: 21, head: { sha: "shared" } },
-  });
-  assert.deepEqual(
-    opened.map((v) => [v.pr, v.state]),
-    [
-      [21, "pending"],
-      [20, "pending"],
-    ],
-  );
-  assert.equal(verdict(c).state, "pending");
-  for (const p of hub.others) p.state = "closed";
-  const closed = run("pull_request_target", {
-    action: "closed",
-    pull_request: { number: 21, head: { sha: "shared" } },
-  });
+  const run = () =>
+    new Evaluation(gate(c))
+      .runAll()
+      .map((v) => [v.pr, v.kind, v.state])
+      .sort((x, y) => +x[0] - +y[0]);
+  assert.deepEqual(run(), [
+    [11, "task", "pending"],
+    [20, "other", "pending"],
+    [21, "other", "pending"],
+    [22, "other", "pending"],
+  ]);
   // #20 is an ordinary PR no pass row holds.
-  hub.others[0].state = "open";
-  const again = run("pull_request_target", {
-    action: "closed",
-    pull_request: { number: 21, head: { sha: "shared" } },
-  });
-  assert.deepEqual(closed, []);
-  assert.deepEqual(
-    again.map((v) => [v.pr, v.kind, v.state]),
-    [[20, "other", "success"]],
-  );
-  const task = run("pull_request_target", {
-    action: "closed",
-    pull_request: { number: 22, head: { sha: "head-design" } },
-  });
-  assert.deepEqual(
-    task.map((v) => [v.pr, v.kind, v.state]),
-    [[11, "task", "success"]],
-  );
+  hub.others[1].state = "closed";
+  hub.others[2].state = "closed";
+  assert.deepEqual(run(), [
+    [11, "task", "success"],
+    [20, "other", "success"],
+  ]);
   assert.equal(hub.statuses.get("shared")![0].state, "success");
 });
 
-test("synchronize reaches PRs on the old head, and a repeated verdict posts nothing", () => {
+test("every run evaluates every open PR, and a repeated verdict posts nothing", () => {
   const { c, hub } = green();
   hub.pushed.set("a", { failed: [], missing: [] });
   hub.others.push(other(20, "a"), other(21, "b"));
   const e = new Evaluation(gate(c));
   assert.deepEqual(
-    targets(e, "pull_request_target", {
-      pull_request: { number: 21, head: { sha: "b" } },
-      before: "a",
-    }),
-    [21, 20],
+    e
+      .runAll()
+      .map((v) => v.pr)
+      .sort(),
+    [11, 20, 21],
   );
-  e.run([20]);
-  new Evaluation(gate(c)).run([20]);
-  assert.equal(hub.posts.length, 1);
-  assert.match(hub.posts[0], /^a success Checks passed\. \[pass: none\]$/);
-  assert.deepEqual(targets(e, "status", { context: GATE, sha: "a" }), []);
+  const posts = hub.posts.length;
+  new Evaluation(gate(c)).runAll();
+  assert.equal(hub.posts.length, posts);
+  assert.ok(hub.posts.includes("a success Checks passed. [pass: none]"));
+});
+
+test("the gate loads only the epics an open PR's branch names", () => {
+  const { c, hub } = green();
+  const seen: string[][] = [];
+  const g = gate(c),
+    load = (wanted: (name: string, specs: string[]) => boolean) => {
+      seen.push(["mapping", "other"].filter((n) => wanted(n, [n])));
+      return g.epics(() => true);
+    };
+  new Evaluation({ ...g, epics: load }).runAll();
+  assert.deepEqual(seen, [["mapping"]]);
+  hub.others.push(other(30, "p", "avoozl-progress/other/0123"));
+  seen.length = 0;
+  new Evaluation({ ...g, epics: load }).runAll();
+  assert.deepEqual(seen, [["mapping", "other"]]);
 });
 
 test("an unreadable epic holds every PR", () => {
@@ -584,7 +577,15 @@ test("the gate workflows run only from the default branch and never check out PR
   assert.match(caller, /uses: \.\/\.github\/workflows\/avoozl-gate\.yml/);
   assert.match(reusable, /environment: avoozl-gate/);
   assert.match(reusable, /ref: \$\{\{ job\.workflow_sha \}\}/);
-  assert.match(reusable, /queue: max/);
+  // GP3.4: one group and GitHub's default queue of one waiting run.
+  assert.match(reusable, /group: avoozl-gate-\$\{\{ github\.repository \}\}\n/);
+  assert.doesNotMatch(reusable, /queue:|cancel-in-progress/);
+  assert.match(caller, /github\.event\.context != 'avoozl\/gate'/);
+  assert.match(caller, /github\.event\.state != 'pending'/);
+  assert.match(
+    caller,
+    /contains\(github\.event\.comment\.body, '<!-- avoozl:'\)/,
+  );
   assert.match(reusable, /owner: \$\{\{ github\.repository_owner \}\}/);
   assert.doesNotMatch(
     reusable + caller,
@@ -594,17 +595,6 @@ test("the gate workflows run only from the default branch and never check out PR
   assert.match(hop, /^permissions: \{\}$/m);
   assert.doesNotMatch(hop, /secrets|environment/);
   assert.match(hop, /^name: Avoozl hop$/m);
-  // A PR or review event reaches the privileged run through the hop.
-  const e = new Evaluation(gate(green().c));
-  assert.deepEqual(
-    targets(e, "workflow_run", {
-      workflow_run: {
-        path: ".github/workflows/avoozl-hop.yml",
-        pull_requests: [],
-      },
-    }),
-    [11],
-  );
 });
 
 test("the setup script runs when started through a symlinked path", () => {
@@ -644,4 +634,61 @@ test("the App manifest asks for status writes and reads only, with no webhook", 
     "utf8",
   );
   assert.doesNotMatch(source, /console\.\w+\([^)]*(pem|app\)|conversion)/);
+});
+
+test("a snapshot answers each read once and still writes, and a full clone answers compare", () => {
+  const sent: string[] = [];
+  class Count extends GitHub {
+    override login() {
+      return "me";
+    }
+    override gh(args: string[]) {
+      sent.push(`${args[3]} ${args[4]}`);
+      return 'HTTP/2.0 200 OK\r\n\r\n{"status":"ahead"}';
+    }
+  }
+  const hub = new Count(),
+    snap = hub.snapshot();
+  snap.api("repos/o/r/pulls/1");
+  snap.api("repos/o/r/pulls/1");
+  snap.api("repos/o/r/statuses/a", "POST", { state: "success" });
+  hub.api("repos/o/r/pulls/1");
+  assert.deepEqual(sent, [
+    "GET repos/o/r/pulls/1",
+    "POST repos/o/r/statuses/a",
+    "GET repos/o/r/pulls/1",
+  ]);
+  const dir = mkdtempSync(join(tmpdir(), "avoozl-clone-"));
+  try {
+    const run = (...a: string[]) =>
+      execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim();
+    run("init", "--quiet");
+    const commit = (m: string) => {
+      run(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        m,
+      );
+      return run("rev-parse", "HEAD");
+    };
+    const one = commit("one"),
+      two = commit("two");
+    snap.clone = { repo: "o/r", root: dir };
+    sent.length = 0;
+    assert.equal(snap.compare("o/r", one, two), true);
+    assert.equal(snap.compare("o/r", two, one), false);
+    assert.deepEqual(sent, []);
+    // A commit the clone lacks, or another repository, asks GitHub.
+    assert.equal(snap.compare("o/r", one, "f".repeat(40)), true);
+    assert.equal(snap.compare("o/other", one, two), true);
+    assert.equal(sent.length, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

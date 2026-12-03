@@ -13,8 +13,8 @@ avoozl gate report --since 2026-12-04T09:00Z --repo example/widget
 - `avoozl gate PR` evaluates PRs, named as `NUMBER` or `OWNER/REPO#NUMBER`,
   and posts `pending`, `failure` or `success` with a reason that ends in
   `[pass: KIND]`, the decision the pass last recorded for that head.
-- `avoozl event EVENT.json` reads `GITHUB_EVENT_NAME`, picks the PRs the
-  event can change and evaluates each one.
+- `avoozl event EVENT.json` evaluates every open PR in the event's
+  repository.
 - `avoozl gate report --since TIME` lists heads the gate approved while
   the pass held them, and heads the pass would land that never went green.
 
@@ -48,9 +48,16 @@ Use `{ "creator": "LOGIN" }` for a commit status.
 `.github/workflows/avoozl.yml` runs only on events that use the default
 branch's copy of the file, and calls `.github/workflows/avoozl-gate.yml`.
 `avoozl-hop.yml` turns PR and review events, which run a PR's own copy of a
-workflow, into a `workflow_run` event that evaluates every open PR. The job
-reads `AVOOZL_APP_KEY` from the `avoozl-gate` environment, which only
-`main` may use, and skips until the variable `AVOOZL_APP_ID` exists.
+workflow, into a `workflow_run` event. The job reads `AVOOZL_APP_KEY` from
+the `avoozl-gate` environment, which only `main` may use, and skips until
+the variable `AVOOZL_APP_ID` exists.
+
+One run goes at a time, and a newer event replaces the run waiting behind
+it. No run starts for a CI run on `main`, a `pending` status, an issue or
+comment with no Avoozl marker or `/avoozl` command, or a status that isn't
+a lens. To count another commit status, name it in the repository
+variable `AVOOZL_STATUS_CHECKS` as a JSON list, such as
+`["ci/circleci"]`.
 
 Create the App once with `node scripts/gate-app-setup.ts --repo
 OWNER/REPO`. It opens a local page that sends the App manifest to GitHub,
