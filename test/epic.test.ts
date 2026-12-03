@@ -3,6 +3,7 @@ import { integrate } from "../src/integration.ts";
 import { checkboxEdits } from "../src/progress.ts";
 import type { Assignment, Evidence } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
+import { claimTask, taskText } from "../src/claims.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -108,6 +109,23 @@ class Forge extends GitHub {
     );
   }
   serial = 0;
+  commentSerial = 0;
+  poster = "driver";
+  /** Runs just before a comment is posted, to interleave another writer. */
+  beforeComment?: (body: string) => void;
+  /** Posts a comment as another writer. */
+  post(issue: number, body: string, login = this.poster) {
+    const made = { id: ++this.commentSerial, issue, user: { login }, body };
+    this.comments.push(made);
+    return made;
+  }
+  claimComments(issue?: number) {
+    return this.comments.filter(
+      (c) =>
+        c.body.includes("<!-- avoozl:claim ") &&
+        (issue === undefined || c.issue === issue),
+    );
+  }
   lostIssue = false;
   race?: () => void;
   override ref(_repo: string, name: string) {
@@ -162,14 +180,20 @@ class Forge extends GitHub {
       found = comment && this.comments.find((c) => c.id === +comment[1]);
     if (issue && method === "POST") {
       this.writes++;
-      const made = {
-        id: this.comments.length + 1,
-        issue: +issue[1],
-        user: { login: "driver" },
-        body: body.body,
-      };
-      this.comments.push(made);
-      return structuredClone(made) as T;
+      this.beforeComment?.(body.body);
+      return structuredClone(this.post(+issue[1], body.body)) as T;
+    }
+    const assignees = /\/issues\/(\d+)\/assignees$/.exec(endpoint);
+    if (assignees && method === "POST") {
+      const t = this.tickets[+assignees[1] - 1];
+      for (const login of (input as { assignees: string[] }).assignees)
+        if (!t.assignees.some((a) => a.login === login))
+          t.assignees.push({ login });
+      return structuredClone(t) as T;
+    }
+    if (found && method === "DELETE") {
+      this.comments = this.comments.filter((c) => c !== found);
+      return null as T;
     }
     if (found && method === "PATCH") {
       this.writes++;
@@ -233,11 +257,31 @@ class Forge extends GitHub {
     }
     return t;
   }
+  issueWrites: string[] = [];
+  override openSubIssue(
+    repo: string,
+    parent: Ticket,
+    title: string,
+    body: string,
+  ) {
+    const t = this.openIssue(repo, title, body, []);
+    Object.assign(t, {
+      id: t.number + 1000,
+      parent_issue_url: `issues/${parent.number}`,
+    });
+    this.issueWrites.push(`create #${t.number} parent #${parent.number}`);
+    return { number: t.number, id: t.number + 1000, html_url: t.html_url };
+  }
+  override linkSubIssue(_repo: string, parent: number, child: number) {
+    this.tickets[child - 1001].parent_issue_url = `issues/${parent}`;
+    this.issueWrites.push(`link #${child - 1000} parent #${parent}`);
+  }
   override updateIssue(
     _repo: string,
     id: number,
     fields: Record<string, unknown>,
   ) {
+    this.issueWrites.push(`edit #${id}`);
     return Object.assign(this.tickets[id - 1], fields);
   }
   unrelated = new Set<string>();
@@ -775,6 +819,24 @@ test("a fresh epic keeps its state in one comment per tracking issue and no bran
     task: "design",
     state: state.tasks.design,
   });
+});
+test("a task issue is created as a sub-issue of its spec issue, and an orphan is linked once", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const [spec, task] = hub.tickets;
+  assert.match(task.body ?? "", new RegExp(`Part of #${spec.number}\\.`));
+  assert.deepEqual(hub.issueWrites, [
+    `create #${task.number} parent #${spec.number}`,
+  ]);
+  hub.issueWrites = [];
+  task.parent_issue_url = null;
+  runPass(c, true);
+  assert.deepEqual(hub.issueWrites, [
+    `link #${task.number} parent #${spec.number}`,
+  ]);
+  hub.issueWrites = [];
+  runPass(c, true);
+  assert.deepEqual(hub.issueWrites, []);
 });
 test("two passes with no GitHub changes in between edit no comment", () => {
   const { c, hub } = setup();
@@ -1824,7 +1886,7 @@ test("a paused local session releases the recorded lease and the next owner resu
   hub.branches.set(a.branch, "base");
   handoff(c, "pause");
   assert.deepEqual(runPass({ ...c, session: "other" }, true).assignments, []);
-  assert.equal(handoff(c, "release").tasks[0].lease?.released, true);
+  assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
   hub.tickets[0].assignees = [{ login: "other" }];
   hub.tickets[0].labels = [{ name: "avoozl:stopped" }];
   assert.throws(() => handoff(c, "resume"), /stop labels/);
@@ -1834,7 +1896,161 @@ test("a paused local session releases the recorded lease and the next owner resu
   assert.equal(next.branch, a.branch);
   assert.equal(next.start, a.start);
   assert.notEqual(next.attempt, a.attempt);
-  assert.ok(next.lease.endsWith("/2"));
+  // IS4.4: the release names generation 1 and the next claim takes 2.
+  assert.equal(next.generation, 2);
+  assert.equal(next.lease, undefined);
+  assert.deepEqual(
+    hub
+      .claimComments(next.issue)
+      .map((m) => parseState<{ generation: number }>(m.body, "claim")),
+    [
+      {
+        generation: 1,
+        session: "one",
+        attempt: a.attempt,
+        start: a.start,
+        text: taskText(a),
+      },
+      {
+        generation: 2,
+        session: "other",
+        attempt: next.attempt,
+        start: a.start,
+        text: taskText(a),
+      },
+    ],
+  );
+  assert.equal(
+    hub.comments.filter((m) => m.body.includes("<!-- avoozl:release ")).length,
+    1,
+  );
+});
+
+test("two sessions claiming one task at once leave one claim comment and one assignment", () => {
+  const { c, hub } = setup();
+  const [mine] = runPass(c, true).assignments;
+  assert.equal(mine.task, "design");
+  assert.equal(mine.generation, 1);
+  // Another session read the issue before this claim and posted its own
+  // claim for generation 1 just after it, so it stands down.
+  const rival = { ...mine, attempt: "rival" };
+  hub.post(
+    mine.issue,
+    `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
+  );
+  const lost = claimTask(hub, slug, rival, "driver", "two");
+  assert.ok("holder" in lost && lost.holder.attempt === mine.attempt);
+  assert.deepEqual(
+    hub.claimComments(mine.issue).map((m) => parseState(m.body, "claim")),
+    [
+      {
+        generation: 1,
+        session: "one",
+        attempt: mine.attempt,
+        start: mine.start,
+        text: taskText(mine),
+      },
+    ],
+  );
+  // IS4.3: the holder is assigned the task issue.
+  assert.deepEqual(hub.tickets[mine.issue - 1].assignees, [
+    { login: "driver" },
+  ]);
+  assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
+});
+
+test("a session whose claim lands second deletes it and gets no assignment", () => {
+  const { c, hub } = setup();
+  // Another session posts its claim for generation 1 just before this one.
+  hub.beforeComment = (body) => {
+    if (!body.includes("<!-- avoozl:claim ")) return;
+    hub.beforeComment = undefined;
+    hub.post(
+      c.ledger.read().state.tasks.design.issue!,
+      `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
+      "bob",
+    );
+  };
+  const report = runPass(c, true);
+  assert.deepEqual(report.assignments, []);
+  const design = report.rows.find((r) => r.task === "design")!;
+  assert.equal(design.phase.kind, "conflict");
+  assert.equal(design.claim, undefined);
+  const state = c.ledger.read().state.tasks.design;
+  assert.equal(state.attempt, undefined);
+  assert.deepEqual(
+    hub
+      .claimComments(state.issue)
+      .map((m) => parseState<{ attempt: string }>(m.body, "claim")?.attempt),
+    ["rival"],
+  );
+  assert.deepEqual(hub.tickets[state.issue! - 1].assignees, []);
+  assert.deepEqual(runPass(c, true).assignments, []);
+});
+
+test("a PR on a superseded claim generation doesn't land and no pass creates a lease ref", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const [work] = runPass(c, true).assignments;
+  const pr = pull(work.task);
+  hub.pulls.set(work.branch, pr);
+  // The holder released generation 1 and another session took generation 2.
+  hub.post(
+    work.issue,
+    `<!-- avoozl:release ${JSON.stringify({ generation: 1 })} -->`,
+  );
+  hub.post(
+    work.issue,
+    `<!-- avoozl:claim ${JSON.stringify({ generation: 2, session: "two", attempt: "next" })} -->`,
+  );
+  const row = runPass(c, true).rows.find((r) => r.task === work.task)!;
+  assert.equal(row.phase.kind, "conflict");
+  assert.equal(pr.merged, null);
+  assert.deepEqual(
+    [...hub.branches.keys()].filter((b) => b.startsWith("avoozl-lease/")),
+    [],
+  );
+});
+
+test("a claim made under a lease ref still verifies and lands, and a newer lease stops it", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const [work] = runPass(c, true).assignments;
+  // Rewrite the claim into its pre-IS4 form: a lease ref and no comment.
+  const lease = `avoozl-lease/mapping/${work.task}/1`;
+  hub.commits.set("lease-1", {
+    sha: "lease-1",
+    tree: { sha: "tree" },
+    parents: [{ sha: "base" }],
+    message: `Lease mapping/${work.task} generation 1`,
+  });
+  hub.branches.set(lease, "lease-1");
+  hub.comments = hub.comments.filter((m) => !m.body.includes("avoozl:claim"));
+  const snap = c.ledger.read(),
+    legacy = structuredClone(snap.state),
+    attempt = legacy.tasks[work.task].attempt!;
+  delete attempt.claim;
+  delete attempt.assignment.generation;
+  attempt.assignment.lease = lease;
+  attempt.leaseSha = "lease-1";
+  c.ledger.save(snap, legacy);
+  const pr = pull(work.task);
+  hub.pulls.set(work.branch, pr);
+  const land = { ...c, land: work.task };
+  hub.branches.set(`avoozl-lease/mapping/${work.task}/2`, "lease-1");
+  assert.equal(
+    runPass(land, true).rows.find((r) => r.task === work.task)!.phase.kind,
+    "conflict",
+  );
+  assert.equal(pr.merged, null);
+  hub.branches.delete(`avoozl-lease/mapping/${work.task}/2`);
+  assert.equal(
+    runPass(land, true).rows.find((r) => r.task === work.task)!.claim
+      ?.generation,
+    1,
+  );
+  assert.ok(pr.merged);
+  assert.equal(hub.claimComments().length, 0);
 });
 
 test("progress PR edits preserve approved prose and leave human sign-off to the owner", () => {
@@ -1998,13 +2214,92 @@ test("an integration names its final repository, whose checks and reviews govern
   facts.reviewed = true;
   row = run();
   assert.deepEqual([row.state, row.wait], ["ready", "human-merge"]);
-  Object.assign(facts, { merged: now, contained: true, commit: "landed" });
-  row = run();
+  const r = remotes("team/sdk-next");
+  try {
+    r.land(r.squash);
+    proof.commit = r.task;
+    Object.assign(facts, {
+      merged: now,
+      head: r.head,
+      contained: true,
+      commit: r.squash,
+    });
+    row = run();
+  } finally {
+    r.close();
+  }
   assert.equal(row.state, "merged");
   assert.equal(row.artifact?.repository, "team/sdk");
-  assert.equal(state.integrated?.sdk.commit, "landed");
+  assert.equal(state.integrated?.sdk.commit, r.squash);
 });
 
+/**
+ * Local bare repositories that stand in for github.com: a shadow whose base
+ * holds a task commit, and the commits a final PR can land as.
+ */
+function remotes(shadow = "fork/sdk-next", final = "team/sdk") {
+  const root = mkdtempSync(join(tmpdir(), "avoozl-remotes-")),
+    work = join(root, "work"),
+    saved = { ...process.env };
+  git(root, ["init", "--quiet", work]);
+  const tree = (text: string) => {
+    writeFileSync(join(work, "a.txt"), text);
+    git(work, ["add", "a.txt"]);
+    return git(work, ["write-tree"]).trim();
+  };
+  const commit = (t: string, ...parents: string[]) =>
+    git(work, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit-tree",
+      t,
+      ...parents.flatMap((p) => ["-p", p]),
+      "-m",
+      "c",
+    ]).trim();
+  const [baseTree, taskTree, nextTree] = ["base", "task", "next"].map(tree);
+  const base = commit(baseTree),
+    task = commit(taskTree, base),
+    next = commit(nextTree, task),
+    moved = commit(baseTree, base),
+    rebased = commit(taskTree, base);
+  for (const repo of [shadow, final])
+    git(root, ["init", "--quiet", "--bare", join(root, `${repo}.git`)]);
+  Object.assign(process.env, {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.file://${root}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+  });
+  const push = (repo: string, ...refs: string[]) =>
+    git(work, ["push", "--quiet", join(root, `${repo}.git`), ...refs]);
+  return {
+    task,
+    head: task,
+    other: commit(nextTree, base),
+    merge: commit(taskTree, base, task),
+    squash: commit(taskTree, base),
+    stale: commit(taskTree, moved),
+    rebaseHead: next,
+    rebased: commit(nextTree, rebased),
+    /** Put head on the shadow's base and the PR, and landed on the final base. */
+    land(landed: string, head = task) {
+      push(shadow, `+${head}:refs/heads/main`);
+      push(final, `+${landed}:refs/heads/main`, `+${head}:refs/pull/11/head`);
+    },
+    close() {
+      for (const key of [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+      ])
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
 function shadowSetup(integration: Record<string, unknown> = {}) {
   const p = policy({
     ...settings,
@@ -2118,17 +2413,59 @@ test("a non-fork shadow pushes its base head to a final branch and moves the PR 
   ]);
   assert.deepEqual([row.state, row.head], ["ready", "shadow-2"]);
   assert.equal(t.opened.length, 1);
-  Object.assign(t.current()!, {
-    merged: now,
-    contained: true,
-    commit: "landed",
-  });
-  row = t.run();
+  const r = remotes();
+  try {
+    r.land(r.merge);
+    t.state.tasks.design.finished!.commit = r.task;
+    t.refs["fork/sdk-next:main"] = r.head;
+    Object.assign(t.current()!, {
+      merged: now,
+      contained: true,
+      commit: r.merge,
+    });
+    row = t.run();
+  } finally {
+    r.close();
+  }
   assert.equal(row.state, "merged");
   assert.deepEqual(
     [row.artifact?.repository, row.artifact?.source],
     ["team/sdk", "fork/sdk-next:main"],
   );
+});
+test("a shadow's final PR verifies a merge, an up-to-date squash or rebase, and nothing else", () => {
+  const r = remotes();
+  try {
+    const verdict = (landed: string, head = r.head, task = r.task) => {
+      const t = shadowSetup();
+      t.hub.forkOf = () => true;
+      t.state.tasks.design.finished!.commit = task;
+      t.refs["fork/sdk-next:main"] = head;
+      r.land(landed, head);
+      t.run();
+      Object.assign(t.current()!, { merged: now, commit: landed });
+      const row = t.run();
+      return [row.state, row.wait, row.state === "merged" ? "" : row.next];
+    };
+    const merged = ["merged", "ready", ""];
+    assert.deepEqual(verdict(r.merge), merged);
+    assert.deepEqual(verdict(r.squash), merged);
+    assert.deepEqual(verdict(r.rebased, r.rebaseHead), merged);
+    assert.deepEqual(verdict(r.merge, r.head, r.other), [
+      "waiting",
+      "conflict",
+      `The final PR head ${r.head} is missing task commit ${r.other}.`,
+    ]);
+    const mismatch = (landed: string) => [
+      "waiting",
+      "conflict",
+      `The final PR head ${r.head} doesn't match its landing ${landed}.`,
+    ];
+    assert.deepEqual(verdict(r.other), mismatch(r.other));
+    assert.deepEqual(verdict(r.stale), mismatch(r.stale));
+  } finally {
+    r.close();
+  }
 });
 test("a refused push or final PR shows configuration with GitHub's message", () => {
   const t = shadowSetup();
@@ -2288,8 +2625,8 @@ test("personal GitHub writers pick up scoped work and equal session names stay s
   assert.equal(runPass(c, false).rows[0].claim?.actor, "bob");
   assert.deepEqual(runPass(c, true).assignments, []);
   handoff(bob, "pause");
-  assert.equal(handoff(c, "release").tasks[0].lease?.released, false);
-  assert.equal(handoff(bob, "release").tasks[0].lease?.released, true);
+  assert.equal(handoff(c, "release").tasks[0].claim?.released, false);
+  assert.equal(handoff(bob, "release").tasks[0].claim?.released, true);
 });
 
 test("local pickup checks repository access and managed mode checks its service identity", () => {

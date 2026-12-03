@@ -89,7 +89,12 @@ These tasks go under `## Tasks` in a flat parent spec in the tracker.
 ```
 
 `runtime-plan` has an acceptance bullet, so its link cites the artifact the
-worker will write. `runtime-work` includes the child's tasks at that point
+worker will write. That makes it an authoring task, and `avoozl validate
+--json` lists `authors: ["runtime"]` on its leaf. Merging its PR approves
+the child spec, so the PR needs a human sign-off whatever its `reviews`
+and `landing` say. A person other than the PR author approves its head,
+or a person merges it. Automatic landing and `--land` wait for that
+approval. `runtime-work` includes the child's tasks at that point
 in the list. Give an inclusion one link to the child's task file and no
 acceptance bullets or local children. Link a child once and keep links
 acyclic. A link to `runtime/notes.md` cites prose when `runtime/checks.md`

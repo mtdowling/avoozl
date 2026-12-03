@@ -1,4 +1,4 @@
-import { fetched, ghAuth, git, GitHubApi } from "./github-api.ts";
+import { fetched, fromBot, ghAuth, git, GitHubApi } from "./github-api.ts";
 export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
 import { requiredChecks, type Destination } from "./policy.ts";
 export interface Commit {
@@ -9,6 +9,9 @@ export interface Commit {
 }
 export interface Issue {
   number: number;
+  id?: number;
+  node_id?: string;
+  parent_issue_url?: string | null;
   body: string | null;
   state: string;
   user: { login: string };
@@ -225,6 +228,45 @@ export class GitHub extends GitHubApi {
       body,
       assignees,
     });
+  }
+  // GitHub's REST create has no parent field, so GraphQL sets the parent at
+  // create and the issue needs no follow-up link.
+  openSubIssue(repo: string, parent: Issue, title: string, body: string) {
+    const repositoryId = this.api<{ node_id: string }>(`repos/${repo}`).node_id;
+    const result = this.api<{
+      data: {
+        createIssue: {
+          issue: { number: number; databaseId: number; url: string };
+        };
+      };
+    }>("graphql", "POST", {
+      query:
+        "mutation($repositoryId: ID!, $parentIssueId: ID!, $title: String!, $body: String!) { createIssue(input: { repositoryId: $repositoryId, parentIssueId: $parentIssueId, title: $title, body: $body }) { issue { number databaseId url } } }",
+      variables: {
+        repositoryId,
+        parentIssueId: parent.node_id,
+        title,
+        body: fromBot(body),
+      },
+    });
+    const issue = result.data?.createIssue?.issue;
+    if (!issue)
+      throw Error(`GitHub did not create the sub-issue of #${parent.number}.`);
+    return { number: issue.number, id: issue.databaseId, html_url: issue.url };
+  }
+  linkSubIssue(repo: string, parent: number, child: number) {
+    this.api(`repos/${repo}/issues/${parent}/sub_issues`, "POST", {
+      sub_issue_id: child,
+    });
+  }
+  /** Adds an assignee. GitHub skips a login it cannot assign. */
+  assign(repo: string, number: number, login: string) {
+    this.api(`repos/${repo}/issues/${number}/assignees`, "POST", {
+      assignees: [login],
+    });
+  }
+  deleteComment(repo: string, id: number) {
+    this.api(`repos/${repo}/issues/comments/${id}`, "DELETE");
   }
   updateIssue(repo: string, number: number, fields: Record<string, unknown>) {
     return this.api<Issue>(`repos/${repo}/issues/${number}`, "PATCH", fields);

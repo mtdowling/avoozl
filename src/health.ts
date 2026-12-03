@@ -1,4 +1,5 @@
 import type { Journal, Phase, TaskState } from "./state.ts";
+import { generationOf } from "./claims.ts";
 import { requiredChecks, type Policy } from "./policy.ts";
 const minute = 60000;
 // IS2.3: an unattended epic writes its heartbeat at most once an hour, and
@@ -144,7 +145,7 @@ function waitSummary(tasks: TaskState[]) {
     readyToDispatch: summarize((task) => {
       const sent =
         task.firstDispatch ??
-        (task.attempt?.assignment.lease.endsWith("/1")
+        (task.attempt && generationOf(task.attempt.assignment) === 1
           ? task.attempt.requested
           : undefined);
       return task.ready && sent ? minutes(task.ready, sent) : null;
