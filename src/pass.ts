@@ -361,9 +361,44 @@ function advance(c: Context, write: boolean, report: Report): Report {
           name: x.author,
           url: x.url,
         });
+    for (const cmd of handled.commands) stopOrResume(cmd);
     for (const url of handled.replies)
       report.actions.push(`Refused the command ${url}`);
     return handled.mark;
+  }
+  // CS7.1, CS4.4: a stop holds only its task and a resume undoes it. Threads
+  // are read one by one, so a command older than the task's last stop or
+  // resume changes nothing.
+  function stopOrResume({ word, task, id, url }: Command) {
+    const rec = (state.tasks[task] ??= {});
+    if (word === "stop" && !rec.stopped && id > (rec.resumed ?? 0))
+      rec.stopped = { comment: id, url, at: now };
+    else if (word === "resume" && rec.stopped && id > rec.stopped.comment) {
+      // CS7.5: a task whose attempt ran restarts on the same branch and claim.
+      if (rec.attempt?.ack) rec.attempt.restart = now;
+      delete rec.stopped;
+      rec.resumed = id;
+    }
+  }
+  // CS8.3: one paged read of an open task PR's conversation per pass.
+  const readPulls = new Set<string>();
+  function pullCommands(
+    rec: TaskState,
+    repository: string,
+    spec: string,
+    p: { number: number; url: string },
+  ) {
+    const key = `${repository}#${p.number}`;
+    if (!canWrite || readPulls.has(key)) return;
+    readPulls.add(key);
+    const mark = commands(
+      { repo: repository, number: p.number, url: p.url, spec },
+      hub.list<ThreadComment>(
+        `repos/${repository}/issues/${p.number}/comments`,
+      ),
+      rec.handled?.[p.number],
+    );
+    if (mark) (rec.handled ??= {})[p.number] = mark;
   }
   // CS1.1, CS8.2: the epic's spec issue comments come from the ledger's read.
   // shortcut: a linked child spec's issue costs one read here; share the
@@ -568,6 +603,43 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
       if (canWrite) recordPhase(rec, p, now);
     }
+    // CS7.2-CS7.4: a task stopped by command keeps its claim, branch, PR and
+    // attempt, and its running worker gets one stop request.
+    function halt(head?: string) {
+      const stop = rec.stopped;
+      if (!stop) return false;
+      const running = !!attempt?.ack;
+      let said: string | undefined;
+      if (canWrite && running && !stop.sent) {
+        if (attempt!.host === "remote" && c.worker && attempt!.run) {
+          stop.sent = now;
+          flush();
+          said = c.worker.call(
+            "stop",
+            attempt!.assignment,
+            attempt!.run,
+          ).detail;
+          report.actions.push(`Requested stop for ${t.id}`);
+        } else if (owns(c, attempt!)) stop.sent = now;
+      }
+      row(
+        "paused",
+        driver,
+        [
+          `Stopped by ${stop.url}.`,
+          // A laptop session gets the stop on the task's row.
+          running && attempt!.host === "local"
+            ? "Stop working on this task, and keep its branch and PR."
+            : "",
+          said ?? "",
+          "A writer's resume command restarts it.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        head,
+      );
+      return true;
+    }
     function authorized() {
       if (c.ledger.read().sha !== snap.sha) throw new Contention();
       if (
@@ -765,6 +837,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (!rec.ready) rec.ready = now;
+      // CS7.2: a stopped task's open PR is still read, so a resume posted
+      // there counts.
+      const open =
+        rec.stopped && attempt
+          ? hub.observe(
+              dest,
+              attempt.assignment.branch,
+              attempt.assignment.start,
+              attempt.published,
+            )
+          : null;
+      if (open?.open) {
+        pullUrl = open.url;
+        pullCommands(rec, dest.repository, t.spec, open);
+      }
+      if (halt(open?.head)) continue;
       if (t.manual) {
         const proof = c.manual[t.id];
         if (proof && t.checked) {
@@ -1086,6 +1174,49 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
+      // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
+      // attempt on the same branch and claim, which keeps its PR.
+      if (attempt.restart && canWrite && controlsAttempt) {
+        authorized();
+        Object.assign(a, {
+          attempt: attemptId(),
+          existingHead: hub.ref(repository, a.branch) ?? a.existingHead,
+        });
+        delete attempt.restart;
+        delete attempt.ack;
+        delete attempt.run;
+        delete attempt.providerWait;
+        delete attempt.retries;
+        attempt.requested = now;
+        // CS7.4: steers handled while the task was stopped go with it.
+        const round = rec.steers?.length
+          ? steerRound(a.existingHead ?? a.start)
+          : undefined;
+        if (round) feedback = round.sources;
+        flush();
+        let next = `${round ? `${round.finding}. ` : ""}Continue the task on its branch and PR.`;
+        if (attempt.host === "local") {
+          attempt.ack = now;
+          report.assignments.push(a);
+        } else {
+          const result = hear(c.worker!.call("dispatch", a, undefined, round));
+          if (result.state === "accepted") {
+            attempt.ack = now;
+            attempt.run = result.id;
+            attempt.providerWait = result.wait;
+          } else next = result.detail ?? "Look up the restarted attempt.";
+        }
+        flush();
+        report.actions.push(`Restarted ${t.id}`);
+        row(
+          !attempt.ack ? "dispatch-unknown" : round ? "repair" : "running",
+          attempt.host === "local" ? holder : (attempt.run ?? attempt.session),
+          next,
+          undefined,
+          attempt.requested,
+        );
+        continue;
+      }
       let pull = hub.observe(dest, a.branch, a.start, attempt.published);
       const changedPublishedHead = !!(
         pull &&
@@ -1220,21 +1351,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         // CS1.1, CS8.3: one paged read of each open task PR's conversation.
-        if (canWrite) {
-          const mark = commands(
-            {
-              repo: dest.repository,
-              number: pull.number,
-              url: pull.url,
-              spec: t.spec,
-            },
-            hub.list<ThreadComment>(
-              `repos/${dest.repository}/issues/${pull.number}/comments`,
-            ),
-            rec.handled?.[pull.number],
-          );
-          if (mark) (rec.handled ??= {})[pull.number] = mark;
-        }
+        pullCommands(rec, dest.repository, t.spec, pull);
+        // CS7.2: a stop posted on the task's own PR holds it from here.
+        if (halt(pull.head)) continue;
         feedback = pull.sources;
         checks = pull.checkEvidence;
         const prior = Object.values(attempt.repairs ?? {});

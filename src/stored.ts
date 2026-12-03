@@ -124,6 +124,7 @@ export const taskShape: Shape = {
     conflicts: any("time"),
     merged: evidence,
     reviews: any("time"),
+    restart: "time",
   },
   phase,
   humanMs: "number",
@@ -131,6 +132,8 @@ export const taskShape: Shape = {
   finished: evidence,
   handled: any("number"),
   steers: [{ name: "login", url: "url" }],
+  stopped: { comment: "number", url: "url", at: "time", sent: "time" },
+  resumed: "number",
 };
 // IS3.1: a claim or release comment holds a generation, IDs and a commit.
 export const claimShape: Shape = {
