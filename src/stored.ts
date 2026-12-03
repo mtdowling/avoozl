@@ -149,6 +149,7 @@ export const epicShape: Shape = {
   integrated: any(evidence),
   integrationRequests: any("id"),
   finalWaits: any(phase),
+  specPulls: any({ updates: any("time") }),
   completed: "boolean",
   completedTip: "id",
   publicationTask: "id",

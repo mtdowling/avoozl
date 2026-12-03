@@ -327,6 +327,10 @@ class Forge extends GitHub {
       ? null
       : p;
   }
+  specs: ReturnType<GitHub["specPulls"]> = [];
+  override specPulls() {
+    return structuredClone(this.specs);
+  }
   override merge(_d: Destination, p: PullFact) {
     p.merged = now;
     p.contained = true;
@@ -3749,4 +3753,174 @@ test("GitHub's conflict paths are the paths both sides changed since their merge
     `repos/${slug}/compare/base...head`,
     `repos/${slug}/compare/head...base`,
   ]);
+});
+
+// BU5: an open spec PR is kept current, and its conflict goes to the driver.
+function specPull(over: Partial<PullFact> = {}) {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  const updates: { number: number; head: string }[] = [],
+    merged: number[] = [];
+  hub.updateBranch = (repo, number, head) => {
+    assert.equal(repo, slug);
+    updates.push({ number, head });
+  };
+  const merge = hub.merge.bind(hub);
+  hub.merge = (d, p) => {
+    merged.push(p.number);
+    merge(d, p);
+  };
+  hub.conflictPaths = () => ["specs/mapping.md"];
+  hub.specs = [
+    {
+      number: 36,
+      branch: "spec/mapping-limits",
+      head: "spec-head",
+      paths: ["specs/mapping.md"],
+      added: false,
+    },
+  ];
+  const pr = pull("spec", {
+    number: 36,
+    url: `https://github.com/${slug}/pull/36`,
+    head: "spec-head",
+    incorporated: false,
+    behind: true,
+    baseHead: "moved-base",
+    mergeable: true,
+    pending: [],
+    ...over,
+  });
+  hub.pulls.set("spec/mapping-limits", pr);
+  const wait = (r: ReturnType<typeof runPass>) =>
+    r.waits.find((w) => w.task === "spec PR #36");
+  return { c, hub, pr, updates, merged, wait };
+}
+test("a spec PR behind its base gets one update-branch call and a second pass makes none", () => {
+  const { c, pr, updates, wait } = specPull({ pending: ["test"] });
+  assert.match(wait(runPass(c, true))!.phase.next, /Waiting for test/);
+  assert.equal(updates.length, 0);
+  pr.pending = [];
+  assert.match(
+    wait(runPass(c, false))!.phase.next,
+    /Merge main at moved-base into .*pull\/36 on a writing pass/,
+  );
+  const first = runPass(c, true);
+  assert.deepEqual(updates, [{ number: 36, head: "spec-head" }]);
+  assert.equal(wait(first)!.phase.kind, "base-update");
+  assert.ok(first.actions.includes("Requested a base update for spec PR #36"));
+  runPass(c, true);
+  assert.equal(updates.length, 1);
+  assert.deepEqual(c.ledger.read().state.specPulls, {
+    36: { updates: { "spec-head..moved-base": now } },
+  });
+  // A head that holds the base needs nothing, and a closed PR's pairs go.
+  Object.assign(pr, { head: "merged", behind: false });
+  assert.equal(wait(runPass(c, true)), undefined);
+  c.hub.specPulls = () => [];
+  runPass(c, true);
+  assert.deepEqual(c.ledger.read().state.specPulls, {});
+});
+test("a conflicting spec PR shows a conflict row and notice for the driver and gets no write", () => {
+  const { c, hub, updates, merged, wait } = specPull({ mergeable: false });
+  const report = runPass(c, true),
+    row = wait(report)!;
+  assert.equal(row.phase.kind, "conflict");
+  assert.equal(row.phase.owner, "driver");
+  assert.equal(row.notice, "conflict");
+  assert.match(
+    row.phase.next,
+    /main at moved-base doesn't merge cleanly into .*pull\/36 at spec-head\. Both sides changed: specs\/mapping\.md\./,
+  );
+  assert.deepEqual(report.specPulls, [
+    {
+      number: 36,
+      url: `https://github.com/${slug}/pull/36`,
+      branch: "spec/mapping-limits",
+      head: "spec-head",
+      base: "moved-base",
+      paths: ["specs/mapping.md"],
+    },
+  ]);
+  assert.match(
+    hub.notices[0].body,
+    /spec PR #36: conflict\..*specs\/mapping\.md/,
+  );
+  assert.equal(updates.length, 0);
+  assert.equal(merged.length, 0);
+});
+test("a pass never merges a spec PR, even with --land '*'", () => {
+  const { c, pr, merged, wait } = specPull({
+    behind: false,
+    incorporated: true,
+  });
+  assert.equal(c.land, "*");
+  for (let i = 0; i < 3; i++) assert.equal(wait(runPass(c, true)), undefined);
+  assert.equal(merged.length, 0);
+  assert.equal(pr.merged, null);
+});
+test("a pass reads only the spec PRs that change its epic's specs or add new ones", () => {
+  const { c, hub, pr, updates } = specPull();
+  hub.specs = [
+    { ...hub.specs[0], paths: ["specs/other.md"] },
+    {
+      number: 37,
+      branch: "spec/new",
+      head: "spec-head",
+      paths: ["specs/new.md"],
+      added: true,
+    },
+  ];
+  hub.pulls.set("spec/new", { ...pr, number: 37 });
+  const report = runPass(c, true);
+  assert.deepEqual(
+    report.waits.map((w) => w.task),
+    ["spec PR #37"],
+  );
+  assert.deepEqual(updates, [{ number: 37, head: "spec-head" }]);
+});
+test("GitHub's spec PR reader keeps open spec branches that change only specs", () => {
+  const hub = new GitHub(),
+    head = (ref: string, repo = slug) => ({
+      ref,
+      sha: ref + "-sha",
+      repo: { full_name: repo },
+    });
+  const pulls = [
+    { number: 1, head: head("spec/a") },
+    { number: 2, head: head("task/b") },
+    { number: 3, head: head("spec/c", "fork/sdk") },
+    { number: 4, head: head("spec/d") },
+    { number: 5, head: head("spec/e") },
+  ];
+  const files: Record<number, unknown[]> = {
+    1: [{ filename: "specs/a.md", status: "modified" }],
+    4: [
+      { filename: "specs/d.md", status: "added" },
+      { filename: "src/d.ts", status: "added" },
+    ],
+    5: [
+      {
+        filename: "specs/e.md",
+        status: "renamed",
+        previous_filename: "docs/e.md",
+      },
+    ],
+  };
+  const asked: string[] = [];
+  hub.list = <T>(endpoint: string) => {
+    asked.push(endpoint);
+    const n = /pulls\/(\d+)\/files$/.exec(endpoint);
+    return (n ? files[+n[1]] : pulls) as T[];
+  };
+  assert.deepEqual(hub.specPulls(slug, "main", "specs"), [
+    {
+      number: 1,
+      branch: "spec/a",
+      head: "spec/a-sha",
+      paths: ["specs/a.md"],
+      added: false,
+    },
+  ]);
+  assert.equal(asked[0], `repos/${slug}/pulls?state=open&base=main`);
 });

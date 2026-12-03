@@ -166,6 +166,8 @@ else process.exit(1);
     [`repos/example/sdk-pilot/commits/${sha}/pulls?per_page=100&page=1`]: [
       { number: 3 },
     ],
+    "repos/example/sdk-pilot/pulls?state=open&base=main&per_page=100&page=1":
+      [],
     "repos/example/sdk-pilot/pulls/3": {
       merged: true,
       merged_at: "2026-01-01T12:00:00Z",
