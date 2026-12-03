@@ -36,6 +36,16 @@ export interface Assignment {
   issue: number;
   specIssue: number;
 }
+/** A request to run one lens on one task PR head. */
+export interface LensReview {
+  id: string; // <task>/<lens>/<head>
+  task: string;
+  lens: string;
+  brief: string;
+  pullUrl: string;
+  head: string;
+  writer: { login?: string; session?: string };
+}
 export interface Attempt {
   assignment: Assignment;
   session: string;
@@ -61,6 +71,7 @@ export interface Attempt {
     detail?: string;
   };
   merged?: Evidence;
+  reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
 }
 export interface Phase {
   kind: string;

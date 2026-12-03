@@ -72,6 +72,8 @@ export interface PullFact {
   draft: boolean;
   missing: string[];
   failed: string[];
+  /** Required contexts whose latest status is pending, with its time. */
+  pendingSince?: Record<string, string>;
   reviewed: boolean;
   reviewers: string[];
   changes: boolean;
@@ -90,6 +92,16 @@ export class GitHub extends GitHubApi {
   }
   commit(repo: string, sha: string) {
     return this.api<Commit>(`repos/${repo}/git/commits/${sha}`);
+  }
+  /** A file's text at a ref, or null when it doesn't exist. */
+  file(repo: string, path: string, ref: string) {
+    const f = this.optional<{ content: string; encoding: string }>(
+      `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`,
+    );
+    if (!f) return null;
+    if (f.encoding !== "base64")
+      throw Error(`Unrecognized encoding of ${path}.`);
+    return Buffer.from(f.content, "base64").toString("utf8");
   }
   newCommit(repo: string, tree: string, parents: string[], message: string) {
     return this.api<Commit>(`repos/${repo}/git/commits`, "POST", {
@@ -454,7 +466,12 @@ export class GitHub extends GitHubApi {
       throw Error("PR destination changed during observation.");
     const { runs, statuses, sources, checkEvidence, missing, failed } =
       this.checks(d, head, `${p.html_url}/checks?sha=${head}`, p.merged_at);
-    const required = requiredChecks(d);
+    const required = requiredChecks(d),
+      pendingSince: Record<string, string> = {};
+    for (const key of required) {
+      const status = statuses.find((s) => s.context === key);
+      if (status?.state === "pending") pendingSince[key] = status.created_at;
+    }
     const reviews = this.list<Review>(`${path}/pulls/${p.number}/reviews`).sort(
         (a, b) => a.id - b.id,
       ),
@@ -532,6 +549,7 @@ export class GitHub extends GitHubApi {
       draft: p.draft,
       missing,
       failed,
+      pendingSince,
       reviewed:
         eligible.length >= d.reviews &&
         Object.values(d.reviewRoles).every((names) =>
