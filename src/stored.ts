@@ -143,6 +143,7 @@ export const claimShape: Shape = {
   start: "id",
   text: "id",
   login: "login",
+  branch: "id",
 };
 export const epicShape: Shape = {
   version: "number",
