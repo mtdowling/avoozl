@@ -43,3 +43,41 @@ test("relative links in the docs and README resolve on github.com", () => {
     }
   }
 });
+
+// GitHub's heading slug: lower case, punctuation dropped, spaces as hyphens.
+const slugs = (file: string) =>
+  [...read(file).matchAll(/^#+ (.+)$/gm)].map(([, h]) =>
+    h
+      .toLowerCase()
+      .replace(/[^\w\- ]/g, "")
+      .replace(/ /g, "-"),
+  );
+
+test("heading links in the docs and README name a heading", () => {
+  for (const file of [
+    path.join(root, "README.md"),
+    ...pages.map((n) => path.join(docs, n)),
+  ])
+    for (const [, target, anchor] of read(file).matchAll(
+      /\]\(([^)\s:#]*\.md|)#([^)\s]+)\)/g,
+    )) {
+      const page = target ? path.resolve(path.dirname(file), target) : file;
+      if (!page.startsWith(root) || !fs.existsSync(page)) continue;
+      assert.ok(slugs(page).includes(anchor), `${file}: ${target}#${anchor}`);
+    }
+});
+
+test("the README links the shadow integration setup", () => {
+  const readme = read(path.join(root, "README.md"));
+  assert.match(
+    readme,
+    /\]\(docs\/github-workflow\.md#integrate-from-a-shadow-repository\)/,
+  );
+  const section = read(path.join(docs, "github-workflow.md")).split(
+    /^## Integrate from a shadow repository$/m,
+  )[1];
+  assert.ok(section, "shadow integration section");
+  const body = section.split(/^## /m)[0];
+  for (const term of ["avoozl-final/<epic>/", "fork", "permissions"])
+    assert.ok(body.includes(term), term);
+});

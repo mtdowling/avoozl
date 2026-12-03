@@ -141,6 +141,83 @@ to that task's PR. Set `publicationTask` to the ID of a final manual
 leaf so sign-off must follow all verified integrations. The release
 owner then publishes the SDK.
 
+## Integrate from a shadow repository
+
+A team can run an epic's task PRs in a shadow repository and land the
+finished work in the real repository through one final PR. Name the shadow
+in `repositories.<key>` and the real repository in `integrations.<key>`.
+
+```json
+{
+  "specsPath": "specs",
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk-next",
+      "base": "main",
+      "checks": [
+        "test"
+      ]
+    }
+  },
+  "integrations": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "ci"
+      ],
+      "reviews": 1
+    }
+  }
+}
+```
+
+`integrations.<key>.repository` defaults to the destination's repository.
+Other integration fields default to the destination's values. When the
+repositories differ, the shadow's base and the final branch can share a
+name. The integration's `checks`, `reviews`, `reviewers`, `reviewRoles`,
+`landing` and `shareTaskText` govern the final PR. Task claims, task PRs
+and their checks stay in `example/widget-sdk-next`, and the spec issue
+stays in the tracker.
+
+Once every task's merge commit is on the shadow's base, `advance` opens the
+final PR into `example/widget-sdk:main`.
+
+- If `example/widget-sdk-next` is a fork of `example/widget-sdk`, the PR
+  comes from the fork's `main`.
+- Otherwise, `advance` pushes the shadow's `main` head to
+  `avoozl-final/<epic>/sdk` in `example/widget-sdk` without force and opens
+  the PR from that branch.
+
+The PR body names `example/widget-sdk-next:main`. It lists the task PRs
+only when the integration sets `shareTaskText`. A shadow integration does
+not freeze its source. When the shadow's base moves, the next pass brings
+the PR to the new head, and Avoozl requires the final checks and reviews on
+that head again. If GitHub refuses the push or the PR, the row shows
+`configuration` with GitHub's message.
+
+Avoozl fetches both repositories into its local cache clone to verify the
+landing, because GitHub's compare API works only within a fork network.
+The final PR head must contain every task's merge commit. A merge commit
+that contains the PR head verifies. A squash or rebase merge verifies when
+the PR head was up to date with the final base and the merged tree equals
+the head's tree. Any other merge shows a `conflict` row naming both
+commits. The `waits` row and the receipt give the shadow as `source`.
+
+The GitHub login that runs `advance` needs these permissions:
+
+- Read access to the shadow and the final repository, to fetch both bases.
+- Write access to the shadow, to manage claim branches, lease refs and task
+  PRs.
+- Write access to the final repository, to push `avoozl-final/<epic>/<key>`
+  when the shadow is not a fork and to merge the final PR with
+  `landing: "auto"`. Opening the final PR needs only access to create PRs
+  in the final repository.
+
+A counted final reviewer needs write access to the final repository. For
+automatic landing, configure strict required checks on the final base as
+described in [Verify a landing](#verify-a-landing).
+
 ## Review with lenses
 
 A lens is an agent review with a named focus that reports a required status
