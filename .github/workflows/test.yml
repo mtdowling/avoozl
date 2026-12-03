@@ -3,7 +3,42 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  pr-tree:
+    name: Check for matching push CI
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      covered: ${{ steps.compare.outputs.covered }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: compare
+        name: Check whether push CI covers the merge tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+        run: |
+          merge_tree=$(git rev-parse 'HEAD^{tree}')
+          head_tree=$(git rev-parse "$HEAD_SHA^{tree}")
+          if [[ "$merge_tree" != "$head_tree" ]]; then exit 0; fi
+
+          # A bot push or a branch created at an existing SHA can lack a run.
+          if push_run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs" \
+            -f event=push -f head_sha="$HEAD_SHA" -f branch="$HEAD_BRANCH" -F per_page=1 \
+            --jq '.workflow_runs[0] | select(.id and (.conclusion == null or .conclusion == "success" or .conclusion == "failure")) | .html_url') && [[ -n "$push_run" ]]; then
+            echo "Push CI covers this merge tree: $push_run"
+            echo 'covered=true' >> "$GITHUB_OUTPUT"
+          fi
   test:
+    needs: pr-tree
+    if: ${{ !cancelled() && needs.pr-tree.outputs.covered != 'true' }}
+    # A covered PR skips the matrix before its three required jobs expand.
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
