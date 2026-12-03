@@ -124,33 +124,35 @@ beyond what a failed check needs.
 
 ## Tasks
 
-- [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
-  - A task PR behind its base gets one update-branch call with its head as
-    the expected head, and lands only after checks pass on the new head.
-  - A PR with a pending required check isn't updated until the check
-    finishes.
-  - Two passes with the same PR head and base head make one call.
-  - An adopted PR with no session gets no call, and its row names the
-    author.
-  - No pass rebases or force pushes a task branch.
-- [x] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4, BU2.5, BU2.6, BU2.7] (§D2, §D3)
-  - A conflicting PR sends one `repair` with a `conflict` source listing
-    the PR head, the base head and each path.
-  - The round's brief says which resolutions are clear-cut, to report
-    blocked otherwise, and to comment how each path was resolved.
-  - A task whose run is gone gets a new assignment on the same branch.
-  - A second pass on the same heads sends no second round.
-- [ ] `bu-check` Land a resolved head only with its checks and comment [BU3.1, BU3.2, BU3.3, BU3.4] (§D2)
-  - A resolved head with passing checks and a resolution comment lands.
-  - A head missing the given base head, or with no resolution comment from
-    the worker after the push, doesn't land and shows `conflict`.
-  - The stored state holds only paths, SHAs and counts.
-- [ ] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
-  - A blocked report, a push that still conflicts and a failed BU3 check
-    each show `conflict` with a notice naming the paths.
-  - No further round runs until the PR head or the base head changes.
-- [ ] `bu-docs` Document base updates and conflict rounds [BU1.1, BU2.1, BU3.1, BU4.1]
-  - `docs/github-workflow.md` describes the automatic update, the conflict
-    round, what counts as clear-cut and the `conflict` row.
-  - `docs/external-runner.md` describes the `conflict` repair source and
-    the resolution comment.
+- [ ] `bu-build` Build base updates, conflict rounds and their docs (**PARALLEL**)
+  - [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
+    - A task PR behind its base gets one update-branch call with its head as
+      the expected head, and lands only after checks pass on the new head.
+    - A PR with a pending required check isn't updated until the check
+      finishes.
+    - Two passes with the same PR head and base head make one call.
+    - An adopted PR with no session gets no call, and its row names the
+      author.
+    - No pass rebases or force pushes a task branch.
+  - [ ] `bu-conflicts` Resolve conflicts with an agent
+    - [x] `bu-round` Send one conflict round to the task's worker [BU2.1, BU2.2, BU2.3, BU2.4, BU2.5, BU2.6, BU2.7] (§D2, §D3)
+      - A conflicting PR sends one `repair` with a `conflict` source listing
+        the PR head, the base head and each path.
+      - The round's brief says which resolutions are clear-cut, to report
+        blocked otherwise, and to comment how each path was resolved.
+      - A task whose run is gone gets a new assignment on the same branch.
+      - A second pass on the same heads sends no second round.
+    - [ ] `bu-check` Land a resolved head only with its checks and comment [BU3.1, BU3.2, BU3.3, BU3.4] (§D2)
+      - A resolved head with passing checks and a resolution comment lands.
+      - A head missing the given base head, or with no resolution comment from
+        the worker after the push, doesn't land and shows `conflict`.
+      - The stored state holds only paths, SHAs and counts.
+    - [ ] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
+      - A blocked report, a push that still conflicts and a failed BU3 check
+        each show `conflict` with a notice naming the paths.
+      - No further round runs until the PR head or the base head changes.
+  - [ ] `bu-docs` Document base updates and conflict rounds [BU1.1, BU2.1, BU3.1, BU4.1]
+    - `docs/github-workflow.md` describes the automatic update, the conflict
+      round, what counts as clear-cut and the `conflict` row.
+    - `docs/external-runner.md` describes the `conflict` repair source and
+      the resolution comment.

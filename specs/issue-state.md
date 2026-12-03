@@ -195,17 +195,6 @@ landings stay as they are.
 
 ## Tasks
 
-- [ ] `is-store` Keep task and epic state on the spec issue [IS1.1, IS1.2, IS1.3, IS1.4, IS1.5] (§D1, §D2)
-  - A pass on a fresh epic opens one issue per spec and none per task, and
-    no `avoozl-run` branch.
-  - A spec's task states share state comments in task ID order, and a
-    change to one task edits one comment.
-  - Each state comment shows a readable summary and parses back to the same
-    state.
-  - A state containing `--` stays inside its HTML comment.
-  - An oversized task state drops old wait history and keeps claims,
-    attempts and landings.
-  - No pass calls the sub-issue API.
 - [x] `is-quiet` Write only real changes and an hourly heartbeat [IS2.1, IS2.2, IS2.3]
   - Two passes with no GitHub changes in between edit no comment.
   - An unattended epic edits its heartbeat at most once an hour, and
@@ -221,32 +210,53 @@ landings stay as they are.
   - Text a person adds outside the checklist survives the next edit.
   - Unticking a landed task's box is reverted on the next pass.
   - A pass with no task change leaves the body alone.
-- [ ] `is-claims` Claim tasks by comment on the spec issue in place of claim and lease refs [IS5.1, IS5.2, IS5.3, IS5.4, IS5.5] (§D3)
-  - Two sessions claiming the same task at once leave one claim comment.
-  - Two sessions claiming different tasks of one spec each hold a claim.
-  - A release followed by a claim uses the next generation.
-  - A PR on a superseded generation doesn't land.
-  - `--mine` skips specs whose issue isn't assigned to the session's login.
-  - No pass creates an `avoozl-lease/` ref.
-- [ ] `is-adopt` Adopt a PR from the task's branch [IS6.1, IS6.2, IS6.3, IS6.4, IS6.5, IS6.6, IS6.7] (§D4)
-  - A PR from `bob/union-fixtures` under `"branch": "{login}/{task}"`
-    becomes the task's work and lands after normal verification.
-  - A PR for a task claimed by another login, and two PRs for one task,
-    each show `conflict`.
-  - A fork PR counts only from a `publishedHeads` repository.
-  - The PR author owns repairs on an adopted PR with no session.
-  - Merging a task PR leaves the spec issue open.
-- [ ] `is-reassign` Release claims when the spec issue is reassigned [IS7.1, IS7.2, IS7.3, IS7.4]
-  - Unassigning a login releases its claims on the next pass.
-  - Reassigning to another login moves the claims and keeps the PRs.
-  - The old session reports the release and the stop request.
-  - `avoozl handoff` still pauses, releases and resumes one task.
-- [ ] `is-branch` Let each destination name its task branches [IS8.1, IS8.2, IS8.3, IS8.4] (§D4)
-  - `"branch": "{login}/{task}"` produces `alice/union-fixtures` in the
-    assignment.
-  - Omitting `branch` keeps `avoozl/{spec}/{task}`.
-  - A template expanding to `a..b`, and one without `{task}`, fail
-    `validate` with `claim.invalid-id`.
+- [ ] `is-core` Move state and claims onto the spec issue (**PARALLEL**)
+  - [ ] `is-store` Keep task and epic state on the spec issue [IS1.1, IS1.2, IS1.3, IS1.4, IS1.5] (§D1, §D2)
+    - A pass on a fresh epic opens one issue per spec and none per task, and
+      no `avoozl-run` branch.
+    - A spec's task states share state comments in task ID order, and a
+      change to one task edits one comment.
+    - Each state comment shows a readable summary and parses back to the same
+      state.
+    - A state containing `--` stays inside its HTML comment.
+    - An oversized task state drops old wait history and keeps claims,
+      attempts and landings.
+    - No pass calls the sub-issue API.
+  - [ ] `is-claims` Claim tasks by comment on the spec issue in place of claim and lease refs [IS5.1, IS5.2, IS5.3, IS5.4, IS5.5] (§D3)
+    - Two sessions claiming the same task at once leave one claim comment.
+    - Two sessions claiming different tasks of one spec each hold a claim.
+    - A release followed by a claim uses the next generation.
+    - A PR on a superseded generation doesn't land.
+    - `--mine` skips specs whose issue isn't assigned to the session's login.
+    - No pass creates an `avoozl-lease/` ref.
+  - [ ] `is-branch` Let each destination name its task branches [IS8.1, IS8.2, IS8.3, IS8.4] (§D4)
+    - `"branch": "{login}/{task}"` produces `alice/union-fixtures` in the
+      assignment.
+    - Omitting `branch` keeps `avoozl/{spec}/{task}`.
+    - A template expanding to `a..b`, and one without `{task}`, fail
+      `validate` with `claim.invalid-id`.
+  - [ ] `is-docs` Document spec issues, claims, task PRs and branch names [IS1.1, IS4.1, IS5.1, IS6.1, IS7.1, IS8.1] (§D5)
+    - `docs/github-workflow.md` describes the spec issue checklist, the state
+      and claim comments, task PRs by branch, release by reassignment and
+      `branch`, with no task issues.
+    - `docs/external-runner.md` and `README.md` drop task issues, claim
+      branches and lease refs.
+    - The driver skill tells workers to push to the assigned branch and to
+      write `Part of` the spec issue.
+- [ ] `is-pulls` Adopt task PRs and release claims by reassignment (**PARALLEL**)
+  - [ ] `is-adopt` Adopt a PR from the task's branch [IS6.1, IS6.2, IS6.3, IS6.4, IS6.5, IS6.6, IS6.7] (§D4)
+    - A PR from `bob/union-fixtures` under `"branch": "{login}/{task}"`
+      becomes the task's work and lands after normal verification.
+    - A PR for a task claimed by another login, and two PRs for one task,
+      each show `conflict`.
+    - A fork PR counts only from a `publishedHeads` repository.
+    - The PR author owns repairs on an adopted PR with no session.
+    - Merging a task PR leaves the spec issue open.
+  - [ ] `is-reassign` Release claims when the spec issue is reassigned [IS7.1, IS7.2, IS7.3, IS7.4]
+    - Unassigning a login releases its claims on the next pass.
+    - Reassigning to another login moves the claims and keeps the PRs.
+    - The old session reports the release and the stop request.
+    - `avoozl handoff` still pauses, releases and resumes one task.
 - [ ] `is-migrate` Move existing epics onto their spec issues [IS9.1, IS9.2, IS9.3, IS9.4]
   - An epic with `avoozl-run/<epic>` and lease refs continues from comments
     with the same claims, generations and landings.
@@ -256,11 +266,3 @@ landings stay as they are.
     comments.
   - Later passes read neither ref nor the task issues, and status lists the
     refs to delete.
-- [ ] `is-docs` Document spec issues, claims, task PRs and branch names [IS1.1, IS4.1, IS5.1, IS6.1, IS7.1, IS8.1] (§D5)
-  - `docs/github-workflow.md` describes the spec issue checklist, the state
-    and claim comments, task PRs by branch, release by reassignment and
-    `branch`, with no task issues.
-  - `docs/external-runner.md` and `README.md` drop task issues, claim
-    branches and lease refs.
-  - The driver skill tells workers to push to the assigned branch and to
-    write `Part of` the spec issue.
