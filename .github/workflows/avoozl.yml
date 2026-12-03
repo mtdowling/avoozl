@@ -1,21 +1,12 @@
 # Posts the advisory avoozl/gate status on open PRs. Every trigger here
 # runs this file as it is on the default branch, so a PR can't change what
-# runs with the App key. See specs/todo/delivery/gate-pilot.md.
+# runs with the App key. See specs/todo/delivery/avoozl-gate.md.
 name: Avoozl
 on:
   workflow_run:
-    workflows: [Test Avoozl, Avoozl review hop]
+    workflows: [Test Avoozl, Avoozl hop]
     types: [completed]
   status:
-  pull_request_target:
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - closed
-      - edited
-      - ready_for_review
-      - converted_to_draft
   issue_comment:
     types: [created, edited, deleted]
   issues:

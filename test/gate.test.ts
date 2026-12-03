@@ -447,15 +447,14 @@ const workflow = (name: string) =>
   );
 test("the gate workflows run only from the default branch and never check out PR code", () => {
   const caller = workflow("avoozl.yml"),
-    gate = workflow("avoozl-gate.yml"),
-    hop = workflow("avoozl-review-hop.yml");
+    reusable = workflow("avoozl-gate.yml"),
+    hop = workflow("avoozl-hop.yml");
   const triggers = [
     ...caller.split("\njobs:")[0].matchAll(/^ {2}([a-z_]+):/gm),
   ].map((m) => m[1]);
   assert.deepEqual(triggers.sort(), [
     "issue_comment",
     "issues",
-    "pull_request_target",
     "push",
     "repository_dispatch",
     "status",
@@ -463,20 +462,32 @@ test("the gate workflows run only from the default branch and never check out PR
     "workflow_run",
   ]);
   assert.match(caller, /push:\n {4}branches: \[main\]\n/);
-  assert.match(caller, /workflows: \[Test Avoozl, Avoozl review hop\]/);
+  assert.match(caller, /workflows: \[Test Avoozl, Avoozl hop]/);
   assert.match(workflow("test.yml"), /^name: Test Avoozl$/m);
   assert.match(caller, /uses: \.\/\.github\/workflows\/avoozl-gate\.yml/);
-  assert.match(gate, /environment: avoozl-gate/);
-  assert.match(gate, /ref: \$\{\{ job\.workflow_sha \}\}/);
-  assert.match(gate, /queue: max/);
-  assert.match(gate, /owner: \$\{\{ github\.repository_owner \}\}/);
+  assert.match(reusable, /environment: avoozl-gate/);
+  assert.match(reusable, /ref: \$\{\{ job\.workflow_sha \}\}/);
+  assert.match(reusable, /queue: max/);
+  assert.match(reusable, /owner: \$\{\{ github\.repository_owner \}\}/);
   assert.doesNotMatch(
-    gate + caller,
+    reusable + caller,
     /head\.sha|head_ref|pull_request\.head|refs\/pull/,
   );
-  assert.doesNotMatch(gate, /run: [^\n]*\$\{\{/);
+  assert.doesNotMatch(reusable, /run: [^\n]*\$\{\{/);
   assert.match(hop, /^permissions: \{\}$/m);
   assert.doesNotMatch(hop, /secrets|environment/);
+  assert.match(hop, /^name: Avoozl hop$/m);
+  // A PR or review event reaches the privileged run through the hop.
+  const e = new Evaluation(gate(green().c));
+  assert.deepEqual(
+    targets(e, "workflow_run", {
+      workflow_run: {
+        path: ".github/workflows/avoozl-hop.yml",
+        pull_requests: [],
+      },
+    }),
+    [11],
+  );
 });
 
 test("the setup script runs when started through a symlinked path", () => {
