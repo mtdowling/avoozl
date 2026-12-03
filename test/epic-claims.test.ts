@@ -743,21 +743,52 @@ test("a re-claimed task ignores the earlier claim's merged PR on the same branch
   handoff(c, "pause");
   assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
   handoff(c, "resume");
+  const found = claimsPastOldPull(c, hub, a.branch, 2);
+  assert.equal(found.pullUrl, `https://github.com/${slug}/pull/11`);
+});
+
+/** Claims "design" fresh on `name` past a merged PR whose head is old-head. */
+function claimsPastOldPull(
+  c: ReturnType<typeof setup>["c"],
+  hub: ReturnType<typeof setup>["hub"],
+  name: string,
+  generation: number,
+) {
   const report = runPass(c, true);
   const row = report.rows.find((r) => r.task === "design")!;
   assert.notEqual(row.phase.kind, "conflict");
   assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
   const [next] = report.assignments;
   assert.equal(next.task, "design");
-  assert.equal(next.branch, a.branch);
+  assert.equal(next.branch, name);
   assert.equal(next.start, "base");
-  assert.equal(hub.ref(slug, a.branch), "base");
-  assert.equal(next.generation, 2);
-  // The new claim's own PR is still found.
-  hub.pulls.set(a.branch, pull("design", { head: "new-head" }));
+  assert.equal(hub.ref(slug, name), "base");
+  assert.equal(next.generation, generation);
+  // The new claim's own PR is found, not the earlier one.
+  hub.pulls.set(name, pull("design", { head: "new-head" }));
   const found = runPass(c, true).rows.find((r) => r.task === "design")!;
   assert.equal(found.phase.head, "new-head");
-  assert.equal(found.pullUrl, `https://github.com/${slug}/pull/11`);
+  return found;
+}
+
+test("an unticked task claims past a PR merged on its branch before any claim", () => {
+  const { c, hub } = setup();
+  // The PR merged and its branch was deleted before the task was claimed.
+  hub.unrelated.add("old-head");
+  hub.pulls.set(branch("design"), landedPull({ head: "old-head" }));
+  claimsPastOldPull(c, hub, branch("design"), 1);
+});
+
+test("an unticked task with an open PR on its branch and no claim stays in conflict", () => {
+  const { c, hub } = setup();
+  hub.unrelated.add("old-head");
+  hub.pulls.set(branch("design"), pull("design", { head: "old-head" }));
+  const report = runPass(c, true);
+  assert.equal(
+    report.rows.find((r) => r.task === "design")!.phase.kind,
+    "conflict",
+  );
+  assert.deepEqual(report.assignments, []);
 });
 
 test("a closed task PR follows its rebuild on a -n branch from the same claim", () => {

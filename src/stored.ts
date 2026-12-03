@@ -128,6 +128,7 @@ export const taskShape: Shape = {
     updates: any("time"),
     conflicts: any("time"),
     armed: { head: "id", id: "id", at: "time" },
+    gate: { head: "id", at: "time", sent: "time" },
     merged: evidence,
     reviews: any("time"),
     restart: "time",

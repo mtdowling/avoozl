@@ -72,11 +72,17 @@ test("an update rechecks the destination and pins the write to the observed head
     state: "open",
     draft: false,
     mergeable: true,
-    base: { sha: "base", ref: "main" },
+    // GitHub leaves base.sha at the old base on a behind PR.
+    base: { sha: "stale", ref: "main" },
     head: { sha: behind.head, repo: { full_name: slug } },
   };
+  let branch = "base";
   const calls: string[] = [];
   const hub = new GitHub();
+  hub.ref = (repo, name) => {
+    assert.deepEqual([repo, name], [slug, "main"]);
+    return branch;
+  };
   hub.api = <T>(path: string) => {
     assert.equal(path, `repos/${slug}/pulls/${first.number}`);
     return structuredClone(pr) as T;
@@ -88,10 +94,10 @@ test("an update rechecks the destination and pins the write to the observed head
   assert.equal(applyBranchUpdate(hub, first), true);
   assert.equal(applyBranchUpdate(hub, first), false);
   pr.head.sha = behind.head;
-  pr.base.sha = "advanced";
+  branch = "advanced";
   assert.equal(applyBranchUpdate(hub, first), false);
   assert.deepEqual(calls, [behind.head]);
-  pr.base.sha = "base";
+  branch = "base";
   hub.updateBranch = () => {
     pr.head.sha = "raced";
     throw new GitHubHttpError(422, "head changed");
@@ -110,6 +116,7 @@ test("an update waits for GitHub to compute mergeability and skips only a confli
   const waits: number[] = [];
   const updated: number[] = [];
   const hub = new GitHub();
+  hub.ref = () => "base";
   hub.api = <T>() => {
     const mergeable = answers.length ? answers.shift()! : null;
     reads.push(mergeable);

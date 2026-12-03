@@ -193,42 +193,56 @@ Reuse the existing decoder instead of adding a second one.
 
 - A comment is a command when its first line, with surrounding spaces
   removed, starts with `/avoozl` followed by a space or the end of the
-  line. A pass ignores every other comment.
+  line. Avoozl ignores every other comment.
 - The command words are `steer`, `stop` and `resume`. Every command names
   one task ID, even on that task's own PR. Write the ID as in the spec's
   checklist or as the qualified ID `avoozl validate` reports. A command on
   one task's PR can name another task of the same spec.
-- A `steer` needs input on the lines after the first. A pass ignores the
+- A `steer` needs input on the lines after the first. Avoozl ignores the
   lines after `stop` and `resume`.
-- A pass reads conversation comments only. Reviews, line comments and
+- Avoozl reads conversation comments only. Reviews, line comments and
   comments on merged or closed PRs aren't commands.
 
 A command counts when its author has write access to the repository that
 holds the thread: the tracker for the spec issue and the destination for a
 task PR. The PR's author counts too, so the owner can steer a task PR that
 opened under the owner's login. A comment by the policy's `runner` login,
-or one of Avoozl's own comments, doesn't count. A command by a login
+by a bot, or one of Avoozl's own comments, doesn't count. A command by a login
 without write access is ignored with no reply. Every assignment and repair
 round tells the worker never to start a PR or issue comment with
 `/avoozl`.
 
-A pass acts on each command once. The state comments record the highest
-comment ID handled in each thread. Editing a handled command changes
-nothing, and a command deleted before a pass reads it is never acted on.
+The Avoozl workflow answers each command once, as Avoozl's GitHub App,
+and then evaluates the gate. A good command gets a receipt whose last line
+is `<!-- avoozl:accepted ID WORD TASK -->`:
 
-A pass refuses a counted command with an unknown word, a missing or extra
-word, a `steer` with no input or a task ID that names no worker task of
-the spec. It also refuses a `steer` or `stop` for a task whose landing is
-verified. It replies once in the same thread, quoting the line, saying why
-and linking the command, and takes no other action.
+```markdown
+Avoozl accepted this command for `union-fixtures`.
+
+> /avoozl steer union-fixtures
+
+https://github.com/example/widget-plans/issues/12#issuecomment-2001
+<!-- avoozl:accepted 2001 steer union-fixtures -->
+```
+
+The workflow refuses a counted command with an unknown word, a missing or
+extra word, a `steer` with no input or a task ID that names no worker task
+of the spec. It also refuses a `steer` or `stop` for a task whose state
+records a landing. The refusal quotes the line, says why and links the
+command, and nothing else happens.
 
 ```markdown
 Avoozl refused this command. `union-fixturs` is not a worker task of `union-mapping`.
 
 > /avoozl stop union-fixturs
 
-https://github.com/example/widget-plans/issues/12#issuecomment-2001
+https://github.com/example/widget-plans/issues/12#issuecomment-2002
 ```
+
+A pass reads only the App's receipts, so it acts on each command once. The
+state comments record the highest comment ID handled in each thread.
+Editing a handled command changes nothing, and a command deleted before a
+pass reads its receipt is never acted on.
 
 The next pass sends a `steer` to the task's current attempt as a `repair`
 round, without waiting for a new head. Its source has kind `comment`, the
@@ -258,9 +272,12 @@ handled while it's stopped waits for the resume.
 A `resume` undoes the stop. The next pass restarts a task that had a
 running attempt with a new attempt on the same branch and claim, carrying
 any waiting `steer`. A `stop` on a stopped task and a `resume` on a
-running task change nothing and get no reply. `avoozl:stopped` on the spec
-issue still pauses every task, and a task resumed by command stays paused
-while the label is on.
+running task change nothing. `avoozl:stopped` on the spec issue still
+pauses every task, and a task resumed by command stays paused while the
+label is on. When a writer adds the label, the gate fails on the open task
+PRs of the spec and its child specs, and removing it evaluates them again.
+The workflow removes a label added by someone without write access and
+replies once.
 
 ## Verify a landing
 
@@ -285,14 +302,17 @@ verifies the landed commit. When the base moves, a pass brings the PR up
 to date as described in
 [Update a PR behind its base](#update-a-pr-behind-its-base).
 
-When a PR holds its base and waits only on running checks, Avoozl turns
-on GitHub auto-merge pinned to that head, so GitHub merges the moment the
-checks pass. It does so only when the base's rules require every check in
-`checks` and `lenses`, and at least `reviews` approvals that a push
-dismisses, and the destination names no `reviewers` or `reviewRoles`.
-Otherwise the next pass merges the PR. Avoozl turns auto-merge off when it
-stops landing the PR, for example after a failed check, a change request,
-a `steer` or the `avoozl:stopped` label.
+When the base's strict rules require `avoozl/gate` from the App that the
+repository variable `AVOOZL_APP_ID` names, the gate holds every landing
+condition, described in [Gate status](gate.md). There Avoozl doesn't merge
+task or progress PRs itself. Once a PR holds its base and waits only on
+running checks, or is ready to land, Avoozl turns on GitHub auto-merge
+pinned to that head, and GitHub merges it once the gate is green. GitHub
+refuses auto-merge on a PR it can merge at once, and that head gets the
+pinned merge instead. With `landing: human`, a person merges. Other bases
+get the pinned merge from the next pass. Avoozl turns auto-merge off when
+it stops landing the PR, for example after a failed check, a change
+request, a `steer` or the `avoozl:stopped` label.
 
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the task PR. Set `progress` to `pull`

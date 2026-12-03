@@ -5,7 +5,9 @@ import type { Leaf } from "./plan.ts";
 export interface ThreadComment {
   id: number;
   body: string;
-  user: { login: string } | null;
+  user: { login: string; type?: string } | null;
+  /** The App that posted the comment. No user can set it. */
+  performed_via_github_app?: { id: number } | null;
 }
 /** CS1: a counted command that names a worker task of the thread's spec. */
 export interface Command {
@@ -60,6 +62,14 @@ export function parseCommand(body: string, tasks: Leaf[], spec: string) {
 }
 
 const refusedMark = (id: number) => `<!-- avoozl:refused ${id} -->`;
+/** GP9.3: the last line of the App's receipt for command comment `id`. */
+export const acceptedMark = (id: number, word: string, task: string) =>
+  `<!-- avoozl:accepted ${id} ${word} ${task} -->`;
+const answerLine = /^<!-- avoozl:(?:accepted|refused) (\d+)[ -]/,
+  acceptedLine = /^<!-- avoozl:accepted (\d+) (steer|stop|resume) (\S+) -->$/;
+const fromApp = (c: ThreadComment, app: number | undefined) =>
+  app !== undefined && c.performed_via_github_app?.id === app;
+const lastLine = (body: string) => body.trimEnd().split(/\r?\n/).at(-1) ?? "";
 
 export interface Thread {
   /** The repository that holds the thread: the tracker or a destination. */
@@ -73,22 +83,23 @@ export interface Thread {
 }
 
 /**
- * CS2: each comment above `mark`, in ID order, that a writer other than the
- * runner posted as a command, with its parse. It makes no write.
+ * CS2: each comment, in ID order, that a writer other than the runner
+ * posted as a command, with its parse. It makes no write.
  */
 export function commandComments(
   thread: Thread,
   comments: ThreadComment[],
-  mark: number | undefined,
   o: { runner: string; writer: (repo: string, login: string) => boolean },
 ) {
-  return comments
-    .filter((c) => c.id > (mark ?? 0))
+  return [...comments]
     .sort((a, b) => a.id - b.id)
     .flatMap((c) => {
       const login = c.user?.login;
       if (
         !login ||
+        // GP9.3: no bot's comment is a command.
+        c.user?.type === "Bot" ||
+        login.endsWith("[bot]") ||
         c.body.startsWith(BOT_LINE) ||
         c.body.includes("<!-- avoozl") ||
         !commandLine(c.body) ||
@@ -108,54 +119,83 @@ export function commandComments(
 }
 
 /**
- * CS2, CS3, CS4: handles each comment above `mark` once, in ID order. A
- * counted command comes back for the pass to act on. A refused one gets one
- * reply in the thread. Returns the new mark, which the caller stores in the
- * state comment.
+ * GP9.3: answers once, in ID order, each counted command in the thread the
+ * App hasn't answered: a receipt for a good command, the refusal for a bad
+ * one. `app` is the App whose comments are answers, and `finished` says
+ * whether a task's state records a landing. Returns what it posted.
  */
-export function handleThread(
+export function answerThread(
   hub: GitHub,
   thread: Thread,
   comments: ThreadComment[],
-  mark: number | undefined,
   o: {
     runner: string;
     writer: (repo: string, login: string) => boolean;
-    landed: (task: string) => boolean;
+    app: number;
+    finished: (task: string) => boolean;
   },
 ) {
-  const commands: Command[] = [],
-    replies: string[] = [];
-  const top = Math.max(mark ?? 0, ...comments.map((c) => c.id));
-  for (const { c, login, url, parsed } of commandComments(
-    thread,
-    comments,
-    mark,
-    o,
-  )) {
+  const answered = new Set(
+    comments.flatMap((c) => {
+      const m = fromApp(c, o.app) && answerLine.exec(lastLine(c.body));
+      return m ? [+m[1]] : [];
+    }),
+  );
+  const posted: { url: string; word?: string; refusal?: string }[] = [];
+  for (const { c, url, parsed } of commandComments(thread, comments, o)) {
+    if (answered.has(c.id)) continue;
     let refusal = parsed.refusal;
-    if (parsed.refusal === undefined) {
-      const { word, task } = parsed;
-      // CS4.2: a landed task takes no steer or stop.
-      if (word === "resume" || !o.landed(task)) {
-        commands.push({ word, task, author: login, id: c.id, url });
-        continue;
-      }
-      refusal = `\`${task}\` already landed.`;
-    }
-    // A reply posted by a pass whose state edit was lost isn't posted again.
-    if (comments.some((r) => r.body.includes(refusedMark(c.id)))) continue;
+    // CS4.2: a landed task takes no steer or stop.
+    if (
+      parsed.refusal === undefined &&
+      parsed.word !== "resume" &&
+      o.finished(parsed.task)
+    )
+      refusal = `\`${parsed.task}\` already landed.`;
+    const said =
+      parsed.refusal === undefined && refusal === undefined
+        ? [
+            `Avoozl accepted this command for \`${parsed.task}\`.`,
+            acceptedMark(c.id, parsed.word, parsed.task),
+          ]
+        : [`Avoozl refused this command. ${refusal}`, refusedMark(c.id)];
     hub.api(`repos/${thread.repo}/issues/${thread.number}/comments`, "POST", {
-      body: [
-        `Avoozl refused this command. ${refusal}`,
-        "",
-        `> ${parsed.line}`,
-        "",
-        url,
-        refusedMark(c.id),
-      ].join("\n"),
+      body: [said[0], "", `> ${parsed.line}`, "", url, said[1]].join("\n"),
     });
-    replies.push(url);
+    posted.push(
+      parsed.refusal === undefined && refusal === undefined
+        ? { url, word: parsed.word }
+        : { url, refusal },
+    );
   }
-  return { mark: top || undefined, commands, replies };
+  return posted;
+}
+
+/**
+ * GP9.4: the commands the App's receipts above `mark` accepted, in receipt
+ * order, each with its receipt's ID. A command deleted before its receipt
+ * is read counts for nothing.
+ */
+export function receipts(
+  thread: { url: string },
+  comments: ThreadComment[],
+  app: number | undefined,
+  mark?: number,
+) {
+  return comments
+    .filter((r) => r.id > (mark ?? 0) && fromApp(r, app))
+    .sort((a, b) => a.id - b.id)
+    .flatMap((r) => {
+      const m = acceptedLine.exec(lastLine(r.body)),
+        c = m && comments.find((x) => x.id === +m[1]);
+      if (!m || !c?.user) return [];
+      const command: Command = {
+        word: m[2] as Command["word"],
+        task: m[3],
+        author: c.user.login,
+        id: c.id,
+        url: `${thread.url}#issuecomment-${c.id}`,
+      };
+      return [{ receipt: r.id, command }];
+    });
 }

@@ -36,8 +36,8 @@ export function manifest(repo: string, redirect: string) {
     default_permissions: {
       statuses: "write",
       contents: "read",
-      pull_requests: "read",
-      issues: "read",
+      pull_requests: "write",
+      issues: "write",
       checks: "read",
       actions: "read",
       metadata: "read",

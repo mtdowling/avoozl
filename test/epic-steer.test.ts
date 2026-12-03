@@ -56,7 +56,7 @@ const sent = (calls: Call[], operation = "repair") =>
 
 test("a steer on a running attempt reaches it as a repair with the author, the head and the URL, without a new head", () => {
   const { c, hub, calls } = remote();
-  const comment = hub.post(
+  const comment = hub.command(
     11,
     "/avoozl steer design\nKeep one decoder.",
     "alice",
@@ -88,7 +88,11 @@ test("a steer shares one round with a failed check found in the same pass", () =
     url: `https://github.com/${slug}/actions/runs/1`,
   };
   Object.assign(pr, { missing: [], failed: ["test"], sources: [check] });
-  const comment = hub.post(1, "/avoozl steer design\nAdd a fixture.", "alice");
+  const comment = hub.command(
+    1,
+    "/avoozl steer design\nAdd a fixture.",
+    "alice",
+  );
   assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
   const rounds = sent(calls);
   assert.equal(rounds.length, 1);
@@ -103,7 +107,7 @@ test("a steer shares one round with a failed check found in the same pass", () =
 
 test("a steer for an unclaimed task goes with its first assignment, on its start", () => {
   const { c, hub, pr, calls } = remote();
-  const comment = hub.post(1, "/avoozl steer generate\nReuse it.", "alice");
+  const comment = hub.command(1, "/avoozl steer generate\nReuse it.", "alice");
   runPass(c, true);
   assert.deepEqual(
     calls.filter((x) => x.task === "generate"),
@@ -129,7 +133,7 @@ test("a running attempt with no PR gets a steer on its branch head", () => {
   const { c, hub, calls } = remote();
   hub.pulls.delete(branch("design"));
   hub.branches.set(branch("design"), "pushed");
-  hub.post(1, "/avoozl steer design\nSplit the change.", "alice");
+  hub.command(1, "/avoozl steer design\nSplit the change.", "alice");
   const row = runPass(c, true).rows[0];
   assert.equal(row.phase.kind, "repair");
   assert.equal(sent(calls)[0].round!.sources![0].head, "pushed");
@@ -141,7 +145,7 @@ test("a local session gets a steer as a repair row with the comment source", () 
   const { c, hub } = setup();
   c.policy = { ...settings, tasks: {} };
   runPass(c, true);
-  const comment = hub.post(1, "/avoozl steer design\nOne decoder.", "alice");
+  const comment = hub.command(1, "/avoozl steer design\nOne decoder.", "alice");
   const report = runPass(c, true),
     row = report.rows[0];
   assert.equal(row.phase.kind, "repair");
@@ -159,7 +163,7 @@ test("a run the host proves gone gets the steer as a new assignment on the same 
   );
   const first = c.ledger.read().state.tasks.design.attempt!;
   gone = true;
-  hub.post(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
   const row = runPass(c, true).rows[0];
   const [dispatch] = sent(calls, "dispatch");
   assert.equal(dispatch.task, "design");
@@ -176,10 +180,10 @@ test("a run the host proves gone gets the steer as a new assignment on the same 
 
 test("a comment-only round on two heads doesn't show repair-failed", () => {
   const { c, hub, pr, calls } = remote();
-  hub.post(11, "/avoozl steer design\nFirst.", "alice");
+  hub.command(11, "/avoozl steer design\nFirst.", "alice");
   assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
   pr.head = "head-design-2";
-  hub.post(11, "/avoozl steer design\nSecond.", "alice");
+  hub.command(11, "/avoozl steer design\nSecond.", "alice");
   assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
   assert.notEqual(runPass(c, true).rows[0].phase.kind, "repair-failed");
   assert.deepEqual(
@@ -190,7 +194,7 @@ test("a comment-only round on two heads doesn't show repair-failed", () => {
 
 test("the stored source holds only IDs, logins, SHAs and URLs", () => {
   const { c, hub } = remote();
-  const comment = hub.post(1, "/avoozl steer design\nSECRET INPUT", "alice");
+  const comment = hub.command(1, "/avoozl steer design\nSECRET INPUT", "alice");
   runPass(c, true);
   const stored = hub.stateComments().map((x) => x.body);
   assert.ok(stored.every((body) => !body.includes("SECRET INPUT")));
@@ -207,7 +211,7 @@ test("the stored source holds only IDs, logins, SHAs and URLs", () => {
 test("a steer waiting in state is stored by author and URL only", () => {
   const { c, hub } = remote();
   // A read-only pass handles no command, so nothing waits.
-  hub.post(1, "/avoozl steer generate\nLater.", "alice");
+  hub.command(1, "/avoozl steer generate\nLater.", "alice");
   runPass(c, false);
   assert.equal(c.ledger.read().state.tasks.generate?.steers, undefined);
   runPass(c, true);
@@ -231,7 +235,7 @@ function green() {
         : reply;
     },
   };
-  t.hub.post(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  t.hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
   return { ...t, lookup };
 }
 const merges = (report: ReturnType<typeof runPass>) =>

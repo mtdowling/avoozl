@@ -20,6 +20,8 @@ import {
 } from "./pull-batch.ts";
 /** GP9.2: the label every spec issue carries, so one list finds them all. */
 export const specLabel = "avoozl:spec";
+/** GP1.1: the gate's commit status context, as `GATE` in gate.ts. */
+const GATE = "avoozl/gate";
 export interface Commit {
   sha: string;
   message: string;
@@ -132,6 +134,8 @@ export interface PullFact {
   reviewAt: string | null;
 }
 /** GitHub's own squash commit title: the PR title and its number. */
+/** GP9.5: the spec issue label that pauses a spec. */
+export const STOPPED = "avoozl:stopped";
 const squashTitle = (p: PullFact) => `${p.title} (#${p.number})`;
 export class GitHub extends GitHubApi {
   ref(repo: string, branch: string) {
@@ -239,23 +243,29 @@ export class GitHub extends GitHubApi {
       ["admin", "maintain", "write"].includes(data?.permission ?? "")
     );
   }
-  stopped(repo: string, issue: Issue) {
-    if (issue.labels.some((l) => l.name === "avoozl:stopped")) return true;
-    let stopped = false;
-    const events = this.list<{
-      event: string;
-      label?: { name: string };
-      actor: { login: string } | null;
-    }>(`repos/${repo}/issues/${issue.number}/events`);
-    for (const e of events) {
-      if (e.label?.name !== "avoozl:stopped" || !e.actor) continue;
-      if (
-        (e.event === "labeled" || e.event === "unlabeled") &&
-        this.writer(repo, e.actor.login)
-      )
-        stopped = e.event === "labeled";
+  /**
+   * GP9.5: whether the label is on the issue. The workflow removes a
+   * non-writer's label, so its presence is enough.
+   */
+  stopped(issue: Issue) {
+    return issue.labels.some((l) => l.name === STOPPED);
+  }
+  private apps = new Map<string, number | undefined>();
+  /**
+   * GP9.4: the App whose receipts count in `repo`, from the workflow's
+   * `AVOOZL_APP_ID` or else the repository variable of that name.
+   */
+  gateAppId(repo: string): number | undefined {
+    const env = process.env.AVOOZL_APP_ID;
+    if (env) return Number(env);
+    const key = repo.toLowerCase();
+    if (!this.apps.has(key)) {
+      const v = this.optional<{ value: string }>(
+        `repos/${repo}/actions/variables/AVOOZL_APP_ID`,
+      );
+      this.apps.set(key, v && /^\d+$/.test(v.value) ? +v.value : undefined);
     }
-    return stopped;
+    return this.apps.get(key);
   }
   /**
    * IS7.1: whether a writer removed `login` from the issue's assignees after
@@ -924,74 +934,56 @@ export class GitHub extends GitHubApi {
     if (!result.merged) throw Error(result.message);
   }
   /**
-   * BU6.2: the checks and approvals the base branch's rules require of every
-   * PR, from active rulesets and classic protection, or null when either
-   * can't be read.
+   * GP7.1: whether the base's rules require `avoozl/gate` from the App the
+   * repository's `AVOOZL_APP_ID` names, with strict checks. False when
+   * either can't be read.
    */
-  branchRules(repo: string, base: string) {
-    const branch = encodeURIComponent(base);
+  gated(repo: string, base: string) {
     try {
-      const classic = this.optional<{
-          required_status_checks?: {
-            contexts?: string[];
-            checks?: { context: string }[];
-          };
-          required_pull_request_reviews?: {
-            required_approving_review_count?: number;
-            dismiss_stale_reviews?: boolean;
-          };
-        }>(`repos/${repo}/branches/${branch}/protection`),
-        rules = this.list<{
+      const app = this.optional<{ value: string }>(
+        `repos/${repo}/actions/variables/AVOOZL_APP_ID`,
+      )?.value?.trim();
+      return (
+        !!app &&
+        this.list<{
           type: string;
           parameters?: {
-            required_status_checks?: { context: string }[];
-            required_approving_review_count?: number;
-            dismiss_stale_reviews_on_push?: boolean;
+            strict_required_status_checks_policy?: boolean;
+            required_status_checks?: {
+              context: string;
+              integration_id?: number;
+            }[];
           };
-        }>(`repos/${repo}/rules/branches/${branch}`);
-      const reviews = [
-        ...(classic?.required_pull_request_reviews
-          ? [
-              {
-                count:
-                  classic.required_pull_request_reviews
-                    .required_approving_review_count ?? 0,
-                dismiss:
-                  !!classic.required_pull_request_reviews.dismiss_stale_reviews,
-              },
-            ]
-          : []),
-        ...rules
-          .filter((r) => r.type === "pull_request")
-          .map((r) => ({
-            count: r.parameters?.required_approving_review_count ?? 0,
-            dismiss: !!r.parameters?.dismiss_stale_reviews_on_push,
-          })),
-      ];
-      return {
-        checks: [
-          ...(classic?.required_status_checks?.contexts ?? []),
-          ...(classic?.required_status_checks?.checks ?? []).map(
-            (c) => c.context,
-          ),
-          ...rules
-            .filter((r) => r.type === "required_status_checks")
-            .flatMap((r) =>
-              (r.parameters?.required_status_checks ?? []).map(
-                (c) => c.context,
-              ),
+        }>(`repos/${repo}/rules/branches/${encodeURIComponent(base)}`).some(
+          (r) =>
+            r.type === "required_status_checks" &&
+            !!r.parameters?.strict_required_status_checks_policy &&
+            !!r.parameters.required_status_checks?.some(
+              (c) => c.context === GATE && String(c.integration_id) === app,
             ),
-        ],
-        // A stale approval counts only where no rule keeps it after a push.
-        approvals: Math.max(
-          0,
-          ...reviews.filter((r) => r.dismiss).map((r) => r.count),
-        ),
-      };
+        )
+      );
     } catch (e) {
-      if (e instanceof GitHubHttpError) return null;
+      if (e instanceof GitHubHttpError) return false;
       throw e;
     }
+  }
+  /** GP7.4: the state of the newest `avoozl/gate` status on `head`, or null. */
+  gateStatus(repo: string, head: string) {
+    return (
+      this.list<{ context: string; state: string }>(
+        `repos/${repo}/commits/${head}/statuses`,
+      ).find((s) => s.context === GATE)?.state ?? null
+    );
+  }
+  /** GP7.4: runs the caller workflow on the default branch. */
+  dispatchGate(repo: string) {
+    const ref = this.api<{ default_branch: string }>(
+      `repos/${repo}`,
+    ).default_branch;
+    this.api(`repos/${repo}/actions/workflows/avoozl.yml/dispatches`, "POST", {
+      ref,
+    });
   }
   private mutate(query: string, variables: Record<string, string>) {
     try {

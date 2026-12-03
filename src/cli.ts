@@ -19,9 +19,10 @@ import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 import { reportLens } from "./review.ts";
 import { readFileSync, writeFileSync } from "node:fs";
-import { Evaluation, pilotReport, type Gate } from "./gate.ts";
+import { Evaluation, pilotReport, statusFields, type Gate } from "./gate.ts";
 import { readEpics } from "./gate-epics.ts";
 import { plannedSpecIssues } from "./spec-issues.ts";
+import { answer } from "./answer.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -50,6 +51,7 @@ const flags = {
   since: { type: "string" },
   "plan-updates": { type: "string" },
   "plan-issues": { type: "string" },
+  "status-only": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -437,7 +439,7 @@ const commands = [
   },
   {
     command: "event",
-    help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--plan-issues FILE] [--json]",
+    help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--plan-issues FILE] [--status-only] [--json]",
     run: (a: Args) => {
       if (a.positionals.length !== 1) throw Error("Give one event file.");
       // The event names only the destination: every open PR is evaluated.
@@ -445,6 +447,15 @@ const commands = [
       const r = remote(a),
         dest = repository(payload.repository?.full_name ?? r.repo);
       const evaluation = new Evaluation(gateOf(a, r), dest);
+      // GP9.3, GP9.5: commands and stops are answered before the gate. A
+      // failed answer, such as an App without issue writes, still lets the
+      // gate post, and the next run answers again.
+      try {
+        answer(evaluation, payload);
+      } catch (e) {
+        process.exitCode = 1;
+        console.error(`Answering commands failed: ${(e as Error).message}`);
+      }
       const verdicts = unreadable(evaluation.runAll());
       if (a.values["plan-updates"])
         writeFileSync(
@@ -462,7 +473,7 @@ const commands = [
               : [],
           ),
         );
-      return verdicts;
+      return a.values["status-only"] ? verdicts.map(statusFields) : verdicts;
     },
   },
   {
