@@ -38,6 +38,21 @@ function parseResponse(raw: string) {
   }
   return { status, headers, text };
 }
+// Every issue and comment Avoozl writes opens with this line, so a reader
+// on GitHub can tell the bot from the person whose login it uses.
+export const BOT_LINE = "(from Avoozl bot)";
+export const fromBot = (body: string) =>
+  body.startsWith(BOT_LINE) ? body : `${BOT_LINE}\n\n${body}`;
+// Issue create and edit, and issue or pull request comment create and edit.
+const ISSUE_WRITE =
+  /^repos\/[^/]+\/[^/]+\/issues(?:\/\d+(?:\/comments)?|\/comments\/\d+)?$/;
+function signed(endpoint: string, method: string, body: unknown) {
+  if (method === "GET" || !ISSUE_WRITE.test(endpoint)) return body;
+  const fields = body as { body?: unknown } | undefined;
+  return typeof fields?.body === "string"
+    ? { ...fields, body: fromBot(fields.body) }
+    : body;
+}
 export class GitHubApi {
   private cache?: PollCache;
   private viewer?: string;
@@ -75,7 +90,8 @@ export class GitHubApi {
       });
     }
   }
-  api<T>(endpoint: string, method = "GET", body?: unknown): T {
+  api<T>(endpoint: string, method = "GET", input?: unknown): T {
+    const body = signed(endpoint, method, input);
     const key =
       method === "GET" && body === undefined
         ? `GET ${this.login()} ${endpoint}`

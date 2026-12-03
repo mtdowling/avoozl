@@ -736,10 +736,13 @@ test("a fresh epic keeps its state in one comment per tracking issue and no bran
   const [epic] = hub.stateComments(spec.number);
   assert.match(
     epic.body,
-    /^\*\*Avoozl state\*\* for epic `mapping`: 4 tasks, 1 landed, 2 claimed\./,
+    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for epic `mapping`: 4 tasks, 1 landed, 2 claimed\./,
   );
   const design = hub.stateComments(tasks[0].number)[0].body;
-  assert.match(design, /^\*\*Avoozl state\*\* for task `design`: phase `done`/);
+  assert.match(
+    design,
+    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for task `design`: phase `done`/,
+  );
   const state = c.ledger.read().state;
   assert.deepEqual(new Ledger(hub, slug, "mapping").read().state, state);
   assert.equal(state.tasks.design.issue, tasks[0].number);
