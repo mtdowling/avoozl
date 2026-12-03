@@ -86,6 +86,25 @@ export function placeFor(
   const done = items.length > 0 && items.every((i) => i.mark === "x");
   return expectedPlace(folder, category, done);
 }
+// Where an authoring task writes the spec its link names: in `todo/`, in the
+// category folder the link names, else in the linking spec's own category
+// (SF5.1). Nothing when neither names a category.
+export function authoredPlace(
+  link: { name: string; dir: string; flat: boolean; file: string },
+  category: string | undefined,
+) {
+  const [state, folder] = link.dir.split("/"),
+    named =
+      STATES.includes(state) && folder
+        ? folder
+        : category && categoryFolder(category);
+  if (!named) return;
+  return path.posix.join(
+    "todo",
+    named,
+    link.flat ? `${link.name}.md` : `${link.name}/${link.file}`,
+  );
+}
 function readFile(file: string) {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile()) return;
