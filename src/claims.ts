@@ -14,10 +14,15 @@ interface ClaimRecord {
   attempt?: string;
   start?: string;
   text?: string;
+  /** IS6.2: the PR author a pass claimed an adopted PR for. */
+  login?: string;
 }
 export interface Claim extends ClaimRecord {
   id: number;
+  /** The holder: the PR author of an adopted claim, else the poster. */
   login: string;
+  /** The writer who posted the comment. */
+  by: string;
   released: boolean;
 }
 /** IS3: a claim stores a digest of the task text, never the text. */
@@ -55,14 +60,15 @@ export function claims(h: GitHub, repo: string, site: ClaimSite) {
     const r = kind && parseState<ClaimRecord>(c.body, kind);
     if (!r || !Number.isSafeInteger(r.generation) || r.generation < 1) continue;
     if (legacy ? r.task !== undefined : r.task !== site.task) continue;
-    const login = c.user.login;
-    if (!trusted.has(login)) trusted.set(login, h.writer(repo, login));
-    if (!trusted.get(login)) continue;
+    const by = c.user.login;
+    if (!trusted.has(by)) trusted.set(by, h.writer(repo, by));
+    if (!trusted.get(by)) continue;
     top = Math.max(top, r.generation);
     (kind === "claim" ? posted : releases).push({
       ...r,
       id: c.id,
-      login,
+      login: (kind === "claim" && r.login) || by,
+      by,
       released: false,
     });
   }
@@ -71,7 +77,11 @@ export function claims(h: GitHub, repo: string, site: ClaimSite) {
     if (!holders.has(p.generation)) holders.set(p.generation, p);
   for (const r of releases) {
     const held = holders.get(r.generation);
-    if (held && r.id > held.id && same(held.login, r.login))
+    if (
+      held &&
+      r.id > held.id &&
+      (same(held.by, r.by) || same(held.login, r.by))
+    )
       held.released = true;
   }
   const current = holders.get(Math.max(0, ...holders.keys()));
@@ -90,7 +100,8 @@ export function holds(h: GitHub, repo: string, site: ClaimSite, id: number) {
  * IS5.1-IS5.2: posts a claim for the task's next generation on the spec
  * issue, rereads the issue and keeps the claim only when it is the first one
  * for that task and generation. A retry finds the comment it already posted
- * by its attempt ID.
+ * by its attempt ID. An adopted PR's claim names its author as `holder`
+ * and no session (IS6.2).
  */
 export function claimTask(
   h: GitHub,
@@ -99,6 +110,7 @@ export function claimTask(
   login: string,
   session: string | undefined,
   floor = 0,
+  holder?: string,
 ): { claim: Claim } | { holder: Claim } {
   let seen = claims(h, repo, a),
     mine = seen.posted.find((p) => p.attempt === a.attempt);
@@ -111,9 +123,10 @@ export function claimTask(
       attempt: a.attempt,
       start: a.start,
       text: taskText(a),
+      ...(holder ? { login: holder } : {}),
     };
     const body = [
-      `Claimed \`${a.task}\` by @${login}, generation ${record.generation}.`,
+      `Claimed \`${a.task}\` by @${holder ?? login}, generation ${record.generation}.`,
       block(record, "claim", repo),
     ].join("\n");
     h.api(`repos/${repo}/issues/${a.specIssue}/comments`, "POST", { body });
@@ -121,10 +134,10 @@ export function claimTask(
     mine = seen.posted.find((p) => p.attempt === a.attempt);
     if (!mine) throw Error(`GitHub did not keep the claim on #${a.specIssue}.`);
   }
-  const holder = seen.holders.get(mine.generation)!;
-  if (holder.id !== mine.id) {
+  const first = seen.holders.get(mine.generation)!;
+  if (first.id !== mine.id) {
     h.deleteComment(repo, mine.id);
-    return { holder };
+    return { holder: first };
   }
   return { claim: mine };
 }
