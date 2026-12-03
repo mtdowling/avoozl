@@ -4,7 +4,7 @@ import { checkboxEdits } from "../src/progress.ts";
 import type { Assignment, Evidence } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { claimTask, claimedText, taskText } from "../src/claims.ts";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
@@ -14,11 +14,18 @@ import {
   rmSync,
 } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { git, loadApproved, mergedEpics } from "../src/source.ts";
-import { compile, epicRoots, revision } from "../src/plan.ts";
-import type { SpecFolder } from "../src/spec/folders.ts";
+import { compile, epicRoots, revision, validate } from "../src/plan.ts";
+import {
+  expectedPlace,
+  readFolders,
+  type SpecFolder,
+} from "../src/spec/folders.ts";
+import { parseSpec } from "../src/spec/parse.ts";
+import { linkedReader } from "../src/spec/order.ts";
 import { policy, requiredChecks, target } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { reportLens } from "../src/review.ts";
@@ -1309,12 +1316,17 @@ test("cycling CI and base updates alert on one PR and clear on recovery", () => 
   assert.equal(observe(243).artifact?.commit, "landed");
   assert.equal(hub.notices.length, 1);
 });
-test("approval reads real Git history; progress cannot approve a material edit", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "avoozl-authority-"));
+// A Git repository for spec history, removed after the test.
+function specRepo(t: TestContext, prefix: string) {
+  const root = mkdtempSync(join(tmpdir(), `avoozl-${prefix}-`));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   git(root, ["init", "-b", "main"]);
   git(root, ["config", "user.name", "Tester"]);
   git(root, ["config", "user.email", "tester@example.invalid"]);
+  return root;
+}
+test("approval reads real Git history; progress cannot approve a material edit", (t) => {
+  const root = specRepo(t, "authority");
   mkdirSync(join(root, "specs"));
   function commit(text: string) {
     writeFileSync(join(root, "specs/mapping.md"), text);
@@ -1390,6 +1402,193 @@ test("approval reads real Git history; progress cannot approve a material edit",
   ]);
   assert.equal(read().approvals.mapping?.sha, end);
   assert.deepEqual(discover(), ["mapping"]);
+});
+
+test("a move keeps approval, landed tasks, claims and completion; an edited move is a revision", (t) => {
+  const root = specRepo(t, "move");
+  mkdirSync(join(root, "specs/todo/delivery"), { recursive: true });
+  mkdirSync(join(root, "specs/done/delivery"), { recursive: true });
+  let at = "specs/mapping.md";
+  const head = () => git(root, ["rev-parse", "HEAD"]).trim();
+  const commit = (text?: string, to?: string) => {
+    if (to) git(root, ["mv", at, to]);
+    at = to ?? at;
+    if (text !== undefined) writeFileSync(join(root, at), text);
+    git(root, ["add", "specs"]);
+    git(root, ["commit", "-qm", "Update spec"]);
+    return head();
+  };
+  const hub = new Forge(),
+    allowed = new Set<string>();
+  hub.mergedPull = (_r, sha) =>
+    allowed.has(sha)
+      ? {
+          sha,
+          at: now,
+          number: 94,
+          merger: { login: "repo-maintainer", type: "User" },
+          head: sha,
+          commits: 1,
+        }
+      : null;
+  const read = () => {
+    const tip = head();
+    hub.branches.set("main", tip);
+    hub.commits.set(tip, { ...hub.commits.get("base")!, sha: tip });
+    return loadApproved(root, slug, settings, "mapping", hub);
+  };
+  const discover = () => {
+    hub.branches.set("main", head());
+    return mergedEpics(root, slug, settings, hub);
+  };
+  const pass = () => {
+    const facts = read();
+    return runPass(
+      { ...setup().c, ...facts, hub, ledger: new Ledger(hub, slug, "mapping") },
+      true,
+    );
+  };
+  const approved = commit(markdown);
+  allowed.add(approved);
+  const landed = markdown.replace("[ ] `generate`", "[x] `generate`");
+  allowed.add(commit(landed));
+  const before = read();
+  assert.equal(before.approvals.mapping?.sha, approved);
+  assert.deepEqual(
+    pass().assignments.map((a) => a.task),
+    ["design"],
+  );
+  const claims = hub.claimComments().map((c) => c.body);
+  assert.equal(claims.length, 1);
+
+  // A move that keeps every byte is no revision (SF3.1).
+  commit(undefined, "specs/todo/delivery/mapping.md");
+  const moved = read();
+  assert.deepEqual(moved.approvals, before.approvals);
+  assert.deepEqual(
+    moved.plan.tasks.filter((t) => t.checked).map((t) => t.id),
+    ["generate"],
+  );
+  const rows = pass().rows;
+  assert.deepEqual(
+    hub.claimComments().map((c) => c.body),
+    claims,
+  );
+  assert.ok(rows.some((r) => r.task === "design" && r.claim));
+
+  // A completed epic stays completed across a pure move (SF3.2).
+  const ledger = new Ledger(hub, slug, "mapping"),
+    snap = ledger.read();
+  ledger.save(snap, { ...snap.state, completed: true, completedTip: head() });
+  assert.deepEqual(discover(), []);
+  commit(undefined, "specs/done/delivery/mapping.md");
+  assert.deepEqual(discover(), []);
+  assert.deepEqual(read().approvals, before.approvals);
+
+  // A move that also edits a byte is a revision.
+  commit(
+    landed.replace("Review the mapping.", "Review the mapping!"),
+    "specs/todo/delivery/mapping.md",
+  );
+  assert.equal(read().approvals.mapping, null);
+  assert.deepEqual(discover(), ["mapping"]);
+});
+
+test("moving this repository's specs into todo and done keeps every epic", (t) => {
+  const root = specRepo(t, "own-move");
+  const own = readFolders(fileURLToPath(new URL("..", import.meta.url)));
+  assert.ok(own.length > 0);
+  mkdirSync(join(root, "specs"));
+  writeFileSync(
+    join(root, ".avoozl.json"),
+    JSON.stringify({ specs: { path: "specs" } }),
+  );
+  for (const f of own)
+    for (const [file, text] of Object.entries(f.files))
+      writeFileSync(
+        join(root, "specs", f.flat ? file : `${f.name}/${file}`),
+        text,
+      );
+  git(root, ["add", "specs"]);
+  git(root, ["commit", "-qm", "Approve specs"]);
+  const approved = git(root, ["rev-parse", "HEAD"]).trim(),
+    hub = new Forge(),
+    self = policy({
+      ...settings,
+      tasks: {},
+      repositories: { self: settings.repositories.sdk },
+    });
+  hub.mergedPull = (_r, sha) =>
+    sha === approved
+      ? {
+          sha,
+          at: now,
+          number: 95,
+          merger: { login: "repo-maintainer", type: "User" },
+          head: sha,
+          commits: 1,
+        }
+      : null;
+  const facts = () => {
+    hub.branches.set("main", git(root, ["rev-parse", "HEAD"]).trim());
+    const epics = mergedEpics(root, slug, self, hub);
+    return {
+      epics,
+      plans: epics.map((name) => {
+        const { approvals, plan } = loadApproved(root, slug, self, name, hub);
+        return [
+          name,
+          approvals,
+          plan.tasks.filter((t) => t.checked).map((t) => t.id),
+        ];
+      }),
+    };
+  };
+  hub.branches.set("main", approved);
+  for (const f of own) {
+    const { items } = parseSpec({ ...f, linked: linkedReader(own) });
+    if (!items.every((i) => i.mark === "x")) continue;
+    hub.openIssue(slug, f.name, `<!-- avoozl-spec:${f.name} -->`, []);
+    const ledger = new Ledger(hub, slug, f.name),
+      snap = ledger.read();
+    ledger.save(snap, {
+      ...snap.state,
+      completed: true,
+      completedTip: approved,
+    });
+  }
+  const before = facts();
+  assert.ok(before.epics.length > 0);
+  assert.ok(before.epics.length < own.length);
+  for (const f of own) {
+    const { items, category } = parseSpec({ ...f, linked: linkedReader(own) }),
+      to = expectedPlace(
+        f,
+        category!,
+        items.every((i) => i.mark === "x"),
+      );
+    mkdirSync(join(root, "specs", to, ".."), {
+      recursive: true,
+    });
+    git(root, [
+      "mv",
+      join("specs", f.flat ? `${f.name}.md` : f.name),
+      join("specs", to),
+    ]);
+  }
+  git(root, ["commit", "-qm", "Move specs into todo and done"]);
+  const moved = readFolders(root);
+  assert.deepEqual(
+    moved
+      .map((f) =>
+        validate(root, f.name).diagnostics.filter(
+          (d) => d.code === "spec.misplaced",
+        ),
+      )
+      .flat(),
+    [],
+  );
+  assert.deepEqual(facts(), before);
 });
 
 test("the real GitHub reader binds each required role and check to the same head and verifies the pre-merge base", () => {

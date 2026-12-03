@@ -261,9 +261,12 @@ export function mergedEpics(
         hub.compare(repo, state.completedTip, tip)
       ) {
         if (state.completedTip === tip) return false;
+        // A pure move between folders keeps a completed epic closed (SF3.2).
         const changed = git(source.root, [
           "diff",
           "--name-only",
+          "-M100%",
+          "--diff-filter=r",
           state.completedTip,
           tip,
           "--",
