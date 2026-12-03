@@ -69,8 +69,9 @@ jobs:
           repositories: ${{ github.event.repository.name }}${{ inputs.repositories && format(',{0}', inputs.repositories) || '' }}
           permission-statuses: write
           permission-contents: read
-          permission-pull-requests: read
-          permission-issues: read
+          # GP9.3, GP9.5: receipts, refusals and a non-writer's stop label.
+          permission-pull-requests: write
+          permission-issues: write
           permission-checks: read
           permission-actions: read
           permission-metadata: read
@@ -101,6 +102,8 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           AVOOZL_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
+          # GP9.4: the App whose comments are Avoozl's answers.
+          AVOOZL_APP_ID: ${{ vars.AVOOZL_APP_ID }}
           TRACKER: ${{ inputs.tracker || github.repository }}
         run: |
           set -o pipefail

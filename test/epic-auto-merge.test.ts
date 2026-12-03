@@ -107,7 +107,7 @@ test("BU7.1, BU6.4: a review fix round, a steer and a stopped spec each turn aut
 
   ({ c, hub, pr } = armed());
   runPass(c, true);
-  hub.post(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
   assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
   assert.equal(hub.autoMerges.at(-1), "disarm PR_design");
 
@@ -491,7 +491,7 @@ test("BU7.1, BU6.4: a steering round turns auto-merge off and keeps it off until
   const { c, hub, pr } = armed();
   runPass(c, true);
   assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
-  hub.post(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
   for (let i = 0; i < 2; i++)
     assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
   assert.deepEqual(hub.autoMerges, [

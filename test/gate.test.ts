@@ -22,130 +22,14 @@ import { policy, type Destination } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
 import { isMain, manifest, page } from "../scripts/gate-app-setup.ts";
 import { Forge, branch, pull, settings, setup, slug } from "./epic-fixtures.ts";
-
-interface Pull {
-  number: number;
-  state: string;
-  draft: boolean;
-  html_url: string;
-  head: { ref: string; sha: string };
-  base: { ref: string };
-  user: { login: string };
-}
-const other = (number: number, sha: string, ref = `topic-${number}`): Pull => ({
-  number,
-  state: "open",
-  draft: false,
-  html_url: `https://github.com/${slug}/pull/${number}`,
-  head: { ref, sha },
-  base: { ref: "main" },
-  user: { login: "bob" },
-});
-
-// The fixture forge, plus the PR list, statuses and status writes the gate
-// reads and makes.
-class GateForge extends Forge {
-  others: Pull[] = [];
-  statuses = new Map<
-    string,
-    {
-      context: string;
-      state: string;
-      description: string;
-      created_at: string;
-    }[]
-  >();
-  posts: string[] = [];
-  private asPull(): Pull[] {
-    return [...this.pulls].map(([ref, p]) => ({
-      number: p.number,
-      state: p.open ? "open" : "closed",
-      draft: p.draft,
-      html_url: p.url,
-      head: { ref, sha: p.head },
-      base: { ref: "main" },
-      user: { login: "driver" },
-    }));
-  }
-  private all() {
-    return [...this.asPull(), ...this.others];
-  }
-  override api<T>(endpoint: string, method = "GET", input?: unknown): T {
-    const one = /\/pulls\/(\d+)$/.exec(endpoint);
-    if (one && method === "GET")
-      return structuredClone(this.all().find((p) => p.number === +one[1])) as T;
-    const status = /\/statuses\/([^/]+)$/.exec(endpoint);
-    if (status && method === "POST") {
-      const s = input as {
-        state: string;
-        context: string;
-        description: string;
-      };
-      this.posts.push(`${status[1]} ${s.state} ${s.description}`);
-      this.statuses.set(status[1], [
-        { ...s, created_at: `2026-01-01T13:0${this.posts.length}:00Z` },
-        ...(this.statuses.get(status[1]) ?? []),
-      ]);
-      return null as T;
-    }
-    return super.api<T>(endpoint, method, input);
-  }
-  override list<T>(endpoint: string): T[] {
-    if (endpoint.endsWith("/pulls?state=open"))
-      return structuredClone(
-        this.all().filter((p) => p.state === "open"),
-      ) as T[];
-    const status = /\/commits\/([^/]+)\/statuses$/.exec(endpoint);
-    if (status)
-      return structuredClone(this.statuses.get(status[1]) ?? []) as T[];
-    return super.list<T>(endpoint);
-  }
-}
-
-// CS5: design is claimed by a remote worker whose PR #11 passes `test`.
-// `ended` makes a lookup say the worker ended its turn.
-function green(p = { ...settings, tasks: {} }) {
-  const { c } = setup(),
-    hub = new GateForge();
-  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
-  c.policy = p;
-  delete c.session;
-  const lookup = { ended: false };
-  c.worker = {
-    call: (operation) => ({
-      state: "accepted",
-      id: "run",
-      ...(operation === "lookup" && lookup.ended
-        ? { wait: "human" as const }
-        : {}),
-    }),
-  };
-  runPass(c, true);
-  hub.pulls.set(branch("design"), pull("design"));
-  return { c, hub, lookup };
-}
-// GP2.1: a read-only pass with no worker, session or --land.
-function gate(c: Context, hub: GitHub = c.hub): Gate {
-  return {
-    hub,
-    repo: slug,
-    policy: c.policy,
-    epics: () => {
-      const updates: UpdateCandidate[] = [];
-      const read = {
-        ...c,
-        worker: undefined,
-        session: undefined,
-        land: undefined,
-        onUpdateCandidate: (u: UpdateCandidate) => updates.push(u),
-      };
-      return [
-        { report: runPass(read, false), state: c.ledger.read().state, updates },
-      ];
-    },
-  };
-}
-const verdict = (c: Context, n = 11) => new Evaluation(gate(c)).verdict(n)!;
+import {
+  GateForge,
+  gate,
+  green,
+  other,
+  verdict,
+  type Pull,
+} from "./gate-fixtures.ts";
 
 test("an event shares the gate's snapshot and plans a branch update only for the claimed PR", () => {
   const { c, hub } = green(
@@ -184,9 +68,9 @@ test("a green task PR that gets a steer stays held until the pass records the ro
   const { c, hub, lookup } = green();
   assert.equal(verdict(c).state, "success");
   assert.equal(verdict(c).pass, "unseen");
-  hub.post(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
   assert.equal(verdict(c).state, "pending");
-  assert.match(verdict(c).reason, /Steer not yet accepted/);
+  assert.match(verdict(c).reason, /Steer not yet read by the pass/);
   // The pass accepts the steer and sends the round.
   runPass(c, true);
   for (let i = 0; i < 2; i++) {
@@ -208,10 +92,10 @@ test("a green task PR that gets a steer stays held until the pass records the ro
 
 test("a task stop fails the gate until a later resume", () => {
   const { c, hub } = green();
-  hub.post(11, "/avoozl stop design", "alice");
+  hub.command(11, "/avoozl stop design", "alice");
   assert.equal(verdict(c).state, "failure");
   assert.match(verdict(c).reason, /Task stopped/);
-  hub.post(11, "/avoozl resume design", "alice");
+  hub.command(11, "/avoozl resume design", "alice");
   assert.equal(verdict(c).state, "success");
 });
 
@@ -778,7 +662,8 @@ test("GP6.5: each App token asks only for the permissions its step uses", () => 
     }));
   const [gate, updater] = tokens;
   assert.equal(tokens.length, 2);
-  // The gate's token names its owner and repositories, and reads plus posts statuses.
+  // The gate's token names its owner and repositories, reads, posts statuses,
+  // and answers commands and stop labels (GP9.3, GP9.5).
   assert.equal(gate.id, "app");
   assert.match(gate.step, /owner: \$\{\{ github\.repository_owner \}\}/);
   assert.match(
@@ -788,8 +673,8 @@ test("GP6.5: each App token asks only for the permissions its step uses", () => 
   assert.deepEqual(gate.permissions, [
     "statuses:write",
     "contents:read",
-    "pull-requests:read",
-    "issues:read",
+    "pull-requests:write",
+    "issues:write",
     "checks:read",
     "actions:read",
     "metadata:read",
@@ -817,15 +702,15 @@ test("the setup script runs when started through a symlinked path", () => {
   }
 });
 
-test("the App manifest asks for status writes and reads only, with no webhook", () => {
+test("the App manifest asks for status, issue and PR writes and reads only, with no webhook", () => {
   const m = manifest("example/widget", "http://127.0.0.1:1/created");
   assert.equal(m.public, false);
   assert.equal(m.hook_attributes.active, false);
   assert.deepEqual(m.default_permissions, {
     statuses: "write",
     contents: "read",
-    pull_requests: "read",
-    issues: "read",
+    pull_requests: "write",
+    issues: "write",
     checks: "read",
     actions: "read",
     metadata: "read",
