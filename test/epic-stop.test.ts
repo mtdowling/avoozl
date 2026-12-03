@@ -52,7 +52,7 @@ function claimed(worker?: Context["worker"]) {
 
 test("a stop pauses only its task, and the spec's other tasks keep landing", () => {
   const { c, hub, generate, fixtures, row, state } = claimed();
-  const stop = hub.post(1, "/avoozl stop generate", "alice");
+  const stop = hub.command(1, "/avoozl stop generate", "alice");
   generate.missing = fixtures.missing = [];
   const report = runPass(c, true);
   const paused = row(report, "generate");
@@ -76,7 +76,7 @@ test("a stop pauses only its task, and the spec's other tasks keep landing", () 
   assert.equal(kept.stopped?.comment, stop.id);
   assert.ok(kept.stopped?.sent);
   // A second stop on a stopped task changes nothing.
-  hub.post(12, "/avoozl stop generate", "alice");
+  hub.command(12, "/avoozl stop generate", "alice");
   runPass(c, true);
   assert.equal(state().generate.stopped?.comment, stop.id);
   assert.equal(generate.merged, null);
@@ -84,7 +84,7 @@ test("a stop pauses only its task, and the spec's other tasks keep landing", () 
 
 test("a stopped task gets no repair, branch update or landing", () => {
   const { c, hub, generate, row } = claimed();
-  hub.post(12, "/avoozl stop generate", "alice");
+  hub.command(12, "/avoozl stop generate", "alice");
   // The stop posted on the task's own PR holds it in the same pass.
   generate.missing = [];
   generate.failed = ["test"];
@@ -128,10 +128,14 @@ test("a running remote attempt gets one stop request, and resume starts a new at
     },
   });
   const before = state().generate.attempt!;
-  hub.post(1, "/avoozl stop generate", "alice");
+  hub.command(1, "/avoozl stop generate", "alice");
   runPass(c, true);
   // CS7.4: a steer handled while stopped waits for the resume.
-  const steer = hub.post(1, "/avoozl steer generate\nKeep one decoder.", "bob");
+  const steer = hub.command(
+    1,
+    "/avoozl steer generate\nKeep one decoder.",
+    "bob",
+  );
   runPass(c, true);
   assert.ok(!calls.some((x) => x.operation === "repair"));
   assert.equal(state().generate.steers?.length, 1);
@@ -147,7 +151,7 @@ test("a running remote attempt gets one stop request, and resume starts a new at
   );
   // CS7.5: a resume on the task's own PR restarts it on the next pass.
   hub.branches.set(branch("generate"), "pushed");
-  hub.post(12, "/avoozl resume generate", "alice");
+  hub.command(12, "/avoozl resume generate", "alice");
   const report = runPass(c, true);
   // The restart carries the waiting steer, so the row is a repair.
   assert.equal(row(report, "generate").phase.kind, "repair");
@@ -178,9 +182,9 @@ test("a running remote attempt gets one stop request, and resume starts a new at
 test("a local task resumed by command gets a new assignment on its branch", () => {
   const { c, hub, row, state } = claimed();
   const first = state().generate.attempt!.assignment.attempt;
-  hub.post(1, "/avoozl stop generate", "alice");
+  hub.command(1, "/avoozl stop generate", "alice");
   runPass(c, true);
-  hub.post(1, "/avoozl resume generate", "alice");
+  hub.command(1, "/avoozl resume generate", "alice");
   const report = runPass(c, true);
   assert.equal(row(report, "generate").phase.kind, "running");
   const [sent] = report.assignments.filter((a) => a.task === "generate");
@@ -190,8 +194,8 @@ test("a local task resumed by command gets a new assignment on its branch", () =
 
 test("a resume older than the stop changes nothing", () => {
   const { c, hub, state } = claimed();
-  const resume = hub.post(12, "/avoozl resume generate", "alice");
-  const stop = hub.post(1, "/avoozl stop generate", "alice");
+  const resume = hub.command(12, "/avoozl resume generate", "alice");
+  const stop = hub.command(1, "/avoozl stop generate", "alice");
   assert.ok(resume.id < stop.id);
   runPass(c, true);
   assert.equal(state().generate.stopped?.comment, stop.id);
@@ -199,10 +203,10 @@ test("a resume older than the stop changes nothing", () => {
 
 test("the spec issue's stop label still pauses every task, even one resumed by command", () => {
   const { c, hub, row } = claimed();
-  hub.post(1, "/avoozl stop generate", "alice");
+  hub.command(1, "/avoozl stop generate", "alice");
   runPass(c, true);
   hub.tickets[0].labels = [{ name: "avoozl:stopped" }];
-  hub.post(1, "/avoozl resume generate", "alice");
+  hub.command(1, "/avoozl resume generate", "alice");
   const report = runPass(c, true);
   for (const task of ["generate", "fixtures"])
     assert.equal(row(report, task).phase.kind, "paused");

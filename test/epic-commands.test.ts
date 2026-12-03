@@ -1,14 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runPass } from "../src/pass.ts";
-import { handleThread } from "../src/commands.ts";
-import { BOT_LINE } from "../src/github-api.ts";
-import { settings, setup, pull, slug } from "./epic-fixtures.ts";
+import { acceptedMark } from "../src/commands.ts";
+import { setup, pull, settings, slug } from "./epic-fixtures.ts";
 
 const issueUrl = `https://github.com/${slug}/issues/1`,
   pullUrl = `https://github.com/${slug}/pull/11`;
 
-// CS1-CS4: design is claimed and its PR #11 is open, ready to land.
+// CS1-CS3, GP9.4: design is claimed and its PR #11 is open, ready to land.
 function steering() {
   const { c, hub } = setup();
   c.policy = { ...settings, tasks: {} };
@@ -17,31 +16,26 @@ function steering() {
   hub.pulls.set(assignment.branch, pr);
   runPass(c, true);
   const reads: string[] = [],
-    writers: string[] = [],
     list = hub.list.bind(hub);
   hub.list = <T>(endpoint: string): T[] => {
     reads.push(endpoint);
     return list<T>(endpoint);
   };
-  Object.assign(hub, {
-    writer: (_repo: string, login: string) => {
-      writers.push(login);
-      return login !== "mallory";
-    },
-  });
-  const replies = () =>
-    hub.comments.filter((x) => x.body.includes("<!-- avoozl:refused "));
-  return { c, hub, pr, assignment, reads, writers, replies };
+  return { c, hub, pr, assignment, reads };
 }
 
-test("a writer's steer on the spec issue and on a task PR is read once and names the task, author and comment", () => {
+test("the App's receipts on the spec issue and on a task PR are read once and name the task, author and comment", () => {
   const { c, hub } = steering();
-  const onIssue = hub.post(
+  const onIssue = hub.command(
       1,
       "/avoozl steer design\nReuse the existing decoder.",
       "alice",
     ),
-    onPull = hub.post(11, "  /avoozl steer design  \nKeep one decoder.", "bob");
+    onPull = hub.command(
+      11,
+      "  /avoozl steer design  \nKeep one decoder.",
+      "bob",
+    );
   const first = runPass(c, true);
   assert.deepEqual(first.commands, [
     {
@@ -62,140 +56,58 @@ test("a writer's steer on the spec issue and on a task PR is read once and names
   // CS3.1-CS3.3: a second pass, and an edit after handling, act on nothing.
   assert.deepEqual(runPass(c, true).commands, []);
   onIssue.body = "/avoozl stop design";
-  onPull.body = "/avoozl stop design";
   assert.deepEqual(runPass(c, true).commands, []);
   const state = c.ledger.read().state;
-  assert.equal(state.specIssues.mapping.handled, onIssue.id);
-  assert.deepEqual(state.tasks.design.handled, { 11: onPull.id });
+  assert.ok(state.specIssues.mapping.handled! > onIssue.id);
+  assert.ok(state.tasks.design.handled![11] > onPull.id);
 });
 
-test("a command on one task's PR applies to the task it names", () => {
+test("a receipt on one task's PR applies to the task it names", () => {
   const { c, hub } = steering();
-  hub.post(11, "/avoozl stop generate", "alice");
+  hub.command(11, "/avoozl stop generate", "alice");
   assert.deepEqual(
     runPass(c, true).commands.map((x) => [x.word, x.task]),
     [["stop", "generate"]],
   );
 });
 
-test("plain comments, other prefixes, reviews and line comments are not commands", () => {
-  const { c, hub, reads, replies } = steering();
-  hub.post(1, "Please /avoozl steer design\nlater", "alice");
-  hub.post(11, "/avoozlx steer design\nnot a command", "alice");
-  hub.post(11, "", "alice");
-  hub.reviews.push({
-    id: 7,
-    user: { login: "alice", type: "User" },
-    state: "COMMENTED",
-    commit_id: "head-design",
-    submitted_at: "2026-01-01T12:00:00.000Z",
-  });
-  const report = runPass(c, true);
-  assert.deepEqual(report.commands, []);
-  assert.deepEqual(replies(), []);
-  // CS1.1: no read of review bodies' line comments for commands.
+test("a command with no receipt, and a receipt from anyone but the App, count for nothing", () => {
+  const { c, hub, reads } = steering();
+  const plain = hub.post(11, "/avoozl stop design", "alice");
+  // A person can copy the receipt text, but not the App that posted it.
+  hub.post(
+    11,
+    `Avoozl accepted this command.\n${acceptedMark(plain.id, "stop", "design")}`,
+    "alice",
+  );
+  assert.deepEqual(runPass(c, true).commands, []);
+  // CS1.1: no read of review line comments for commands.
   assert.ok(reads.every((e) => !/\/pulls\/\d+\/comments/.test(e)));
 });
 
-test("only writers count, the PR author included, and Avoozl's own comments never do", () => {
-  const { c, hub, writers, replies } = steering();
-  hub.post(11, "/avoozl stop design", "alice");
-  hub.post(11, "/avoozl stop design", "driver");
-  hub.post(11, `${BOT_LINE}\n\n/avoozl stop design`, "alice");
-  hub.post(11, "/avoozl stop design\n<!-- avoozl:note -->", "alice");
-  hub.post(11, "/avoozl stop design", "mallory");
-  hub.post(1, "/avoozl nope design", "mallory");
-  hub.post(1, "/avoozl resume design", "alice");
-  const report = runPass(c, true);
-  assert.deepEqual(
-    report.commands.map((x) => [x.word, x.author]),
-    [
-      ["resume", "alice"],
-      ["stop", "alice"],
-    ],
-  );
-  // CS2.6: a reader's command gets no reply.
-  assert.deepEqual(replies(), []);
-  // CS2.7: each author's write access is read once per pass.
-  assert.deepEqual(writers.filter((login) => login !== "driver").sort(), [
-    "alice",
-    "mallory",
-  ]);
+test("a receipt whose command was deleted counts for nothing", () => {
+  const { c, hub } = steering();
+  const command = hub.command(11, "/avoozl stop design", "alice");
+  hub.comments = hub.comments.filter((x) => x !== command);
+  assert.deepEqual(runPass(c, true).commands, []);
 });
 
-test("each bad command gets one reply quoting its line, and nothing else changes", () => {
-  const { c, hub, pr, replies } = steering();
-  const bad = [
-    "/avoozl rewind design",
-    "/avoozl stop",
-    "/avoozl",
-    "/avoozl stop design now",
-    "/avoozl steer design\n   \n",
-    "/avoozl stop unknown",
-    "/avoozl stop release",
-  ].map((body) => hub.post(1, body, "alice"));
-  const before = JSON.stringify(c.ledger.read().state.tasks);
-  const report = runPass(c, true);
-  assert.deepEqual(report.commands, []);
-  const sent = replies();
-  assert.equal(sent.length, bad.length);
-  for (const [i, comment] of bad.entries()) {
-    const reply = sent[i];
-    assert.equal(reply.issue, 1);
-    assert.ok(!reply.body.startsWith("/avoozl"));
-    assert.ok(reply.body.includes(`> ${comment.body.split("\n")[0]}`));
-    assert.ok(reply.body.includes(`${issueUrl}#issuecomment-${comment.id}`));
-  }
-  assert.match(sent[0].body, /`rewind` is not a command/);
-  assert.match(sent[1].body, /names no task/);
-  assert.match(sent[3].body, /words after the task ID/);
-  assert.match(sent[4].body, /needs input/);
-  assert.match(sent[5].body, /`unknown` is not a worker task of `mapping`/);
-  assert.match(sent[6].body, /`release` is not a worker task/);
-  assert.equal(JSON.stringify(c.ledger.read().state.tasks), before);
-  assert.equal(pr.merged, null);
-  // CS4.1: a later pass replies to none of them again.
-  runPass(c, true);
-  assert.equal(replies().length, bad.length);
-});
-
-test("a steer or stop for a landed task gets one reply and a resume none", () => {
-  const { c, hub, pr, replies } = steering();
+test("a receipt for a task that landed since takes no steer or stop", () => {
+  const { c, hub, pr } = steering();
   pr.missing = [];
   runPass(c, true);
   assert.equal(runPass(c, true).rows[0].phase.kind, "done");
-  const steer = hub.post(1, "/avoozl steer design\nMore tests.", "alice");
-  hub.post(1, "/avoozl stop design", "alice");
-  hub.post(1, "/avoozl resume design", "alice");
-  const report = runPass(c, true);
+  hub.command(1, "/avoozl steer design\nMore tests.", "alice");
+  hub.command(1, "/avoozl stop design", "alice");
+  hub.command(1, "/avoozl resume design", "alice");
   assert.deepEqual(
-    report.commands.map((x) => x.word),
+    runPass(c, true).commands.map((x) => x.word),
     ["resume"],
   );
-  const sent = replies();
-  assert.equal(sent.length, 2);
-  assert.match(sent[0].body, /`design` already landed/);
-  assert.ok(sent[0].body.includes(`#issuecomment-${steer.id}`));
-});
-
-test("a reply already in the thread isn't posted again when its mark was lost", () => {
-  const { hub } = steering();
-  const command = hub.post(1, "/avoozl rewind design", "alice");
-  hub.post(1, `refused\n<!-- avoozl:refused ${command.id} -->`, "driver");
-  const writes = hub.writes;
-  const result = handleThread(
-    hub,
-    { repo: slug, number: 1, url: issueUrl, spec: "mapping", tasks: [] },
-    hub.comments.filter((x) => x.issue === 1),
-    undefined,
-    { runner: "driver", writer: () => true, landed: () => false },
-  );
-  assert.deepEqual(result.replies, []);
-  assert.equal(hub.writes, writes);
 });
 
 test("a pass reads each open task PR's comments once and no PR comments without one", () => {
-  const { c, hub, pr, reads } = steering();
+  const { c, pr, reads } = steering();
   runPass(c, true);
   assert.equal(
     reads.filter((e) => e === `repos/${slug}/issues/11/comments`).length,
@@ -207,19 +119,25 @@ test("a pass reads each open task PR's comments once and no PR comments without 
   assert.ok(!reads.includes(`repos/${slug}/issues/11/comments`));
 });
 
-test("spec issue commands come from the comments the ledger already read", () => {
-  const { c } = steering();
-  // A command only the ledger's read holds shows the pass reads no other copy.
+test("spec issue receipts come from the comments the ledger already read", () => {
+  const { c, hub } = steering();
+  // A receipt only the ledger's read holds shows the pass reads no other copy.
   const ledger = c.ledger,
     command = {
       id: 900,
       body: "/avoozl stop design",
       user: { login: "alice" },
+    },
+    receipt = {
+      id: 901,
+      body: acceptedMark(900, "stop", "design"),
+      user: { login: "avoozl-gate[bot]", type: "Bot" },
+      performed_via_github_app: { id: hub.app! },
     };
   c.ledger = {
     read: () => {
       const snap = ledger.read();
-      snap.threads![1].push(command);
+      snap.threads![1].push(command, receipt);
       return snap;
     },
     save: ledger.save.bind(ledger),
@@ -236,12 +154,12 @@ test("handled IDs ride in the state comment edit with no other write", () => {
   const idle = hub.writes;
   runPass(c, true);
   assert.equal(hub.writes, idle);
-  hub.post(11, "/avoozl stop design", "alice");
+  hub.command(11, "/avoozl stop design", "alice");
   assert.equal(runPass(c, true).commands.length, 1);
   assert.equal(hub.writes, idle + 1);
   assert.equal(
     c.ledger.read().state.tasks.design.handled?.[11],
-    hub.comments.find((x) => x.body === "/avoozl stop design")!.id,
+    Math.max(...hub.comments.filter((x) => x.issue === 11).map((x) => x.id)),
   );
 });
 

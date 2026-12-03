@@ -7,8 +7,13 @@ import { type SpecFolder } from "../src/spec/folders.ts";
 import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { Ledger } from "../src/state.ts";
+import { acceptedMark } from "../src/commands.ts";
 import type { Destination } from "../src/policy.ts";
+import type { Journal } from "../src/state.ts";
 
+/** The gate App's ID and bot login in fixtures. */
+export const GATE_APP = 77,
+  APP_LOGIN = "avoozl-gate[bot]";
 export const slug = "test/sdk",
   now = "2026-01-01T12:00:00.000Z";
 
@@ -77,9 +82,29 @@ export class Forge extends GitHub {
     body: string;
     id: number;
     issue: number;
-    user: { login: string };
+    user: { login: string; type?: string };
     created_at?: string;
+    performed_via_github_app?: { id: number };
   }[] = [];
+  /** The gate App's ID, whose comments are Avoozl's answers. */
+  app: number | undefined = GATE_APP;
+  override gateAppId() {
+    return this.app;
+  }
+  /** While set, posted comments come from the gate App. */
+  asApp = false;
+  /** Posts a writer's command and the App's receipt, as the workflow does. */
+  command(issue: number, body: string, login: string) {
+    const made = this.post(issue, body, login),
+      [, word, task] = body.split("\n")[0].trim().split(/\s+/);
+    this.asApp = true;
+    this.post(
+      issue,
+      `Avoozl accepted this command for \`${task}\`.\n${acceptedMark(made.id, word, task)}`,
+    );
+    this.asApp = false;
+    return made;
+  }
   /** When the next comment is posted. */
   clock = now;
   /** Issue events, as `/issues/N/events` lists them. */
@@ -87,6 +112,7 @@ export class Forge extends GitHub {
     issue: number;
     event: string;
     assignee?: { login: string };
+    label?: { name: string };
     actor: { login: string };
     created_at: string;
   }[] = [];
@@ -111,9 +137,12 @@ export class Forge extends GitHub {
     const made = {
       id: ++this.commentSerial,
       issue,
-      user: { login },
+      user: this.asApp ? { login: APP_LOGIN, type: "Bot" } : { login },
       body,
       created_at: this.clock,
+      ...(this.asApp && this.app
+        ? { performed_via_github_app: { id: this.app } }
+        : {}),
     };
     this.comments.push(made);
     return made;
@@ -181,6 +210,15 @@ export class Forge extends GitHub {
       this.writes++;
       this.beforeComment?.(body.body);
       return structuredClone(this.post(+issue[1], body.body)) as T;
+    }
+    const label = /\/issues\/(\d+)\/labels\/([^/]+)$/.exec(endpoint);
+    if (label && method === "DELETE") {
+      this.writes++;
+      const t = this.tickets[+label[1] - 1];
+      t.labels = t.labels.filter(
+        (l) => l.name !== decodeURIComponent(label[2]),
+      );
+      return null as T;
     }
     const assignees = /\/issues\/(\d+)\/assignees$/.exec(endpoint);
     if (assignees && method === "POST") {
@@ -336,10 +374,19 @@ export class Forge extends GitHub {
   override specPulls() {
     return structuredClone(this.specs);
   }
-  /** The base's rules; null, the default, reads as unreadable. */
-  rules: ReturnType<GitHub["branchRules"]> = null;
-  override branchRules() {
-    return structuredClone(this.rules);
+  /** Whether the base's rules require the App's `avoozl/gate`. */
+  gate = false;
+  override gated() {
+    return this.gate;
+  }
+  /** The newest `avoozl/gate` state on each head. */
+  gates = new Map<string, string>();
+  override gateStatus(_repo: string, head: string) {
+    return this.gates.get(head) ?? null;
+  }
+  dispatches: string[] = [];
+  override dispatchGate(repo: string) {
+    this.dispatches.push(repo);
   }
   autoMerges: string[] = [];
   override armMerge(_d: Destination, p: PullFact) {
@@ -438,4 +485,51 @@ export function mergeDesign(c: Context, hub: Forge) {
       open: false,
     }),
   );
+}
+
+/** Progress PR #7 on o/r, whose GitHub calls land in `calls`. */
+export function progressHub(
+  calls: string[],
+  fact: () => Partial<PullFact> = () => ({}),
+) {
+  const hub = {
+    list: () => [
+      {
+        number: 7,
+        head: { ref: "avoozl-progress/ship/x", repo: { full_name: "o/r" } },
+        base: { ref: "main" },
+        state: "open",
+        merged_at: null,
+        html_url: "https://github.com/o/r/pull/7",
+      },
+    ],
+    commit: () => ({ parents: [{ sha: "tip" }] }),
+    observe: () => ({
+      ...pull("progress", { number: 7, id: "PR_7", pending: [] }),
+      ...fact(),
+    }),
+    strictBase: () => true,
+    updateBranch: () => calls.push("update"),
+    armMerge: (_d: unknown, p: PullFact) => calls.push(`arm ${p.head}`),
+    disarmMerge: (id: string) => calls.push(`disarm ${id}`),
+    merge: () => calls.push("merge"),
+  } as unknown as GitHub;
+  const dest = policy({
+    specsPath: "specs",
+    specsBranch: "main",
+    runner: "driver",
+    repositories: {
+      self: { repository: "o/r", base: "main", checks: ["test"], reviews: 0 },
+    },
+  }).repositories.self;
+  const journal = () =>
+    ({
+      epic: "ship",
+      progress: {
+        branch: "avoozl-progress/ship/x",
+        head: "h",
+        requested: true,
+      },
+    }) as Journal;
+  return { hub, dest, journal };
 }

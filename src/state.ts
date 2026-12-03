@@ -97,6 +97,8 @@ export interface Attempt {
   conflicts?: Record<string, string>;
   /** BU6: the head GitHub may auto-merge, the PR's node ID and when. */
   armed?: { head: string; id: string; at: string };
+  /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
+  gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
   /** CS7.5: when a resume asked for a new attempt on this claim. */
