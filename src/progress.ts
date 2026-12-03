@@ -158,15 +158,20 @@ export function progressPR(
         requested: true,
       };
       if (write) save();
+    } else if (pr) {
+      // BU8.7: with no open replacement the closed PR is finished. Any tick
+      // still missing on the base goes in a new progress PR.
+      pr = undefined;
+      progress = undefined;
+      if (write) {
+        delete s.progress;
+        save();
+      }
     }
   }
   if (progress) {
     if (pr && !pr.merged_at) {
-      if (pr.state !== "open" || !land)
-        return {
-          state: pr.state === "open" ? "review" : "closed",
-          url: pr.html_url,
-        };
+      if (!land) return { state: "review", url: pr.html_url };
       const { conflicted, ...r } = landProgress(
         h,
         repo,
