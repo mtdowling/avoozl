@@ -7,9 +7,10 @@ credentials and scheduling.
 
 Use a task worktree. Preserve other work and active sessions. Commit as the
 owner's normal Git identity with a short imperative message and no added
-attribution. Keep proposed specs in `specs/<name>.md` on `spec/<name>` for
-owner approval. Read `.kiro/skills/writing-documentation/SKILL.md` before
-writing docs, specs, prompts or skills.
+attribution. Write a proposed spec at `specs/todo/<category>/<name>.md` on
+`spec/<name>` for owner approval. Read
+`.kiro/skills/writing-documentation/SKILL.md` before writing docs, specs,
+prompts or skills.
 
 The CLI commands in `src/cli.ts` share `src/plan.ts` and `src/pass.ts` with
 library consumers. Keep task syntax in `src/spec/` and worker-specific
