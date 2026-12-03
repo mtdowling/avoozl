@@ -177,8 +177,17 @@ class Forge extends GitHub {
     if (found) return structuredClone(found) as T;
     throw Error(endpoint);
   }
+  reviews: {
+    id: number;
+    user: { login: string; type: string };
+    state: string;
+    commit_id: string;
+    submitted_at: string;
+  }[] = [];
   override list<T>(endpoint: string): T[] {
     if (endpoint.endsWith("/events")) return [];
+    if (endpoint.endsWith("/reviews"))
+      return structuredClone(this.reviews) as T[];
     const issue = /\/issues\/(\d+)\/comments$/.exec(endpoint);
     if (issue)
       return structuredClone(
@@ -264,6 +273,7 @@ class Forge extends GitHub {
     p.contained = true;
     p.commit = "landed-" + p.head;
     p.open = false;
+    p.merger = { login: "driver", type: "User" };
   }
 }
 function setup(spec: SpecFolder = folder) {
@@ -1508,6 +1518,95 @@ test("a leaf with acceptance bullets reports the specs its title links as author
     checks,
   ]);
   assert.deepEqual(tasks.tasks[0].authors, ["runtime"]);
+});
+function authoring() {
+  const spec = {
+      ...folder,
+      files: {
+        "mapping.md":
+          "# Mapping\n## Tasks\n- [ ] `write` Write the [runtime](runtime.md) spec\n  - A reviewer can read it.\n- [ ] `execute` Execute [runtime](runtime.md)\n",
+      },
+    },
+    runtime = {
+      ...folder,
+      name: "runtime",
+      files: {
+        "runtime.md": "# Runtime\n## Tasks\n- [ ] `run` Run it\n  - It runs.\n",
+      },
+    };
+  const { c, hub } = setup(spec);
+  c.plan = compile("mapping", [spec, runtime]);
+  assert.deepEqual(c.plan.diagnostics, []);
+  c.approvals.runtime = {
+    ...c.approvals.mapping!,
+    revision: revision(runtime),
+  };
+  const [a] = runPass(c, true).assignments;
+  assert.equal(a.task, "write");
+  const pr = pull("write", { author: "alice", reviewers: ["owner"] });
+  hub.pulls.set(a.branch, pr);
+  const rows = () => {
+    const report = runPass(c, true);
+    return {
+      write: report.rows.find((r) => r.task === "write")!,
+      run: report.rows.find((r) => r.task === "run")!,
+    };
+  };
+  return { hub, pr, rows };
+}
+const approve = (login: string, commit_id: string, type = "User") => ({
+  id: 1,
+  user: { login, type },
+  state: "APPROVED",
+  commit_id,
+  submitted_at: now,
+});
+test("an authoring PR waits for a human approval of its head before automatic landing", () => {
+  const { hub, pr, rows } = authoring();
+  const waiting = rows().write;
+  assert.equal(waiting.phase.kind, "human-review");
+  assert.equal(waiting.phase.owner, "owner");
+  assert.match(waiting.phase.next, /runtime/);
+  assert.ok(waiting.phase.next.includes(pr.url));
+  for (const review of [
+    approve("helper[bot]", pr.head, "Bot"),
+    approve("driver", pr.head),
+    approve("alice", pr.head),
+    approve("owner", "earlier-head"),
+  ]) {
+    hub.reviews = [review];
+    const { write, run } = rows();
+    assert.equal(write.phase.kind, "human-review", review.user.login);
+    assert.equal(run.phase.kind, "prerequisites");
+    assert.equal(pr.merged, null);
+  }
+  hub.reviews = [approve("owner", pr.head)];
+  assert.equal(rows().write.phase.kind, "landing");
+  assert.equal(pr.merged, now);
+  const { write, run } = rows();
+  assert.equal(write.phase.kind, "done");
+  assert.notEqual(run.phase.kind, "prerequisites");
+});
+test("an authoring PR merged by a person verifies, and one merged by the runner without approval is a conflict", () => {
+  const merge = (pr: PullFact, login: string) =>
+    Object.assign(pr, {
+      merged: now,
+      contained: true,
+      commit: "landed-" + pr.head,
+      open: false,
+      merger: { login, type: "User" },
+    });
+  const human = authoring();
+  merge(human.pr, "alice");
+  assert.equal(human.rows().write.phase.kind, "done");
+  const runner = authoring();
+  merge(runner.pr, "driver");
+  const { write, run } = runner.rows();
+  assert.equal(write.phase.kind, "conflict");
+  assert.match(write.phase.next, /without a human sign-off of runtime/);
+  assert.equal(run.phase.kind, "prerequisites");
+  runner.hub.reviews = [approve("owner", runner.pr.head)];
+  assert.equal(runner.rows().write.phase.kind, "done");
 });
 test("explicit non-start allows one retry after ten minutes and never restarts on unknown", () => {
   const { c } = setup();
