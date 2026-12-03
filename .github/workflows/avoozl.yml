@@ -48,6 +48,7 @@ jobs:
     # Lets the called job see whether another gate run is waiting.
     permissions:
       actions: read
-    # The called job reads AVOOZL_APP_KEY from its avoozl-gate environment
-    # only when the caller inherits secrets.
-    secrets: inherit
+    # The called job reads AVOOZL_APP_KEY from its avoozl-gate environment,
+    # and only when the caller passes the secret, here by name.
+    secrets:
+      AVOOZL_APP_KEY: ${{ secrets.AVOOZL_APP_KEY }}

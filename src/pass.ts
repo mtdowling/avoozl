@@ -1406,7 +1406,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             dest.repository,
             false,
           );
-          if (prior) {
+          // A merged PR on the branch of an unticked task with no claim can't
+          // be its landing, so the task is claimed afresh. The claim's start
+          // keeps that PR from being read as the new attempt's.
+          if (prior && !t.checked && prior.merged && !prior.open) {
+            // Claimed below from the base head.
+          } else if (prior) {
             const proof = pinned
               ? landing(hub, dest, c.approvals[t.spec]!.sha, prior)
               : null;
