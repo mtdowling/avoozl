@@ -15,10 +15,16 @@ export interface Destination {
   /**
    * IS8.1: the task branch template, using `{spec}`, `{task}` and
    * `{login}`. Omitted means `avoozl/{spec}/{task}`.
-   * shortcut: is-branch adds its validation and assignment expansion.
    */
   branch?: string;
+  /**
+   * GP4: who must produce each named check. A check run counts only from
+   * the GitHub App `app`, and a commit status only from the login
+   * `creator`. A check with no entry counts from any producer.
+   */
+  checkSources?: Record<string, CheckSource>;
 }
+export type CheckSource = { app: number } | { creator: string };
 export interface Policy {
   progress: "worker" | "pull";
   specsPath: string;
@@ -68,13 +74,16 @@ function integer(v: unknown, min: number) {
     throw Error(`Expected a policy integer of at least ${min}.`);
   return v;
 }
+/** Whether `v` is a branch name Git accepts, within a safe character set. */
+export function isBranch(v: unknown): v is string {
+  return (
+    typeof v === "string" &&
+    /^[a-z\d][a-z\d._/-]*$/i.test(v) &&
+    !/\.\.|\/\.|\/\/|\.lock(?:\/|$)|[/.]$/.test(v)
+  );
+}
 function branch(v: unknown) {
-  if (
-    typeof v !== "string" ||
-    !/^[a-z\d][a-z\d._/-]*$/i.test(v) ||
-    /\.\.|\/\.|\/\/|\.lock(?:\/|$)|[/.]$/.test(v)
-  )
-    throw Error("Invalid branch in toolkit policy.");
+  if (!isBranch(v)) throw Error("Invalid branch in toolkit policy.");
   return v;
 }
 function destination(v: Record<string, unknown>): Destination {
@@ -97,6 +106,20 @@ function destination(v: Record<string, unknown>): Destination {
     lenses = strings(v.lenses ?? []);
   if (!checks.length)
     throw Error("Name at least one independent check for each destination.");
+  const checkSources = Object.fromEntries(
+    Object.entries(record(v.checkSources ?? {})).map(([name, value]) => {
+      const o = record(value),
+        keys = Object.keys(o).join();
+      if (![...checks, ...lenses.map(lensCheck)].includes(name))
+        throw Error(
+          `checkSources names ${name}, which isn't a required check.`,
+        );
+      if (keys === "app") return [name, { app: integer(o.app, 1) }];
+      if (keys === "creator" && typeof o.creator === "string" && o.creator)
+        return [name, { creator: o.creator.toLowerCase() }];
+      throw Error(`Give check ${name} one source: an app ID or a creator.`);
+    }),
+  );
   if (reviewers.length && reviewers.length < reviews)
     throw Error("Too few eligible reviewers.");
   const reviewRoles = Object.fromEntries(
@@ -125,6 +148,7 @@ function destination(v: Record<string, unknown>): Destination {
     landing,
     method,
     ...(typeof v.branch === "string" ? { branch: v.branch } : {}),
+    ...(Object.keys(checkSources).length ? { checkSources } : {}),
   };
 }
 export function policy(input: unknown): Policy {
