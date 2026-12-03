@@ -45,10 +45,14 @@ interface Review {
 }
 export interface RepairSource {
   comments?: string[];
-  kind: "review" | "check";
+  kind: "review" | "check" | "conflict";
   name: string;
   head: string;
   url: string;
+  /** BU2.1: for a `conflict`, the base head that doesn't merge cleanly. */
+  base?: string;
+  /** BU2.1: for a `conflict`, the paths both sides changed. */
+  paths?: string[];
 }
 export interface CheckEvidence {
   name: string;
@@ -644,6 +648,27 @@ export class GitHub extends GitHubApi {
       finishAt: times(runs.map((r) => r.completed_at)).at(-1) ?? null,
       reviewAt: times(eligible.map((r) => r.submitted_at)).at(-1) ?? null,
     };
+  }
+  /**
+   * BU2.1: GitHub names no conflicting paths, so these are the paths both
+   * sides changed since their merge base, which hold every conflict.
+   * shortcut: a compare lists at most 300 files per side; read the merge
+   * locally if a conflict ever touches more.
+   */
+  conflictPaths(repo: string, base: string, head: string) {
+    const changed = (from: string, to: string) =>
+      new Set(
+        (
+          this.api<{
+            files?: { filename: string; previous_filename?: string }[];
+          }>(`repos/${repo}/compare/${from}...${to}`).files ?? []
+        ).flatMap((f) => [
+          f.filename,
+          ...(f.previous_filename ? [f.previous_filename] : []),
+        ]),
+      );
+    const theirs = changed(head, base);
+    return [...changed(base, head)].filter((p) => theirs.has(p)).sort();
   }
   /**
    * BU1.1-BU1.2: GitHub merges the base into the PR branch on the server,

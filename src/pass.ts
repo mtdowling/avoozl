@@ -127,6 +127,18 @@ function trackingIssues(state: Journal): Report["trackingIssues"] {
     if (issue) issues.push({ task, number: issue });
   return issues;
 }
+// BU2.2-BU2.5, §D2: the worker resolves what keeps both sides' intent and
+// explains each path; a choice between outcomes goes to the owner.
+function conflictBrief(s: RepairSource, branch: string) {
+  return [
+    `${s.name} at ${s.base} doesn't merge cleanly into ${branch} at ${s.head} (${s.url}).`,
+    `Both sides changed: ${s.paths?.length ? s.paths.join(", ") : "no path GitHub listed"}.`,
+    `Merge ${s.name} into the existing branch and resolve each conflict that is clear-cut, keeping the intent of both sides: keep both changes, reapply one side's change to code the other side moved or renamed, or drop a change the other side already made in another way.`,
+    "Run the destination's checks and push without force.",
+    "Then post one PR comment that names each resolved path and says how you resolved it, including any base line you dropped and why.",
+    "If any path needs a choice between outcomes the two sides want, push nothing and report blocked, naming those paths.",
+  ].join(" ");
+}
 export function runPass(c: Context, write: boolean): Report {
   const report: Report = {
     epic: c.plan.name,
@@ -1142,12 +1154,98 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         if (!pull.incorporated) {
-          // BU1: GitHub merges the base into a clean branch, once per pair of
-          // heads. Pending checks finish first unless the base conflicts.
           const base = pull.baseHead;
+          // BU2: a base that doesn't merge cleanly goes to the task's worker
+          // at once, as one conflict repair per pair of PR head and base head.
+          if (
+            pull.behind &&
+            pull.mergeable === false &&
+            base &&
+            controlsAttempt
+          ) {
+            const key = hash(`conflict ${pull.head}..${base}`);
+            let round = attempt.repairs?.[key];
+            if (!round && canWrite) {
+              const source: RepairSource = {
+                kind: "conflict",
+                name: dest.base,
+                head: pull.head,
+                base,
+                paths: hub.conflictPaths(repository, base, pull.head),
+                url: pull.url,
+              };
+              round = {
+                key,
+                finding: conflictBrief(source, a.branch),
+                sources: [source],
+                head: pull.head,
+                at: now,
+                attempt: attemptId(),
+              };
+              if (attempt.host === "remote") round.sent = false;
+              attempt.repair = (attempt.repairs ??= {})[key] = round;
+              flush();
+              if (c.worker && attempt.host === "remote") {
+                let reply = c.worker.call("repair", a, attempt.run, round);
+                // BU2.6: a run the host proves gone gets the round as a new
+                // assignment on the same branch and claim.
+                if (reply.state === "not-started") {
+                  reply = c.worker.call(
+                    "dispatch",
+                    { ...a, attempt: round.attempt, existingHead: pull.head },
+                    undefined,
+                    round,
+                  );
+                  if (reply.state === "accepted") {
+                    attempt.run = reply.id;
+                    attempt.providerWait = reply.wait;
+                  }
+                }
+                round.sent = reply.state === "accepted";
+                round.detail = reply.detail;
+                flush();
+              }
+              report.actions.push(`Requested a conflict round for ${t.id}`);
+            }
+            const owner =
+              attempt.host === "local"
+                ? holder
+                : (attempt.run ?? attempt.session);
+            if (!round) {
+              row(
+                "base-update",
+                driver,
+                `Send ${owner} a conflict round for ${pull.url} on a writing pass.`,
+                pull.head,
+              );
+              continue;
+            }
+            feedback = round.sources;
+            if (round.sent === false) {
+              row(
+                "repair-failed",
+                driver,
+                round.detail ??
+                  runnerDetail() ??
+                  `Inspect the unacknowledged conflict round for ${pull.url}.`,
+                pull.head,
+              );
+              continue;
+            }
+            if (canWrite && owns(c, attempt)) report.assignments.push(a);
+            row(
+              "repair",
+              owner,
+              conflictBrief(round.sources![0], a.branch),
+              pull.head,
+            );
+            continue;
+          }
+          // BU1: GitHub merges the base into a clean branch, once per pair of
+          // heads, after pending required checks finish.
           if (pull.behind && base && controlsAttempt) {
             const key = `${pull.head}..${base}`,
-              pending = pull.mergeable === false ? [] : (pull.pending ?? []);
+              pending = pull.pending ?? [];
             let next = `Requested a merge of ${dest.base} at ${base} into ${pull.url}; required checks rerun on the new head.`;
             if (pending.length)
               next = `Waiting for ${pending.join(", ")} on ${pull.url} before merging ${dest.base} into it.`;
