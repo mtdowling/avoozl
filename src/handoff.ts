@@ -2,6 +2,7 @@ import { authorize, owns } from "./identity.ts";
 import { claims, held, recordedLease, releaseClaim } from "./claims.ts";
 import { type Context } from "./pass.ts";
 import { target } from "./policy.ts";
+import { branchName } from "./branch.ts";
 export function handoff(
   c: Context,
   mode: "inspect" | "pause" | "resume" | "release",
@@ -41,9 +42,11 @@ export function handoff(
     .map((t) => {
       const dest = target(c.policy, t.id, t.repo),
         key = `${t.spec}/${t.key ?? t.id}`,
-        branch = `avoozl/${key}`,
-        head = c.hub.ref(dest.repository, branch),
         attempt = state.tasks[t.id]?.attempt,
+        branch =
+          attempt?.assignment.branch ??
+          branchName(dest, t.spec, t.key ?? t.id, c.login),
+        head = c.hub.ref(dest.repository, branch),
         issue = state.tasks[t.id]?.issue;
       let lease = recordedLease(c.hub, dest.repository, `avoozl-lease/${key}/`);
       // IS5: claim comments on the spec issue replace the lease for new claims.

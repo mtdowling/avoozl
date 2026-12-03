@@ -1,4 +1,5 @@
 import { RateLimited } from "./poll-cache.ts";
+import { branchName } from "./branch.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
@@ -923,7 +924,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (current) report.actions.push(`Adopted ${p.url} for ${t.id}`);
       }
       if (!attempt) {
-        const prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
+        const named = branchName(dest, t.spec, t.key ?? t.id, c.login),
+          prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
           lease = recordedLease(hub, dest.repository, prefix),
           posted = claimsOn(hub, repo, {
             specIssue: issue.number,
@@ -946,8 +948,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   JSON.stringify(t.acceptance),
             };
         // A claim names its branch when it could not reuse the task's own.
-        let branch =
-            posted.current?.branch ?? `avoozl/${t.spec}/${t.key ?? t.id}`,
+        let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
         // A claim whose branch was deleted after its PR merged keeps only its
         // comment or lease. Its merged PR for the same task text is verified here.
@@ -1052,7 +1053,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           )
         ) {
           if (!hub.compare(dest.repository, existingHead, baseHead))
-            branch = `avoozl/${t.spec}/${t.key ?? t.id}-${generation}`;
+            branch = `${named}-${generation}`;
           existingHead = null;
           fresh = true;
         }
