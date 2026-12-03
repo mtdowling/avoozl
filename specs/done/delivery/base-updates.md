@@ -270,12 +270,12 @@ first with no PR, and keeps only PRs that build on the claim's start.
   - A head missing the given base head, or with no resolution comment from
     the worker after the push, doesn't land and shows `conflict`.
   - The stored state holds only paths, SHAs and counts.
-- [ ] `bu-build` Escalate conflicts and document base updates (**PARALLEL**)
+- [x] `bu-build` Escalate conflicts and document base updates (**PARALLEL**)
   - [x] `bu-escalate` Escalate a conflict that isn't clear-cut [BU4.1, BU4.2, BU4.3]
     - A blocked report, a push that still conflicts and a failed BU3 check
       each show `conflict` with a notice naming the paths.
     - No further round runs until the PR head or the base head changes.
-  - [ ] `bu-docs` Document base updates and conflict rounds [BU1.1, BU2.1, BU3.1, BU4.1]
+  - [x] `bu-docs` Document base updates and conflict rounds [BU1.1, BU2.1, BU3.1, BU4.1]
     - `docs/github-workflow.md` describes the automatic update, the conflict
       round, what counts as clear-cut and the `conflict` row.
     - `docs/external-runner.md` describes the `conflict` repair source and
