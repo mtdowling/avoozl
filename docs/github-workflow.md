@@ -33,6 +33,8 @@ with a passing `test` check and one independent review.
 Each destination SHALL name its repository, base branch and at least one
 independent check. Use the exact check name or status context that CI
 reports on the PR head. `reviews` defaults to 1 and `landing` to `human`.
+`lenses` adds agent reviews as required checks, described in
+[Review with lenses](#review-with-lenses).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
 `reviewRoles` and `landing` by task ID. The SDK example requires a human
@@ -118,6 +120,72 @@ authorizes eligible automatic final merges. `--land TASK` applies only
 to that task's PR. Set `publicationTask` to the ID of a final manual
 leaf so sign-off must follow all verified integrations. The release
 owner then publishes the SDK.
+
+## Review with lenses
+
+A lens is an agent review with a named focus that reports a required status
+check. Map each lens ID to the tracker path of its brief under `lenses`,
+then list the lenses a destination runs.
+
+```json
+{
+  "lenses": {
+    "conventions": "review/conventions.md",
+    "correctness": "review/correctness.md"
+  },
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "lenses": [
+        "conventions",
+        "correctness"
+      ]
+    }
+  }
+}
+```
+
+Each listed lens adds the required check `avoozl/lens/<id>`, so a task PR
+here verifies only when `test`, `avoozl/lens/conventions` and
+`avoozl/lens/correctness` succeed on its head. A `tasks.<id>.lenses` list
+replaces its destination's list for that task. A lens ID starts with a
+letter or digit and may contain letters, digits, `_`, `.` and `-`.
+
+Once every other required check passes on an open, non-draft task PR head,
+`avoozl advance --json` returns a `reviews` entry for each lens with no
+status on that head. A lens with a `pending` status returns again once the
+status is 30 minutes old. Each entry has these fields.
+
+- `id` is `<task>/<lens>/<head>`.
+- `task`, `lens`, `pullUrl` and `head` name the PR head to review.
+- `brief` holds the lens brief's text from the tracker.
+- `writer` gives the task writer's `login` and `session` or run ID when
+  the attempt records them.
+
+The reviewer reports through `avoozl review`. `--start` sets the lens
+status to `pending`. `--verdict` posts the body file as a comment review on
+that head and sets the status to `success` for `approve` or `failure` for
+`changes`, linked to the review. Add `--repo OWNER/TRACKER` from outside
+the tracker checkout. The command refuses a head that is no longer the
+task PR's head.
+
+```sh
+avoozl review mapping-generator --lens correctness --head "$HEAD" --start
+avoozl review mapping-generator --lens correctness --head "$HEAD" \
+  --verdict changes --body review.md
+```
+
+A `failure` status sends the task to `repair` with the review link, like a
+failing check. A new head has no lens statuses, so every lens runs again.
+The driver gives each entry to a new agent, never the writer, and the
+entry names the writer so the host can check. Avoozl doesn't prove the
+reviewer's independence. A team that needs proof keeps a human review in
+`reviews`. A team that runs a review agent in CI can list that job under
+`checks` instead.
 
 ## Recover a stalled epic
 
