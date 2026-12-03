@@ -39,7 +39,7 @@ function autoMerge(pr: PullFact) {
   });
 }
 
-test("an up-to-date head waiting only on checks gets auto-merge pinned to that head, and its merge is verified after GitHub lands it", () => {
+test("BU6.1, BU6.4, BU6.5: an up-to-date head waiting only on checks gets auto-merge pinned to that head, and its merge is verified after GitHub lands it", () => {
   const { c, hub, pr } = armed();
   let merges = 0;
   hub.merge = () => void merges++;
@@ -64,7 +64,7 @@ test("an up-to-date head waiting only on checks gets auto-merge pinned to that h
   assert.equal(c.ledger.read().state.tasks.design.attempt?.armed, undefined);
 });
 
-test("auto-merge waits for rules that require every check and approval the policy requires, and the pass merges instead", () => {
+test("BU6.2: auto-merge waits for rules that require every check and approval the policy requires, and the pass merges instead", () => {
   for (const [rules, over] of [
     [null, {}],
     [{ checks: ["lint"], approvals: 0 }, {}],
@@ -89,7 +89,7 @@ test("auto-merge waits for rules that require every check and approval the polic
   assert.equal(hub.autoMerges.length, 1);
 });
 
-test("a review fix round, a steer and a stopped spec each turn auto-merge off", () => {
+test("BU7.1, BU6.4: a review fix round, a steer and a stopped spec each turn auto-merge off", () => {
   let { c, hub, pr } = armed();
   runPass(c, true);
   Object.assign(pr, {
@@ -124,7 +124,7 @@ test("a review fix round, a steer and a stopped spec each turn auto-merge off", 
   assert.equal(hub.autoMerges.length, 1);
 });
 
-test("an armed PR keeps auto-merge through GitHub's update of its branch", () => {
+test("BU7.2: an armed PR keeps auto-merge through GitHub's update of its branch", () => {
   const { c, hub, pr } = armed();
   const updates: number[] = [];
   hub.updateBranch = (_r, n) => void updates.push(n);
@@ -340,7 +340,7 @@ test("the progress PR is updated only when no task PR holds its line, and waits 
   assert.equal(s.progress?.armed, undefined);
 });
 
-test("the real GitHub layer reads required checks and stale-dismissing approvals, and arms auto-merge pinned to the head", () => {
+test("BU6.2, BU6.6: the real GitHub layer reads required checks and stale-dismissing approvals, and arms and disarms auto-merge through its API", () => {
   const hub = new GitHub(),
     sent: { endpoint: string; method: string; input: unknown }[] = [];
   hub.optional = <T>() =>
@@ -390,9 +390,29 @@ test("the real GitHub layer reads required checks and stale-dismissing approvals
     method: "SQUASH",
     title: "Map design (#34)",
   });
+  hub.disarmMerge("PR_34");
+  const off = sent[1].input as typeof body;
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].endpoint, "graphql");
+  assert.match(off.query, /disablePullRequestAutoMerge/);
+  assert.deepEqual(off.variables, { id: "PR_34" });
 });
 
-test("a steering round turns auto-merge off and keeps it off until the worker pushes", () => {
+test("BU7.3: a PR that closed, merged or had auto-merge turned off gets no disarm call", () => {
+  for (const end of [
+    { open: false },
+    { open: false, merged: now, merger: { login: "alice", type: "User" } },
+    { autoMerge: false },
+  ]) {
+    const { c, hub, pr } = armed();
+    runPass(c, true);
+    Object.assign(pr, end);
+    for (let i = 0; i < 2; i++) runPass(c, true);
+    assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
+  }
+});
+
+test("BU7.1, BU6.4: a steering round turns auto-merge off and keeps it off until the worker pushes", () => {
   const { c, hub, pr } = armed();
   runPass(c, true);
   assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
