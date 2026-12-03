@@ -1343,7 +1343,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         report.actions.push(`Restarted ${t.id}`);
         row(
           !attempt.ack ? "dispatch-unknown" : round ? "repair" : "running",
-          attempt.host === "local" ? holder : (attempt.run ?? attempt.session),
+          // A remote restart is owned by its new run.
+          attempt.run ?? holder,
           next,
           undefined,
           attempt.requested,
