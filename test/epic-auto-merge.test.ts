@@ -229,7 +229,7 @@ test("Actions gets behind task PRs in landing order, including a human landing, 
   assert.deepEqual(plan(), []);
 });
 
-test("only the first behind PR in landing order is updated, and the next waits until it lands", () => {
+test("BU8.1, BU8.3: only the first behind PR in landing order is updated, and the next shows queued naming it until it lands", () => {
   const { c, hub, updates, generate, fixtures } = line();
   const first = runPass(c, true);
   assert.deepEqual(
@@ -260,7 +260,7 @@ test("only the first behind PR in landing order is updated, and the next waits u
   assert.equal(fixtures.merged, null);
 });
 
-test("the next behind PR is updated once the one ahead drops out", () => {
+test("BU8.2: the next behind PR is updated once the one ahead drops out", () => {
   const { c, updates, generate } = line();
   runPass(c, true);
   Object.assign(generate, {
@@ -275,7 +275,82 @@ test("the next behind PR is updated once the one ahead drops out", () => {
   assert.deepEqual(updates, [12, 13]);
 });
 
-test("the progress PR is updated only when no task PR holds its line, and waits on checks with auto-merge", () => {
+test("BU8.2, BU8.4: a pass queues the progress PR behind each task PR that holds its line, and updates it once both land", () => {
+  const { c, hub, updates, generate, fixtures } = line({
+    ...settings,
+    tasks: {},
+    progress: "pull",
+  });
+  const tracked = "avoozl-progress/mapping/0123456789abcdef",
+    progress = pull("progress", {
+      number: 7,
+      id: "PR_7",
+      url: `https://github.com/${slug}/pull/7`,
+      head: "progress-head",
+      incorporated: false,
+      behind: true,
+      pending: [],
+    });
+  hub.commits.set("progress-head", {
+    sha: "progress-head",
+    tree: { sha: "tree" },
+    parents: [{ sha: "base" }],
+    message: "",
+  });
+  hub.pulls.set(tracked, progress);
+  const list = hub.list.bind(hub);
+  hub.list = (<T>(endpoint: string): T[] =>
+    endpoint.includes("/pulls?")
+      ? ([
+          {
+            number: 7,
+            head: {
+              ref: tracked,
+              sha: "progress-head",
+              repo: { full_name: slug },
+            },
+            base: { ref: "main" },
+            state: "open",
+            merged_at: null,
+            html_url: progress.url,
+          },
+        ] as T[])
+      : list<T>(endpoint)) as typeof hub.list;
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  state.progress = { branch: tracked, head: "progress-head", requested: true };
+  c.ledger.save(snap, state, "base");
+  c.edits = () => [
+    { path: "specs/mapping.md", mode: "100644", content: "ticked" },
+  ];
+  const wait = () => {
+    const r = runPass(c, true).progress as { wait?: string; next?: string };
+    return [r.wait, r.next?.match(/pull\/\d+/)?.[0]];
+  };
+  assert.deepEqual(wait(), ["queued", "pull/12"]);
+  assert.deepEqual(updates, [12]);
+  // #12 waits only on checks after GitHub's update; it still holds the line.
+  Object.assign(generate, {
+    head: "merged-generate",
+    incorporated: true,
+    behind: false,
+    missing: ["test"],
+  });
+  assert.deepEqual(wait(), ["queued", "pull/12"]);
+  autoMerge(generate);
+  assert.deepEqual(wait(), ["queued", "pull/13"]);
+  assert.deepEqual(updates, [12, 13]);
+  Object.assign(fixtures, {
+    head: "merged-fixtures",
+    incorporated: true,
+    behind: false,
+  });
+  autoMerge(fixtures);
+  wait();
+  assert.deepEqual(updates, [12, 13, 7]);
+});
+
+test("BU8.4: the progress PR is updated only when no task PR holds its line, and waits on checks with auto-merge", () => {
   const calls: string[] = [];
   let fact: Partial<PullFact> = { behind: true };
   const hub = {
