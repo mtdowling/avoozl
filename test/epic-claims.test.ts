@@ -30,6 +30,7 @@ test("a second harness recovers an issue, respects the active claim and releases
   const { c, hub } = setup();
   c.policy = {
     ...settings,
+    progress: "pull",
     publicationTask: "release",
     integrations: {
       sdk: {
@@ -39,6 +40,19 @@ test("a second harness recovers an issue, respects the active claim and releases
         landing: "human",
       },
     },
+  };
+  let recorded = false;
+  c.edits = (completed) => {
+    assert.deepEqual([...completed].sort(), [
+      "design",
+      "fixtures",
+      "generate",
+      "release",
+    ]);
+    assert.equal(c.manual.release.at, now);
+    return recorded
+      ? []
+      : [{ path: "specs/mapping.md", mode: "100644", content: "final" }];
   };
   hub.lostIssue = true;
   assert.throws(() => runPass(c, true), /lost issue/);
@@ -65,6 +79,8 @@ test("a second harness recovers an issue, respects the active claim and releases
   assert.equal(runPass(other, true).rows[0].phase.kind, "conflict");
   hub.pulls.get(branch("design"))!.missing = [];
   const next = runPass(other, true);
+  assert.match(hub.tickets[0].body!, /- \[x\] `design`/);
+  assert.equal(next.progress, undefined);
   assert.deepEqual(
     next.assignments.map((a) => a.task),
     ["generate", "fixtures"],
@@ -99,6 +115,42 @@ test("a second harness recovers an issue, respects the active claim and releases
   assert.equal(premature.publication?.authorized, false);
   assert.equal(premature.rows.at(-1)?.phase.kind, "manual");
   c.manual.release.at = now;
+  const url = `https://github.com/${slug}/pull/13`,
+    list = hub.list.bind(hub),
+    api = hub.api.bind(hub);
+  let progressBranch: string | undefined;
+  hub.list = <T>(path: string) => {
+    if (path.includes("/pulls?state=open&base=")) return [];
+    if (path.includes("/pulls?state=all&head=") && recorded)
+      return [
+        {
+          head: { ref: progressBranch, repo: { full_name: slug } },
+          base: { ref: "main" },
+          state: "closed",
+          merged_at: now,
+          merge_commit_sha: c.tip,
+          html_url: url,
+        },
+      ] as T[];
+    return list<T>(path);
+  };
+  hub.api = <T>(path: string, method?: string, body?: unknown) => {
+    if (method === "POST" && path.endsWith("/git/trees"))
+      return { sha: "final-tree" } as T;
+    if (method === "POST" && path.endsWith("/pulls")) {
+      assert.equal(progressBranch, undefined);
+      progressBranch = (body as { head: string }).head;
+      return { html_url: url } as T;
+    }
+    return api<T>(path, method, body);
+  };
+  const final = runPass(c, false);
+  assert.equal(final.progress?.state, "pending");
+  assert.equal(final.done, false);
+  assert.deepEqual(runPass(c, true).progress, { state: "review", url });
+  assert.ok(progressBranch);
+  assert.equal(hub.tickets[0].state, "open");
+  recorded = true;
   assert.equal(runPass(c, true).done, true);
   assert.ok(hub.tickets.every((t) => t.state === "closed"));
   assert.equal(runPass(c, false).done, true);

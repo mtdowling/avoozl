@@ -254,8 +254,8 @@ including event wakes and status retries. Resume with the same cursors.
   the path `avoozl validate SPEC` names in `spec.misplaced`:
   `done/<category>/` after its last tick, back to `todo/<category>/`
   while a box is open. When the toolkit policy sets `progress` to `pull`,
-  leave the spec's boxes and files alone: Avoozl records them in its own
-  progress PR.
+  leave progress edits to Avoozl. It ticks the tracking issue as tasks
+  land and records the final spec in one PR after the epic lands.
 - Push to the assigned `branch` by name, never another branch. Open or
   update the PR from that branch to `destination.base`. Write
   `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never

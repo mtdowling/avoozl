@@ -210,6 +210,10 @@ export class Forge extends GitHub {
     submitted_at: string;
   }[] = [];
   override list<T>(endpoint: string): T[] {
+    if (endpoint.endsWith("/issues?state=open"))
+      return structuredClone(
+        this.tickets.filter((t) => t.state === "open"),
+      ) as T[];
     const events = /\/issues\/(\d+)\/events$/.exec(endpoint);
     if (events)
       return structuredClone(
