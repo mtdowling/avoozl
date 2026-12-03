@@ -8,6 +8,7 @@ import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { Ledger } from "../src/state.ts";
 import type { Destination } from "../src/policy.ts";
+import type { Journal } from "../src/state.ts";
 
 export const slug = "test/sdk",
   now = "2026-01-01T12:00:00.000Z";
@@ -336,10 +337,19 @@ export class Forge extends GitHub {
   override specPulls() {
     return structuredClone(this.specs);
   }
-  /** The base's rules; null, the default, reads as unreadable. */
-  rules: ReturnType<GitHub["branchRules"]> = null;
-  override branchRules() {
-    return structuredClone(this.rules);
+  /** Whether the base's rules require the App's `avoozl/gate`. */
+  gate = false;
+  override gated() {
+    return this.gate;
+  }
+  /** The newest `avoozl/gate` state on each head. */
+  gates = new Map<string, string>();
+  override gateStatus(_repo: string, head: string) {
+    return this.gates.get(head) ?? null;
+  }
+  dispatches: string[] = [];
+  override dispatchGate(repo: string) {
+    this.dispatches.push(repo);
   }
   autoMerges: string[] = [];
   override armMerge(_d: Destination, p: PullFact) {
@@ -438,4 +448,51 @@ export function mergeDesign(c: Context, hub: Forge) {
       open: false,
     }),
   );
+}
+
+/** Progress PR #7 on o/r, whose GitHub calls land in `calls`. */
+export function progressHub(
+  calls: string[],
+  fact: () => Partial<PullFact> = () => ({}),
+) {
+  const hub = {
+    list: () => [
+      {
+        number: 7,
+        head: { ref: "avoozl-progress/ship/x", repo: { full_name: "o/r" } },
+        base: { ref: "main" },
+        state: "open",
+        merged_at: null,
+        html_url: "https://github.com/o/r/pull/7",
+      },
+    ],
+    commit: () => ({ parents: [{ sha: "tip" }] }),
+    observe: () => ({
+      ...pull("progress", { number: 7, id: "PR_7", pending: [] }),
+      ...fact(),
+    }),
+    strictBase: () => true,
+    updateBranch: () => calls.push("update"),
+    armMerge: (_d: unknown, p: PullFact) => calls.push(`arm ${p.head}`),
+    disarmMerge: (id: string) => calls.push(`disarm ${id}`),
+    merge: () => calls.push("merge"),
+  } as unknown as GitHub;
+  const dest = policy({
+    specsPath: "specs",
+    specsBranch: "main",
+    runner: "driver",
+    repositories: {
+      self: { repository: "o/r", base: "main", checks: ["test"], reviews: 0 },
+    },
+  }).repositories.self;
+  const journal = () =>
+    ({
+      epic: "ship",
+      progress: {
+        branch: "avoozl-progress/ship/x",
+        head: "h",
+        requested: true,
+      },
+    }) as Journal;
+  return { hub, dest, journal };
 }

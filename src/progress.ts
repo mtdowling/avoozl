@@ -287,6 +287,29 @@ function landProgress(
     delete progress.armed;
     save();
   };
+  // BU6, GP7.2: auto-merge pinned to the head, which stays on through
+  // GitHub's update of the branch.
+  const arm = (wait: string, on: string) => {
+    if (progress.armed && (progress.armed === pull.head || pull.autoMerge)) {
+      if (write && progress.armed !== pull.head) {
+        progress.armed = pull.head;
+        save();
+      }
+      return at(wait, pull.autoMerge ? on : undefined);
+    }
+    if (!write || !pull.id) return at(wait);
+    progress.armed = pull.head;
+    save();
+    try {
+      h.armMerge(dest, pull);
+    } catch (e) {
+      if (!(e instanceof GitHubHttpError)) throw e;
+      delete progress.armed;
+      save();
+      return at(wait, `GitHub refused auto-merge: ${e.message}`);
+    }
+    return at(wait, on);
+  };
   // Closing a conflicting PR ends its auto-merge.
   if (pull.mergeable === false) return { ...at("conflict"), conflicted: true };
   if (workflow && onUpdateCandidate) {
@@ -327,27 +350,7 @@ function landProgress(
       disarm();
       return at("checks");
     }
-    const on = `GitHub merges ${pull.url} once its checks pass.`;
-    // Auto-merge stays on through GitHub's update of the branch.
-    if (progress.armed && (progress.armed === pull.head || pull.autoMerge)) {
-      if (write && progress.armed !== pull.head) {
-        progress.armed = pull.head;
-        save();
-      }
-      return at("checks", pull.autoMerge ? on : undefined);
-    }
-    if (!write || !pull.id) return at("checks");
-    progress.armed = pull.head;
-    save();
-    try {
-      h.armMerge(dest, pull);
-    } catch (e) {
-      if (!(e instanceof GitHubHttpError)) throw e;
-      delete progress.armed;
-      save();
-      return at("checks", `GitHub refused auto-merge: ${e.message}`);
-    }
-    return at("checks", on);
+    return arm("checks", `GitHub merges ${pull.url} once its checks pass.`);
   }
   if (pull.draft || !eligible(pull)) {
     disarm();
@@ -364,6 +367,16 @@ function landProgress(
       "Enable strict, enforced checks before automatic merge.",
     );
   if (progress.armed === pull.head && pull.autoMerge) return at("landing");
+  // GP7.2: where the rules require the gate, GitHub merges the head once it
+  // is green. shortcut: GitHub refuses auto-merge on a PR it could merge now,
+  // so that head gets the SHA-pinned merge the same rules hold.
+  if (cover?.()) {
+    const on = arm(
+      "landing",
+      `GitHub merges ${pull.url} once avoozl/gate is green.`,
+    );
+    if (!/clean status/i.test(on.next ?? "")) return on;
+  }
   h.merge(dest, pull);
   return at("landing");
 }
