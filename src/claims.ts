@@ -18,8 +18,11 @@ interface ClaimRecord {
   /** IS6.2: the PR author a pass claimed an adopted PR for. */
   login?: string;
   branch?: string;
-  /** IS7.1: a release posted because the holder left the assignees. */
-  reason?: "reassigned";
+  /**
+   * IS7.1: a release posted because the holder left the assignees, or
+   * because a person unticked the landed task's box.
+   */
+  reason?: "reassigned" | "reopened";
 }
 export interface Claim extends ClaimRecord {
   id: number;
@@ -91,6 +94,7 @@ export function claims(h: GitHub, repo: string, site: ClaimSite) {
       held &&
       r.id > held.id &&
       (r.reason === "reassigned" ||
+        r.reason === "reopened" ||
         same(held.by, r.by) ||
         same(held.login, r.by))
     ) {
@@ -162,9 +166,14 @@ export function releaseClaim(
   repo: string,
   site: ClaimSite,
   c: Claim,
-  reason?: "reassigned",
+  reason?: "reassigned" | "reopened",
 ) {
-  const why = reason ? ` from @${c.login}, who left the assignees` : "";
+  const why =
+    reason === "reassigned"
+      ? ` from @${c.login}, who left the assignees`
+      : reason === "reopened"
+        ? " after its box was unticked"
+        : "";
   const body = [
     `Released \`${site.task}\` generation ${c.generation}${why}. The next claim takes generation ${c.generation + 1}.`,
     block(

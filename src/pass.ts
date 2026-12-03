@@ -86,6 +86,8 @@ export interface Context {
   tip: string;
   approvals: Record<string, Approval | null>;
   manual: Record<string, Evidence>;
+  /** The newest commit that unticked each open task's box, by task ID. */
+  unticked?: Record<string, { commit: string; at: string }>;
   hub: GitHub;
   ledger: Pick<Ledger, "read" | "save">;
   login: string;
@@ -552,6 +554,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         t.requires.every(
           (id) => Date.parse(done.get(id)!.at) <= Date.parse(p.merged!),
         );
+    // A box unticked after a landing must have been ticked at or after it,
+    // so a person reopened the task. Under `progress: pull` an open box alone
+    // only lags the landing.
+    const untick = !t.manual && !t.checked ? c.unticked?.[t.id] : undefined;
     let attempt = rec.attempt;
     const writes = t.writes?.map((w) => `${policy.specsPath}/${w}`);
     // IS3.2: a stored assignment holds no task text, so the pass refills it
@@ -827,6 +833,39 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         report.publication.authorized = true;
+      }
+      // A writing pass voids the landing once, releases its spent claim and
+      // reopens the task's issue. The next claim starts afresh.
+      if (
+        rec.finished &&
+        untick &&
+        Date.parse(untick.at) > Date.parse(rec.finished.at)
+      ) {
+        const by = untick.commit.slice(0, 9);
+        if (!canWrite) {
+          row("ready", driver, `Reopen on a writing pass: ${by} unticked it.`);
+          continue;
+        }
+        authorized();
+        if (issue) {
+          const site = {
+              specIssue: issue.number,
+              task: t.id,
+              issue: rec.issue,
+            },
+            spent = claimsOn(hub, repo, site).current;
+          if (spent && !spent.released)
+            releaseClaim(hub, repo, site, spent, "reopened");
+        }
+        if (rec.issue && rec.issueClosed) {
+          hub.updateIssue(repo, rec.issue, { state: "open" });
+          delete rec.issueClosed;
+        }
+        delete rec.finished;
+        delete rec.attempt;
+        attempt = undefined;
+        flush();
+        report.actions.push(`Reopened ${t.id}, unticked in ${by}`);
       }
       if (rec.finished && !t.manual) {
         const tip = hub.ref(dest.repository, dest.base);
