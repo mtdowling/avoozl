@@ -33,7 +33,7 @@ finished work in the real repository through one final PR.
 }
 ```
 
-Task PRs stay in `example/widget-sdk-next`, and task issues stay in the
+Task PRs stay in `example/widget-sdk-next`, and the spec issue stays in the
 tracker. When its tasks have landed, `avoozl advance` opens one PR from its
 `main` into `example/widget-sdk:main`, under that repository's checks and
 reviews.
