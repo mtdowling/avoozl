@@ -119,6 +119,10 @@ reserve work for specific developers. The laptop chat owns its wake-ups.
 A team that already runs coding agents can drive the same workflow with
 an [external runner](docs/external-runner.md).
 
+To run task PRs in a shadow repository and land the finished epic in the
+real repository through one final PR, see
+[Integrate from a shadow repository](docs/github-workflow.md#integrate-from-a-shadow-repository).
+
 ## See the task graph
 
 Ask your driver to "show me the epic as an image." To open or share the

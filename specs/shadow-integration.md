@@ -105,7 +105,7 @@ contains, including upstream merges into the shadow.
   - A merge commit and a squash of an up-to-date head with an equal tree
     verify.
   - A squash with a different tree shows `conflict` naming both commits.
-- [ ] `si-docs` Document shadow integration [SI1.1, SI2.1]
+- [x] `si-docs` Document shadow integration [SI1.1, SI2.1]
   - `docs/github-workflow.md` covers shadow setup, the final repository and
     required permissions.
   - The README links that section.
