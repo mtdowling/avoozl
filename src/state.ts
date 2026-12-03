@@ -79,7 +79,6 @@ export interface Phase {
   next: string;
   head?: string;
   last: string;
-  until: string;
 }
 export interface TaskState {
   issue?: number;
@@ -103,7 +102,7 @@ export interface Journal {
   tasks: Record<string, TaskState>;
   progress?: { branch: string; head: string; requested?: boolean };
   activatedAt?: string;
-  lastSweep?: string;
+  heartbeat?: string;
   freeze?: Record<string, string>;
   integrated?: Record<string, Evidence>;
   integrationRequests?: Record<string, string>;

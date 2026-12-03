@@ -1,7 +1,16 @@
 import type { Journal, Phase, TaskState } from "./state.ts";
 import { requiredChecks, type Policy } from "./policy.ts";
 const minute = 60000;
+// IS2.3: an unattended epic writes its heartbeat at most once an hour, and
+// monitor alerts after two hours without one.
+export const heartbeatMinutes = 60;
 const prWaits = new Set(["checks", "base-update", "repair", "landing"]);
+// IS2.2: the next check time derives from the pass time, so a row reports
+// it and the stored phase leaves it out.
+export type Scheduled = Phase & { until: string };
+export function unscheduled({ until: _until, ...p }: Scheduled): Phase {
+  return p;
+}
 export function phase(
   existing: Phase | undefined,
   kind: string,
@@ -11,7 +20,7 @@ export function phase(
   interval: number,
   head?: string,
   observed?: string,
-): Phase {
+): Scheduled {
   const same = existing?.kind === kind && existing?.head === head;
   const since = same ? existing.since : (observed ?? now);
   return {
@@ -65,7 +74,7 @@ export function alarm(p: Phase, now: string, policy: Policy) {
       return null;
   }
 }
-export function recordPhase(t: TaskState, p: Phase, now: string) {
+export function recordPhase(t: TaskState, p: Scheduled, now: string) {
   const old = t.phase;
   if (old && (old.kind !== p.kind || old.head !== p.head)) {
     const end = new Date(
@@ -78,19 +87,19 @@ export function recordPhase(t: TaskState, p: Phase, now: string) {
     if (old.kind.startsWith("human") || old.kind === "manual")
       t.humanMs = (t.humanMs ?? 0) + minutes(old.since, end) * minute;
   }
-  t.phase = p;
+  t.phase = unscheduled(p);
 }
 
 export function heartbeat(
   last: string | undefined,
   now: string,
-  policy: Pick<Policy, "unattended" | "sweepMinutes">,
+  policy: Pick<Policy, "unattended">,
   active = true,
   started?: string,
 ) {
   const since = last ?? started;
   const missed = since
-    ? Math.floor(minutes(since, now) / policy.sweepMinutes)
+    ? Math.floor(minutes(since, now) / heartbeatMinutes)
     : null;
   return {
     active: active && policy.unattended,
