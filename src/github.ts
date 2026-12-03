@@ -310,40 +310,10 @@ export class GitHub extends GitHubApi {
       );
     return { number: p.number, repo, branch: p.head.ref, head: p.head.sha };
   }
-  observe(
-    d: Destination,
-    branch: string,
-    start: string,
-    binding?: { number: number; repo: string; branch: string; head: string },
-  ): PullFact | null {
-    const repo = d.repository,
-      base = d.base,
-      path = `repos/${repo}`,
-      owner = repo.split("/")[0];
-    const candidates = binding
-      ? [{ number: binding.number }]
-      : this.list<Pull>(
-          `${path}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}`,
-        ).filter(
-          (p) =>
-            p.head.ref === branch &&
-            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
-            p.base.ref === base &&
-            p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
-        );
-    if (!candidates.length) return null;
-    if (candidates.length !== 1)
-      throw Error(`Multiple PRs claim ${repo}:${branch}.`);
-    const p = this.api<Pull>(`${path}/pulls/${candidates[0].number}`),
-      head = p.head.sha;
-    if (
-      p.head.ref !== (binding?.branch ?? branch) ||
-      p.head.repo?.full_name.toLowerCase() !==
-        (binding?.repo ?? repo).toLowerCase() ||
-      p.base.ref !== base ||
-      p.base.repo.full_name.toLowerCase() !== repo.toLowerCase()
-    )
-      throw Error("PR destination changed during observation.");
+  /** Required check results on one commit; any finished after `before` count as missing. */
+  checks(d: Destination, head: string, link: string, before: string | null) {
+    const path = `repos/${d.repository}`,
+      repo = d.repository;
     const required = requiredChecks(d);
     const runs = this.list<{
       name: string;
@@ -379,7 +349,7 @@ export class GitHub extends GitHubApi {
           ? [
               {
                 state: status.state,
-                url: status.target_url || `${p.html_url}/checks?sha=${head}`,
+                url: status.target_url || link,
               },
             ]
           : []),
@@ -395,11 +365,11 @@ export class GitHub extends GitHubApi {
       } else if (
         !states.length ||
         states.some((s) => s !== "success") ||
-        (p.merged_at &&
+        (before &&
           [
             ...found.map((r) => r.completed_at),
             ...(status ? [status.created_at] : []),
-          ].some((t) => !t || t > p.merged_at!))
+          ].some((t) => !t || t > before!))
       )
         missing.push(key);
       else
@@ -414,6 +384,45 @@ export class GitHub extends GitHubApi {
           })),
         });
     }
+    return { runs, statuses, sources, checkEvidence, missing, failed };
+  }
+  observe(
+    d: Destination,
+    branch: string,
+    start: string,
+    binding?: { number: number; repo: string; branch: string; head: string },
+  ): PullFact | null {
+    const repo = d.repository,
+      base = d.base,
+      path = `repos/${repo}`,
+      owner = repo.split("/")[0];
+    const candidates = binding
+      ? [{ number: binding.number }]
+      : this.list<Pull>(
+          `${path}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}`,
+        ).filter(
+          (p) =>
+            p.head.ref === branch &&
+            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+            p.base.ref === base &&
+            p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
+        );
+    if (!candidates.length) return null;
+    if (candidates.length !== 1)
+      throw Error(`Multiple PRs claim ${repo}:${branch}.`);
+    const p = this.api<Pull>(`${path}/pulls/${candidates[0].number}`),
+      head = p.head.sha;
+    if (
+      p.head.ref !== (binding?.branch ?? branch) ||
+      p.head.repo?.full_name.toLowerCase() !==
+        (binding?.repo ?? repo).toLowerCase() ||
+      p.base.ref !== base ||
+      p.base.repo.full_name.toLowerCase() !== repo.toLowerCase()
+    )
+      throw Error("PR destination changed during observation.");
+    const { runs, statuses, sources, checkEvidence, missing, failed } =
+      this.checks(d, head, `${p.html_url}/checks?sha=${head}`, p.merged_at);
+    const required = requiredChecks(d);
     const reviews = this.list<Review>(`${path}/pulls/${p.number}/reviews`).sort(
         (a, b) => a.id - b.id,
       ),
