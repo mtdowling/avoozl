@@ -1,5 +1,5 @@
 import type { Diagnostic, Leaf } from "../plan.ts";
-import type { SpecFolder } from "./folders.ts";
+import { authoredPlace, type SpecFolder } from "./folders.ts";
 import { specItems } from "./items.ts";
 import {
   authoredSpecs,
@@ -264,14 +264,9 @@ export function parseSpec({
       );
       continue;
     }
-    const authors = authoredSpecs(
-      name,
-      item,
-      defs,
-      rows,
-      flat,
-      linked.taskPath,
-    );
+    const links = authoredSpecs(name, item, defs, rows, flat, linked.taskPath),
+      authors = links.map((l) => l.name),
+      writes = links.flatMap((l) => authoredPlace(l, category) ?? []);
     leaves.push({
       id: item.id,
       key: item.key,
@@ -280,6 +275,7 @@ export function parseSpec({
       checked: item.mark === "x",
       repo,
       ...(authors.length ? { authors } : {}),
+      ...(writes.length ? { writes } : {}),
       acceptance: constraints.length
         ? [...new Set([...own.map((b) => b.text), ...constraints])]
         : own.map((b) => b.text),
