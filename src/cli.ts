@@ -19,6 +19,7 @@ import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 import { reportLens } from "./review.ts";
 import { readFileSync } from "node:fs";
+import { Evaluation, pilotReport, targets, type Gate } from "./gate.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -44,6 +45,7 @@ const flags = {
   start: { type: "boolean" },
   verdict: { type: "string" },
   body: { type: "string" },
+  since: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -170,6 +172,41 @@ function monitor(name: string, { root, p, hub, repo }: Remote) {
   );
   if (h.overdue) process.exitCode = 2;
   return h;
+}
+// GP1.1: the gate reads every merged epic with a read-only pass, once a run.
+function gateOf(a: Args, r: Remote): Gate {
+  const {
+    GITHUB_SERVER_URL: server,
+    GITHUB_REPOSITORY: run,
+    GITHUB_RUN_ID: id,
+  } = process.env;
+  return {
+    hub: r.hub,
+    repo: r.repo,
+    policy: r.p,
+    link:
+      server && run && id ? `${server}/${run}/actions/runs/${id}` : undefined,
+    epics: () =>
+      mergedEpics(r.root, r.repo, r.p, r.hub).map((name) => ({
+        report: pass(a, false, name, r) as Report,
+        state: new Ledger(r.hub, r.repo, name).read().state,
+      })),
+  };
+}
+function evaluate(g: Gate, pulls: { repo: string; number: number }[]) {
+  const runs = new Map<string, Evaluation>(),
+    out = [];
+  for (const { repo, number } of pulls) {
+    const key = repo.toLowerCase();
+    if (!runs.has(key)) runs.set(key, new Evaluation(g, repo));
+    out.push(...runs.get(key)!.run([number]));
+  }
+  return unreadable(out);
+}
+function unreadable<T extends { reason: string }>(out: T[]) {
+  if (out.some((v) => v.reason.startsWith("Avoozl state unreadable")))
+    process.exitCode = 1;
+  return out;
 }
 function numbers(values: string[] = []) {
   if (
@@ -335,6 +372,56 @@ const commands = [
     },
   },
   {
+    command: "gate",
+    help: "gate [OWNER/REPO#]PR ... | gate report --since DATE [--repo OWNER/TRACKER] [--json]",
+    run: (a: Args) => {
+      const r = remote(a);
+      if (a.positionals[0] === "report") {
+        if (a.positionals.length !== 1 || !a.values.since)
+          throw Error("Give gate report one --since date.");
+        const states = mergedEpics(r.root, r.repo, r.p, r.hub).map(
+          (name) => new Ledger(r.hub, r.repo, name).read().state,
+        );
+        const bases = new Map(
+          Object.values(r.p.repositories).map((d) => [
+            `${d.repository}:${d.base}`.toLowerCase(),
+            d,
+          ]),
+        );
+        return [...bases.values()].map((d) => ({
+          repository: d.repository,
+          base: d.base,
+          ...pilotReport(r.hub, d.repository, d.base, states, a.values.since!),
+        }));
+      }
+      if (a.values.since) throw Error("Use --since with gate report.");
+      if (!a.positionals.length) throw Error("Name a PR.");
+      return evaluate(
+        gateOf(a, r),
+        a.positionals.map((v) => {
+          const m = /^(?:([\w.-]+\/[\w.-]+)#)?([1-9]\d*)$/.exec(v);
+          if (!m) throw Error(`Name a PR as NUMBER or OWNER/REPO#NUMBER: ${v}`);
+          return { repo: m[1] ? repository(m[1]) : r.repo, number: +m[2] };
+        }),
+      );
+    },
+  },
+  {
+    command: "event",
+    help: "event EVENT.json [--repo OWNER/TRACKER] [--json]",
+    run: (a: Args) => {
+      const name = process.env.GITHUB_EVENT_NAME;
+      if (a.positionals.length !== 1 || !name)
+        throw Error("Give one event file and set GITHUB_EVENT_NAME.");
+      const payload = JSON.parse(readFileSync(a.positionals[0], "utf8"));
+      const r = remote(a),
+        g = gateOf(a, r),
+        dest = repository(payload.repository?.full_name ?? r.repo),
+        e = new Evaluation(g, dest);
+      return unreadable(e.run(targets(e, name, payload)));
+    },
+  },
+  {
     command: "monitor",
     help: "monitor SPEC [--repo OWNER/REPO] [--json]",
     run: (a: Args) => monitor(nameOf(a), remote(a)),
@@ -387,6 +474,8 @@ function main(argv = process.argv.slice(2)) {
       entry?.command !== "activity"
     )
       throw Error("Use --pr, --issue, --cursor and --quiet with activity.");
+    if (args.values.since !== undefined && entry?.command !== "gate")
+      throw Error("Use --since with gate report.");
     if (args.values.draft && entry?.command !== "graph")
       throw Error("--draft selects a local spec for graph.");
     if (args.values.harness !== undefined && entry?.command !== "setup")

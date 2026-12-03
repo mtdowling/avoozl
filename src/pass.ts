@@ -1,4 +1,5 @@
 import { RateLimited } from "./poll-cache.ts";
+import { branchName } from "./branch.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
@@ -29,7 +30,13 @@ import {
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
-import { type Destination, type Policy, lensCheck, target } from "./policy.ts";
+import {
+  type Destination,
+  type Policy,
+  lensCheck,
+  requiredChecks,
+  target,
+} from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -197,6 +204,25 @@ function updateBase(
     return `GitHub refused to update ${pull.url} at ${pull.head}: ${e.message}`;
   }
   return `Requested a merge of ${base} at ${pull.baseHead} into ${pull.url}; required checks rerun on the new head.`;
+}
+// BU6.2: GitHub may merge a PR on its own only when the base's rules require
+// every check and approval the destination requires, so no head it merges
+// skips them. Each destination's answer is read once a pass.
+function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
+  const key = JSON.stringify(d);
+  if (!cache.has(key)) {
+    const rules = hub.branchRules(d.repository, d.base);
+    cache.set(
+      key,
+      !!rules &&
+        requiredChecks(d).every((name) => rules.checks.includes(name)) &&
+        !d.reviewers.length &&
+        !Object.keys(d.reviewRoles).length &&
+        rules.approvals >= d.reviews &&
+        hub.strictBase(d.repository, d.base),
+    );
+  }
+  return cache.get(key)!;
 }
 export function runPass(c: Context, write: boolean): Report {
   const report: Report = {
@@ -490,9 +516,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ]
     : ordered;
   let integrated = false;
+  // BU8: each base's line holds the first PR in landing order that is about
+  // to land or whose update is under way. Behind PRs wait in `queued` until
+  // the pass knows every holder.
+  const rules = new Map<string, boolean>(),
+    lines = new Map<string, string>(),
+    hold = (key: string, url: string) => lines.set(key, lines.get(key) ?? url),
+    queued: {
+      key: string;
+      index: number;
+      url: string;
+      update: () => string;
+      emit: (kind: string, next: string) => void;
+    }[] = [];
   for (const t of deliveryOrder) {
     const rec = (state.tasks[t.id] ??= {});
     state.tasks[t.id] = rec;
+    // BU7: auto-merge stays on only while this pass still lands the PR.
+    let keep = false,
+      observed: PullFact | null = null;
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
@@ -723,7 +765,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           (n) => assigned.authorities[n]?.revision === c.approvals[n]?.revision,
         ) ||
           sameText()) &&
-          (JSON.stringify(assigned.destination) === JSON.stringify(dest) ||
+          // GP4.2: check sources tighten how a head is verified, so a
+          // change to them keeps the claim; each pass reads them from `dest`.
+          (JSON.stringify({ ...assigned.destination, checkSources: 0 }) ===
+            JSON.stringify({ ...dest, checkSources: 0 }) ||
             (assigned.destination.repository.toLowerCase() ===
               dest.repository.toLowerCase() &&
               assigned.destination.base === dest.base &&
@@ -1011,7 +1056,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (current) report.actions.push(`Adopted ${p.url} for ${t.id}`);
       }
       if (!attempt) {
-        const prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
+        const named = branchName(dest, t.spec, t.key ?? t.id, c.login),
+          prefix = `avoozl-lease/${t.spec}/${t.key ?? t.id}/`,
           lease = recordedLease(hub, dest.repository, prefix),
           posted = claimsOn(hub, repo, {
             specIssue: issue.number,
@@ -1034,8 +1080,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   JSON.stringify(t.acceptance),
             };
         // A claim names its branch when it could not reuse the task's own.
-        let branch =
-            posted.current?.branch ?? `avoozl/${t.spec}/${t.key ?? t.id}`,
+        let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
         // A claim whose branch was deleted after its PR merged keeps only its
         // comment or lease. Its merged PR for the same task text is verified here.
@@ -1140,7 +1185,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           )
         ) {
           if (!hub.compare(dest.repository, existingHead, baseHead))
-            branch = `avoozl/${t.spec}/${t.key ?? t.id}-${generation}`;
+            branch = `${named}-${generation}`;
           existingHead = null;
           fresh = true;
         }
@@ -1463,6 +1508,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
       }
       pullUrl = pull?.url;
+      observed = pull;
       // An adopted PR's author pushes to it, so its head is the PR's head.
       if (
         pull &&
@@ -1534,6 +1580,79 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        const at = attempt,
+          line = `${repository}:${dest.base}`.toLowerCase(),
+          landable =
+            dest.landing !== "human" &&
+            !(adopted && !lands) &&
+            !(
+              at.host === "local" &&
+              !(owns(c, at) && (c.land === t.id || c.land === "*"))
+            ),
+          armable = () =>
+            canWrite &&
+            lands &&
+            landable &&
+            !t.authors &&
+            covered(hub, dest, rules);
+        // IS6.7: a PR that closes its spec issue doesn't land.
+        const closesSpec = (p: PullFact) =>
+          closedIssues(
+            p.body,
+            repository,
+            repo,
+            chain.flatMap((n) => specIssues.get(n)?.number ?? []),
+          );
+        // BU3.2-BU3.3: a head after a conflict round lands only when it holds
+        // the round's base head and the worker explained it after the push.
+        const unresolvedConflict = (p: PullFact) => {
+          const round = Object.values(at.repairs ?? {})
+            .filter((r) => r.sources?.[0]?.kind === "conflict")
+            .sort((x, y) => x.at.localeCompare(y.at))
+            .at(-1);
+          const sent = round?.sources![0],
+            writer = at.actor ?? c.login;
+          if (!round || !sent) return undefined;
+          const why =
+            !sent.base || !hub.compare(repository, sent.base, p.head)
+              ? `doesn't contain ${sent.name} at ${sent.base}`
+              : !hub.resolution(
+                    repository,
+                    p.number,
+                    round.head,
+                    p.head,
+                    writer,
+                  )
+                ? `has no resolution comment from @${writer} after the push`
+                : undefined;
+          return (
+            why &&
+            `${p.url} at ${p.head} ${why}. Conflict round for ${sent.name} at ${sent.base} on ${round.head}: ${sent.paths?.join(", ") || "no listed path"}.`
+          );
+        };
+        // BU6: GitHub merges an up-to-date head once its required checks
+        // pass, pinned to the head this pass checked. Returns whether
+        // auto-merge is on, or "off" when a person turned it off on this head.
+        let refusal = "";
+        const arm = (p: PullFact): boolean | "off" => {
+          if (!armable() || !p.id) return false;
+          if (at.armed?.head === p.head) return p.autoMerge || "off";
+          authorized();
+          if (at.armed && p.autoMerge) hub.disarmMerge(at.armed.id);
+          at.armed = { head: p.head, id: p.id, at: now };
+          flush();
+          try {
+            hub.armMerge(dest, p);
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            delete at.armed;
+            flush();
+            refusal = ` GitHub refused auto-merge: ${e.message}`;
+            return false;
+          }
+          report.actions.push(`Turned on auto-merge for ${t.id}`);
+          return true;
+        };
         // CS1.1, CS8.3: one paged read of each open task PR's conversation.
         pullCommands(rec, dest.repository, t.spec, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
@@ -1647,6 +1766,45 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.head,
           );
           continue;
+        }
+        // CS6.1-CS6.3: a steering round holds landing, and keeps auto-merge
+        // off, until the PR head moves or a lookup shows the run ended its
+        // turn or is gone. A closed round never holds again.
+        const steered = prior
+          .filter((r) => r.sources?.some((s) => s.kind === "comment"))
+          .sort((x, y) => x.at.localeCompare(y.at))
+          .at(-1);
+        if (steered && !steered.closed && steered.head === pull.head) {
+          const reply = runnerReply();
+          if (
+            steered.sent !== false &&
+            (reply?.state === "not-started" || reply?.wait === "human")
+          ) {
+            if (canWrite) {
+              steered.closed = now;
+              flush();
+            }
+          } else {
+            feedback = steered.sources;
+            if (steered.sent === false)
+              row(
+                "repair-failed",
+                driver,
+                steered.detail ??
+                  detail ??
+                  `Inspect the unacknowledged steering round for ${pull.url}.`,
+                pull.head,
+              );
+            // CS6.4: the held row is `repair` and names the PR.
+            else
+              row(
+                "repair",
+                holder,
+                `Landing of ${pull.url} waits for the worker to push for the steering or end its turn.`,
+                pull.head,
+              );
+            continue;
+          }
         }
         if (!pull.incorporated) {
           const base = pull.baseHead;
@@ -1764,16 +1922,30 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // BU1: GitHub merges the base into a clean branch, once per pair of
           // heads, after pending required checks finish.
           if (pull.behind && base && controlsAttempt) {
-            const next = updateBase(
-              c,
-              attempt,
-              pull,
-              dest,
-              canWrite,
-              flush,
-              () => report.actions.push(`Requested a base update for ${t.id}`),
-            );
-            row("base-update", driver, next, pull.head);
+            // BU7: an armed PR stays armed through GitHub's update, whose
+            // only new commit merges the base; the rules hold it for checks.
+            keep = !!at.armed && !pull.draft && armable();
+            const behind = pull,
+              update = () =>
+                updateBase(c, at, behind, dest, canWrite, flush, () =>
+                  report.actions.push(`Requested a base update for ${t.id}`),
+                ),
+              requested = !!at.updates?.[`${pull.head}..${base}`];
+            // BU8: a PR whose update is under way holds its line, and one
+            // that needs an update waits for the line to clear.
+            if (requested) hold(line, pull.url);
+            else if (canWrite && !pull.pending?.length) {
+              const head = pull.head;
+              queued.push({
+                key: line,
+                index: report.rows.length,
+                url: pull.url,
+                update,
+                emit: (kind, next) => row(kind, driver, next, head),
+              });
+              continue;
+            }
+            row("base-update", driver, update(), pull.head);
             continue;
           }
           row(
@@ -1826,10 +1998,26 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 }
               }
             }
+          // BU6, BU8: a head that waits only on checks holds its line, and
+          // GitHub merges it once they pass when the rules cover the policy.
+          let armed: boolean | "off" = false;
+          if (
+            !pull.changes &&
+            pull.reviewed &&
+            !pull.draft &&
+            landable &&
+            signed(pull) &&
+            !unresolvedConflict(pull) &&
+            !closesSpec(pull).length
+          ) {
+            hold(line, pull.url);
+            armed = arm(pull);
+            keep = armed !== false;
+          }
           row(
             "checks",
             "CI",
-            `Waiting for ${pull.missing.join(", ")} on ${pull.url}.`,
+            `Waiting for ${pull.missing.join(", ")} on ${pull.url}.${armed === true ? " GitHub merges it once they pass." : refusal}`,
             pull.head,
             pull.queueAt ?? pull.startAt ?? undefined,
           );
@@ -1858,44 +2046,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        // BU3.2-BU3.3: a head after a conflict round lands only when it holds
-        // the round's base head and the worker explained it after the push.
-        const round = Object.values(attempt.repairs ?? {})
-          .filter((r) => r.sources?.[0]?.kind === "conflict")
-          .sort((x, y) => x.at.localeCompare(y.at))
-          .at(-1);
-        const sent = round?.sources![0],
-          writer = attempt.actor ?? c.login;
-        const unresolved = !sent
-          ? undefined
-          : !sent.base || !hub.compare(repository, sent.base, pull.head)
-            ? `doesn't contain ${sent.name} at ${sent.base}`
-            : !hub.resolution(
-                  repository,
-                  pull.number,
-                  round!.head,
-                  pull.head,
-                  writer,
-                )
-              ? `has no resolution comment from @${writer} after the push`
-              : undefined;
+        const unresolved = unresolvedConflict(pull);
         if (unresolved) {
-          row(
-            "conflict",
-            driver,
-            `${pull.url} at ${pull.head} ${unresolved}. Conflict round for ${sent!.name} at ${sent!.base} on ${round!.head}: ${sent!.paths?.join(", ") || "no listed path"}.`,
-            pull.head,
-          );
+          row("conflict", driver, unresolved, pull.head);
           continue;
         }
         // IS6.7: a task PR says `Part of` its spec issue, so its merge
         // leaves the spec issue open.
-        const closing = closedIssues(
-          pull.body,
-          repository,
-          repo,
-          chain.flatMap((n) => specIssues.get(n)?.number ?? []),
-        );
+        const closing = closesSpec(pull);
         if (closing.length) {
           const refs = closing.map((n) =>
             same(repo, repository) ? `#${n}` : `${repo}#${n}`,
@@ -1908,12 +2066,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        if (
-          dest.landing === "human" ||
-          (adopted && !lands) ||
-          (attempt.host === "local" &&
-            !(owns(c, attempt) && (c.land === t.id || c.land === "*")))
-        ) {
+        if (!landable) {
           row(
             "human-merge",
             attempt.actor || driver,
@@ -1928,6 +2081,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
               "configuration",
               driver,
               "Enable strict, enforced destination checks before automatic merge.",
+              pull.head,
+            );
+            continue;
+          }
+          hold(line, pull.url);
+          // BU6: GitHub is already merging the head this pass checked.
+          if (at.armed?.head === pull.head && pull.autoMerge) {
+            keep = true;
+            row(
+              "landing",
+              driver,
+              `GitHub auto-merges ${pull.url}; verify the merged commit on the destination.`,
               pull.head,
             );
             continue;
@@ -2115,6 +2280,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         e instanceof RateLimited
       )
         throw e;
+      // A failed read says nothing about whether the PR should land.
+      keep = true;
       const ambiguous = !!rec.attempt?.requested && !rec.attempt.ack;
       row(
         ambiguous ? "dispatch-unknown" : "configuration",
@@ -2123,8 +2290,57 @@ function advance(c: Context, write: boolean, report: Report): Report {
         undefined,
         ambiguous ? rec.attempt?.requested : undefined,
       );
+    } finally {
+      // BU7: a PR this pass no longer lands loses auto-merge. A merged or
+      // closed one, or one a person turned off, needs no call.
+      const at = rec.attempt,
+        armed = at?.armed;
+      if (
+        at &&
+        armed &&
+        !keep &&
+        write &&
+        (at.host === "adopted"
+          ? !c.session || c.land === t.id || c.land === "*"
+          : owns(c, at) || (at.host === "remote" && !!c.worker))
+      ) {
+        let off = !!observed && (!observed.open || !observed.autoMerge);
+        if (!off)
+          try {
+            hub.disarmMerge(armed.id);
+            report.actions.push(`Turned off auto-merge for ${t.id}`);
+            off = true;
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            report.actions.push(
+              `GitHub refused to turn off auto-merge for ${t.id}: ${e.message}`,
+            );
+          }
+        if (off) {
+          delete at.armed;
+          flush();
+        }
+      }
     }
   }
+  // BU8: in each line, the first queued PR in landing order is updated
+  // once no PR ahead of it is about to land; the rest wait their turn. Each
+  // row goes back in its task's place.
+  const placed: (typeof report.rows)[number][] = [];
+  for (const q of queued) {
+    const ahead = lines.get(q.key);
+    if (ahead)
+      q.emit(
+        "queued",
+        `Waiting for ${ahead} to land or drop out before updating ${q.url}.`,
+      );
+    else {
+      lines.set(q.key, q.url);
+      q.emit("base-update", q.update());
+    }
+    placed.push(report.rows.pop()!);
+  }
+  queued.forEach((q, i) => report.rows.splice(q.index + i, 0, placed[i]));
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
   report.done =
@@ -2145,7 +2361,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       c.edits(new Set(done.keys())),
       !!(canWrite && owner && active(owner)),
       flush,
-      tracker && { dest: tracker, auto: !c.session || c.land === "*" },
+      tracker && {
+        dest: tracker,
+        auto: !c.session || c.land === "*",
+        // BU8: the progress PR comes last in its line.
+        ahead: lines.get(`${repo}:${policy.specsBranch}`.toLowerCase()),
+        cover: () => covered(hub, tracker, rules),
+      },
     );
     if (report.progress.state !== "recorded") report.done = false;
   }

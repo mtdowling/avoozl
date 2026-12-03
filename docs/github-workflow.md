@@ -69,7 +69,8 @@ template without `{task}` or one that expands to a name Git rejects, such as
    `status` reads the evidence. `advance` opens or adopts one spec issue
    for each spec. A task gets no issue of its own. Preserve the
    identifying marker in the issue body. A writer can pause the spec by
-   adding `avoozl:stopped` to its spec issue.
+   adding `avoozl:stopped` to its spec issue, or one task with a
+   [stop command](#steer-a-task-by-comment).
 3. A spec is available to any GitHub writer in its tracker and
    destination. Assign the spec issue to choose which logins drive it.
    `--mine` limits a laptop session to specs whose issue is assigned to
@@ -161,6 +162,96 @@ A task PR body says `Part of` the spec issue, for example
 `Part of example/widget-plans#12`. It never says `Closes`, so merging the
 PR leaves the spec issue open.
 
+## Steer a task by comment
+
+A repository writer steers one task with a command comment on the spec
+issue or on any open task PR of the same spec. The first line holds
+`/avoozl`, a command word and the task ID.
+
+```text
+/avoozl steer union-fixtures
+Reuse the existing decoder instead of adding a second one.
+```
+
+```text
+/avoozl stop union-fixtures
+```
+
+```text
+/avoozl resume union-fixtures
+```
+
+- A comment is a command when its first line, with surrounding spaces
+  removed, starts with `/avoozl` followed by a space or the end of the
+  line. A pass ignores every other comment.
+- The command words are `steer`, `stop` and `resume`. Every command names
+  one task ID, even on that task's own PR. Write the ID as in the spec's
+  checklist or as the qualified ID `avoozl validate` reports. A command on
+  one task's PR can name another task of the same spec.
+- A `steer` needs input on the lines after the first. A pass ignores the
+  lines after `stop` and `resume`.
+- A pass reads conversation comments only. Reviews, line comments and
+  comments on merged or closed PRs aren't commands.
+
+A command counts when its author has write access to the repository that
+holds the thread: the tracker for the spec issue and the destination for a
+task PR. The PR's author counts too, so the owner can steer a task PR that
+opened under the owner's login. A comment by the policy's `runner` login,
+or one of Avoozl's own comments, doesn't count. A command by a login
+without write access is ignored with no reply. Every assignment and repair
+round tells the worker never to start a PR or issue comment with
+`/avoozl`.
+
+A pass acts on each command once. The state comments record the highest
+comment ID handled in each thread. Editing a handled command changes
+nothing, and a command deleted before a pass reads it is never acted on.
+
+A pass refuses a counted command with an unknown word, a missing or extra
+word, a `steer` with no input or a task ID that names no worker task of
+the spec. It also refuses a `steer` or `stop` for a task whose landing is
+verified. It replies once in the same thread, quoting the line, saying why
+and linking the command, and takes no other action.
+
+```markdown
+Avoozl refused this command. `union-fixturs` is not a worker task of `union-mapping`.
+
+> /avoozl stop union-fixturs
+
+https://github.com/example/widget-plans/issues/12#issuecomment-2001
+```
+
+The next pass sends a `steer` to the task's current attempt as a `repair`
+round, without waiting for a new head. Its source has kind `comment`, the
+author's login, the task PR head or branch head and the comment's URL.
+Failed checks and requested changes found in the same pass join that round.
+A `steer` for an unclaimed task goes with its first assignment. The worker
+reads the input on GitHub, then pushes a change for it or replies on the
+comment's thread saying why it made none. A round that holds only
+`comment` sources doesn't count toward `repair-failed`.
+
+A `steer` holds landing of the task PR for one round. While the round is
+open, the task's row is `repair` and names the PR, even when its checks and
+reviews pass. The round closes when the PR head changes after the round
+was sent, or when `lookup` reports that the worker's run ended its turn or
+is gone. The PR then lands under the destination's usual rules on its
+current head, and the same commands don't hold it again.
+
+A `stop` pauses only its task. The spec's other tasks keep claiming and
+landing. A stopped task gets no claim, dispatch, repair, branch update or
+landing, and its row is `paused` with a link to the `stop` comment. A
+running worker gets one stop request: a `stop` operation for an
+[external runner](external-runner.md), or a line on the task's row for a
+laptop session. The worker stops working and keeps its branch and PR.
+The task keeps its claim, branch, PR and recorded attempt, and a `steer`
+handled while it's stopped waits for the resume.
+
+A `resume` undoes the stop. The next pass restarts a task that had a
+running attempt with a new attempt on the same branch and claim, carrying
+any waiting `steer`. A `stop` on a stopped task and a `resume` on a
+running task change nothing and get no reply. `avoozl:stopped` on the spec
+issue still pauses every task, and a task resumed by command stays paused
+while the label is on.
+
 ## Verify a landing
 
 The worker opens a PR from the assigned branch to the assigned base. Before
@@ -184,14 +275,24 @@ verifies the landed commit. When the base moves, a pass brings the PR up
 to date as described in
 [Update a PR behind its base](#update-a-pr-behind-its-base).
 
+When a PR holds its base and waits only on running checks, Avoozl turns
+on GitHub auto-merge pinned to that head, so GitHub merges the moment the
+checks pass. It does so only when the base's rules require every check in
+`checks` and `lenses`, and at least `reviews` approvals that a push
+dismisses, and the destination names no `reviewers` or `reviewRoles`.
+Otherwise the next pass merges the PR. Avoozl turns auto-merge off when it
+stops landing the PR, for example after a failed check, a change request,
+a `steer` or the `avoozl:stopped` label.
+
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the task PR. Set `progress` to `pull`
 when progress belongs in the tracker. Workers then leave the boxes alone.
 Avoozl opens a tracker PR with verified checkbox edits and waits for them
 to land before reporting the epic complete. When a destination names the
 tracker repository and spec branch, the progress PR follows its checks,
-reviews and landing: Avoozl updates a PR behind its base and, with `auto`
-and `--land '*'`, merges it once its checks pass. Otherwise a person
+reviews and landing: Avoozl updates a PR behind its base after every task
+PR in line and, with `auto` and `--land '*'`, lands it as a task PR once
+its checks pass. Otherwise a person
 merges it. A progress PR that conflicts with its base is closed and
 rebuilt on the current tip. Dependent work can start from verified task merges while that
 progress PR waits.
@@ -265,6 +366,12 @@ the new head appears. The new head needs the destination's checks, reviews
 and lenses again before it lands. A squash landing leaves the update's
 merge commit off `main`. An adopted PR with no session gets no update, and
 its row names the PR author.
+
+A pass updates one behind PR for each base at a time, the first in landing
+order. The others show `queued`, naming the PR ahead, until that PR lands
+or drops out. A PR holds its base while its update is under way and while
+it waits only on checks or its merge, so CI reruns only on the PR that
+lands next.
 
 When GitHub reports that `main` doesn't merge cleanly, a pass sends the
 task's worker one `repair` with a `conflict` source. The source names the
@@ -462,7 +569,8 @@ issue as blockers appear or clear.
 - `running` means the worker has the task. Reconnect to that worker after
   30 minutes or three sweeps, whichever is longer.
 - For `checks`, inspect CI on the named head. For `base-update`, check
-  that GitHub accepted the update the row names. A pass alerts after 30
+  that GitHub accepted the update the row names. `queued` names the PR
+  ahead in line and needs nothing. A pass alerts after 30
   minutes plus one sweep in the same phase or continuously observed across
   checks, base updates, repairs and landing on a PR. A new head keeps that elapsed time. An
   observed human gate or explicit pause ends the continuous wait.

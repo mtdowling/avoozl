@@ -248,7 +248,7 @@ PR adds no read.
         write.
     - [ ] `cs-act` Act on steer, stop and resume (**PARALLEL**)
       - [ ] `cs-steering` Deliver steering, then hold landing for it
-        - [ ] `cs-steer` Send each `steer` to the task's worker as a `comment` source [CS5.1, CS5.2, CS5.3, CS5.4, CS5.5, CS5.6, CS5.7] (§D3)
+        - [x] `cs-steer` Send each `steer` to the task's worker as a `comment` source [CS5.1, CS5.2, CS5.3, CS5.4, CS5.5, CS5.6, CS5.7] (§D3)
           - A `steer` on a running attempt reaches it as a `repair` with
             the author, the head and the URL, without a new head.
           - It shares one round with a failed check found in the same
@@ -279,7 +279,7 @@ PR adds no read.
         - `resume` starts a new attempt on the same branch and claim.
         - The spec issue's `avoozl:stopped` label still pauses every task,
           and a task resumed by command stays paused while it is on.
-  - [ ] `cs-docs` Document command comments [CS1.2, CS1.3, CS2.1, CS2.5, CS4.1, CS6.1, CS7.1] (§D1, §D4)
+  - [x] `cs-docs` Document command comments [CS1.2, CS1.3, CS2.1, CS2.5, CS4.1, CS6.1, CS7.1] (§D1, §D4)
     - `docs/github-workflow.md` gives the `steer`, `stop` and `resume`
       format, where to post it, whose commands count, the refusal reply,
       the one-round hold and the task stop.

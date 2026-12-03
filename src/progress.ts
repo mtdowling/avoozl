@@ -107,30 +107,56 @@ export function progressPR(
   edits: Edit[],
   write: boolean,
   save: () => void,
-  land?: { dest: Destination; auto: boolean },
+  land?: Land,
 ) {
   let progress = s.progress;
+  type Row = {
+    number: number;
+    head: { ref: string; sha: string; repo: { full_name: string } | null };
+    base: { ref: string };
+    state: string;
+    merged_at: string | null;
+    html_url: string;
+  };
+  const path = `repos/${repo}/pulls`,
+    ours = (p: Row) =>
+      p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+      p.base.ref === base;
+  let pr: Row | undefined;
   if (progress) {
-    const path = `repos/${repo}/pulls`,
-      rows = h
-        .list<{
-          number: number;
-          head: { ref: string; repo: { full_name: string } | null };
-          base: { ref: string };
-          state: string;
-          merged_at: string | null;
-          html_url: string;
-        }>(
-          `${path}?state=all&head=${encodeURIComponent(repo.split("/")[0] + ":" + progress.branch)}&base=${encodeURIComponent(base)}`,
-        )
-        .filter(
-          (p) =>
-            p.head.ref === progress!.branch &&
-            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
-            p.base.ref === base,
-        );
+    const rows = h
+      .list<Row>(
+        `${path}?state=all&head=${encodeURIComponent(repo.split("/")[0] + ":" + progress.branch)}&base=${encodeURIComponent(base)}`,
+      )
+      .filter((p) => ours(p) && p.head.ref === progress!.branch);
     if (rows.length > 1) throw Error("Multiple PRs claim the progress branch.");
-    const pr = rows[0];
+    pr = rows[0];
+  }
+  // BU8.5: a person may close the progress PR and rebuild it on another
+  // progress branch. The open one is the epic's progress PR from then on.
+  if (pr ? pr.state !== "open" && !pr.merged_at : !progress && edits.length) {
+    const open = h
+      .list<Row>(`${path}?state=open&base=${encodeURIComponent(base)}`)
+      .filter(
+        (p) =>
+          ours(p) &&
+          p.state === "open" &&
+          p.head.ref.startsWith(`avoozl-progress/${s.epic}/`) &&
+          p.head.ref !== progress?.branch,
+      );
+    if (open.length > 1)
+      throw Error(`Multiple open progress PRs for ${s.epic}.`);
+    if (open[0]) {
+      pr = open[0];
+      progress = s.progress = {
+        branch: pr.head.ref,
+        head: pr.head.sha,
+        requested: true,
+      };
+      if (write) save();
+    }
+  }
+  if (progress) {
     if (pr && !pr.merged_at) {
       if (pr.state !== "open" || !land)
         return {
@@ -144,6 +170,7 @@ export function progressPR(
         pr.number,
         land,
         write,
+        save,
       );
       if (!conflicted || !write) return r;
       // The progress PR is Avoozl's own, built from verified landings, so a
@@ -192,6 +219,14 @@ export function progressPR(
   });
   return { state: "review", url: p.html_url };
 }
+// How the progress PR lands. `ahead` is the PR its line waits for (BU8),
+// and `cover` says whether the base's rules cover the destination (BU6.2).
+interface Land {
+  dest: Destination;
+  auto: boolean;
+  ahead?: string;
+  cover?: () => boolean;
+}
 // The progress PR lands under the destination that shares the tracker's
 // repository and branch: its checks, reviews, landing and method.
 function landProgress(
@@ -199,8 +234,9 @@ function landProgress(
   repo: string,
   progress: NonNullable<Journal["progress"]>,
   number: number,
-  { dest, auto }: { dest: Destination; auto: boolean },
+  { dest, auto, ahead, cover }: Land,
   write: boolean,
+  save: () => void,
 ): {
   state: "review";
   url: string;
@@ -223,10 +259,34 @@ function landProgress(
       wait,
       ...(next ? { next } : {}),
     });
+  const lands = dest.landing !== "human" && auto;
+  // BU7: a progress PR Avoozl no longer lands loses auto-merge.
+  const disarm = () => {
+    if (!progress.armed || !write) return;
+    if (pull.autoMerge && pull.id)
+      try {
+        h.disarmMerge(pull.id);
+      } catch (e) {
+        if (!(e instanceof GitHubHttpError)) throw e;
+        return;
+      }
+    delete progress.armed;
+    save();
+  };
+  // Closing a conflicting PR ends its auto-merge.
   if (pull.mergeable === false) return { ...at("conflict"), conflicted: true };
-  if (pull.failed.length || pull.changes) return at("conflict");
+  if (pull.failed.length || pull.changes) {
+    disarm();
+    return at("conflict");
+  }
   if (pull.behind) {
+    if (!lands || pull.draft) disarm();
     if (pull.pending?.length || !write) return at("base-update");
+    if (ahead)
+      return at(
+        "queued",
+        `Waiting for ${ahead} to land or drop out before updating ${pull.url}.`,
+      );
     try {
       h.updateBranch(repo, number, pull.head);
     } catch (e) {
@@ -238,15 +298,49 @@ function landProgress(
     }
     return at("base-update");
   }
-  if (pull.missing.length) return at("checks");
-  if (pull.draft || !eligible(pull)) return at("human-review");
-  if (dest.landing === "human" || !auto) return at("human-merge");
+  if (pull.missing.length) {
+    // BU6: GitHub merges the up-to-date head once its checks pass.
+    if (!lands || pull.draft || !pull.reviewed || !cover?.()) {
+      disarm();
+      return at("checks");
+    }
+    const on = `GitHub merges ${pull.url} once its checks pass.`;
+    // Auto-merge stays on through GitHub's update of the branch.
+    if (progress.armed && (progress.armed === pull.head || pull.autoMerge)) {
+      if (write && progress.armed !== pull.head) {
+        progress.armed = pull.head;
+        save();
+      }
+      return at("checks", pull.autoMerge ? on : undefined);
+    }
+    if (!write || !pull.id) return at("checks");
+    progress.armed = pull.head;
+    save();
+    try {
+      h.armMerge(dest, pull);
+    } catch (e) {
+      if (!(e instanceof GitHubHttpError)) throw e;
+      delete progress.armed;
+      save();
+      return at("checks", `GitHub refused auto-merge: ${e.message}`);
+    }
+    return at("checks", on);
+  }
+  if (pull.draft || !eligible(pull)) {
+    disarm();
+    return at("human-review");
+  }
+  if (!lands) {
+    disarm();
+    return at("human-merge");
+  }
   if (!write) return at("landing");
   if (!h.strictBase(repo, dest.base))
     return at(
       "configuration",
       "Enable strict, enforced checks before automatic merge.",
     );
+  if (progress.armed === pull.head && pull.autoMerge) return at("landing");
   h.merge(dest, pull);
   return at("landing");
 }

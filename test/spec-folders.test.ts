@@ -268,6 +268,7 @@ test("a move rides the one progress PR", (t) => {
     calls: [string, string, unknown][] = [],
     hub = {
       commit: () => ({ tree: { sha: "base-tree" } }),
+      list: () => [],
       api: (path: string, method: string, body: unknown) => {
         calls.push([path, method, body]);
         return { sha: "0123456789abcdef0123", html_url: "https://pr/1" };
