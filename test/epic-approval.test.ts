@@ -471,6 +471,19 @@ test("an authoring PR waits for a human approval of its head before automatic la
   assert.notEqual(run.phase.kind, "prerequisites");
 });
 
+test("BU6.3: an approved authoring PR waiting only on checks never gets auto-merge, and the pass merges it", () => {
+  const { hub, pr, rows } = authoring();
+  hub.rules = { checks: ["test"], approvals: 1 };
+  hub.reviews = [approve("owner", pr.head)];
+  pr.missing = ["test"];
+  assert.equal(rows().write.phase.kind, "checks");
+  assert.equal(pr.merged, null);
+  pr.missing = [];
+  assert.equal(rows().write.phase.kind, "landing");
+  assert.equal(pr.merged, now);
+  assert.deepEqual(hub.autoMerges, []);
+});
+
 test("an authoring PR merged by a person verifies, and one merged by the runner without approval is a conflict", () => {
   const merge = (pr: PullFact, login: string) =>
     Object.assign(pr, {
