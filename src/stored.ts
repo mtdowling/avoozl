@@ -75,6 +75,7 @@ export const taskShape: Shape = {
       title: "drop",
       acceptance: "drop",
       feedback: "drop",
+      commentRule: "drop",
       spec: "id",
       authors: ["id"],
       tracking: "id",
@@ -127,6 +128,7 @@ export const taskShape: Shape = {
   humanMs: "number",
   incidents: any({ since: "time", published: "time" }),
   finished: evidence,
+  handled: any("number"),
 };
 // IS3.1: a claim or release comment holds a generation, IDs and a commit.
 export const claimShape: Shape = {
@@ -141,7 +143,7 @@ export const epicShape: Shape = {
   version: "number",
   epic: "id",
   tracking: "id",
-  specIssues: any({ number: "number", intent: "time" }),
+  specIssues: any({ number: "number", intent: "time", handled: "number" }),
   tasks: any(taskShape),
   progress: { branch: "id", head: "id", requested: "boolean" },
   activatedAt: "time",

@@ -1,0 +1,137 @@
+import { BOT_LINE } from "./github-api.ts";
+import type { GitHub } from "./github.ts";
+import type { Leaf } from "./plan.ts";
+
+export interface ThreadComment {
+  id: number;
+  body: string;
+  user: { login: string } | null;
+}
+/** CS1: a counted command that names a worker task of the thread's spec. */
+export interface Command {
+  word: "steer" | "stop" | "resume";
+  task: string;
+  author: string;
+  id: number;
+  url: string;
+}
+/** CS2.5: every assignment and repair round carries this rule. */
+export const commentRule =
+  "Never start a PR or issue comment with /avoozl. Only a person posts Avoozl commands.";
+const words = ["steer", "stop", "resume"] as const;
+
+/** CS1.2: the trimmed first line, when it starts with `/avoozl` and a space or its end. */
+export function commandLine(body: string) {
+  const line = body.split(/\r?\n/, 1)[0].trim();
+  return /^\/avoozl(?:\s|$)/.test(line) ? line : undefined;
+}
+
+/**
+ * CS1.3-CS1.5, CS4.1: the command a line names, or why Avoozl refuses it.
+ * `tasks` are the tasks of the spec that owns the thread.
+ */
+export function parseCommand(body: string, tasks: Leaf[], spec: string) {
+  const line = commandLine(body)!,
+    [, word, id, ...extra] = line.split(/\s+/);
+  const refuse = (refusal: string) => ({ line, refusal });
+  if (!word) return refuse("It names no command word.");
+  if (!(words as readonly string[]).includes(word))
+    return refuse(`\`${word}\` is not a command. Use steer, stop or resume.`);
+  if (!id) return refuse("It names no task.");
+  if (extra.length) return refuse("It has words after the task ID.");
+  if (
+    word === "steer" &&
+    !body
+      .split(/\r?\n/)
+      .slice(1)
+      .some((l) => l.trim())
+  )
+    return refuse("A steer needs input on the lines after the command.");
+  const task = tasks.find(
+    (t) => !t.manual && !t.linked && (t.key === id || t.id === id),
+  );
+  if (!task) return refuse(`\`${id}\` is not a worker task of \`${spec}\`.`);
+  return {
+    line,
+    word: word as Command["word"],
+    task: task.id,
+    refusal: undefined,
+  };
+}
+
+const refusedMark = (id: number) => `<!-- avoozl:refused ${id} -->`;
+
+export interface Thread {
+  /** The repository that holds the thread: the tracker or a destination. */
+  repo: string;
+  /** The spec issue or task PR number. */
+  number: number;
+  /** The thread's GitHub URL, which comment links extend. */
+  url: string;
+  spec: string;
+  tasks: Leaf[];
+}
+
+/**
+ * CS2, CS3, CS4: handles each comment above `mark` once, in ID order. A
+ * counted command comes back for the pass to act on. A refused one gets one
+ * reply in the thread. Returns the new mark, which the caller stores in the
+ * state comment.
+ */
+export function handleThread(
+  hub: GitHub,
+  thread: Thread,
+  comments: ThreadComment[],
+  mark: number | undefined,
+  o: {
+    runner: string;
+    writer: (repo: string, login: string) => boolean;
+    landed: (task: string) => boolean;
+  },
+) {
+  const commands: Command[] = [],
+    replies: string[] = [];
+  let top = mark ?? 0;
+  const fresh = comments
+    .filter((c) => c.id > (mark ?? 0))
+    .sort((a, b) => a.id - b.id);
+  for (const c of fresh) {
+    top = Math.max(top, c.id);
+    const login = c.user?.login;
+    if (
+      !login ||
+      c.body.startsWith(BOT_LINE) ||
+      c.body.includes("<!-- avoozl") ||
+      !commandLine(c.body) ||
+      login.toLowerCase() === o.runner.toLowerCase() ||
+      !o.writer(thread.repo, login)
+    )
+      continue;
+    const url = `${thread.url}#issuecomment-${c.id}`,
+      parsed = parseCommand(c.body, thread.tasks, thread.spec);
+    let refusal = parsed.refusal;
+    if (parsed.refusal === undefined) {
+      const { word, task } = parsed;
+      // CS4.2: a landed task takes no steer or stop.
+      if (word === "resume" || !o.landed(task)) {
+        commands.push({ word, task, author: login, id: c.id, url });
+        continue;
+      }
+      refusal = `\`${task}\` already landed.`;
+    }
+    // A reply posted by a pass whose state edit was lost isn't posted again.
+    if (comments.some((r) => r.body.includes(refusedMark(c.id)))) continue;
+    hub.api(`repos/${thread.repo}/issues/${thread.number}/comments`, "POST", {
+      body: [
+        `Avoozl refused this command. ${refusal}`,
+        "",
+        `> ${parsed.line}`,
+        "",
+        url,
+        refusedMark(c.id),
+      ].join("\n"),
+    });
+    replies.push(url);
+  }
+  return { mark: top || undefined, commands, replies };
+}
