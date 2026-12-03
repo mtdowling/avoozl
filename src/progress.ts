@@ -3,22 +3,34 @@ import type { Journal } from "./state.ts";
 import type { Plan } from "./plan.ts";
 import { linkedReader } from "./spec/order.ts";
 import { parseSpec } from "./spec/parse.ts";
-import type { SpecFolder } from "./spec/folders.ts";
+import { placeFor, type SpecFolder } from "./spec/folders.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
+// One tree entry of a progress change: new text, an existing blob kept
+// byte for byte, or a deletion (`sha: null`).
 export interface Edit {
   path: string;
-  content: string;
   mode: string;
+  content?: string;
+  sha?: string | null;
 }
+export interface Blob {
+  path: string;
+  mode: string;
+  sha: string;
+}
+// Tick the boxes of `completed` tasks, and move each spec whose ticks or
+// category select another folder (SF4). `tree` lists the blobs at a path or
+// under it. Moves ride a change that ticks a box; alone they open nothing.
 export function checkboxEdits(
   folders: Map<string, SpecFolder>,
   plan: Plan,
   completed: Set<string>,
   prefix: string,
-  mode: (path: string) => string,
+  tree: (path: string) => Blob[],
 ): Edit[] {
   const links = linkedReader([...folders.values()]),
     edits: Edit[] = [];
+  let ticked = false;
   for (const name of plan.specs) {
     const f = folders.get(name);
     if (!f) continue;
@@ -53,17 +65,36 @@ export function checkboxEdits(
       rows[item.line - 1] = old.replace(/^(\s*[-*+] \[)[ ~-]\]/, "$1x]");
       changed ||= old !== rows[item.line - 1];
     }
-    if (changed) {
-      const path = [
+    ticked ||= changed;
+    const files = { ...f.files, [taskFile.file]: rows.join("\n") },
+      { items: after, category } = parseSpec({ ...f, files, linked: links }),
+      from = f.places?.[0],
+      to = placeFor(f, category, after),
+      at = (place: string) => `${prefix}/${place.replace(/\/$/, "")}`,
+      path = [
         prefix,
         ...(f.dir ? [f.dir] : []),
         ...(f.flat ? [] : [name]),
         taskFile.file,
       ].join("/");
-      edits.push({ path, content: rows.join("\n"), mode: mode(path) });
-    }
+    if (from && to && from !== to)
+      for (const blob of tree(at(from))) {
+        const moved = at(to) + blob.path.slice(at(from).length);
+        edits.push(
+          { path: blob.path, mode: blob.mode, sha: null },
+          changed && blob.path === path
+            ? { path: moved, mode: blob.mode, content: files[taskFile.file] }
+            : { path: moved, mode: blob.mode, sha: blob.sha },
+        );
+      }
+    else if (changed)
+      edits.push({
+        path,
+        content: files[taskFile.file],
+        mode: tree(path)[0].mode,
+      });
   }
-  return edits;
+  return ticked ? edits : [];
 }
 export function progressPR(
   h: GitHub,
