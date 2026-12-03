@@ -1,11 +1,17 @@
-import type { HostResult } from "../src/host.ts";
+import { externalWorker, type HostResult } from "../src/host.ts";
 import { integrate } from "../src/integration.ts";
 import { checkboxEdits } from "../src/progress.ts";
-import type { Evidence } from "../src/state.ts";
+import type { Assignment, Evidence } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { GitHub, type PullFact } from "../src/github.ts";
@@ -191,6 +197,10 @@ class Forge extends GitHub {
   }
   override writer() {
     return true;
+  }
+  files = new Map<string, string>();
+  override file(_repo: string, path: string) {
+    return this.files.get(path) ?? null;
   }
   override trackingIssue(_repo: string, marker: string, known?: number) {
     return structuredClone(
@@ -1229,8 +1239,10 @@ test("a head verifies only when its checks and every lens status succeed, and a 
   hub.compare = () => true;
   const read = () => hub.observe(dest, "work", "start")!;
   assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
+  assert.deepEqual(read().pendingSince, {});
   lens.correctness = "pending";
   assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
+  assert.deepEqual(read().pendingSince, { "avoozl/lens/correctness": now });
   lens.correctness = "success";
   assert.deepEqual(read().missing, []);
   assert.deepEqual(
@@ -1275,6 +1287,128 @@ test("a failed lens sends the task to repair with the review link", () => {
   assert.equal(row.phase.kind, "repair");
   assert.match(row.phase.next, /avoozl\/lens\/correctness/);
   assert.deepEqual(received, [[source]]);
+});
+function lensSetup() {
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    lenses: { correctness: "review/correctness.md" },
+    repositories: {
+      sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+    },
+  };
+  hub.files.set("review/correctness.md", "Check the mapping is correct.\n");
+  return { c, hub };
+}
+const lensCheck = "avoozl/lens/correctness";
+test("advance requests a lens review once the other checks pass, never for a draft, and holds a pending lens for 30 minutes", () => {
+  const { c, hub } = lensSetup();
+  runPass(c, true);
+  const reviews = () =>
+    runPass(c, true).reviews.filter((r) => r.task === "design");
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { missing: ["test", lensCheck] }),
+  );
+  assert.deepEqual(reviews(), []);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { missing: [lensCheck], draft: true }),
+  );
+  assert.deepEqual(reviews(), []);
+  hub.pulls.set(branch("design"), pull("design", { missing: [lensCheck] }));
+  const entry = {
+    id: "design/correctness/head-design",
+    task: "design",
+    lens: "correctness",
+    brief: "Check the mapping is correct.\n",
+    pullUrl: "https://example.invalid/pull/11",
+    head: "head-design",
+    writer: { login: "driver", session: "one" },
+  };
+  assert.deepEqual(reviews(), [entry]);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      missing: [lensCheck],
+      pendingSince: { [lensCheck]: atMinute(-29) },
+    }),
+  );
+  assert.deepEqual(reviews(), []);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      missing: [lensCheck],
+      pendingSince: { [lensCheck]: atMinute(-30) },
+    }),
+  );
+  assert.deepEqual(reviews(), [entry]);
+  hub.files.clear();
+  const row = runPass(c, true).rows.find((r) => r.task === "design")!;
+  assert.equal(row.phase.kind, "configuration");
+  assert.match(row.phase.next, /review\/correctness\.md/);
+});
+test("an external runner receives each lens review once per 30 minutes", () => {
+  const { c, hub } = lensSetup();
+  const received: { operation: string; review?: unknown }[] = [];
+  delete c.session;
+  c.worker = {
+    call(operation, _assignment, _run, _feedback, review) {
+      received.push({ operation, review });
+      return { state: "accepted", id: "original" };
+    },
+  };
+  runPass(c, true);
+  hub.pulls.set(branch("design"), pull("design", { missing: [lensCheck] }));
+  const first = runPass(c, true);
+  const sent = received.filter((r) => r.operation === "review");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].review, first.reviews[0]);
+  assert.deepEqual(first.reviews[0].writer, {
+    login: "driver",
+    session: "original",
+  });
+  assert.equal(runPass(c, true).reviews.length, 1);
+  assert.equal(received.filter((r) => r.operation === "review").length, 1);
+  c.now = atMinute(30);
+  runPass(c, true);
+  assert.equal(received.filter((r) => r.operation === "review").length, 2);
+});
+test("the external runner passes a lens review in its request", {
+  skip: process.platform === "win32",
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), "avoozl-runner-")),
+    input = join(dir, "input.json"),
+    script = join(dir, "runner");
+  try {
+    writeFileSync(
+      script,
+      `#!/bin/sh\ncat > '${input}'\necho '{"state":"accepted","id":"r1"}'\n`,
+      { mode: 0o755 },
+    );
+    const review = {
+      id: "t/l/h",
+      task: "t",
+      lens: "l",
+      brief: "b",
+      pullUrl: "u",
+      head: "h",
+      writer: {},
+    };
+    const reply = externalWorker(script).call(
+      "review",
+      { task: "t" } as Assignment,
+      "run",
+      undefined,
+      review,
+    );
+    assert.equal(reply.state, "accepted");
+    const sent = JSON.parse(readFileSync(input, "utf8"));
+    assert.equal(sent.operation, "review");
+    assert.deepEqual(sent.review, review);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 test("a planned spec may be written by an earlier task, and executing a linked child alone cannot bypass the parent", () => {
   const parent = {

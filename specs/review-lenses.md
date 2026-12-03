@@ -90,7 +90,7 @@ human review in `reviews`.
   - A task verifies only when `test` and both lens statuses succeed.
   - A task-level list replaces the destination's.
   - A `failure` lens status sends the task to `repair` with the review link.
-- [ ] `lens-requests` Return lens review requests from advance [RL2.1, RL2.2, RL2.3, RL2.4]
+- [x] `lens-requests` Return lens review requests from advance [RL2.1, RL2.2, RL2.3, RL2.4]
   - Entries appear once the other checks pass, and never for a draft.
   - A pending status suppresses its entry for 30 minutes.
   - An external runner receives `review` with the entry.
