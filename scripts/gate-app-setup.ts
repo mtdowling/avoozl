@@ -62,7 +62,11 @@ export function page(m: ReturnType<typeof manifest>, state: string) {
 `;
 }
 
-function gh(args: string[], options: { input?: string; stdin?: number } = {}) {
+type Options = { input?: string; stdin?: number };
+/** Runs gh with `args` and returns its output; tests pass a fake. */
+export type Run = (args: string[], options?: Options) => string;
+
+function run(args: string[], options: Options = {}) {
   return execFileSync("gh", args, {
     encoding: "utf8",
     input: options.input,
@@ -70,8 +74,16 @@ function gh(args: string[], options: { input?: string; stdin?: number } = {}) {
   });
 }
 
+function announce(url: string) {
+  console.log(`Open ${url} and click Create GitHub App.`);
+  if (process.platform === "darwin")
+    try {
+      execFileSync("open", [url]);
+    } catch {}
+}
+
 /** Waits on 127.0.0.1 for GitHub's redirect and returns its code. */
-function created(repo: string): Promise<string> {
+export function created(repo: string, show = announce): Promise<string> {
   const state = randomBytes(16).toString("hex");
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
@@ -104,12 +116,7 @@ function created(repo: string): Promise<string> {
     // Loopback only: the page and the redirect never leave this machine.
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address() as { port: number };
-      const url = `http://127.0.0.1:${port}/`;
-      console.log(`Open ${url} and click Create GitHub App.`);
-      if (process.platform === "darwin")
-        try {
-          execFileSync("open", [url]);
-        } catch {}
+      show(`http://127.0.0.1:${port}/`);
     });
     server.on("error", reject);
   });
@@ -121,7 +128,19 @@ async function main() {
   });
   const repo = values.repo!;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw Error("Give --repo OWNER/REPO.");
-  const code = await created(repo);
+  store(repo, await created(repo));
+}
+
+/**
+ * Exchanges the manifest code, then stores the App's ID and key. Tests pass
+ * a fake `gh` and `log`.
+ */
+export function store(
+  repo: string,
+  code: string,
+  gh: Run = run,
+  log = console.log,
+) {
   // GP6.2: the conversion's reply holds the key; nothing of it is printed.
   const app = JSON.parse(
     gh(["api", "-X", "POST", `/app-manifests/${code}/conversions`]),
@@ -188,10 +207,10 @@ async function main() {
     "--repo",
     repo,
   ]);
-  console.log(
+  log(
     `Created the App ${app.slug} (ID ${app.id}), the ${ENVIRONMENT} environment for main, its AVOOZL_APP_KEY secret and the AVOOZL_APP_ID variable.`,
   );
-  console.log(
+  log(
     `Install it on ${repo}: https://github.com/apps/${app.slug}/installations/new`,
   );
 }
