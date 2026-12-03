@@ -309,26 +309,35 @@ class Checks extends GitHub {
   app = 999;
   creator = "mallory";
 }
-test("a check counts only from the App or creator the policy names", () => {
-  const d: Destination = policy({
+const sourced = (checkSources: Destination["checkSources"]) =>
+  policy({
     specsBranch: "main",
     repositories: {
       sdk: {
         repository: slug,
         base: "main",
         checks: ["test", "ci/x"],
-        checkSources: { test: { app: 15368 }, "ci/x": { creator: "Ci-Bot" } },
+        checkSources,
       },
     },
   }).repositories.sdk;
+test("GP4.1: a check counts only from the App or creator the policy names", () => {
+  const d = sourced({ test: { app: 15368 }, "ci/x": { creator: "Ci-Bot" } });
   const hub = new Checks();
   assert.deepEqual(hub.checks(d, "h", "", null).missing, ["test", "ci/x"]);
   hub.app = 15368;
   hub.creator = "ci-bot";
   assert.deepEqual(hub.checks(d, "h", "", null).missing, []);
-  const { checkSources, ...open } = d;
-  assert.ok(checkSources);
-  assert.deepEqual(new Checks().checks(open, "h", "", null).missing, []);
+  // A creator entry doesn't admit a check run, and an App entry doesn't
+  // admit a commit status, even from the named producer.
+  const swapped = sourced({
+    test: { creator: "ci-bot" },
+    "ci/x": { app: 15368 },
+  });
+  assert.deepEqual(hub.checks(swapped, "h", "", null).missing, [
+    "test",
+    "ci/x",
+  ]);
   assert.throws(
     () =>
       policy({
@@ -346,7 +355,30 @@ test("a check counts only from the App or creator the policy names", () => {
   );
 });
 
-test("adding check sources keeps an open claim", () => {
+test("GP4.2: a check with no entry counts from any producer", () => {
+  const hub = new Checks();
+  assert.deepEqual(hub.checks(sourced(undefined), "h", "", null).missing, []);
+  // An entry for one check leaves the other open to any producer.
+  assert.deepEqual(
+    hub.checks(sourced({ test: { app: 15368 } }), "h", "", null).missing,
+    ["test"],
+  );
+});
+
+test("GP4.3: this repo's sources name the GitHub Actions App its ruleset requires", () => {
+  const toolkit = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL("../.github/avoozl-toolkit.json", import.meta.url)),
+      "utf8",
+    ),
+  );
+  const d = policy({ specsBranch: "main", ...toolkit }).repositories.self;
+  assert.ok(d.checkSources);
+  for (const name of d.checks)
+    assert.deepEqual(d.checkSources[name], { app: 15368 }, name);
+});
+
+test("GP4.2: adding check sources keeps an open claim", () => {
   const { c, hub } = green();
   hub.strictBase = () => false;
   runPass(c, true);
