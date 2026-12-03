@@ -77,10 +77,25 @@ may include `run`, the ID returned on acceptance.
   its ID has yet to reach Avoozl. Report the current wait or destination PR.
 - `repair` updates the existing PR and run. `feedback` carries the failed
   `head`, the `finding` and the repair `attempt` ID. Each entry in
-  `feedback.sources` gives the `kind` (`check` or `review`), `name`,
-  affected `head` and GitHub `url`. Reviews with inline comments also
-  carry their discussion URLs in `comments`. A review can refer to an
+  `feedback.sources` gives the `kind` (`check`, `review` or `conflict`),
+  `name`, affected `head` and GitHub `url`. Reviews with inline comments
+  also carry their discussion URLs in `comments`. A review can refer to an
   earlier commit. Keep the assignment, run and PR when applying a repair.
+- A `repair` whose source `kind` is `conflict` is a
+  [conflict round](github-workflow.md#update-a-pr-behind-its-base). Its
+  `name` is the base branch, `head` the PR head, `base` the base head that
+  doesn't merge cleanly, `paths` the files both sides changed and `url`
+  the PR. `feedback.finding` holds the brief. Have the run merge the base
+  into the existing branch, resolve each clear-cut conflict, run the
+  checks and push without force. It then posts one PR comment from the
+  writer's login that names each resolved path and says how it resolved
+  it, including any base line it dropped and why. Avoozl lands the head
+  only after that comment. When a path needs a choice between outcomes,
+  push nothing and have `lookup` return `wait: "human"` with a `detail`
+  naming the paths. Avoozl then shows a `conflict` row for the owner.
+  Reply `not-started` when the run is gone. Avoozl then dispatches the
+  round as a new assignment on the same branch, with `existingHead` set to
+  the PR head.
 - `publish-branch` and `open-pull` perform the requested publication step
   for the bound run. Report the destination PR when available.
 - `review` asks for one [lens review](github-workflow.md#review-with-lenses)
