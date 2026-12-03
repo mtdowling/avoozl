@@ -140,7 +140,7 @@ beyond what a failed check needs.
     blocked otherwise, and to comment how each path was resolved.
   - A task whose run is gone gets a new assignment on the same branch.
   - A second pass on the same heads sends no second round.
-- [ ] `bu-check` Land a resolved head only with its checks and comment [BU3.1, BU3.2, BU3.3, BU3.4] (§D2)
+- [x] `bu-check` Land a resolved head only with its checks and comment [BU3.1, BU3.2, BU3.3, BU3.4] (§D2)
   - A resolved head with passing checks and a resolution comment lands.
   - A head missing the given base head, or with no resolution comment from
     the worker after the push, doesn't land and shows `conflict`.
