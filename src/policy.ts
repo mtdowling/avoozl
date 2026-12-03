@@ -12,6 +12,12 @@ export interface Destination {
   shareTaskText: boolean;
   publishedHeads: string[];
   publication: "human" | "auto";
+  /**
+   * IS8.1: the task branch template, using `{spec}`, `{task}` and
+   * `{login}`. Omitted means `avoozl/{spec}/{task}`.
+   * shortcut: is-branch adds its validation and assignment expansion.
+   */
+  branch?: string;
 }
 export interface Policy {
   progress: "worker" | "pull";
@@ -118,6 +124,7 @@ function destination(v: Record<string, unknown>): Destination {
     reviews,
     landing,
     method,
+    ...(typeof v.branch === "string" ? { branch: v.branch } : {}),
   };
 }
 export function policy(input: unknown): Policy {

@@ -67,9 +67,11 @@ export interface LensReview {
 }
 export interface Attempt {
   assignment: Assignment;
-  session: string;
+  /** An adopted PR's claim has no session (IS6.2). */
+  session?: string;
   actor?: string;
-  host: "local" | "remote";
+  /** `adopted`: a PR Avoozl found on the task's branch, owned by its author. */
+  host: "local" | "remote" | "adopted";
   leaseSha?: string;
   /** IS4: the ID of the claim comment that holds this attempt's task. */
   claim?: number;
