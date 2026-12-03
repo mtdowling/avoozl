@@ -29,7 +29,7 @@ measure.
 ## Poll PR and issue activity
 
 Run `avoozl activity` once per watched repository on each sweep. Pass its
-open PR numbers and the spec and task issue numbers from `trackingIssues`.
+open PR numbers and the spec issue numbers from `trackingIssues`.
 
 ```sh
 avoozl activity --repo example/sdk --issue 7 --pr 18 --json
@@ -68,8 +68,8 @@ accepted dispatch can reply immediately with the durable run ID.
 The request contains `version` (currently `1`), `operation` and
 `assignment`. The assignment identifies the epic, task, acceptance criteria,
 approved spec commit (`approval.sha`), prerequisite artifacts, destination,
-claim branch, lease, start commit and stable `attempt` ID. Later requests
-may include `run`, the ID returned on acceptance.
+task `branch`, claim `generation`, start commit and stable `attempt` ID.
+Later requests may include `run`, the ID returned on acceptance.
 
 - `dispatch` starts or finds one run for `assignment.attempt`. Retain that
   mapping so the next pass can recover a lost reply.

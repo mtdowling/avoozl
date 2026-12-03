@@ -1,11 +1,13 @@
 # Task format
 
 A spec describes an outcome and the evidence the team will accept for each
-step. With `specsPath` set to `specs`, save this example as `specs/mapping.md`.
+step. With `specsPath` set to `specs`, save this example as
+`specs/todo/sdk/mapping.md`.
 
 ```markdown
 ---
 repo: sdk
+category: SDK
 ---
 
 # Union mapping
@@ -44,7 +46,42 @@ defines what proves a landing or a human sign-off.
   starting with a letter or digit. Use it as the CLI argument.
 - Use `<name>.md` with a `## Tasks` section, or a `<name>/` folder. A
   folder SHALL have one task list, either `tasks.md` or a Markdown file
-  with `## Tasks`. A flat file and folder cannot share a spec name.
+  with `## Tasks`.
+- Give each spec a `category` in its front matter. Avoozl refuses a spec
+  without one and reports `spec.category-missing`.
+- Put each spec two folders below the specs folder, at
+  `<state>/<category>/<name>.md` or `<state>/<category>/<name>/`. The
+  state is `done` when every box in the spec is ticked, and `todo`
+  otherwise. The category folder is the `category` in lower case, with
+  each run of other characters replaced by `-` and no `-` at either end.
+  `category: Release Notes` goes in `release-notes/`.
+- Write a new spec under `todo/<category>/`. A spec keeps its file or
+  folder name in every folder, so issues, branches and claims name it the
+  same way after it moves.
+- Avoozl still reads a spec in another place, such as directly in the
+  specs folder or in the wrong state or category. `avoozl validate`
+  reports `spec.misplaced` with the path it expects. Two specs with one
+  name anywhere under the specs folder report `spec.duplicate`.
+
+```text
+specs/
+  todo/
+    sdk/
+      mapping.md
+      runtime/
+        requirements.md
+        design.md
+        tasks.md
+  done/
+    sdk/
+      union-errors.md
+```
+
+Avoozl moves a spec between the state folders as its boxes change, in the
+change that records progress. See
+[Verify a landing](github-workflow.md#verify-a-landing). A commit that only
+moves a spec's files, with every byte unchanged, keeps its approval, its
+landed tasks and its claims.
 
 ## Tasks and order
 
@@ -121,10 +158,11 @@ checkout, `specs.path` in `.avoozl.json` can select it. The default is
 `.kiro/specs`. The examples here set it to `specs`.
 
 Avoozl accepts `repo` and `category` in front matter at the start of the
-task file. `category` is descriptive. `repo` selects a destination key in
-the tracker policy and can be omitted for a single destination. When a
-parent task writes a child spec, choose a destination whose repository
-is the tracker and whose base is the tracker's `specsBranch`. That puts
+task file. `category` selects the spec's folder. `repo` selects a
+destination key in the tracker policy and can be omitted for a single
+destination. When a parent task writes a child spec, choose a destination
+whose repository is the tracker and whose base is the tracker's
+`specsBranch`. That puts
 the new spec on the branch Avoozl reads for approval. In the example,
 the SDK repo can hold the specs and compatibility test while the child
 selects the runtime repo.
