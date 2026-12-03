@@ -154,6 +154,12 @@ An open spec PR that falls behind or conflicts gets no row at all.
    one open PR from an `avoozl-progress/<epic>/` branch targets the base,
    a pass MUST treat that PR as the epic's progress PR. The closed PR MUST
    NOT hold a wait, and the pass MUST NOT open another.
+6. When a claim branch's task PR closed unmerged, a pass MUST look for a
+   PR into the base from `<claim branch>-<n>` whose head extends the
+   claim's start. A merged one MUST count as the task's landing, verified
+   like any merged task PR. Otherwise one open one MUST be the task's PR
+   and get updates and auto-merge. Two or more MUST leave the task in
+   `conflict`, naming them, and a PR from an earlier claim MUST NOT count.
 
 ## Design
 
@@ -229,6 +235,10 @@ The driver rebuilds a conflicting progress PR on a new branch and closes
 the old one. The pass then follows the open PR from the epic's progress
 branches, so the rebuilt PR gets updates and auto-merge like any progress
 PR.
+
+A conflicting task PR gets the same rebuild, on `<claim branch>-2`, `-3`
+and so on. The pass probes those branches in order, stopping at the
+first with no PR, and keeps only PRs that build on the claim's start.
 
 ## Tasks
 

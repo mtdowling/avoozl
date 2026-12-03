@@ -694,6 +694,93 @@ test("a re-claimed task ignores the earlier claim's merged PR on the same branch
   assert.equal(found.pullUrl, `https://github.com/${slug}/pull/11`);
 });
 
+test("a closed task PR follows its rebuild on a -n branch from the same claim", () => {
+  const closed = pull("design", { open: false, head: "closed-head" }),
+    numbered = (n: number, over: Partial<PullFact> = {}) =>
+      pull("design", {
+        number: n,
+        url: `https://github.com/${slug}/pull/${n}`,
+        head: `rebuilt-${n}`,
+        ...over,
+      });
+  // With no rebuild the closed PR stays a conflict.
+  {
+    const { c, hub } = setup();
+    const a = runPass(c, true).assignments[0];
+    hub.pulls.set(a.branch, closed);
+    hub.pulls.set(`${a.branch}-2`, numbered(12, { open: false }));
+    const row = runPass(c, true).rows[0];
+    assert.equal(row.phase.kind, "conflict");
+    assert.equal(row.phase.next, "Inspect the closed, unmerged PR.");
+  }
+  // One open rebuild is the task's PR; a second leaves the task in conflict.
+  {
+    const { c, hub } = setup();
+    const a = runPass(c, true).assignments[0];
+    hub.pulls.set(a.branch, closed);
+    hub.pulls.set(`${a.branch}-2`, numbered(12, { open: false }));
+    hub.pulls.set(`${a.branch}-3`, numbered(13));
+    const row = runPass(c, true).rows[0];
+    assert.notEqual(row.phase.kind, "conflict");
+    assert.equal(row.phase.head, "rebuilt-13");
+    assert.equal(row.pullUrl, `https://github.com/${slug}/pull/13`);
+    hub.pulls.set(`${a.branch}-4`, numbered(14));
+    const two = runPass(c, true).rows[0];
+    assert.equal(two.phase.kind, "conflict");
+    assert.match(two.phase.next, /pull\/13 and .*pull\/14 each rebuild/);
+  }
+  // A rebuild that doesn't extend the claim's start is an earlier claim's.
+  {
+    const { c, hub } = setup();
+    const a = runPass(c, true).assignments[0];
+    hub.pulls.set(a.branch, closed);
+    hub.pulls.set(`${a.branch}-2`, numbered(12));
+    hub.unrelated.add("rebuilt-12");
+    const row = runPass(c, true).rows[0];
+    assert.equal(row.phase.kind, "conflict");
+    assert.equal(row.phase.next, "Inspect the closed, unmerged PR.");
+  }
+  // A merged rebuild lands the task, even beside an open one.
+  {
+    const { c, hub } = setup();
+    c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+    runPass(c, true);
+    hub.pulls.set(branch("design"), closed);
+    hub.pulls.set(`${branch("design")}-2`, numbered(12));
+    hub.pulls.set(`${branch("design")}-3`, landedPull({ number: 13 }));
+    assertLanded(c);
+  }
+});
+
+test("GitHub.rebuilds probes -n branches up to the first without a PR", () => {
+  const dest = target(settings, "design", "sdk");
+  const pr = (ref: string, state: string, merged: boolean) => ({
+    number: 1,
+    state,
+    merged_at: merged ? now : null,
+    head: { ref, sha: "h", repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+  });
+  const seen: string[] = [];
+  class Api extends GitHub {
+    override list<T>(endpoint: string): T[] {
+      const ref = decodeURIComponent(endpoint.split("head=")[1]).split(
+        /[:&]/,
+      )[1];
+      seen.push(ref);
+      const rows: Record<string, ReturnType<typeof pr>[]> = {
+        "task-2": [pr("task-2", "closed", false)],
+        "task-3": [pr("task-3", "closed", true)],
+        "task-4": [pr("task-4", "open", false)],
+        "task-6": [pr("task-6", "open", false)],
+      };
+      return (rows[ref] ?? []) as T[];
+    }
+  }
+  assert.deepEqual(new Api().rebuilds(dest, "task"), ["task-3", "task-4"]);
+  assert.deepEqual(seen, ["task-2", "task-3", "task-4", "task-5"]);
+});
+
 test("GitHub.observe skips a PR on the branch whose head does not extend the claim start", () => {
   const dest = target(settings, "design", "sdk");
   const pr = (number: number, sha: string, merged: boolean) => ({

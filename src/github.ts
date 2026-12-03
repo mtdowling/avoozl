@@ -556,6 +556,33 @@ export class GitHub extends GitHubApi {
     }
     return { runs, statuses, sources, checkEvidence, missing, failed };
   }
+  /**
+   * BU8.6: branches `<branch>-2`, `<branch>-3` and on whose PR into the
+   * destination base is open or merged, for a claim branch whose PR closed
+   * unmerged. Probing stops at the first suffix with no PR.
+   */
+  rebuilds(d: Destination, branch: string) {
+    const repo = d.repository,
+      owner = repo.split("/")[0],
+      found: string[] = [];
+    // shortcut: probes at most up to `-9`, one list call each; read matching
+    // PRs another way if rebuilds ever chain longer.
+    for (let n = 2; n < 10; n++) {
+      const ref = `${branch}-${n}`,
+        rows = this.list<Pull>(
+          `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${ref}`)}&base=${encodeURIComponent(d.base)}`,
+        ).filter(
+          (p) =>
+            p.head.ref === ref &&
+            p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+            p.base.ref === d.base &&
+            p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
+        );
+      if (!rows.length) break;
+      if (rows.some((p) => p.state === "open" || p.merged_at)) found.push(ref);
+    }
+    return found;
+  }
   observe(
     d: Destination,
     branch: string,
