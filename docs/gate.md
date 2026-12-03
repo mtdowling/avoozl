@@ -97,6 +97,37 @@ run checks the current PR and base again. Merge-method destinations and
 PRs published from forks keep their driver updates. Removing the alias
 returns the base to the driver.
 
+## Open spec issues
+
+Avoozl finds spec issues by their `avoozl:spec` label, reading every page
+of the tracker's issues list. Before upgrading a tracker, create the label
+and add it to the spec issues it already has:
+
+```sh
+node scripts/label-spec-issues.ts OWNER/REPO
+```
+
+A pass refuses to open a spec issue until the label exists.
+
+To have the workflow open them, grant the installed App **Issues** read
+and write access and approve the installation change. Then add the App's
+bot login and the opt-in to the tracker's `.github/avoozl-toolkit.json`:
+
+```json
+{
+  "gateApp": "avoozl-gate[bot]",
+  "workflowSpecIssues": true
+}
+```
+
+Each run in the tracker then opens `Run spec NAME` for every approved spec
+with an unticked task and no labeled issue carrying its marker, with the
+label and an unticked checklist. A second run finds the issue and opens
+none. The pass stops opening spec issues, trusts issues the App opened,
+and stays the only writer of their bodies: it ticks a box only for a
+verified landing and closes the issue as before. The workflow never edits
+or closes one. Removing `workflowSpecIssues` returns opening to the pass.
+
 ## Answer commands and stops
 
 The workflow answers `/avoozl` commands and removes a non-writer's

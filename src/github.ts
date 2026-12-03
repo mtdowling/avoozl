@@ -18,6 +18,8 @@ import {
   type PullNode,
   type PullPage,
 } from "./pull-batch.ts";
+/** GP9.2: the label every spec issue carries, so one list finds them all. */
+export const specLabel = "avoozl:spec";
 /** GP1.1: the gate's commit status context, as `GATE` in gate.ts. */
 const GATE = "avoozl/gate";
 export interface Commit {
@@ -289,6 +291,14 @@ export class GitHub extends GitHubApi {
         this.writer(repo, e.actor.login),
     );
   }
+  /** GP9.2: the gate App's bot login, whose spec issues count as a writer's. */
+  gateApp?: string;
+  /** GP9.2: every issue labeled `avoozl:spec`, oldest first, without PRs. */
+  specIssues(repo: string) {
+    return this.list<Issue>(
+      `repos/${repo}/issues?labels=${encodeURIComponent(specLabel)}&state=all&sort=created&direction=asc`,
+    ).filter((i) => !i.pull_request);
+  }
   trackingIssue(
     repo: string,
     marker: string,
@@ -297,37 +307,31 @@ export class GitHub extends GitHubApi {
     const trusted = (i: Issue) =>
       !i.pull_request &&
       i.body?.split(/\r?\n/).includes(marker) &&
-      this.writer(repo, i.user.login);
+      (i.user.login === this.gateApp || this.writer(repo, i.user.login));
     if (known) {
       const issue = this.api<Issue>(`repos/${repo}/issues/${known}`);
       if (!trusted(issue))
         throw Error(`Tracking marker or author changed on issue #${known}.`);
       return issue;
     }
-    const key = marker.slice(5, -4),
-      query = encodeURIComponent(`repo:${repo} is:issue in:body "${key}"`),
-      endpoint = `search/issues?q=${query}&sort=created&order=asc&per_page=100`;
-    for (let page = 1; page <= 10; page++) {
-      const result = this.api<{
-        items: Issue[];
-        incomplete_results: boolean;
-        total_count: number;
-      }>(`${endpoint}&page=${page}`);
-      const match = result.items.find(trusted);
-      if (match) return match;
-      if (result.incomplete_results)
-        throw Error("GitHub returned incomplete tracking issue results.");
-      if (page * 100 >= result.total_count) return undefined;
-    }
-    throw Error(
-      `Tracking issue search exceeds GitHub's result limit for ${key}.`,
-    );
+    return this.specIssues(repo).find(trusted);
   }
-  openIssue(repo: string, title: string, body: string, assignees: string[]) {
+  /** Whether `repo` has the label, as an issue list filter needs. */
+  hasLabel(repo: string, name: string) {
+    return !!this.optional(`repos/${repo}/labels/${encodeURIComponent(name)}`);
+  }
+  openIssue(
+    repo: string,
+    title: string,
+    body: string,
+    assignees: string[],
+    labels: string[] = [],
+  ) {
     return this.api<Issue>(`repos/${repo}/issues`, "POST", {
       title,
       body,
       assignees,
+      ...(labels.length ? { labels } : {}),
     });
   }
   deleteComment(repo: string, id: number) {

@@ -159,9 +159,13 @@ jobs:
           set -o pipefail
           node .avoozl/src/cli.ts event "$GITHUB_EVENT_PATH" \
             --repo "$TRACKER" --root .tracker --plan-updates branch-updates.json \
+            --plan-issues spec-issues.json \
             --json $FLAGS | tee gate-log.json
           if jq -e 'length > 0' branch-updates.json >/dev/null; then
             echo 'updates=true' >> "$GITHUB_OUTPUT"
+          fi
+          if jq -e 'length > 0' spec-issues.json >/dev/null; then
+            echo 'issues=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Get a token for the branch update
         if: steps.evaluate.outputs.updates == 'true'
@@ -177,6 +181,20 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.updater.outputs.token }}
         run: node .avoozl/scripts/apply-branch-updates.ts branch-updates.json
+      - name: Get a token for spec issues
+        if: steps.evaluate.outputs.issues == 'true'
+        id: opener
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.AVOOZL_APP_ID }}
+          private-key: ${{ secrets.AVOOZL_APP_KEY }}
+          permission-issues: write
+      - name: Open spec issues
+        if: steps.evaluate.outputs.issues == 'true'
+        env:
+          GH_TOKEN: ${{ steps.opener.outputs.token }}
+          AVOOZL_LOGIN: ${{ steps.opener.outputs.app-slug }}[bot]
+        run: node .avoozl/scripts/open-spec-issues.ts spec-issues.json
       - name: Record the pilot log
         if: always() && steps.defer.outputs.superseded != 'true'
         run: |

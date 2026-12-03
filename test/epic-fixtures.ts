@@ -1,5 +1,8 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { GitHub, type PullFact } from "../src/github.ts";
 import { git } from "../src/source.ts";
 import { compile, revision } from "../src/plan.ts";
@@ -273,6 +276,9 @@ export class Forge extends GitHub {
   override file(_repo: string, path: string) {
     return this.files.get(path) ?? null;
   }
+  override hasLabel() {
+    return true;
+  }
   override trackingIssue(_repo: string, marker: string, known?: number) {
     return structuredClone(
       known
@@ -285,6 +291,7 @@ export class Forge extends GitHub {
     title: string,
     body: string,
     assignees: string[],
+    labels: string[] = [],
   ) {
     const t = {
       number: this.tickets.length + 1,
@@ -292,7 +299,7 @@ export class Forge extends GitHub {
       body,
       user: { login: "driver" },
       assignees: assignees.map((login) => ({ login })),
-      labels: [],
+      labels: labels.map((name) => ({ name })),
       html_url: title,
     };
     this.tickets.push(t);
@@ -464,6 +471,23 @@ export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
 }
 
 export const branch = (id: string) => `avoozl/mapping/${id}`;
+
+/** A Git repository whose `commit` writes specs/mapping.md, removed after the test. */
+export function specRepo(t: TestContext, prefix: string) {
+  const root = mkdtempSync(join(tmpdir(), `avoozl-${prefix}-`));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "user.name", "Tester"]);
+  git(root, ["config", "user.email", "tester@example.invalid"]);
+  mkdirSync(join(root, "specs"));
+  const commit = (text: string) => {
+    writeFileSync(join(root, "specs/mapping.md"), text);
+    git(root, ["add", "."]);
+    git(root, ["commit", "-qm", "Edit"]);
+    return git(root, ["rev-parse", "HEAD"]).trim();
+  };
+  return { root, commit };
+}
 
 export const approve = (login: string, commit_id: string, type = "User") => ({
   id: 1,

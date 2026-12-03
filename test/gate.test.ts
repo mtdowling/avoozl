@@ -575,7 +575,7 @@ test("GP3.4: runs go one at a time, a run with one waiting ends green, and event
   );
   for (const step of steps
     .slice(2)
-    .filter((s) => !/\n {8}if: .*updates/.test(s)))
+    .filter((s) => !/\n {8}if: .*(updates|issues)/.test(s)))
     assert.match(
       step,
       /\n {8}if: .*steps\.defer\.outputs\.superseded != 'true'/,
@@ -663,8 +663,11 @@ test("GP6.5: each App token asks only for the permissions its step uses", () => 
         ...step.matchAll(/^ {10}permission-([a-z-]+): ([a-z]+)$/gm),
       ].map((m) => `${m[1]}:${m[2]}`),
     }));
-  const [gate, dispatcher, updater] = tokens;
-  assert.equal(tokens.length, 3);
+  const [gate, dispatcher, updater, opener] = tokens;
+  assert.equal(tokens.length, 4);
+  // GP9.2: the spec issue token only opens issues.
+  assert.equal(opener.id, "opener");
+  assert.deepEqual(opener.permissions, ["issues:write"]);
   // The gate's token names its owner and repositories, reads, posts statuses,
   // and answers commands and stop labels (GP9.3, GP9.5).
   assert.equal(gate.id, "app");

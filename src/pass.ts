@@ -26,7 +26,9 @@ import {
   taskText,
 } from "./claims.ts";
 import { migrate } from "./migrate.ts";
+import { requireSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
+  specLabel,
   GitHubHttpError,
   SetupNeeded,
   type GitHub,
@@ -329,6 +331,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       specIssues.set(name, issue);
     } else if (
       canWrite &&
+      // GP9.2: the workflow opens it after the spec's push.
+      !policy.workflowSpecIssues &&
       !slot.intent &&
       !slot.number &&
       plan.tasks.some(
@@ -341,14 +345,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
           return parent && active(parent);
         })
     ) {
+      requireSpecLabel(hub, repo);
       slot.intent = now;
       state.specIssues[name] = slot;
       flush();
       const i = hub.openIssue(
         repo,
         `Run spec ${name}`,
-        `${key}\n\nApproved revision ${approval.sha}.`,
+        specIssueBody(plan, name, approval.sha),
         [],
+        [specLabel],
       );
       slot.number = i.number;
       specIssues.set(name, i);
@@ -1006,7 +1012,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row(
           "ready",
           driver,
-          "The runner will open the tracking issue on its next pass.",
+          policy.workflowSpecIssues
+            ? "The Avoozl workflow opens the spec issue after the spec's push."
+            : "The runner will open the tracking issue on its next pass.",
         );
         continue;
       }
