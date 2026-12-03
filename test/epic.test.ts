@@ -770,6 +770,49 @@ function landedPull(over: Partial<PullFact> = {}) {
     ...over,
   });
 }
+test("resume ignores a landed task's leftover lease but not a live foreign one", () => {
+  const leftover = (hub: Forge) => {
+    hub.commits.set("lease-1", {
+      sha: "lease-1",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+      message: "Lease mapping/design generation 1\n\nStart: base",
+    });
+    hub.branches.set("avoozl-lease/mapping/design/1", "lease-1");
+  };
+  // The landed task's unreleased lease from another holder does not block.
+  {
+    const { c, hub } = setup();
+    c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+    runPass(c, true);
+    hub.pulls.set(branch("design"), landedPull());
+    assertLanded(c);
+    // A pre-IS4 claim: only the lease records it, and the journal holds none.
+    const design = c.ledger.read().state.tasks.design;
+    hub.comments = hub.comments.filter(
+      (m) => !(m.issue === design.issue && m.body.includes("avoozl:claim")),
+    );
+    const snap = c.ledger.read(),
+      state = structuredClone(snap.state);
+    delete state.tasks.design.attempt;
+    c.ledger.save(snap, state);
+    leftover(hub);
+    handoff(c, "pause");
+    const row = handoff(c, "resume").tasks[0];
+    assert.equal(row.lease?.released, false);
+    assert.equal(row.foreign, false);
+    assert.equal(c.ledger.read().state.paused, false);
+  }
+  // The same lease on a task that has not landed still blocks.
+  {
+    const { c, hub } = setup();
+    runPass({ ...c, session: undefined }, true);
+    leftover(hub);
+    handoff(c, "pause");
+    assert.throws(() => handoff(c, "resume"), /foreign leases/);
+    assert.equal(c.ledger.read().state.paused, true);
+  }
+});
 test("a spec revision keeps landed tasks done and claims whose own task text is unchanged", () => {
   const reconcile = "Reconcile the changed assignment with its existing claim.";
   // The owner merges a new spec revision that rewrites one task line.
