@@ -227,7 +227,7 @@ PR adds no read.
 
 - [ ] `cs-build` Steer, stop and resume tasks from command comments (**PARALLEL**)
   - [ ] `cs-commands` Read commands, then steer and stop
-    - [ ] `cs-read` Read each writer's command once and refuse bad ones [CS1.1, CS1.2, CS1.3, CS1.4, CS1.5, CS2.1, CS2.2, CS2.3, CS2.4, CS2.5, CS2.6, CS2.7, CS3.1, CS3.2, CS3.3, CS3.4, CS4.1, CS4.2, CS4.3, CS4.4, CS8.1, CS8.2, CS8.3, CS8.4] (§D1, §D2, §D5)
+    - [x] `cs-read` Read each writer's command once and refuse bad ones [CS1.1, CS1.2, CS1.3, CS1.4, CS1.5, CS2.1, CS2.2, CS2.3, CS2.4, CS2.5, CS2.6, CS2.7, CS3.1, CS3.2, CS3.3, CS3.4, CS4.1, CS4.2, CS4.3, CS4.4, CS8.1, CS8.2, CS8.3, CS8.4] (§D1, §D2, §D5)
       - A writer's `/avoozl steer union-fixtures` on the spec issue and on
         a task PR are each read once, and the command names the task, the
         author and the comment.

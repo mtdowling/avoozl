@@ -9,6 +9,8 @@ import { headingPhases, specItems } from "./items.ts";
 import { unfenced } from "./spec-refs.ts";
 import { LINK_DEFINITION, specTasks } from "./spec-tasks.ts";
 
+type SpecPlace = NonNullable<ReturnType<typeof specPlace>>;
+
 // A checklist item, as specItems reads it and the lint marks it.
 export interface OrderItem {
   key: string | null;
@@ -98,9 +100,9 @@ function specOfTarget(
   // A spec keeps its name across folders, so a link written before a move
   // still finds its task file (SF4).
   if (known !== undefined)
-    return path.posix.basename(known) === place.file ? place.name : null;
+    return path.posix.basename(known) === place.file ? place : null;
   return place.flat || ["tasks.md", `${place.name}.md`].includes(place.file)
-    ? place.name
+    ? place
     : null;
 }
 
@@ -131,16 +133,16 @@ function titleTargets(
   flat: boolean,
   taskPath?: LinkedReader["taskPath"],
 ) {
-  const targets = new Set<string>();
+  const targets = new Map<string, SpecPlace>();
   for (const [, label, inline, reference] of (item.title ?? "").matchAll(
     TITLE_LINK,
   )) {
     const target =
       inline ?? definitions.get((reference || label).toLowerCase());
-    const spec = target && specOfTarget(name, target, flat, taskPath);
-    if (spec) targets.add(spec);
+    const place = target && specOfTarget(name, target, flat, taskPath);
+    if (place && !targets.has(place.name)) targets.set(place.name, place);
   }
-  return [...targets];
+  return [...targets.values()];
 }
 
 // A leaf may cite any number of files. Only a group includes their tasks.
@@ -154,10 +156,11 @@ export function specGroupTargets(
 ) {
   return hasBullets(lines, item.line)
     ? []
-    : titleTargets(name, item, definitions, flat, taskPath);
+    : titleTargets(name, item, definitions, flat, taskPath).map((t) => t.name);
 }
 
-// The specs a leaf with acceptance bullets writes.
+// The specs a leaf with acceptance bullets writes, each at the place its
+// link names under the specs path.
 export function authoredSpecs(
   name: string,
   item: TitleItem,
