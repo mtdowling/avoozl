@@ -3,6 +3,8 @@ import { claims, releaseClaim } from "./claims.ts";
 import { type Context } from "./pass.ts";
 import { target } from "./policy.ts";
 import { branchName } from "./branch.ts";
+import type { GitHub } from "./github.ts";
+import { removedTasks } from "./removed.ts";
 export function handoff(
   c: Context,
   mode: "inspect" | "pause" | "resume" | "release",
@@ -112,5 +114,26 @@ export function handoff(
     state.paused = false;
     c.ledger.save(snapshot, state, c.tip, specs);
   }
-  return { epic: c.plan.name, paused: state.paused ?? false, issues, tasks };
+  // RC2.3: one open PR read per destination base.
+  const pulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
+  const removed = removedTasks(
+    c.hub,
+    c.repo,
+    c.policy,
+    c.plan,
+    state,
+    snapshot,
+    (d) => {
+      const key = `${d.repository}:${d.base}`.toLowerCase();
+      if (!pulls.has(key)) pulls.set(key, c.hub.taskPulls(d));
+      return pulls.get(key)!;
+    },
+  );
+  return {
+    epic: c.plan.name,
+    paused: state.paused ?? false,
+    issues,
+    tasks,
+    removed,
+  };
 }
