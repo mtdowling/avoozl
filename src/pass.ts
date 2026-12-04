@@ -26,7 +26,7 @@ import {
   taskText,
 } from "./claims.ts";
 import { migrate } from "./migrate.ts";
-import { requireSpecLabel, specIssueBody } from "./spec-issues.ts";
+import { ensureSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
   specLabel,
   GitHubHttpError,
@@ -345,7 +345,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
           return parent && active(parent);
         })
     ) {
-      requireSpecLabel(hub, repo);
+      // A tracker labeled just now may hold this spec's issue unlabeled.
+      const found = ensureSpecLabel(hub, repo)
+        ? hub.trackingIssue(repo, key)
+        : undefined;
+      if (found) {
+        slot.number = found.number;
+        specIssues.set(name, found);
+        state.specIssues[name] = slot;
+        continue;
+      }
       slot.intent = now;
       state.specIssues[name] = slot;
       flush();

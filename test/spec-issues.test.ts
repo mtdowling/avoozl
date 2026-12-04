@@ -5,7 +5,11 @@ import { loadApproved } from "../src/source.ts";
 import { policy } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
 import { Ledger } from "../src/state.ts";
-import { openSpecIssue, plannedSpecIssues } from "../src/spec-issues.ts";
+import {
+  openSpecIssue,
+  plannedSpecIssues,
+  requireSpecLabel,
+} from "../src/spec-issues.ts";
 import {
   slug,
   now,
@@ -175,11 +179,73 @@ test("GP9.2: with the workflow opening spec issues, the pass waits for it", () =
   );
 });
 
-test("GP9.2: a pass opens no spec issue before the tracker has the label", () => {
+/** A Forge whose tracker starts without the spec label, as GitHub's does. */
+function unlabeled(hub: Forge) {
+  let label = false;
+  hub.hasLabel = () => label;
+  const api = hub.api.bind(hub),
+    list = hub.list.bind(hub);
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    if (method === "POST" && endpoint === `repos/${slug}/labels`) {
+      label = true;
+      return null as T;
+    }
+    const add = /\/issues\/(\d+)\/labels$/.exec(endpoint);
+    if (add && method === "POST") {
+      hub.tickets[+add[1] - 1].labels.push({ name: specLabel });
+      return null as T;
+    }
+    return api<T>(endpoint, method, input);
+  };
+  // Without a known number, GitHub finds a spec issue only by its label.
+  const tracking = hub.trackingIssue.bind(hub);
+  hub.trackingIssue = (repo: string, marker: string, known?: number) =>
+    known ||
+    hub.tickets.some(
+      (t) =>
+        t.body?.split("\n").includes(marker) &&
+        t.labels.some((l) => l.name === specLabel),
+    )
+      ? tracking(repo, marker, known)
+      : undefined;
+  hub.list = <T>(endpoint: string): T[] =>
+    endpoint.startsWith("search/issues?")
+      ? (structuredClone(hub.tickets) as T[])
+      : list<T>(endpoint);
+}
+
+test("GP9.2: a writing pass adds the label before it opens a spec issue", () => {
   const { c, hub } = setup();
+  unlabeled(hub);
+  runPass(c, true);
+  assert.ok(hub.hasLabel());
+  assert.equal(hub.tickets.length, 1);
+  assert.deepEqual(
+    hub.tickets[0].labels.map((l) => l.name),
+    [specLabel],
+  );
+});
+
+test("GP9.2: a writing pass labels and adopts the spec issue it already has", () => {
+  const { c, hub } = setup();
+  unlabeled(hub);
+  hub.openIssue(slug, "Run spec mapping", "<!-- avoozl-spec:mapping -->\n", []);
+  hub.tickets[0].labels = [];
+  runPass(c, true);
+  assert.equal(hub.tickets.length, 1);
+  assert.deepEqual(
+    hub.tickets[0].labels.map((l) => l.name),
+    [specLabel],
+  );
+});
+
+test("GP9.2: a read-only caller names the commands that add the label", () => {
+  const hub = new Forge();
   hub.hasLabel = () => false;
-  assert.throws(() => runPass(c, true), /label-spec-issues\.ts test\/sdk/);
-  assert.equal(hub.tickets.length, 0);
+  assert.throws(
+    () => requireSpecLabel(hub, slug),
+    /Run avoozl advance or avoozl setup/,
+  );
 });
 
 test("GP9.2: spec issues come from every page of the labeled list, without PRs", () => {

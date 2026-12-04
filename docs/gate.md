@@ -100,14 +100,16 @@ returns the base to the driver.
 ## Open spec issues
 
 Avoozl finds spec issues by their `avoozl:spec` label, reading every page
-of the tracker's issues list. Before upgrading a tracker, create the label
-and add it to the spec issues it already has:
+of the tracker's issues list. When the tracker has no such label, the
+first writing pass creates it and adds it to each spec issue a writer
+opened. It then adopts this spec's issue, if one exists, instead of
+opening another. `avoozl setup` does the same. A read-only `status`
+names those commands until the label exists. To label a tracker from a
+checkout without running a pass:
 
 ```sh
 node scripts/label-spec-issues.ts OWNER/REPO
 ```
-
-A pass refuses to open a spec issue until the label exists.
 
 To have the workflow open them, grant the installed App **Issues** read
 and write access and approve the installation change. Then add the App's
