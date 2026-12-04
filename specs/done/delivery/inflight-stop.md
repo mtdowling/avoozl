@@ -204,9 +204,9 @@ revision that adds an inclusion above a claimed task.
 
 ## Tasks
 
-- [ ] `if-build` Hold and resume claimed tasks that gain a prerequisite (**PARALLEL**)
-  - [ ] `if-flow` Hold a task, then resume it
-    - [ ] `if-hold` Hold a claimed task and stop its worker [IF1.1, IF1.2, IF1.3, IF1.4, IF2.1, IF2.2, IF2.3, IF2.4, IF2.5, IF3.1, IF3.2, IF3.3, IF3.4, IF3.5, IF6.1, IF6.2, IF6.3] (§D1, §D3, §D4, §D5, §D6)
+- [x] `if-build` Hold and resume claimed tasks that gain a prerequisite (**PARALLEL**)
+  - [x] `if-flow` Hold a task, then resume it
+    - [x] `if-hold` Hold a claimed task and stop its worker [IF1.1, IF1.2, IF1.3, IF1.4, IF2.1, IF2.2, IF2.3, IF2.4, IF2.5, IF3.1, IF3.2, IF3.3, IF3.4, IF3.5, IF6.1, IF6.2, IF6.3] (§D1, §D3, §D4, §D5, §D6)
       - A revision that adds an inclusion above a claimed, running task
         gives it a `prerequisites` row naming the child's tasks and one
         host `stop` request with `reason` `prerequisite`.
@@ -222,7 +222,7 @@ revision that adds an inclusion above a claimed task.
       - A held PR that GitHub merged gives a `conflict` row and no
         landing.
       - A command stop's request carries `reason` `command`.
-    - [ ] `if-resume` Resume a held task on a fresh claim [IF4.1, IF4.2, IF4.3, IF4.4, IF4.5, IF4.6, IF4.7] (§D2, §D6)
+    - [x] `if-resume` Resume a held task on a fresh claim [IF4.1, IF4.2, IF4.3, IF4.4, IF4.5, IF4.6, IF4.7] (§D2, §D6)
       - After the waiting tasks land and `lookup` reports the run ended, a
         pass posts a `held` release and claims the next generation.
       - The new assignment names the same branch, the old `start`, the
@@ -233,14 +233,14 @@ revision that adds an inclusion above a claimed task.
         release.
       - A `held` release posted by another writer counts.
       - A task held and stopped by command stays paused until `resume`.
-  - [ ] `if-keep` Pin the tasks a revision leaves running [IF5.1, IF5.2] (§D6)
+  - [x] `if-keep` Pin the tasks a revision leaves running [IF5.1, IF5.2] (§D6)
     - After a revision adds an inclusion, a claimed task above it keeps
       its claim, gets no `stop` and lands.
     - A claimed task beside the inclusion in a `(**PARALLEL**)` group keeps
       running.
     - An unclaimed task below the inclusion waits on `prerequisites` with
       no request, and the spec isn't paused.
-  - [ ] `if-docs` Document held tasks [IF1.1, IF2.2, IF2.3, IF3.4, IF4.3] (§D2, §D4)
+  - [x] `if-docs` Document held tasks [IF1.1, IF2.2, IF2.3, IF3.4, IF4.3] (§D2, §D4)
     - `docs/github-workflow.md` says a revision that gives a claimed task
       an unlanded prerequisite stops its worker and holds its PR, and how
       the task resumes on a fresh claim.
