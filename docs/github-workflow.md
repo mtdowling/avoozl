@@ -752,7 +752,9 @@ status is 30 minutes old. Each entry has these fields.
 
 - `id` is `<task>/<lens>/<head>`.
 - `task`, `lens`, `pullUrl` and `head` name the PR head to review.
-- `brief` holds the lens brief's text from the tracker.
+- `brief` holds the lens brief's text from the tracker. Every lens also
+  checks the task's acceptance, as the
+  [epic skill](../skill/avoozl-epic/SKILL.md#review-one-lens) says.
 - `writer` gives the task writer's `login` and `session` or run ID when
   the attempt records them.
 
