@@ -96,17 +96,17 @@ current head is still the reviewer's own.
 
 ## Tasks
 
-- [ ] `lh-entry` Add earlier verdicts to lens review entries [LH1.1, LH1.2, LH1.3, LH1.4, LH1.5, LH1.8, LH1.9] (§D1)
+- [x] `lh-entry` Add earlier verdicts to lens review entries [LH1.1, LH1.2, LH1.3, LH1.4, LH1.5, LH1.8, LH1.9] (§D1)
   - A repaired head's entry lists the earlier failing verdict with its head,
     state, review link and time.
   - A first review has an empty `previous`, and pending statuses never appear.
   - At most five verdicts appear, newest first, and the entry ID is unchanged.
   - An item has exactly `head`, `state`, `reviewUrl` and `at`, and a pass
     that builds the history makes no GitHub write and stores nothing.
-- [ ] `lh-runner` Send earlier verdicts to runners and text output [LH1.6, LH1.7]
+- [x] `lh-runner` Send earlier verdicts to runners and text output [LH1.6, LH1.7]
   - An external runner's `review` operation includes `previous`.
   - `avoozl advance` text output lists each earlier verdict under its entry.
-- [ ] `lh-skill` Document how reviewers use the history [LH2.1, LH2.2, LH2.3] (§D2)
+- [x] `lh-skill` Document how reviewers use the history [LH2.1, LH2.2, LH2.3] (§D2)
   - **Review one lens** has the reviewer read the earlier reviews and the
     diff since the newest earlier head, and still review the whole head.
   - `docs/github-workflow.md` describes `previous` and says the history is
