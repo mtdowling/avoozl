@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { GitHub } from "../src/github.ts";
 import { policy, requiredChecks, target } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
-import { reportLens } from "../src/review.ts";
+import { reportLens, reviewText } from "../src/review.ts";
 import { hash } from "../src/plan.ts";
 import {
   folder,
@@ -353,6 +353,42 @@ test("building the lens history makes no GitHub write and stores nothing", () =>
   assert.doesNotMatch(record(withHistory), /#r301/);
 });
 
+test("an external runner's review operation carries the earlier verdicts", () => {
+  const { c, entry } = historySetup(["h1", "h2"], {
+    h1: [["success", 300]],
+    h2: [["failure", 301]],
+  });
+  const sent: unknown[] = [];
+  delete c.session;
+  c.worker = {
+    call(operation, _assignment, _run, _feedback, review) {
+      if (operation === "review") sent.push(review);
+      return { state: "accepted", id: "original" };
+    },
+  };
+  const review = entry();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], review);
+  assert.deepEqual(
+    review.previous.map((v) => `${v.head} ${v.state}`),
+    ["h2 failure", "h1 success"],
+  );
+});
+
+test("advance text lists each earlier verdict with its head and review link under its entry", () => {
+  const review = historySetup(["h1", "h2"], {
+    h1: [["success", 300]],
+    h2: [["failure", 301]],
+  }).entry();
+  const lines = reviewText(review).split("\n");
+  assert.match(lines[0], /^Review /);
+  assert.deepEqual(lines.slice(-2), [
+    `  Earlier failure at h2: https://github.com/${slug}/pull/11#r301`,
+    `  Earlier success at h1: https://github.com/${slug}/pull/11#r300`,
+  ]);
+  assert.doesNotMatch(reviewText(historySetup([]).entry()), /Earlier/);
+});
+
 test("this repo's policy runs the adversarial lens, and its entry carries the brief and the acceptance lines", () => {
   const read = (path: string) =>
       readFileSync(new URL(`../${path}`, import.meta.url), "utf8"),
@@ -550,7 +586,14 @@ test("the external runner passes a lens review in its request", {
       brief: "b",
       pullUrl: "u",
       head: "h",
-      previous: [],
+      previous: [
+        {
+          head: "g",
+          state: "failure" as const,
+          reviewUrl: "https://github.com/o/r/pull/1#pullrequestreview-1",
+          at: "2026-12-03T17:40:00Z",
+        },
+      ],
       writer: {},
     };
     const reply = externalWorker(script).call(
