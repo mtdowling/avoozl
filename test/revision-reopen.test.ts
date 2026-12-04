@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import {
   atMinute,
-  folder,
-  markdown,
+  designRow as design,
   mergeDesign,
+  revise as reviseSpec,
   settings,
   setup,
 } from "./epic-fixtures.ts";
@@ -19,25 +18,9 @@ function landed() {
   assert.equal(design(runPass(c, true)).phase.kind, "done");
   return { c, hub };
 }
-const design = (r: ReturnType<typeof runPass>) =>
-  r.rows.find((row) => row.task === "design")!;
 // The owner merges a spec revision that edits the spec's markdown.
-function revise(c: Context, edit: (text: string) => string): Context {
-  const next = { ...folder, files: { "mapping.md": edit(markdown) } };
-  assert.notEqual(revision(next), revision(folder));
-  return {
-    ...c,
-    plan: compile(next.name, [next]),
-    approvals: {
-      mapping: {
-        ...c.approvals.mapping!,
-        sha: "revised",
-        revision: revision(next),
-        at: atMinute(5),
-      },
-    },
-  };
-}
+const revise = (c: Context, edit: (text: string) => string) =>
+  reviseSpec(c, edit, atMinute(5));
 const reopened = (r: ReturnType<typeof runPass>) =>
   r.actions.filter((a) => a.startsWith("Reopened"));
 

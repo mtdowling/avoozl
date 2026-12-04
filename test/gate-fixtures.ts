@@ -1,19 +1,10 @@
 import type { GitHub } from "../src/github.ts";
 import type { UpdateCandidate } from "../src/branch-updates.ts";
 import { Ledger } from "../src/state.ts";
-import { Evaluation, type Gate } from "../src/gate.ts";
+import { Evaluation, type Gate, type Pull } from "../src/gate.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { Forge, branch, pull, settings, setup, slug } from "./epic-fixtures.ts";
 
-export interface Pull {
-  number: number;
-  state: string;
-  draft: boolean;
-  html_url: string;
-  head: { ref: string; sha: string };
-  base: { ref: string };
-  user: { login: string };
-}
 export const other = (
   number: number,
   sha: string,

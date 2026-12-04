@@ -23,7 +23,7 @@ export const commentRule =
 const words = ["steer", "stop", "resume"] as const;
 
 /** CS1.2: the trimmed first line, when it starts with `/avoozl` and a space or its end. */
-export function commandLine(body: string) {
+function commandLine(body: string) {
   const line = body.split(/\r?\n/, 1)[0].trim();
   return /^\/avoozl(?:\s|$)/.test(line) ? line : undefined;
 }
@@ -32,7 +32,7 @@ export function commandLine(body: string) {
  * CS1.3-CS1.5, CS4.1: the command a line names, or why Avoozl refuses it.
  * `tasks` are the tasks of the spec that owns the thread.
  */
-export function parseCommand(body: string, tasks: Leaf[], spec: string) {
+function parseCommand(body: string, tasks: Leaf[], spec: string) {
   const line = commandLine(body)!,
     [, word, id, ...extra] = line.split(/\s+/);
   const refuse = (refusal: string) => ({ line, refusal });
@@ -86,7 +86,7 @@ export interface Thread {
  * CS2: each comment, in ID order, that a writer other than the runner
  * posted as a command, with its parse. It makes no write.
  */
-export function commandComments(
+function commandComments(
   thread: Thread,
   comments: ThreadComment[],
   o: { runner: string; writer: (repo: string, login: string) => boolean },

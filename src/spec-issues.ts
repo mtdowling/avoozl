@@ -4,7 +4,7 @@ import { compile, epicRoots, type Plan } from "./plan.ts";
 import type { Policy } from "./policy.ts";
 import { withSpecs } from "./source.ts";
 
-export const specMarker = (spec: string) => `<!-- avoozl-spec:${spec} -->`;
+const specMarker = (spec: string) => `<!-- avoozl-spec:${spec} -->`;
 
 /**
  * GP9.2: spec issues are found by label, so one opened before the label

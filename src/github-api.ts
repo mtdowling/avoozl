@@ -77,7 +77,7 @@ export interface ApiResponse {
 }
 const PAGE = 100;
 /** The endpoint `paginate` reads for one page of a list. */
-export const pageOf = (endpoint: string, page: number) =>
+const pageOf = (endpoint: string, page: number) =>
   `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=${PAGE}&page=${page}`;
 const firstPage = (endpoint: string) => pageOf(endpoint, 1);
 class Failed {

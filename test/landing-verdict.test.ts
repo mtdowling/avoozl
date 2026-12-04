@@ -12,6 +12,7 @@ import {
   setup,
   pull,
   branch,
+  restPull,
 } from "./epic-fixtures.ts";
 
 const sdk = settings.repositories.sdk;
@@ -199,21 +200,15 @@ test("GitHub.observe takes a rebase landing with the head's tree as holding its 
     "design",
     "sdk",
   );
-  const pr = {
+  const pr = restPull({
     number: 1,
-    state: "closed",
-    draft: false,
+    ref: "task",
     merged: true,
-    merged_at: now,
     merge_commit_sha: "rebased-2",
-    head: { ref: "task", sha: "head", repo: { full_name: slug } },
-    base: { ref: "main", repo: { full_name: slug } },
-    created_at: now,
     user: { login: "worker" },
     merged_by: null,
     html_url: `https://github.com/${slug}/pull/1`,
-    requested_reviewers: [],
-  };
+  });
   // The rebased tip's first parent is the other rebased commit, which the
   // head doesn't contain; only the trees match.
   const commits: Record<string, { tree: string; parents: string[] }> = {

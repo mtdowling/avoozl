@@ -13,7 +13,7 @@ export interface SpecFolder {
   places?: string[];
   files: Record<string, string>;
 }
-export const STATES = ["todo", "done"];
+const STATES = ["todo", "done"];
 export function specName(value: string) {
   if (!SPEC_NAME.test(value))
     throw Error(

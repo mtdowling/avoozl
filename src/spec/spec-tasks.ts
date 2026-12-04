@@ -50,7 +50,7 @@ export function taskFiles(
 }
 
 // The task text of `file` (see the top of this file).
-export function taskText(file: string, text: string, flat = false) {
+function taskText(file: string, text: string, flat = false) {
   if ((!flat && file === TASKS_FILE) || typeof text !== "string") return text;
   const section = tasksSection(text);
   if (!section) return "";
