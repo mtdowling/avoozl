@@ -11,6 +11,7 @@ import {
 import {
   branch,
   now,
+  openProgress,
   progressHub,
   pull,
   settings,
@@ -269,35 +270,8 @@ test("BU8.2, BU8.4: a pass queues the progress PR behind each task PR that holds
       behind: true,
       pending: [],
     });
-  hub.commits.set("progress-head", {
-    sha: "progress-head",
-    tree: { sha: "tree" },
-    parents: [{ sha: "base" }],
-    message: "",
-  });
   hub.pulls.set(tracked, progress);
-  const list = hub.list.bind(hub);
-  hub.list = (<T>(endpoint: string): T[] =>
-    endpoint.includes("/pulls?")
-      ? ([
-          {
-            number: 7,
-            head: {
-              ref: tracked,
-              sha: "progress-head",
-              repo: { full_name: slug },
-            },
-            base: { ref: "main" },
-            state: "open",
-            merged_at: null,
-            html_url: progress.url,
-          },
-        ] as T[])
-      : list<T>(endpoint)) as typeof hub.list;
-  const snap = c.ledger.read(),
-    state = structuredClone(snap.state);
-  state.progress = { branch: tracked, head: "progress-head", requested: true };
-  c.ledger.save(snap, state, "base");
+  openProgress(c, hub, tracked, progress);
   c.edits = () => [
     { path: "specs/mapping.md", mode: "100644", content: "ticked" },
   ];
