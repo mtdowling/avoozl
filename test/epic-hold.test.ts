@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
-import { Ledger } from "../src/state.ts";
+import { Ledger, parseState, type Assignment } from "../src/state.ts";
+import { claims, releaseClaim } from "../src/claims.ts";
 import { Evaluation } from "../src/gate.ts";
 import type { StopReason } from "../src/host.ts";
 import {
@@ -302,4 +303,212 @@ test("IF2.2: a command stop's request carries reason command", () => {
     calls.filter((x) => x.operation === "stop"),
     [{ operation: "stop", run: "run-1", stop: { reason: "command" } }],
   );
+});
+
+// IF4, §D6: `fixtures` is held on `cache-build`, which `land` merges. After
+// `end`, a lookup of the held run says it ended its turn.
+function held(how: "remote" | "local" | "adopted") {
+  const f = claimed(how),
+    worker = f.c.worker,
+    dispatched: Assignment[] = [];
+  f.c.approvals.cache = {
+    ...f.c.approvals.mapping!,
+    revision: revision(child),
+  };
+  let ended = false;
+  if (worker)
+    f.c.worker = {
+      call(operation, a, run, feedback, review, stop) {
+        if (operation === "dispatch" && a.task === "fixtures")
+          dispatched.push(structuredClone(a));
+        const reply = worker.call(operation, a, run, feedback, review, stop);
+        return operation === "lookup" && a.task === "fixtures" && ended
+          ? { ...reply, wait: "human" as const }
+          : reply;
+      },
+    };
+  runPass(f.c, true);
+  assert.ok(f.state().held);
+  const start = f.state().attempt!.assignment.start,
+    site = () => ({
+      specIssue: f.state().attempt!.assignment.specIssue!,
+      task: "fixtures",
+    });
+  return {
+    ...f,
+    dispatched,
+    start,
+    site,
+    end: () => void (ended = true),
+    // The worker pushed its last commit, and `cache-build` merges.
+    land() {
+      f.hub.branches.set(branch("fixtures"), f.pr.head);
+      f.hub.pulls.set(
+        "avoozl/cache/cache-build",
+        pull("cache-build", {
+          number: 12,
+          url: `https://github.com/${slug}/pull/12`,
+        }),
+      );
+      runPass(f.c, true);
+    },
+    released: () =>
+      f.hub.comments.filter((x) => x.body.startsWith("Released `fixtures`")),
+  };
+}
+
+test("IF4.1-IF4.6: after the waiting tasks land and the run ended, the held claim gives way to the next generation on the same branch", () => {
+  const f = held("remote");
+  f.land();
+  // IF4.2: the run still works, so the row waits and nothing is released.
+  let row = f.fixtures(runPass(f.c, true));
+  assert.equal(f.state().held?.ended, undefined);
+  assert.equal(row.phase.kind, "prerequisites");
+  assert.equal(
+    row.phase.next,
+    "cache-build landed. Waits for its worker to stop.",
+  );
+  assert.equal(row.phase.head, f.pr.head);
+  assert.deepEqual(f.released(), []);
+  assert.equal(f.state().attempt?.claim, f.claim);
+  // IF4.5: once the run ended its turn, the behind PR takes the base first.
+  f.end();
+  Object.assign(f.pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: "moved",
+    mergeable: true,
+  });
+  const updates: string[] = [];
+  f.hub.updateBranch = (_repo, number, head) =>
+    void updates.push(`${number} ${head}`);
+  row = f.fixtures(runPass(f.c, true));
+  assert.equal(row.phase.kind, "base-update");
+  assert.deepEqual(updates, [`11 ${f.pr.head}`]);
+  assert.deepEqual(f.released(), []);
+  assert.equal(f.dispatched.length, 0);
+  // GitHub's merge update adds one commit on top of the pushed work.
+  const merged = "merge-" + f.pr.head;
+  Object.assign(f.pr, { head: merged, behind: false, incorporated: true });
+  f.hub.branches.set(branch("fixtures"), merged);
+  // IF4.4: the PR from the task's branch isn't adopted; the new claim takes it.
+  f.hub.open = [
+    {
+      number: 11,
+      url: f.pr.url,
+      repo: slug,
+      branch: branch("fixtures"),
+      head: merged,
+      author: "driver",
+    },
+  ];
+  const report = runPass(f.c, true);
+  assert.equal(f.state().attempt?.host, "remote");
+  row = f.fixtures(report);
+  // IF4.3: one `held` release of generation 1, then a claim of generation 2.
+  const [release, ...more] = f.released();
+  assert.deepEqual(more, []);
+  assert.deepEqual(parseState(release.body, "release"), {
+    task: "fixtures",
+    generation: 1,
+    reason: "held",
+  });
+  const now = claims(f.hub, slug, f.site()).current!;
+  assert.equal(now.generation, 2);
+  assert.equal(now.released, false);
+  assert.equal(now.branch, branch("fixtures"));
+  // IF4.4: the new attempt keeps the branch and the old start, starts from
+  // the branch head and lists the prerequisites' commits.
+  const a = f.state().attempt!.assignment;
+  assert.equal(f.state().attempt?.claim, now.id);
+  assert.equal(a.branch, branch("fixtures"));
+  assert.equal(a.start, f.start);
+  assert.equal(a.existingHead, merged);
+  assert.equal(a.generation, 2);
+  assert.deepEqual(
+    a.prerequisites.map((p) => p.commit),
+    [f.c.ledger.read().state.tasks["cache-build"].finished!.commit],
+  );
+  assert.equal(f.dispatched.length, 1);
+  assert.equal(f.dispatched[0].existingHead, merged);
+  assert.equal(f.dispatched[0].attempt, a.attempt);
+  assert.equal(row.phase.kind, "running");
+  assert.equal(f.state().held, undefined);
+  // IF4.6: the branch and the PR keep every commit; no ref moved back.
+  assert.equal(f.hub.branches.get(branch("fixtures")), merged);
+  assert.equal(f.pr.open, true);
+  // The next pass follows the same PR under the new claim.
+  row = f.fixtures(runPass(f.c, true));
+  assert.notEqual(row.phase.kind, "conflict");
+  assert.equal(row.pullUrl, f.pr.url);
+  assert.equal(f.released().length, 1);
+  assert.equal(f.dispatched.length, 1);
+});
+
+test("IF4.3: a held release posted by another writer ends the hold", () => {
+  const f = held("remote");
+  f.land();
+  runPass(f.c, true);
+  assert.deepEqual(f.released(), []);
+  const current = claims(f.hub, slug, f.site()).current!;
+  f.hub.poster = "alice";
+  releaseClaim(f.hub, slug, f.site(), current, "held");
+  f.hub.poster = "driver";
+  assert.equal(claims(f.hub, slug, f.site()).current?.released, true);
+  // The run still works, but the claim gave way.
+  const row = f.fixtures(runPass(f.c, true));
+  assert.equal(f.released().length, 1);
+  const now = claims(f.hub, slug, f.site()).current!;
+  assert.equal(now.generation, 2);
+  assert.equal(now.by, "driver");
+  assert.equal(row.phase.kind, "running");
+});
+
+test("IF4.1, IF4.4: a laptop session passing again after its stop resumes the task on its branch", () => {
+  const f = held("local");
+  f.land();
+  const report = runPass(f.c, true),
+    a = report.assignments.find((x) => x.task === "fixtures");
+  assert.ok(a);
+  assert.equal(a.generation, 2);
+  assert.equal(a.branch, branch("fixtures"));
+  assert.equal(a.start, f.start);
+  assert.equal(a.existingHead, f.pr.head);
+  assert.equal(f.released().length, 1);
+});
+
+test("IF4.3: an adopted PR's hold ends with a held release, and its author's PR is adopted again", () => {
+  const f = held("adopted");
+  f.land();
+  runPass(f.c, true);
+  assert.equal(f.released().length, 1);
+  const now = claims(f.hub, slug, f.site()).current!;
+  assert.equal(now.generation, 2);
+  assert.equal(now.login, "bob");
+  assert.equal(f.state().attempt?.host, "adopted");
+  assert.equal(f.state().held, undefined);
+});
+
+test("IF4.7: a held task stopped by command stays paused until resume, and a resume during the hold leaves it held", () => {
+  const f = held("remote");
+  f.hub.command(11, "/avoozl stop fixtures", "alice");
+  runPass(f.c, true);
+  assert.ok(f.state().stopped);
+  f.hub.command(11, "/avoozl resume fixtures", "alice");
+  let row = f.fixtures(runPass(f.c, true));
+  assert.equal(f.state().stopped, undefined);
+  assert.equal(row.phase.kind, "prerequisites");
+  assert.equal(f.state().attempt?.claim, f.claim);
+  f.hub.command(11, "/avoozl stop fixtures", "alice");
+  f.land();
+  f.end();
+  row = f.fixtures(runPass(f.c, true));
+  assert.equal(row.phase.kind, "paused");
+  assert.deepEqual(f.released(), []);
+  assert.equal(f.state().attempt?.claim, f.claim);
+  f.hub.command(11, "/avoozl resume fixtures", "alice");
+  row = f.fixtures(runPass(f.c, true));
+  assert.equal(f.released().length, 1);
+  assert.equal(claims(f.hub, slug, f.site()).current?.generation, 2);
+  assert.equal(row.phase.kind, "running");
 });
