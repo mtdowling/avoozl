@@ -5,7 +5,15 @@ import { target } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
 import { parseState } from "../src/state.ts";
 import { closedIssues, taskBranch } from "../src/adopt.ts";
-import { slug, settings, setup, pull, branch } from "./epic-fixtures.ts";
+import {
+  slug,
+  settings,
+  setup,
+  pull,
+  branch,
+  designRow,
+  type Forge,
+} from "./epic-fixtures.ts";
 
 // IS6: a PR from the task's branch becomes its work.
 function adopting(template?: string) {
@@ -30,6 +38,12 @@ function adopting(template?: string) {
   });
   return { c, hub, open };
 }
+const designClaims = (hub: Forge, issue: number) =>
+  hub
+    .claimComments(issue)
+    .filter(
+      (m) => parseState<{ task: string }>(m.body, "claim")?.task === "design",
+    ).length;
 
 test("a PR from bob/design under {login}/{task} becomes the task's work and lands after normal verification", () => {
   const { c, hub, open } = adopting("{login}/{task}");
@@ -43,7 +57,7 @@ test("a PR from bob/design under {login}/{task} becomes the task's work and land
   });
   hub.pulls.set("bob/design", pr);
   const first = runPass(c, true);
-  const row = first.rows.find((r) => r.task === "design")!;
+  const row = designRow(first);
   assert.equal(row.phase.kind, "checks");
   assert.equal(row.claim?.branch, "bob/design");
   assert.equal(row.claim?.actor, "bob");
@@ -77,18 +91,8 @@ test("a PR from bob/design under {login}/{task} becomes the task's work and land
     c.ledger.read().state.tasks.design.attempt!.published!.head,
     "head-34b",
   );
-  assert.equal(
-    runPass(c, true).rows.find((r) => r.task === "design")!.phase.kind,
-    "done",
-  );
-  assert.equal(
-    hub
-      .claimComments(specIssue)
-      .filter(
-        (m) => parseState<{ task: string }>(m.body, "claim")?.task === "design",
-      ).length,
-    1,
-  );
+  assert.equal(designRow(runPass(c, true)).phase.kind, "done");
+  assert.equal(designClaims(hub, specIssue), 1);
 });
 
 test("a PR for a task claimed by another login, and two PRs for one task, each show conflict", () => {
@@ -100,7 +104,7 @@ test("a PR for a task claimed by another login, and two PRs for one task, each s
     claimed.open(11, work.branch, "driver"),
     claimed.open(34, branch("design"), "bob", "bob/sdk"),
   ];
-  const row = runPass(claimed.c, true).rows.find((r) => r.task === "design")!;
+  const row = designRow(runPass(claimed.c, true));
   assert.equal(row.phase.kind, "conflict");
   assert.match(row.phase.next, /pull\/34 by @bob/);
   assert.match(row.phase.next, /@driver holds the task with .*pull\/11/);
@@ -108,7 +112,7 @@ test("a PR for a task claimed by another login, and two PRs for one task, each s
 
   const { c, hub, open } = adopting("{login}/{task}");
   hub.open = [open(34, "bob/design", "bob"), open(35, "carol/design", "carol")];
-  const twice = runPass(c, true).rows.find((r) => r.task === "design")!;
+  const twice = designRow(runPass(c, true));
   assert.equal(twice.phase.kind, "conflict");
   assert.match(twice.phase.next, /pull\/34, .*pull\/35/);
   assert.equal(c.ledger.read().state.tasks.design.attempt, undefined);
@@ -133,14 +137,7 @@ test("a task the PR author already claimed keeps its claim and adopts the PR", (
   assert.equal(attempt.claim, claim.id);
   assert.equal(attempt.session, "laptop");
   assert.equal(attempt.actor, "bob");
-  assert.equal(
-    hub
-      .claimComments(specIssue)
-      .filter(
-        (m) => parseState<{ task: string }>(m.body, "claim")?.task === "design",
-      ).length,
-    1,
-  );
+  assert.equal(designClaims(hub, specIssue), 1);
 });
 
 test("a fork PR counts only from a publishedHeads repository", () => {
@@ -184,16 +181,13 @@ test("the PR author owns repairs and base updates on an adopted PR with no sessi
   hub.open = [open(34, "bob/design", "bob")];
   const pr = pull("design", { number: 34, author: "bob", failed: ["test"] });
   hub.pulls.set("bob/design", pr);
-  const failed = runPass(c, true).rows.find((r) => r.task === "design")!;
+  const failed = designRow(runPass(c, true));
   assert.equal(failed.phase.kind, "repair");
   assert.equal(failed.phase.owner, "bob");
   assert.equal(c.ledger.read().state.tasks.design.attempt?.repairs, undefined);
   // The runner sends no repair either: it has no session to send it to.
   const runner = { ...c, session: undefined, worker: undefined };
-  assert.equal(
-    runPass(runner, true).rows.find((r) => r.task === "design")!.phase.owner,
-    "bob",
-  );
+  assert.equal(designRow(runPass(runner, true)).phase.owner, "bob");
   Object.assign(pr, {
     failed: [],
     incorporated: false,
@@ -202,7 +196,7 @@ test("the PR author owns repairs and base updates on an adopted PR with no sessi
     mergeable: true,
     pending: [],
   });
-  const behind = runPass(c, true).rows.find((r) => r.task === "design")!;
+  const behind = designRow(runPass(c, true));
   assert.equal(behind.phase.kind, "base-update");
   assert.equal(behind.phase.owner, "bob");
   assert.deepEqual(updates, []);
@@ -213,7 +207,7 @@ test("merging a task PR leaves the spec issue open", () => {
   const [work] = runPass(c, true).assignments;
   const pr = pull("design", { body: `Fixes #${work.specIssue}` });
   hub.pulls.set(work.branch, pr);
-  const held = runPass(c, true).rows.find((r) => r.task === "design")!;
+  const held = designRow(runPass(c, true));
   assert.equal(held.phase.kind, "repair");
   assert.match(held.phase.next, new RegExp(`Part of #${work.specIssue}`));
   assert.equal(pr.merged, null);

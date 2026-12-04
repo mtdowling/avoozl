@@ -21,8 +21,8 @@ import { createInterface } from "node:readline/promises";
 import { GATE } from "./gate.ts";
 import { policy } from "./policy.ts";
 
-export const ENVIRONMENT = "avoozl-gate";
-export const BRANCH = "avoozl/gate-setup";
+const ENVIRONMENT = "avoozl-gate";
+const BRANCH = "avoozl/gate-setup";
 const CALLER = ".github/workflows/avoozl.yml",
   HOP = ".github/workflows/avoozl-hop.yml",
   TOOLKIT = ".github/avoozl-toolkit.json";
@@ -77,7 +77,7 @@ export function manifest(repo: string, redirect: string) {
 }
 
 /** D8: the App creation form for a user or an organization. */
-export const newAppUrl = (owner: string, org: boolean) =>
+const newAppUrl = (owner: string, org: boolean) =>
   org
     ? `https://github.com/organizations/${owner}/settings/apps/new`
     : "https://github.com/settings/apps/new";
@@ -217,7 +217,7 @@ function defaults(log: (line: string) => void): Deps {
 
 type Triggers = Record<string, string[]>;
 /** The `on:` events of a workflow with their activity types; [] means all. */
-export function triggers(yaml: string): Triggers {
+function triggers(yaml: string): Triggers {
   const out: Triggers = {},
     lines = yaml.split("\n");
   let i = lines.findIndex((l) => /^on:\s*$/.test(l)) + 1;
@@ -248,7 +248,7 @@ export function triggers(yaml: string): Triggers {
 }
 
 /** GP8.2: each trigger or activity type `have` lacks from `want`. */
-export function missingTriggers(want: Triggers, have: Triggers) {
+function missingTriggers(want: Triggers, have: Triggers) {
   const out: string[] = [];
   for (const [event, types] of Object.entries(want))
     if (!(event in have)) out.push(event);
@@ -308,7 +308,7 @@ const template = (name: string) =>
   ).replace(/\r\n/g, "\n");
 
 /** D7: the caller template filled in for one repo. */
-export function caller(
+function caller(
   base: string,
   workflows: string[],
   inputs: { tracker: string; repositories: string; destinations: string },

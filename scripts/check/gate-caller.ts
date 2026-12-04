@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 
-export const WORKFLOW = "mtdowling/avoozl/.github/workflows/avoozl-gate.yml";
+const WORKFLOW = "mtdowling/avoozl/.github/workflows/avoozl-gate.yml";
 const GATE = "avoozl/gate";
 
 /** Runs gh with `args`, and `input` on stdin; tests pass a fake. */

@@ -1,4 +1,4 @@
-import { test, type TestContext } from "node:test";
+import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,7 +64,7 @@ export const settings = policy({
   unattended: true,
 });
 
-export type Ticket = NonNullable<ReturnType<GitHub["trackingIssue"]>>;
+type Ticket = NonNullable<ReturnType<GitHub["trackingIssue"]>>;
 
 export class Forge extends GitHub {
   branches = new Map([["main", "base"]]);
@@ -467,6 +467,78 @@ export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
     finishAt: null,
     reviewAt: null,
     ...over,
+  };
+}
+
+/** A REST pull request on `slug` from `author`, open unless `merged`. */
+export function restPull({
+  number = 17,
+  ref = "work",
+  sha = "head",
+  merged = false,
+  ...over
+}: {
+  number?: number;
+  ref?: string;
+  sha?: string;
+  merged?: boolean;
+  [field: string]: unknown;
+} = {}) {
+  return {
+    number,
+    head: { ref, sha, repo: { full_name: slug } },
+    base: { ref: "main", repo: { full_name: slug } },
+    state: merged ? "closed" : "open",
+    merged,
+    merged_at: merged ? now : null,
+    merge_commit_sha: merged ? "merge" : null,
+    created_at: now,
+    html_url: "pr",
+    draft: false,
+    user: { login: "author" },
+    requested_reviewers: [],
+    ...over,
+  };
+}
+
+/** design's PR #11 waits only on `test` in a gate repository. */
+export function waitingDesign(sdk: Record<string, unknown> = {}) {
+  const { c, hub } = setup();
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    repositories: { sdk: { ...settings.repositories.sdk, ...sdk } },
+  });
+  hub.gate = true;
+  runPass(c, true);
+  const pr = pull("design", { missing: ["test"] });
+  hub.pulls.set(branch("design"), pr);
+  return { c, hub, pr };
+}
+
+/** The `design` row of a pass. */
+export const designRow = (r: ReturnType<typeof runPass>) =>
+  r.rows.find((row) => row.task === "design")!;
+
+/** The owner merges a spec revision whose markdown `edit` rewrites. */
+export function revise(
+  c: Context,
+  edit: (text: string) => string,
+  at?: string,
+): Context {
+  const next = { ...folder, files: { "mapping.md": edit(markdown) } };
+  assert.notEqual(revision(next), revision(folder));
+  return {
+    ...c,
+    plan: compile(next.name, [next]),
+    approvals: {
+      mapping: {
+        ...c.approvals.mapping!,
+        sha: "revised",
+        revision: revision(next),
+        ...(at && { at }),
+      },
+    },
   };
 }
 

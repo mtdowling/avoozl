@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
-import { git } from "../src/source.ts";
 import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import {
@@ -13,6 +12,7 @@ import {
   pull,
   branch,
   atMinute,
+  restPull,
 } from "./epic-fixtures.ts";
 
 // BU1: Avoozl merges the base into a clean task branch through GitHub.
@@ -155,21 +155,7 @@ test("GitHub's update merges the base with the read head as the expected head", 
 test("the real GitHub reader reports a head behind its base, its mergeability and pending checks", () => {
   const hub = new GitHub(),
     dest = policy({ ...settings, tasks: {} }).repositories.sdk;
-  const pr = {
-    number: 34,
-    head: { ref: "work", sha: "head", repo: { full_name: slug } },
-    base: { ref: "main", repo: { full_name: slug } },
-    state: "open",
-    merged: false,
-    merged_at: null,
-    merge_commit_sha: null,
-    created_at: now,
-    html_url: "pr",
-    draft: false,
-    user: { login: "author" },
-    requested_reviewers: [],
-    mergeable: false,
-  };
+  const pr = restPull({ number: 34, mergeable: false });
   let running = true;
   hub.api = <T>() => pr as T;
   hub.list = <T>(endpoint: string) =>

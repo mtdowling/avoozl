@@ -20,7 +20,7 @@ export interface Approval {
 }
 // Read an existing complete checkout when it contains the observed tip. A shallow CI
 // checkout needs full first-parent history. Keep the temporary object store private.
-export function withHistory<T>(
+function withHistory<T>(
   root: string,
   repo: string,
   branch: string,

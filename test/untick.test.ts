@@ -5,6 +5,7 @@ import { git, Source } from "../src/source.ts";
 import {
   atMinute,
   branch,
+  designRow as design,
   markdown,
   mergeDesign,
   pull,
@@ -25,8 +26,6 @@ function landed() {
   assert.equal(runPass(c, true).rows[0].phase.kind, "done");
   return { c, hub };
 }
-const design = (r: ReturnType<typeof runPass>) =>
-  r.rows.find((row) => row.task === "design")!;
 const untick = (c: Context, at: string) => {
   c.unticked = { design: { commit: "0123456789untick", at } };
 };
