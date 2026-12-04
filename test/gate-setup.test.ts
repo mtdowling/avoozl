@@ -60,6 +60,8 @@ type World = {
   repos: Record<string, FakeRepo>;
   app?: { id: number; slug: string; owner: string };
   installs: { repos: string[] }[];
+  /** gh's real OAuth login: no installation list, and no private App by slug. */
+  oauth?: true;
 };
 
 const toolkit = (...repos: string[]) =>
@@ -126,11 +128,15 @@ function fakeGh(w: World) {
     }
     if (parts[0] === "apps")
       return json(
-        w.app && w.app.slug === parts[1]
+        !w.oauth && w.app && w.app.slug === parts[1]
           ? { id: w.app.id, slug: w.app.slug, owner: { login: w.app.owner } }
           : undefined,
       );
     if (parts[0] === "user") {
+      if (w.oauth)
+        throw Error(
+          "gh: You must authenticate with an access token authorized to a GitHub App in order to list installations (HTTP 403)",
+        );
       const installs = w.installs.map((i, n) => ({
         id: n + 1,
         app_id: w.app!.id,
@@ -651,6 +657,53 @@ test("GP10.8: --require refuses before the App has posted a gate status", async 
     /avoozl-gate-example\[bot] hasn't posted avoozl\/gate on example\/widget yet/,
   );
   assert.deepEqual(fake.writes(), []);
+});
+
+test("GP10.4, GP10.7, GP10.8: a gh login that can't list installations still sets up, reruns with no write, and requires the gate", async () => {
+  const w = world([
+    "example/widget",
+    repo("example/widget", toolkit("example/widget")),
+  ]);
+  w.oauth = true;
+  const install =
+    "https://github.com/apps/avoozl-gate-example/installations/new";
+  const preview = await setup(w, { preview: true });
+  assert.deepEqual(preview.writes(), []);
+  assert.ok(
+    preview.out.includes(
+      "   Print the install URL for example/widget, since your gh login can't list the App's installations.",
+    ),
+  );
+  const first = await setup(w);
+  assert.deepEqual(first.writes().map(shape), FIRST);
+  assert.deepEqual(first.opened, [install]);
+  assert.ok(
+    first.out.includes(
+      `Your gh login can't list the App's installations. Check that the App is installed on example/widget: ${install}`,
+    ),
+  );
+  // Installed and merged: the rerun names the URL, opens nothing and writes nothing.
+  const widget = w.repos["example/widget"];
+  Object.assign(widget.files.main, widget.files["avoozl/gate-setup"]);
+  widget.pulls[0].open = false;
+  const again = await setup(w);
+  assert.deepEqual([again.writes(), again.opened], [[], []]);
+  assert.ok(
+    again.out.includes("Setup on example/widget is complete. No write made."),
+  );
+  // --require takes the App's posted gate as proof of the install.
+  const done = complete();
+  done.oauth = true;
+  const s = await setup(done, { require: true, yes: true }, { terminal: true });
+  assert.deepEqual(s.writes().map(shape), [
+    "PUT repos/example/widget/rulesets/7",
+  ]);
+  const unposted = complete(false);
+  unposted.oauth = true;
+  await assert.rejects(
+    setup(unposted, { require: true, yes: true }, { terminal: true }),
+    /avoozl-gate-example\[bot] hasn't posted avoozl\/gate/,
+  );
 });
 
 test("GP10.3: a repo added once the App exists takes its key from --key and leaves the file", async () => {

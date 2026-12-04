@@ -2,17 +2,13 @@
 
 `avoozl gate setup` gives a repository its own GitHub App and a caller of
 Avoozl's released gate workflow, so the App posts `avoozl/gate` on each open
-PR. Preview every write first, then run it.
+PR. Preview every write first, then run it. [Gate status](gate.md)
+describes the status and what makes it green.
 
 ```sh
 avoozl gate setup --repo example/widget --preview
 avoozl gate setup --repo example/widget
 ```
-
-**Not published yet.** The `v0` tag that callers pin to doesn't exist
-until the first v0.3.0 release, so a caller that setup opens can't run the
-gate before then. [Gate status](gate.md) describes the status and what
-makes it green.
 
 ## Before you start
 
@@ -83,7 +79,11 @@ caller skips every run until that variable exists.
 
 Setup then prints the install URL and opens it in a browser when it can.
 Install the App on `example/widget`. If the installation leaves out a
-repository, setup names it.
+repository, setup names it. GitHub doesn't let a `gh` login list an App's
+installations, so on a `gh` login setup can't tell what the installation
+covers. It then prints the install URL on each run as a reminder, opens it only on
+the run that creates the App, and `--require` takes the App's posted
+`avoozl/gate` as proof of the install.
 
 The caller PR adds two files, both pinned to `@v0`. Setup never pushes to
 the default branch, and it leaves an existing caller as it is.
