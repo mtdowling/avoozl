@@ -2413,6 +2413,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 brief: brief(lens),
                 pullUrl: pull.url,
                 head: pull.head,
+                // LH1.5: the history stays out of the ID, so a sent request
+                // isn't sent again.
+                previous: c.hub.lensHistory(dest, pull.number, lens, pull.head),
                 writer: {
                   ...(attempt.actor ? { login: attempt.actor } : {}),
                   ...(session ? { session } : {}),
