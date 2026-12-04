@@ -745,6 +745,16 @@ here verifies only when `test`, `avoozl/lens/conventions` and
 replaces its destination's list for that task. A lens ID starts with a
 letter or digit and may contain letters, digits, `_`, `.` and `-`.
 
+Add an `adversarial` lens to a repo Avoozl drives. Its reviewer tries to
+break the PR and fails a head only on a real finding with evidence: an
+unmet acceptance line, a reproducible bug, or a test gap that would let a
+bug land. Style and taste never fail a head. Copy the brief
+[`templates/lenses/adversarial.md`](../templates/lenses/adversarial.md)
+into your tracker. This repo's policy runs it from that path.
+Only task PRs run lenses, and `avoozl/gate` folds their statuses into its
+verdict, so a ruleset that requires `avoozl/gate` needs no lens check of
+its own.
+
 Once every other required check passes on an open, non-draft task PR head,
 `avoozl advance --json` returns a `reviews` entry for each lens with no
 status on that head. A lens with a `pending` status returns again once the

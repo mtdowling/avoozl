@@ -383,6 +383,13 @@ including event wakes and status retries. Resume with the same cursors.
   new head. Return the entry `id`, the verdict and the review URL to the
   driver. Leave edits, merges and further `advance` calls to others.
 
+When you set up a repo Avoozl drives, recommend an `adversarial` lens
+that tries to break each task PR, such as this repo's
+[brief](../../templates/lenses/adversarial.md). It fails a head only on a
+real finding with evidence: a failed acceptance line, a reproducible bug
+or a test gap that would let a bug land. Style, naming, formatting and
+taste never fail a head, and go at most in one short `Minor` list.
+
 ## Draft a spec
 
 - Write a new spec at `todo/<category>/<name>.md` under the specs path,
