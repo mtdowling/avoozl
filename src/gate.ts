@@ -202,12 +202,19 @@ export class Evaluation {
       v.kind = found.row ? "task" : "ambiguous";
       v.task = found.task;
       const rec = found.epic.state.tasks[found.task];
+      // IF1.4, IF3.4: a hold shows on the revision's own push, before any
+      // writing pass records it.
+      const holding =
+        found.row?.phase.kind === "prerequisites" &&
+        found.row.phase.head === v.head;
       v.pass =
         rec?.finished?.head === v.head
           ? "done"
-          : rec?.phase?.head === v.head
-            ? rec.phase.kind
-            : "unseen";
+          : holding
+            ? "prerequisites"
+            : rec?.phase?.head === v.head
+              ? rec.phase.kind
+              : "unseen";
     }
     if (pull.draft) return say("pending", "Draft PR.");
     const shared = this.openPulls().filter(

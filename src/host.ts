@@ -9,6 +9,11 @@ export interface HostResult {
   pullUrl?: string;
   publication?: "publish-branch" | "open-pull";
 }
+/** IF2.2, §D4: why a `stop` asks a run to stop, and the tasks it waits on. */
+export interface StopReason {
+  reason: "command" | "prerequisite";
+  waiting?: string[];
+}
 export interface Worker {
   call(
     operation:
@@ -23,6 +28,7 @@ export interface Worker {
     run?: string,
     feedback?: Attempt["repair"],
     review?: LensReview,
+    stop?: StopReason,
   ): HostResult;
 }
 
@@ -31,7 +37,7 @@ export function externalWorker(executable: string): Worker {
   if (!isAbsolute(executable))
     throw Error("Supply an absolute path to the external runner executable.");
   return {
-    call(operation, assignment, run, feedback, review) {
+    call(operation, assignment, run, feedback, review, stop) {
       const reply = spawnSync(executable, [], {
         input: JSON.stringify({
           version: 1,
@@ -40,6 +46,7 @@ export function externalWorker(executable: string): Worker {
           run,
           feedback,
           review,
+          ...stop,
         }),
         encoding: "utf8",
         timeout: 60000,
