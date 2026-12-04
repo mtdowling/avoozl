@@ -137,7 +137,7 @@ function fakeGh(w: World) {
         throw Error(
           "gh: You must authenticate with an access token authorized to a GitHub App in order to list installations (HTTP 403)",
         );
-      const installs = w.installs.map((i, n) => ({
+      const installs = w.installs.map((_, n) => ({
         id: n + 1,
         app_id: w.app!.id,
         app_slug: w.app!.slug,

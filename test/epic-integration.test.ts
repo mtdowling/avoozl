@@ -5,12 +5,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
+import { GitHubHttpError, type PullFact } from "../src/github.ts";
 import { git } from "../src/source.ts";
 import { policy } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
 import type { Destination } from "../src/policy.ts";
-import { slug, now, settings, setup, pull, branch } from "./epic-fixtures.ts";
+import { slug, now, settings, setup, pull } from "./epic-fixtures.ts";
 
 test("final integration retains the first merge during a partial multi-repository landing", () => {
   const { c, hub } = setup();

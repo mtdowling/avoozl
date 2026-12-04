@@ -1,4 +1,3 @@
-import { integrate } from "../src/integration.ts";
 import { handoff } from "../src/handoff.ts";
 import {
   claimTask,
@@ -10,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub, type PullFact } from "../src/github.ts";
 import { compile, revision } from "../src/plan.ts";
-import { policy, target } from "../src/policy.ts";
+import { target } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { parseState } from "../src/state.ts";
 import type { Destination } from "../src/policy.ts";
@@ -20,7 +19,6 @@ import {
   markdown,
   folder,
   settings,
-  Forge,
   setup,
   pull,
   branch,

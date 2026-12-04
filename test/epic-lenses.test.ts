@@ -17,7 +17,6 @@ import {
   setup,
   pull,
   branch,
-  approve,
 } from "./epic-fixtures.ts";
 
 test("lens policy maps briefs, lets a task list replace its destination's, and rejects unknown lenses", () => {

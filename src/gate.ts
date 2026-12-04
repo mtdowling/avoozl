@@ -79,7 +79,7 @@ const waits = new Set([
   "prerequisites",
   "manual",
 ]);
-export const eligible = (pass: string) => pass === "done" || ready.has(pass);
+const eligible = (pass: string) => pass === "done" || ready.has(pass);
 const held = (pass: string) =>
   !!pass && !eligible(pass) && pass !== "unseen" && pass !== "none";
 
@@ -451,7 +451,7 @@ export function fromRow(row: Row): [GateState, string] {
   ];
 }
 
-export interface Disagreement {
+interface Disagreement {
   url?: string;
   head: string;
   task?: string;

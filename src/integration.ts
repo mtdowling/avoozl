@@ -159,7 +159,7 @@ export function landing(
  * Compare works only within a fork network, so both bases and the PR head
  * are fetched and answered with local Git.
  */
-export function shadowLanding(
+function shadowLanding(
   source: Destination,
   dest: Destination,
   p: PullFact,

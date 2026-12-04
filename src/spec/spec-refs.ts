@@ -88,7 +88,7 @@ export function* unfenced(text: unknown): Generator<[string, number]> {
 }
 
 // Ref -> line, for each ID a requirements file defines.
-export function requirementIds(text: unknown) {
+function requirementIds(text: unknown) {
   const ids = new Map<string, number>();
   let current: { id: string; level: number } | null = null;
   for (const [raw, line] of unfenced(text)) {
@@ -112,7 +112,7 @@ export function requirementIds(text: unknown) {
 }
 
 // Ref -> line, for each section and fact a design file defines.
-export function designIds(text: unknown) {
+function designIds(text: unknown) {
   const ids = new Map<string, number>();
   for (const [raw, line] of unfenced(text)) {
     const heading = HEADING.exec(raw),

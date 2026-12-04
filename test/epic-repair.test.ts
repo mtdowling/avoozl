@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
-import { git } from "../src/source.ts";
 import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import {

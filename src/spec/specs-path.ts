@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const DEFAULT_SPECS_PATH = ".kiro/specs";
+const DEFAULT_SPECS_PATH = ".kiro/specs";
 export const SPEC_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 

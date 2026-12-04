@@ -8,7 +8,6 @@ import {
   nextBranchUpdates,
   type UpdateCandidate,
 } from "../src/branch-updates.ts";
-import type { Journal } from "../src/state.ts";
 import {
   branch,
   now,

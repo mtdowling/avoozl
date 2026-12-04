@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
+import { GitHub, GitHubHttpError } from "../src/github.ts";
 import { integrate } from "../src/integration.ts";
 import { runPass } from "../src/pass.ts";
 import { progressPR } from "../src/progress.ts";

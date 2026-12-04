@@ -6,7 +6,6 @@ import {
   fromBot,
   type ApiRequest,
 } from "../src/github-api.ts";
-import { GitHub } from "../src/github.ts";
 
 class Recorder extends GitHubApi {
   sent: { endpoint: string; input: unknown }[] = [];

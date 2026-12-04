@@ -32,7 +32,7 @@ export interface LinkedReader {
   parents(name: string): { name: string; text: string }[];
 }
 // One node of a task tree: an item, or a group of nodes.
-export interface TreeNode {
+interface TreeNode {
   item?: OrderItem;
   id?: string | null;
   children: TreeNode[];
@@ -42,7 +42,7 @@ export interface TreeNode {
 // One wait: `to` waits for `from`.
 export type Wait = { from: string; to: string };
 // A list lint finding.
-export type OrderProblem = {
+type OrderProblem = {
   code: string;
   line: number;
   message: string;
@@ -52,15 +52,14 @@ export type OrderProblem = {
 const PARALLEL_TAG = "(**PARALLEL**)";
 const TAGGED = /\(\*\*PARALLEL\*\*\)$/;
 
-export const isParallel = (title: unknown) =>
-  TAGGED.test(String(title ?? "").trim());
+const isParallel = (title: unknown) => TAGGED.test(String(title ?? "").trim());
 
 // A person's task ends with the manual tag, after any references.
 const MANUAL_TAG = "(**MANUAL**)";
 const MANUAL = /\s*\(\*\*MANUAL\*\*\)$/;
 export const isManual = (title: unknown) =>
   MANUAL.test(String(title ?? "").trim());
-export const withoutManual = (title: unknown) =>
+const withoutManual = (title: unknown) =>
   String(title ?? "")
     .trim()
     .replace(MANUAL, "");
@@ -225,7 +224,7 @@ export function linkedReader(folders: SpecFolder[]): LinkedReader {
 // The task tree of one tasks.md: each item with an ID, its children, and
 // the phases its top-level items fall under, in file order. With `linked`
 // (linkedReader), a spec group's children are its linked spec's phases.
-export function taskTree(
+function taskTree(
   name: string,
   text: string,
   linked: LinkedReader | null = null,

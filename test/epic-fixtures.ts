@@ -1,4 +1,4 @@
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
