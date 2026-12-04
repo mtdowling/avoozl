@@ -252,6 +252,37 @@ test("a lens review carries the task's acceptance lines in spec order, and revis
   assert.ok(revised.id.startsWith("design/correctness/head-design/"));
 });
 
+test("this repo's policy runs the adversarial lens, and its entry carries the brief and the acceptance lines", () => {
+  const read = (path: string) =>
+      readFileSync(new URL(`../${path}`, import.meta.url), "utf8"),
+    toolkit = JSON.parse(read(".github/avoozl-toolkit.json")),
+    own = policy({ specsBranch: "main", ...toolkit }),
+    path = own.lenses.adversarial;
+  assert.equal(path, "templates/lenses/adversarial.md");
+  assert.ok(
+    requiredChecks(target(own, "any")).includes("avoozl/lens/adversarial"),
+  );
+  const { c, hub } = setup();
+  c.policy = {
+    ...settings,
+    lenses: { adversarial: path },
+    repositories: {
+      sdk: { ...settings.repositories.sdk, lenses: ["adversarial"] },
+    },
+  };
+  hub.files.set(path, read(path));
+  runPass(c, true);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", { missing: ["avoozl/lens/adversarial"] }),
+  );
+  const entry = runPass(c, true).reviews.find((r) => r.task === "design")!;
+  assert.equal(entry.lens, "adversarial");
+  assert.equal(entry.brief, read(path));
+  assert.match(entry.brief, /Fail only on a real finding/);
+  assert.deepEqual(entry.acceptance, ["Review the mapping."]);
+});
+
 function lensForge() {
   const hub = new GitHub(),
     head = "a".repeat(40),

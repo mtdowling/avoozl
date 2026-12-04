@@ -48,6 +48,13 @@ and nothing tells the driver which heads still need a review.
 2. A destination or `tasks.<id>` MUST accept a `lenses` list. A task's list
    MUST replace its destination's.
 3. Each lens MUST add the required check `avoozl/lens/<id>`.
+4. The package MUST ship an adversarial lens brief at
+   `templates/lenses/adversarial.md`, and this repo's tracker policy MUST
+   run it as lens `adversarial` on its `self` destination.
+5. The brief and the driver skill MUST fail a head only on a real finding
+   with evidence: an unmet acceptance line, a reproducible bug or a test
+   gap that would let a bug land. Style, naming, formatting and taste
+   MUST NOT fail a head.
 
 ### Requirement RL2: Request lens reviews
 
@@ -102,6 +109,15 @@ head, which the driver dispatches as a new review. The verdict body
 stays free text that Avoozl posts without parsing, so the per-line rule
 holds through the skill.
 
+### D4 Adversarial lens
+
+An adversarial reviewer tries to break the head: a case where an
+acceptance line fails, behavior that breaks, a test too weak to catch a
+bug, or a mishandled edge case. It approves when it finds no real
+finding, so it never blocks a landing on taste. Only task PRs run lenses,
+and `avoozl/gate` folds lens statuses into its verdict, so the ruleset
+keeps requiring only the test checks and `avoozl/gate`.
+
 ## Tasks
 
 - [x] `lens-policy` Parse lenses and require their checks [RL1.1, RL1.2, RL1.3] (§D1)
@@ -120,6 +136,12 @@ holds through the skill.
     writer and that runs `avoozl review`.
   - `docs/github-workflow.md` and `docs/external-runner.md` cover lens
     policy, requests and results.
+- [x] `lens-adversarial` Run an adversarial lens on this repo [RL1.4, RL1.5] (§D4)
+  - This repo's policy loads lens `adversarial` and requires
+    `avoozl/lens/adversarial` on task PRs.
+  - Its review entry carries the brief and the task's acceptance lines.
+  - The driver skill and `docs/github-workflow.md` recommend the lens with
+    the no-nitpick rule.
 - [x] `lens-acceptance` Send acceptance lines to the reviewer [RL2.2, RL2.5, RL2.6, RL3.3] (§D3)
   - An entry carries the task's spec, title and the exact acceptance
     lines from the spec, in order.

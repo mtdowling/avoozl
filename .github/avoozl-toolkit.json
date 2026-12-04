@@ -1,6 +1,9 @@
 {
   "specsPath": "specs",
   "progress": "pull",
+  "lenses": {
+    "adversarial": "templates/lenses/adversarial.md"
+  },
   "repositories": {
     "self": {
       "repository": "mtdowling/avoozl",
@@ -10,6 +13,7 @@
         "test (macos-latest)",
         "test (windows-latest)"
       ],
+      "lenses": ["adversarial"],
       "reviews": 0,
       "method": "squash",
       "landing": "auto",
