@@ -198,6 +198,7 @@ test("advance requests a lens review once the other checks pass, never for a dra
     brief: "Check the mapping is correct.\n",
     pullUrl: `https://github.com/${slug}/pull/11`,
     head: "head-design",
+    previous: [],
     writer: { login: "driver", session: "one" },
   };
   assert.deepEqual(reviews(), [entry]);
@@ -250,6 +251,106 @@ test("a lens review carries the task's acceptance lines in spec order, and revis
   ]);
   assert.notEqual(revised.id, first.id);
   assert.ok(revised.id.startsWith("design/correctness/head-design/"));
+});
+
+/** A design PR waiting on its lens, whose earlier commits carry `statuses`. */
+function historySetup(
+  commits: string[],
+  statuses: Record<string, [state: string, review?: number][]> = {},
+) {
+  const { c, hub } = lensSetup();
+  runPass(c, true);
+  hub.pulls.set(branch("design"), pull("design", { missing: [lensCheck] }));
+  hub.pullCommits.set(11, [...commits, "head-design"]);
+  for (const [sha, list] of Object.entries(statuses))
+    hub.statuses.set(
+      sha,
+      list.map(([state, review], i) => ({
+        context: lensCheck,
+        state,
+        created_at: atMinute(-i),
+        ...(review
+          ? { target_url: `https://github.com/${slug}/pull/11#r${review}` }
+          : {}),
+      })),
+    );
+  const nonGet: string[] = [],
+    api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown) => {
+    if (method !== "GET") nonGet.push(`${method} ${endpoint}`);
+    return api<T>(endpoint, method, input);
+  };
+  const entry = () =>
+    runPass(c, true).reviews.find((r) => r.task === "design")!;
+  return { c, hub, entry, nonGet };
+}
+
+test("a repaired head's lens review lists earlier verdicts, newest first, at most five, with the same ID", () => {
+  const plain = historySetup([]).entry();
+  const { entry } = historySetup(["h1", "h2"], {
+    h2: [["failure", 301], ["pending"]],
+  });
+  const repaired = entry();
+  assert.deepEqual(repaired.previous, [
+    {
+      head: "h2",
+      state: "failure",
+      reviewUrl: `https://github.com/${slug}/pull/11#r301`,
+      at: now,
+    },
+  ]);
+  assert.equal(repaired.id, plain.id);
+  assert.deepEqual(Object.keys(repaired.previous[0]).sort(), [
+    "at",
+    "head",
+    "reviewUrl",
+    "state",
+  ]);
+  const many = historySetup(["h1", "h2", "h3", "h4", "h5", "h6", "h7"], {
+    h1: [["failure", 1]],
+    h2: [["success", 2]],
+    h3: [["failure", 3]],
+    h4: [["success", 4]],
+    h5: [["failure", 5]],
+    h6: [["pending"], ["failure", 6]],
+    h7: [["success", 7]],
+  }).entry();
+  assert.deepEqual(
+    many.previous.map((v) => `${v.head} ${v.state}`),
+    ["h7 success", "h5 failure", "h4 success", "h3 failure", "h2 success"],
+  );
+  assert.equal(many.id, plain.id);
+});
+
+test("a first lens review has no earlier verdicts, and pending ones never appear", () => {
+  assert.deepEqual(historySetup([]).entry().previous, []);
+  assert.deepEqual(
+    historySetup(["h1", "h2"], { h1: [["pending"]], h2: [["pending"]] }).entry()
+      .previous,
+    [],
+  );
+});
+
+test("building the lens history makes no GitHub write and stores nothing", () => {
+  const record = (s: ReturnType<typeof historySetup>) =>
+    JSON.stringify([
+      s.nonGet,
+      s.hub.writes,
+      s.hub.comments,
+      s.hub.tickets,
+      s.hub.issueWrites,
+      [...s.hub.branches],
+      s.hub.autoMerges,
+      s.hub.dispatches,
+    ])
+      .replaceAll("\\\\u002d", "-")
+      .replace(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}/g, "attempt");
+  const without = historySetup([]),
+    withHistory = historySetup(["h1"], { h1: [["failure", 301]] });
+  assert.deepEqual(without.entry().previous, []);
+  assert.equal(withHistory.entry().previous.length, 1);
+  assert.equal(record(withHistory), record(without));
+  assert.doesNotMatch(record(withHistory), /#r301/);
 });
 
 test("this repo's policy runs the adversarial lens, and its entry carries the brief and the acceptance lines", () => {
@@ -449,6 +550,7 @@ test("the external runner passes a lens review in its request", {
       brief: "b",
       pullUrl: "u",
       head: "h",
+      previous: [],
       writer: {},
     };
     const reply = externalWorker(script).call(
