@@ -57,6 +57,12 @@ doesn't rediscover can drop without anyone deciding it was fixed.
 6. An external runner MUST receive `previous` in the `review` operation.
 7. `avoozl advance` text output MUST list each earlier verdict with its
    head and review link under the entry.
+8. An item in `previous` MUST hold only the four fields in LH1.2. It MUST
+   NOT carry a writer login, session ID, run ID, transcript, worker
+   message or review text.
+9. Reading the history MUST NOT write to GitHub: no comment, review,
+   status, label, issue or PR body change. It MUST NOT be stored in
+   Avoozl's state or cache.
 
 ### Requirement LH2: Use the history as context
 
@@ -90,11 +96,13 @@ current head is still the reviewer's own.
 
 ## Tasks
 
-- [ ] `lh-entry` Add earlier verdicts to lens review entries [LH1.1, LH1.2, LH1.3, LH1.4, LH1.5] (§D1)
+- [ ] `lh-entry` Add earlier verdicts to lens review entries [LH1.1, LH1.2, LH1.3, LH1.4, LH1.5, LH1.8, LH1.9] (§D1)
   - A repaired head's entry lists the earlier failing verdict with its head,
     state, review link and time.
   - A first review has an empty `previous`, and pending statuses never appear.
   - At most five verdicts appear, newest first, and the entry ID is unchanged.
+  - An item has exactly `head`, `state`, `reviewUrl` and `at`, and a pass
+    that builds the history makes no GitHub write and stores nothing.
 - [ ] `lh-runner` Send earlier verdicts to runners and text output [LH1.6, LH1.7]
   - An external runner's `review` operation includes `previous`.
   - `avoozl advance` text output lists each earlier verdict under its entry.
