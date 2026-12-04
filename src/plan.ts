@@ -11,6 +11,7 @@ import { specsPath } from "./spec/specs-path.ts";
 import { linkedReader, waitsOf } from "./spec/order.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
 import { branchDiagnostics } from "./branch.ts";
+import type { Clause } from "./spec/spec-refs.ts";
 
 export type Diagnostic = {
   spec: string;
@@ -41,6 +42,9 @@ export interface Plan {
   specs: string[];
   parents: Record<string, string[]>;
   diagnostics: Diagnostic[];
+  // Each spec's clauses that no task cites, whether or not it requires
+  // coverage (CC2.1).
+  uncovered: Record<string, Clause[]>;
 }
 export const hash = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -118,7 +122,8 @@ export function compile(name: string, folders: SpecFolder[]): Plan {
     diagnostics: Diagnostic[] = [],
     tasks: Leaf[] = [],
     specs: string[] = [],
-    parents: Record<string, string[]> = {};
+    parents: Record<string, string[]> = {},
+    uncovered: Record<string, Clause[]> = {};
   const owners = new Map<string, string[]>();
   for (const f of folders)
     for (const item of specItems(f.name, links.read(f.name) ?? ""))
@@ -140,6 +145,7 @@ export function compile(name: string, folders: SpecFolder[]): Plan {
     parents[n] = ancestors;
     const folder = byName.get(n) ?? { name: n, exists: false, files: {} };
     const parsed = parseSpec({ ...folder, linked: links });
+    uncovered[n] = parsed.uncovered;
     const file = specTasks(folder.files, folder.flat)?.file ?? n;
     if ((folder.places?.length ?? 0) > 1)
       diagnostics.push({
@@ -216,5 +222,5 @@ export function compile(name: string, folders: SpecFolder[]): Plan {
   const edges = waitsOf(name, links.read(name) ?? "", links);
   for (const task of tasks)
     task.requires = edges.filter((e) => e.to === task.id).map((e) => e.from);
-  return { name, tasks, specs, parents, diagnostics };
+  return { name, tasks, specs, parents, diagnostics, uncovered };
 }
