@@ -117,6 +117,94 @@ landed tasks and its claims.
   parallel tag last. In a folder spec, clauses in a `bugfix.md` section
   headed `Unchanged behavior` also apply to its leaves.
 
+## Require clause coverage
+
+Set `coverage: required` in front matter when a spec's requirements are a
+contract. `avoozl validate` then fails for each requirement criterion or
+design section that no task cites.
+
+```markdown
+---
+repo: sdk
+category: SDK
+coverage: required
+---
+
+# Union mapping
+
+## Requirements
+
+### Requirement UM1: Decode unknown variants
+
+1. The decoder SHALL keep an unknown variant's name.
+2. The decoder SHALL keep an unknown variant's value.
+
+## Design
+
+### D1 Unknown variant type
+
+The generated union has an `Unknown` member.
+
+## Tasks
+
+- [ ] `um-decoder` Decode unknown variants [UM1.1] (§D1)
+  - The decoder keeps the variant name.
+```
+
+No task cites `UM1.2`, so `avoozl validate union-mapping` prints the
+diagnostic and the count, and exits 1.
+
+```text
+union-mapping
+union-mapping.md:14 No task cites UM1.2 at union-mapping.md:14. Cite it from a task or remove it.
+union-mapping: 1 uncovered clause
+```
+
+With `--json`, the same clause appears in `diagnostics` with code
+`task.ref-uncovered` and in `uncovered`, keyed by spec name.
+
+```json
+{
+  "diagnostics": [
+    {
+      "spec": "union-mapping",
+      "file": "union-mapping.md",
+      "line": 14,
+      "code": "task.ref-uncovered",
+      "message": "No task cites UM1.2 at union-mapping.md:14. Cite it from a task or remove it."
+    }
+  ],
+  "uncovered": {
+    "union-mapping": [
+      {
+        "kind": "requirement",
+        "ref": "UM1.2",
+        "file": "union-mapping.md",
+        "line": 14
+      }
+    ]
+  }
+}
+```
+
+- A clause is a requirement criterion such as `UM1.2`, a requirement with
+  no numbered criteria, a design section such as `§D1` or `§4.26`, or a
+  fact row such as `F3`.
+- A task covers a criterion when it cites the criterion, its requirement
+  (`UM1` covers `UM1.1` and `UM1.2`) or a range that contains it
+  (`UM1.1–UM1.3` covers `UM1.2`). A task covers a design section when it
+  cites the section or a parent (`§4` covers `§4.26`). A fact row is
+  covered only when a task cites it.
+- Every leaf counts, including manual tasks. Inclusions and groups cover
+  nothing. Clauses in a bugfix spec's `Unchanged behavior` section count
+  as covered.
+- Each spec is checked against its own files. A parent's citations don't
+  cover a child's clauses, and a child's don't cover its parent's.
+- `uncovered` lists each spec's uncovered clauses in file order, with or
+  without `coverage: required`. Without the key, the spec adds no
+  diagnostic. Any value other than `required` produces a front matter
+  diagnostic.
+
 ## Write a spec, then run it
 
 An SDK team can approve a parent before the detailed runtime plan exists.
@@ -159,8 +247,10 @@ apply.
 checkout, `specs.path` in `.avoozl.json` can select it. The default is
 `.kiro/specs`. The examples here set it to `specs`.
 
-Avoozl accepts `repo` and `category` in front matter at the start of the
-task file. `category` selects the spec's folder. `repo` selects a
+Avoozl accepts `repo`, `category` and `coverage` in front matter at the
+start of the task file. `category` selects the spec's folder, and
+`coverage: required` turns on
+[clause coverage](#require-clause-coverage). `repo` selects a
 destination key in the tracker policy and can be omitted for a single
 destination. When a parent task writes a child spec, choose a destination
 whose repository is the tracker and whose base is the tracker's

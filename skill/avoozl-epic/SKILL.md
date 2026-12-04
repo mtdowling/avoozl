@@ -416,6 +416,10 @@ taste never fail a head, and go at most in one short `Minor` list.
   reviewer and landing policy in the tracker. Use `(**MANUAL**)` only for
   work that needs a person, such as release sign-off. Write any step an
   agent could do as an ordinary task.
+- When a spec's requirements are a contract, set `coverage: required` in
+  its front matter. Resolve every `task.ref-uncovered` diagnostic before
+  opening the spec PR: cite the clause from a task or remove it. See
+  [clause coverage](../../docs/task-format.md#require-clause-coverage).
 - Put changes to another repository in a linked spec. Run
   `avoozl validate SPEC --json` with the root epic's name, including when
   editing a child, and resolve diagnostics. When opening the
