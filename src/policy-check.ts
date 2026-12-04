@@ -3,7 +3,7 @@ import { requiredChecks, type Destination, type Policy } from "./policy.ts";
 
 /** What `checkPolicy` finds wrong with a tracker's policy on GitHub. */
 export interface PolicyFindings {
-  /** Problems that stop every task PR from landing or verifying. */
+  /** Problems that stop every automatic task PR from landing or verifying. */
   problems: string[];
   /** Gaps that let a landing go unverified until someone acts. */
   warnings: string[];
@@ -31,6 +31,13 @@ function destinations(p: Policy) {
     const key = `${d.repository.toLowerCase()}:${d.base}`;
     const entry = seen.get(key) ?? { ...d, methods: new Set<string>() };
     entry.methods.add(d.method);
+    // A task override can land automatically on a human destination.
+    entry.landing =
+      entry.landing === "auto" ||
+      d.landing === "auto" ||
+      Object.values(p.tasks).some((t) => t.landing === "auto")
+        ? "auto"
+        : "human";
     entry.reviews = Math.max(
       entry.reviews,
       d.reviews,
@@ -95,13 +102,15 @@ export function checkPolicy(
   const opener = (p.runner || author).toLowerCase();
   for (const d of destinations(p)) {
     const where = `${d.repository}:${d.base}`;
+    // A person's merge accepts a human-landing PR, so these only warn there.
+    const blocking = d.landing === "auto" ? problems : warnings;
     const settings = hub.api<MergeSettings>(`repos/${d.repository}`);
     const allowed = (
       Object.keys(methodSetting) as (keyof typeof methodSetting)[]
     ).filter((m) => settings[methodSetting[m]] !== false);
     for (const m of d.methods)
       if (!allowed.includes(m as keyof typeof methodSetting))
-        problems.push(
+        blocking.push(
           `${d.repository} doesn't allow ${m} merges, which the policy's method names for ${where}. Set method to ${allowed.join(" or ") || "a method the repository allows"}.`,
         );
     if (d.reviews > 0) {
@@ -113,7 +122,7 @@ export function checkPolicy(
           : (all ?? [])
       ).filter((login) => login !== opener);
       if ((named.length || all !== null) && approvers.length < d.reviews)
-        problems.push(
+        blocking.push(
           `${where} requires ${d.reviews} approval${d.reviews === 1 ? "" : "s"} from a writer other than ${opener}, who opens its task PRs, and ${approvers.length ? `only ${approvers.join(", ")} can approve` : "no one else can"}. Set reviews to ${approvers.length}, or give another reviewer write access.`,
         );
     }
