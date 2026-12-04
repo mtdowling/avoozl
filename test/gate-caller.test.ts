@@ -11,6 +11,8 @@ const V0 = "1".repeat(40),
 type Fake = {
   statuses?: object[][];
   used?: string;
+  /** The referenced workflow's path before `@v0`. */
+  path?: string;
   failOn?: string;
 };
 
@@ -44,7 +46,11 @@ function fakeGh(f: Fake = {}) {
       case `GET repos/${REPO}/actions/runs/99`:
         return reply({
           referenced_workflows: [
-            { path: `${WORKFLOW}@v0`, sha: f.used ?? V0, ref: "refs/tags/v0" },
+            {
+              path: `${f.path ?? WORKFLOW}@v0`,
+              sha: f.used ?? V0,
+              ref: "refs/tags/v0",
+            },
           ],
         });
     }
@@ -114,6 +120,15 @@ test("GP12.2: passes on a green gate from the App at v0's commit, then cleans up
 test("GP12.2: fails for another workflow commit and still cleans up", () => {
   const r = run({ used: "2".repeat(40) });
   assert.throws(r.result, /Run 99 used .* at 2{40}, not v0's 1{40}/);
+  assert.deepEqual(r.calls.slice(-2), cleanup);
+});
+
+test("GP12.2: fails for a fork's workflow at v0's commit and still cleans up", () => {
+  const r = run({ path: WORKFLOW.replace("mtdowling/", "someone/") });
+  assert.throws(
+    r.result,
+    /Run 99 used no mtdowling\/avoozl\/.*, not v0's 1{40}/,
+  );
   assert.deepEqual(r.calls.slice(-2), cleanup);
 });
 
