@@ -7,7 +7,7 @@ import { GitHub, SetupNeeded } from "./github.ts";
 import { repository } from "./policy.ts";
 import { checkPolicy } from "./policy-check.ts";
 import { RateLimited } from "./poll-cache.ts";
-import { ensureSpecLabel } from "./spec-issues.ts";
+import { setupLabels } from "./spec-issues.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
 
 const harnessDirs = { codex: ".agents", claude: ".claude" } as const;
@@ -134,13 +134,14 @@ function inspectTracker(
         next: `Help me fix the task landing rules in ${repo}'s .github/avoozl-toolkit.json so its task PRs can land and verify, then run setup again.`,
       };
     // GP9.2: a ready tracker finds its spec issues by label.
-    const labeled = ensureSpecLabel(hub, repo);
+    hub.labels = policy.labels;
+    const labels = setupLabels(hub, repo);
     return {
       state: "ready",
       repo,
       login,
-      warnings,
-      detail: `${repo} already has rules for checking and merging task PRs.${labeled ? " Added the avoozl:spec label to its spec issues." : ""}`,
+      warnings: [...warnings, ...labels.warnings],
+      detail: `${repo} already has rules for checking and merging task PRs.${labels.labeled ? ` Added the ${policy.labels.spec} label to its spec issues.` : ""}`,
       next: `Show me the approved epics I can drive in ${repo}. If the list is empty, ask what I want to ship and help me draft a spec PR.`,
     };
   } catch (error) {

@@ -658,7 +658,7 @@ test("GP6.5: each App token asks only for the permissions its step uses", () => 
   assert.equal(opener.id, "opener");
   assert.deepEqual(opener.permissions, ["issues:write"]);
   // The gate's token names its owner and repositories, reads, posts statuses,
-  // and answers commands and stop labels (GP9.3, GP9.5).
+  // and answers commands and paused labels (GP9.3, GP9.5).
   assert.equal(gate.id, "app");
   assert.match(gate.step, /owner: \$\{\{ github\.repository_owner \}\}/);
   assert.match(

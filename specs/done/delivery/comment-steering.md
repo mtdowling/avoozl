@@ -36,7 +36,7 @@ it again.
 
 Each spec has one spec issue, whose comments hold task state and claims,
 and each task PR says `Part of` that issue, as the issue-state spec
-describes. Today `avoozl:stopped` on a spec issue pauses the whole spec. A
+describes. The paused label on a spec issue pauses the whole spec. A
 writer's `CHANGES_REQUESTED` review on a task PR becomes a `review` repair
 source. A pass ignores every other comment, and it skips reviews by the
 PR's author. Each task PR opens under the owner's login, so the owner
@@ -149,7 +149,7 @@ can't steer a task through GitHub.
    it resumes.
 5. After a `resume`, the next pass MUST restart a task that had a running
    attempt with a new attempt on the same branch and claim.
-6. `avoozl:stopped` on the spec issue MUST keep pausing the whole spec. A
+6. The paused label on the spec issue MUST keep pausing the whole spec. A
    task MUST run only when neither the label nor its own `stop` holds it.
 
 ### Requirement CS8: Bounded GitHub calls
@@ -277,7 +277,7 @@ PR adds no read.
         - A `steer` handled while stopped reaches the worker after
           `resume`.
         - `resume` starts a new attempt on the same branch and claim.
-        - The spec issue's `avoozl:stopped` label still pauses every task,
+        - The spec issue's paused label still pauses every task,
           and a task resumed by command stays paused while it is on.
   - [x] `cs-docs` Document command comments [CS1.2, CS1.3, CS2.1, CS2.5, CS4.1, CS6.1, CS7.1] (§D1, §D4)
     - `docs/github-workflow.md` gives the `steer`, `stop` and `resume`

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { handoff } from "../src/handoff.ts";
 import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
-import { STOPPED } from "../src/github.ts";
 import {
   atMinute,
   branch,
@@ -13,6 +12,8 @@ import {
   setup,
   type Forge,
 } from "./epic-fixtures.ts";
+
+const STOPPED = "spec:paused";
 
 // RC1, §D6: the fixture claims `design` and opens its PR, then the owner
 // merges a revision that renames `design` to `outline`.

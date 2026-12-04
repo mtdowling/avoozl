@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { GitHub, specLabel, type Issue } from "../src/github.ts";
+import { GitHub, type Issue } from "../src/github.ts";
 import { loadApproved } from "../src/source.ts";
 import { policy } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
@@ -9,6 +9,7 @@ import {
   openSpecIssue,
   plannedSpecIssues,
   requireSpecLabel,
+  setupLabels,
 } from "../src/spec-issues.ts";
 import {
   slug,
@@ -22,18 +23,25 @@ import {
   specRepo,
 } from "./epic-fixtures.ts";
 
-const bot = "avoozl-gate[bot]",
+const specLabel = "spec:deliver",
+  bot = "avoozl-gate[bot]",
   workflow = { ...settings, gateApp: bot, workflowSpecIssues: true };
 
 /** A Forge whose issues list filters by label, as GitHub's does. */
 class Labeled extends Forge {
   lists: string[] = [];
   override list<T>(endpoint: string): T[] {
-    if (!endpoint.includes(`/issues?labels=${encodeURIComponent(specLabel)}`))
+    if (
+      !endpoint.includes(
+        `/issues?labels=${encodeURIComponent(this.labels.spec)}`,
+      )
+    )
       return super.list<T>(endpoint);
     this.lists.push(endpoint);
     return structuredClone(
-      this.tickets.filter((t) => t.labels.some((l) => l.name === specLabel)),
+      this.tickets.filter((t) =>
+        t.labels.some((l) => l.name === this.labels.spec),
+      ),
     ) as T[];
   }
   // The App's issues come from its bot, which is no collaborator.
@@ -118,6 +126,7 @@ test("GP9.2: a spec push opens one labeled spec issue, and a second run opens no
     spec: "mapping",
     title: "Run spec mapping",
     body: "",
+    label: specLabel,
   };
   assert.equal(
     asApp(() => openSpecIssue(hub, late)),
@@ -181,18 +190,19 @@ test("GP9.2: with the workflow opening spec issues, the pass waits for it", () =
 
 /** A Forge whose tracker starts without the spec label, as GitHub's does. */
 function unlabeled(hub: Forge) {
-  let label = false;
-  hub.hasLabel = () => label;
+  const created: string[] = [];
+  hub.hasLabel = (_repo: string, name: string) => created.includes(name);
   const api = hub.api.bind(hub),
     list = hub.list.bind(hub);
   hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
     if (method === "POST" && endpoint === `repos/${slug}/labels`) {
-      label = true;
+      created.push((input as { name: string }).name);
       return null as T;
     }
     const add = /\/issues\/(\d+)\/labels$/.exec(endpoint);
     if (add && method === "POST") {
-      hub.tickets[+add[1] - 1].labels.push({ name: specLabel });
+      for (const name of (input as { labels: string[] }).labels)
+        hub.tickets[+add[1] - 1].labels.push({ name });
       return null as T;
     }
     return api<T>(endpoint, method, input);
@@ -204,7 +214,7 @@ function unlabeled(hub: Forge) {
     hub.tickets.some(
       (t) =>
         t.body?.split("\n").includes(marker) &&
-        t.labels.some((l) => l.name === specLabel),
+        t.labels.some((l) => l.name === hub.labels.spec),
     )
       ? tracking(repo, marker, known)
       : undefined;
@@ -212,13 +222,14 @@ function unlabeled(hub: Forge) {
     endpoint.startsWith("search/issues?")
       ? (structuredClone(hub.tickets) as T[])
       : list<T>(endpoint);
+  return created;
 }
 
 test("GP9.2: a writing pass adds the label before it opens a spec issue", () => {
   const { c, hub } = setup();
   unlabeled(hub);
   runPass(c, true);
-  assert.ok(hub.hasLabel());
+  assert.ok(hub.hasLabel(slug, specLabel));
   assert.equal(hub.tickets.length, 1);
   assert.deepEqual(
     hub.tickets[0].labels.map((l) => l.name),
@@ -291,7 +302,7 @@ test("GP9.2: spec issues come from every page of the labeled list, without PRs",
   assert.ok(
     read.every((e) =>
       e.startsWith(
-        `repos/${slug}/issues?labels=avoozl%3Aspec&state=all&sort=created&direction=asc&per_page=100&page=`,
+        `repos/${slug}/issues?labels=spec%3Adeliver&state=all&sort=created&direction=asc&per_page=100&page=`,
       ),
     ),
   );
@@ -307,4 +318,110 @@ test("GP9.2: workflowSpecIssues names the App first", () => {
       .workflowSpecIssues,
     true,
   );
+});
+
+const custom = policy({
+  ...settings,
+  labels: { spec: "plan:run", paused: "plan:hold" },
+});
+
+test("GP9.2, GP9.5: labels default to spec:deliver and spec:paused, and the policy can name others", () => {
+  assert.deepEqual(settings.labels, {
+    spec: "spec:deliver",
+    paused: "spec:paused",
+  });
+  assert.deepEqual(new GitHub().labels, settings.labels);
+  assert.deepEqual(policy({ ...settings, labels: { spec: "run" } }).labels, {
+    spec: "run",
+    paused: "spec:paused",
+  });
+  assert.deepEqual(custom.labels, { spec: "plan:run", paused: "plan:hold" });
+  for (const labels of [
+    { spec: "a,b" },
+    { paused: "" },
+    { spec: "x".repeat(51) },
+    { spec: "Hold", paused: "hold" },
+    { stopped: "x" },
+  ])
+    assert.throws(() => policy({ ...settings, labels }), /labels/);
+});
+
+test("GP9.2: the workflow opens and finds spec issues by the policy's label", (t) => {
+  const { root, hub } = tracker(t);
+  hub.labels = custom.labels;
+  const run = () =>
+    asApp(() =>
+      plannedSpecIssues(root, slug, { ...workflow, labels: custom.labels }, hub)
+        .map((s) => (assert.equal(s.label, "plan:run"), openSpecIssue(hub, s)))
+        .filter(Boolean),
+    );
+  assert.equal(run().length, 1);
+  assert.deepEqual(hub.tickets[0].labels, [{ name: "plan:run" }]);
+  assert.deepEqual(run(), []);
+  assert.ok(
+    hub.lists.every((e) => e.includes("/issues?labels=plan%3Arun&")),
+    hub.lists.join(),
+  );
+});
+
+test("GP9.2: a writing pass creates and adds the policy's spec label", () => {
+  const { c, hub } = setup();
+  c.policy = custom;
+  hub.labels = custom.labels;
+  const created = unlabeled(hub);
+  hub.openIssue(slug, "Run spec mapping", "<!-- avoozl-spec:mapping -->\n", []);
+  hub.tickets[0].labels = [];
+  runPass(c, true);
+  assert.deepEqual(created, ["plan:run"]);
+  assert.equal(hub.tickets.length, 1);
+  assert.deepEqual(
+    hub.tickets[0].labels.map((l) => l.name),
+    ["plan:run"],
+  );
+});
+
+test("GP9.2, GP9.5: setup warns when a label name already marks issues Avoozl didn't open", () => {
+  const hub = new Forge(),
+    lists: string[] = [],
+    spec = { number: 4, body: "<!-- avoozl-spec:mapping -->\n" },
+    other = { number: 7, body: "A bug report." };
+  hub.labels = custom.labels;
+  hub.api = <T>(endpoint: string): T => {
+    lists.push(endpoint);
+    return (endpoint.includes("plan%3Arun") ? [spec, other] : [spec]) as T;
+  };
+  const { warnings, labeled } = setupLabels(hub, slug);
+  assert.equal(labeled, false);
+  assert.deepEqual(warnings, [
+    `${slug} already uses the plan:run label on issues Avoozl didn't open, such as #7. Pick another name in labels.spec in .github/avoozl-toolkit.json.`,
+  ]);
+  assert.deepEqual(lists, [
+    `repos/${slug}/issues?labels=plan%3Arun&state=all&per_page=100`,
+    `repos/${slug}/issues?labels=plan%3Ahold&state=all&per_page=100`,
+  ]);
+});
+
+test("GP9.2, GP9.5: setup creates both missing labels with plain descriptions", () => {
+  const hub = new Forge();
+  const created = unlabeled(hub);
+  const writes: unknown[] = [];
+  const api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    if (method === "POST" && endpoint.endsWith("/labels")) writes.push(input);
+    return api<T>(endpoint, method, input);
+  };
+  assert.deepEqual(setupLabels(hub, slug), { warnings: [], labeled: true });
+  assert.deepEqual(created, ["spec:paused", "spec:deliver"]);
+  assert.deepEqual(writes, [
+    {
+      name: "spec:paused",
+      color: "fbca04",
+      description: "Pauses every task in this spec",
+    },
+    {
+      name: "spec:deliver",
+      color: "1d76db",
+      description: "A spec that Avoozl delivers",
+    },
+  ]);
 });

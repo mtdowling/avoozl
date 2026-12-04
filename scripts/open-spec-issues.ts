@@ -12,6 +12,8 @@ for (const issue of planned) {
     process.env.GITHUB_REPOSITORY?.toLowerCase()
   )
     throw Error("The spec issue must open in the workflow's repository.");
+  // The plan carries the tracker policy's spec label.
+  hub.labels = { ...hub.labels, spec: issue.label };
   const opened = openSpecIssue(hub, issue);
   console.log(
     opened

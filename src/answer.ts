@@ -1,6 +1,6 @@
 import { answerThread, type ThreadComment } from "./commands.ts";
 import { bind, destinationOf, type Epic, type Evaluation } from "./gate.ts";
-import { STOPPED, type Issue } from "./github.ts";
+import type { Issue } from "./github.ts";
 
 /** The parts of a workflow event payload the answers read. */
 export interface Payload {
@@ -83,7 +83,7 @@ function commands(e: Evaluation, epics: Epic[]) {
 }
 
 /**
- * GP9.5: removes `avoozl:stopped` from a spec issue when the person who
+ * GP9.5: removes the paused label from a spec issue when the person who
  * last added it can't write, with one reply. A writer's label stays, and
  * the pass pauses the spec and its child specs, so their task PRs' gates
  * fail in this run.
@@ -92,7 +92,8 @@ function unstop(e: Evaluation, epics: Epic[]) {
   if (!tracks(e)) return [];
   const { hub } = e.g,
     repo = e.g.repo,
-    removed: number[] = [];
+    removed: number[] = [],
+    paused = hub.labels.paused;
   const numbers = new Set(
     epics.flatMap((x) =>
       x.report.trackingIssues.flatMap((i) => (i.spec ? [i.number] : [])),
@@ -107,15 +108,15 @@ function unstop(e: Evaluation, epics: Epic[]) {
         label?: { name: string };
         actor: { login: string } | null;
       }>(`repos/${repo}/issues/${n}/events`)
-      .filter((x) => x.event === "labeled" && x.label?.name === STOPPED)
+      .filter((x) => x.event === "labeled" && x.label?.name === paused)
       .at(-1)?.actor?.login;
     if (!by || e.writer(repo, by)) continue;
     hub.api(
-      `repos/${repo}/issues/${n}/labels/${encodeURIComponent(STOPPED)}`,
+      `repos/${repo}/issues/${n}/labels/${encodeURIComponent(paused)}`,
       "DELETE",
     );
     hub.api(`repos/${repo}/issues/${n}/comments`, "POST", {
-      body: `Avoozl removed \`${STOPPED}\`, because ${by} can't write to this repository. Only a writer can stop a spec.`,
+      body: `Avoozl removed \`${paused}\`, because ${by} can't write to this repository. Only a writer can stop a spec.`,
     });
     removed.push(n);
   }

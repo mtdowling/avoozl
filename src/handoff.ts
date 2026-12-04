@@ -125,7 +125,7 @@ export function handoff(
       tasks.some((t) => t.foreign)
     )
       throw Error(
-        "Verify merged specs, stop labels and foreign claims before resuming.",
+        "Verify merged specs, paused labels and foreign claims before resuming.",
       );
     for (const t of tasks)
       if (

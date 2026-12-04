@@ -294,7 +294,7 @@ first with no PR, and keeps only PRs that build on the claim's start.
   - Unreadable rules, rules missing a required check, and a policy with
     more reviews or named reviewers than the rules require each get no
     call, and the pass merges the PR once its checks pass.
-  - A review round, a steer and the `avoozl:stopped` label each turn
+  - A review round, a steer and the paused label each turn
     auto-merge off. An update of the branch keeps it on.
   - A head where a person turned auto-merge off doesn't get it again.
 - [x] `bu-line` Update one behind PR for each base at a time [BU8.1, BU8.2, BU8.3, BU8.4] (§D6)

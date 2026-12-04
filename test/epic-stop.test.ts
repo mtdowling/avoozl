@@ -201,11 +201,11 @@ test("a resume older than the stop changes nothing", () => {
   assert.equal(state().generate.stopped?.comment, stop.id);
 });
 
-test("the spec issue's stop label still pauses every task, even one resumed by command", () => {
+test("the spec issue's paused label still pauses every task, even one resumed by command", () => {
   const { c, hub, row } = claimed();
   hub.command(1, "/avoozl stop generate", "alice");
   runPass(c, true);
-  hub.tickets[0].labels = [{ name: "avoozl:stopped" }];
+  hub.tickets[0].labels = [{ name: "spec:paused" }];
   hub.command(1, "/avoozl resume generate", "alice");
   const report = runPass(c, true);
   for (const task of ["generate", "fixtures"])

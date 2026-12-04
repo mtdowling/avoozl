@@ -666,8 +666,8 @@ test("a paused local session releases the recorded lease and the next owner resu
   assert.deepEqual(runPass({ ...c, session: "other" }, true).assignments, []);
   assert.equal(handoff(c, "release").tasks[0].claim?.released, true);
   hub.tickets[0].assignees = [{ login: "other" }];
-  hub.tickets[0].labels = [{ name: "avoozl:stopped" }];
-  assert.throws(() => handoff(c, "resume"), /stop labels/);
+  hub.tickets[0].labels = [{ name: "spec:paused" }];
+  assert.throws(() => handoff(c, "resume"), /paused labels/);
   hub.tickets[0].labels = [];
   handoff(c, "resume");
   const next = runPass({ ...c, login: "other", session: "other" }, true)

@@ -173,8 +173,14 @@ else process.exit(1);
       null,
     "repos/example/sdk-pilot/collaborators?permission=push&affiliation=all&per_page=100&page=1":
       [{ login: "maintainer" }, { login: "pilot-worker" }],
-    "repos/example/sdk-pilot/labels/avoozl%3Aspec": { name: "avoozl:spec" },
-    "repos/example/sdk-pilot/issues?labels=avoozl%3Aspec&state=all&sort=created&direction=asc&per_page=100&page=1":
+    "repos/example/sdk-pilot/labels/spec%3Adeliver": { name: "spec:deliver" },
+    "repos/example/sdk-pilot/labels/spec%3Apaused": { name: "spec:paused" },
+    // Setup's clash check finds only Avoozl's own issues.
+    "repos/example/sdk-pilot/issues?labels=spec%3Adeliver&state=all&per_page=100":
+      [],
+    "repos/example/sdk-pilot/issues?labels=spec%3Apaused&state=all&per_page=100":
+      [],
+    "repos/example/sdk-pilot/issues?labels=spec%3Adeliver&state=all&sort=created&direction=asc&per_page=100&page=1":
       [],
     [`repos/example/sdk-pilot/commits/${sha}/pulls?per_page=100&page=1`]: [
       { number: 3 },

@@ -80,7 +80,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}${{ inputs.repositories && format(',{0}', inputs.repositories) || '' }}
           permission-statuses: write
           permission-contents: read
-          # GP9.3, GP9.5: receipts, refusals and a non-writer's stop label.
+          # GP9.3, GP9.5: receipts, refusals and a non-writer's paused label.
           permission-pull-requests: write
           permission-issues: write
           permission-checks: read

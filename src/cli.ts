@@ -102,6 +102,7 @@ function remote(args: Args) {
     repo = args.values.repo ? repository(args.values.repo) : checkoutRepo(root),
     p = trackerPolicy(hub, repo);
   hub.gateApp = p.gateApp;
+  hub.labels = p.labels;
   return { root, hub, repo, p };
 }
 function checkCurrentTracker() {

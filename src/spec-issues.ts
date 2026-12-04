@@ -1,10 +1,17 @@
 import { withChecklist } from "./checklist.ts";
-import { specLabel, type GitHub, type Issue } from "./github.ts";
+import type { GitHub, Issue } from "./github.ts";
 import { compile, epicRoots, type Plan } from "./plan.ts";
-import type { Policy } from "./policy.ts";
+import type { Labels, Policy } from "./policy.ts";
 import { withSpecs } from "./source.ts";
 
 const specMarker = (spec: string) => `<!-- avoozl-spec:${spec} -->`;
+const isSpecIssue = (i: Issue) =>
+  !!i.body?.split(/\r?\n/).some((l) => /^<!-- avoozl-spec:\S+ -->$/.test(l));
+const labelInfo: Record<keyof Labels, { color: string; description: string }> =
+  {
+    spec: { color: "1d76db", description: "A spec that Avoozl delivers" },
+    paused: { color: "fbca04", description: "Pauses every task in this spec" },
+  };
 
 /**
  * GP9.2: spec issues are found by label, so one opened before the label
@@ -12,10 +19,18 @@ const specMarker = (spec: string) => `<!-- avoozl-spec:${spec} -->`;
  * the label, so it names the writing commands that do.
  */
 export function requireSpecLabel(hub: GitHub, repo: string) {
-  if (!hub.hasLabel(repo, specLabel))
+  const name = hub.labels.spec;
+  if (!hub.hasLabel(repo, name))
     throw Error(
-      `${repo} has no ${specLabel} label yet. Run avoozl advance or avoozl setup to add it to the spec issues, or node scripts/label-spec-issues.ts ${repo}.`,
+      `${repo} has no ${name} label yet. Run avoozl advance or avoozl setup to add it to the spec issues, or node scripts/label-spec-issues.ts ${repo}.`,
     );
+}
+
+function createLabel(hub: GitHub, repo: string, key: keyof Labels) {
+  hub.api(`repos/${repo}/labels`, "POST", {
+    name: hub.labels[key],
+    ...labelInfo[key],
+  });
 }
 
 /**
@@ -25,25 +40,18 @@ export function requireSpecLabel(hub: GitHub, repo: string) {
  * shortcut: GitHub search returns at most 1000 issues; page by date past that.
  */
 export function labelSpecIssues(hub: GitHub, repo: string): number[] {
-  if (!hub.hasLabel(repo, specLabel))
-    hub.api(`repos/${repo}/labels`, "POST", {
-      name: specLabel,
-      color: "1d76db",
-      description: "Avoozl spec issue",
-    });
+  const name = hub.labels.spec;
+  if (!hub.hasLabel(repo, name)) createLabel(hub, repo, "spec");
   const query = encodeURIComponent(
     `repo:${repo} is:issue in:body "avoozl-spec:"`,
   );
   const labeled: number[] = [];
   for (const i of hub.list<Issue>(`search/issues?q=${query}`, "items")) {
-    const spec = i.body
-      ?.split(/\r?\n/)
-      .some((l) => /^<!-- avoozl-spec:\S+ -->$/.test(l));
-    if (!spec || i.labels.some((l) => l.name === specLabel)) continue;
+    if (!isSpecIssue(i) || i.labels.some((l) => l.name === name)) continue;
     if (i.user.login !== hub.gateApp && !hub.writer(repo, i.user.login))
       continue;
     hub.api(`repos/${repo}/issues/${i.number}/labels`, "POST", {
-      labels: [specLabel],
+      labels: [name],
     });
     labeled.push(i.number);
   }
@@ -56,9 +64,37 @@ export function labelSpecIssues(hub: GitHub, repo: string): number[] {
  * stale.
  */
 export function ensureSpecLabel(hub: GitHub, repo: string) {
-  if (hub.hasLabel(repo, specLabel)) return false;
+  if (hub.hasLabel(repo, hub.labels.spec)) return false;
   labelSpecIssues(hub, repo);
   return true;
+}
+
+/**
+ * GP9.2, GP9.5: what `avoozl setup` does. Warns about each label name
+ * that already sits on issues or PRs without a spec marker, then creates
+ * both labels and labels the spec issues. Returns the warnings and
+ * whether it labeled spec issues now.
+ * shortcut: reads the first 100 labeled issues; enough to show a clash.
+ */
+export function setupLabels(hub: GitHub, repo: string) {
+  const warnings: string[] = [];
+  for (const key of ["spec", "paused"] as const) {
+    const name = hub.labels[key];
+    if (!hub.hasLabel(repo, name)) {
+      if (key === "paused") createLabel(hub, repo, key);
+      continue;
+    }
+    const foreign = hub
+      .api<Issue[]>(
+        `repos/${repo}/issues?labels=${encodeURIComponent(name)}&state=all&per_page=100`,
+      )
+      .filter((i) => !isSpecIssue(i));
+    if (foreign.length)
+      warnings.push(
+        `${repo} already uses the ${name} label on issues Avoozl didn't open, such as #${foreign[0].number}. Pick another name in labels.${key} in .github/avoozl-toolkit.json.`,
+      );
+  }
+  return { warnings, labeled: ensureSpecLabel(hub, repo) };
 }
 
 /** A spec issue to open, as the workflow plans it from the tracker. */
@@ -67,6 +103,8 @@ export interface SpecIssue {
   spec: string;
   title: string;
   body: string;
+  /** The tracker policy's spec label, for the opening step. */
+  label: string;
 }
 
 /** IS4: the new issue's body, with every task unticked. */
@@ -133,6 +171,7 @@ export function plannedSpecIssues(
           spec,
           title: `Run spec ${spec}`,
           body: specIssueBody(plan, spec, sha),
+          label: p.labels.spec,
         });
       }
     }
@@ -144,5 +183,5 @@ export function plannedSpecIssues(
 export function openSpecIssue(hub: GitHub, s: SpecIssue) {
   if (listed(hub, hub.specIssues(s.repository), s.repository, s.spec))
     return undefined;
-  return hub.openIssue(s.repository, s.title, s.body, [], [specLabel]);
+  return hub.openIssue(s.repository, s.title, s.body, [], [hub.labels.spec]);
 }

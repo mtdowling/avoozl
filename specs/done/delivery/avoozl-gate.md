@@ -186,7 +186,7 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
    line; a behind PR with failed checks or a conflict MUST be left to the
    pass's rounds. A `method: merge` destination MUST keep BU8 in the pass.
 2. A push that adds a task file MUST open the spec's issue `Run spec NAME`,
-   with its marker, the `avoozl:spec` label and an unticked checklist,
+   with its marker, the policy's spec label and an unticked checklist,
    when the repository issues list, filtered by the label with every page
    read and PR entries dropped, holds no issue with its marker. Existing
    spec issues MUST get the label first, and the pass and `Ledger` MUST
@@ -201,13 +201,18 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 4. The pass MUST read only receipts from the App's login above its handled
    mark, turn a `steer` into a `comment` source and pass `stop` and
    `resume` to the host. Workers keep `commentRule`.
-5. When a writer adds `avoozl:stopped`, the workflow MUST fail the gate of
-   the spec's and child specs' open task PRs, and removing it MUST rerun
-   them. A non-writer's label MUST be removed with one reply. The pass
-   MUST read only whether the label is present.
+5. When a writer adds the policy's paused label, the workflow MUST fail
+   the gate of the spec's and child specs' open task PRs, and removing it
+   MUST rerun them. A non-writer's label MUST be removed with one reply.
+   The pass MUST read only whether the label is present.
 6. The pass MUST stay the only writer of the spec issue body, tick a box
    only for a verified landing, revert a person's tick, and close spec and
    task issues as today. The workflow MUST NOT close them.
+7. The tracker policy's `labels.spec` and `labels.paused` MUST name the
+   spec and paused labels, defaulting to `spec:deliver` and `spec:paused`.
+   Every read and write MUST use those names. `avoozl setup` MUST create
+   both with a plain description, and MUST warn when a name already marks
+   an issue or PR with no spec marker.
 
 ### Requirement GP10: Set up the gate with one command
 
@@ -586,7 +591,7 @@ an older major.
   - [x] `ga-commands` Answer commands and stops in the workflow [GP9.3, GP9.4, GP9.5] (§D6)
     - A writer's steer gets one App receipt that the pass delivers; a
       steer for a finished task gets one refusal.
-    - `avoozl:stopped` from a writer fails open gates; from a non-writer
+    - The paused label from a writer fails open gates; from a non-writer
       it is removed with one reply.
 - [x] `gs-v1` Publish v0.3.0 and protect the major tags [GP11.1, GP11.4] (**MANUAL**)
   - The person merges the version bump to 0.3.0 and runs

@@ -84,7 +84,7 @@ test("BU7.1, BU6.4: a review fix round, a steer and a stopped spec each turn aut
 
   ({ c, hub, pr } = armed());
   runPass(c, true);
-  hub.tickets[0].labels = [{ name: "avoozl:stopped" }];
+  hub.tickets[0].labels = [{ name: "spec:paused" }];
   assert.equal(runPass(c, true).rows[0].phase.kind, "paused");
   assert.equal(hub.autoMerges.at(-1), "disarm PR_design");
   // A person who turned auto-merge off on the armed head isn't overruled.
