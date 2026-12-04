@@ -1268,7 +1268,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           old!.same &&
           after(merged) &&
           signed(merged)
-            ? landing(hub, dest, old!.start!, merged)
+            ? landing(hub, dest, old!.start!, merged, policy.runner)
             : null;
         if (proof) {
           const evidence = receipt(t.id, dest.repository, proof);
@@ -1416,7 +1416,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
             // Claimed below from the base head.
           } else if (prior) {
             const proof = pinned
-              ? landing(hub, dest, c.approvals[t.spec]!.sha, prior)
+              ? landing(
+                  hub,
+                  dest,
+                  c.approvals[t.spec]!.sha,
+                  prior,
+                  policy.runner,
+                )
               : null;
             if (
               proof &&
@@ -1762,7 +1768,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (pull?.merged) {
-        const verdict = verifyLanding(hub, dest, a.start, pull),
+        const verdict = verifyLanding(hub, dest, a.start, pull, policy.runner),
           proof = verdict.proof;
         if (!proof || !signed(pull)) {
           row(
@@ -1789,7 +1795,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           report.actions.push(`Verified ${pull.url}`);
         }
-        row("done", driver, "Verified merge.", pull.head, pull.merged);
+        row(
+          "done",
+          driver,
+          proof.acceptedBy
+            ? `Accepted ${proof.acceptedBy}'s merge${proof.unmet ? ` without ${proof.unmet.map((u) => `\`${u}\``).join(", ")}` : ""}.`
+            : "Verified merge.",
+          pull.head,
+          pull.merged,
+        );
         continue;
       }
       if (pull) {

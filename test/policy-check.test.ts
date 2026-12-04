@@ -47,7 +47,13 @@ const tracker = (over: Record<string, unknown> = {}, extra = {}) =>
     specsPath: "specs",
     specsBranch: "main",
     repositories: {
-      self: { repository: repo, base: "main", checks: ["test"], ...over },
+      self: {
+        repository: repo,
+        base: "main",
+        checks: ["test"],
+        landing: "auto",
+        ...over,
+      },
     },
     ...extra,
   });
@@ -130,12 +136,29 @@ test("a check the base doesn't require is a warning, met by a ruleset or classic
   assert.deepEqual(checkPolicy(hub, tracker(), "owner").warnings, []);
 });
 
-test("nupp's tracker before its fix: merge method off, a lone writer, no rules", () => {
+test("on a human-landing destination a person's merge accepts, so method and reviews only warn", () => {
   const hub = new Repo();
   hub.settings.allow_merge_commit = false;
   hub.logins = ["owner"];
   hub.rules = [];
-  const found = checkPolicy(hub, tracker({ reviews: 1 }), "owner");
-  assert.equal(found.problems.length, 2);
-  assert.equal(found.warnings.length, 1);
+  // nupp's tracker before its fix: merge method off, a lone writer, no rules.
+  const found = checkPolicy(
+    hub,
+    tracker({ reviews: 1, landing: "human" }),
+    "owner",
+  );
+  assert.deepEqual(found.problems, []);
+  assert.equal(found.warnings.length, 3);
+  const auto = checkPolicy(hub, tracker({ reviews: 1 }), "owner");
+  assert.equal(auto.problems.length, 2);
+});
+
+test("a task that lands automatically holds a human destination to the full rules", () => {
+  const hub = new Repo();
+  hub.logins = ["owner"];
+  const p = tracker(
+    { landing: "human" },
+    { tasks: { build: { landing: "auto" } } },
+  );
+  assert.match(checkPolicy(hub, p, "owner").problems[0], /no one else can/);
 });

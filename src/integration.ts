@@ -37,6 +37,7 @@ export function verifyLanding(
   d: Destination,
   start: string,
   p: PullFact,
+  runner = "",
 ): LandingVerdict {
   if (!p.merged || !p.commit) return { reason: `${p.url} isn't merged.` };
   if (!p.contained)
@@ -44,6 +45,8 @@ export function verifyLanding(
       reason: `The landed commit ${short(p.commit)} isn't on ${d.base}.`,
     };
   if (eligible(p)) return { proof: p };
+  const accepted = acceptedMerge(hub, d, start, p, runner);
+  if (accepted) return { proof: accepted };
   if (p.changes) return { reason: `A reviewer requested changes on ${p.url}.` };
   if (!p.reviewed)
     return {
@@ -100,14 +103,56 @@ export function verifyLanding(
   };
 }
 
+/**
+ * On a human-landing destination Avoozl never merges, so a person's merge
+ * of the claim's work is the acceptance. It lands even when checks or
+ * reviews weren't met by merge time; the receipt names the merger and
+ * what was unmet, and the checks and reviews it did get stay as evidence.
+ */
+function acceptedMerge(
+  hub: GitHub,
+  d: Destination,
+  start: string,
+  p: PullFact,
+  runner: string,
+): PullFact | undefined {
+  const merger = p.merger;
+  if (
+    d.landing !== "human" ||
+    merger?.type !== "User" ||
+    merger.login.toLowerCase() === runner.toLowerCase() ||
+    p.head === start ||
+    !hub.compare(d.repository, start, p.head)
+  )
+    return undefined;
+  const unmet = [
+    ...p.failed,
+    ...p.missing,
+    ...(p.reviewed ? [] : ["reviews"]),
+    ...(p.changes ? ["changes"] : []),
+    ...(p.incorporated ? [] : ["base"]),
+  ];
+  return {
+    ...p,
+    incorporated: true,
+    failed: [],
+    missing: [],
+    reviewed: true,
+    changes: false,
+    acceptedBy: merger.login,
+    ...(unmet.length ? { unmet } : {}),
+  };
+}
+
 /** The merged PR verified under the destination's current policy, or null. */
 export function landing(
   hub: GitHub,
   d: Destination,
   start: string,
   p: PullFact,
+  runner = "",
 ): PullFact | null {
-  return verifyLanding(hub, d, start, p).proof ?? null;
+  return verifyLanding(hub, d, start, p, runner).proof ?? null;
 }
 /**
  * Why a shadow's merged final PR doesn't verify, or null when it does.
@@ -184,6 +229,8 @@ export function receipt(id: string, repository: string, p: PullFact): Evidence {
     base: p.baseHead,
     checks: p.checkEvidence,
     reviews: p.reviewEvidence,
+    ...(p.acceptedBy ? { acceptedBy: p.acceptedBy } : {}),
+    ...(p.unmet ? { unmet: p.unmet } : {}),
   };
 }
 export interface Integration {
