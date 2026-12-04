@@ -105,13 +105,20 @@ Later requests may include `run`, the ID returned on acceptance.
   Reply `not-started` when the run is gone. Avoozl then dispatches the
   round as a new assignment on the same branch, with `existingHead` set to
   the PR head.
-- `stop` asks the bound run to stop working on a task a writer
-  [stopped by command](github-workflow.md#steer-a-task-by-comment). It
-  carries the `assignment` and `run`. Have the run end its work and keep
-  its branch and PR. Avoozl sends it once per stop and shows the reply's
-  `detail` on the task's `paused` row. After a resume, Avoozl dispatches a
-  new attempt on the same branch with `existingHead` set to the branch
-  head.
+- `stop` asks the bound run to stop working on a task. It carries the
+  `assignment`, the `run`, a `reason` and, for a hold, the IDs of the
+  waiting tasks. `reason` is `command` for a task a writer
+  [stopped by command](github-workflow.md#steer-a-task-by-comment), and
+  `prerequisite` for a task
+  [held](github-workflow.md#hold-a-task-that-gains-a-prerequisite)
+  because a revision gave it a prerequisite that hasn't landed. Have the
+  run commit its work, push it to the assigned branch by name without
+  force, then end its work and keep its branch and PR. When it can't
+  push, say why in `detail`. Avoozl sends it once per stop or hold and
+  shows the reply's `detail` on the task's `paused` or `prerequisites`
+  row. After a resume, or once a hold's waiting tasks land and the run
+  has stopped, Avoozl dispatches a new attempt on the same branch with
+  `existingHead` set to the branch head.
 - `publish-branch` and `open-pull` perform the requested publication step
   for the bound run. Report the destination PR when available.
 - `review` asks for one [lens review](github-workflow.md#review-with-lenses)
