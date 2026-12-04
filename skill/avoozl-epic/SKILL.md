@@ -406,6 +406,8 @@ Tasks that need the design wait for it. Other tasks keep going.
 4. Open the spec PR and bring it to the user with the problem, the
    design and the tasks that will wait. Merging it is the approval.
    Never merge it yourself.
-5. Avoozl holds a task that now waits on `prerequisites`, but doesn't
-   stop a worker already on it. Tell that worker to stop and keep its
-   branch and PR until the design lands.
+5. Avoozl holds a claimed task that now waits on `prerequisites`. It
+   stops the task's worker, which pushes its work to the task branch and
+   keeps its PR, and turns off the PR's auto-merge. Once the child's
+   tasks land and the worker has stopped, Avoozl claims the task again on
+   the same branch and PR. Leave the worker and its PR alone.
