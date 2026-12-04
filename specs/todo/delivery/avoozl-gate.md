@@ -588,14 +588,9 @@ an older major.
       steer for a finished task gets one refusal.
     - `avoozl:stopped` from a writer fails open gates; from a non-writer
       it is removed with one reply.
-- [ ] `gs-v1` Publish v0.3.0 and protect the major tags [GP11.1, GP11.4] (**MANUAL**)
+- [x] `gs-v1` Publish v0.3.0 and protect the major tags [GP11.1, GP11.4] (**MANUAL**)
   - The person merges the version bump to 0.3.0 and runs
     `scripts/release.ts`, and `git ls-remote origin v0` shows the release
     commit.
   - The tag ruleset for `v*` lets only repository admins create, move or
     delete those tags.
-- [ ] `gs-scratch` Run the gate on a scratch repo from `@v0` [GP10.1, GP12.2] (**MANUAL**)
-  - On a scratch repo the person owns, `avoozl gate setup` creates the App
-    and the caller PR, and after the install and the merge a second run
-    makes no write.
-  - `node scripts/check/gate-caller.ts --repo OWNER/SCRATCH` passes.
