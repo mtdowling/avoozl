@@ -14,6 +14,7 @@ import {
   setup,
   pull,
   branch,
+  restPull,
 } from "./epic-fixtures.ts";
 
 test("a build improvement waits for spec approval and independent review, then lands with its run evidence", () => {
@@ -110,20 +111,7 @@ test("the real GitHub reader binds each required role and check to the same head
         },
       },
     }).repositories.sdk;
-  const pr = {
-    number: 17,
-    head: { ref: "work", sha: head, repo: { full_name: slug } },
-    base: { ref: "main", repo: { full_name: slug } },
-    state: "closed",
-    merged: true,
-    merged_at: now,
-    merge_commit_sha: "merge",
-    created_at: now,
-    html_url: "pr",
-    draft: false,
-    user: { login: "author" },
-    requested_reviewers: [],
-  };
+  const pr = restPull({ sha: head, merged: true });
   let checkSha = head,
     reviewSha = head,
     reviewState = "APPROVED",

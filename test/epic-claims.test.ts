@@ -8,7 +8,6 @@ import {
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub, type PullFact } from "../src/github.ts";
-import { compile, revision } from "../src/plan.ts";
 import { target } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { parseState } from "../src/state.ts";
@@ -16,12 +15,13 @@ import type { Destination } from "../src/policy.ts";
 import {
   slug,
   now,
-  markdown,
-  folder,
   settings,
   setup,
   pull,
   branch,
+  restPull,
+  revise as reviseSpec,
+  designRow,
 } from "./epic-fixtures.ts";
 
 test("a second harness recovers an issue, respects the active claim and releases parallel tasks after a missed merge", () => {
@@ -420,24 +420,8 @@ function landedPull(over: Partial<PullFact> = {}) {
 test("a spec revision keeps landed tasks done and claims whose own task text is unchanged", () => {
   const reconcile = "Reconcile the changed assignment with its existing claim.";
   // The owner merges a new spec revision that rewrites one task line.
-  const revise = (c: Context, from: string, to: string) => {
-    const next = {
-      ...folder,
-      files: { "mapping.md": markdown.replace(from, to) },
-    };
-    assert.notEqual(revision(next), revision(folder));
-    return {
-      ...c,
-      plan: compile(next.name, [next]),
-      approvals: {
-        mapping: {
-          ...c.approvals.mapping!,
-          sha: "revised",
-          revision: revision(next),
-        },
-      },
-    };
-  };
+  const revise = (c: Context, from: string, to: string) =>
+    reviseSpec(c, (m) => m.replace(from, to));
   const row = (p: ReturnType<typeof runPass>, id: string) =>
     p.rows.find((r) => r.task === id)!;
 
@@ -753,7 +737,7 @@ function claimsPastOldPull(
   generation: number,
 ) {
   const report = runPass(c, true);
-  const row = report.rows.find((r) => r.task === "design")!;
+  const row = designRow(report);
   assert.notEqual(row.phase.kind, "conflict");
   assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
   const [next] = report.assignments;
@@ -764,7 +748,7 @@ function claimsPastOldPull(
   assert.equal(next.generation, generation);
   // The new claim's own PR is found, not the earlier one.
   hub.pulls.set(name, pull("design", { head: "new-head" }));
-  const found = runPass(c, true).rows.find((r) => r.task === "design")!;
+  const found = designRow(runPass(c, true));
   assert.equal(found.phase.head, "new-head");
   return found;
 }
@@ -782,10 +766,7 @@ test("an unticked task with an open PR on its branch and no claim stays in confl
   hub.unrelated.add("old-head");
   hub.pulls.set(branch("design"), pull("design", { head: "old-head" }));
   const report = runPass(c, true);
-  assert.equal(
-    report.rows.find((r) => r.task === "design")!.phase.kind,
-    "conflict",
-  );
+  assert.equal(designRow(report).phase.kind, "conflict");
   assert.deepEqual(report.assignments, []);
 });
 
@@ -878,21 +859,17 @@ test("GitHub.rebuilds probes -n branches up to the first without a PR", () => {
 
 test("GitHub.observe skips a PR on the branch whose head does not extend the claim start", () => {
   const dest = target(settings, "design", "sdk");
-  const pr = (number: number, sha: string, merged: boolean) => ({
-    number,
-    state: merged ? "closed" : "open",
-    draft: false,
-    merged,
-    merged_at: merged ? now : null,
-    merge_commit_sha: merged ? `merge-${number}` : null,
-    head: { ref: "task", sha, repo: { full_name: slug } },
-    base: { ref: "main", repo: { full_name: slug } },
-    created_at: now,
-    user: { login: "worker" },
-    merged_by: null,
-    html_url: `https://github.com/${slug}/pull/${number}`,
-    requested_reviewers: [],
-  });
+  const pr = (number: number, sha: string, merged: boolean) =>
+    restPull({
+      number,
+      ref: "task",
+      sha,
+      merged,
+      merge_commit_sha: merged ? `merge-${number}` : null,
+      user: { login: "worker" },
+      merged_by: null,
+      html_url: `https://github.com/${slug}/pull/${number}`,
+    });
   class Api extends GitHub {
     pulls = [pr(1, "old-head", true), pr(2, "new-head", false)];
     override list<T>(endpoint: string): T[] {
@@ -985,10 +962,7 @@ test("two sessions claiming different tasks of one spec each hold a claim", () =
     ["design", "generate"],
   );
   assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
-  assert.equal(
-    runPass(c, true).rows.find((r) => r.task === "design")!.phase.kind,
-    "running",
-  );
+  assert.equal(designRow(runPass(c, true)).phase.kind, "running");
 });
 
 test("a session whose claim lands second deletes it and gets no assignment", () => {
@@ -1005,7 +979,7 @@ test("a session whose claim lands second deletes it and gets no assignment", () 
   };
   const report = runPass(c, true);
   assert.deepEqual(report.assignments, []);
-  const design = report.rows.find((r) => r.task === "design")!;
+  const design = designRow(report);
   assert.equal(design.phase.kind, "conflict");
   assert.equal(design.claim, undefined);
   const state = c.ledger.read().state;

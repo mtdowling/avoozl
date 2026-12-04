@@ -17,6 +17,8 @@ import {
   setup,
   pull,
   branch,
+  restPull,
+  designRow,
 } from "./epic-fixtures.ts";
 
 test("lens policy maps briefs, lets a task list replace its destination's, and rejects unknown lenses", () => {
@@ -79,20 +81,7 @@ test("a head verifies only when its checks and every lens status succeed, and a 
       }),
       "design",
     );
-  const pr = {
-    number: 17,
-    head: { ref: "work", sha: head, repo: { full_name: slug } },
-    base: { ref: "main", repo: { full_name: slug } },
-    state: "open",
-    merged: false,
-    merged_at: null,
-    merge_commit_sha: null,
-    created_at: now,
-    html_url: "pr",
-    draft: false,
-    user: { login: "author" },
-    requested_reviewers: [],
-  };
+  const pr = restPull({ sha: head });
   const lens: Record<string, string> = { conventions: "success" };
   hub.api = <T>() => pr as T;
   hub.list = <T>(endpoint: string) =>
@@ -223,7 +212,7 @@ test("advance requests a lens review once the other checks pass, never for a dra
   );
   assert.deepEqual(reviews(), [entry]);
   hub.files.clear();
-  const row = runPass(c, true).rows.find((r) => r.task === "design")!;
+  const row = designRow(runPass(c, true));
   assert.equal(row.phase.kind, "configuration");
   assert.match(row.phase.next, /review\/correctness\.md/);
 });

@@ -1,5 +1,5 @@
 import { integrate } from "../src/integration.ts";
-import type { Evidence } from "../src/state.ts";
+import type { Assignment, Evidence, Journal } from "../src/state.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -11,6 +11,33 @@ import { policy } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
 import type { Destination } from "../src/policy.ts";
 import { slug, now, settings, setup, pull } from "./epic-fixtures.ts";
+
+// `task` landed in its destination from the first pass's assignment.
+function finish(
+  state: Journal,
+  assignment: Assignment,
+  task: string,
+  destination: Destination,
+  url = `https://github.com/${slug}/pull/12`,
+) {
+  const proof = {
+    task,
+    head: "task-" + task,
+    repository: destination.repository,
+    commit: "merged-" + task,
+    url,
+    at: now,
+  };
+  state.tasks[task] = {
+    finished: proof,
+    attempt: {
+      assignment: { ...assignment, task, destination },
+      session: "one",
+      host: "local",
+    },
+  };
+  return proof;
+}
 
 test("final integration retains the first merge during a partial multi-repository landing", () => {
   const { c, hub } = setup();
@@ -34,26 +61,8 @@ test("final integration retains the first merge during a partial multi-repositor
   });
   const done = new Map<string, Evidence>();
   state.tasks = {};
-  for (const key of repos) {
-    const dest = p.repositories[key];
-    const proof = {
-      task: key,
-      head: "task-" + key,
-      repository: dest.repository,
-      commit: "merged-" + key,
-      url: `https://github.com/${slug}/pull/12`,
-      at: now,
-    };
-    done.set(key, proof);
-    state.tasks[key] = {
-      finished: proof,
-      attempt: {
-        assignment: { ...assignment, task: key, destination: dest },
-        session: "one",
-        host: "local",
-      },
-    };
-  }
+  for (const key of repos)
+    done.set(key, finish(state, assignment, key, p.repositories[key]));
   hub.ref = (repo, base) => (base === "develop" ? "frozen-" + repo : "main");
   hub.observe = (d) => {
     const key = d.repository.split("/")[1];
@@ -116,24 +125,8 @@ test("an integration names its final repository, whose checks and reviews govern
   const { c, hub } = setup();
   const [assignment] = runPass(c, true).assignments;
   const state = c.ledger.read().state;
-  const proof = {
-    task: "design",
-    head: "task-design",
-    repository: "team/sdk-next",
-    commit: "merged-design",
-    url: `https://github.com/${slug}/pull/12`,
-    at: now,
-  };
-  state.tasks = {
-    design: {
-      finished: proof,
-      attempt: {
-        assignment: { ...assignment, destination: p.repositories.sdk },
-        session: "one",
-        host: "local",
-      },
-    },
-  };
+  state.tasks = {};
+  const proof = finish(state, assignment, "design", p.repositories.sdk);
   const done = new Map([["design", proof]]);
   hub.ref = (repo) => (repo === "team/sdk-next" ? "shadow-head" : "final-base");
   hub.forkOf = () => true;
@@ -261,24 +254,14 @@ function shadowSetup(integration: Record<string, unknown> = {}) {
   const { c, hub } = setup();
   const [assignment] = runPass(c, true).assignments;
   const state = c.ledger.read().state;
-  const proof = {
-    task: "design",
-    head: "task-design",
-    repository: "fork/sdk-next",
-    commit: "merged-design",
-    url: "https://github.com/fork/sdk-next/pull/3",
-    at: now,
-  };
-  state.tasks = {
-    design: {
-      finished: proof,
-      attempt: {
-        assignment: { ...assignment, destination: p.repositories.sdk },
-        session: "one",
-        host: "local",
-      },
-    },
-  };
+  state.tasks = {};
+  const proof = finish(
+    state,
+    assignment,
+    "design",
+    p.repositories.sdk,
+    "https://github.com/fork/sdk-next/pull/3",
+  );
   const refs: Record<string, string> = { "fork/sdk-next:main": "shadow-1" };
   hub.ref = (repo, base) => refs[`${repo}:${base}`] ?? null;
   hub.compare = () => true;

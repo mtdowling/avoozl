@@ -8,6 +8,7 @@ import {
   setup,
   pull,
   atMinute,
+  designRow as design,
   type Forge,
 } from "./epic-fixtures.ts";
 
@@ -24,8 +25,6 @@ const releases = (hub: Forge) =>
   hub.comments
     .filter((m) => m.body.includes("<!-- avoozl:release "))
     .map((m) => parseState<Record<string, unknown>>(m.body, "release"));
-const design = (r: ReturnType<typeof runPass>) =>
-  r.rows.find((row) => row.task === "design")!;
 const stop = /Released by reassignment of the spec issue\. Stop working/;
 
 test("a holder that goes quiet or was unassigned before its claim keeps it", () => {

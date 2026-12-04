@@ -16,23 +16,12 @@ import {
   settings,
   setup,
   slug,
+  waitingDesign,
 } from "./epic-fixtures.ts";
 
 // BU6: design's PR #11 is up to date and waits only on `test`, and main's
 // rules require `test`.
-function armed(over: Record<string, unknown> = {}) {
-  const { c, hub } = setup();
-  c.policy = policy({
-    ...settings,
-    tasks: {},
-    repositories: { sdk: { ...settings.repositories.sdk, ...over } },
-  });
-  hub.gate = true;
-  runPass(c, true);
-  const pr = pull("design", { missing: ["test"] });
-  hub.pulls.set(branch("design"), pr);
-  return { c, hub, pr };
-}
+const armed = waitingDesign;
 // GitHub merges the head once its checks pass, between passes.
 function autoMerge(pr: PullFact) {
   Object.assign(pr, {

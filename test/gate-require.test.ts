@@ -8,13 +8,13 @@ import { policy } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
 import {
   atMinute,
-  branch,
   now,
   progressHub,
   pull,
   settings,
   setup,
   slug,
+  waitingDesign,
 } from "./epic-fixtures.ts";
 
 // mtdowling/avoozl's App and the strict CI rule it joins.
@@ -76,21 +76,8 @@ test("GP7.1: a base is a gate repo only when a strict rule requires avoozl/gate 
 
 // design's PR #11 waits on `test`, with reviewers the old rule comparison
 // never covered.
-function gated(over: Record<string, unknown> = {}) {
-  const { c, hub } = setup();
-  c.policy = policy({
-    ...settings,
-    tasks: {},
-    repositories: {
-      sdk: { ...settings.repositories.sdk, reviewers: ["alice"], ...over },
-    },
-  });
-  hub.gate = true;
-  runPass(c, true);
-  const pr = pull("design", { missing: ["test"] });
-  hub.pulls.set(branch("design"), pr);
-  return { c, hub, pr };
-}
+const gated = (over: Record<string, unknown> = {}) =>
+  waitingDesign({ reviewers: ["alice"], ...over });
 
 test("GP7.1: covered() is the one gate test, so a gate repo arms named-reviewer PRs and any other repo's pass merges them", () => {
   for (const gate of [true, false]) {

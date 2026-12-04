@@ -46,7 +46,7 @@ export interface Gate {
   /** Where a status links, such as the workflow run. */
   link?: string;
 }
-interface Pull {
+export interface Pull {
   number: number;
   state: string;
   draft: boolean;
