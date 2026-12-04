@@ -143,8 +143,19 @@ references, titles, labels and descriptions. On a repo watch, also flag
 new spec PRs that need review. Link each relevant opening and explain how
 it affects the work. Include its `--issue` or `--pr` number on future
 reads. Retain known targets if a pass fails. Keep unrelated openings
-quiet. Bring proposed work outside the approved task to the user for a
-scope decision.
+quiet.
+
+Put proposed work outside an approved task into the spec, never a loose
+issue. This covers a worker's proposed task and any issue or comment
+that proposes such work. Add it as a new task in a spec PR, as in
+**Draft a spec**, with acceptance bullets and only the prerequisites it
+needs. Keep every existing task line and acceptance bullet as it is.
+Bring the spec PR to the user, who approves it by merging. When the
+scope itself is the user's call, such as a new feature or a change to
+approved acceptance, bring them that choice instead. On each sweep, check
+the spec issue and its task PRs for linked follow-up issues outside the
+spec, and place each one the same way. Comment the spec PR link on the
+issue and close the issue once the spec PR merges.
 
 Read `changes` for new or edited comments, inline replies and reviews.
 Send actionable feedback to the worker that owns the task. When the user
@@ -277,7 +288,8 @@ including event wakes and status retries. Resume with the same cursors.
   work shows and another session can take it over. Write
   `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never
   `Closes`, so the merge leaves the spec issue open. Add a short plan
-  checklist to the body.
+  checklist to the body, and an `Acceptance` checklist that copies each
+  of the task's acceptance bullets and the requirement IDs it cites.
 - Push a checkpoint commit about every five minutes while you work, and
   update the plan checklist with it. Never put a skip-CI marker on the
   last commit or in the squash message.
@@ -320,8 +332,16 @@ including event wakes and status retries. Resume with the same cursors.
   while a box is open. When the toolkit policy sets `progress` to `pull`,
   leave progress edits to Avoozl. It ticks the tracking issue as tasks
   land and records the final spec in one PR after the epic lands.
-- Put work left over from the task in a follow-up issue linked from the
-  PR, or give it to the driver as a proposed spec task. Put checks only a
+- Meet every acceptance bullet of the task, and each requirement it
+  cites, in the task PR. Never move work the acceptance needs to a
+  follow-up issue or a later task. If you can't meet a bullet, keep the
+  PR in draft and report it to the driver as a blocker, or bring the
+  design problem as the design bullets above say. Never mark a partial
+  PR ready.
+- Split off only work outside the acceptance. Give it to the driver as a
+  proposed spec task with a title and acceptance bullets, never as an
+  issue. The driver places it as in
+  [Watch PRs and issues](#watch-prs-and-issues). Put checks only a
   person can do in one `Manual verification` checklist in the PR body.
 - Push to the assigned `branch` by name, never another branch. When the
   task is done, mark the PR ready with `gh pr ready`. Avoozl's gate and
@@ -340,10 +360,17 @@ including event wakes and status retries. Resume with the same cursors.
   avoozl review TASK --lens ID --head SHA --start
   ```
 
-- Read the PR diff at `head` and review it for the brief's focus only.
-  Write findings with file and line references to a body file outside
-  the checkout. Report `approve` when the head meets the brief, otherwise
-  `changes`.
+- Read the PR diff at `head` and review it for the brief's focus.
+- Whatever the lens, check each acceptance bullet of the task against
+  the diff and tests at `head`. Read the bullets in the approved spec
+  that holds the task ID, and compare them with the PR body's
+  `Acceptance` checklist. A bullet is unmet when no change or test shows
+  it, when it is met only in part, or when the PR moves it to a
+  follow-up issue or later task, against
+  [Execute one assignment](#execute-one-assignment).
+- Write findings with file and line references to a body file outside
+  the checkout. Report `approve` when the head meets the brief and every
+  acceptance bullet, otherwise `changes`.
 
   ```sh
   avoozl review TASK --lens ID --head SHA --verdict changes --body FILE
