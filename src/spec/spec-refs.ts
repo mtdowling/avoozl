@@ -198,6 +198,55 @@ export function refSources(
   };
 }
 
+export type Clause = { kind: Kind; ref: string; file: string; line: number };
+
+// The clauses of a spec's sources that no cited entry reaches, in file
+// order. A requirement covers its criteria, a section its subsections, and
+// a range the IDs between its ends. A fact row is covered only by name.
+// A requirement with criteria is not itself a clause. `exempt` lines hold
+// clauses that already apply to every leaf.
+export function uncoveredClauses(
+  sources: ReturnType<typeof refSources>,
+  cited: { requirements?: string[]; design?: string[] }[],
+  exempt: { file: string; lines: Set<number> } | null = null,
+) {
+  const uncovered: Clause[] = [];
+  for (const kind of ["requirement", "design"] as const) {
+    const { file, ids } = sources[kind];
+    if (!ids) continue;
+    const keys = [...ids.keys()],
+      covered = new Set<string>();
+    const isFact = (id: string) => /^F\d+$/.test(id);
+    const reach = (id: string) => {
+      covered.add(id);
+      if (isFact(id)) return;
+      for (const key of keys) if (key.startsWith(`${id}.`)) covered.add(key);
+    };
+    for (const refs of cited)
+      for (const entry of (kind === "design"
+        ? refs.design
+        : refs.requirements) ?? []) {
+        const ends = ENDS(entry);
+        if (!ends || ends.some((end) => !ids.has(end))) continue;
+        const from = keys.indexOf(ends[0]),
+          to = keys.indexOf(ends.at(-1)!);
+        for (let i = from; i <= to; i++)
+          if (isFact(keys[i]) === isFact(ends[0])) reach(keys[i]);
+      }
+    for (const [ref, line] of ids) {
+      const parent = !isFact(ref) && keys.some((k) => k.startsWith(`${ref}.`));
+      if (kind === "requirement" && parent) continue;
+      if (covered.has(ref)) continue;
+      if (exempt?.file === file && exempt.lines.has(line)) continue;
+      uncovered.push({ kind, ref, file, line });
+    }
+  }
+  const [first] = uncovered;
+  return first && uncovered.every((c) => c.file === first.file)
+    ? uncovered.sort((a, b) => a.line - b.line)
+    : uncovered;
+}
+
 // The refs of one item, resolved to the file and line each one names.
 export function resolveRefs(
   item: {

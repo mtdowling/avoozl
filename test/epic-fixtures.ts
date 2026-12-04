@@ -650,3 +650,40 @@ export function progressHub(
     }) as Journal;
   return { hub, dest, journal };
 }
+
+/** The journal follows `progress`, an open tracker PR on `tracked`. */
+export function openProgress(
+  c: Context,
+  hub: Forge,
+  tracked: string,
+  progress: PullFact,
+) {
+  hub.commits.set("progress-head", {
+    sha: "progress-head",
+    tree: { sha: "tree" },
+    parents: [{ sha: "base" }],
+    message: "",
+  });
+  const list = hub.list.bind(hub);
+  hub.list = (<T>(endpoint: string): T[] =>
+    endpoint.includes("/pulls?")
+      ? ([
+          {
+            number: 7,
+            head: {
+              ref: tracked,
+              sha: "progress-head",
+              repo: { full_name: slug },
+            },
+            base: { ref: "main" },
+            state: "open",
+            merged_at: null,
+            html_url: progress.url,
+          },
+        ] as T[])
+      : list<T>(endpoint)) as typeof hub.list;
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  state.progress = { branch: tracked, head: "progress-head", requested: true };
+  c.ledger.save(snap, state, "base");
+}

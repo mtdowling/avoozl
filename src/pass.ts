@@ -224,6 +224,16 @@ function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
     );
   return cache.get(key)!;
 }
+// GP2.6: the destination a spec or progress PR lands under. Lenses review
+// task PRs only, so it needs only the destination's checks.
+function specsDestination(policy: Policy, repo: string) {
+  const d = Object.values(policy.repositories).find(
+    (d) =>
+      d.repository.toLowerCase() === repo.toLowerCase() &&
+      d.base === policy.specsBranch,
+  );
+  return d && { ...d, lenses: undefined };
+}
 export function runPass(c: Context, write: boolean): Report {
   const report: Report = {
     epic: c.plan.name,
@@ -2848,11 +2858,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     (report.done || state.progress)
   ) {
     const owner = specIssues.get(plan.name),
-      tracker = Object.values(policy.repositories).find(
-        (d) =>
-          d.repository.toLowerCase() === repo.toLowerCase() &&
-          d.base === policy.specsBranch,
-      );
+      tracker = specsDestination(policy, repo);
     report.progress = progressPR(
       hub,
       repo,
@@ -2958,11 +2964,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   }
   // BU5: an open spec PR is kept current as a task PR is. It has no worker,
   // so its conflict goes to the driver, which rebuilds it. No pass merges it.
-  const specDest = Object.values(policy.repositories).find(
-      (d) =>
-        d.repository.toLowerCase() === repo.toLowerCase() &&
-        d.base === policy.specsBranch,
-    ),
+  const specDest = specsDestination(policy, repo),
     seen = new Set<string>();
   // shortcut: a spec PR is only read through the destination for the
   // tracker's specsBranch; add one when specs live elsewhere.

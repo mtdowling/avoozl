@@ -114,9 +114,10 @@ holds through the skill.
 An adversarial reviewer tries to break the head: a case where an
 acceptance line fails, behavior that breaks, a test too weak to catch a
 bug, or a mishandled edge case. It approves when it finds no real
-finding, so it never blocks a landing on taste. Only task PRs run lenses,
-and `avoozl/gate` folds lens statuses into its verdict, so the ruleset
-keeps requiring only the test checks and `avoozl/gate`.
+finding, so it never blocks a landing on taste. Only task PRs run lenses.
+A spec or progress PR needs only its destination's checks. `avoozl/gate`
+folds lens statuses into its verdict, so the ruleset keeps requiring only
+the test checks and `avoozl/gate`.
 
 ## Tasks
 
