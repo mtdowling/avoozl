@@ -275,3 +275,34 @@ test("GP11.5: a new optional input or a dropped permission passes", () => {
   under(1, REUSABLE.replace("          permission-contents: read\n", ""));
   assert.throws(() => under(2, REUSABLE), /Record major 2's interface/);
 });
+
+test("GP11.5: under major 0 the gate workflow fails on a breaking change and passes a new optional input", () => {
+  const gate = read(".github/workflows/avoozl-gate.yml");
+  const caller = read(".github/workflows/avoozl.yml");
+  const zero = (reusable: string) =>
+    keep(RECORDED, 0, readInterface(reusable, caller));
+  zero(gate);
+  const removed = gate.replace(/ {6}destinations:\n(?: {8}.*\n)+/, "");
+  assert.notEqual(removed, gate);
+  assert.throws(
+    () => zero(removed),
+    /need major 1: input destinations removed/,
+  );
+  const defaulted = gate.replace(
+    /(tracker:\n(?: {8}.*\n)*? {8}default: )""/,
+    "$1example/plans",
+  );
+  assert.notEqual(defaulted, gate);
+  assert.throws(() => zero(defaulted), /input tracker default/);
+  const granted = gate.replace(
+    "permission-checks: read",
+    "permission-checks: write",
+  );
+  assert.throws(() => zero(granted), /permission checks: write/);
+  const optional = gate.replace(
+    "    secrets:",
+    '      mode:\n        type: string\n        default: "fast"\n    secrets:',
+  );
+  assert.notEqual(optional, gate);
+  zero(optional);
+});
