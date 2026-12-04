@@ -71,7 +71,9 @@ template without `{task}` or one that expands to a name Git rejects, such as
    branch or in an open PR, is released on the next writing pass, and the
    task is claimed again for the new text on the same branch. A claim with
    changed text and pushed work, or with a changed destination, waits for
-   reconciliation.
+   reconciliation. A revision that gives a claimed task a prerequisite
+   without a verified landing
+   [holds the task](#hold-a-task-that-gains-a-prerequisite).
 2. Start a laptop watch or wake the [external runner](external-runner.md).
    `status --list` discovers root epics with approval or recorded work.
    It skips completed epics while the specs directory is unchanged. Use
@@ -280,6 +282,72 @@ label is on. When a writer adds the label, the gate fails on the open task
 PRs of the spec and its child specs, and removing it evaluates them again.
 The workflow removes a label added by someone without write access and
 replies once.
+
+## Hold a task that gains a prerequisite
+
+A pass assigns a task only once every prerequisite has a verified landing.
+A merged spec revision can later give a claimed task a new prerequisite,
+for example by adding an inclusion above it, or reopen the landing of one
+it already had. Avoozl then holds the task: it stops the worker, keeps its
+work on the task branch and holds its PR until the new prerequisites land.
+
+```markdown
+- [ ] `union-build` Build and test the mapping
+  - [ ] `union-cache` Include the [cache design](union-cache.md)
+  - [ ] `union-fixtures` Generate fixtures
+    - Each fixture decodes with the cached mapping.
+```
+
+When Alice merges the revision that adds `union-cache` while
+`union-fixtures` is claimed and its PR #34 is open, `union-fixtures` is
+held, and the child spec's tasks are its waiting tasks.
+
+- A task is held when it has a current claim with an attempt, no verified
+  landing, and a prerequisite in the approved plan with no verified
+  landing. Every pass derives this from the plan and the stored landings,
+  so the gate's pass on the push that merges the revision already sees
+  it. A writing pass records the waiting task IDs and the hold's start
+  time in the task's state comment.
+- A writing pass that controls the attempt sends a running worker one stop
+  request per hold: a `stop` operation with `reason` set to
+  `prerequisite` for an [external runner](external-runner.md), or a line
+  on the task's row for a laptop session. The request tells the worker to
+  commit its work, push it to the assigned branch by name with no force
+  push, then stop and keep its branch and PR. A worker that can't push
+  says why in its reply's `detail`, which the row shows. An adopted PR
+  with no session gets no request, and its row names the PR author.
+- The task's row is `prerequisites`. It names the waiting tasks and
+  carries the open PR's head and URL. The gate posts `pending` on that
+  head with a reason naming the waiting tasks and the tag
+  `[pass: prerequisites]`. A writing pass turns the PR's auto-merge off
+  but leaves the PR ready and open.
+- A held task gets no dispatch, repair, branch update, lens review or
+  landing. A `steer` handled during the hold waits for the new attempt.
+  A task PR that merges while its task is held doesn't count as a landing,
+  and its row is `conflict`.
+- The claim stays current during the hold, so the stopping worker's check
+  before it pushes still finds its generation. Other tasks, including
+  those above the inclusion and beside it in a `(**PARALLEL**)` group,
+  keep running and landing.
+
+A hold ends once every waiting task has a verified landing and the held
+attempt no longer works: `lookup` reports that its run ended its turn or
+is gone, or the laptop session that owns it dropped the attempt. Until
+then the row stays `prerequisites` and says it waits for the worker to
+stop. The next writing pass then posts a release comment with reason
+`held` and claims the next generation. A `held` release counts from any
+writer.
+
+The new assignment keeps the task's branch, its open PR and the old
+`start`, sets `existingHead` to the branch head and lists the verified
+commits of every prerequisite. The branch first receives the base by a
+[merge update](#update-a-pr-behind-its-base), with no rebase or force
+push, so every commit pushed under the old generation stays in the PR.
+A run that missed the stop finds the changed claim before it pushes.
+
+A task held and also stopped by command stays paused after its waiting
+tasks land, until a `resume`. A `resume` during a hold leaves the task
+held.
 
 ## Verify a landing
 
