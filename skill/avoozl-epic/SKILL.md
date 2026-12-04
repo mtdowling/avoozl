@@ -200,6 +200,12 @@ including event wakes and status retries. Resume with the same cursors.
    `origin/main`, runs `avoozl validate`, pushes `<branch>-2`, opens a new
    PR with the same title and body, and closes the old PR with a link to
    it. Never merge a spec PR; the owner approves it.
+   For a `conflict` entry on a
+   [removed task](../../docs/github-workflow.md#clean-up-a-removed-task)
+   with work, bring the task, its branch and its PR to the user. Only the
+   user decides whether to adopt the work under a new task, close the PR
+   or run `handoff SPEC --prune TASK` from their own session. Never delete
+   the branch, close the PR or prune the task yourself.
 6. When `done` is `true`, report the verified PRs and merge commits for
    that epic. Continue any separate fix the user asked you to land.
    For unfinished work, schedule the next pass at the earliest `phase.until`
