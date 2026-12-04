@@ -22,7 +22,7 @@ type Finding = Omit<Diagnostic, "spec">;
 type ParsedLeaf = Omit<Leaf, "spec" | "requires" | "linked">;
 const fence = /^\s*(```|~~~)/;
 
-// Retain the line numbers for diagnostics and checkbox edits. Only the two
+// Retain the line numbers for diagnostics and checkbox edits. Only the
 // metadata fields defined by the task format can influence a draft.
 function metadata(rows: string[], file: string, diagnostics: Finding[]) {
   const values = new Map<string, string>();
@@ -42,11 +42,11 @@ function metadata(rows: string[], file: string, diagnostics: Finding[]) {
   for (let i = 1; i < end; i++) {
     const row = rows[i];
     if (!row.trim() || /^\s*#/.test(row)) continue;
-    const match = /^(repo|category):[ \t]*(.*)$/.exec(row);
+    const match = /^(repo|category|coverage):[ \t]*(.*)$/.exec(row);
     const add = (message: string) =>
       diagnostics.push({ file, line: i + 1, code: "facts.front", message });
     if (!match) {
-      add("Use only repo and category in spec front matter.");
+      add("Use only repo, category and coverage in spec front matter.");
       continue;
     }
     const [, key, raw] = match;
@@ -62,6 +62,10 @@ function metadata(rows: string[], file: string, diagnostics: Finding[]) {
       (key === "category" && value.length > 160)
     ) {
       add(`Give ${key} a single text value.`);
+      continue;
+    }
+    if (key === "coverage" && value !== "required") {
+      add("Set coverage to required or remove it.");
       continue;
     }
     values.set(key, value);
@@ -315,5 +319,14 @@ export function parseSpec({
       ? { file: "bugfix.md", lines: unchangedLines(files["bugfix.md"]) }
       : null,
   );
+  // A spec opts in to coverage diagnostics; every spec still lists its gaps.
+  if (facts.get("coverage") === "required")
+    for (const c of uncovered)
+      diagnostics.push({
+        file: c.file,
+        line: c.line,
+        code: "task.ref-uncovered",
+        message: `No task cites ${c.ref} at ${c.file}:${c.line}. Cite it from a task or remove it.`,
+      });
   return { items, leaves, diagnostics, category, uncovered };
 }
