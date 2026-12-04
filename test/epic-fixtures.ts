@@ -250,6 +250,19 @@ export class Forge extends GitHub {
     commit_id: string;
     submitted_at: string;
   }[] = [];
+  /** Each PR's commits, oldest first, as `/pulls/N/commits` lists them. */
+  pullCommits = new Map<number, string[]>();
+  /** Each commit's statuses, newest first. */
+  statuses = new Map<
+    string,
+    {
+      context: string;
+      state: string;
+      created_at: string;
+      target_url?: string;
+      creator?: { login: string };
+    }[]
+  >();
   override list<T>(endpoint: string): T[] {
     if (endpoint.endsWith("/issues?state=open"))
       return structuredClone(
@@ -262,6 +275,14 @@ export class Forge extends GitHub {
       ) as T[];
     if (endpoint.endsWith("/reviews"))
       return structuredClone(this.reviews) as T[];
+    const commits = /\/pulls\/(\d+)\/commits$/.exec(endpoint);
+    if (commits)
+      return (this.pullCommits.get(+commits[1]) ?? []).map((sha) => ({
+        sha,
+      })) as T[];
+    const statuses = /\/commits\/([^/]+)\/statuses$/.exec(endpoint);
+    if (statuses)
+      return structuredClone(this.statuses.get(statuses[1]) ?? []) as T[];
     const issue = /\/issues\/(\d+)\/comments$/.exec(endpoint);
     if (issue)
       return structuredClone(

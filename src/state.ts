@@ -78,7 +78,16 @@ export interface LensReview {
   brief: string;
   pullUrl: string;
   head: string;
+  /** LH1: the lens's verdicts on earlier heads of the PR, newest first. */
+  previous: LensVerdict[];
   writer: { login?: string; session?: string };
+}
+/** LH1.2: one lens verdict on an earlier head, read from its status. */
+export interface LensVerdict {
+  head: string;
+  state: "success" | "failure";
+  reviewUrl: string;
+  at: string;
 }
 export interface Attempt {
   assignment: Assignment;

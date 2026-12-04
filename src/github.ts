@@ -8,6 +8,7 @@ import {
 export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
 import {
   defaultLabels,
+  lensCheck,
   requiredChecks,
   type CheckSource,
   type Destination,
@@ -19,6 +20,7 @@ import {
   type PullNode,
   type PullPage,
 } from "./pull-batch.ts";
+import type { LensVerdict } from "./state.ts";
 /** GP1.1: the gate's commit status context, as `GATE` in gate.ts. */
 const GATE = "avoozl/gate";
 interface Commit {
@@ -978,6 +980,44 @@ export class GitHub extends GitHubApi {
       if (e instanceof GitHubHttpError) return false;
       throw e;
     }
+  }
+  /**
+   * LH1: the lens's verdicts on the PR's commits before `head`, newest
+   * first, at most five. Each commit counts its newest lens status, and a
+   * pending one, or one with no review link, is left out. Reads only.
+   */
+  lensHistory(d: Destination, pull: number, lens: string, head: string) {
+    const path = `repos/${d.repository}`,
+      context = lensCheck(lens),
+      source = d.checkSources?.[context],
+      previous: LensVerdict[] = [],
+      commits = this.list<{ sha: string }>(`${path}/pulls/${pull}/commits`)
+        .map((c) => c.sha)
+        .reverse();
+    for (const sha of commits.slice(commits.indexOf(head) + 1)) {
+      if (previous.length === 5) break;
+      const s = this.list<{
+        context: string;
+        state: string;
+        created_at: string;
+        target_url?: string | null;
+        creator?: { login: string } | null;
+      }>(`${path}/commits/${sha}/statuses`).find(
+        (s) =>
+          s.context === context &&
+          (!source ||
+            ("creator" in source &&
+              s.creator?.login.toLowerCase() === source.creator)),
+      );
+      if ((s?.state === "success" || s?.state === "failure") && s.target_url)
+        previous.push({
+          head: sha,
+          state: s.state,
+          reviewUrl: s.target_url,
+          at: s.created_at,
+        });
+    }
+    return previous;
   }
   /** GP7.4: the state of the newest `avoozl/gate` status on `head`, or null. */
   gateStatus(repo: string, head: string) {
