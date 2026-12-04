@@ -432,16 +432,27 @@ export async function gateSetup(o: SetupOptions, d: Partial<Deps> = {}) {
     : known
       ? { id: +known, slug: slugFor(owner) }
       : undefined;
-  const installs =
-    get<{
-      installations: {
-        id: number;
-        app_id: number;
-        app_slug: string;
-        account: { login: string };
-        repository_selection: string;
-      }[];
-    }>("user/installations?per_page=100")?.installations ?? [];
+  type Installs = {
+    installations: {
+      id: number;
+      app_id: number;
+      app_slug: string;
+      account: { login: string };
+      repository_selection: string;
+    }[];
+  };
+  // A gh login is an OAuth token, which GitHub refuses to list installations
+  // for (HTTP 403), so coverage is then unknown.
+  let unknown = false;
+  const listed = (() => {
+    try {
+      return get<Installs>("user/installations?per_page=100");
+    } catch (e) {
+      if (!/HTTP 403/.test((e as Error).message)) throw e;
+      unknown = true;
+    }
+  })();
+  const installs = listed?.installations ?? [];
   const install = () =>
     app &&
     installs.find(
@@ -593,11 +604,18 @@ export async function gateSetup(o: SetupOptions, d: Partial<Deps> = {}) {
   if (uncovered)
     writes.push({
       note: true,
-      what: `Print the install URL for ${uncovered}`,
+      what: unknown
+        ? `Print the install URL for ${uncovered}, since your gh login can't list the App's installations`
+        : `Print the install URL for ${uncovered}`,
       run: () => {
         const url = `https://github.com/apps/${app!.slug}/installations/new`;
-        log(`Install the App on ${uncovered}: ${url}`);
-        deps.open(url);
+        if (!unknown) log(`Install the App on ${uncovered}: ${url}`);
+        else
+          log(
+            `Your gh login can't list the App's installations. Check that the App is installed on ${uncovered}: ${url}`,
+          );
+        // A rerun with unknown coverage only names the URL.
+        if (!unknown || creating) deps.open(url);
       },
     });
 
@@ -705,7 +723,8 @@ export async function gateSetup(o: SetupOptions, d: Partial<Deps> = {}) {
   function requireRules(): Write[] {
     const out: Write[] = [];
     for (const r of repos.filter((r) => named.includes(r.name.toLowerCase()))) {
-      if (!app || creating || !covered.has(r.name.toLowerCase()))
+      // With unknown coverage, the bot's posted gate below proves the install.
+      if (!app || creating || (!unknown && !covered.has(r.name.toLowerCase())))
         throw Error(
           `Install the App on ${r.name} and let it post ${GATE} before --require.`,
         );
