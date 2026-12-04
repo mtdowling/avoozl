@@ -362,6 +362,12 @@ including event wakes and status retries. Resume with the same cursors.
   ```
 
 - Read the PR diff at `head` and review it for the brief's focus.
+- When `previous` lists earlier verdicts of this lens, read each linked
+  review and the diff from the newest earlier `head` to `head`. Report an
+  earlier finding that is still present as a current finding with
+  evidence. The history is context only. Still review the whole head
+  against the brief and every acceptance line, and never approve a head
+  only because the earlier findings look fixed.
 - Whatever the lens, rule on each line of the entry's `acceptance`
   against the diff and tests at `head`. The lines come from the approved
   spec in order. Compare them with the PR body's `Acceptance` checklist.
