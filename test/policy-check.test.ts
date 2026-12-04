@@ -136,6 +136,28 @@ test("a check the base doesn't require is a warning, met by a ruleset or classic
   assert.deepEqual(checkPolicy(hub, tracker(), "owner").warnings, []);
 });
 
+test("a required avoozl/gate covers the lens checks, and a missing lens check warns without it", () => {
+  const hub = new Repo(),
+    lensed = () =>
+      checkPolicy(
+        hub,
+        tracker(
+          { lenses: ["adversarial"] },
+          { lenses: { adversarial: "review/adversarial.md" } },
+        ),
+        "owner",
+      ).warnings;
+  assert.deepEqual(lensed(), [
+    `${repo}:main doesn't require \`avoozl/lens/adversarial\`, so a PR can merge before it passes. Avoozl then verifies the landing from the landed commit's checks. Require it in a ruleset on main.`,
+  ]);
+  hub.rules = ["test", "avoozl/gate"];
+  assert.deepEqual(lensed(), []);
+  hub.rules = ["avoozl/gate"];
+  assert.deepEqual(lensed(), [
+    `${repo}:main doesn't require \`test\`, so a PR can merge before it passes. Avoozl then verifies the landing from the landed commit's checks. Require it in a ruleset on main.`,
+  ]);
+});
+
 test("on a human-landing destination a person's merge accepts, so method and reviews only warn", () => {
   const hub = new Repo();
   hub.settings.allow_merge_commit = false;

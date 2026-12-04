@@ -1,5 +1,11 @@
 import type { GitHub } from "./github.ts";
-import { requiredChecks, type Destination, type Policy } from "./policy.ts";
+import { GATE } from "./gate.ts";
+import {
+  lensCheck,
+  requiredChecks,
+  type Destination,
+  type Policy,
+} from "./policy.ts";
 
 /** What `checkPolicy` finds wrong with a tracker's policy on GitHub. */
 export interface PolicyFindings {
@@ -127,7 +133,13 @@ export function checkPolicy(
         );
     }
     const required = enforced(hub, d.repository, d.base);
-    const loose = requiredChecks(d).filter((c) => !required.has(c));
+    // A required gate folds the lens statuses into its own.
+    const folded = new Set(
+      required.has(GATE) ? (d.lenses ?? []).map(lensCheck) : [],
+    );
+    const loose = requiredChecks(d).filter(
+      (c) => !required.has(c) && !folded.has(c),
+    );
     if (loose.length)
       warnings.push(
         `${where} doesn't require ${loose.map((c) => `\`${c}\``).join(", ")}, so a PR can merge before ${loose.length === 1 ? "it passes" : "they pass"}. Avoozl then verifies the landing from the landed commit's checks. Require ${loose.length === 1 ? "it" : "them"} in a ruleset on ${d.base}.`,
