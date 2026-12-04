@@ -4,14 +4,7 @@ import type { GitHub, PullFact } from "../src/github.ts";
 import { policy } from "../src/policy.ts";
 import { progressPR } from "../src/progress.ts";
 import { runPass } from "../src/pass.ts";
-import {
-  branch,
-  mergeDesign,
-  now,
-  pull,
-  settings,
-  setup,
-} from "./epic-fixtures.ts";
+import { mergeDesign, now, settings, setup } from "./epic-fixtures.ts";
 import type { Journal } from "../src/state.ts";
 
 const url = "https://github.com/o/r/pull/7",

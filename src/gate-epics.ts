@@ -23,7 +23,7 @@ export interface Tracker {
 }
 
 /** GP1.1, D1: one read-only pass over epic `name`, with the state it read. */
-export function readEpic(name: string, t: Tracker, updates: boolean): Epic {
+function readEpic(name: string, t: Tracker, updates: boolean): Epic {
   const { root, repo, p, hub } = t,
     found: UpdateCandidate[] = [];
   const report = runPass(

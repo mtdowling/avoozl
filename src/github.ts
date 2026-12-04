@@ -1,6 +1,5 @@
 import {
   fetched,
-  fromBot,
   ghAuth,
   git,
   GitHubApi,
@@ -22,7 +21,7 @@ import {
 export const specLabel = "avoozl:spec";
 /** GP1.1: the gate's commit status context, as `GATE` in gate.ts. */
 const GATE = "avoozl/gate";
-export interface Commit {
+interface Commit {
   sha: string;
   message: string;
   tree: { sha: string };
@@ -32,7 +31,6 @@ export interface Issue {
   number: number;
   id?: number;
   node_id?: string;
-  parent_issue_url?: string | null;
   body: string | null;
   state: string;
   user: { login: string };

@@ -253,7 +253,7 @@ function taskLine(task: string, t: TaskState) {
   return `- \`${task}\`: ${parts.join(", ")}`;
 }
 // IS1.4: a readable summary, then the state in an HTML comment.
-export function specComment(
+function specComment(
   epic: string,
   spec: string,
   tasks: Record<string, TaskState>,
@@ -288,7 +288,7 @@ function fit(epic: string, spec: string, task: string, state: TaskState) {
   }
   return kept;
 }
-export function epicComment(state: Journal) {
+function epicComment(state: Journal) {
   const record: EpicRecord = { ...state, tasks: {} },
     body = `${epicSummary(state)}\n\n${stateBlock(record)}`;
   if (body.length > stateLimit)

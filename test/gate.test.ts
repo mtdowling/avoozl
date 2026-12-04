@@ -7,28 +7,18 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ApiRequest } from "../src/github-api.ts";
 import { GitHub, type RepairSource } from "../src/github.ts";
-import type { UpdateCandidate } from "../src/branch-updates.ts";
-import { Ledger } from "../src/state.ts";
 import {
   Evaluation,
   GATE,
   description,
   fromRow,
   pilotReport,
-  type Gate,
 } from "../src/gate.ts";
-import { runPass, type Context, type Row } from "../src/pass.ts";
+import { runPass, type Row } from "../src/pass.ts";
 import { policy, type Destination } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
-import { Forge, branch, pull, settings, setup, slug } from "./epic-fixtures.ts";
-import {
-  GateForge,
-  gate,
-  green,
-  other,
-  verdict,
-  type Pull,
-} from "./gate-fixtures.ts";
+import { branch, settings, slug } from "./epic-fixtures.ts";
+import { gate, green, other, verdict } from "./gate-fixtures.ts";
 
 test("an event shares the gate's snapshot and plans a branch update only for the claimed PR", () => {
   const { c, hub } = green(
