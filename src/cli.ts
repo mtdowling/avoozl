@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { GitHub, SetupNeeded } from "./github.ts";
-import { draft, validate } from "./plan.ts";
+import { draft, validate, type Plan } from "./plan.ts";
 import { git, loadApproved, mergedEpics } from "./source.ts";
 import { repository } from "./policy.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
@@ -511,6 +511,19 @@ const commands = [
 function human(value: unknown) {
   if (value && typeof value === "object" && "registrations" in value)
     return setupText(value as SetupReport);
+  if (value && typeof value === "object" && "uncovered" in value) {
+    const p = value as Plan;
+    return [
+      p.name,
+      ...p.diagnostics.map((d) => `${d.file}:${d.line} ${d.message}`),
+      ...Object.entries(p.uncovered)
+        .filter(([, clauses]) => clauses.length)
+        .map(
+          ([spec, clauses]) =>
+            `${spec}: ${clauses.length} uncovered clause${clauses.length === 1 ? "" : "s"}`,
+        ),
+    ].join("\n");
+  }
   if (value && typeof value === "object" && "rows" in value) {
     const r = value as Report;
     return [

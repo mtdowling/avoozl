@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test, { type TestContext } from "node:test";
+import { validate } from "../src/plan.ts";
 import type { SpecFolder } from "../src/spec/folders.ts";
 import { linkedReader } from "../src/spec/order.ts";
 import { parseSpec } from "../src/spec/parse.ts";
@@ -152,4 +158,100 @@ test("a bugfix spec's unchanged behavior clauses count as covered", () => {
     },
   };
   assert.deepEqual(uncovered(spec), ["bugfix.md:4 requirement R1.1"]);
+});
+
+// A tracker checkout holding one Delivery spec per entry, at its todo path.
+function checkout(t: TestContext, specs: Record<string, string[]>) {
+  const root = mkdtempSync(join(tmpdir(), "avoozl-coverage-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(
+    join(root, ".avoozl.json"),
+    JSON.stringify({ specs: { path: "specs" } }),
+  );
+  mkdirSync(join(root, "specs/todo/delivery"), { recursive: true });
+  for (const [name, rows] of Object.entries(specs))
+    writeFileSync(
+      join(root, "specs/todo/delivery", `${name}.md`),
+      rows.join("\n") + "\n",
+    );
+  return root;
+}
+const front = (...keys: string[]) => [
+  "---",
+  "category: Delivery",
+  ...keys,
+  "---",
+];
+const body = [
+  "## Requirements",
+  "### Requirement UM1: Decode",
+  "1. Keep the name.",
+  "2. Keep the value.",
+  "## Tasks",
+  "- [ ] `um-decoder` Decode [UM1.1]",
+  "  - It works.",
+];
+const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const run = (root: string, ...args: string[]) =>
+  spawnSync(
+    process.execPath,
+    [cli, "validate", "um", "--root", root, ...args],
+    { encoding: "utf8" },
+  );
+
+test("validate --json lists uncovered clauses for every spec", (t) => {
+  const root = checkout(t, {
+    um: [...front(), ...body, "- [ ] `inc` Include the [child](child.md)"],
+    child: [
+      ...front(),
+      "## Design",
+      "### D1 Types",
+      "## Tasks",
+      "- [ ] `child-work` Work",
+      "  - It works.",
+    ],
+  });
+  const plan = validate(root, "um");
+  assert.deepEqual(plan.diagnostics, []);
+  assert.deepEqual(plan.uncovered, {
+    um: [{ kind: "requirement", ref: "UM1.2", file: "um.md", line: 7 }],
+    child: [{ kind: "design", ref: "§D1", file: "child.md", line: 5 }],
+  });
+  const result = run(root, "--json");
+  assert.equal(result.status, 0);
+  assert.deepEqual(JSON.parse(result.stdout).uncovered, plan.uncovered);
+  assert.equal(
+    run(root).stdout,
+    "um\num: 1 uncovered clause\nchild: 1 uncovered clause\n",
+  );
+});
+
+test("coverage: required reports each uncovered clause and fails validate", (t) => {
+  const root = checkout(t, { um: [...front("coverage: required"), ...body] });
+  assert.deepEqual(validate(root, "um").diagnostics, [
+    {
+      spec: "um",
+      file: "um.md",
+      line: 8,
+      code: "task.ref-uncovered",
+      message:
+        "No task cites UM1.2 at um.md:8. Cite it from a task or remove it.",
+    },
+  ]);
+  assert.equal(run(root, "--json").status, 1);
+});
+
+test("only coverage: required changes the diagnostics", (t) => {
+  const codes = (...keys: string[]) =>
+    validate(
+      checkout(t, { um: [...front(...keys), ...body] }),
+      "um",
+    ).diagnostics.map((d) => `${d.line} ${d.code} ${d.message}`);
+  assert.deepEqual(codes(), []);
+  assert.deepEqual(codes("coverage: optional"), [
+    "3 facts.front Set coverage to required or remove it.",
+  ]);
+  assert.deepEqual(codes("coverage:"), [
+    "3 facts.front Give coverage a single text value.",
+  ]);
 });
