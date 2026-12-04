@@ -53,12 +53,17 @@ and nothing tells the driver which heads still need a review.
 
 1. `avoozl advance --json` MUST return a `reviews` entry for each lens with
    no status on an open, non-draft task PR head whose other checks passed.
-2. Each entry MUST give the ID `<task>/<lens>/<head>`, the brief text, the
+2. Each entry MUST give the ID `<task>/<lens>/<head>/<text>`, the task's
+   spec and title, its acceptance lines in spec order, the brief text, the
    PR URL, the head SHA, and the writer's login and session when it has
    one.
 3. A lens with a `pending` status MUST NOT be requested again until the
    status is 30 minutes old.
 4. An external runner MUST receive each entry as operation `review`.
+5. `<text>` MUST change when the task's title or any acceptance line
+   changes, so a revised task gets a fresh review.
+6. `avoozl advance` text output MUST list each entry's acceptance lines
+   by number.
 
 ### Requirement RL3: Report a lens result
 
@@ -67,6 +72,9 @@ and nothing tells the driver which heads still need a review.
 2. `avoozl review TASK --lens ID --head SHA --verdict approve|changes --body
    FILE` MUST post the body as a comment review and set the lens status to
    `success` or `failure`, linked to that review.
+3. The driver skill MUST have the reviewer rule `pass` or `fail` on every
+   acceptance line by number, count a line it doesn't rule on as `fail`,
+   and report `changes` when any line fails.
 
 ## Design
 
@@ -83,6 +91,16 @@ The driver skill gives each entry to a new subagent, never the writer, and
 the entry names the writer's login and session so the host can check.
 Avoozl doesn't try to prove independence. A team that needs proof keeps a
 human review in `reviews`.
+
+### D3 Acceptance lines
+
+Every lens also checks the task's acceptance, so each entry carries the
+parsed task's acceptance lines and the reviewer needs no spec read. The
+ID ends with 12 hex digits of a SHA-256 of the title and acceptance
+lines. A spec revision that changes them yields a new ID on the same
+head, which the driver dispatches as a new review. The verdict body
+stays free text that Avoozl posts without parsing, so the per-line rule
+holds through the skill.
 
 ## Tasks
 
@@ -102,3 +120,9 @@ human review in `reviews`.
     writer and that runs `avoozl review`.
   - `docs/github-workflow.md` and `docs/external-runner.md` cover lens
     policy, requests and results.
+- [x] `lens-acceptance` Send acceptance lines to the reviewer [RL2.2, RL2.5, RL2.6, RL3.3] (§D3)
+  - An entry carries the task's spec, title and the exact acceptance
+    lines from the spec, in order.
+  - A changed acceptance line changes the entry ID.
+  - The driver skill has the reviewer rule on every line by number, and a
+    skipped line counts as `fail`.

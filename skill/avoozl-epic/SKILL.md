@@ -352,8 +352,9 @@ including event wakes and status retries. Resume with the same cursors.
 
 ## Review one lens
 
-- Use the entry's `task`, `lens`, `head`, `pullUrl` and `brief`. If you
-  wrote or repaired this task, return the entry to the driver unreviewed.
+- Use the entry's `task`, `spec`, `title`, `acceptance`, `lens`, `head`,
+  `pullUrl` and `brief`. If you wrote or repaired this task, return the
+  entry to the driver unreviewed.
 - Mark the review started. Add `--repo OWNER/TRACKER` from an SDK checkout.
 
   ```sh
@@ -361,16 +362,18 @@ including event wakes and status retries. Resume with the same cursors.
   ```
 
 - Read the PR diff at `head` and review it for the brief's focus.
-- Whatever the lens, check each acceptance bullet of the task against
-  the diff and tests at `head`. Read the bullets in the approved spec
-  that holds the task ID, and compare them with the PR body's
-  `Acceptance` checklist. A bullet is unmet when no change or test shows
-  it, when it is met only in part, or when the PR moves it to a
-  follow-up issue or later task, against
-  [Execute one assignment](#execute-one-assignment).
-- Write findings with file and line references to a body file outside
-  the checkout. Report `approve` when the head meets the brief and every
-  acceptance bullet, otherwise `changes`.
+- Whatever the lens, rule on each line of the entry's `acceptance`
+  against the diff and tests at `head`. The lines come from the approved
+  spec in order. Compare them with the PR body's `Acceptance` checklist.
+  A line fails when no change or test shows it, when it is met only in
+  part, or when the PR moves it to a follow-up issue or later task,
+  against [Execute one assignment](#execute-one-assignment).
+- Write the body file outside the checkout. Start it with one line per
+  acceptance line, by number, such as `1. pass` or `2. fail: no test
+  covers an empty union`. A line you don't rule on counts as `fail`.
+  Then add findings with file and line references.
+- Report `approve` only when the head meets the brief and every
+  acceptance line passes. Any `fail` means `changes`.
 
   ```sh
   avoozl review TASK --lens ID --head SHA --verdict changes --body FILE
