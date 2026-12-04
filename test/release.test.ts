@@ -61,6 +61,37 @@ test("GP11.2: release refuses a dirty checkout, a head off origin/main and an ex
   }
 });
 
+test("GP11.2: a 0.x release refuses the same checks and leaves v0 alone", () => {
+  for (const [state, error] of [
+    [{ dirty: true, tags: ["v0"] }, /uncommitted changes/],
+    [{ main: "c".repeat(40), tags: ["v0"] }, /is not origin\/main/],
+    [{ tags: ["v0", "v0.3.1"] }, /Tag v0\.3\.1 already exists/],
+  ] as const) {
+    const f = fixture("0.3.1", state);
+    assert.throws(() => release(f.run, f.root, () => {}), error);
+    assert.deepEqual(
+      writes(f.calls),
+      [],
+      "nothing is packed, published or moved",
+    );
+    f.done();
+  }
+});
+
+test("GP11.1: a 0.3.x release publishes the tarball, then moves v0", () => {
+  const f = fixture("0.3.1", { tags: ["v0", "v0.3.0"] });
+  assert.equal(
+    release(f.run, f.root, () => {}),
+    "v0.3.1",
+  );
+  assert.deepEqual(writes(f.calls), [
+    "npm pack --pack-destination TMP",
+    `gh release create v0.3.1 ${join("TMP", "avoozl-0.3.1.tgz")} --repo example/widget --target ${HEAD} --title v0.3.1 --generate-notes`,
+    `gh api -X PATCH repos/example/widget/git/refs/tags/v0 -f sha=${HEAD} -F force=true`,
+  ]);
+  f.done();
+});
+
 test("GP11.1: release publishes the tarball at origin/main, then moves vMAJOR", () => {
   const f = fixture("1.2.0", { tags: ["v1"] });
   const out: string[] = [];
