@@ -2,7 +2,7 @@ import type { GitHub } from "./github.ts";
 import { hash } from "./plan.ts";
 import { parseState, stateBlock, type Assignment } from "./state.ts";
 import { claimShape, storable } from "./stored.ts";
-interface Comment {
+export interface Comment {
   id: number;
   body: string;
   user: { login: string };
@@ -59,15 +59,22 @@ export interface ClaimSite {
 // so the first claim posted for a task and generation holds it. A release
 // counts only from the holder, or from any writer when the holder left the
 // spec issue's assignees (IS7.1). A claim posted on a task issue before IS5
-// names no task and still counts for that task.
-export function claims(h: GitHub, repo: string, site: ClaimSite) {
+// names no task and still counts for that task. `thread` is the spec issue's
+// comments when the caller already read them.
+export function claims(
+  h: GitHub,
+  repo: string,
+  site: ClaimSite,
+  thread?: Comment[],
+) {
   const trusted = new Map<string, boolean>(),
     posted: Claim[] = [],
     releases: Claim[] = [];
   const read = (issue: number, legacy: boolean) =>
-    h
-      .list<Comment>(`repos/${repo}/issues/${issue}/comments`)
-      .map((c) => ({ c, legacy }));
+    (issue === site.specIssue && thread
+      ? thread
+      : h.list<Comment>(`repos/${repo}/issues/${issue}/comments`)
+    ).map((c) => ({ c, legacy }));
   const old = site.issue && site.issue !== site.specIssue ? site.issue : 0;
   let top = 0;
   for (const { c, legacy } of [

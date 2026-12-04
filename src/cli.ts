@@ -35,6 +35,7 @@ const flags = {
   pause: { type: "boolean" },
   resume: { type: "boolean" },
   release: { type: "boolean" },
+  refresh: { type: "boolean" },
   root: { type: "string" },
   repo: { type: "string" },
   json: { type: "boolean" },
@@ -155,9 +156,9 @@ function pass(
   for (let tries = 0; ; tries++) {
     try {
       if (transfer) {
-        const modes = (["pause", "resume", "release"] as const).filter(
-          (m) => args.values[m],
-        );
+        const modes = (
+          ["pause", "resume", "release", "refresh"] as const
+        ).filter((m) => args.values[m]);
         if (modes.length > 1) throw Error("Choose one handoff action.");
         return handoff(context, modes[0] ?? "inspect");
       }
@@ -370,11 +371,16 @@ const commands = [
   },
   {
     command: "handoff",
-    help: "handoff SPEC [--pause | --release --session ID | --resume] [--json]",
+    help: "handoff SPEC [--pause | --release --session ID | --resume | --refresh] [--json]",
     run: (a: Args) =>
       pass(
         a,
-        !!(a.values.pause || a.values.release || a.values.resume),
+        !!(
+          a.values.pause ||
+          a.values.release ||
+          a.values.resume ||
+          a.values.refresh
+        ),
         nameOf(a),
         remote(a),
         true,

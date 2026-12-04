@@ -8,7 +8,7 @@ import { branchName } from "./branch.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
-import { pullRef, withChecklist } from "./checklist.ts";
+import { refreshChecklist } from "./checklist.ts";
 import {
   eligible as verified,
   landing,
@@ -27,6 +27,7 @@ import {
   taskText,
 } from "./claims.ts";
 import { migrate } from "./migrate.ts";
+import { removedNotice, removedTasks } from "./removed.ts";
 import { ensureSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
   specLabel,
@@ -272,6 +273,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   const driver = policy.runner || "repository writer";
   let snap: Snapshot = c.ledger.read(),
     state: Journal = structuredClone(snap.state);
+  const read = snap;
   let saveError: unknown,
     stored = JSON.stringify(snap.state);
   // IS1.2: each task's state lives on its own spec's issue.
@@ -524,14 +526,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
   let claims = 0;
   // IS6.1 / D4: one read of open PRs per destination base for each pass.
   const openPulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
-  function taskPulls(d: Destination, t: Leaf) {
+  function pullsInto(d: Destination) {
     const key = `${d.repository}:${d.base}`.toLowerCase();
     if (!openPulls.has(key)) openPulls.set(key, hub.taskPulls(d));
-    return openPulls
-      .get(key)!
-      .filter((p) =>
-        taskBranch(branchTemplate(d), t.spec, t.key ?? t.id, p.branch),
-      );
+    return openPulls.get(key)!;
+  }
+  function taskPulls(d: Destination, t: Leaf) {
+    return pullsInto(d).filter((p) =>
+      taskBranch(branchTemplate(d), t.spec, t.key ?? t.id, p.branch),
+    );
   }
   const same = (a?: string, b?: string) =>
     !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -2931,6 +2934,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       state.progress?.head,
     );
   }
+  // RC2.4, §D4: a removed task with work waits on a person.
+  for (const r of removedTasks(hub, repo, policy, plan, state, read, pullsInto))
+    if (r.work) wait(r.task, "conflict", driver, removedNotice(r));
   // BU5: an open spec PR is kept current as a task PR is. It has no worker,
   // so its conflict goes to the driver, which rebuilds it. No pass merges it.
   const specDest = Object.values(policy.repositories).find(
@@ -2992,34 +2998,31 @@ function advance(c: Context, write: boolean, report: Report): Report {
       pull.head,
     );
   }
-  if (canWrite) {
-    // Closed spec PRs' update pairs can't recur.
-    for (const n of Object.keys(state.specPulls ?? {}))
-      if (!seen.has(n)) delete state.specPulls![n];
-    state.finalWaits = finalWaits;
-    // IS4: each spec issue lists its tasks. A box is ticked only for a
-    // verified landing, so a person's tick or untick is reverted here.
+  if (write) {
+    // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
+    // ticked only for a verified landing, so a person's tick or untick is
+    // reverted here. A paused pass reads no PR, so its lines keep theirs.
     const pulls = new Map(report.rows.map((r) => [r.task, r.pullUrl]));
     for (const [n, i] of specIssues) {
-      const body = withChecklist(
+      const body = refreshChecklist(
         i.body ?? "",
-        plan.tasks
-          .filter((t) => t.spec === n && !t.linked)
-          .map((t) => {
-            const a = state.tasks[t.id]?.attempt;
-            return {
-              id: t.key ?? t.id,
-              title: t.title,
-              done: done.has(t.id),
-              holder: a?.claim || a?.leaseSha ? a.actor : undefined,
-              pull: pullRef(repo, pulls.get(t.id) ?? done.get(t.id)?.url),
-            };
-          }),
+        plan,
+        n,
+        state,
+        repo,
+        (id) => done.has(id),
+        canWrite ? (id) => pulls.get(id) ?? done.get(id)?.url : undefined,
       );
       if (body === i.body || !active(i)) continue;
       i.body = hub.updateIssue(repo, i.number, { body }).body;
       report.actions.push(`Updated the checklist on #${i.number}`);
     }
+  }
+  if (canWrite) {
+    // Closed spec PRs' update pairs can't recur.
+    for (const n of Object.keys(state.specPulls ?? {}))
+      if (!seen.has(n)) delete state.specPulls![n];
+    state.finalWaits = finalWaits;
     for (const [n, i] of specIssues) {
       const members = ordered.filter((t) => authority(t.spec).includes(n));
       if (
