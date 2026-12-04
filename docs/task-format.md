@@ -156,7 +156,7 @@ diagnostic and the count, and exits 1.
 
 ```text
 union-mapping
-union-mapping.md:16 No task cites UM1.2 at union-mapping.md:16. Cite it from a task or remove it.
+union-mapping.md:14 No task cites UM1.2 at union-mapping.md:14. Cite it from a task or remove it.
 union-mapping: 1 uncovered clause
 ```
 
@@ -169,9 +169,9 @@ With `--json`, the same clause appears in `diagnostics` with code
     {
       "spec": "union-mapping",
       "file": "union-mapping.md",
-      "line": 16,
+      "line": 14,
       "code": "task.ref-uncovered",
-      "message": "No task cites UM1.2 at union-mapping.md:16. Cite it from a task or remove it."
+      "message": "No task cites UM1.2 at union-mapping.md:14. Cite it from a task or remove it."
     }
   ],
   "uncovered": {
@@ -180,7 +180,7 @@ With `--json`, the same clause appears in `diagnostics` with code
         "kind": "requirement",
         "ref": "UM1.2",
         "file": "union-mapping.md",
-        "line": 16
+        "line": 14
       }
     ]
   }
