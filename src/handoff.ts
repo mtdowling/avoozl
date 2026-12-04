@@ -3,9 +3,10 @@ import { claims, releaseClaim } from "./claims.ts";
 import { type Context } from "./pass.ts";
 import { target } from "./policy.ts";
 import { branchName } from "./branch.ts";
+import { refreshChecklist } from "./checklist.ts";
 export function handoff(
   c: Context,
-  mode: "inspect" | "pause" | "resume" | "release",
+  mode: "inspect" | "pause" | "resume" | "release" | "refresh",
 ) {
   const snapshot = c.ledger.read(),
     state = structuredClone(snapshot.state),
@@ -22,6 +23,7 @@ export function handoff(
   }
   if (mode === "release" && (!state.paused || !c.session))
     throw Error("Pause the epic and specify the releasing session.");
+  const refreshed: number[] = [];
   const issues = c.plan.specs.map((spec) => {
     const i = c.hub.trackingIssue(
       c.repo,
@@ -30,6 +32,22 @@ export function handoff(
     );
     const owners = i?.assignees.map((a) => a.login) ?? [];
     const stopped = !!i && c.hub.stopped(i);
+    // RC1.2-RC1.4: a refresh edits a changed checklist and writes nothing
+    // else. It reads no PR, so its lines keep the PRs they show.
+    if (mode === "refresh" && i && !stopped) {
+      const body = refreshChecklist(
+        i.body ?? "",
+        c.plan,
+        spec,
+        state,
+        c.repo,
+        (id) => !!state.tasks[id]?.finished,
+      );
+      if (body !== i.body) {
+        c.hub.updateIssue(c.repo, i.number, { body });
+        refreshed.push(i.number);
+      }
+    }
     return {
       spec,
       number: i?.number,
@@ -112,5 +130,11 @@ export function handoff(
     state.paused = false;
     c.ledger.save(snapshot, state, c.tip, specs);
   }
-  return { epic: c.plan.name, paused: state.paused ?? false, issues, tasks };
+  return {
+    epic: c.plan.name,
+    paused: state.paused ?? false,
+    issues,
+    tasks,
+    ...(mode === "refresh" ? { refreshed } : {}),
+  };
 }
