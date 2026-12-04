@@ -804,6 +804,102 @@ function advance(c: Context, write: boolean, report: Report): Report {
         observed?.open ? observed.head : undefined,
       );
     }
+    // IF4.1-IF4.6, §D2: a hold ends once its waiting tasks landed and its
+    // worker stopped. The parked claim gives way to the next generation,
+    // which keeps the branch, its commits and the PR. Returns whether the
+    // task's row is done for this pass.
+    function unpark(dest: Destination, specIssue: number, p: PullFact | null) {
+      const at = attempt!,
+        list = rec.held!.tasks.join(", "),
+        site = { specIssue, task: t.id, issue: rec.issue },
+        current = claimsOn(hub, repo, site).current,
+        head = p?.open ? p.head : undefined;
+      // A newer claim is checked below like any other.
+      if (!current || current.id !== at.claim) return false;
+      observed = p;
+      // IF4.1, IF4.3: a `held` release from any writer ends the hold. So
+      // does a run that ended its turn or is gone, or the laptop session that
+      // owns the attempt passing again after it was told to stop.
+      const reply = at.ack && at.host === "remote" ? runnerReply() : undefined,
+        stopped =
+          current.released ||
+          !at.ack ||
+          at.host === "adopted" ||
+          (at.host === "local"
+            ? owns(c, at)
+            : reply?.state === "not-started" || reply?.wait === "human");
+      if (!stopped || !canWrite) {
+        // IF4.2: the gate stays pending while the worker still works.
+        row(
+          "prerequisites",
+          driver,
+          `${list} landed. ${stopped ? "Claim the task again on a writing pass." : "Waits for its worker to stop."}`,
+          head,
+        );
+        return true;
+      }
+      // IF4.5: the branch takes the base by merge update before the new
+      // attempt builds. A conflict or failed check goes to the new attempt.
+      if (
+        at.host !== "adopted" &&
+        p?.open &&
+        p.behind &&
+        p.mergeable !== false &&
+        p.baseHead &&
+        !p.failed.some((n) => n !== "avoozl/gate")
+      ) {
+        const workflow = workflowUpdates(policy, dest, at.published?.repo),
+          update =
+            workflow && c.onUpdateCandidate && updateCandidate(dest, p, false);
+        if (update) c.onUpdateCandidate!(update);
+        mergeBase(dest, p, at, workflow);
+        return true;
+      }
+      authorized();
+      if (!current.released) releaseClaim(hub, repo, site, current, "held");
+      report.actions.push(`Released ${t.id} after ${list} landed`);
+      // An adopted PR is adopted again for its author below.
+      if (at.host === "adopted") delete rec.held;
+      else rec.held!.ended = now;
+      delete rec.attempt;
+      attempt = undefined;
+      flush();
+      return false;
+    }
+    // BU1, BU8: GitHub merges the base into a clean branch, once per pair of
+    // heads, after pending required checks finish: the branch updater in
+    // workflow mode, else this pass in landing order.
+    function mergeBase(
+      dest: Destination,
+      p: PullFact,
+      at: Attempt,
+      workflow: boolean,
+    ) {
+      if (workflow)
+        return row(
+          "base-update",
+          "GitHub Actions",
+          `Waiting for the branch updater on ${p.url}.`,
+          p.head,
+        );
+      const line = `${dest.repository}:${dest.base}`.toLowerCase(),
+        update = () =>
+          updateBase(c, at, p, dest, canWrite, flush, () =>
+            report.actions.push(`Requested a base update for ${t.id}`),
+          );
+      // BU8: a PR whose update is under way holds its line, and one that
+      // needs an update waits for the line to clear.
+      if (at.updates?.[`${p.head}..${p.baseHead}`]) hold(line, p.url);
+      else if (canWrite && !p.pending?.length)
+        return void queued.push({
+          key: line,
+          index: report.rows.length,
+          url: p.url,
+          update,
+          emit: (kind, next) => row(kind, driver, next, p.head),
+        });
+      row("base-update", driver, update(), p.head);
+    }
     function authorized() {
       if (c.ledger.read().sha !== snap.sha) throw new Contention();
       if (
@@ -1179,22 +1275,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
         }
       }
-      // CS7.2: a stopped task's open PR is still read, so a resume posted
-      // there counts.
-      const open =
-        rec.stopped && attempt
-          ? hub.observe(
-              dest,
-              attempt.assignment.branch,
-              attempt.assignment.start,
-              attempt.published,
-            )
-          : null;
+      // CS7.2: a stopped or held task's open PR is still read, so a resume
+      // posted there counts.
+      const parked = !!rec.held && !rec.held.ended && !!attempt?.claim,
+        open =
+          (rec.stopped || parked) && attempt
+            ? hub.observe(
+                dest,
+                attempt.assignment.branch,
+                attempt.assignment.start,
+                attempt.published,
+              )
+            : null;
       if (open?.open) {
         pullUrl = open.url;
         pullCommands(rec, dest.repository, open);
       }
+      // IF4.7: a held task stopped by command stays paused until a resume.
       if (halt(open?.head)) continue;
+      // shortcut: only a claim comment gives way here, so a held pre-IS5
+      // lease goes on under its old attempt; release it by hand if one occurs.
+      if (parked && unpark(dest, issue.number, open)) continue;
       if (t.manual) {
         const proof = c.manual[t.id];
         if (proof && t.checked) {
@@ -1241,8 +1342,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         specIssue: issue.number,
       });
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
+      // IF4.4: a task whose hold ended is claimed again below, not adopted.
       const found =
-        attempt || (c.destination && !same(dest.repository, c.destination))
+        attempt ||
+        rec.held?.ended ||
+        (c.destination && !same(dest.repository, c.destination))
           ? []
           : taskPulls(dest, t);
       if (found.length > 1) {
@@ -1616,6 +1720,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             force: false,
           });
         attempt.claim = won.claim.id;
+        // IF4.4, CS7.5: the claim after a hold starts a new attempt from the
+        // branch head, on the same branch and PR.
+        if (rec.held?.ended) {
+          attempt.restart = now;
+          delete rec.held;
+        }
         flush();
         report.actions.push(
           adopted
@@ -2248,41 +2358,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           // BU1: GitHub merges the base into a clean branch, once per pair of
           // heads, after pending required checks finish.
-          if (workflow && pull.behind && pull.mergeable !== false) {
-            keep = !!at.armed && !pull.draft && armable();
-            row(
-              "base-update",
-              "GitHub Actions",
-              `Waiting for the branch updater on ${pull.url}.`,
-              pull.head,
-            );
-            continue;
-          }
-          if (pull.behind && base && controlsAttempt) {
+          if (
+            (workflow && pull.behind && pull.mergeable !== false) ||
+            (pull.behind && base && controlsAttempt)
+          ) {
             // BU7: an armed PR stays armed through GitHub's update, whose
             // only new commit merges the base; the rules hold it for checks.
             keep = !!at.armed && !pull.draft && armable();
-            const behind = pull,
-              update = () =>
-                updateBase(c, at, behind, dest, canWrite, flush, () =>
-                  report.actions.push(`Requested a base update for ${t.id}`),
-                ),
-              requested = !!at.updates?.[`${pull.head}..${base}`];
-            // BU8: a PR whose update is under way holds its line, and one
-            // that needs an update waits for the line to clear.
-            if (requested) hold(line, pull.url);
-            else if (canWrite && !pull.pending?.length) {
-              const head = pull.head;
-              queued.push({
-                key: line,
-                index: report.rows.length,
-                url: pull.url,
-                update,
-                emit: (kind, next) => row(kind, driver, next, head),
-              });
-              continue;
-            }
-            row("base-update", driver, update(), pull.head);
+            mergeBase(dest, pull, at, workflow && pull.mergeable !== false);
             continue;
           }
           row(
