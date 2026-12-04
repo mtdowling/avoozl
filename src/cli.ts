@@ -17,7 +17,7 @@ import { runPass, type Context, type Report } from "./pass.ts";
 import { heartbeat, performanceNotices } from "./health.ts";
 import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
-import { reportLens } from "./review.ts";
+import { reportLens, reviewText } from "./review.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Evaluation, pilotReport, statusFields, type Gate } from "./gate.ts";
 import { readEpics } from "./gate-epics.ts";
@@ -532,13 +532,7 @@ function human(value: unknown) {
       ...(r.retired.length
         ? [`No pass reads these refs. Delete them: ${r.retired.join(", ")}`]
         : []),
-      ...r.reviews.map((v) =>
-        [
-          `Review ${v.pullUrl} at ${v.head} with lens ${v.lens} (${v.id}).`,
-          `  ${v.spec} ${v.task}: ${v.title}`,
-          ...v.acceptance.map((line, i) => `  ${i + 1}. ${line}`),
-        ].join("\n"),
-      ),
+      ...r.reviews.map(reviewText),
       ...performanceNotices(r.performance),
       ...r.assignments.map((a) => JSON.stringify(a, null, 2)),
       `Next wake: ${r.wake}`,

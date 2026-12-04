@@ -1,4 +1,5 @@
 import type { GitHub } from "./github.ts";
+import type { LensReview } from "./state.ts";
 import { lensCheck, type Policy, target } from "./policy.ts";
 
 interface OpenPull {
@@ -99,4 +100,15 @@ export function reportLens(
       : `Lens ${lens} requested changes.`,
   );
   return { ...base, state, reviewUrl: review.html_url };
+}
+/** The text `advance` prints for one lens review entry (LH1.7). */
+export function reviewText(v: LensReview) {
+  return [
+    `Review ${v.pullUrl} at ${v.head} with lens ${v.lens} (${v.id}).`,
+    `  ${v.spec} ${v.task}: ${v.title}`,
+    ...v.acceptance.map((line, i) => `  ${i + 1}. ${line}`),
+    ...v.previous.map(
+      (p) => `  Earlier ${p.state} at ${p.head}: ${p.reviewUrl}`,
+    ),
+  ].join("\n");
 }
