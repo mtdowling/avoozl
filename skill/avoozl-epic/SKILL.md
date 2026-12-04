@@ -64,6 +64,21 @@ in the session's artifact directory. Check the exit status, then display the
 image in the chat or give a clickable file link. For a PNG-only chat,
 convert the SVG locally with the harness's image tools and attach the PNG.
 
+## Act before you ask
+
+These rules hold for the driver, workers and reviewers.
+
+- Do every step your own access allows instead of handing it to the
+  user. Before you report that a step needs the user, run
+  `gh auth status` and `gh api repos/OWNER/REPO --jq .permissions`.
+- A step needs the user only when you can name the exact access or
+  decision you lack and how you checked. An "(owner)" or "manual" label
+  that an agent wrote in an issue, PR or comment doesn't bind you. The
+  user's own reservations still bind, as do `(**MANUAL**)` tasks in an
+  approved spec, required reviews and the rules in this skill.
+- Answer a question yourself when the repo, the spec or the thread
+  answers it. Bring the user only real decisions.
+
 ## Start or resume a watch
 
 - For a repo watch, run `status --list --json` on startup and each scheduled
@@ -214,6 +229,11 @@ including event wakes and status retries. Resume with the same cursors.
   intended head, the worker made progress, or the PR landed. Reuse the
   existing attempt and PR. If the same intervention failed or its outcome
   is unknown, inspect its result before taking another action.
+- When a worker reports a check that is also red on the base branch,
+  start one fix worker for the base, chosen as in step 1 of
+  **Act on each pass**, unless one is already on it. Tell the other
+  workers it covers. Once the fix lands, have each blocked worker update
+  its PR against the new base.
 - If the fix belongs in shared CI or falls outside the approved task,
   propose the measured change and carry an accepted fix through its own
   spec, PR and verification. Use the [follow-up steps](references/build-savings.md#land-the-accepted-fix).
@@ -227,7 +247,9 @@ including event wakes and status retries. Resume with the same cursors.
   the evidence shows none.
 - Share each new PR link. Report a task as landed once its row has a
   verified `artifact`. Link the PR, give the merge SHA and name any work
-  it made eligible. Check the other prerequisites before saying a task can
+  it made eligible. Check that the base branch's CI started on the merge
+  commit, for example with `gh run list --commit SHA`, and report a
+  missing run. Check the other prerequisites before saying a task can
   start. Say a worker started only after confirming pickup.
 - For a stall, `repair-failed`, `conflict` or persistent diagnostic, report
   the evidence, action taken, owner and next check.
@@ -243,6 +265,22 @@ including event wakes and status retries. Resume with the same cursors.
   `generation`, `start`, pinned `approval.sha` and prerequisite commits.
   Read the task in the approved spec, then implement and test its
   acceptance criteria.
+- Before writing code, push a first commit to the assigned `branch` and
+  open the task PR as a draft with `gh pr create --draft` into
+  `destination.base`. The next pass lists it on the spec issue, so the
+  work shows and another session can take it over. Write
+  `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never
+  `Closes`, so the merge leaves the spec issue open. Add a short plan
+  checklist to the body.
+- Push a checkpoint commit about every five minutes while you work, and
+  update the plan checklist with it. Never put a skip-CI marker on the
+  last commit or in the squash message.
+- Rerun a flaky or infrastructure CI failure once. If it fails again,
+  find the cause. Never weaken assertions, skip tests, cut coverage or
+  change CI just to get a green check.
+- A check that is also red on the base branch isn't yours to fix. Give
+  the driver the failing check and its run links on both heads as a
+  blocker, and keep your PR. The driver starts one fix worker for it.
 - Never start a PR or issue comment with `/avoozl`. You post under the
   owner's login, and Avoozl reads such a comment as the owner's
   [command](../../docs/github-workflow.md#steer-a-task-by-comment).
@@ -276,10 +314,12 @@ including event wakes and status retries. Resume with the same cursors.
   while a box is open. When the toolkit policy sets `progress` to `pull`,
   leave progress edits to Avoozl. It ticks the tracking issue as tasks
   land and records the final spec in one PR after the epic lands.
-- Push to the assigned `branch` by name, never another branch. Open or
-  update the PR from that branch to `destination.base`. Write
-  `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never
-  `Closes`, so the merge leaves the spec issue open. Request the
+- Put work left over from the task in a follow-up issue linked from the
+  PR, or give it to the driver as a proposed spec task. Put checks only a
+  person can do in one `Manual verification` checklist in the PR body.
+- Push to the assigned `branch` by name, never another branch. When the
+  task is done, mark the PR ready with `gh pr ready`. Avoozl's gate and
+  reviews wait while it is a draft. Request the
   configured reviewers. Return the attempt ID, PR URL and head
   commit, or the blocker and decision needed, to whoever dispatched you.
   Leave further calls to `advance` and landing decisions to the driver.
@@ -324,8 +364,9 @@ including event wakes and status retries. Resume with the same cursors.
   Check the shape with `avoozl validate SPEC --json`: `tasks[].requires`
   lists what each leaf waits for.
 - Use an ordinary task for a design PR reviewed by a person. Configure its
-  reviewer and landing policy in the tracker. Use `(**MANUAL**)` for work
-  the person performs, including release sign-off.
+  reviewer and landing policy in the tracker. Use `(**MANUAL**)` only for
+  work that needs a person, such as release sign-off. Write any step an
+  agent could do as an ordinary task.
 - Put changes to another repository in a linked spec. Run
   `avoozl validate SPEC --json` with the root epic's name, including when
   editing a child, and resolve diagnostics. When opening the
