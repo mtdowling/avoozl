@@ -115,6 +115,25 @@ changes nothing: the next pass ticks it again. To reopen a landed task,
 untick its box in the spec file, as described in
 [Verify a landing](#verify-a-landing).
 
+Every writing pass rewrites the checklist from the approved plan and the
+stored landings, holders and PRs, including on a paused epic. A paused
+pass makes no other write, so a revision merged during a pause shows its
+new task IDs on the next pass. A line shows a holder only for a current
+claim on that task ID, so the claim of a
+[removed task](#clean-up-a-removed-task) shows on no line. To rewrite the
+checklists of every spec issue in an epic now, without a pass that could
+dispatch, run `handoff --refresh`.
+
+```sh
+avoozl handoff union-mapping --refresh --session "$SESSION_ID"
+```
+
+A refresh works on a paused or running epic and reports the issues it
+edited. It edits only spec issue bodies, under the same rules as a pass,
+and skips an issue with the `avoozl:stopped` label. It claims, releases,
+dispatches and comments on nothing. It needs a session with write access
+to the tracker or the configured runner identity.
+
 Comments on the same issue hold the state. State comments pack the spec's
 task states in task ID order, each up to 60,000 characters, so a change to
 one task edits one comment. The root spec's issue also carries one epic
@@ -348,6 +367,58 @@ A run that missed the stop finds the changed claim before it pushes.
 A task held and also stopped by command stays paused after its waiting
 tasks land, until a `resume`. A `resume` during a hold leaves the task
 held.
+
+## Clean up a removed task
+
+A merged revision can drop a task that still has a claim or stored state.
+Avoozl has no rename, so a renamed task is a removed task plus a new one
+that starts unclaimed at generation 1.
+
+```sh
+avoozl handoff union-mapping --json
+avoozl handoff union-mapping --prune --session "$SESSION_ID"
+avoozl handoff union-mapping --prune union-cache --session "$SESSION_ID"
+```
+
+Alice renames `union-fixtures` to `union-samples` and removes `union-cache`.
+`union-fixtures` has no commits on its branch, and `union-cache` has PR #34
+open. The first command lists both. The second releases `union-fixtures`
+and keeps `union-cache`. The third releases `union-cache` and leaves PR #34
+and its branch as they are.
+
+- A task is removed when a spec still in the epic has a stored state or an
+  unreleased claim for its ID and the approved plan has no task with that
+  ID. A removed task with a verified landing stays as stored and is never
+  listed or touched.
+- A removed task has work when its branch has a commit past the attempt's
+  `start` or an open PR has that branch as its head. `handoff --json`
+  lists each removed task with its spec, claim generation and holder,
+  branch, PR URL and whether it has work.
+- A writing pass on a running epic releases the claim of a removed task
+  with no work, posting a release comment with reason `removed`, and drops
+  its stored state. A `removed` release counts from any writer. A running
+  remote run gets one `stop` with `reason` set to `removed`, and a laptop
+  session gets an action telling it to stop its worker. The pass lists the
+  release in `actions`. `handoff --prune` does the same on a paused or
+  running epic, needs the access `--refresh` needs, and leaves the pause
+  as it was.
+- A removed task with work keeps its claim, branch and PR, because only a
+  person can tell whether its commits start the replacement or are work
+  the revision meant to drop. A writing pass that controls the attempt
+  sends one `stop` with `reason` set to `removed` and turns the PR's
+  auto-merge off once, leaving the PR ready and open. The pass reports one
+  `conflict` entry in `waits` with a notice naming the task, its branch
+  and its PR. Avoozl never closes the PR, deletes the branch or force
+  pushes for a removed task.
+
+The person decides what happens to the work. They can adopt it by hand
+under the new task, close the PR, or run `handoff --prune TASK`. That
+command releases each named removed task, with or without work, drops its
+stored state and leaves the branch, its commits and the PR as they are.
+It refuses a task the plan still has or one that isn't removed, and it
+refuses the runner identity, so only a person's session releases work.
+Afterward the gate treats the PR as one no task holds, and a pass doesn't
+report it again.
 
 ## Verify a landing
 
