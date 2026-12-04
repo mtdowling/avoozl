@@ -10,7 +10,12 @@ import {
   specGroupTargets,
   type LinkedReader,
 } from "./order.ts";
-import { refSources, resolveRefs } from "./spec-refs.ts";
+import {
+  refSources,
+  resolveRefs,
+  uncoveredClauses,
+  unfenced,
+} from "./spec-refs.ts";
 import { specTasks, taskFiles, tasksSection } from "./spec-tasks.ts";
 
 type Finding = Omit<Diagnostic, "spec">;
@@ -148,6 +153,22 @@ function unchangedClauses(text: string) {
   return clauses;
 }
 
+// The lines under an `Unchanged behavior` heading, up to the next heading
+// of the same or a higher level.
+function unchangedLines(text: string) {
+  const lines = new Set<number>();
+  let level = 0;
+  for (const [raw, line] of unfenced(text)) {
+    const heading = /^(#{1,6})\s+(.*)$/.exec(raw);
+    if (heading && (!level || heading[1].length <= level))
+      level = /^unchanged behaviou?r\b/i.test(heading[2])
+        ? heading[1].length
+        : 0;
+    else if (level) lines.add(line);
+  }
+  return lines;
+}
+
 export function parseSpec({
   name,
   exists,
@@ -202,7 +223,8 @@ export function parseSpec({
   const constraints =
     !flat && files["bugfix.md"] ? unchangedClauses(files["bugfix.md"]) : [];
   const sources = refSources(files, file, flat),
-    keys = new Set<string>();
+    keys = new Set<string>(),
+    cited: NonNullable<(typeof items)[number]["refs"]>[] = [];
   for (const item of items) {
     if (!item.key || !item.id) {
       problem(
@@ -256,6 +278,7 @@ export function parseSpec({
         );
       continue;
     }
+    if (item.refs) cited.push(item.refs);
     if (!own.length) {
       problem(
         "done.missing",
@@ -283,5 +306,14 @@ export function parseSpec({
   }
   for (const p of [...orderProblems(items), ...linkProblems(items, linked)])
     problem(p.code, p.line, p.message);
-  return { items, leaves, diagnostics, category };
+  // Each spec is checked against its own files: an inclusion's child is
+  // parsed on its own and its leaves never reach this list.
+  const uncovered = uncoveredClauses(
+    sources,
+    cited,
+    sources.requirement.file === "bugfix.md" && files["bugfix.md"]
+      ? { file: "bugfix.md", lines: unchangedLines(files["bugfix.md"]) }
+      : null,
+  );
+  return { items, leaves, diagnostics, category, uncovered };
 }
