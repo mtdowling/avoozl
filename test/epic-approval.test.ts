@@ -220,8 +220,21 @@ test("a move keeps approval, landed tasks, claims and completion; an edited move
 
 test("moving this repository's specs into todo and done keeps every epic", (t) => {
   const root = specRepo(t, "own-move");
-  const own = readFolders(fileURLToPath(new URL("..", import.meta.url)));
-  assert.ok(own.length > 0);
+  // One open and one finished spec of its own, so the test holds whatever
+  // state this repository's specs are in.
+  const spec = (name: string, mark: string) => ({
+    name,
+    exists: true,
+    flat: true,
+    files: {
+      [`${name}.md`]: `---\nrepo: self\ncategory: Delivery\n---\n\n# ${name}\n\n## Tasks\n\n- [${mark}] \`${name}-task\` Build ${name}\n  - A reviewer can read it.\n`,
+    },
+  });
+  const own = [
+    ...readFolders(fileURLToPath(new URL("..", import.meta.url))),
+    spec("fixture-open", " "),
+    spec("fixture-done", "x"),
+  ];
   mkdirSync(join(root, "specs"));
   writeFileSync(
     join(root, ".avoozl.json"),
