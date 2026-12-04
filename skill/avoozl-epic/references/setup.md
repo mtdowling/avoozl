@@ -19,8 +19,13 @@ returns a failing exit status for a failed prerequisite or GitHub check.
 Resolve the reported step in this chat. For `github-login`, run
 `gh auth login` and give the user the sign-in step. For `github-cli`, use
 the laptop's tool manager to install `gh`. For `tracker-policy`, connect
-the tracker below. For an access or network failure, resolve access before
-proposing a policy.
+the tracker below. For `policy`, the merged policy can't land or verify
+task PRs: its `detail` names each problem, such as a merge method the
+repository disallows or an approval no one but the PR author could give.
+Offer a policy PR that fixes them in the user's terms. Bring each
+`warnings` entry, such as a base that doesn't require the policy's
+checks, to the user, and leave branch rules to them. For an access or
+network failure, resolve access before proposing a policy.
 
 If the private binary is missing, use `avoozl setup` from `PATH` when
 available. If neither CLI provides `setup`, install the release with npm
