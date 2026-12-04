@@ -16,6 +16,10 @@ export interface Evidence {
   reviews?: { login: string; head: string; at: string; role?: string }[];
   /** The shadow repository and branch a final integration PR came from. */
   source?: string;
+  /** The person whose merge accepted the landing, when checks or reviews didn't. */
+  acceptedBy?: string;
+  /** What that merge accepted without, as check names or `reviews`, `changes` and `base`. */
+  unmet?: string[];
 }
 // IS3.2: title, acceptance and feedback are task text. A state comment
 // leaves them out, and a pass refills them from the approved plan.

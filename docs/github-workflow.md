@@ -293,7 +293,8 @@ the configured reviewer rules. The merge commit must be present on the
 destination. `rows[].artifact` records the PR URL, head, base, merge
 commit, check results and review evidence for that worker task.
 
-The landed commit's own checks can stand in for the head's. A squash or
+On an `auto` destination, and for a merge that isn't a person's, the
+landed commit's own checks can stand in for the head's. A squash or
 rebase landing whose head missed the latest base verifies once the landed
 commit passes every required check. So does a landing of any method whose
 head held its base but merged before its required checks passed. Avoozl
@@ -304,7 +305,16 @@ approval is never made up this way. Each other unverified landing shows a
 `conflict` row that says which condition failed. A rebase landing holds
 its base when the landed commit's tree equals the head's.
 
-With `landing` set to `human`, a person merges the PR in GitHub. With
+With `landing` set to `human`, a person merges the PR in GitHub, and that
+merge accepts it. Avoozl never merges on such a destination, so a merge
+by a user other than the policy's `runner`, of a head that extends the
+claim start and landed on the base, lands the task even when a required
+check or approval was missing at merge time. The receipt keeps the checks
+and reviews the PR did get, names the merger in `acceptedBy` and lists
+what was missing in `unmet`, as check names or `reviews`, `changes` and
+`base`. The row reads, for example, "Accepted owner's merge without
+`required-ci`, `reviews`." A bot's merge, such as a merge queue's, is
+held to the full rules. With
 `auto`, the owning laptop session can pass `--land TASK` or `--land '*'`.
 An external runner follows the destination policy. Avoozl rechecks the head
 and claim generation and requests an immediate GitHub PR merge pinned to

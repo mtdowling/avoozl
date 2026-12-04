@@ -127,6 +127,10 @@ export interface PullFact {
   /** IS6.7: the PR body, read for closing keywords. */
   body?: string | null;
   merger?: { login: string; type: string } | null;
+  /** The person whose merge accepted the PR on a human-landing destination. */
+  acceptedBy?: string;
+  /** The landing conditions that merge accepted without, as check names or `reviews`, `changes` and `base`. */
+  unmet?: string[];
   changes: boolean;
   queueAt: string | null;
   startAt: string | null;

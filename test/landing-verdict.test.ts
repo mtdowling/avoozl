@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub, type PullFact } from "../src/github.ts";
-import { verifyLanding } from "../src/integration.ts";
+import { receipt, verifyLanding } from "../src/integration.ts";
 import { policy, target, type Destination } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
 import {
@@ -264,4 +264,88 @@ test("GitHub.observe takes a rebase landing with the head's tree as holding its 
   const p = new Api().observe(d, "task", "start");
   assert.equal(p?.incorporated, true);
   assert.equal(p?.contained, true);
+});
+
+const person = { login: "owner", type: "User" };
+
+test("a person's merge on a human-landing destination accepts the PR and names what it lacked", () => {
+  const v = verifyLanding(
+    forge({ failed: [], missing: ["test"] }),
+    dest({ landing: "human", reviews: 1 }),
+    "start",
+    merged({ missing: ["test"], reviewed: false, merger: person }),
+  );
+  assert.equal(v.proof?.acceptedBy, "owner");
+  assert.deepEqual(v.proof?.unmet, ["test", "reviews"]);
+  const evidence = receipt("design", slug, v.proof!);
+  assert.equal(evidence.acceptedBy, "owner");
+  assert.deepEqual(evidence.unmet, ["test", "reviews"]);
+});
+
+test("a person's merge that met every condition is verified, not merely accepted", () => {
+  const v = verifyLanding(
+    forge(pass),
+    dest({ landing: "human" }),
+    "start",
+    merged({ merger: person }),
+  );
+  assert.equal(v.proof?.acceptedBy, undefined);
+});
+
+test("a merge isn't acceptance on an automatic destination, by a bot or the runner, or off the claim", () => {
+  const late = { missing: ["test"], reviewed: false };
+  const refused = [
+    verifyLanding(
+      forge({ failed: [], missing: ["test"] }),
+      dest({ landing: "auto" }),
+      "start",
+      merged({ ...late, merger: person }),
+    ),
+    verifyLanding(
+      forge({ failed: [], missing: ["test"] }),
+      dest({ landing: "human" }),
+      "start",
+      merged({ ...late, merger: { login: "queue[bot]", type: "Bot" } }),
+    ),
+    verifyLanding(
+      forge({ failed: [], missing: ["test"] }),
+      dest({ landing: "human" }),
+      "start",
+      merged({ ...late, merger: { login: "Driver", type: "User" } }),
+      "driver",
+    ),
+    verifyLanding(
+      forge({ failed: [], missing: ["test"] }),
+      dest({ landing: "human" }),
+      "base",
+      merged({ ...late, head: "base", merger: person }),
+    ),
+  ];
+  for (const v of refused) assert.equal(v.proof, undefined);
+});
+
+test("the pass lands a person's merged task PR on a human destination and stores the acceptance", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      merged: now,
+      commit: "merged-design",
+      contained: true,
+      open: false,
+      missing: ["test"],
+      reviewed: false,
+      merger: person,
+    }),
+  );
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "done");
+  assert.equal(
+    row.phase.next,
+    "Accepted owner's merge without `test`, `reviews`.",
+  );
+  assert.equal(row.artifact?.acceptedBy, "owner");
+  const stored = c.ledger.read().state.tasks.design.finished;
+  assert.deepEqual(stored?.unmet, ["test", "reviews"]);
 });

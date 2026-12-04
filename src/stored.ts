@@ -30,6 +30,8 @@ const evidence: Shape = {
   ],
   reviews: [{ login: "login", head: "id", at: "time", role: "id" }],
   source: "id",
+  acceptedBy: "login",
+  unmet: ["id"],
 };
 const repair: Shape = {
   key: "id",
