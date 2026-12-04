@@ -30,7 +30,6 @@ import { migrate } from "./migrate.ts";
 import { removedNotice, removedTasks, settleRemoved } from "./removed.ts";
 import { ensureSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
-  specLabel,
   GitHubHttpError,
   SetupNeeded,
   type GitHub,
@@ -366,7 +365,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         `Run spec ${name}`,
         specIssueBody(plan, name, approval.sha),
         [],
-        [specLabel],
+        [hub.labels.spec],
       );
       slot.number = i.number;
       specIssues.set(name, i);

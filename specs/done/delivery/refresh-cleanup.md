@@ -47,7 +47,7 @@ stored task state for a task a revision removed is never read again, and
    or reopen an issue.
 4. A refresh MUST keep IS4's rules: it edits a body only when a line
    changes, keeps the marker line and the text outside the checklist, and
-   skips an issue with the `avoozl:stopped` label.
+   skips an issue with the paused label.
 5. A checklist line MUST show a holder only for a current claim on that
    task ID. A removed task's claim MUST NOT show on any line.
 6. `--refresh` MUST require a session with write access to the tracker or

@@ -99,11 +99,13 @@ returns the base to the driver.
 
 ## Open spec issues
 
-Avoozl finds spec issues by their `avoozl:spec` label, reading every page
-of the tracker's issues list. When the tracker has no such label, the
-first writing pass creates it and adds it to each spec issue a writer
-opened. It then adopts this spec's issue, if one exists, instead of
-opening another. `avoozl setup` does the same. A read-only `status`
+Avoozl finds spec issues by the policy's spec label, `spec:deliver`
+unless `labels.spec` names another, reading every page of the tracker's
+issues list. When the tracker has no such label, the first writing pass
+creates it and adds it to each spec issue a writer opened. It then adopts
+this spec's issue, if one exists, instead of opening another. `avoozl
+setup` does the same, creates the paused label, and warns about a name
+that already marks other issues. A read-only `status`
 names those commands until the label exists. To label a tracker from a
 checkout without running a pass:
 
@@ -132,8 +134,8 @@ or closes one. Removing `workflowSpecIssues` returns opening to the pass.
 
 ## Answer commands and stops
 
-The workflow answers `/avoozl` commands and removes a non-writer's
-`avoozl:stopped` label, as [Steer a task by comment](github-workflow.md#steer-a-task-by-comment)
+The workflow answers `/avoozl` commands and removes a non-writer's paused
+label, as [Steer a task by comment](github-workflow.md#steer-a-task-by-comment)
 describes. Grant the installed App **Issues** and **Pull requests** read
 and write access and approve the installation change. Until then the
 workflow's comment writes fail, and no command counts.

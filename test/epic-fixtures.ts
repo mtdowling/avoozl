@@ -276,7 +276,7 @@ export class Forge extends GitHub {
   override file(_repo: string, path: string) {
     return this.files.get(path) ?? null;
   }
-  override hasLabel() {
+  override hasLabel(_repo?: string, _name?: string) {
     return true;
   }
   override trackingIssue(_repo: string, marker: string, known?: number) {

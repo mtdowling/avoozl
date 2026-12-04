@@ -55,6 +55,21 @@ branch names one task. `avoozl validate` reports `claim.invalid-id` for a
 template without `{task}` or one that expands to a name Git rejects, such as
 `a..b`.
 
+`labels` names the tracker's two labels. `labels.spec` marks each spec
+issue and defaults to `spec:deliver`. `labels.paused` pauses a spec and
+defaults to `spec:paused`. `avoozl setup` creates both. It warns when a
+name already sits on issues or PRs with no spec marker. Pick another name
+then, so the label means only one thing.
+
+```json
+{
+  "labels": {
+    "spec": "plan:run",
+    "paused": "plan:hold"
+  }
+}
+```
+
 ## Approve and claim work
 
 1. Merge the spec PR into `specsBranch` (the tracker's default branch unless
@@ -81,7 +96,7 @@ template without `{task}` or one that expands to a name Git rejects, such as
    `status` reads the evidence. `advance` opens or adopts one spec issue
    for each spec. A task gets no issue of its own. Preserve the
    identifying marker in the issue body. A writer can pause the spec by
-   adding `avoozl:stopped` to its spec issue, or one task with a
+   adding the paused label to its spec issue, or one task with a
    [stop command](#steer-a-task-by-comment).
 3. A spec is available to any GitHub writer in its tracker and
    destination. Assign the spec issue to choose which logins drive it.
@@ -130,7 +145,7 @@ avoozl handoff union-mapping --refresh --session "$SESSION_ID"
 
 A refresh works on a paused or running epic and reports the issues it
 edited. It edits only spec issue bodies, under the same rules as a pass,
-and skips an issue with the `avoozl:stopped` label. It claims, releases,
+and skips an issue with the paused label. It claims, releases,
 dispatches and comments on nothing. It needs a session with write access
 to the tracker or the configured runner identity.
 
@@ -295,7 +310,7 @@ handled while it's stopped waits for the resume.
 A `resume` undoes the stop. The next pass restarts a task that had a
 running attempt with a new attempt on the same branch and claim, carrying
 any waiting `steer`. A `stop` on a stopped task and a `resume` on a
-running task change nothing. `avoozl:stopped` on the spec issue still
+running task change nothing. The paused label on the spec issue still
 pauses every task, and a task resumed by command stays paused while the
 label is on. When a writer adds the label, the gate fails on the open task
 PRs of the spec and its child specs, and removing it evaluates them again.
@@ -474,7 +489,7 @@ refuses auto-merge on a PR it can merge at once, and that head gets the
 pinned merge instead. With `landing: human`, a person merges. Other bases
 get the pinned merge from the next pass. Avoozl turns auto-merge off when
 it stops landing the PR, for example after a failed check, a change
-request, a `steer` or the `avoozl:stopped` label.
+request, a `steer` or the paused label.
 
 `progress` defaults to `worker`. When the spec lives in the destination,
 its worker includes the task tick in the task PR. Set `progress` to `pull`

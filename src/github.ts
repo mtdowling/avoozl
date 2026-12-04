@@ -7,9 +7,11 @@ import {
 } from "./github-api.ts";
 export { GitHubHttpError, SetupNeeded } from "./github-api.ts";
 import {
+  defaultLabels,
   requiredChecks,
   type CheckSource,
   type Destination,
+  type Labels,
 } from "./policy.ts";
 import {
   OPEN_PULLS,
@@ -17,8 +19,6 @@ import {
   type PullNode,
   type PullPage,
 } from "./pull-batch.ts";
-/** GP9.2: the label every spec issue carries, so one list finds them all. */
-export const specLabel = "avoozl:spec";
 /** GP1.1: the gate's commit status context, as `GATE` in gate.ts. */
 const GATE = "avoozl/gate";
 interface Commit {
@@ -136,10 +136,10 @@ export interface PullFact {
   reviewAt: string | null;
 }
 /** GitHub's own squash commit title: the PR title and its number. */
-/** GP9.5: the spec issue label that pauses a spec. */
-export const STOPPED = "avoozl:stopped";
 const squashTitle = (p: PullFact) => `${p.title} (#${p.number})`;
 export class GitHub extends GitHubApi {
+  /** GP9.2, GP9.5: the tracker policy's label names. */
+  labels: Labels = defaultLabels;
   ref(repo: string, branch: string) {
     return (
       this.optional<{ object: { sha: string } }>(
@@ -250,7 +250,7 @@ export class GitHub extends GitHubApi {
    * non-writer's label, so its presence is enough.
    */
   stopped(issue: Issue) {
-    return issue.labels.some((l) => l.name === STOPPED);
+    return issue.labels.some((l) => l.name === this.labels.paused);
   }
   private apps = new Map<string, number | undefined>();
   /**
@@ -295,10 +295,10 @@ export class GitHub extends GitHubApi {
   }
   /** GP9.2: the gate App's bot login, whose spec issues count as a writer's. */
   gateApp?: string;
-  /** GP9.2: every issue labeled `avoozl:spec`, oldest first, without PRs. */
+  /** GP9.2: every issue with the spec label, oldest first, without PRs. */
   specIssues(repo: string) {
     return this.list<Issue>(
-      `repos/${repo}/issues?labels=${encodeURIComponent(specLabel)}&state=all&sort=created&direction=asc`,
+      `repos/${repo}/issues?labels=${encodeURIComponent(this.labels.spec)}&state=all&sort=created&direction=asc`,
     ).filter((i) => !i.pull_request);
   }
   trackingIssue(

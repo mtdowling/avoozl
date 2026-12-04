@@ -25,7 +25,44 @@ export interface Destination {
   checkSources?: Record<string, CheckSource>;
 }
 export type CheckSource = { app: number } | { creator: string };
+/** GP9.2, GP9.5: the tracker's label names for spec issues and paused specs. */
+export interface Labels {
+  spec: string;
+  paused: string;
+}
+export const defaultLabels: Labels = {
+  spec: "spec:deliver",
+  paused: "spec:paused",
+};
+function labels(v: unknown): Labels {
+  const o = record(v ?? {});
+  for (const key of Object.keys(o))
+    if (key !== "spec" && key !== "paused")
+      throw Error(`Unknown policy labels.${key}.`);
+  const out = { ...defaultLabels, ...o } as Record<string, unknown>;
+  for (const key of ["spec", "paused"]) {
+    const name = out[key];
+    // A comma would split the issues list's label filter.
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      name !== name.trim() ||
+      name.length > 50 ||
+      name.includes(",")
+    )
+      throw Error(
+        `Give labels.${key} a label name of up to 50 characters with no comma.`,
+      );
+  }
+  if (
+    (out.spec as string).toLowerCase() === (out.paused as string).toLowerCase()
+  )
+    throw Error("Give labels.spec and labels.paused different names.");
+  return out as unknown as Labels;
+}
 export interface Policy {
+  /** The spec issue and pause labels, defaulting to `defaultLabels`. */
+  labels: Labels;
   progress: "worker" | "pull";
   specsPath: string;
   specsBranch: string;
@@ -251,6 +288,7 @@ export function policy(input: unknown): Policy {
   if (p.unattended !== undefined && typeof p.unattended !== "boolean")
     throw Error("Expected boolean unattended.");
   return {
+    labels: labels(p.labels),
     specsPath,
     progress,
     specsBranch: branch(p.specsBranch),

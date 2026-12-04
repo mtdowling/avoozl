@@ -128,6 +128,7 @@ if (!isMainThread && workerData?.gateEpic) {
     hub.remember(job.answers);
     hub.clone = job.clone;
     hub.gateApp = job.p.gateApp;
+    hub.labels = job.p.labels;
     const epic = readEpic(job.name, { ...job, hub }, job.updates);
     reply = { epic, answers: hub.answers() };
   } catch (e) {

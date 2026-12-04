@@ -194,7 +194,7 @@ branch isn't a task PR.
 
 ### D5 What stays
 
-Spec issues, the `avoozl:stopped` label, `avoozl handoff` and verified
+Spec issues, the paused label, `avoozl handoff` and verified
 landings stay as they are.
 
 ## Tasks

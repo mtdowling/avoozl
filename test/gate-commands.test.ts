@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { answer } from "../src/answer.ts";
 import { Evaluation } from "../src/gate.ts";
-import { GitHub, STOPPED } from "../src/github.ts";
+import { GitHub } from "../src/github.ts";
 import type { ApiRequest } from "../src/github-api.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { APP_LOGIN, slug } from "./epic-fixtures.ts";
 import { gate, green, type GateForge } from "./gate-fixtures.ts";
+
+const STOPPED = "spec:paused";
 
 const issueUrl = `https://github.com/${slug}/issues/1`,
   pullUrl = `https://github.com/${slug}/pull/11`;
@@ -141,18 +143,18 @@ test("GP9.3: without the App's ID nothing is answered", () => {
   assert.deepEqual(fromApp(hub), []);
 });
 
-const label = (hub: GateForge, login: string) => {
-  hub.tickets[0].labels = [{ name: STOPPED }];
+const label = (hub: GateForge, login: string, name = STOPPED) => {
+  hub.tickets[0].labels = [{ name }];
   hub.events.push({
     issue: 1,
     event: "labeled",
-    label: { name: STOPPED },
+    label: { name },
     actor: { login },
     created_at: "2026-01-01T12:10:00.000Z",
   });
 };
 
-test("GP9.5: a writer's avoozl:stopped fails the open task PR's gate, and removing it clears it", () => {
+test("GP9.5: a writer's spec:paused fails the open task PR's gate, and removing it clears it", () => {
   const { c, hub } = setup();
   assert.equal(run(c, hub).verdicts[0].state, "success");
   label(hub, "alice");
@@ -167,7 +169,7 @@ test("GP9.5: a writer's avoozl:stopped fails the open task PR's gate, and removi
   assert.equal(run(c, hub).verdicts[0].state, "success");
 });
 
-test("GP9.5: a non-writer's avoozl:stopped is removed with one reply", () => {
+test("GP9.5: a non-writer's spec:paused is removed with one reply", () => {
   const { c, hub } = setup();
   label(hub, "mallory");
   const writes = hub.writes;
@@ -177,7 +179,7 @@ test("GP9.5: a non-writer's avoozl:stopped is removed with one reply", () => {
   assert.equal(fromApp(hub).length, 1);
   assert.match(
     reply.body,
-    /removed `avoozl:stopped`, because mallory can't write/,
+    /removed `spec:paused`, because mallory can't write/,
   );
   // The label removal and the reply are the run's only issue writes.
   assert.equal(hub.writes, writes + 2);
@@ -185,6 +187,22 @@ test("GP9.5: a non-writer's avoozl:stopped is removed with one reply", () => {
   assert.deepEqual(next.unstopped, []);
   assert.equal(next.verdicts[0].state, "success");
   assert.equal(fromApp(hub).length, 1);
+});
+
+test("GP9.5: the policy's paused label pauses, resumes and is removed from a non-writer", () => {
+  const { c, hub } = setup();
+  hub.labels = { spec: "plan:run", paused: "plan:hold" };
+  // The default name means nothing once the policy names another.
+  label(hub, "alice");
+  assert.equal(run(c, hub).verdicts[0].state, "success");
+  label(hub, "alice", "plan:hold");
+  assert.equal(run(c, hub).verdicts[0].state, "failure");
+  hub.tickets[0].labels = [];
+  assert.equal(run(c, hub).verdicts[0].state, "success");
+  label(hub, "mallory", "plan:hold");
+  assert.deepEqual(run(c, hub).unstopped, [1]);
+  assert.deepEqual(hub.tickets[0].labels, []);
+  assert.match(fromApp(hub)[0].body, /removed `plan:hold`, because mallory/);
 });
 
 test("GP9.5: the pass reads only whether the label is present", () => {
