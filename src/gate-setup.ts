@@ -47,7 +47,7 @@ export const PERMISSIONS = {
  * equal to the reusable workflow's `uses` lines.
  */
 export const USES = [
-  "mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1",
+  "mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0",
   "actions/create-github-app-token@v3",
   "actions/checkout@v6",
   "actions/setup-node@v6",
@@ -288,9 +288,18 @@ export function blocked(
   });
 }
 
-/** The caller template's major, such as 1 for `@v1`. */
+/** The caller template's major, such as 0 for `@v0`. */
 const majorOf = (yaml: string) =>
   /avoozl-gate\.yml@v(\d+)\b/.exec(yaml)?.[1] ?? null;
+
+/** D9: the note for a caller on an older major than `current`, if any. */
+export function olderMajor(repo: string, caller: string, current: string) {
+  const m = majorOf(caller),
+    major = majorOf(current);
+  return m && major && +m < +major
+    ? `${repo}'s ${CALLER} calls the gate at @v${m}, an older major than @v${major}.`
+    : null;
+}
 
 const template = (name: string) =>
   readFileSync(
@@ -619,11 +628,8 @@ export async function gateSetup(o: SetupOptions, d: Partial<Deps> = {}) {
     if (have.caller !== undefined) {
       for (const t of missingTriggers(want.caller, triggers(have.caller)))
         notes.push(`${r.name}'s ${CALLER} lacks the trigger ${t}.`);
-      const m = majorOf(have.caller);
-      if (m && major && +m < +major)
-        notes.push(
-          `${r.name}'s ${CALLER} calls the gate at @v${m}, an older major than @v${major}.`,
-        );
+      const older = olderMajor(r.name, have.caller, template("avoozl.yml"));
+      if (older) notes.push(older);
     }
     if (have.hop !== undefined)
       for (const t of missingTriggers(want.hop, triggers(have.hop)))

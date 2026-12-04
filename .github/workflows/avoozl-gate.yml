@@ -1,7 +1,7 @@
 # Reusable gate run. It checks out Avoozl at this workflow's own commit and
 # the tracker at its default branch, never a PR head, and reads the App key
 # from the avoozl-gate environment, which only the default branch may deploy
-# to. Other repos call it at @v1 or a full SHA (templates/gate/avoozl.yml).
+# to. Other repos call it at @v0 or a full SHA (templates/gate/avoozl.yml).
 name: Avoozl gate
 on:
   workflow_call:

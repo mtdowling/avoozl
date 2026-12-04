@@ -224,7 +224,7 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 4. Setup MUST print the App's install URL, open it in a browser when it
    can, and name each repo that the installation doesn't cover.
 5. Setup MUST open one PR per repo that adds the caller and hop workflows,
-   pinned to `@v1`, and MUST NOT push to a default branch. It MUST leave
+   pinned to `@v0`, and MUST NOT push to a default branch. It MUST leave
    an existing caller as it is.
 6. Setup MUST name each action and reusable workflow that a repo's Actions
    settings don't allow.
@@ -239,8 +239,8 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 
 ### Requirement GP11: Release the workflow under a major tag
 
-1. From v1.0.0 on, publishing release `vMAJOR.MINOR.PATCH` MUST move the
-   tag `vMAJOR` to the release commit in the same run.
+1. Publishing release `vMAJOR.MINOR.PATCH` MUST create or move the tag
+   `vMAJOR` to the release commit in the same run.
 2. The person who publishes the release MUST run `scripts/release.ts` from
    their terminal. It MUST refuse a checkout that is dirty or not at
    `origin/main`, and a version whose tag exists.
@@ -255,8 +255,8 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
    `v*` tags.
 5. A test MUST record the major's interface: inputs with types and
    defaults, secrets, token permissions, caller triggers and the status
-   context. From v1.0.0 on, it MUST fail on any change GP11.3 names while
-   `package.json` keeps its major.
+   context. It MUST fail on any change GP11.3 names while `package.json`
+   keeps its major.
 
 ### Requirement GP12: Prove an install outside this repository
 
@@ -267,7 +267,7 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 2. `node scripts/check/gate-caller.ts --repo OWNER/REPO` MUST open a PR on
    a set-up repo, wait for a green `avoozl/gate` from that repo's App on
    its head, check that the run's referenced workflow is
-   `mtdowling/avoozl/.github/workflows/avoozl-gate.yml` at the commit `v1`
+   `mtdowling/avoozl/.github/workflows/avoozl-gate.yml` at the commit `v0`
    names, then close the PR and delete its branch. It MUST use the
    person's `gh` login and write no credential to a file.
 
@@ -418,7 +418,7 @@ jobs:
   gate:
     # Followed by the GP3.4 filter.
     if: vars.AVOOZL_APP_ID != ''
-    uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1
+    uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0
     permissions:
       actions: read
     with:
@@ -479,15 +479,15 @@ from the reusable workflow's token steps, and a test keeps them equal.
 
 The package version and the workflow tag share a major, since the
 reusable workflow runs the CLI at its own commit. The first release with
-the shared workflow is v1.0.0. `scripts/release.ts` packs the tarball,
+the shared workflow is v0.3.0. `scripts/release.ts` packs the tarball,
 creates the release at `origin/main`'s head with the tarball, and moves
 `vMAJOR` with `PATCH /repos/{owner}/{repo}/git/refs/tags/vMAJOR` and
-`force`, creating it at v1.0.0. It runs as the person, whom the tag
+`force`, creating `v0` at v0.3.0. It runs as the person, whom the tag
 ruleset lets move the tag
 ([rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)).
 A workflow doesn't move it, because a token that could would let any
 branch's workflow move it. Moving `vMAJOR` is the only forced ref update.
-A new major leaves the old tag where it is, so `@v1` callers keep running
+A new major leaves the old tag where it is, so `@v0` callers keep running
 until the team changes its caller. `avoozl gate setup` names a caller on
 an older major.
 
@@ -564,7 +564,7 @@ an older major.
       otherwise creates the release with the tarball and then moves
       `vMAJOR`.
     - The interface test fails when an input is removed, a default
-      changes or a permission is added under major 1, and passes for a
+      changes or a permission is added under one major, and passes for a
       new optional input.
   - [ ] `gs-guide` Write the install guide [GP12.1]
     - `docs/gate-setup.md` goes from a new repo to its first green
@@ -574,7 +574,7 @@ an older major.
       describing the App script.
   - [ ] `gs-check` Add the outside caller check [GP12.2]
     - With a fake `gh`, the script passes when the App posts green on the
-      PR head and the run's referenced workflow is at `v1`'s commit, fails
+      PR head and the run's referenced workflow is at `v0`'s commit, fails
       for another commit or a status from another creator, and closes the
       PR and deletes its branch either way.
   - [ ] `ga-updater` Update one behind PR per base in the workflow [GP9.1] (§D6)
@@ -588,13 +588,13 @@ an older major.
       steer for a finished task gets one refusal.
     - `avoozl:stopped` from a writer fails open gates; from a non-writer
       it is removed with one reply.
-- [ ] `gs-v1` Publish v1.0.0 and protect the major tags [GP11.1, GP11.4] (**MANUAL**)
-  - The person merges the version bump to 1.0.0 and runs
-    `scripts/release.ts`, and `git ls-remote origin v1` shows the release
+- [ ] `gs-v1` Publish v0.3.0 and protect the major tags [GP11.1, GP11.4] (**MANUAL**)
+  - The person merges the version bump to 0.3.0 and runs
+    `scripts/release.ts`, and `git ls-remote origin v0` shows the release
     commit.
   - The tag ruleset for `v*` lets only repository admins create, move or
     delete those tags.
-- [ ] `gs-scratch` Run the gate on a scratch repo from `@v1` [GP10.1, GP12.2] (**MANUAL**)
+- [ ] `gs-scratch` Run the gate on a scratch repo from `@v0` [GP10.1, GP12.2] (**MANUAL**)
   - On a scratch repo the person owns, `avoozl gate setup` creates the App
     and the caller PR, and after the install and the merge a second run
     makes no write.

@@ -16,6 +16,7 @@ import {
   created,
   gateSetup,
   manifest,
+  olderMajor,
   page,
   slugFor,
   type Deps,
@@ -359,11 +360,11 @@ for (const type of ["User", "Organization"] as const)
     assert.ok(
       at(install) < at("Opened https://github.com/example/widget/pull/1"),
     );
-    // GP10.5: the caller on the setup branch, pinned to @v1, and main untouched.
+    // GP10.5: the caller on the setup branch, pinned to @v0, and main untouched.
     const files = widget.files["avoozl/gate-setup"];
     assert.match(
       files[".github/workflows/avoozl.yml"],
-      /avoozl-gate\.yml@v1$/m,
+      /avoozl-gate\.yml@v0$/m,
     );
     assert.match(
       files[".github/workflows/avoozl.yml"],
@@ -474,11 +475,21 @@ test("GP10.1, GP8.4: a tracker run sets up each destination, and another owner's
   assert.deepEqual(fake.writes(), []);
 });
 
-test("GP8.2, GP10.6, D9: a caller missing a trigger, an older major and a blocked action are named", async () => {
+test("D9: a caller on an older major is named", () => {
+  const at = (major: number) =>
+    template.replace("avoozl-gate.yml@v0", `avoozl-gate.yml@v${major}`);
+  assert.equal(
+    olderMajor("example/widget", at(0), at(1)),
+    "example/widget's .github/workflows/avoozl.yml calls the gate at @v0, an older major than @v1.",
+  );
+  assert.equal(olderMajor("example/widget", template, template), null);
+  assert.equal(olderMajor("example/widget", at(1), at(0)), null);
+});
+
+test("GP8.2, GP10.6: a caller missing a trigger and a blocked action are named", async () => {
   const caller = template
     .replace("  status:\n", "")
-    .replace("types: [created, edited, deleted]", "types: [created]")
-    .replace("avoozl-gate.yml@v1", "avoozl-gate.yml@v0");
+    .replace("types: [created, edited, deleted]", "types: [created]");
   const r = repo("example/widget", toolkit("example/widget"));
   r.files.main[".github/workflows/avoozl.yml"] = caller;
   r.files.main[".github/workflows/avoozl-hop.yml"] = hopTemplate.replace(
@@ -500,7 +511,6 @@ test("GP8.2, GP10.6, D9: a caller missing a trigger, an older major and a blocke
     "example/widget's .github/workflows/avoozl.yml lacks the trigger status.",
     "example/widget's .github/workflows/avoozl.yml lacks the trigger issue_comment edited.",
     "example/widget's .github/workflows/avoozl.yml lacks the trigger issue_comment deleted.",
-    "example/widget's .github/workflows/avoozl.yml calls the gate at @v0, an older major than @v1.",
     "example/widget's .github/workflows/avoozl-hop.yml lacks the trigger pull_request edited.",
   ]);
   // An existing caller is left as it is: no caller PR is planned.
@@ -521,7 +531,7 @@ test("GP10.6: Actions settings block the reusable workflow unless a pattern allo
     [USES[0]],
   );
   for (const pattern of [
-    "mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1",
+    "mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0",
     "mtdowling/avoozl/*",
   ])
     assert.deepEqual(
