@@ -134,6 +134,8 @@ export interface TaskState {
   steers?: { name: string; url: string }[];
   /** CS7: the `stop` comment holding this task, and when its worker was told. */
   stopped?: { comment: number; url: string; at: string; sent?: string };
+  /** IF1.3: the waiting tasks holding this claimed task, since when, and when its worker was told. */
+  held?: { tasks: string[]; at: string; sent?: string };
   /** CS7.1: the comment ID of the last `resume` that undid a stop. */
   resumed?: number;
   /** IS7.3: the session whose claim a reassignment released, until it hears. */

@@ -707,6 +707,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
             "stop",
             attempt!.assignment,
             attempt!.run,
+            undefined,
+            undefined,
+            { reason: "command" },
           ).detail;
           report.actions.push(`Requested stop for ${t.id}`);
         } else if (owns(c, attempt!)) stop.sent = now;
@@ -728,6 +731,78 @@ function advance(c: Context, write: boolean, report: Report): Report {
         head,
       );
       return true;
+    }
+    // IF1-IF3, §D1, §D3: a claimed task that gained a prerequisite with no
+    // verified landing keeps its claim, branch and PR. Its running worker
+    // gets one stop request, and its PR waits on a pending gate.
+    function park(dest: Destination) {
+      const at = attempt!,
+        a = at.assignment,
+        list = waits.join(", ");
+      // IF6.2: the held task's one PR read. BU7 below turns its auto-merge off.
+      observed = hub.observe(dest, a.branch, a.start, at.published);
+      if (observed) pullUrl = observed.url;
+      const revised = Math.max(
+        ...chain.map((n) => Date.parse(c.approvals[n]!.at)),
+      );
+      // IF3.5: a PR GitHub merged during the hold is no landing.
+      if (observed?.merged && Date.parse(observed.merged) >= revised) {
+        row(
+          "conflict",
+          driver,
+          `${observed.url} merged while ${t.id} waited on ${list}. Reconcile it with those tasks.`,
+          observed.head,
+        );
+        return;
+      }
+      if (observed?.open) pullCommands(rec, dest.repository, observed);
+      // IF1.3: the hold rides on the state comment, changed only with its tasks.
+      if (canWrite && rec.held?.tasks.join() !== waits.join()) {
+        rec.held = { ...rec.held, tasks: [...waits], at: rec.held?.at ?? now };
+        flush();
+      }
+      // IF2.1, IF2.5: one stop per hold, to a run this pass controls.
+      const running = !!at.ack,
+        remote = at.host === "remote" && !!c.worker && !!at.run;
+      let said: string | undefined;
+      if (
+        canWrite &&
+        running &&
+        rec.held &&
+        !rec.held.sent &&
+        (remote || owns(c, at))
+      ) {
+        rec.held.sent = now;
+        flush();
+        if (remote) {
+          said = c.worker!.call("stop", a, at.run, undefined, undefined, {
+            reason: "prerequisite",
+            waiting: [...waits],
+          }).detail;
+          report.actions.push(`Requested stop for ${t.id}`);
+        }
+      }
+      // IF2.3: a laptop session reads the stop on the task's row.
+      const told =
+        at.host === "adopted"
+          ? `@${at.actor} holds ${observed?.url ?? a.branch}, so no worker is told to stop.`
+          : !running
+            ? ""
+            : at.host === "local"
+              ? `Commit your work, push it to ${a.branch} by name with no force push, then stop. Keep the branch and PR.`
+              : (said ??
+                runnerDetail() ??
+                (rec.held?.sent
+                  ? `Asked its run to commit, push to ${a.branch} and stop.`
+                  : ""));
+      row(
+        "prerequisites",
+        driver,
+        [`Waits for verified landings of ${list}.`, told]
+          .filter(Boolean)
+          .join(" "),
+        observed?.open ? observed.head : undefined,
+      );
     }
     function authorized() {
       if (c.ledger.read().sha !== snap.sha) throw new Contention();
@@ -875,7 +950,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (waits.length) {
-        row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+        // IF1.1, IF1.2: only a current claim with no landing is held.
+        if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)
+          park(dest);
+        else row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
         continue;
       }
       if (t.id === publicationTask && report.publication) {
