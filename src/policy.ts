@@ -8,7 +8,7 @@ export interface Destination {
   reviews: number;
   reviewRoles: Record<string, string[]>;
   landing: "auto" | "human";
-  method: "merge" | "squash";
+  method: "merge" | "squash" | "rebase";
   shareTaskText: boolean;
   publishedHeads: string[];
   publication: "human" | "auto";
@@ -99,8 +99,8 @@ function destination(v: Record<string, unknown>): Destination {
     method = v.method ?? "merge";
   if (landing !== "auto" && landing !== "human")
     throw Error("Expected human or auto landing.");
-  if (method !== "merge" && method !== "squash")
-    throw Error("Invalid PR merge method.");
+  if (method !== "merge" && method !== "squash" && method !== "rebase")
+    throw Error("Set method to merge, squash or rebase.");
   const publication = v.publication ?? "human";
   if (publication !== "human" && publication !== "auto")
     throw Error("Set publication to human or auto.");

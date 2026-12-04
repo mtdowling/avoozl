@@ -33,6 +33,8 @@ with a passing `test` check and one independent review.
 Each destination SHALL name its repository, base branch and at least one
 independent check. Use the exact check name or status context that CI
 reports on the PR head. `reviews` defaults to 1 and `landing` to `human`.
+`method` names how task PRs land, as `merge`, `squash` or `rebase`, and
+defaults to `merge`. Choose one the repository's merge settings allow.
 `lenses` adds agent reviews as required checks, described in
 [Review with lenses](#review-with-lenses).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
@@ -290,6 +292,17 @@ access to the destination, be someone other than the PR author and meet
 the configured reviewer rules. The merge commit must be present on the
 destination. `rows[].artifact` records the PR URL, head, base, merge
 commit, check results and review evidence for that worker task.
+
+The landed commit's own checks can stand in for the head's. A squash or
+rebase landing whose head missed the latest base verifies once the landed
+commit passes every required check. So does a landing of any method whose
+head held its base but merged before its required checks passed. Avoozl
+names the check, the head and the landed commit while it waits, and the
+row shows `checks` while those checks run. A merge destination still
+verifies only a head that holds its base. A failed check or a missing
+approval is never made up this way. Each other unverified landing shows a
+`conflict` row that says which condition failed. A rebase landing holds
+its base when the landed commit's tree equals the head's.
 
 With `landing` set to `human`, a person merges the PR in GitHub. With
 `auto`, the owning laptop session can pass `--land TASK` or `--land '*'`.

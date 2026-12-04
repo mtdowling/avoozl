@@ -11,43 +11,103 @@ export function eligible(p: PullFact) {
     !p.changes
   );
 }
+/** Why a merged PR does or doesn't verify, for the row that reports it. */
+export interface LandingVerdict {
+  proof?: PullFact;
+  /** What failed, naming the check, review or commit. */
+  reason?: string;
+  /** Whether required checks on the landed commit are still running. */
+  wait?: boolean;
+}
+
+const short = (sha: string) => sha.slice(0, 9);
+const list = (names: string[]) => names.map((n) => `\`${n}\``).join(", ");
+
 /**
- * The merged PR verified under the destination's current policy, or null.
- * A squash merge whose head missed the latest base also verifies when the
- * merge commit on the base passed every required check; those checks join
- * the evidence in place of the base update.
+ * The merged PR verified under the destination's current policy, with the
+ * reason when it doesn't verify. A squash or rebase landing whose head
+ * missed the latest base, or any landing whose head held its base but
+ * hadn't passed every required check by merge time, also verifies when
+ * the landed commit on the base passes every required check. Those checks join the evidence, since they ran on the
+ * code that landed. A failed check or a missing review is never made up
+ * this way.
  */
-export function landing(
+export function verifyLanding(
   hub: GitHub,
   d: Destination,
   start: string,
   p: PullFact,
-): PullFact | null {
-  if (!p.merged || !p.commit || !p.contained) return null;
-  if (eligible(p)) return p;
-  if (
-    p.incorporated ||
-    d.method !== "squash" ||
-    p.failed.length ||
-    p.missing.length ||
-    !p.reviewed ||
-    p.changes ||
-    p.head === start ||
-    !hub.compare(d.repository, start, p.head)
-  )
-    return null;
+): LandingVerdict {
+  if (!p.merged || !p.commit) return { reason: `${p.url} isn't merged.` };
+  if (!p.contained)
+    return {
+      reason: `The landed commit ${short(p.commit)} isn't on ${d.base}.`,
+    };
+  if (eligible(p)) return { proof: p };
+  if (p.changes) return { reason: `A reviewer requested changes on ${p.url}.` };
+  if (!p.reviewed)
+    return {
+      reason: `${p.url} merged with ${p.reviewEvidence?.length ?? 0} of the ${d.reviews} required approvals of head ${short(p.head)}. A counted approval comes from a writer other than its author${p.author ? `, ${p.author}` : ""}.`,
+    };
+  if (p.failed.length)
+    return {
+      reason: `Required checks failed on head ${short(p.head)}: ${list(p.failed)}.`,
+    };
+  if (p.head === start || !hub.compare(d.repository, start, p.head))
+    return {
+      reason: `Head ${short(p.head)} doesn't descend from the claim start ${short(start)}.`,
+    };
+  // A merge commit keeps the head's own commits, so only a head that held
+  // its base vouches for them.
+  if (!p.incorporated && d.method === "merge")
+    return {
+      reason: `Head ${short(p.head)} missed the latest ${d.base}, and a merge destination verifies only a head that holds its base.`,
+    };
   const pushed = hub.checks(
     d,
     p.commit,
     `https://github.com/${d.repository}/commit/${p.commit}`,
     null,
   );
-  if (pushed.failed.length || pushed.missing.length) return null;
+  if (pushed.failed.length)
+    return {
+      reason: `Required checks failed on the landed commit ${short(p.commit)}: ${list(pushed.failed)}.`,
+    };
+  if (pushed.missing.length) {
+    const late = p.incorporated
+      ? `hadn't passed on head ${short(p.head)} when it merged`
+      : `ran on head ${short(p.head)}, which missed the latest ${d.base}`;
+    const running =
+      pushed.runs.some(
+        (r) => pushed.missing.includes(r.name) && r.status !== "completed",
+      ) ||
+      pushed.statuses.some(
+        (s) => pushed.missing.includes(s.context) && s.state === "pending",
+      );
+    return {
+      wait: running,
+      reason: `${list(p.missing.length ? p.missing : pushed.missing)} ${late}. ${running ? "Waiting for" : "Run"} ${list(pushed.missing)} on the landed commit ${short(p.commit)}.`,
+    };
+  }
   return {
-    ...p,
-    incorporated: true,
-    checkEvidence: [...(p.checkEvidence ?? []), ...pushed.checkEvidence],
+    proof: {
+      ...p,
+      incorporated: true,
+      // The landed commit's checks stand in for the head's late ones.
+      missing: [],
+      checkEvidence: [...(p.checkEvidence ?? []), ...pushed.checkEvidence],
+    },
   };
+}
+
+/** The merged PR verified under the destination's current policy, or null. */
+export function landing(
+  hub: GitHub,
+  d: Destination,
+  start: string,
+  p: PullFact,
+): PullFact | null {
+  return verifyLanding(hub, d, start, p).proof ?? null;
 }
 /**
  * Why a shadow's merged final PR doesn't verify, or null when it does.

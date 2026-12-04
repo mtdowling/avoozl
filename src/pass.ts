@@ -12,6 +12,7 @@ import { pullRef, withChecklist } from "./checklist.ts";
 import {
   eligible as verified,
   landing,
+  verifyLanding,
   receipt,
   integrate,
   type Integration,
@@ -1761,14 +1762,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (pull?.merged) {
-        const proof = landing(hub, dest, a.start, pull);
+        const verdict = verifyLanding(hub, dest, a.start, pull),
+          proof = verdict.proof;
         if (!proof || !signed(pull)) {
           row(
-            "conflict",
+            verdict.wait ? "checks" : "conflict",
             driver,
             proof
               ? `Inspect ${pull.url}, merged without a human sign-off of ${t.authors!.join(", ")}.`
-              : "Inspect the landed head, checks, reviews and destination.",
+              : verdict.reason!,
             pull.head,
           );
           continue;
