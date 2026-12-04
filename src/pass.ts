@@ -27,7 +27,7 @@ import {
   taskText,
 } from "./claims.ts";
 import { migrate } from "./migrate.ts";
-import { removedNotice, removedTasks } from "./removed.ts";
+import { removedNotice, removedTasks, settleRemoved } from "./removed.ts";
 import { ensureSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
   specLabel,
@@ -2934,9 +2934,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
       state.progress?.head,
     );
   }
-  // RC2.4, §D4: a removed task with work waits on a person.
-  for (const r of removedTasks(hub, repo, policy, plan, state, read, pullsInto))
+  // RC3, RC4, §D4: a removed task with no work is released, and one with
+  // work waits on a person.
+  for (const r of removedTasks(
+    hub,
+    repo,
+    policy,
+    plan,
+    state,
+    read,
+    pullsInto,
+  )) {
+    if (canWrite)
+      report.actions.push(...settleRemoved(c, state, r, !r.work, flush));
     if (r.work) wait(r.task, "conflict", driver, removedNotice(r));
+  }
   // BU5: an open spec PR is kept current as a task PR is. It has no worker,
   // so its conflict goes to the driver, which rebuilds it. No pass merges it.
   const specDest = Object.values(policy.repositories).find(

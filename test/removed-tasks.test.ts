@@ -5,7 +5,11 @@ import { runPass, type Context } from "../src/pass.ts";
 import { handoff } from "../src/handoff.ts";
 import { removedTasks } from "../src/removed.ts";
 import { claims, releaseClaim } from "../src/claims.ts";
+import { Ledger, parseState, stateBlock } from "../src/state.ts";
+import { Evaluation } from "../src/gate.ts";
+import type { StopReason } from "../src/host.ts";
 import { atMinute, branch, now, pull, setup, slug } from "./epic-fixtures.ts";
+import { GateForge, gate } from "./gate-fixtures.ts";
 
 // §D6: `fixtures` and `cache` are claimed, then a revision renames
 // `fixtures` to `samples` and removes `cache`.
@@ -38,10 +42,25 @@ const before = spec([
     "    - The docs build.",
   ]);
 
-function revised(work: boolean) {
-  const { c, hub } = setup(before);
-  const claimed = runPass(c, true)
-    .assignments.map((a) => a.task)
+type Call = { operation: string; task: string; stop?: StopReason };
+function revised(work: boolean, remote = false) {
+  const { c } = setup(before),
+    hub = new GateForge(),
+    calls: Call[] = [];
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  if (remote) {
+    delete c.session;
+    c.worker = {
+      call(operation, a, run, _feedback, _review, stop) {
+        calls.push({ operation, task: a.task, ...(stop ? { stop } : {}) });
+        return { state: "accepted", id: run ?? `run-${a.task}` };
+      },
+    };
+  }
+  runPass(c, true);
+  const claimed = Object.entries(c.ledger.read().state.tasks)
+    .filter(([, t]) => t.attempt?.claim)
+    .map(([id]) => id)
     .sort();
   assert.deepEqual(claimed, ["cache", "fixtures"]);
   const pr = pull("cache", { url: `https://github.com/${slug}/pull/34` });
@@ -72,8 +91,12 @@ function revised(work: boolean) {
     },
   };
   assert.deepEqual(later.plan.diagnostics, []);
-  return { c: later, hub, pr };
+  return { c: later, hub, pr, calls };
 }
+const stored = (c: Context) => c.ledger.read().state.tasks;
+const current = (c: Context, task: string) =>
+  claims(c.hub, slug, { specIssue: 1, task }).current;
+const stops = (calls: Call[]) => calls.filter((x) => x.operation === "stop");
 
 test("RC2.1-RC2.3: handoff --json lists each removed task's spec, claim, branch, PR and work", () => {
   const { c, pr } = revised(true);
@@ -212,4 +235,148 @@ test("RC5.2: finding removed tasks reads no comment and one branch per task", ()
     `ref ${branch("fixtures")}`,
   ]);
   assert.equal(pullReads, 2);
+});
+
+test("RC3.1: a writing pass releases a removed task with no work and drops its state", () => {
+  const { c, hub } = revised(true);
+  const report = runPass(c, true);
+  assert.ok(
+    report.actions.includes("Released fixtures, which a revision removed"),
+  );
+  const [release] = hub.comments.filter((x) =>
+    x.body.includes("<!-- avoozl:release "),
+  );
+  assert.deepEqual(parseState(release.body, "release"), {
+    task: "fixtures",
+    generation: 1,
+    reason: "removed",
+  });
+  assert.equal(current(c, "fixtures")?.released, true);
+  assert.equal(stored(c).fixtures, undefined);
+  // RC4.1: the task with work keeps its claim and state.
+  assert.equal(current(c, "cache")?.released, false);
+  assert.ok(stored(c).cache.attempt);
+  // A second pass finds nothing to release.
+  const comments = hub.comments.length;
+  assert.ok(!runPass(c, true).actions.some((a) => a.startsWith("Released")));
+  assert.equal(hub.comments.length, comments);
+});
+
+test("RC3.3, RC4.2: a removed task's running remote run gets one stop with reason removed", () => {
+  const { c, hub, calls } = revised(true, true);
+  // Avoozl armed auto-merge on the removed task's PR before the revision.
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  assert.ok(
+    state.tasks.cache.attempt?.ack && state.tasks.fixtures.attempt?.ack,
+  );
+  state.tasks.cache.attempt!.armed = {
+    head: "head-cache",
+    id: "PR_34",
+    at: now,
+  };
+  c.ledger.save(snap, state, c.tip);
+  const report = runPass(c, true);
+  assert.deepEqual(stops(calls), [
+    { operation: "stop", task: "cache", stop: { reason: "removed" } },
+    { operation: "stop", task: "fixtures", stop: { reason: "removed" } },
+  ]);
+  assert.deepEqual(hub.autoMerges, ["disarm PR_34"]);
+  assert.ok(report.actions.includes("Turned off auto-merge for cache"));
+  // RC4.1-RC4.2: the PR keeps its claim, branch and PR, and isn't drafted or closed.
+  assert.equal(current(c, "cache")?.released, false);
+  assert.equal(hub.branches.get(branch("cache")), "head-cache");
+  assert.equal(hub.open.length, 1);
+  assert.equal(stored(c).cache.removed, c.now);
+  assert.equal(stored(c).cache.attempt?.armed, undefined);
+  // A second pass sends no stop and turns nothing off.
+  runPass(c, true);
+  assert.equal(stops(calls).length, 2);
+  assert.deepEqual(hub.autoMerges, ["disarm PR_34"]);
+});
+
+test("RC3.3: a laptop session gets an action to stop its worker", () => {
+  const { c } = revised(false);
+  const report = runPass(c, true);
+  assert.ok(
+    report.actions.includes(
+      "Tell session one to stop its worker on fixtures, which a revision removed.",
+    ),
+  );
+});
+
+test("RC3.4: handoff --prune releases removed tasks with no work and leaves the epic paused", () => {
+  const { c } = revised(true);
+  handoff(c, "pause");
+  // A paused pass releases nothing.
+  runPass(c, true);
+  assert.equal(current(c, "fixtures")?.released, false);
+  const out = handoff(c, "prune");
+  assert.equal(out.paused, true);
+  assert.deepEqual(out.pruned, ["fixtures"]);
+  assert.deepEqual(
+    out.removed.map((r) => r.task),
+    ["cache"],
+  );
+  assert.equal(c.ledger.read().state.paused, true);
+  assert.equal(current(c, "fixtures")?.released, true);
+  assert.equal(stored(c).fixtures, undefined);
+  assert.equal(current(c, "cache")?.released, false);
+});
+
+test("RC4.3, RC4.5: --prune TASK releases work and leaves its branch and PR", () => {
+  const { c, hub, pr } = revised(true);
+  hub.pulls.set(branch("cache"), { ...pr, number: 34 });
+  const person = { ...c, login: "alice", session: "two" },
+    open = JSON.stringify(hub.open),
+    merges = [...hub.autoMerges];
+  const out = handoff(person, "prune", ["cache"]);
+  assert.deepEqual(out.pruned, ["cache"]);
+  assert.equal(current(c, "cache")?.released, true);
+  assert.equal(stored(c).cache, undefined);
+  assert.equal(hub.branches.get(branch("cache")), pr.head);
+  assert.equal(JSON.stringify(hub.open), open);
+  assert.deepEqual(hub.autoMerges, merges);
+  // A pass no longer reports it, and the gate holds it for no task.
+  assert.ok(!runPass(c, true).waits.some((w) => w.task === "cache"));
+  const v = new Evaluation(gate(c)).verdict(34)!;
+  assert.equal(v.kind, "other");
+  assert.equal(v.task, undefined);
+});
+
+test("RC4.3-RC4.4: --prune TASK refuses the runner, a plan task and a task not removed", () => {
+  const { c } = revised(true);
+  const person = { ...c, login: "alice", session: "two" };
+  // The fixture's session runs as the runner login.
+  assert.throws(
+    () => handoff(c, "prune", ["cache"]),
+    /Only a person's session/,
+  );
+  assert.throws(
+    () => handoff({ ...c, session: undefined }, "prune", ["cache"]),
+    /Only a person's session/,
+  );
+  assert.throws(
+    () => handoff(person, "prune", ["samples"]),
+    /still in the plan/,
+  );
+  assert.throws(() => handoff(person, "prune", ["nope"]), /isn't a removed/);
+  assert.equal(current(c, "cache")?.released, false);
+});
+
+test("RC3.2: a removed release posted by another writer counts", () => {
+  const { c, hub } = revised(false);
+  const post = (reason?: string) =>
+    hub.post(
+      1,
+      stateBlock(
+        { task: "fixtures", generation: 1, ...(reason && { reason }) },
+        "release",
+      ),
+      "bob",
+    );
+  post();
+  assert.equal(current(c, "fixtures")?.released, false);
+  post("removed");
+  assert.equal(current(c, "fixtures")?.released, true);
 });

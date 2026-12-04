@@ -5,11 +5,16 @@ import { target } from "./policy.ts";
 import { branchName } from "./branch.ts";
 import { refreshChecklist } from "./checklist.ts";
 import type { GitHub } from "./github.ts";
-import { removedTasks } from "./removed.ts";
+import { removedTasks, settleRemoved } from "./removed.ts";
+const same = (a: string, b?: string) =>
+  !!b && a.toLowerCase() === b.toLowerCase();
 export function handoff(
   c: Context,
-  mode: "inspect" | "pause" | "resume" | "release" | "refresh",
+  mode: "inspect" | "pause" | "resume" | "release" | "refresh" | "prune",
+  names: string[] = [],
 ) {
+  if (names.length && mode !== "prune")
+    throw Error("Name tasks only with --prune.");
   const snapshot = c.ledger.read(),
     state = structuredClone(snapshot.state),
     specs = Object.fromEntries(c.plan.tasks.map((t) => [t.id, t.spec]));
@@ -147,12 +152,36 @@ export function handoff(
       return pulls.get(key)!;
     },
   );
+  // RC3.4, RC4.3-RC4.4: a prune releases removed tasks with no work, or
+  // each named one with or without work, and leaves the pause as it was.
+  const pruned: string[] = [],
+    actions: string[] = [];
+  if (mode === "prune") {
+    if (names.length && (!c.session || same(c.login, c.policy.runner)))
+      throw Error("Only a person's session prunes a removed task by name.");
+    for (const n of names)
+      if (c.plan.tasks.some((t) => t.id === n))
+        throw Error(`${n} is still in the plan.`);
+      else if (!removed.some((r) => r.task === n))
+        throw Error(`${n} isn't a removed task.`);
+    let snap = snapshot;
+    for (const r of removed)
+      if (names.length ? names.includes(r.task) : !r.work) {
+        actions.push(
+          ...settleRemoved(c, state, r, true, () => {
+            snap = c.ledger.save(snap, state, c.tip, specs);
+          }),
+        );
+        pruned.push(r.task);
+      }
+  }
   return {
     epic: c.plan.name,
     paused: state.paused ?? false,
     issues,
     tasks,
-    removed,
+    removed: removed.filter((r) => !pruned.includes(r.task)),
     ...(mode === "refresh" ? { refreshed } : {}),
+    ...(mode === "prune" ? { pruned, actions } : {}),
   };
 }

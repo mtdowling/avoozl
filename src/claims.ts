@@ -8,7 +8,15 @@ export interface Comment {
   user: { login: string };
   created_at?: string;
 }
-type Reason = "reassigned" | "reopened" | "revised" | "held";
+type Reason = "reassigned" | "reopened" | "revised" | "held" | "removed";
+// IS7.1, RC3.2: a release with one of these reasons counts from any writer.
+const anyWriter: (Reason | undefined)[] = [
+  "reassigned",
+  "reopened",
+  "revised",
+  "held",
+  "removed",
+];
 export interface ClaimRecord {
   task?: string;
   generation: number;
@@ -23,7 +31,8 @@ export interface ClaimRecord {
    * IS7.1: a release posted because the holder left the assignees, or
    * because a person unticked the landed task's box, or because a claim
    * with no pushed work gave way to its task's changed text, or because a
-   * held task's hold ended (IF4.3).
+   * held task's hold ended (IF4.3), or because a revision removed the task
+   * (RC3.1).
    */
   reason?: Reason;
 }
@@ -108,7 +117,7 @@ export function claims(
     if (
       held &&
       r.id > held.id &&
-      (["reassigned", "reopened", "revised", "held"].includes(r.reason!) ||
+      (anyWriter.includes(r.reason) ||
         same(held.by, r.by) ||
         same(held.login, r.by))
     ) {
@@ -215,7 +224,7 @@ export function releaseClaim(
   h: GitHub,
   repo: string,
   site: ClaimSite,
-  c: Claim,
+  c: Pick<Claim, "generation" | "login">,
   reason?: Reason,
 ) {
   const why =
@@ -227,7 +236,9 @@ export function releaseClaim(
           ? " for its changed task text"
           : reason === "held"
             ? " after the tasks it waited on landed"
-            : "";
+            : reason === "removed"
+              ? ", which a revision removed"
+              : "";
   const body = [
     `Released \`${site.task}\` generation ${c.generation}${why}. The next claim takes generation ${c.generation + 1}.`,
     block(

@@ -1,5 +1,7 @@
-import { claims, type Comment } from "./claims.ts";
-import type { GitHub } from "./github.ts";
+import { claims, releaseClaim, type Comment } from "./claims.ts";
+import { GitHubHttpError, type GitHub } from "./github.ts";
+import { owns } from "./identity.ts";
+import type { Context } from "./pass.ts";
 import type { Plan } from "./plan.ts";
 import { target, type Destination, type Policy } from "./policy.ts";
 import { parseState, type Journal, type Snapshot } from "./state.ts";
@@ -110,6 +112,74 @@ function only(policy: Policy, task: string) {
   } catch {
     return undefined;
   }
+}
+/**
+ * RC3.1-RC3.3, RC4.1-RC4.3, §D3, §D4: with `release`, drops a removed
+ * task's stored state and releases its claim with reason `removed`.
+ * Without it, keeps the claim, branch and PR, and once per task turns off
+ * the auto-merge Avoozl armed. Either way a running worker is told to stop
+ * once, by the pass that controls it. `save` keeps the state before any
+ * other write, so a retry sends nothing twice. Returns the actions taken.
+ */
+export function settleRemoved(
+  c: Context,
+  state: Journal,
+  r: Removed,
+  release: boolean,
+  save: () => void,
+) {
+  const actions: string[] = [],
+    rec = state.tasks[r.task],
+    at = rec?.attempt,
+    remote = at?.host === "remote" && !!c.worker && !!at.run,
+    controls =
+      !!at &&
+      (remote ||
+        owns(c, at) ||
+        (at.host === "adopted" &&
+          (!c.session || c.land === r.task || c.land === "*")));
+  const first = !!at && !rec.removed && (release || controls),
+    armed = !release && first ? at.armed : undefined;
+  if (release) delete state.tasks[r.task];
+  else if (first) {
+    rec.removed = c.now;
+    delete at.armed;
+  }
+  if (release || first) save();
+  if (first && at.ack) {
+    if (remote) {
+      c.worker!.call("stop", at.assignment, at.run, undefined, undefined, {
+        reason: "removed",
+      });
+      actions.push(`Requested stop for ${r.task}`);
+    } else if (at.host === "local")
+      actions.push(
+        `Tell session ${at.session} to stop its worker on ${r.task}, which a revision removed.`,
+      );
+  }
+  // shortcut: only the auto-merge Avoozl armed is turned off; read the PR
+  // when a person's own auto-merge on a removed task's PR must go too.
+  if (armed)
+    try {
+      c.hub.disarmMerge(armed.id);
+      actions.push(`Turned off auto-merge for ${r.task}`);
+    } catch (e) {
+      if (!(e instanceof GitHubHttpError)) throw e;
+      actions.push(
+        `GitHub refused to turn off auto-merge for ${r.task}: ${e.message}`,
+      );
+    }
+  const specIssue = state.specIssues[r.spec]?.number;
+  if (release && specIssue && r.claim && !r.claim.released)
+    releaseClaim(
+      c.hub,
+      c.repo,
+      { specIssue, task: r.task },
+      r.claim,
+      "removed",
+    );
+  if (release) actions.push(`Released ${r.task}, which a revision removed`);
+  return actions;
 }
 /** RC2.4: the `conflict` wait's next step for a removed task with work. */
 export const removedNotice = (r: Removed) =>
