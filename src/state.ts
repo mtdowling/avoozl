@@ -136,6 +136,8 @@ export interface TaskState {
   stopped?: { comment: number; url: string; at: string; sent?: string };
   /** IF1.3, IF4.3: the waiting tasks holding this claimed task, since when, when its worker was told, and when its claim gave way. */
   held?: { tasks: string[]; at: string; sent?: string; ended?: string };
+  /** RC4.2: when a pass stopped a removed task's worker and turned its auto-merge off. */
+  removed?: string;
   /** CS7.1: the comment ID of the last `resume` that undid a stop. */
   resumed?: number;
   /** IS7.3: the session whose claim a reassignment released, until it hears. */

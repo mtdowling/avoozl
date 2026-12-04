@@ -36,6 +36,7 @@ const flags = {
   resume: { type: "boolean" },
   release: { type: "boolean" },
   refresh: { type: "boolean" },
+  prune: { type: "boolean" },
   root: { type: "string" },
   repo: { type: "string" },
   json: { type: "boolean" },
@@ -89,8 +90,10 @@ function rootOf(args: Args) {
     ? path.resolve(args.values.root)
     : git(process.cwd(), ["rev-parse", "--show-toplevel"]).trim();
 }
-function nameOf(args: Args) {
-  if (args.positionals.length !== 1) throw Error("Name one epic spec.");
+function nameOf(args: Args, tasks = false) {
+  // RC4.3: `handoff SPEC --prune TASK...` names tasks after the spec.
+  if (tasks ? !args.positionals.length : args.positionals.length !== 1)
+    throw Error("Name one epic spec.");
   return specName(path.basename(args.positionals[0]).replace(/\.md$/, ""));
 }
 function remote(args: Args) {
@@ -157,10 +160,14 @@ function pass(
     try {
       if (transfer) {
         const modes = (
-          ["pause", "resume", "release", "refresh"] as const
+          ["pause", "resume", "release", "refresh", "prune"] as const
         ).filter((m) => args.values[m]);
         if (modes.length > 1) throw Error("Choose one handoff action.");
-        return handoff(context, modes[0] ?? "inspect");
+        return handoff(
+          context,
+          modes[0] ?? "inspect",
+          args.positionals.slice(1),
+        );
       }
       const report = runPass(context, write);
       if (
@@ -371,7 +378,7 @@ const commands = [
   },
   {
     command: "handoff",
-    help: "handoff SPEC [--pause | --release --session ID | --resume | --refresh] [--json]",
+    help: "handoff SPEC [--pause | --release --session ID | --resume | --refresh | --prune [TASK...]] [--json]",
     run: (a: Args) =>
       pass(
         a,
@@ -379,9 +386,10 @@ const commands = [
           a.values.pause ||
           a.values.release ||
           a.values.resume ||
-          a.values.refresh
+          a.values.refresh ||
+          a.values.prune
         ),
-        nameOf(a),
+        nameOf(a, !!a.values.prune),
         remote(a),
         true,
       ),

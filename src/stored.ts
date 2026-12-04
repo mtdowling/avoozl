@@ -144,6 +144,7 @@ export const taskShape: Shape = {
   steers: [{ name: "login", url: "url" }],
   stopped: { comment: "number", url: "url", at: "time", sent: "time" },
   held: { tasks: ["id"], at: "time", sent: "time", ended: "time" },
+  removed: "time",
   resumed: "number",
 };
 // IS3.1: a claim or release comment holds a generation, IDs and a commit.
