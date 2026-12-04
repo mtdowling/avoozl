@@ -38,14 +38,14 @@ const script = (name: string) =>
     .map((l) => l.slice(10))
     .join("\n");
 
-test("GP8.1: the package's caller template is this repo's caller at @v1, with inputs and no steps", () => {
+test("GP8.1: the package's caller template is this repo's caller at @v0, with inputs and no steps", () => {
   const files = JSON.parse(read("package.json")).files as string[];
   assert.ok(files.includes("templates/"));
   // Every assertion gate.test.ts makes of this repo's caller holds for it.
   assert.equal(
     code(filled)
       .replace(
-        "uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1",
+        "uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0",
         "uses: ./.github/workflows/avoozl-gate.yml",
       )
       .replace(/\n {4}with:(\n {6}[a-z]+: "")+/, ""),

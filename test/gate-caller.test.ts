@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { check, type Run } from "../scripts/check/gate-caller.ts";
 
-const V1 = "1".repeat(40),
+const V0 = "1".repeat(40),
   HEAD = "h".repeat(40),
   REPO = "example/widget",
   BRANCH = "avoozl/gate-check-test",
@@ -27,8 +27,8 @@ function fakeGh(f: Fake = {}) {
     if (f.failOn === call) throw Error(`gh: ${call} failed`);
     const reply = (o: unknown) => JSON.stringify(o);
     switch (call) {
-      case "GET repos/mtdowling/avoozl/commits/v1":
-        return reply({ sha: V1 });
+      case "GET repos/mtdowling/avoozl/commits/v0":
+        return reply({ sha: V0 });
       case `GET repos/${REPO}`:
         return reply({ default_branch: "trunk" });
       case `GET repos/${REPO}/git/ref/heads/trunk`:
@@ -44,7 +44,7 @@ function fakeGh(f: Fake = {}) {
       case `GET repos/${REPO}/actions/runs/99`:
         return reply({
           referenced_workflows: [
-            { path: `${WORKFLOW}@v1`, sha: f.used ?? V1, ref: "refs/tags/v1" },
+            { path: `${WORKFLOW}@v0`, sha: f.used ?? V0, ref: "refs/tags/v0" },
           ],
         });
     }
@@ -81,13 +81,13 @@ function run(f: Fake) {
   return { ...fake, out, result };
 }
 
-test("GP12.2: passes on a green gate from the App at v1's commit, then cleans up", () => {
+test("GP12.2: passes on a green gate from the App at v0's commit, then cleans up", () => {
   const r = run({
     statuses: [[], [green("pending")], [green(), green("pending")]],
   });
   r.result();
   assert.deepEqual(r.calls, [
-    "GET repos/mtdowling/avoozl/commits/v1",
+    "GET repos/mtdowling/avoozl/commits/v0",
     `GET repos/${REPO}`,
     `GET repos/${REPO}/git/ref/heads/trunk`,
     `POST repos/${REPO}/git/refs`,
@@ -108,12 +108,12 @@ test("GP12.2: passes on a green gate from the App at v1's commit, then cleans up
     "trunk",
   );
   assert.deepEqual(r.bodies[cleanup[0]], { state: "closed" });
-  assert.match(r.out.at(-1)!, /widget-gate\[bot\] posted green .* at v1/);
+  assert.match(r.out.at(-1)!, /widget-gate\[bot\] posted green .* at v0/);
 });
 
 test("GP12.2: fails for another workflow commit and still cleans up", () => {
   const r = run({ used: "2".repeat(40) });
-  assert.throws(r.result, /Run 99 used .* at 2{40}, not v1's 1{40}/);
+  assert.throws(r.result, /Run 99 used .* at 2{40}, not v0's 1{40}/);
   assert.deepEqual(r.calls.slice(-2), cleanup);
 });
 

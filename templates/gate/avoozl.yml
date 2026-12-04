@@ -53,7 +53,7 @@ jobs:
             contains(github.event.changes.body.from, '<!-- avoozl:') ||
             contains(github.event.changes.body.from, '/avoozl'))))
     # A release tag, or a full commit SHA for no tag trust.
-    uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1
+    uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0
     # Lets the called job see whether another gate run is waiting.
     permissions:
       actions: read

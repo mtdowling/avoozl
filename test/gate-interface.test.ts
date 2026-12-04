@@ -17,10 +17,38 @@ type Interface = {
 };
 
 /**
- * The recorded interface of each major from v1.0.0 on. The release that
- * moves package.json to a new major records it here.
+ * The recorded interface of each major. The release that moves
+ * package.json to a new major records it here.
  */
-const RECORDED: Record<number, Interface> = {};
+const RECORDED: Record<number, Interface> = {
+  0: {
+    inputs: {
+      tracker: { type: "string", default: "", required: false },
+      repositories: { type: "string", default: "", required: false },
+      destinations: { type: "string", default: "", required: false },
+    },
+    secrets: { AVOOZL_APP_KEY: { required: true } },
+    permissions: {
+      statuses: "write",
+      contents: "write",
+      "pull-requests": "write",
+      issues: "write",
+      checks: "read",
+      actions: "read",
+      metadata: "read",
+    },
+    triggers: {
+      workflow_run: ["completed"],
+      status: [],
+      issue_comment: ["created", "deleted", "edited"],
+      issues: ["closed", "edited", "labeled", "reopened", "unlabeled"],
+      push: [],
+      workflow_dispatch: [],
+      repository_dispatch: ["avoozl-gate"],
+    },
+    contexts: ["avoozl/gate"],
+  },
+};
 
 type Line = { indent: number; text: string };
 const lines = (yaml: string): Line[] =>
@@ -139,13 +167,12 @@ function breaks(old: Interface, now: Interface) {
   return out;
 }
 
-/** GP11.5: from v1.0.0 on, `now` must keep the interface of `major`. */
+/** GP11.5: `now` must keep the interface of `major`. */
 function keep(
   recorded: Record<number, Interface>,
   major: number,
   now: Interface,
 ) {
-  if (major < 1) return;
   const old = recorded[major];
   assert.ok(old, `Record major ${major}'s interface in RECORDED.`);
   const found = breaks(old, now);
@@ -239,13 +266,12 @@ test("GP11.5: under major 1 the interface test fails on a breaking change", () =
   );
 });
 
-test("GP11.5: a new optional input, a dropped permission or major 0 passes", () => {
+test("GP11.5: a new optional input or a dropped permission passes", () => {
   const optional = REUSABLE.replace(
     "    secrets:",
     '      mode:\n        type: string\n        default: "fast"\n    secrets:',
   );
   under(1, optional);
   under(1, REUSABLE.replace("          permission-contents: read\n", ""));
-  under(0, REUSABLE.replace(/ {6}tracker:\n(?: {8}.*\n)+/, ""));
   assert.throws(() => under(2, REUSABLE), /Record major 2's interface/);
 });

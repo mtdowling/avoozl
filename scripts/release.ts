@@ -1,6 +1,6 @@
 // Publishes release vMAJOR.MINOR.PATCH from package.json's version with the
-// packed tarball, then, from v1.0.0 on, moves the vMAJOR tag that callers
-// of the gate workflow pin to the release commit (GP11.1, GP11.2). Run it
+// packed tarball, then moves the vMAJOR tag, such as v0 for 0.3.0, that
+// callers of the gate workflow pin to the release commit (GP11.1, GP11.2). Run it
 // yourself from a clean checkout of main: it uses your git and gh sign-in,
 // which the tag ruleset lets move the tag. No workflow moves it.
 //
@@ -57,7 +57,6 @@ export function release(run: Run, root: string, log = console.log) {
     rmSync(temp, { recursive: true, force: true });
   }
   log(`Released ${tag} at ${head}.`);
-  if (major < 1) return tag;
 
   // §D9: moving vMAJOR is the only forced ref update. A new major creates
   // its tag and leaves the old one where it is.

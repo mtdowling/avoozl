@@ -80,7 +80,7 @@ test("GP11.1: release publishes the tarball at origin/main, then moves vMAJOR", 
   f.done();
 });
 
-test("GP11.1: a new major creates its tag, and a 0.x release moves none", () => {
+test("GP11.1: a new major creates its tag, and a 0.x release creates or moves v0", () => {
   const first = fixture("2.0.0", { tags: ["v1"] });
   release(first.run, first.root, () => {});
   assert.equal(
@@ -90,7 +90,20 @@ test("GP11.1: a new major creates its tag, and a 0.x release moves none", () => 
   assert.ok(!first.calls.some((c) => c.includes("tags/v1 ")));
   first.done();
   const zero = fixture("0.3.0");
-  release(zero.run, zero.root, () => {});
-  assert.ok(writes(zero.calls).at(-1)!.startsWith("gh release create v0.3.0"));
+  const out: string[] = [];
+  release(zero.run, zero.root, (s) => out.push(s));
+  assert.ok(writes(zero.calls).at(-2)!.startsWith("gh release create v0.3.0"));
+  assert.equal(
+    writes(zero.calls).at(-1),
+    `gh api -X POST repos/example/widget/git/refs -f ref=refs/tags/v0 -f sha=${HEAD}`,
+  );
+  assert.equal(out.at(-1), `Moved v0 to ${HEAD}.`);
   zero.done();
+  const next = fixture("0.4.0", { tags: ["v0"] });
+  release(next.run, next.root, () => {});
+  assert.equal(
+    writes(next.calls).at(-1),
+    `gh api -X PATCH repos/example/widget/git/refs/tags/v0 -f sha=${HEAD} -F force=true`,
+  );
+  next.done();
 });

@@ -22,7 +22,7 @@ From your SDK's GitHub checkout, install the release and register the
 driver with Node 22.18 or later and npm.
 
 ```sh
-npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/v0.2.3/avoozl-0.2.3.tgz" -- avoozl setup
+npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/v0.3.0/avoozl-0.3.0.tgz" -- avoozl setup
 ```
 
 Run that command again to upgrade an older installation. If you already
@@ -48,16 +48,6 @@ Once the skill is available, you can also ask it for the work you want.
 If "What needs me on `union-mapping`?" discovers missing setup, the chat
 offers to handle it and return to your question. See the
 [setup instructions](skill/avoozl-epic/references/setup.md).
-
-Repo watches, PR conversation monitoring, slow-loop recovery and build-savings
-guidance were added after v0.2.3. To use them from source, run these commands
-in an Avoozl checkout, replacing the path with your SDK checkout.
-
-```sh
-npm ci
-npm run build
-node dist/cli.js setup --root /path/to/your/sdk
-```
 
 ## Drive an epic from a laptop
 
@@ -144,7 +134,7 @@ in that checkout, copy the installed example and download its toolkit.
 ```sh
 cp -R "$HOME/.local/share/avoozl-epic/node_modules/avoozl/pilot/." .
 mkdir -p .github/avoozl
-gh release download v0.2.3 --repo mtdowling/avoozl --pattern avoozl-0.2.3.tgz --output .github/avoozl/toolkit.tgz
+gh release download v0.3.0 --repo mtdowling/avoozl --pattern avoozl-0.3.0.tgz --output .github/avoozl/toolkit.tgz
 ```
 
 In `.github/avoozl-toolkit.json`, replace `example/sdk-pilot` and

@@ -1,5 +1,5 @@
 // GP12.2: proves that a repo outside Avoozl gets a green avoozl/gate from
-// its own App, posted by a run of the reusable workflow at the commit `v1`
+// its own App, posted by a run of the reusable workflow at the commit `v0`
 // names. It opens a throwaway PR, waits for the gate, then closes the PR and
 // deletes its branch whatever the result. It runs as the person through
 // their `gh` login and writes no credential to a file.
@@ -54,7 +54,7 @@ export function check(repo: string, app: string, o: Options = {}) {
       ) || "null",
     );
   const bot = `${app}[bot]`;
-  const v1: string = api(`repos/${WORKFLOW.split("/.")[0]}/commits/v1`).sha;
+  const v0: string = api(`repos/${WORKFLOW.split("/.")[0]}/commits/v0`).sha;
   const base: string = api(`repos/${repo}`).default_branch;
   const start: string = api(`repos/${repo}/git/ref/heads/${base}`).object.sha;
   const branch =
@@ -108,11 +108,11 @@ export function check(repo: string, app: string, o: Options = {}) {
         sha: string;
       }[]
     ).find((w) => w.path.startsWith(`${WORKFLOW}@`));
-    if (used?.sha !== v1)
+    if (used?.sha !== v0)
       throw Error(
-        `Run ${id} used ${used ? `${WORKFLOW} at ${used.sha}` : `no ${WORKFLOW}`}, not v1's ${v1}.`,
+        `Run ${id} used ${used ? `${WORKFLOW} at ${used.sha}` : `no ${WORKFLOW}`}, not v0's ${v0}.`,
       );
-    log(`${repo}#${pr}: ${bot} posted green from ${WORKFLOW} at v1 (${v1}).`);
+    log(`${repo}#${pr}: ${bot} posted green from ${WORKFLOW} at v0 (${v0}).`);
   } finally {
     try {
       if (pr) api(`repos/${repo}/pulls/${pr}`, "PATCH", { state: "closed" });

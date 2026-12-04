@@ -9,8 +9,8 @@ avoozl gate setup --repo example/widget --preview
 avoozl gate setup --repo example/widget
 ```
 
-**Not published yet.** The `v1` tag that callers pin to doesn't exist
-until the first v1.0.0 release, so a caller that setup opens can't run the
+**Not published yet.** The `v0` tag that callers pin to doesn't exist
+until the first v0.3.0 release, so a caller that setup opens can't run the
 gate before then. [Gate status](gate.md) describes the status and what
 makes it green.
 
@@ -85,11 +85,11 @@ Setup then prints the install URL and opens it in a browser when it can.
 Install the App on `example/widget`. If the installation leaves out a
 repository, setup names it.
 
-The caller PR adds two files, both pinned to `@v1`. Setup never pushes to
+The caller PR adds two files, both pinned to `@v0`. Setup never pushes to
 the default branch, and it leaves an existing caller as it is.
 
 - `.github/workflows/avoozl.yml` holds the triggers, the event filter and
-  the call to `mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1`, and
+  the call to `mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0`, and
   passes `AVOOZL_APP_KEY` by name. It has no steps.
 - `.github/workflows/avoozl-hop.yml` turns PR and review events into a
   `workflow_run` event, with no secret and no permission.
@@ -106,7 +106,7 @@ jobs:
   gate:
     # Followed by the event filter.
     if: vars.AVOOZL_APP_ID != ''
-    uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v1
+    uses: mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0
     permissions:
       actions: read
     secrets:
@@ -142,7 +142,7 @@ commit.
 `node scripts/check/gate-caller.ts --repo example/widget --app
 avoozl-gate-example`, run from an Avoozl checkout, checks the same thing end to end. It opens a PR, waits for
 a green `avoozl/gate` from the repository's App, checks that the run used
-`avoozl-gate.yml` at the commit `v1` names, then closes the PR and deletes
+`avoozl-gate.yml` at the commit `v0` names, then closes the PR and deletes
 its branch. It uses your `gh` login and writes no credential to a file.
 
 ## Use a private tracker
@@ -209,24 +209,24 @@ instead of merging task and progress PRs itself.
 
 ## Move to a new major
 
-Callers run the workflow at `@v1`. Publishing `v1.2.0` moves the `v1` tag
+Callers run the workflow at `@v0`. Publishing `v0.4.0` moves the `v0` tag
 to that release, so callers pick up fixes on their next run with no change.
 
-A release gets a new major when a `v1` caller would need a change to its
+A release gets a new major when a `v0` caller would need a change to its
 file, App, environment or variables to keep posting `avoozl/gate`. That
 covers a removed or renamed input or secret, a changed input type or
 default, a newly required input or secret, a token permission the App
 lacks, a trigger the caller lacks and a new status context. A change to
 which conditions hold a head stays in the same major.
 
-A new major leaves `v1` where it is, so `@v1` callers keep running. To move,
+A new major leaves `v0` where it is, so `@v0` callers keep running. To move,
 read the release notes, make the changes they name and rerun setup.
 
 ```sh
 avoozl gate setup --repo example/widget --preview
 ```
 
-Setup names a caller on an older major. Change `@v1` to `@v2` in
+Setup names a caller on an older major. Change `@v0` to `@v1` in
 `.github/workflows/avoozl.yml` in a reviewed PR. To trust no tag at all,
 pin a full commit SHA instead.
 
