@@ -97,6 +97,13 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   Offer the actions that make sense now, in plain language, such as
   "show me the design PR", "land routine work when green" or "pause the
   epic". An offer leaves that choice with the user.
+- When an epic starts, time its first task PRs' CI runs, for example with
+  `gh run list --branch BRANCH --json createdAt,updatedAt`. If the
+  required checks average more than 30 minutes, ask the user whether to
+  halt the line with `avoozl handoff SPEC --pause` and bring CI under 30
+  minutes first. Name the slowest jobs and the likely fix: CI config,
+  slow tests or a design problem in the code. Carry an accepted fix as in
+  [Land the accepted fix](references/build-savings.md#land-the-accepted-fix).
 
 ## Watch PRs and issues
 
@@ -244,6 +251,17 @@ including event wakes and status retries. Resume with the same cursors.
 - On a `comment` repair source, read the input at its `url`. Push a change
   for it, or reply on that comment's thread saying why you made none.
 - On a stop request, stop working and keep your branch and PR.
+- On a Mac, run the Linux and Windows tests in a local VM for fast
+  feedback instead of waiting on CI for each change. Use UTM for Windows
+  and a Linux VM or container for Linux. CI still decides the merge.
+- Fix a design problem you find in place when the fix is an obvious
+  correction that keeps the design and public interfaces. When it needs a
+  design pivot, you may build the pivot first. Once it is proven to fix
+  the problem, keep the PR in draft and return it to the driver as a
+  choice for the user, with the tradeoffs of each option.
+- If the task needs a critical design choice the spec doesn't make,
+  stop and give the driver the problem and what it blocks. The driver
+  follows [Add a missing design](#add-a-missing-design).
 - If ordinary development builds repeatedly run the same expensive step,
   tell the driver what ran, which inputs changed and how long it took.
   Give it a run link or a reproducible local command with timings.
@@ -316,3 +334,37 @@ including event wakes and status retries. Resume with the same cursors.
   Open the spec PR for the team's normal review and merge. Use the
   [task format](../../docs/task-format.md) and the
   [GitHub workflow](../../docs/github-workflow.md) for syntax and policy.
+
+## Add a missing design
+
+When a running epic needs a critical design choice its spec doesn't
+make, draft the design as its own spec and fit it into the running one.
+Tasks that need the design wait for it. Other tasks keep going.
+
+```markdown
+- [ ] `m-work` Build the mapping (**PARALLEL**)
+  - [ ] `m-docs` Document the mapping
+    - The guide shows both variants.
+  - [ ] `m-cache` Cache the mapping
+    - [ ] `m-cache-design` Include the [cache design](cache-design.md)
+    - [ ] `m-cache-impl` Implement the cache
+      - Repeated reads hit the cache.
+```
+
+1. Write the design as a child spec beside the running one, as in
+   **Draft a spec**. Its tasks write and check the design.
+2. In the same spec PR, add an inclusion for the child just above the
+   first task that needs it. An inclusion is a task line with one link
+   to the child and no acceptance bullets. When later tasks don't need
+   the design, group them beside it in a `(**PARALLEL**)` group, as
+   above. Keep every existing task line and acceptance bullet as it is,
+   so active claims and landings stay valid.
+3. Run `avoozl validate ROOT --json` with the root epic's name. Check in
+   `tasks[].requires` that only the tasks needing the design wait on the
+   child's tasks.
+4. Open the spec PR and bring it to the user with the problem, the
+   design and the tasks that will wait. Merging it is the approval.
+   Never merge it yourself.
+5. Avoozl holds a task that now waits on `prerequisites`, but doesn't
+   stop a worker already on it. Tell that worker to stop and keep its
+   branch and PR until the design lands.
