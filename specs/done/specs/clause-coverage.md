@@ -110,20 +110,20 @@ still shows the gap to a reviewer or a lens for any spec.
 
 ## Tasks
 
-- [ ] `cc-find` Compute uncovered clauses for each spec [CC1.1, CC1.2, CC1.3, CC1.4, CC1.5, CC1.6] (§D1)
+- [x] `cc-find` Compute uncovered clauses for each spec [CC1.1, CC1.2, CC1.3, CC1.4, CC1.5, CC1.6] (§D1)
   - A criterion cited by its requirement, its own ID or a containing range
     counts as covered.
   - A design section cited directly or through a parent section counts as
     covered, and a fact row counts only when cited.
   - Inclusions and groups cover nothing, and manual leaves do.
   - A parent's citations don't cover a child's clauses, and the reverse holds.
-- [ ] `cc-report` Report coverage from validate [CC2.1, CC2.2, CC2.3, CC2.4, CC2.5] (§D2)
+- [x] `cc-report` Report coverage from validate [CC2.1, CC2.2, CC2.3, CC2.4, CC2.5] (§D2)
   - `--json` lists `uncovered` for every spec, with kind, ref, file and line.
   - `coverage: required` adds one `task.ref-uncovered` diagnostic per
     uncovered clause and makes validate exit 1.
   - A spec without the key produces the same diagnostics as before, and an
     unknown `coverage` value is a front matter diagnostic.
-- [ ] `cc-docs` Document clause coverage [CC3.1, CC3.2]
+- [x] `cc-docs` Document clause coverage [CC3.1, CC3.2]
   - `docs/task-format.md` shows a spec with `coverage: required` and the
     resulting diagnostic.
   - The driver skill's **Draft a spec** names the key and the diagnostic.
