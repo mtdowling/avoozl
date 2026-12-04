@@ -5,7 +5,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GitHub, SetupNeeded } from "./github.ts";
 import { repository } from "./policy.ts";
+import { checkPolicy } from "./policy-check.ts";
 import { RateLimited } from "./poll-cache.ts";
+import { ensureSpecLabel } from "./spec-issues.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
 
 const harnessDirs = { codex: ".agents", claude: ".claude" } as const;
@@ -64,12 +66,15 @@ interface TrackerSetup {
     | "checkout"
     | "access"
     | "ready"
+    | "policy"
     | SetupNeeded["kind"]
     | "error";
   repo?: string;
   login?: string;
   retryAt?: string;
   detail: string;
+  /** Gaps that leave landings unverified until someone acts. */
+  warnings?: string[];
   next: string;
 }
 
@@ -118,11 +123,24 @@ function inspectTracker(
       !hub.writer(checkout, login)
     )
       return access(checkout);
+    const { problems, warnings } = checkPolicy(hub, policy, login);
+    if (problems.length)
+      return {
+        state: "policy",
+        repo,
+        login,
+        detail: problems.join(" "),
+        warnings,
+        next: `Help me fix the task landing rules in ${repo}'s .github/avoozl-toolkit.json so its task PRs can land and verify, then run setup again.`,
+      };
+    // GP9.2: a ready tracker finds its spec issues by label.
+    const labeled = ensureSpecLabel(hub, repo);
     return {
       state: "ready",
       repo,
       login,
-      detail: `${repo} already has rules for checking and merging task PRs.`,
+      warnings,
+      detail: `${repo} already has rules for checking and merging task PRs.${labeled ? " Added the avoozl:spec label to its spec issues." : ""}`,
       next: `Show me the approved epics I can drive in ${repo}. If the list is empty, ask what I want to ship and help me draft a spec PR.`,
     };
   } catch (error) {
@@ -176,6 +194,7 @@ export function setupText(report: SetupReport) {
     introduction,
     "",
     report.detail,
+    ...(report.warnings ?? []).map((w) => `Warning: ${w}`),
     ...(report.login ? [`Signed in to GitHub as ${report.login}.`] : []),
     ...(registered.length
       ? [`Driver available in ${registered.join(" and ")}.`]

@@ -766,7 +766,14 @@ export class GitHub extends GitHubApi {
     if (!baseHead) throw Error(`Missing destination ${repo}:${base}.`);
     const merged = p.merged_at ? p.merge_commit_sha : null,
       previous = merged ? this.commit(repo, merged).parents[0]?.sha : baseHead;
-    const holdsBase = !!previous && this.compare(repo, previous, head);
+    // A rebase lands new commits whose first parent is another rebased
+    // commit, not the base. A landed tree equal to the head's shows the head
+    // already held the base it landed on.
+    const holdsBase =
+      (!!previous && this.compare(repo, previous, head)) ||
+      (!!merged &&
+        this.commit(repo, merged).tree.sha ===
+          this.commit(repo, head).tree.sha);
     const times = (a: (string | null)[]) =>
       a.filter((s): s is string => !!s).sort();
     return {
@@ -927,8 +934,10 @@ export class GitHub extends GitHubApi {
       {
         sha: p.head,
         merge_method: d.method,
-        commit_title: squashTitle(p),
-        commit_message: "",
+        // A rebase keeps each commit's own message.
+        ...(d.method === "rebase"
+          ? {}
+          : { commit_title: squashTitle(p), commit_message: "" }),
       },
     );
     if (!result.merged) throw Error(result.message);

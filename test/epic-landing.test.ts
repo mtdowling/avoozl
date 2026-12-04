@@ -167,10 +167,11 @@ test("the real GitHub reader binds each required role and check to the same head
   hub.ref = () => "current";
   hub.writer = () => true;
   hub.compare = (_repo, a) => a !== "unseen-base";
-  hub.commit = () => ({
-    sha: "merge",
+  // The merge's tree differs from the head's: it adds the base's changes.
+  hub.commit = (_repo, sha) => ({
+    sha,
     message: "",
-    tree: { sha: "tree" },
+    tree: { sha: `tree-${sha}` },
     parents: [{ sha: previous }],
   });
   const read = () => hub.observe(dest, "work", "start")!;

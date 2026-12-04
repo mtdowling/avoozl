@@ -532,6 +532,14 @@ async function main(argv = process.argv.slice(2)) {
   try {
     const [word, ...rest] = argv,
       entry = commands.find((e) => e.command === word);
+    if (word === "--version" || word === "-v") {
+      // The package root sits one level above both src/ and dist/.
+      const { version } = JSON.parse(
+        readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+      ) as { version: string };
+      console.log(version);
+      return;
+    }
     if (!entry && !["help", "--help", "-h", undefined].includes(word))
       throw Error(`Unknown command ${word}.`);
     const args = argumentsOf(rest);
@@ -571,7 +579,10 @@ async function main(argv = process.argv.slice(2)) {
           `${introduction}\nStart with avoozl setup in your SDK checkout.\n`,
         );
       console.log(
-        (entry ? [entry] : commands).map((e) => `avoozl ${e.help}`).join("\n"),
+        [
+          ...(entry ? [entry] : commands).map((e) => `avoozl ${e.help}`),
+          ...(entry ? [] : ["avoozl --version"]),
+        ].join("\n"),
       );
       if (!word) checkCurrentTracker();
       return;

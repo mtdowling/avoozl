@@ -162,6 +162,18 @@ else process.exit(1);
       content: Buffer.from(JSON.stringify(policy)).toString("base64"),
     },
     "repos/example/sdk-pilot/git/ref/heads/main": { object: { sha } },
+    // Setup checks the policy against the repository's rules and writers.
+    "repos/example/sdk-pilot/rules/branches/main": [
+      {
+        type: "required_status_checks",
+        parameters: { required_status_checks: [{ context: "SDK pilot" }] },
+      },
+    ],
+    "repos/example/sdk-pilot/branches/main/protection/required_status_checks":
+      null,
+    "repos/example/sdk-pilot/collaborators?permission=push&affiliation=all&per_page=100&page=1":
+      [{ login: "maintainer" }, { login: "pilot-worker" }],
+    "repos/example/sdk-pilot/labels/avoozl%3Aspec": { name: "avoozl:spec" },
     "repos/example/sdk-pilot/issues?labels=avoozl%3Aspec&state=all&sort=created&direction=asc&per_page=100&page=1":
       [],
     [`repos/example/sdk-pilot/commits/${sha}/pulls?per_page=100&page=1`]: [

@@ -12,6 +12,7 @@ import { pullRef, withChecklist } from "./checklist.ts";
 import {
   eligible as verified,
   landing,
+  verifyLanding,
   receipt,
   integrate,
   type Integration,
@@ -26,7 +27,7 @@ import {
   taskText,
 } from "./claims.ts";
 import { migrate } from "./migrate.ts";
-import { requireSpecLabel, specIssueBody } from "./spec-issues.ts";
+import { ensureSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
   specLabel,
   GitHubHttpError,
@@ -345,7 +346,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
           return parent && active(parent);
         })
     ) {
-      requireSpecLabel(hub, repo);
+      // A tracker labeled just now may hold this spec's issue unlabeled.
+      const found = ensureSpecLabel(hub, repo)
+        ? hub.trackingIssue(repo, key)
+        : undefined;
+      if (found) {
+        slot.number = found.number;
+        specIssues.set(name, found);
+        state.specIssues[name] = slot;
+        continue;
+      }
       slot.intent = now;
       state.specIssues[name] = slot;
       flush();
@@ -1752,14 +1762,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (pull?.merged) {
-        const proof = landing(hub, dest, a.start, pull);
+        const verdict = verifyLanding(hub, dest, a.start, pull),
+          proof = verdict.proof;
         if (!proof || !signed(pull)) {
           row(
-            "conflict",
+            verdict.wait ? "checks" : "conflict",
             driver,
             proof
               ? `Inspect ${pull.url}, merged without a human sign-off of ${t.authors!.join(", ")}.`
-              : "Inspect the landed head, checks, reviews and destination.",
+              : verdict.reason!,
             pull.head,
           );
           continue;

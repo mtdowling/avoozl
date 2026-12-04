@@ -8,13 +8,57 @@ export const specMarker = (spec: string) => `<!-- avoozl-spec:${spec} -->`;
 
 /**
  * GP9.2: spec issues are found by label, so one opened before the label
- * exists could be missed and opened twice.
+ * exists could be missed and opened twice. A read-only caller can't add
+ * the label, so it names the writing commands that do.
  */
 export function requireSpecLabel(hub: GitHub, repo: string) {
   if (!hub.hasLabel(repo, specLabel))
     throw Error(
-      `Label ${repo}'s spec issues ${specLabel} first: node scripts/label-spec-issues.ts ${repo}`,
+      `${repo} has no ${specLabel} label yet. Run avoozl advance or avoozl setup to add it to the spec issues, or node scripts/label-spec-issues.ts ${repo}.`,
     );
+}
+
+/**
+ * GP9.2: creates the label when it's missing and adds it to each spec
+ * issue a writer opened, so no earlier spec issue is missed. Returns the
+ * numbers of the issues it labeled.
+ * shortcut: GitHub search returns at most 1000 issues; page by date past that.
+ */
+export function labelSpecIssues(hub: GitHub, repo: string): number[] {
+  if (!hub.hasLabel(repo, specLabel))
+    hub.api(`repos/${repo}/labels`, "POST", {
+      name: specLabel,
+      color: "1d76db",
+      description: "Avoozl spec issue",
+    });
+  const query = encodeURIComponent(
+    `repo:${repo} is:issue in:body "avoozl-spec:"`,
+  );
+  const labeled: number[] = [];
+  for (const i of hub.list<Issue>(`search/issues?q=${query}`, "items")) {
+    const spec = i.body
+      ?.split(/\r?\n/)
+      .some((l) => /^<!-- avoozl-spec:\S+ -->$/.test(l));
+    if (!spec || i.labels.some((l) => l.name === specLabel)) continue;
+    if (i.user.login !== hub.gateApp && !hub.writer(repo, i.user.login))
+      continue;
+    hub.api(`repos/${repo}/issues/${i.number}/labels`, "POST", {
+      labels: [specLabel],
+    });
+    labeled.push(i.number);
+  }
+  return labeled;
+}
+
+/**
+ * GP9.2: what a writing pass does in place of `requireSpecLabel`. Returns
+ * whether it labeled the tracker now, which makes earlier issue lookups
+ * stale.
+ */
+export function ensureSpecLabel(hub: GitHub, repo: string) {
+  if (hub.hasLabel(repo, specLabel)) return false;
+  labelSpecIssues(hub, repo);
+  return true;
 }
 
 /** A spec issue to open, as the workflow plans it from the tracker. */
