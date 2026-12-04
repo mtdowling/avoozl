@@ -20,7 +20,35 @@ type Interface = {
  * The recorded interface of each major from v1.0.0 on. The release that
  * moves package.json to a new major records it here.
  */
-const RECORDED: Record<number, Interface> = {};
+const RECORDED: Record<number, Interface> = {
+  1: {
+    inputs: {
+      tracker: { type: "string", default: "", required: false },
+      repositories: { type: "string", default: "", required: false },
+      destinations: { type: "string", default: "", required: false },
+    },
+    secrets: { AVOOZL_APP_KEY: { required: true } },
+    permissions: {
+      statuses: "write",
+      contents: "write",
+      "pull-requests": "write",
+      issues: "write",
+      checks: "read",
+      actions: "read",
+      metadata: "read",
+    },
+    triggers: {
+      workflow_run: ["completed"],
+      status: [],
+      issue_comment: ["created", "deleted", "edited"],
+      issues: ["closed", "edited", "labeled", "reopened", "unlabeled"],
+      push: [],
+      workflow_dispatch: [],
+      repository_dispatch: ["avoozl-gate"],
+    },
+    contexts: ["avoozl/gate"],
+  },
+};
 
 type Line = { indent: number; text: string };
 const lines = (yaml: string): Line[] =>
