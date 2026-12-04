@@ -2392,9 +2392,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
               const lens = lenses.get(name)!,
                 session =
                   attempt.host === "local" ? attempt.session : attempt.run;
+              // RL2.5: a revised title or acceptance gets a fresh review.
+              const text = hash([t.title, ...t.acceptance].join("\n"));
               const review: LensReview = {
-                id: `${t.id}/${lens}/${pull.head}`,
+                id: `${t.id}/${lens}/${pull.head}/${text.slice(0, 12)}`,
                 task: t.id,
+                spec: t.spec,
+                title: t.title,
+                acceptance: t.acceptance,
                 lens,
                 brief: brief(lens),
                 pullUrl: pull.url,

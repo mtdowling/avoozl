@@ -531,9 +531,12 @@ function human(value: unknown) {
       ...(r.retired.length
         ? [`No pass reads these refs. Delete them: ${r.retired.join(", ")}`]
         : []),
-      ...r.reviews.map(
-        (v) =>
+      ...r.reviews.map((v) =>
+        [
           `Review ${v.pullUrl} at ${v.head} with lens ${v.lens} (${v.id}).`,
+          `  ${v.spec} ${v.task}: ${v.title}`,
+          ...v.acceptance.map((line, i) => `  ${i + 1}. ${line}`),
+        ].join("\n"),
       ),
       ...performanceNotices(r.performance),
       ...r.assignments.map((a) => JSON.stringify(a, null, 2)),

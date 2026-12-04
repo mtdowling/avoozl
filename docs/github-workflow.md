@@ -750,11 +750,16 @@ Once every other required check passes on an open, non-draft task PR head,
 status on that head. A lens with a `pending` status returns again once the
 status is 30 minutes old. Each entry has these fields.
 
-- `id` is `<task>/<lens>/<head>`.
+- `id` is `<task>/<lens>/<head>/<text>`. `<text>` is the first 12 hex
+  digits of a SHA-256 of the task's title and acceptance lines, so a
+  revised task gets a fresh review.
 - `task`, `lens`, `pullUrl` and `head` name the PR head to review.
-- `brief` holds the lens brief's text from the tracker. Every lens also
-  checks the task's acceptance, as the
+- `spec` and `title` name the task in the approved spec.
+- `acceptance` lists the task's acceptance lines in spec order. Whatever
+  the lens, the reviewer rules `pass` or `fail` on each line by number,
+  and any `fail` or skipped line means `changes`, as the
   [epic skill](../skill/avoozl-epic/SKILL.md#review-one-lens) says.
+- `brief` holds the lens brief's text from the tracker.
 - `writer` gives the task writer's `login` and `session` or run ID when
   the attempt records them.
 

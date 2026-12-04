@@ -126,9 +126,10 @@ Later requests may include `run`, the ID returned on acceptance.
   for the bound run. Report the destination PR when available.
 - `review` asks for one [lens review](github-workflow.md#review-with-lenses)
   of the task PR. `review` carries the same entry as the report's
-  `reviews`: `id`, `task`, `lens`, `brief`, `pullUrl`, `head` and the
-  `writer` login and session or run ID. `run` names the writer's run.
-  Start a new agent that isn't the writer. Give it the brief and have it
+  `reviews`: `id`, `task`, `spec`, `title`, `acceptance`, `lens`,
+  `brief`, `pullUrl`, `head` and the `writer` login and session or run
+  ID. `run` names the writer's run. Start a new agent that isn't the
+  writer. Give it the brief and the acceptance lines, and have it
   run `avoozl review TASK --lens ID --head SHA --start`, then report its
   result with `--verdict approve|changes --body FILE`. Return `accepted`
   once the review is running. Avoozl requests the same `id` again only

@@ -68,8 +68,12 @@ export interface Repair {
 }
 /** A request to run one lens on one task PR head. */
 export interface LensReview {
-  id: string; // <task>/<lens>/<head>
+  id: string; // <task>/<lens>/<head>/<text>
   task: string;
+  spec: string;
+  title: string;
+  /** The task's acceptance lines in spec order; the reviewer rules on each. */
+  acceptance: string[];
   lens: string;
   brief: string;
   pullUrl: string;

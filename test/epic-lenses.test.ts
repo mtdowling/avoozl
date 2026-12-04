@@ -9,7 +9,10 @@ import { GitHub } from "../src/github.ts";
 import { policy, requiredChecks, target } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
 import { reportLens } from "../src/review.ts";
+import { hash } from "../src/plan.ts";
 import {
+  folder,
+  markdown,
   slug,
   now,
   atMinute,
@@ -154,8 +157,8 @@ test("a failed lens sends the task to repair with the review link", () => {
   assert.deepEqual(received, [[source]]);
 });
 
-function lensSetup() {
-  const { c, hub } = setup();
+function lensSetup(spec = folder) {
+  const { c, hub } = setup(spec);
   c.policy = {
     ...settings,
     lenses: { correctness: "review/correctness.md" },
@@ -186,8 +189,11 @@ test("advance requests a lens review once the other checks pass, never for a dra
   assert.deepEqual(reviews(), []);
   hub.pulls.set(branch("design"), pull("design", { missing: [lensCheck] }));
   const entry = {
-    id: "design/correctness/head-design",
+    id: `design/correctness/head-design/${hash("Define union mapping\nReview the mapping.").slice(0, 12)}`,
     task: "design",
+    spec: "mapping",
+    title: "Define union mapping",
+    acceptance: ["Review the mapping."],
     lens: "correctness",
     brief: "Check the mapping is correct.\n",
     pullUrl: `https://github.com/${slug}/pull/11`,
@@ -215,6 +221,35 @@ test("advance requests a lens review once the other checks pass, never for a dra
   const row = designRow(runPass(c, true));
   assert.equal(row.phase.kind, "configuration");
   assert.match(row.phase.next, /review\/correctness\.md/);
+});
+
+test("a lens review carries the task's acceptance lines in spec order, and revised lines change its ID", () => {
+  const entry = (lines: string[]) => {
+    const { c, hub } = lensSetup({
+      ...folder,
+      files: {
+        "mapping.md": markdown.replace(
+          "  - Review the mapping.",
+          lines.map((l) => `  - ${l}`).join("\n"),
+        ),
+      },
+    });
+    runPass(c, true);
+    hub.pulls.set(branch("design"), pull("design", { missing: [lensCheck] }));
+    return runPass(c, true).reviews.find((r) => r.task === "design")!;
+  };
+  const first = entry(["Unions map to sealed types.", "Docs name each case."]);
+  assert.deepEqual(first.acceptance, [
+    "Unions map to sealed types.",
+    "Docs name each case.",
+  ]);
+  const revised = entry(["Unions map to sealed types.", "Docs list cases."]);
+  assert.deepEqual(revised.acceptance, [
+    "Unions map to sealed types.",
+    "Docs list cases.",
+  ]);
+  assert.notEqual(revised.id, first.id);
+  assert.ok(revised.id.startsWith("design/correctness/head-design/"));
 });
 
 function lensForge() {
@@ -374,8 +409,11 @@ test("the external runner passes a lens review in its request", {
       { mode: 0o755 },
     );
     const review = {
-      id: "t/l/h",
+      id: "t/l/h/x",
       task: "t",
+      spec: "s",
+      title: "T",
+      acceptance: ["One.", "Two."],
       lens: "l",
       brief: "b",
       pullUrl: "u",
