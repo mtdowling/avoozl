@@ -186,8 +186,8 @@ then approves a revision that renames one and removes another.
 
 ## Tasks
 
-- [ ] `rc-build` Refresh checklists and clean up removed tasks (**PARALLEL**)
-  - [ ] `rc-refresh` Refresh spec issue checklists on paused and running epics [RC1.1, RC1.2, RC1.3, RC1.4, RC1.5, RC1.6, RC5.1, RC5.3] (§D1, §D2, §D6)
+- [x] `rc-build` Refresh checklists and clean up removed tasks (**PARALLEL**)
+  - [x] `rc-refresh` Refresh spec issue checklists on paused and running epics [RC1.1, RC1.2, RC1.3, RC1.4, RC1.5, RC1.6, RC5.1, RC5.3] (§D1, §D2, §D6)
     - A writing pass on a paused epic after a rename rewrites the
       checklist to the new ID and makes no other GitHub write.
     - `handoff SPEC --refresh` on a running epic edits only spec issue
@@ -196,15 +196,15 @@ then approves a revision that renames one and removes another.
       alone.
     - A renamed task's old claim shows no holder on any line.
     - A `--refresh` with no session and not the runner is refused.
-  - [ ] `rc-removed` Release removed tasks and keep their work
-    - [ ] `rc-find` Find removed tasks and list them [RC2.1, RC2.2, RC2.3, RC2.4, RC2.5, RC5.2] (§D3, §D5, §D6)
+  - [x] `rc-removed` Release removed tasks and keep their work
+    - [x] `rc-find` Find removed tasks and list them [RC2.1, RC2.2, RC2.3, RC2.4, RC2.5, RC5.2] (§D3, §D5, §D6)
       - `handoff SPEC --json` lists a removed task's spec, claim, branch,
         PR and whether it has work.
       - A pass reports a removed task with an open PR as a `conflict`
         wait naming the task, branch and PR.
       - A removed task with a verified landing isn't listed or reported.
       - A pass adds no comment read for removed tasks.
-    - [ ] `rc-release` Release removed tasks with no work and keep the rest [RC3.1, RC3.2, RC3.3, RC3.4, RC4.1, RC4.2, RC4.3, RC4.4, RC4.5] (§D3, §D4, §D6)
+    - [x] `rc-release` Release removed tasks with no work and keep the rest [RC3.1, RC3.2, RC3.3, RC3.4, RC4.1, RC4.2, RC4.3, RC4.4, RC4.5] (§D3, §D4, §D6)
       - A writing pass on a running epic posts a `removed` release for a
         removed task with no work and drops its stored state.
       - A removed task with a running remote run gets one `stop` with
@@ -219,7 +219,7 @@ then approves a revision that renames one and removes another.
       - `--prune TASK` by the runner identity, or for a plan task, is
         refused.
       - A `removed` release posted by another writer counts.
-  - [ ] `rc-docs` Document refresh and removed tasks [RC1.1, RC1.2, RC2.4, RC3.1, RC4.3] (§D1, §D4)
+  - [x] `rc-docs` Document refresh and removed tasks [RC1.1, RC1.2, RC2.4, RC3.1, RC4.3] (§D1, §D4)
     - `docs/github-workflow.md` says a paused pass keeps the checklist
       current, shows `--refresh` and `--prune`, and says what happens to a
       removed task's claim, branch and PR.
