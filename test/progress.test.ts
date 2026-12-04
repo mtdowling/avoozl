@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { GitHub, PullFact } from "../src/github.ts";
-import { policy } from "../src/policy.ts";
+import { policy, requiredChecks } from "../src/policy.ts";
 import { progressPR } from "../src/progress.ts";
 import { runPass } from "../src/pass.ts";
-import { mergeDesign, now, settings, setup } from "./epic-fixtures.ts";
+import {
+  mergeDesign,
+  now,
+  openProgress,
+  pull,
+  settings,
+  setup,
+  slug,
+} from "./epic-fixtures.ts";
 import type { Journal } from "../src/state.ts";
 
 const url = "https://github.com/o/r/pull/7",
@@ -370,4 +378,44 @@ test("switching progress to pull mid-epic keeps a landed task done and its depen
   );
   assert.deepEqual(phases(pulled), phases(worker));
   assert.equal(pulled.rows[0].artifact?.commit, "merged-design");
+});
+
+test("a progress PR lands on its destination's checks alone, since lenses review only task PRs", () => {
+  const { c, hub } = setup();
+  c.policy = policy({
+    ...settings,
+    progress: "pull",
+    lenses: { adversarial: "review/adversarial.md" },
+    repositories: {
+      sdk: { ...settings.repositories.sdk, lenses: ["adversarial"] },
+    },
+  });
+  const tracked = "avoozl-progress/mapping/0123456789abcdef",
+    progress = pull("progress", {
+      number: 7,
+      id: "PR_7",
+      url: `https://github.com/${slug}/pull/7`,
+      head: "progress-head",
+    });
+  // As GitHub.observe: every required check but the green `test` is missing.
+  const required: string[][] = [];
+  hub.observe = ((d: Parameters<GitHub["observe"]>[0], b: string) => {
+    if (b !== tracked) return null;
+    required.push(requiredChecks(d));
+    return {
+      ...progress,
+      missing: requiredChecks(d).filter((name) => name !== "test"),
+    };
+  }) as GitHub["observe"];
+  // The first pass opens the spec issue that keeps the journal.
+  runPass(c, true);
+  openProgress(c, hub, tracked, progress);
+  c.edits = () => [];
+  const r = runPass(c, true).progress as { wait?: string };
+  assert.deepEqual(required, [["test"]]);
+  assert.equal(r.wait, "landing");
+  assert.deepEqual(requiredChecks(c.policy.repositories.sdk), [
+    "test",
+    "avoozl/lens/adversarial",
+  ]);
 });

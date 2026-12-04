@@ -500,6 +500,7 @@ publication has been authorized, Avoozl opens one tracker PR for any
 remaining checkbox edits. It waits for that PR to land before closing the
 epic's tracking issue. When a destination names the tracker repository and spec
 branch, the progress PR follows its checks, reviews and landing policy.
+It needs only those checks, since lenses run only on task PRs.
 Avoozl updates a PR behind its base after every task PR in line and, with
 `auto` and `--land '*'`, lands it as a task PR once its checks pass.
 Otherwise a person merges it. Avoozl closes a conflicting progress PR and
@@ -766,7 +767,8 @@ unmet acceptance line, a reproducible bug, or a test gap that would let a
 bug land. Style and taste never fail a head. Copy the brief
 [`templates/lenses/adversarial.md`](../templates/lenses/adversarial.md)
 into your tracker. This repo's policy runs it from that path.
-Only task PRs run lenses, and `avoozl/gate` folds their statuses into its
+Only task PRs run lenses. A spec or progress PR needs only its
+destination's `checks`. `avoozl/gate` folds lens statuses into its
 verdict, so a ruleset that requires `avoozl/gate` needs no lens check of
 its own.
 
