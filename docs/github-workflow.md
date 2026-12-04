@@ -789,6 +789,33 @@ status is 30 minutes old. Each entry has these fields.
 - `brief` holds the lens brief's text from the tracker.
 - `writer` gives the task writer's `login` and `session` or run ID when
   the attempt records them.
+- `previous` lists this lens's verdicts on earlier heads of the same PR,
+  newest first, at most five. Each item has only `head`, `state`
+  (`success` or `failure`), the `reviewUrl` its status links to and the
+  status time `at`. A pending status isn't listed, and a PR's first lens
+  review has an empty list. A pass reads the history from the lens
+  statuses on the PR's commits, writes nothing and stores nothing, and
+  the history doesn't change the entry `id`.
+
+```json
+{
+  "previous": [
+    {
+      "head": "9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+      "state": "failure",
+      "reviewUrl": "https://github.com/example/widget-sdk/pull/18#pullrequestreview-301",
+      "at": "2026-12-03T17:40:00Z"
+    }
+  ]
+}
+```
+
+The history is context only. The reviewer reads the earlier reviews and
+the diff from the newest earlier head, and reports a finding that is still
+present as a current finding. It still reviews the whole head against the
+brief and every acceptance line, and doesn't approve a head only because
+the earlier findings look fixed. Avoozl tracks no findings, so the PR, its
+checks and its reviews stay the only record.
 
 The reviewer reports through `avoozl review`. `--start` sets the lens
 status to `pending`. `--verdict` posts the body file as a comment review on
