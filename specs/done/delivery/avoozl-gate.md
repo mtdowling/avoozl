@@ -522,19 +522,19 @@ an older major.
 - [x] `gp-install` Create and install the App on mtdowling/avoozl (**MANUAL**)
   - `gh api` lists `AVOOZL_APP_ID`, the `avoozl-gate` environment for
     `main` and its `AVOOZL_APP_KEY` secret by name.
-- [ ] `gate-pilot` Run the gate advisory and compare it with the pass [GP5.2, GP5.3] (§D5)
+- [x] `gate-pilot` Run the gate advisory and compare it with the pass [GP5.2, GP5.3] (§D5)
   - The gate runs on `mtdowling/avoozl` for at least 3 hours and at least
     5 PRs it rated land on `main`, counting task, progress, fix and spec
     PRs, then `avoozl gate report --since` covers that window.
   - The report lists no head in either direction. Any difference fails
     this task and is fixed in code before it passes.
-- [ ] `ga-move` Move the GitHub-only jobs and share the gate (**PARALLEL**)
-  - [ ] `ga-require` Require the gate on mtdowling/avoozl [GP7.1, GP7.2, GP7.3, GP7.4] (§D4, §D6)
+- [x] `ga-move` Move the GitHub-only jobs and share the gate (**PARALLEL**)
+  - [x] `ga-require` Require the gate on mtdowling/avoozl [GP7.1, GP7.2, GP7.3, GP7.4] (§D4, §D6)
     - The `main` ruleset requires `avoozl/gate` from the App, a red gate
       blocks a person's merge, and `covered()` is one test.
     - A missing gate for a task PR gets one dispatch after a sweep.
-  - [ ] `ga-shared` Share the gate with other repos
-    - [ ] `ga-central` Call the reusable workflow from other owners [GP6.2, GP6.3, GP8.1, GP8.3, GP8.4, GP8.5, GP8.6] (§D2, §D7)
+  - [x] `ga-shared` Share the gate with other repos
+    - [x] `ga-central` Call the reusable workflow from other owners [GP6.2, GP6.3, GP8.1, GP8.3, GP8.4, GP8.5, GP8.6] (§D2, §D7)
       - The caller and hop templates live in the package, pass the key by
         name, and a test reads them as it reads this repo's workflows.
       - A caller that passes no key fails the run.
@@ -543,7 +543,7 @@ an older major.
         asks only for Contents write.
       - With a private tracker and a public destination, the summary and
         artifact hold only repository, PR, head, state and description.
-    - [ ] `gs-setup` Set up the gate with one command [GP6.1, GP8.2, GP10.1, GP10.2, GP10.3, GP10.4, GP10.5, GP10.6, GP10.7, GP10.8] (§D8)
+    - [x] `gs-setup` Set up the gate with one command [GP6.1, GP8.2, GP10.1, GP10.2, GP10.3, GP10.4, GP10.5, GP10.6, GP10.7, GP10.8] (§D8)
       - With a fake `gh`, a first run on a user repo and on an organization
         repo makes D8's writes in order and prints no key, `--preview`
         lists the same writes and makes none, and a second run makes none.
@@ -558,7 +558,7 @@ an older major.
       - A test keeps the manifest's permissions equal to the reusable
         workflow's token requests. `scripts/gate-app-setup.ts` is removed
         and its tests move to the command.
-  - [ ] `gs-release` Release with a moving major tag [GP11.1, GP11.2, GP11.3, GP11.5] (§D9)
+  - [x] `gs-release` Release with a moving major tag [GP11.1, GP11.2, GP11.3, GP11.5] (§D9)
     - With a fake `gh` and `git`, `scripts/release.ts` refuses a dirty
       checkout, a head behind `origin/main` and an existing tag, and
       otherwise creates the release with the tarball and then moves
@@ -566,24 +566,24 @@ an older major.
     - The interface test fails when an input is removed, a default
       changes or a permission is added under one major, and passes for a
       new optional input.
-  - [ ] `gs-guide` Write the install guide [GP12.1]
+  - [x] `gs-guide` Write the install guide [GP12.1]
     - `docs/gate-setup.md` goes from a new repo to its first green
       `avoozl/gate`, covers a private tracker, `--require`, a new major
       and undoing setup, and uses only fictitious names.
     - `docs/README.md` lists it, and `docs/gate.md` links to it instead of
       describing the App script.
-  - [ ] `gs-check` Add the outside caller check [GP12.2]
+  - [x] `gs-check` Add the outside caller check [GP12.2]
     - With a fake `gh`, the script passes when the App posts green on the
       PR head and the run's referenced workflow is at `v0`'s commit, fails
       for another commit or a status from another creator, and closes the
       PR and deletes its branch either way.
-  - [ ] `ga-updater` Update one behind PR per base in the workflow [GP9.1] (§D6)
+  - [x] `ga-updater` Update one behind PR per base in the workflow [GP9.1] (§D6)
     - With two behind task PRs, the first in landing order is updated;
       an unrelated PR and the progress PR wait.
-  - [ ] `ga-issues` Find and open spec issues from the issues list [GP9.2, GP9.6] (§D6)
+  - [x] `ga-issues` Find and open spec issues from the issues list [GP9.2, GP9.6] (§D6)
     - A spec push opens one issue, and a second run opens none.
     - A merged PR that fails verification keeps its box empty.
-  - [ ] `ga-commands` Answer commands and stops in the workflow [GP9.3, GP9.4, GP9.5] (§D6)
+  - [x] `ga-commands` Answer commands and stops in the workflow [GP9.3, GP9.4, GP9.5] (§D6)
     - A writer's steer gets one App receipt that the pass delivers; a
       steer for a finished task gets one refusal.
     - `avoozl:stopped` from a writer fails open gates; from a non-writer
