@@ -31,7 +31,6 @@ export interface Issue {
   number: number;
   id?: number;
   node_id?: string;
-  parent_issue_url?: string | null;
   body: string | null;
   state: string;
   user: { login: string };

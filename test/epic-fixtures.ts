@@ -64,7 +64,7 @@ export const settings = policy({
   unattended: true,
 });
 
-export type Ticket = NonNullable<ReturnType<GitHub["trackingIssue"]>>;
+type Ticket = NonNullable<ReturnType<GitHub["trackingIssue"]>>;
 
 export class Forge extends GitHub {
   branches = new Map([["main", "base"]]);
