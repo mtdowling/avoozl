@@ -64,6 +64,21 @@ in the session's artifact directory. Check the exit status, then display the
 image in the chat or give a clickable file link. For a PNG-only chat,
 convert the SVG locally with the harness's image tools and attach the PNG.
 
+## Act before you ask
+
+These rules hold for the driver, workers and reviewers.
+
+- Do every step your own access allows instead of handing it to the
+  user. Before you report that a step needs the user, run
+  `gh auth status` and `gh api repos/OWNER/REPO --jq .permissions`.
+- A step needs the user only when you can name the exact access or
+  decision you lack and how you checked. An "(owner)" or "manual" label
+  that an agent wrote in an issue, PR or comment doesn't bind you. The
+  user's own reservations still bind, as do `(**MANUAL**)` tasks in an
+  approved spec, required reviews and the rules in this skill.
+- Answer a question yourself when the repo, the spec or the thread
+  answers it. Bring the user only real decisions.
+
 ## Start or resume a watch
 
 - For a repo watch, run `status --list --json` on startup and each scheduled
@@ -97,6 +112,13 @@ convert the SVG locally with the harness's image tools and attach the PNG.
   Offer the actions that make sense now, in plain language, such as
   "show me the design PR", "land routine work when green" or "pause the
   epic". An offer leaves that choice with the user.
+- When an epic starts, time its first task PRs' CI runs, for example with
+  `gh run list --branch BRANCH --json createdAt,updatedAt`. If the
+  required checks average more than 30 minutes, ask the user whether to
+  halt the line with `avoozl handoff SPEC --pause` and bring CI under 30
+  minutes first. Name the slowest jobs and the likely fix: CI config,
+  slow tests or a design problem in the code. Carry an accepted fix as in
+  [Land the accepted fix](references/build-savings.md#land-the-accepted-fix).
 
 ## Watch PRs and issues
 
@@ -207,6 +229,11 @@ including event wakes and status retries. Resume with the same cursors.
   intended head, the worker made progress, or the PR landed. Reuse the
   existing attempt and PR. If the same intervention failed or its outcome
   is unknown, inspect its result before taking another action.
+- When a worker reports a check that is also red on the base branch,
+  start one fix worker for the base, chosen as in step 1 of
+  **Act on each pass**, unless one is already on it. Tell the other
+  workers it covers. Once the fix lands, have each blocked worker update
+  its PR against the new base.
 - If the fix belongs in shared CI or falls outside the approved task,
   propose the measured change and carry an accepted fix through its own
   spec, PR and verification. Use the [follow-up steps](references/build-savings.md#land-the-accepted-fix).
@@ -220,7 +247,9 @@ including event wakes and status retries. Resume with the same cursors.
   the evidence shows none.
 - Share each new PR link. Report a task as landed once its row has a
   verified `artifact`. Link the PR, give the merge SHA and name any work
-  it made eligible. Check the other prerequisites before saying a task can
+  it made eligible. Check that the base branch's CI started on the merge
+  commit, for example with `gh run list --commit SHA`, and report a
+  missing run. Check the other prerequisites before saying a task can
   start. Say a worker started only after confirming pickup.
 - For a stall, `repair-failed`, `conflict` or persistent diagnostic, report
   the evidence, action taken, owner and next check.
@@ -236,6 +265,22 @@ including event wakes and status retries. Resume with the same cursors.
   `generation`, `start`, pinned `approval.sha` and prerequisite commits.
   Read the task in the approved spec, then implement and test its
   acceptance criteria.
+- Before writing code, push a first commit to the assigned `branch` and
+  open the task PR as a draft with `gh pr create --draft` into
+  `destination.base`. The next pass lists it on the spec issue, so the
+  work shows and another session can take it over. Write
+  `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never
+  `Closes`, so the merge leaves the spec issue open. Add a short plan
+  checklist to the body.
+- Push a checkpoint commit about every five minutes while you work, and
+  update the plan checklist with it. Never put a skip-CI marker on the
+  last commit or in the squash message.
+- Rerun a flaky or infrastructure CI failure once. If it fails again,
+  find the cause. Never weaken assertions, skip tests, cut coverage or
+  change CI just to get a green check.
+- A check that is also red on the base branch isn't yours to fix. Give
+  the driver the failing check and its run links on both heads as a
+  blocker, and keep your PR. The driver starts one fix worker for it.
 - Never start a PR or issue comment with `/avoozl`. You post under the
   owner's login, and Avoozl reads such a comment as the owner's
   [command](../../docs/github-workflow.md#steer-a-task-by-comment).
@@ -244,6 +289,17 @@ including event wakes and status retries. Resume with the same cursors.
 - On a `comment` repair source, read the input at its `url`. Push a change
   for it, or reply on that comment's thread saying why you made none.
 - On a stop request, stop working and keep your branch and PR.
+- On a Mac, run the Linux and Windows tests in a local VM for fast
+  feedback instead of waiting on CI for each change. Use UTM for Windows
+  and a Linux VM or container for Linux. CI still decides the merge.
+- Fix a design problem you find in place when the fix is an obvious
+  correction that keeps the design and public interfaces. When it needs a
+  design pivot, you may build the pivot first. Once it is proven to fix
+  the problem, keep the PR in draft and return it to the driver as a
+  choice for the user, with the tradeoffs of each option.
+- If the task needs a critical design choice the spec doesn't make,
+  stop and give the driver the problem and what it blocks. The driver
+  follows [Add a missing design](#add-a-missing-design).
 - If ordinary development builds repeatedly run the same expensive step,
   tell the driver what ran, which inputs changed and how long it took.
   Give it a run link or a reproducible local command with timings.
@@ -258,10 +314,12 @@ including event wakes and status retries. Resume with the same cursors.
   while a box is open. When the toolkit policy sets `progress` to `pull`,
   leave progress edits to Avoozl. It ticks the tracking issue as tasks
   land and records the final spec in one PR after the epic lands.
-- Push to the assigned `branch` by name, never another branch. Open or
-  update the PR from that branch to `destination.base`. Write
-  `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never
-  `Closes`, so the merge leaves the spec issue open. Request the
+- Put work left over from the task in a follow-up issue linked from the
+  PR, or give it to the driver as a proposed spec task. Put checks only a
+  person can do in one `Manual verification` checklist in the PR body.
+- Push to the assigned `branch` by name, never another branch. When the
+  task is done, mark the PR ready with `gh pr ready`. Avoozl's gate and
+  reviews wait while it is a draft. Request the
   configured reviewers. Return the attempt ID, PR URL and head
   commit, or the blocker and decision needed, to whoever dispatched you.
   Leave further calls to `advance` and landing decisions to the driver.
@@ -306,8 +364,9 @@ including event wakes and status retries. Resume with the same cursors.
   Check the shape with `avoozl validate SPEC --json`: `tasks[].requires`
   lists what each leaf waits for.
 - Use an ordinary task for a design PR reviewed by a person. Configure its
-  reviewer and landing policy in the tracker. Use `(**MANUAL**)` for work
-  the person performs, including release sign-off.
+  reviewer and landing policy in the tracker. Use `(**MANUAL**)` only for
+  work that needs a person, such as release sign-off. Write any step an
+  agent could do as an ordinary task.
 - Put changes to another repository in a linked spec. Run
   `avoozl validate SPEC --json` with the root epic's name, including when
   editing a child, and resolve diagnostics. When opening the
@@ -316,3 +375,37 @@ including event wakes and status retries. Resume with the same cursors.
   Open the spec PR for the team's normal review and merge. Use the
   [task format](../../docs/task-format.md) and the
   [GitHub workflow](../../docs/github-workflow.md) for syntax and policy.
+
+## Add a missing design
+
+When a running epic needs a critical design choice its spec doesn't
+make, draft the design as its own spec and fit it into the running one.
+Tasks that need the design wait for it. Other tasks keep going.
+
+```markdown
+- [ ] `m-work` Build the mapping (**PARALLEL**)
+  - [ ] `m-docs` Document the mapping
+    - The guide shows both variants.
+  - [ ] `m-cache` Cache the mapping
+    - [ ] `m-cache-design` Include the [cache design](cache-design.md)
+    - [ ] `m-cache-impl` Implement the cache
+      - Repeated reads hit the cache.
+```
+
+1. Write the design as a child spec beside the running one, as in
+   **Draft a spec**. Its tasks write and check the design.
+2. In the same spec PR, add an inclusion for the child just above the
+   first task that needs it. An inclusion is a task line with one link
+   to the child and no acceptance bullets. When later tasks don't need
+   the design, group them beside it in a `(**PARALLEL**)` group, as
+   above. Keep every existing task line and acceptance bullet as it is,
+   so active claims and landings stay valid.
+3. Run `avoozl validate ROOT --json` with the root epic's name. Check in
+   `tasks[].requires` that only the tasks needing the design wait on the
+   child's tasks.
+4. Open the spec PR and bring it to the user with the problem, the
+   design and the tasks that will wait. Merging it is the approval.
+   Never merge it yourself.
+5. Avoozl holds a task that now waits on `prerequisites`, but doesn't
+   stop a worker already on it. Tell that worker to stop and keep its
+   branch and PR until the design lands.
