@@ -803,11 +803,11 @@ test("ES3.2: an early assignment lists the landings of its other prerequisites",
  * generate's PR #12 targets design's branch. GitHub lists a PR by its head
  * branch and base, so it binds only through that base.
  */
-function stacked(fact: Partial<PullFact> = {}, over = {}) {
+function stacked(fact: Partial<PullFact> = {}, over = {}, repo = {}) {
   const { c } = setup(),
     hub = new GateForge();
   Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
-  c.policy = early(over);
+  c.policy = early(over, repo);
   const [design] = opened(c, hub, { design: {} });
   runPass(c, true);
   const pr = prOf("generate", 12, fact);
@@ -1319,6 +1319,25 @@ test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stack
     const updates: number[] = [],
       candidates: UpdateCandidate[] = [];
     hub.updateBranch = (_repo, number) => void updates.push(number);
+    // ES4.1, ES8.2: design's row hasn't read moved-design, and then reads a
+    // failed check there, so the hold stays with no update.
+    const wait = (next: string) => {
+      const x = row(runPass(later, true), "generate");
+      assert.equal(x.phase.kind, "early");
+      assert.equal(x.phase.next, `schema landed. ${pr.url} ${next}`);
+      assert.deepEqual(updates, [], `workflow ${workflow}`);
+    };
+    wait(
+      `takes ${branch("design")} at moved-design once design's required checks pass on that head.`,
+    );
+    // ES4.3
+    Object.assign(design, { head: "moved-design", failed: ["test"] });
+    wait(
+      `waits for design's repair of test on ${design.url} before taking ${branch("design")}.`,
+    );
+    // design's checks pass on moved-design. GitHub's merge waits on the gate.
+    hub.gate = true;
+    Object.assign(design, { failed: [], missing: [] });
     for (const _ of [1, 2, 3]) {
       const r = runPass(
         { ...later, onUpdateCandidate: (u) => candidates.push(u) },
@@ -1488,4 +1507,276 @@ test("ES2.5: a lost race for a claim that isn't early frees no early slot", () =
   const x = row(r, "second");
   assert.equal(x.phase.kind, "ready");
   assert.equal(x.phase.next, "Claim on the next bounded pass.");
+});
+
+/**
+ * ES4: design's PR #11 moved to head-design-2, where only its adversarial
+ * lens is pending, and generate's stacked PR #12 doesn't hold that head.
+ * `updates` lists each update-branch call as `<PR> <expected head>`.
+ */
+const adversarial = "avoozl/lens/adversarial";
+function following(fact: Partial<PullFact> = {}, repo = {}) {
+  const s = stacked(
+    {},
+    { lenses: { adversarial: "lenses/adversarial.md" } },
+    { lenses: ["adversarial"], ...repo },
+  );
+  s.hub.files.set("lenses/adversarial.md", "Break the change.\n");
+  Object.assign(s.design, { head: "head-design-2", missing: [adversarial] });
+  Object.assign(s.pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: "head-design-2",
+    mergeable: true,
+    missing: [],
+    ...fact,
+  });
+  const updates: string[] = [];
+  s.hub.updateBranch = (_repo, number, head) =>
+    void updates.push(`${number} ${head}`);
+  return { ...s, updates };
+}
+const takes = (pr: PullFact, at: string) =>
+  `${pr.url} takes ${branch("design")} at ${at} once design's required checks pass on that head.`;
+
+test("ES4.1, ES8.3: a prerequisite head whose checks other than lenses passed gives the stacked PR one update, and the same heads give none", () => {
+  const { c, pr, updates } = following();
+  const read = row(runPass(c, false), "generate");
+  assert.equal(read.phase.kind, "base-update");
+  assert.equal(
+    read.phase.next,
+    `Merge ${branch("design")} at head-design-2 into ${pr.url} on a writing pass.`,
+  );
+  assert.deepEqual(updates, []);
+  for (const _ of [1, 2]) {
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "base-update");
+    assert.equal(
+      x.phase.next,
+      `Requested a merge of ${branch("design")} at head-design-2 into ${pr.url}; required checks rerun on the new head.`,
+    );
+  }
+  assert.deepEqual(updates, ["12 head-generate"]);
+  // GitHub merged design's branch in, so the new head waits as `early`.
+  Object.assign(pr, { head: "updated-12", behind: false, incorporated: true });
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "early");
+  assert.deepEqual(updates, ["12 head-generate"]);
+});
+
+test("ES4.1: a check other than a lens still pending on the prerequisite's head gives no update", () => {
+  const { c, design, pr, updates } = following();
+  design.missing = ["test", adversarial];
+  for (const write of [true, false]) {
+    const x = row(runPass(c, write), "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(x.phase.next, takes(pr, "head-design-2"));
+  }
+  assert.deepEqual(updates, []);
+});
+
+test("ES4.1, ES8.2: a prerequisite branch head that design's row didn't read gives no update", () => {
+  // design's branch moved past the PR head its row read.
+  const { c, pr, updates } = following({ baseHead: "head-design-3" });
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "early");
+  assert.equal(x.phase.next, takes(pr, "head-design-3"));
+  assert.deepEqual(updates, []);
+});
+
+test("ES4.3: a failed check on the prerequisite's head gives no update and no conflict round, and the row waits for its repair", () => {
+  for (const fact of [
+    {},
+    { mergeable: false },
+    { behind: false, incorporated: true },
+  ]) {
+    const { c, design, pr, updates } = following(fact);
+    design.failed = ["test"];
+    const r = runPass(c, true),
+      x = row(r, "generate");
+    assert.equal(x.phase.kind, "early", JSON.stringify(fact));
+    assert.equal(
+      x.phase.next,
+      `${pr.url} waits for design's repair of test on ${design.url}${pr.incorporated ? "" : ` before taking ${branch("design")}`}.`,
+    );
+    assert.deepEqual(updates, []);
+    assert.ok(!r.actions.some((a) => /conflict round/.test(a)), r.actions[0]);
+    const at = c.ledger.read().state.tasks.generate?.attempt;
+    assert.deepEqual(at?.repairs, undefined);
+  }
+});
+
+test("ES4.3: a failed check on the prerequisite's head doesn't stop a remote early run", () => {
+  const { c, hub, design, pr, calls } = remoteStacked();
+  runPass(c, true);
+  Object.assign(design, {
+    head: "head-design-2",
+    missing: [],
+    failed: ["test"],
+  });
+  Object.assign(pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: "head-design-2",
+    mergeable: true,
+    missing: [],
+  });
+  const updates: number[] = [];
+  hub.updateBranch = (_repo, number) => void updates.push(number);
+  calls.length = 0;
+  for (const _ of [1, 2]) {
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.match(x.phase.next, /waits for design's repair of test/);
+  }
+  assert.deepEqual(
+    calls.filter((x) => /^(stop|repair|dispatch) generate/.test(x)),
+    [],
+  );
+  assert.deepEqual(updates, []);
+});
+
+test("ES4.2: a conflict with the prerequisite's branch sends one conflict round, and a push that still conflicts shows conflict", () => {
+  const { c, hub, pr, updates } = following({ mergeable: false });
+  hub.conflictPaths = (_repo, base, head) => {
+    assert.equal(base, "head-design-2");
+    assert.equal(head, pr.head);
+    return ["src/union.ts"];
+  };
+  const first = runPass(c, true);
+  assert.equal(row(first, "generate").phase.kind, "repair");
+  assert.ok(first.actions.includes("Requested a conflict round for generate"));
+  const second = runPass(c, true);
+  assert.equal(row(second, "generate").phase.kind, "repair");
+  assert.ok(!second.actions.some((a) => /conflict round/.test(a)));
+  const repairs = Object.values(
+    c.ledger.read().state.tasks.generate!.attempt!.repairs!,
+  );
+  assert.equal(repairs.length, 1);
+  assert.deepEqual(repairs[0].sources, [
+    {
+      kind: "conflict",
+      name: branch("design"),
+      head: "head-generate",
+      base: "head-design-2",
+      paths: ["src/union.ts"],
+      url: pr.url,
+    },
+  ]);
+  assert.deepEqual(updates, []);
+  // BU4: the worker's push still doesn't merge design's branch cleanly.
+  pr.head = "pushed-12";
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "conflict");
+  assert.ok(
+    x.phase.next.startsWith(
+      `${pr.url} at pushed-12 doesn't merge ${branch("design")} at head-design-2 cleanly. The conflict round's push still doesn't merge cleanly.`,
+    ),
+    x.phase.next,
+  );
+  assert.equal(x.notice, "conflict");
+  assert.deepEqual(updates, []);
+});
+
+test("ES4.4: a stacked head that holds the prerequisite's branch gets its lens review while the prerequisite's checks run", () => {
+  const { c, design, pr } = following({
+    behind: false,
+    incorporated: true,
+    missing: [adversarial],
+  });
+  design.missing = ["test", adversarial];
+  const r = runPass(c, true),
+    x = row(r, "generate");
+  assert.equal(x.phase.kind, "early");
+  assert.equal(x.phase.next, `${pr.url} ${waitsOn(design)}`);
+  const reviews = r.reviews.filter((v) => v.task === "generate");
+  assert.deepEqual(
+    reviews.map((v) => [v.lens, v.pullUrl, v.head]),
+    [["adversarial", pr.url, pr.head]],
+  );
+  assert.ok(!pr.autoMerge);
+});
+
+test("ES4.3: a failed lens on the prerequisite's head gives no update", () => {
+  const { c, design, pr, updates } = following();
+  Object.assign(design, { missing: [], failed: [adversarial] });
+  for (const write of [true, false]) {
+    const x = row(runPass(c, write), "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(
+      x.phase.next,
+      `${pr.url} waits for design's repair of ${adversarial} on ${design.url} before taking ${branch("design")}.`,
+    );
+  }
+  assert.deepEqual(updates, []);
+});
+
+test("ES4.3, ES4.4: a stacked head that holds the prerequisite's branch gets its lens review while the prerequisite's check is failed", () => {
+  const { c, design, pr } = following({
+    behind: false,
+    incorporated: true,
+    missing: [adversarial],
+  });
+  design.failed = ["test"];
+  const r = runPass(c, true),
+    x = row(r, "generate");
+  assert.equal(x.phase.kind, "early");
+  assert.equal(
+    x.phase.next,
+    `${pr.url} waits for design's repair of test on ${design.url}.`,
+  );
+  assert.deepEqual(
+    r.reviews
+      .filter((v) => v.task === "generate")
+      .map((v) => [v.lens, v.pullUrl, v.head]),
+    [["adversarial", pr.url, pr.head]],
+  );
+});
+
+test("ES4.3, ES4.4: a stacked head behind the prerequisite's branch gets its lens review while the prerequisite's check is failed or pending, with no update", () => {
+  for (const [check, next] of [
+    [
+      { failed: ["test"] },
+      (pr: PullFact, design: PullFact) =>
+        `${pr.url} waits for design's repair of test on ${design.url} before taking ${branch("design")}.`,
+    ],
+    [
+      { missing: ["test", adversarial] },
+      (pr: PullFact) => takes(pr, "head-design-2"),
+    ],
+  ] as const) {
+    const { c, design, pr, updates } = following({
+      missing: [adversarial],
+      mergeable: false,
+    });
+    Object.assign(design, check);
+    const r = runPass(c, true),
+      x = row(r, "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(x.phase.next, next(pr, design));
+    assert.deepEqual(
+      r.reviews
+        .filter((v) => v.task === "generate")
+        .map((v) => [v.lens, v.pullUrl, v.head]),
+      [["adversarial", pr.url, "head-generate"]],
+    );
+    assert.deepEqual(updates, []);
+    assert.ok(!r.actions.some((a) => /conflict round/.test(a)));
+  }
+});
+
+test("ES4.1, ES4.3: the prerequisite's avoozl/gate, pending or failed, doesn't hold the update", () => {
+  for (const check of [
+    { missing: ["avoozl/gate", adversarial] },
+    { missing: [adversarial], failed: ["avoozl/gate"] },
+  ]) {
+    const { c, design, updates } = following(
+      {},
+      { checks: ["test", "avoozl/gate"] },
+    );
+    Object.assign(design, check);
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "base-update", JSON.stringify(check));
+    assert.deepEqual(updates, ["12 head-generate"]);
+  }
 });

@@ -748,6 +748,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
         quiet(state.tasks[id]);
       return ready && allowed ? p : undefined;
     }
+    // ES4.1, ES4.3, ES8.2: why stacked PR `p` can't take its prerequisite's
+    // branch head yet, which counts only as the prerequisite's row read it.
+    function follow(early: NonNullable<Assignment["early"]>, p: PullFact) {
+      const prior = rowReads.get(early.task),
+        under = prior?.pull?.head === p.baseHead ? prior?.pull : undefined,
+        lensed = (prior?.dest?.lenses ?? []).map(lensCheck),
+        // As IF4.5 and the branch updater: the gate only mirrors the row.
+        own = (names: string[]) => names.filter((n) => n !== "avoozl/gate"),
+        failing = own(under?.failed ?? []).sort();
+      // ES4.3: a failed check, lenses included, means the prerequisite's
+      // head will change, so the PR waits for that repair.
+      if (failing.length)
+        return `${p.url} waits for ${early.task}'s repair of ${failing.join(", ")} on ${under!.url}${p.incorporated ? "" : ` before taking ${early.branch}`}.`;
+      // ES4.1: the PR takes that head once every required check other than
+      // lenses passed on it.
+      if (
+        !p.incorporated &&
+        (!under || own(under.missing).some((n) => !lensed.includes(n)))
+      )
+        return `${p.url} takes ${early.branch} at ${p.baseHead} once ${early.task}'s required checks pass on that head.`;
+    }
     // ES6.1, §D7: no pass turns on a stacked PR's auto-merge, and a writing
     // pass turns off the auto-merge a person turned on, on any row.
     function unarm(p: PullFact | null) {
@@ -996,6 +1017,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ) {
         // ES3.4, ES6.1: a stacked PR takes its prerequisite's branch, and
         // holds no line on the destination base.
+        // ES4.1, ES4.3: the hold stays until the prerequisite's row passed
+        // its checks on the branch head the update would take.
+        const waiting = at.assignment.early && follow(at.assignment.early, p);
+        if (waiting) {
+          // ES4.3: the row stays `early` while only the update waits.
+          row("early", driver, `${list} landed. ${waiting}`, p.head);
+          return true;
+        }
         const workflow =
             !at.assignment.early &&
             workflowUpdates(policy, dest, at.published?.repo),
@@ -2517,16 +2546,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         // ES3.5, ES6.1, ES6.3: a stacked PR waits for its prerequisite's
         // landing, and no pass lands it or arms it.
-        if (a.early) {
-          row(
-            "early",
-            driver,
-            `${pull.url} targets ${a.early.branch}. It lands after ${a.early.task}'s ${a.early.url} lands on ${dest.base}.`,
-            pull.head,
-          );
-          continue;
-        }
-        if (!pull.incorporated) {
+        const early = a.early,
+          stacked = (next?: string) =>
+            row(
+              "early",
+              driver,
+              next ??
+                `${pull.url} targets ${early!.branch}. It lands after ${early!.task}'s ${early!.url} lands on ${dest.base}.`,
+              pull.head,
+            );
+        // ES4.1, ES4.3, ES4.4, §D5: while the prerequisite's head can't be
+        // taken, only the update waits. Every stacked head gets its lens
+        // reviews below, and its worker keeps building.
+        const waiting = early && follow(early, pull);
+        if (!pull.incorporated && !waiting) {
           const base = pull.baseHead;
           // BU2: a base that doesn't merge cleanly goes to the task's worker
           // at once, as one conflict repair per pair of PR head and base head.
@@ -2573,15 +2606,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
               row(
                 "conflict",
                 driver,
-                `${pull.url} at ${pull.head} doesn't merge ${dest.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
+                `${pull.url} at ${pull.head} doesn't merge ${into.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
                 pull.head,
               );
               continue;
             }
             if (!round && canWrite) {
+              // ES4.2: a stacked PR's conflict is with the prerequisite's branch.
               const source: RepairSource = {
                 kind: "conflict",
-                name: dest.base,
+                name: into.base,
                 head: pull.head,
                 base,
                 paths: hub.conflictPaths(repository, base, pull.head),
@@ -2645,7 +2679,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             // BU7: an armed PR stays armed through GitHub's update, whose
             // only new commit merges the base; the rules hold it for checks.
             keep = !!at.armed && !pull.draft && armable();
-            mergeBase(dest, pull, at, workflow && pull.mergeable !== false);
+            // ES4.1: a stacked PR takes its prerequisite's branch.
+            mergeBase(into, pull, at, workflow && pull.mergeable !== false);
             continue;
           }
           row(
@@ -2706,6 +2741,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 }
               }
             }
+          // ES4.4: a stacked head gets its lens reviews, and holds no line.
+          if (early) {
+            stacked(waiting || undefined);
+            continue;
+          }
           // BU6, BU8: a head that waits only on checks holds its line, and
           // GitHub merges it once they pass when the rules cover the policy.
           let armed: boolean | "off" = false;
@@ -2729,6 +2769,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.head,
             pull.queueAt ?? pull.startAt ?? undefined,
           );
+          continue;
+        }
+        if (early) {
+          stacked(waiting || undefined);
           continue;
         }
         if (pull.changes || !pull.reviewed || pull.draft) {
