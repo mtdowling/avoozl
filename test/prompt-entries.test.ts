@@ -59,7 +59,11 @@ const pair = {
 };
 
 /** A remote worker that accepts every request, with each file read logged. */
-function remote(prompts: Record<string, string | null> = all, spec = folder) {
+function remote(
+  prompts: Record<string, string | null> = all,
+  spec = folder,
+  reply: (operation: string) => "accepted" | "not-started" = () => "accepted",
+) {
   const { c, hub } = setup(spec);
   c.policy = hooked(prompts);
   delete c.session;
@@ -74,7 +78,7 @@ function remote(prompts: Record<string, string | null> = all, spec = folder) {
   c.worker = {
     call(operation, assignment) {
       calls.push({ operation, assignment: structuredClone(assignment) });
-      return { state: "accepted", id: "run-1" };
+      return { state: reply(operation), id: `run-${calls.length}` };
     },
   };
   return { c, hub, calls, reads };
@@ -266,4 +270,90 @@ test("PH2.2, §D6: lens briefs load through the same loader and keep their error
     row.phase.next,
     "Add the brief review/gone.md for lens correctness.",
   );
+});
+
+/** A local claim on `design`, with every hook. */
+function local() {
+  const { c, hub } = setup();
+  c.policy = hooked(all);
+  for (const [path, text] of Object.entries(texts)) hub.files.set(path, text);
+  runPass(c, true);
+  return { c, hub };
+}
+const prompts = (r: ReturnType<typeof runPass>) =>
+  r.assignments.filter((a) => a.task === "design").map((a) => a.prompt);
+
+test("PH3.3: a local claim's repair in assignments selects its round's events and not start", () => {
+  const failed = local();
+  const check: RepairSource = {
+    kind: "check",
+    name: "test",
+    head: "head-design",
+    url: `https://github.com/${slug}/actions/runs/1`,
+  };
+  failed.hub.pulls.set(
+    branch("design"),
+    pull("design", { failed: ["test"], sources: [check] }),
+  );
+  assert.deepEqual(prompts(runPass(failed.c, true)), [
+    "Fix the check, not the test.",
+  ]);
+  const conflict = local();
+  conflict.hub.conflictPaths = () => ["docs/guide.md"];
+  conflict.hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      incorporated: false,
+      behind: true,
+      baseHead: "moved-base",
+      mergeable: false,
+      pending: [],
+    }),
+  );
+  const report = runPass(conflict.c, true);
+  assert.equal(report.rows[0].phase.kind, "repair");
+  assert.deepEqual(prompts(report), ["Keep both sides' tests."]);
+});
+
+test("PH3.2: a replaced run's dispatch selects start and its round's events", () => {
+  let gone = false;
+  const { c, hub, calls } = remote(all, folder, (operation) =>
+    gone && operation === "repair" ? "not-started" : "accepted",
+  );
+  runPass(c, true);
+  hub.pulls.set(branch("design"), pull("design", { missing: ["test"] }));
+  runPass(c, true);
+  gone = true;
+  calls.length = 0;
+  hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  runPass(c, true);
+  assert.equal(
+    ofTask(calls, "repair")[0].assignment.prompt,
+    "Reply on the steering comment.",
+  );
+  assert.equal(
+    ofTask(calls, "dispatch")[0].assignment.prompt,
+    "Start from the fixtures.\n\nReply on the steering comment.",
+  );
+});
+
+test("PH3.2, §D2: a resumed attempt's dispatch or local entry selects start", () => {
+  for (const where of ["remote", "local"]) {
+    const { c, hub, calls } =
+      where === "remote" ? remote() : { ...local(), calls: [] as Call[] };
+    if (where === "remote") runPass(c, true);
+    hub.pulls.set(branch("design"), pull("design", { missing: ["test"] }));
+    runPass(c, true);
+    hub.command(1, "/avoozl stop design", "alice");
+    runPass(c, true);
+    hub.command(1, "/avoozl resume design", "alice");
+    calls.length = 0;
+    const report = runPass(c, true);
+    assert.ok(report.actions.includes("Restarted design"), where);
+    const [sent] =
+      where === "remote"
+        ? ofTask(calls, "dispatch").map((x) => x.assignment)
+        : report.assignments;
+    assert.equal(sent.prompt, "Start from the fixtures.", where);
+  }
 });
