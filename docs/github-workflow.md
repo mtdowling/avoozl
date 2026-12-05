@@ -35,11 +35,12 @@ independent check. Use the exact check name or status context that CI
 reports on the PR head. `reviews` defaults to 1 and `landing` to `human`.
 `method` names how task PRs land, as `merge`, `squash` or `rebase`, and
 defaults to `merge`. Choose one the repository's merge settings allow.
-`lenses` adds agent reviews as required checks, described in
+`lenses` adds agent reviews as required checks, and `reviewRounds` caps
+the review rounds a task gets, both described in
 [Review with lenses](#review-with-lenses).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
-`reviewRoles`, `landing` and `earlyStart` by task ID. `earlyStart` lets
+`reviewRoles`, `landing`, `earlyStart` and `reviewRounds` by task ID. `earlyStart` lets
 a task [start early](#start-a-task-early) on its prerequisite's PR. The
 SDK example requires a human merge for the design and permits automatic
 implementation merges. See the
@@ -107,13 +108,43 @@ then, so the label means only one thing.
    destination. Assign the spec issue to choose which logins drive it.
    `--mine` limits a laptop session to specs whose issue is assigned to
    its login. From the tracker, `--destination OWNER/SDK` limits pickup to
-   one destination.
+   one destination. `--only TASK`, repeatable, limits a laptop pass to
+   those leaves, as described in
+   [Advance selected tasks](#advance-selected-tasks).
 4. Each pass claims up to `maxClaims` new tasks (default 4). It favors work
    that unblocks more open tasks, then longer dependency chains, then file
    order. The assignment includes the task, approval, criteria, destination,
    expanded `branch`, claim `generation` and verified prerequisite commits.
    A second session can take a different ready task while the first
    continues working.
+
+### Advance selected tasks
+
+A laptop session that follows one change names its leaves with `--only`.
+
+```sh
+avoozl advance release-tools --session local-drive \
+  --only linux-package --land linux-package
+```
+
+Each `--only` names a leaf task ID in the form `avoozl validate` reports.
+An unknown ID, a group ID, `--only` with `--runner` or `--only` without a
+spec name fails before the pass writes anything. The pass still reads the
+whole epic's prerequisites and claims. Only a selected leaf gets a claim,
+an early start, an assignment, a repair or conflict round, a lens review
+entry, a base update, auto-merge or a merge. A selected leaf that isn't
+ready and can't [start early](#start-a-task-early) keeps its
+`prerequisites` row, which names the tasks it waits on.
+
+Every other task still gets the actions that hold or stop work. The pass
+records commands, sends `stop` requests and holds, releases claims, turns
+off auto-merge on PRs it doesn't land, and writes the state comment and
+checklist. An unselected row reads "Select TASK with --only to advance
+it."
+
+`--only` authorizes no landing. A selected leaf lands only when `--land`
+names it or is `'*'`. With `--only`, `--land '*'` merges no final
+integration or progress PR. A pass without `--only` advances every task.
 
 ## Track work on the spec issue
 
@@ -614,9 +645,9 @@ For a coordinated release, use `repositories.<key>.base` as each SDK's
 integration branch and `integrations.<key>.base` as its final branch. Once
 implementation lands, `advance` freezes the participating integration
 heads and opens a final PR for each destination. Avoozl verifies each
-merge against those commits. In a laptop session, `--land '*'` also
-authorizes eligible automatic final merges. `--land TASK` applies only
-to that task's PR. Set `publicationTask` to the ID of a final manual
+merge against those commits. In a laptop session, `--land '*'` without
+`--only` also authorizes eligible automatic final merges. `--land TASK`
+applies only to that task's PR. Set `publicationTask` to the ID of a final manual
 leaf so sign-off must follow all verified integrations. The release
 owner then publishes the SDK.
 
@@ -639,8 +670,10 @@ head. It waits while a required check on that head is pending, and it
 requests one update for each pair of PR head and base head. No pass
 rebases or force pushes a task branch. The row shows `base-update` until
 the new head appears. The new head needs the destination's checks, reviews
-and lenses again before it lands. A squash landing leaves the update's
-merge commit off `main`. An adopted PR with no session gets no update, and
+and lenses again before it lands. A lens approval carries to the new head
+when the update only merged the base cleanly, as
+[Review with lenses](#review-with-lenses) describes. A squash landing
+leaves the update's merge commit off `main`. An adopted PR with no session gets no update, and
 its row names the PR author.
 
 A pass updates one behind PR for each base at a time, the first in landing
@@ -1000,7 +1033,23 @@ status is 30 minutes old. Each entry has these fields.
   status time `at`. A pending status isn't listed, and a PR's first lens
   review has an empty list. A pass reads the history from the lens
   statuses on the PR's commits, writes nothing and stores nothing, and
-  the history doesn't change the entry `id`.
+  the history doesn't change the entry `id`. A carried verdict also has
+  `carried`, the head whose review it carries.
+
+A lens approval carries to a new head that only merged the base. When
+the lens's newest verdict on the PR is `success`, a writing pass compares
+both heads with the base head through GitHub's compare API. The approval
+carries when the new head keeps every commit of the reviewed head, every
+commit it adds is a merge, no conflict round started from the reviewed
+head or those merges, neither compare is cut short, and both list the same
+files with the same patches, ignoring hunk line numbers. The pass then
+posts `success` for the lens on the new head, linked to the earlier review,
+with the description `Carried from <head>: only clean base merges since.`
+naming the head that was reviewed. No review entry is returned for it, and
+it isn't a new review round. Any other new head, a `changes` verdict, or a
+compare that can't show the whole change gets a fresh review as before.
+The other required checks still run on the new head, and the lens carries
+only once they pass.
 
 ```json
 {
@@ -1019,8 +1068,11 @@ The history is context only. The reviewer reads the earlier reviews and
 the diff from the newest earlier head, and reports a finding that is still
 present as a current finding. It still reviews the whole head against the
 brief and every acceptance line, and doesn't approve a head only because
-the earlier findings look fixed. Avoozl tracks no findings, so the PR, its
-checks and its reviews stay the only record.
+the earlier findings look fixed. On a head with earlier verdicts, it fails
+the head only on an earlier finding still present, a real finding in code
+changed since the newest earlier head, or an acceptance line still unmet.
+It lists any other new finding under **Minor**. Avoozl tracks no findings,
+so the PR, its checks and its reviews stay the only record.
 
 The reviewer reports through `avoozl review`. `--start` sets the lens
 status to `pending`. `--verdict` posts the body file as a comment review on
@@ -1043,6 +1095,58 @@ reviewer's independence. A team that needs proof keeps a human review in
 `reviews`. A team that runs a review agent in CI can list that job under
 `checks` instead.
 
+### Cap review rounds
+
+`reviewRounds` on a destination or `tasks.<id>` caps the review rounds a
+task's worker gets. It defaults to 3, and `0` turns the cap off.
+
+```json
+{
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "lenses": [
+        "adversarial"
+      ],
+      "reviewRounds": 3
+    }
+  }
+}
+```
+
+A review round is a repair round whose feedback holds a failed lens or a
+person's requested changes. Rounds for failed CI checks alone, conflict
+rounds and steer-only rounds don't count. The count covers every head and
+PR of the task's attempt, so a new head doesn't reset it. Each new failed
+lens verdict gets its own round until the cap.
+
+Once the task has used its rounds, a pass sends no further round for a
+failed lens or requested changes. The task's row is `review-cap`, owned by
+the driver, with the unmet findings in `feedback` and a notice.
+`avoozl/gate` stays pending on that head and the pass turns off the PR's
+auto-merge. The driver rules on it:
+
+- Post a [`steer`](#steer-a-task-by-comment) on the PR for one more
+  round. The round carries the findings and the steer, and counts, so the
+  next failed head holds again.
+- Accept a failed lens verdict as is. The command posts the ruling as a
+  comment review and sets the lens status to `success`, linked to it. It
+  refuses a head whose lens status isn't `failure`.
+
+  ```sh
+  avoozl review union-generator --lens adversarial --head "$HEAD" \
+    --verdict accept --body ruling.md
+  ```
+
+- Split the leftover findings into a task in a spec PR, then accept.
+- Drop the task by removing it from its spec.
+
+A person's requested changes clear only through that person's review.
+
 ## Recover a stalled epic
 
 Run `avoozl status SPEC --json`. Each task row has a phase, owner, next
@@ -1063,7 +1167,9 @@ issue as blockers appear or clear.
 - `repair` gives the worker the failed check or change request on the
   existing PR. Each entry in `feedback` names the check or reviewer, links
   to GitHub and identifies the affected commit. When the same check fails
-  on a later head, `repair-failed` gives the owner both SHAs. After the
+  on a later head, `repair-failed` gives the owner both SHAs. A failed
+  lens instead gets a new round per verdict until
+  [the cap](#cap-review-rounds), where the row is `review-cap`. After the
   worker pushes a fix for a review, `human-review` names the reviewer who
   requested it. A new change request goes back to the same worker.
 - For `human-review`, `human-merge`, `human-host` or `manual`, ask the

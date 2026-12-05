@@ -23,6 +23,12 @@ import {
 import type { LensVerdict } from "./state.ts";
 /** GP1.1: the gate's commit status context, as `GATE` in gate.ts. */
 const GATE = "avoozl/gate";
+/** BU10.3: a carried lens status's description, naming the reviewed head. */
+export const carriedText = (head: string) =>
+  `Carried from ${head}: only clean base merges since.`;
+/** BU10.4: the reviewed head a lens status description says it carries. */
+export const carriedFrom = (text?: string | null) =>
+  /^Carried from (\S+):/.exec(text ?? "")?.[1];
 interface Commit {
   sha: string;
   message: string;
@@ -1117,6 +1123,7 @@ export class GitHub extends GitHubApi {
         state: string;
         created_at: string;
         target_url?: string | null;
+        description?: string | null;
         creator?: { login: string } | null;
       }>(`${path}/commits/${sha}/statuses`).find(
         (s) =>
@@ -1125,15 +1132,74 @@ export class GitHub extends GitHubApi {
             ("creator" in source &&
               s.creator?.login.toLowerCase() === source.creator)),
       );
+      const carried = carriedFrom(s?.description);
       if ((s?.state === "success" || s?.state === "failure") && s.target_url)
         previous.push({
           head: sha,
           state: s.state,
           reviewUrl: s.target_url,
           at: s.created_at,
+          ...(carried ? { carried } : {}),
         });
     }
     return previous;
+  }
+  /**
+   * BU10.2: whether `to` holds exactly the change `from` held, measured
+   * against the base head `base`, when every commit `to` adds merges.
+   * `to` must keep every commit of `from`, so a force-moved head fails,
+   * and no head in `resolved` (one a conflict round started from) may sit
+   * in between. Each side's files and patches, with hunk line numbers
+   * dropped, must match. A compare that lists fewer commits or files than
+   * the PR has fails.
+   */
+  sameChange(
+    repo: string,
+    base: string,
+    from: string,
+    to: string,
+    resolved: Set<string>,
+  ) {
+    const read = (head: string) =>
+      this.api<{
+        total_commits: number;
+        commits: { sha: string; parents: { sha: string }[] }[];
+        files?: {
+          filename: string;
+          previous_filename?: string;
+          status: string;
+          changes: number;
+          patch?: string;
+        }[];
+      }>(`repos/${repo}/compare/${base}...${head}`);
+    const a = read(from),
+      b = read(to),
+      kept = new Set(a.commits.map((c) => c.sha)),
+      now = new Set(b.commits.map((c) => c.sha)),
+      added = b.commits.filter((c) => !kept.has(c.sha));
+    const whole = (c: typeof a) =>
+      c.commits.length === c.total_commits &&
+      (c.files ?? []).length < 300 &&
+      (c.files ?? []).every((f) => f.patch !== undefined || !f.changes);
+    const patch = (c: typeof a) =>
+      JSON.stringify(
+        (c.files ?? [])
+          .map((f) => [
+            f.filename,
+            f.previous_filename ?? "",
+            f.status,
+            (f.patch ?? "").replace(/^@@ [^\n]*@@/gm, "@@"),
+          ])
+          .sort(),
+      );
+    return (
+      whole(a) &&
+      whole(b) &&
+      [...kept].every((sha) => now.has(sha)) &&
+      added.every((c) => c.parents.length > 1 && !resolved.has(c.sha)) &&
+      !resolved.has(from) &&
+      patch(a) === patch(b)
+    );
   }
   /** GP7.4: the state of the newest `avoozl/gate` status on `head`, or null. */
   gateStatus(repo: string, head: string) {

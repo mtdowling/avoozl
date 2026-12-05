@@ -30,6 +30,7 @@ import { migrate } from "./migrate.ts";
 import { removedNotice, removedTasks, settleRemoved } from "./removed.ts";
 import { ensureSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
+  carriedText,
   GitHubHttpError,
   SetupNeeded,
   type GitHub,
@@ -38,7 +39,13 @@ import {
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
-import { type Destination, type Policy, lensCheck, target } from "./policy.ts";
+import {
+  type Destination,
+  type Policy,
+  defaultReviewRounds,
+  lensCheck,
+  target,
+} from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -97,6 +104,8 @@ export interface Context {
   destination?: string;
   mine?: boolean;
   land?: string;
+  /** DR1: the leaf task IDs a pass advances; every task when unset. */
+  only?: string[];
   edits?: (ids: Set<string>) => Edit[];
   onUpdateCandidate?: (candidate: UpdateCandidate) => void;
 }
@@ -179,6 +188,16 @@ function conflictBrief(s: RepairSource, branch: string) {
 // reads the input on GitHub.
 const steerLine = (s: RepairSource) =>
   `Steering from ${s.name} at ${s.head} (${s.url}): push a change for it, or reply on that comment's thread saying why you made none`;
+// RL4.2: a lens verdict or a person's requested changes. CI checks,
+// conflicts and steers alone are mechanical or the owner's own input.
+const lensFailure = (name: string) => name.startsWith(lensCheck(""));
+const reviewSource = (s: RepairSource) =>
+  s.kind === "review" || (s.kind === "check" && lensFailure(s.name));
+/** RL4.2: the review rounds an attempt sent, across every head and PR. */
+const reviewRounds = (at: Attempt) =>
+  Object.values(at.repairs ?? {}).filter(
+    (r) => r.sent !== false && !!r.sources?.some(reviewSource),
+  ).length;
 /** CS6.1: an attempt's last round that carries a steer. */
 const lastSteer = (at?: Attempt) =>
   Object.values(at?.repairs ?? {})
@@ -227,11 +246,13 @@ function updateBase(
 /**
  * A destination with the fields a claim may change under: GP4.2's check
  * sources, read from the policy on each pass, and ES1.1's `earlyStart`,
- * which only decides when a claim starts.
+ * which only decides when a claim starts. RL4.1's `reviewRounds` is also
+ * read from the policy on each pass.
  */
 function verifiedBy({
   checkSources: _sources,
   earlyStart: _early,
+  reviewRounds: _rounds,
   ...rest
 }: Destination) {
   return JSON.stringify(rest);
@@ -276,6 +297,15 @@ export function runPass(c: Context, write: boolean): Report {
     diagnostics: c.plan.diagnostics,
     retired: [],
   };
+  // DR1.1: a selection names leaves of this epic, checked before any write.
+  const leaves = new Set(
+      c.plan.tasks.filter((t) => !t.linked).map((t) => t.id),
+    ),
+    unknown = (c.only ?? []).filter((id) => !leaves.has(id));
+  if (unknown.length)
+    throw Error(
+      `--only names no leaf task of ${c.plan.name}: ${unknown.join(", ")}.`,
+    );
   try {
     return advance(c, write, report);
   } catch (e) {
@@ -301,6 +331,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (write) authorize(c);
   const { hub, policy, plan, repo, now } = c;
   const driver = policy.runner || "repository writer";
+  // DR1.4: a selection authorizes no final integration or progress merge.
+  const finals = (!c.session || c.land === "*") && !c.only;
   let snap: Snapshot = c.ledger.read(),
     state: Journal = structuredClone(snap.state);
   const read = snap;
@@ -518,7 +550,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       done,
       Boolean(canWrite && issue && active(issue)),
       flush,
-      !c.session || c.land === "*",
+      finals,
     );
     return report.integrations.every((i) => i.state === "merged");
   }
@@ -617,6 +649,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       observed: PullFact | null = null,
       landsAt: Destination | undefined,
       stuck: ((p: PullFact) => string | undefined) | undefined;
+    // DR1.2, DR1.3: an unselected task still holds and stops, but this pass
+    // claims, dispatches, repairs, reviews, updates and lands none of it.
+    const chosen = !c.only || c.only.includes(t.id),
+      skip = `Select ${t.id} with --only to advance it.`;
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
@@ -852,6 +888,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function startEarly(dest: Destination) {
       const on = earlyOn(dest);
       if (!on) row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+      else if (!chosen) row("ready", driver, skip);
       // ES1.3, ES2.5: an early start waits for room under both caps. It
       // claims nothing here, so it takes no claim from a ready task.
       else if (claims >= policy.maxClaims || early >= policy.earlyClaims)
@@ -1126,6 +1163,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           return true;
         }
         if (!ready) return unready();
+        if (!chosen) {
+          row("prerequisites", driver, `${list}. ${skip}`, p.head);
+          return true;
+        }
         const workflow =
             !at.assignment.early &&
             workflowUpdates(policy, dest, at.published?.repo),
@@ -1740,8 +1781,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        if (!canWrite) {
-          row("ready", driver, `Adopt ${p.url} on a writing pass.`);
+        if (!canWrite || !chosen) {
+          row(
+            "ready",
+            driver,
+            chosen ? `Adopt ${p.url} on a writing pass.` : skip,
+          );
           continue;
         }
         attempt = {
@@ -1859,6 +1904,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
             dest.repository,
             "A writer in the destination repository can claim this task.",
           );
+          continue;
+        }
+        if (!chosen) {
+          row("ready", driver, skip, undefined, rec.ready);
           continue;
         }
         if (claims >= policy.maxClaims) {
@@ -2246,6 +2295,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
+        if (!chosen) {
+          // DR1.3: the PR's commands still count while the restart waits.
+          observed = hub.observe(
+            into,
+            attempt.rebuild ?? a.branch,
+            a.start,
+            attempt.published,
+          );
+          const head = observed?.open ? observed.head : undefined;
+          if (observed?.open) {
+            pullUrl = observed.url;
+            pullCommands(rec, dest.repository, observed);
+          }
+          if (!halt(head)) row("ready", driver, skip, head);
+          continue;
+        }
         authorized();
         Object.assign(a, {
           attempt: attemptId(),
@@ -2429,7 +2494,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !a.early &&
         workflowUpdates(policy, dest, attempt.published?.repo);
       const considerUpdate = (p: PullFact) => {
-        if (!workflow || !c.onUpdateCandidate) return;
+        if (!workflow || !c.onUpdateCandidate || !chosen) return;
         const candidate = updateCandidate(dest, p, false);
         if (
           candidate &&
@@ -2529,7 +2594,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         unarm(pull);
         const at = attempt,
           line = `${repository}:${dest.base}`.toLowerCase(),
+          // DR1.4: only a selected leaf lands, and only as `--land` allows.
           landable =
+            chosen &&
             dest.landing !== "human" &&
             !(adopted && !lands) &&
             !(
@@ -2688,8 +2755,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
           if (steers.length) feedback = [...(feedback ?? []), ...steers];
           // A round keeps the key of what GitHub reported, so a later pass on
           // the same head doesn't send those findings again. CS5.5: a round of
-          // only steers has a key no later finding repeats.
-          const key = hash(reported || finding),
+          // only steers has a key no later finding repeats. RL4.3: a failed
+          // lens keys on its review link, so each new verdict is its own round.
+          // shortcut: a lens round open when this keying shipped is sent once
+          // more on its head; drop this note once no such round remains.
+          const lensLinks = (feedback ?? []).flatMap((s) =>
+              s.kind === "check" && lensFailure(s.name) ? [s.url] : [],
+            ),
+            key = hash([reported || finding, ...lensLinks].join(" ")),
             old =
               attempt.repairs?.[key] ??
               (attempt.repair?.key === key ? attempt.repair : undefined);
@@ -2700,6 +2773,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 repair.sources?.some(
                   (source) =>
                     source.kind === "check" &&
+                    !lensFailure(source.name) &&
                     pull.failed.includes(source.name),
                 ),
             ) ?? (old && old.head !== pull.head ? old : undefined);
@@ -2710,6 +2784,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
               `${finding} on ${repeat.head} and ${pull.head}. Inspect ${pull.url}.`,
               pull.head,
             );
+            continue;
+          }
+          // RL4.3-RL4.5: past the cap no review round goes to the worker. The
+          // PR holds with the unmet findings until the driver steers one more
+          // round, accepts the lens verdict, or splits or drops the work.
+          const cap = dest.reviewRounds ?? defaultReviewRounds,
+            used = reviewRounds(attempt);
+          if (
+            !old &&
+            !steers.length &&
+            cap > 0 &&
+            used >= cap &&
+            (pull.failed.some(lensFailure) ||
+              actionable.length ||
+              (pull.changes && !reviews.length))
+          ) {
+            row(
+              "review-cap",
+              driver,
+              `${reported}. ${pull.url} used ${used} of ${cap} review rounds, so no round goes to its worker. Rule on it: post \`/avoozl steer ${t.id}\` on the PR for one more round, accept a lens verdict with \`avoozl review ${t.id} --lens ID --head ${pull.head} --verdict accept --body FILE\`, or split the rest into a spec task or drop it.`,
+              pull.head,
+            );
+            continue;
+          }
+          if (!chosen) {
+            row("repair", holder, `${finding}. ${skip}`, pull.head);
             continue;
           }
           let current = old ?? attempt.repair;
@@ -2806,6 +2906,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // reviews below, and its worker keeps building.
         const waiting = early && follow(early, pull);
         if (!pull.incorporated && !waiting) {
+          if (!chosen) {
+            row(
+              "base-update",
+              driver,
+              `${pull.url} needs ${into.base}. ${skip}`,
+              pull.head,
+            );
+            continue;
+          }
           const base = pull.baseHead;
           // BU2: a base that doesn't merge cleanly goes to the task's worker
           // at once, as one conflict repair per pair of PR head and base head.
@@ -2954,13 +3063,60 @@ function advance(c: Context, write: boolean, report: Report): Report {
           const lenses = new Map(
             (dest.lenses ?? []).map((id) => [lensCheck(id), id]),
           );
-          if (!pull.draft && pull.missing.every((name) => lenses.has(name)))
+          if (
+            chosen &&
+            !pull.draft &&
+            pull.missing.every((name) => lenses.has(name))
+          )
             for (const name of pull.missing) {
               const since = pull.pendingSince?.[name];
               if (since && minutes(since, now) < 30) continue;
               const lens = lenses.get(name)!,
                 session =
-                  attempt.host === "local" ? attempt.session : attempt.run;
+                  attempt.host === "local" ? attempt.session : attempt.run,
+                previous = c.hub.lensHistory(
+                  dest,
+                  pull.number,
+                  lens,
+                  pull.head,
+                );
+              // BU10: an approval carries over clean merges of the base, as
+              // a status on the new head, and no review starts.
+              const last = previous[0];
+              if (
+                last?.state === "success" &&
+                pull.baseHead &&
+                c.hub.sameChange(
+                  repository,
+                  pull.baseHead,
+                  last.head,
+                  pull.head,
+                  new Set(
+                    Object.values(attempt.repairs ?? {}).flatMap((r) =>
+                      (r.sources ?? []).flatMap((s) =>
+                        s.kind === "conflict" ? [s.head] : [],
+                      ),
+                    ),
+                  ),
+                )
+              ) {
+                if (canWrite) {
+                  c.hub.api(
+                    `repos/${repository}/statuses/${pull.head}`,
+                    "POST",
+                    {
+                      state: "success",
+                      context: name,
+                      target_url: last.reviewUrl,
+                      description: carriedText(last.carried ?? last.head),
+                    },
+                  );
+                  report.actions.push(
+                    `Carried ${lens} approval for ${t.id} from ${last.carried ?? last.head}`,
+                  );
+                }
+                continue;
+              }
               // RL2.5: a revised title or acceptance gets a fresh review.
               const text = hash([t.title, ...t.acceptance].join("\n"));
               const review: LensReview = {
@@ -2975,7 +3131,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 head: pull.head,
                 // LH1.5: the history stays out of the ID, so a sent request
                 // isn't sent again.
-                previous: c.hub.lensHistory(dest, pull.number, lens, pull.head),
+                previous,
                 writer: {
                   ...(attempt.actor ? { login: attempt.actor } : {}),
                   ...(session ? { session } : {}),
@@ -3079,7 +3235,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           row(
             "human-merge",
             attempt.actor || driver,
-            `Merge ${pull.url}.`,
+            chosen ? `Merge ${pull.url}.` : skip,
             pull.head,
           );
           continue;
@@ -3172,7 +3328,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const openPR = `Push the claim branch and open its PR${a.early ? ` into ${a.early.branch}` : ""}.`;
       if (attempt.host === "local") {
         let round: Repair | undefined;
-        if (canWrite && owns(c, attempt)) {
+        if (canWrite && chosen && owns(c, attempt)) {
           authorized();
           if (rec.steers?.length) round = steerRound(branchHead());
           if (!attempt.ack) {
@@ -3191,7 +3347,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("running", holder, openPR, undefined, attempt.ack);
         continue;
       }
-      if (!attempt.ack && attempt.host === "remote" && c.worker && canWrite) {
+      if (
+        !attempt.ack &&
+        attempt.host === "remote" &&
+        c.worker &&
+        canWrite &&
+        chosen
+      ) {
         let submit = !attempt.requested;
         if (attempt.requested) {
           const result = hear(c.worker.call("lookup", a, attempt.run));
@@ -3245,6 +3407,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // CS5.2: a running worker gets waiting steers at once on its branch head.
       if (
         canWrite &&
+        chosen &&
         c.worker &&
         controlsAttempt &&
         attempt.ack &&
@@ -3355,8 +3518,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const shown = report.rows.at(-1),
         head = observed?.open ? observed.head : undefined,
         seen = at?.gate;
+      // DR1.2: an unselected row may differ from the gate's on purpose.
       if (
         canWrite &&
+        chosen &&
         at &&
         head &&
         landsAt &&
@@ -3431,7 +3596,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       flush,
       tracker && {
         dest: tracker,
-        auto: !c.session || c.land === "*",
+        auto: finals,
         // BU8: the progress PR comes last in its line.
         ahead: lines.get(`${repo}:${policy.specsBranch}`.toLowerCase()),
         cover: () => covered(hub, tracker, rules),
