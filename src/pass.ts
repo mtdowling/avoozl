@@ -797,8 +797,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         (round && !round.closed && round.head === p?.head)
       )
         return { why: "a steer waits for it" };
-      if (p && p.url !== e.url)
-        return { why: `${p.url} rebuilds it`, rebuild: true };
+      if (p && p.url !== e.url) return { why: `${p.url} rebuilds it` };
       // ES7.5: only a closed PR with no rebuild needs a person.
       if (p && !p.open && !p.merged)
         return { why: "it closed unmerged", notice: true };
@@ -983,9 +982,26 @@ function advance(c: Context, write: boolean, report: Report): Report {
         return;
       }
       if (observed?.open) pullCommands(rec, dest.repository, observed);
-      // IF1.3: the hold rides on the state comment, changed only with its tasks.
-      if (canWrite && rec.held?.tasks.join() !== holding.join()) {
-        rec.held = { ...rec.held, tasks: holding, at: rec.held?.at ?? now };
+      // ES7.4: GitHub closed the stacked PR because the prerequisite's
+      // branch went, which a person's close doesn't do. An open PR needs
+      // no ref read.
+      const gone =
+        !!a.early &&
+        !!observed &&
+        !observed.open &&
+        !hub.ref(dest.repository, a.early.branch);
+      // IF1.3: the hold rides on the state comment, changed only with its
+      // tasks, or when it first sees that close.
+      if (
+        canWrite &&
+        (rec.held?.tasks.join() !== holding.join() || (gone && !rec.held?.gone))
+      ) {
+        rec.held = {
+          ...rec.held,
+          tasks: holding,
+          at: rec.held?.at ?? now,
+          ...(gone && !rec.held?.gone && { gone: now }),
+        };
         flush();
       }
       // IF2.1, IF2.5: one stop per hold, to a run this pass controls.
@@ -1133,10 +1149,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // branch went is reopened once that branch and its PR are back.
       const e = at.assignment.early,
         edit =
-          back && e && p && !p.merged
+          back && e && p
             ? p.open && back.branch !== e.branch
               ? { base: back.branch }
-              : !p.open && back.branch === e.branch
+              : !p.open && rec.held!.gone && back.branch === e.branch
                 ? { state: "open" }
                 : undefined
             : undefined;
@@ -1368,9 +1384,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // ES7.1: until that prerequisite falls back.
       const on = attempt?.assignment.early;
       let fell = on && waits.includes(on.task) ? fellBack(on) : undefined;
-      // ES7.3: a held task whose prerequisite's rebuild can carry an early
-      // start ends its hold below, on that rebuild.
-      if (fell?.rebuild && rec.held && earlyOn(dest, true)) fell = undefined;
+      // ES7.3: a held task whose prerequisite can carry an early start
+      // again, on a rebuild too, ends its hold below. Every other fall back
+      // leaves that prerequisite unable to.
+      if (rec.held && earlyOn(dest, true)) fell = undefined;
       if (waits.some((id) => id !== on?.task || fell)) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)

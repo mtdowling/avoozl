@@ -2017,9 +2017,14 @@ test("ES7.4: a stacked PR GitHub closed is reopened on the kept branch once its 
 
 test("ES7.4: GitHub's refusal to reopen a stacked PR is reported", () => {
   const { c, hub, design, pr } = restack();
+  // design's PR closes and its branch goes, so GitHub closes #12. Both
+  // come back.
   design.open = false;
+  const kept = hub.branches.get(branch("design"))!;
+  hub.branches.delete(branch("design"));
   pr.open = false;
   runPass(c, true);
+  hub.branches.set(branch("design"), kept);
   design.open = true;
   const api = hub.api.bind(hub);
   hub.api = (<T>(endpoint: string, method = "GET", input?: unknown): T => {
@@ -2033,6 +2038,11 @@ test("ES7.4: GitHub's refusal to reopen a stacked PR is reported", () => {
     r.actions.join(),
   );
   assert.ok(r.actions.includes("Claimed generate"));
+  // The closed PR then waits on a person.
+  assert.equal(
+    row(runPass(c, true), "generate").phase.next,
+    "Inspect the closed, unmerged PR.",
+  );
 });
 
 test("ES7.3, ES7.4: a ready rebuild first holds the early task, then ends the hold, and a stacked PR GitHub closed is left for a new PR from the kept branch", () => {
@@ -2065,15 +2075,97 @@ test("ES7.3, ES7.4: a ready rebuild first holds the early task, then ends the ho
   assert.ok(hub.branches.has(branch("generate")));
 });
 
-test("ES6.2, ES7.4: a stacked PR merged during the hold isn't reopened", () => {
-  const { c, design, pr, edits } = restack();
+test("IF3.5, ES7.4: a stacked PR merged during the hold isn't reopened", () => {
+  const { c, hub, design, pr, edits, st } = restack();
   design.changes = true;
   assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
-  // A person merges #12 into design's branch, and design is ready again.
+  // A person merges #12 into design's branch, then design's PR closes and
+  // its branch goes.
   Object.assign(pr, { merged: now, open: false, contained: true });
-  design.changes = false;
+  Object.assign(design, { changes: false, open: false });
+  const kept = hub.branches.get(branch("design"))!;
+  hub.branches.delete(branch("design"));
+  // IF3.5: a merge during the hold is no landing, and a person reconciles it.
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "conflict");
+  assert.equal(st().held?.gone, undefined);
+  // Both come back, and design is ready again.
+  hub.branches.set(branch("design"), kept);
+  design.open = true;
   for (const _ of [1, 2]) runPass(c, true);
   assert.deepEqual(edits, []);
+});
+
+for (const end of ["a new head", "a closed round"] as const)
+  test(`ES7.1: a steering round on the prerequisite that ended by ${end} before the early claim holds nothing`, () => {
+    const { c, hub, design } = waiting();
+    hub.command(11, "/avoozl steer design\nOne decoder.", "bob");
+    assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
+    const round = Object.values(
+      c.ledger.read().state.tasks.design.attempt!.repairs!,
+    )[0];
+    if (end === "a new head") design.head = "steered-design";
+    else
+      edit(c, (t) => {
+        const at = t.design.attempt!;
+        at.repairs![round.key].closed = c.now;
+        at.repair = at.repairs![round.key];
+      });
+    started(c, runPass(c, true), "generate", design);
+    for (const _ of [1, 2])
+      assert.equal(row(runPass(c, true), "generate").phase.kind, "running");
+    assert.equal(c.ledger.read().state.tasks.generate?.held, undefined);
+  });
+
+test("ES7.3: a running worker held on a prerequisite that isn't ready again is told it waits for that prerequisite", () => {
+  const s = bound();
+  s.design.changes = true;
+  heldOn(s, runPass(s.c, true), /^a review requests changes$/);
+  // The review is dismissed, but design's head lacks its reviews.
+  Object.assign(s.design, { changes: false, reviewed: false });
+  assert.equal(
+    row(runPass(s.c, true), "generate").phase.next,
+    "Waits for design to land or be ready again.",
+  );
+});
+
+test("IF3.1, ES7.3: a held stacked PR behind a prerequisite that isn't ready again gets no update", () => {
+  const { c, hub, design, pr } = restack();
+  design.changes = true;
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
+  // design's checks passed on a new head that #12 lacks, but its head
+  // lacks its reviews.
+  Object.assign(design, {
+    changes: false,
+    reviewed: false,
+    head: "moved-design",
+    missing: [],
+  });
+  Object.assign(pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: "moved-design",
+    mergeable: true,
+    missing: [],
+  });
+  const updates: number[] = [];
+  hub.updateBranch = (_repo, number) => void updates.push(number);
+  for (const _ of [1, 2])
+    assert.equal(
+      row(runPass(c, true), "generate").phase.next,
+      "Waits for design to land or be ready again.",
+    );
+  assert.deepEqual(updates, []);
+});
+
+test("ES7.4, ES8.1: a hold with an open stacked PR reads no prerequisite branch for GitHub's close", () => {
+  const { c, hub, design } = restack();
+  design.changes = true;
+  const reads: string[] = [],
+    ref = hub.ref.bind(hub);
+  hub.ref = (repo, name) => (reads.push(name), ref(repo, name));
+  for (const _ of [1, 2])
+    assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
+  assert.ok(!reads.includes(branch("design")), reads.join());
 });
 
 /**
@@ -2348,4 +2440,45 @@ test("ES4.1, ES4.3: the prerequisite's avoozl/gate, pending or failed, doesn't h
     assert.equal(x.phase.kind, "base-update", JSON.stringify(check));
     assert.deepEqual(updates, ["12 head-generate"]);
   }
+});
+
+test("ES7.4: a stacked PR a person closed during a hold stays closed, as with no hold", () => {
+  const { c, design, pr, edits, st } = restack();
+  design.changes = true;
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
+  // A person closes #12, and design's branch stays.
+  pr.open = false;
+  runPass(c, true);
+  assert.equal(st().held?.gone, undefined);
+  design.changes = false;
+  const r = runPass(c, true);
+  assert.ok(!r.actions.some((x) => x.startsWith("Reopened")), r.actions.join());
+  for (const _ of [1, 2])
+    assert.equal(
+      row(runPass(c, true), "generate").phase.next,
+      "Inspect the closed, unmerged PR.",
+    );
+  assert.equal(pr.open, false);
+  assert.deepEqual(edits, []);
+});
+
+test("ES7.4: a hold that sees GitHub close the stacked PR later still reopens it once the prerequisite is back", () => {
+  const { c, hub, design, pr, edits, st } = restack();
+  // design's PR #11 closes with its branch kept, so generate is held.
+  design.open = false;
+  assert.equal(row(runPass(c, true), "generate").notice, "prerequisite closed");
+  assert.equal(st().held?.gone, undefined);
+  // Later the branch goes, and GitHub closes #12.
+  const kept = hub.branches.get(branch("design"))!;
+  hub.branches.delete(branch("design"));
+  pr.open = false;
+  runPass(c, true);
+  assert.equal(st().held?.gone, c.now);
+  assert.deepEqual(st().held?.tasks, ["design"]);
+  hub.branches.set(branch("design"), kept);
+  design.open = true;
+  const r = runPass(c, true);
+  assert.ok(r.actions.includes(`Reopened ${pr.url}`), r.actions.join());
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
+  assert.deepEqual(edits, [{ state: "open" }]);
 });
