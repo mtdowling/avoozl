@@ -36,6 +36,7 @@ function tracker(over: Partial<PullFact> = {}, strict = true) {
         number: 7,
         title: "Progress",
         url,
+        branch: progressBranch,
         head: "progress-head",
         created: "2026-01-01T00:00:00Z",
         merged: null,

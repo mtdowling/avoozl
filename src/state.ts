@@ -37,6 +37,11 @@ export interface Assignment {
   authorities: Record<string, Approval>;
   destination: Destination;
   prerequisites: Evidence[];
+  /**
+   * ES3.2: the unlanded prerequisite whose PR this task started on. Its PR
+   * targets `branch`, the prerequisite's branch, until the prerequisite lands.
+   */
+  early?: { task: string; branch: string; head: string; url: string };
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;

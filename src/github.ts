@@ -100,6 +100,8 @@ export interface PullFact {
   /** BU6: GitHub has auto-merge turned on for the PR. */
   autoMerge?: boolean;
   url: string;
+  /** ES3.2: the PR's head branch, which a stacked PR takes as its base. */
+  branch: string;
   head: string;
   baseHead?: string;
   checkEvidence?: CheckEvidence[];
@@ -786,6 +788,7 @@ export class GitHub extends GitHubApi {
       ...(p.node_id ? { id: p.node_id } : {}),
       autoMerge: !!p.auto_merge,
       url: p.html_url,
+      branch: p.head.ref,
       head,
       baseHead: previous,
       checkEvidence,

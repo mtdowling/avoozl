@@ -469,6 +469,7 @@ export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
     title: "Map " + id,
     id: "PR_" + id,
     url: `https://github.com/${slug}/pull/11`,
+    branch: branch(id),
     head: "head-" + id,
     created: now,
     merged: null,

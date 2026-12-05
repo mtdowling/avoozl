@@ -545,7 +545,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
     return briefs.get(lens)!;
   }
   let claims = 0,
-    early = 0;
+    // ES1.3, ES2.5: the epic's early claims, whose PR targets a
+    // prerequisite's branch, count against `earlyClaims` with new ones.
+    early = plan.tasks.filter(
+      (t) => state.tasks[t.id]?.attempt?.assignment.early,
+    ).length;
   // ES2, ES8.2: what each task's own row read, so a dependent decides its
   // early start with no read of the prerequisite's PR.
   const rowReads = new Map<
@@ -1144,7 +1148,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      if (waits.length) {
+      // ES3.1, ES3.4: an early claim goes on, past the prerequisite it
+      // started on, to its stacked PR below.
+      let startOn: PullFact | undefined;
+      if (waits.some((id) => id !== attempt?.assignment.early?.task)) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)
           park(dest);
@@ -1157,14 +1164,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
             row("ready", driver, "Claim on the next bounded pass.");
           else {
             early++;
-            row(
-              "ready",
-              driver,
-              `Start early on ${on.url} at ${on.head}, ahead of ${waits[0]}'s landing.`,
-            );
+            // ES3.1: a pass that can claim does so below, at the PR's head.
+            if (canWrite) startOn = on;
+            else
+              row(
+                "ready",
+                driver,
+                `Start early on ${on.url} at ${on.head}, ahead of ${waits[0]}'s landing.`,
+              );
           }
         }
-        continue;
+        if (!startOn) continue;
       }
       if (t.id === publicationTask && report.publication) {
         integrated = verifyIntegration();
@@ -1433,7 +1443,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const assign = (
         over: Pick<
           Assignment,
-          "branch" | "generation" | "start" | "existingHead" | "feedback"
+          | "branch"
+          | "generation"
+          | "start"
+          | "existingHead"
+          | "feedback"
+          | "early"
         >,
       ): Assignment => ({
         epic: plan.name,
@@ -1447,7 +1462,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         tracking: repo,
         approval: c.approvals[t.spec]!,
         authorities: Object.fromEntries(chain.map((n) => [n, c.approvals[n]!])),
-        prerequisites: t.requires.map((id) => done.get(id)!),
+        // ES3.2: an early start lists the other prerequisites' landings.
+        prerequisites: t.requires.flatMap((id) => done.get(id) ?? []),
         destination: dest,
         ...over,
         attempt: attemptId(),
@@ -1747,7 +1763,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
         }
-        const start = (!fresh && old?.start) || baseHead;
+        // ES3.1, ES3.2: an early claim starts at the prerequisite PR's head.
+        const start = (!fresh && old?.start) || startOn?.head || baseHead;
         const assignment = assign({
           branch,
           // IS4.4: the next claim takes the generation after every claim
@@ -1755,6 +1772,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
           generation,
           existingHead: existingHead ?? undefined,
           start,
+          ...(startOn && {
+            early: {
+              task: waits[0],
+              branch: startOn.branch,
+              head: startOn.head,
+              url: startOn.url,
+            },
+          }),
         });
         attempt = {
           assignment,
@@ -1782,7 +1807,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ? !c.session || c.land === t.id || c.land === "*"
         : controlsAttempt;
       const a = attempt.assignment,
-        repository = dest.repository;
+        repository = dest.repository,
+        // ES3.3, ES3.4: a stacked PR is bound by its head branch and its
+        // base, the prerequisite's branch.
+        into = a.early ? { ...dest, base: a.early.branch } : dest;
       const held = (at: Attempt) =>
         !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
@@ -1896,13 +1924,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       let prBranch = a.branch,
-        pull = hub.observe(dest, a.branch, a.start, attempt.published);
+        pull = hub.observe(into, a.branch, a.start, attempt.published);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
       // is the task's PR. observe keeps only PRs that extend this claim's start.
       if (pull && !pull.open && !pull.merged && !attempt.published) {
-        const found = hub.rebuilds(dest, a.branch).flatMap((b) => {
-            const p = hub.observe(dest, b, a.start);
+        const found = hub.rebuilds(into, a.branch).flatMap((b) => {
+            const p = hub.observe(into, b, a.start);
             return p && (p.open || p.merged) ? [{ b, p }] : [];
           }),
           merged = found.filter((f) => f.p.merged),
@@ -1999,7 +2027,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             report.actions.push(`Requested ${reply.publication} for ${t.id}`);
           }
           if (reply.pullUrl) {
-            const candidate = hub.published(dest, reply.pullUrl);
+            const candidate = hub.published(into, reply.pullUrl);
             if (
               attempt.published &&
               attempt.published.number !== candidate.number
@@ -2023,15 +2051,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
             }
             attempt.published = candidate;
-            pull = hub.observe(dest, a.branch, a.start, candidate);
+            pull = hub.observe(into, a.branch, a.start, candidate);
             flush();
           }
         }
       }
       pullUrl = pull?.url;
       observed = pull;
+      // ES6.1: a stacked PR holds no line on the destination base.
       const workflow =
-        !adopted && workflowUpdates(policy, dest, attempt.published?.repo);
+        !adopted &&
+        !a.early &&
+        workflowUpdates(policy, dest, attempt.published?.repo);
       const considerUpdate = (p: PullFact) => {
         if (!workflow || !c.onUpdateCandidate) return;
         const candidate = updateCandidate(dest, p, false);
@@ -2065,6 +2096,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
           "conflict",
           driver,
           "Wait for the bound host to confirm the updated published head.",
+          pull.head,
+        );
+        continue;
+      }
+      // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
+      // landing, and a person must reconcile the two PRs.
+      if (a.early && pull?.merged) {
+        row(
+          "conflict",
+          driver,
+          `${pull.url} merged into ${a.early.branch}, not ${dest.base}. Reconcile it with ${a.early.task}'s ${a.early.url}.`,
           pull.head,
         );
         continue;
@@ -2126,6 +2168,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        // ES6.1, §D7: no pass turns on a stacked PR's auto-merge, and a
+        // writing pass turns off the auto-merge a person turned on.
+        if (a.early && pull.autoMerge && pull.id && canWrite)
+          try {
+            hub.disarmMerge(pull.id);
+            report.actions.push(`Turned off auto-merge for ${t.id}`);
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            report.actions.push(
+              `GitHub refused to turn off auto-merge for ${t.id}: ${e.message}`,
+            );
+          }
         const at = attempt,
           line = `${repository}:${dest.base}`.toLowerCase(),
           landable =
@@ -2360,6 +2414,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
             continue;
           }
+        }
+        // ES3.5, ES6.1, ES6.3: a stacked PR waits for its prerequisite's
+        // landing, and no pass lands it or arms it.
+        if (a.early) {
+          row(
+            "early",
+            driver,
+            `${pull.url} targets ${a.early.branch}. It lands after ${a.early.task}'s ${a.early.url} lands on ${dest.base}.`,
+            pull.head,
+          );
+          continue;
         }
         if (!pull.incorporated) {
           const base = pull.baseHead;
@@ -2702,6 +2767,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
+      // ES3.3: the worker opens a stacked PR into the prerequisite's branch.
+      const openPR = `Push the claim branch and open its PR${a.early ? ` into ${a.early.branch}` : ""}.`;
       if (attempt.host === "local") {
         let round: Repair | undefined;
         if (canWrite && owns(c, attempt)) {
@@ -2717,21 +2784,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         if (round) {
           feedback = round.sources;
-          row(
-            "repair",
-            holder,
-            `${round.finding}. Push the claim branch and open its PR.`,
-            round.head,
-          );
+          row("repair", holder, `${round.finding}. ${openPR}`, round.head);
           continue;
         }
-        row(
-          "running",
-          holder,
-          "Push the claim branch and open its PR.",
-          undefined,
-          attempt.ack,
-        );
+        row("running", holder, openPR, undefined, attempt.ack);
         continue;
       }
       if (!attempt.ack && attempt.host === "remote" && c.worker && canWrite) {
@@ -2805,7 +2861,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           row(
             "repair",
             attempt.run ?? attempt.session,
-            `${round.finding}. Push the claim branch and open its PR.`,
+            `${round.finding}. ${openPR}`,
             head,
           );
           continue;
