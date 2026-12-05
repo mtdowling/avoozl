@@ -307,38 +307,42 @@ test("ES2.3: a paused spec, or a stopped, held or steered task on either side, l
     }
 });
 
-test("ES2.1, ES2.4: a dependent that lands on another base waits on its prerequisite", () => {
-  const parent = spec([
-      "- [ ] `design` Define union mapping",
-      "  - Review the mapping.",
-      "- [ ] `cache` Include the [cache design](cache.md)",
-    ]),
-    cache = {
-      name: "cache",
-      exists: true,
-      flat: true,
-      files: {
-        "cache.md":
-          "---\nrepo: rel\n---\n# Cache\n## Tasks\n- [ ] `cache-build` Build the cache\n  - It caches.\n",
-      },
-    };
-  const { c, hub } = setup(parent);
-  c.plan = compile("mapping", [parent, cache]);
-  assert.deepEqual(c.plan.diagnostics, []);
-  c.approvals.cache = { ...c.approvals.mapping!, revision: revision(cache) };
-  const on = { ...sdk, earlyStart: true };
-  c.policy = policy({
-    ...settings,
-    tasks: {},
-    repositories: { sdk: on, rel: { ...on, base: "release" } },
+for (const [where, other] of [
+  ["another base", { base: "release" }],
+  ["another repository", { repository: "other/repo", shareTaskText: true }],
+] as const)
+  test(`ES2.1, ES2.4: a dependent that lands on ${where} waits on its prerequisite`, () => {
+    const parent = spec([
+        "- [ ] `design` Define union mapping",
+        "  - Review the mapping.",
+        "- [ ] `cache` Include the [cache design](cache.md)",
+      ]),
+      cache = {
+        name: "cache",
+        exists: true,
+        flat: true,
+        files: {
+          "cache.md":
+            "---\nrepo: rel\n---\n# Cache\n## Tasks\n- [ ] `cache-build` Build the cache\n  - It caches.\n",
+        },
+      };
+    const { c, hub } = setup(parent);
+    c.plan = compile("mapping", [parent, cache]);
+    assert.deepEqual(c.plan.diagnostics, []);
+    c.approvals.cache = { ...c.approvals.mapping!, revision: revision(cache) };
+    const on = { ...sdk, earlyStart: true };
+    c.policy = policy({
+      ...settings,
+      tasks: {},
+      repositories: { sdk: on, rel: { ...on, ...other } },
+    });
+    opened(c, hub, { design: {} });
+    for (const write of [false, true])
+      assert.equal(
+        row(runPass(c, write), "cache-build").phase.kind,
+        "prerequisites",
+      );
   });
-  opened(c, hub, { design: {} });
-  for (const write of [false, true])
-    assert.equal(
-      row(runPass(c, write), "cache-build").phase.kind,
-      "prerequisites",
-    );
-});
 
 test("ES1.4: a child spec's first task can start early on the parent's task", () => {
   const parent = spec([
