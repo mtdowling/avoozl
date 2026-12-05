@@ -191,12 +191,12 @@ test("projects proof answers each question, keeps boards private and deletes not
       "PR as sub-issue",
       "Board accepts an issue from another owner",
       "20 aliased mutations in one request",
+      "Adding a Status option keeps existing values",
       "Visibility after create and after copy",
       "Copy keeps fields and options",
       "Copy keeps views",
       "Copy keeps workflows that are off",
       "Copy holds no items",
-      "Adding a Status option keeps existing values",
       "Find a board by title",
     ],
   );

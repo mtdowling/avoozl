@@ -231,7 +231,9 @@ can't turn one off.
 [Copying a project](https://docs.github.com/en/issues/planning-and-tracking-with-projects/creating-projects/copying-an-existing-project)
 says a copy keeps views, custom fields and configured workflows, except
 auto-add workflows, and none of the items or repository links. A live
-copy kept every field, option and view, a view's grouping included.
+copy kept every field, option and view, a view's grouping included. It
+also kept the source's five `Status` workflows off, both when
+`copyProjectV2` returned and a minute later.
 
 The REST
 [views endpoint](https://docs.github.com/en/rest/projects/views) names a
@@ -239,7 +241,10 @@ user's ID in its path, but only the login answers. A board view groups
 by a text field such as `Epic`.
 [`updateProjectV2Field`](https://docs.github.com/en/graphql/reference/mutations#updateprojectv2field)
 replaces a field's options: an option sent without its `id` is a new
-option, and items that held the old one lose their value.
+option, and items that held the old one lose their value. Replacing the
+`Status` options this way also turns off each workflow that sets
+`Status`, the only way the live run found to turn a workflow off without
+a click.
 [`projectsV2(query:)`](https://docs.github.com/en/graphql/reference/interfaces#projectv2owner)
 matches part of a title, so the PJ2.6 lookup compares each title it finds
 with the epic's name exactly.
@@ -250,7 +255,7 @@ allow 80 content-generating requests a minute. Five requests of 20
 aliased field writes each, 100 writes in all, sent a second apart, all
 succeeded, so 20 aliased writes don't count as 20 content-generating
 requests. One such request and one `rateLimit` read together moved the
-primary limit's `used` by one point.
+primary limit's `used` by at most one point.
 
 ### D3 Calls
 

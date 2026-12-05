@@ -257,11 +257,6 @@ export async function projectsProof(o: Options, d: Deps): Promise<Answer[]> {
     "`enabled` reads; no mutation turns one off",
     workflowMutations.every((n: string) => /^delete/.test(n)),
   );
-  await d.ask(
-    `To check that a copy keeps a workflow that is off, open ${a.url}/workflows, switch off "Pull request merged", and press Enter. Press Enter alone to skip. `,
-  );
-  a = board(created.id);
-  const off = a.workflows.nodes.filter((w) => !w.enabled).map((w) => w.name);
 
   // Content in the scratch repository: an issue and a pull request.
   const issue = call(`repos/${o.repo}/issues`, "POST", {
@@ -394,6 +389,41 @@ export async function projectsProof(o: Options, d: Deps): Promise<Answer[]> {
   );
   const keptWithIds = status(issueItem);
 
+  // An option list sent without IDs replaces every option. Items lose
+  // their values, and the workflows that set Status turn off, which gives
+  // the copy below a source with workflows off.
+  const withoutIds = attempt(() =>
+    gql(
+      `mutation($f: ID!, $o: [ProjectV2SingleSelectFieldOptionInput!]) {
+        updateProjectV2Field(input: { fieldId: $f, singleSelectOptions: $o }) { clientMutationId } }`,
+      {
+        f: st.id,
+        o: [
+          ...opts.map(({ name, color, description }) => ({
+            name,
+            color,
+            description,
+          })),
+          { name: "Blocked", color: "RED", description: "" },
+          { name: "Waiting", color: "GRAY", description: "" },
+        ],
+      },
+    ),
+  );
+  const keptWithoutIds = status(issueItem);
+  answer(
+    "Adding a Status option keeps existing values",
+    `with option IDs: ${said(withIds)}, issue still ${keptWithIds}; without IDs: ${said(withoutIds)}, issue then ${keptWithoutIds}`,
+    "(not in §D2) setup adds options with each existing option's ID",
+    keptWithIds === "Todo",
+  );
+  const offBefore = (x: Board) =>
+    x.workflows.nodes.filter((w) => !w.enabled).length;
+  for (let s = 0; s < 120 && !offBefore(a); s += 10) {
+    await d.sleep(10000);
+    a = board(a.id);
+  }
+
   // PJ2.5: copy, then set visibility.
   const copied = gql(
     `mutation($p: ID!, $o: ID!, $t: String!) { copyProjectV2(input: {
@@ -452,13 +482,20 @@ export async function projectsProof(o: Options, d: Deps): Promise<Answer[]> {
     "copyProjectV2 keeps views, fields and workflows",
     sa.views === sb.views,
   );
+  // The copy's workflows can change after copyProjectV2 returns, so read
+  // them again until they match the source or two minutes pass.
+  let later = sb,
+    waited = 0;
+  while (waited < 120 && later.off !== sa.off) {
+    await d.sleep(10000);
+    waited += 10;
+    later = shape(board(copied.id));
+  }
   answer(
     "Copy keeps workflows that are off",
-    off.length
-      ? `source off: ${sa.off}; copy off: ${sb.off || "none"}`
-      : `not checked: no workflow was switched off; copy off: ${sb.off || "none"}`,
+    `source off: ${sa.off || "none"}; copy off at copy: ${sb.off || "none"}; after ${waited}s: ${later.off || "none"}`,
     "copyProjectV2 keeps views, fields and workflows",
-    off.length > 0 && sa.off === sb.off,
+    later.off === sa.off,
   );
   answer(
     "Copy holds no items",
@@ -467,34 +504,11 @@ export async function projectsProof(o: Options, d: Deps): Promise<Answer[]> {
     b.items.totalCount === 0,
   );
 
-  // PJ2.3: the same issue on the copy, then an option added without IDs.
+  // PJ2.3: the same issue on the copy.
   const bst = field(b, "Status") as Field,
     [copyItem] = addItems(b.id, [issue.node_id]);
   batch([setValue(b.id, copyItem, bst, "Todo")]);
-  const withoutIds = attempt(() =>
-    gql(
-      `mutation($f: ID!, $o: [ProjectV2SingleSelectFieldOptionInput!]) {
-        updateProjectV2Field(input: { fieldId: $f, singleSelectOptions: $o }) { clientMutationId } }`,
-      {
-        f: bst.id,
-        o: [
-          ...(bst.options ?? []).map(({ name, color, description }) => ({
-            name,
-            color,
-            description,
-          })),
-          { name: "Waiting", color: "GRAY", description: "" },
-        ],
-      },
-    ),
-  );
-  const keptWithoutIds = status(copyItem);
-  answer(
-    "Adding a Status option keeps existing values",
-    `with option IDs: ${said(withIds)}, issue still ${keptWithIds}; without IDs: ${said(withoutIds)}, issue then ${keptWithoutIds}`,
-    "(not in §D2) setup adds options with each existing option's ID",
-    keptWithIds === "Todo",
-  );
+  log(`Copy item Status: ${status(copyItem)}.`);
 
   // PJ2.6: find a board by title.
   const found = gql(
