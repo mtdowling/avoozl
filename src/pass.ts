@@ -38,7 +38,13 @@ import {
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
-import { type Destination, type Policy, lensCheck, target } from "./policy.ts";
+import {
+  type Destination,
+  type Policy,
+  defaultReviewRounds,
+  lensCheck,
+  target,
+} from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -181,6 +187,16 @@ function conflictBrief(s: RepairSource, branch: string) {
 // reads the input on GitHub.
 const steerLine = (s: RepairSource) =>
   `Steering from ${s.name} at ${s.head} (${s.url}): push a change for it, or reply on that comment's thread saying why you made none`;
+// RL4.2: a lens verdict or a person's requested changes. CI checks,
+// conflicts and steers alone are mechanical or the owner's own input.
+const lensFailure = (name: string) => name.startsWith(lensCheck(""));
+const reviewSource = (s: RepairSource) =>
+  s.kind === "review" || (s.kind === "check" && lensFailure(s.name));
+/** RL4.2: the review rounds an attempt sent, across every head and PR. */
+const reviewRounds = (at: Attempt) =>
+  Object.values(at.repairs ?? {}).filter(
+    (r) => r.sent !== false && !!r.sources?.some(reviewSource),
+  ).length;
 /** CS6.1: an attempt's last round that carries a steer. */
 const lastSteer = (at?: Attempt) =>
   Object.values(at?.repairs ?? {})
@@ -229,11 +245,13 @@ function updateBase(
 /**
  * A destination with the fields a claim may change under: GP4.2's check
  * sources, read from the policy on each pass, and ES1.1's `earlyStart`,
- * which only decides when a claim starts.
+ * which only decides when a claim starts. RL4.1's `reviewRounds` is also
+ * read from the policy on each pass.
  */
 function verifiedBy({
   checkSources: _sources,
   earlyStart: _early,
+  reviewRounds: _rounds,
   ...rest
 }: Destination) {
   return JSON.stringify(rest);
@@ -2704,8 +2722,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
           if (steers.length) feedback = [...(feedback ?? []), ...steers];
           // A round keeps the key of what GitHub reported, so a later pass on
           // the same head doesn't send those findings again. CS5.5: a round of
-          // only steers has a key no later finding repeats.
-          const key = hash(reported || finding),
+          // only steers has a key no later finding repeats. RL4.3: a failed
+          // lens keys on its review link, so each new verdict is its own round.
+          // shortcut: a lens round open when this keying shipped is sent once
+          // more on its head; drop this note once no such round remains.
+          const lensLinks = (feedback ?? []).flatMap((s) =>
+              s.kind === "check" && lensFailure(s.name) ? [s.url] : [],
+            ),
+            key = hash([reported || finding, ...lensLinks].join(" ")),
             old =
               attempt.repairs?.[key] ??
               (attempt.repair?.key === key ? attempt.repair : undefined);
@@ -2716,6 +2740,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 repair.sources?.some(
                   (source) =>
                     source.kind === "check" &&
+                    !lensFailure(source.name) &&
                     pull.failed.includes(source.name),
                 ),
             ) ?? (old && old.head !== pull.head ? old : undefined);
@@ -2724,6 +2749,28 @@ function advance(c: Context, write: boolean, report: Report): Report {
               "repair-failed",
               driver,
               `${finding} on ${repeat.head} and ${pull.head}. Inspect ${pull.url}.`,
+              pull.head,
+            );
+            continue;
+          }
+          // RL4.3-RL4.5: past the cap no review round goes to the worker. The
+          // PR holds with the unmet findings until the driver steers one more
+          // round, accepts the lens verdict, or splits or drops the work.
+          const cap = dest.reviewRounds ?? defaultReviewRounds,
+            used = reviewRounds(attempt);
+          if (
+            !old &&
+            !steers.length &&
+            cap > 0 &&
+            used >= cap &&
+            (pull.failed.some(lensFailure) ||
+              actionable.length ||
+              (pull.changes && !reviews.length))
+          ) {
+            row(
+              "review-cap",
+              driver,
+              `${reported}. ${pull.url} used ${used} of ${cap} review rounds, so no round goes to its worker. Rule on it: post \`/avoozl steer ${t.id}\` on the PR for one more round, accept a lens verdict with \`avoozl review ${t.id} --lens ID --head ${pull.head} --verdict accept --body FILE\`, or split the rest into a spec task or drop it.`,
               pull.head,
             );
             continue;

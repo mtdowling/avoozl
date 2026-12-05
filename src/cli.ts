@@ -403,15 +403,20 @@ const commands = [
   },
   {
     command: "review",
-    help: "review TASK --lens ID --head SHA (--start | --verdict approve|changes --body FILE) [--repo OWNER/REPO] [--json]",
+    help: "review TASK --lens ID --head SHA (--start | --verdict approve|changes|accept --body FILE) [--repo OWNER/REPO] [--json]",
     run: (a: Args) => {
       const { lens, head, start, verdict, body } = a.values;
       if (a.positionals.length !== 1) throw Error("Name one task.");
       if (!lens || !head) throw Error("Name the --lens and its --head SHA.");
       if (!!start === !!(verdict || body))
         throw Error("Choose --start or --verdict with --body.");
-      if (!start && (!body || (verdict !== "approve" && verdict !== "changes")))
-        throw Error("Give --verdict approve or changes, and a --body file.");
+      if (
+        !start &&
+        (!body || !["approve", "changes", "accept"].includes(verdict ?? ""))
+      )
+        throw Error(
+          "Give --verdict approve, changes or accept, and a --body file.",
+        );
       const { hub, p } = remote(a);
       return reportLens(
         hub,
@@ -422,7 +427,7 @@ const commands = [
         start
           ? { start }
           : {
-              verdict: verdict as "approve" | "changes",
+              verdict: verdict as "approve" | "changes" | "accept",
               body: readFileSync(body!, "utf8"),
             },
       );
