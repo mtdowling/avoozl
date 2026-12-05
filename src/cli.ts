@@ -44,6 +44,7 @@ const flags = {
   runner: { type: "string" },
   mine: { type: "boolean" },
   land: { type: "string" },
+  only: { type: "string", multiple: true },
   destination: { type: "string" },
   harness: { type: "string" },
   lens: { type: "string" },
@@ -75,11 +76,15 @@ function argumentsOf(argv: string[]) {
     (args.values.session ||
       args.values.mine ||
       args.values.land ||
+      args.values.only ||
       args.values.destination)
   )
     throw Error("Choose a laptop session or an external runner.");
   if (
-    (args.values.mine || args.values.land || args.values.destination) &&
+    (args.values.mine ||
+      args.values.land ||
+      args.values.only ||
+      args.values.destination) &&
     !args.values.session
   )
     throw Error("Task pickup filters require a local session.");
@@ -153,6 +158,7 @@ function pass(
         : undefined,
     mine: args.values.mine,
     land: args.values.land,
+    only: args.values.only,
     session: args.values.session,
     scheduled: !!args.values.runner,
     onUpdateCandidate,
@@ -347,7 +353,7 @@ const commands = [
   },
   {
     command: "advance",
-    help: "advance SPEC --session ID [--mine] [--destination OWNER/REPO] [--land TASK|*] | advance [SPEC] --runner PATH [--repo OWNER/REPO] [--json]",
+    help: "advance SPEC --session ID [--mine] [--destination OWNER/REPO] [--only TASK ...] [--land TASK|*] | advance [SPEC] --runner PATH [--repo OWNER/REPO] [--json]",
     run: (a: Args) => {
       if (!a.values.runner && !a.values.session?.trim())
         throw Error("Specify a stable --session ID or --runner PATH.");
@@ -587,6 +593,12 @@ async function main(argv = process.argv.slice(2)) {
       entry?.command !== "activity"
     )
       throw Error("Use --pr, --issue, --cursor and --quiet with activity.");
+    // DR1.1: a selection needs one epic, checked before any read or write.
+    if (
+      args.values.only &&
+      (entry?.command !== "advance" || args.positionals.length !== 1)
+    )
+      throw Error("Use --only with advance SPEC.");
     if (args.values.since !== undefined && entry?.command !== "gate")
       throw Error("Use --since with gate report.");
     if (
