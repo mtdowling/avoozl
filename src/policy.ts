@@ -23,6 +23,11 @@ export interface Destination {
    * `creator`. A check with no entry counts from any producer.
    */
   checkSources?: Record<string, CheckSource>;
+  /**
+   * ES1.1: a dependent task may start on its one unlanded prerequisite's
+   * PR. Omitted when off, so older assignments still match.
+   */
+  earlyStart?: true;
 }
 export type CheckSource = { app: number } | { creator: string };
 /** GP9.2, GP9.5: the tracker's label names for spec issues and paused specs. */
@@ -81,6 +86,8 @@ export interface Policy {
   publicationTask?: string;
   sweepMinutes: number;
   maxClaims: number;
+  /** ES1.3: the most claims at once whose PR targets a prerequisite's branch. */
+  earlyClaims: number;
   reminderMinutes: number;
   baselineMinutes?: number;
   unattended: boolean;
@@ -138,6 +145,11 @@ function destination(v: Record<string, unknown>): Destination {
     throw Error("Expected human or auto landing.");
   if (method !== "merge" && method !== "squash" && method !== "rebase")
     throw Error("Set method to merge, squash or rebase.");
+  if (v.earlyStart !== undefined && typeof v.earlyStart !== "boolean")
+    throw Error("earlyStart must be a boolean.");
+  // ES1.2, §D2: only a squash keeps the prerequisite's commits off the base.
+  if (v.earlyStart && method !== "squash")
+    throw Error("Set method to squash before turning on earlyStart.");
   const publication = v.publication ?? "human";
   if (publication !== "human" && publication !== "auto")
     throw Error("Set publication to human or auto.");
@@ -192,6 +204,7 @@ function destination(v: Record<string, unknown>): Destination {
     method,
     ...(typeof v.branch === "string" ? { branch: v.branch } : {}),
     ...(Object.keys(checkSources).length ? { checkSources } : {}),
+    ...(v.earlyStart ? { earlyStart: true as const } : {}),
   };
 }
 export function policy(input: unknown): Policy {
@@ -241,6 +254,7 @@ export function policy(input: unknown): Policy {
             "checks",
             "lenses",
             "landing",
+            "earlyStart",
           ].includes(key)
         )
           throw Error(`Unknown task policy ${key}.`);
@@ -303,6 +317,7 @@ export function policy(input: unknown): Policy {
     publicationTask: p.publicationTask as string | undefined,
     tasks,
     maxClaims: integer(p.maxClaims ?? 4, 1),
+    earlyClaims: integer(p.earlyClaims ?? 2, 0),
     sweepMinutes: integer(p.sweepMinutes ?? 5, 1),
     reminderMinutes: integer(p.reminderMinutes ?? 1440, 1),
     baselineMinutes:

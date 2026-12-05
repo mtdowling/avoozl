@@ -215,6 +215,18 @@ function updateBase(
 // GP7.1-GP7.2: GitHub merges a PR on its own only where the base's rules
 // require the App's `avoozl/gate`, which is green only when every landing
 // condition holds on the head. Each destination's answer is read once a pass.
+/**
+ * A destination with the fields a claim may change under: GP4.2's check
+ * sources, read from the policy on each pass, and ES1.1's `earlyStart`,
+ * which only decides when a claim starts.
+ */
+function verifiedBy({
+  checkSources: _sources,
+  earlyStart: _early,
+  ...rest
+}: Destination) {
+  return JSON.stringify(rest);
+}
 function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
   const key = `${d.repository}:${d.base}`.toLowerCase();
   if (!cache.has(key))
@@ -532,7 +544,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
     return briefs.get(lens)!;
   }
-  let claims = 0;
+  let claims = 0,
+    early = 0;
+  // ES2, ES8.2: what each task's own row read, so a dependent decides its
+  // early start with no read of the prerequisite's PR.
+  const rowReads = new Map<
+    string,
+    {
+      kind: string;
+      pull: PullFact | null;
+      dest?: Destination;
+      /** BU3: the PR's last conflict round, when its head hasn't resolved it. */
+      unresolved?: (p: PullFact) => string | undefined;
+    }
+  >();
   // IS6.1 / D4: one read of open PRs per destination base for each pass.
   const openPulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
   function pullsInto(d: Destination) {
@@ -573,7 +598,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
       observed: PullFact | null = null,
-      landsAt: Destination | undefined;
+      landsAt: Destination | undefined,
+      stuck: ((p: PullFact) => string | undefined) | undefined;
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
@@ -657,6 +683,63 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
+    function note(kind: string) {
+      rowReads.set(t.id, {
+        kind,
+        pull: observed,
+        dest: landsAt,
+        unresolved: stuck,
+      });
+    }
+    // ES2.1-ES2.4, §D1, §D4: the one unlanded prerequisite's open PR when
+    // this task may start on it, checked once, before any claim. A read-only
+    // pass reads the same rows and records, so it reaches the same answer.
+    function earlyOn(dest: Destination) {
+      if (!dest.earlyStart || waits.length !== 1 || attempt || rec.finished)
+        return;
+      const id = waits[0],
+        prior = byId.get(id)!,
+        fact = rowReads.get(id),
+        p = fact?.pull,
+        from = fact?.dest,
+        lenses = (from?.lenses ?? []).map(lensCheck),
+        quiet = (r?: TaskState) =>
+          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
+      if (!p?.open || !from) return;
+      // ES2.1-ES2.3: a merged PR still shows `checks` while its landing
+      // waits on CI. The allowed rows below come only for a held claim,
+      // past its manual, paused, stopped, failed-check and steering checks.
+      const ready =
+        // ES2.2: the row waits only on CI, the gate, an update or a merge.
+        ["checks", "base-update", "queued", "landing"].includes(fact!.kind) &&
+        !p.draft &&
+        !p.changes &&
+        p.reviewed &&
+        p.mergeable !== false &&
+        !lenses.some((n) => p.missing.includes(n)) &&
+        // ES2.3: a `checks` row still comes while a conflict round's head
+        // waits on CI. This reads comments only when a round was sent.
+        !fact!.unresolved?.(p);
+      const allowed =
+        // ES2.4: same repository and base, so the PR targets the base.
+        same(from.repository, dest.repository) &&
+        from.base === dest.base &&
+        // ES2.3
+        !t.manual &&
+        !t.authors &&
+        !prior.authors &&
+        dest.landing !== "human" &&
+        from.landing !== "human" &&
+        // A paused child spec under an active parent.
+        chain.every((n) => {
+          const i = specIssues.get(n);
+          return !!i && active(i);
+        }) &&
+        quiet(rec) &&
+        // A held prerequisite's base update still shows `base-update`.
+        quiet(state.tasks[id]);
+      return ready && allowed ? p : undefined;
+    }
     function row(
       kind: string,
       owner: string,
@@ -675,6 +758,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           observed,
         ),
         notice = alarm(p, now, policy);
+      note(kind);
       report.rows.push({
         task: t.id,
         spec: t.spec,
@@ -902,7 +986,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // BU8: a PR whose update is under way holds its line, and one that
       // needs an update waits for the line to clear.
       if (at.updates?.[`${p.head}..${p.baseHead}`]) hold(line, p.url);
-      else if (canWrite && !p.pending?.length)
+      else if (canWrite && !p.pending?.length) {
+        // Its row comes at the end of the pass, as `base-update` or `queued`.
+        note("base-update");
         return void queued.push({
           key: line,
           index: report.rows.length,
@@ -910,6 +996,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           update,
           emit: (kind, next) => row(kind, driver, next, p.head),
         });
+      }
       row("base-update", driver, update(), p.head);
     }
     function authorized() {
@@ -976,8 +1063,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const sameDest = () =>
         // GP4.2: check sources tighten how a head is verified, so a
         // change to them keeps the claim; each pass reads them from `dest`.
-        JSON.stringify({ ...assigned!.destination, checkSources: 0 }) ===
-          JSON.stringify({ ...dest, checkSources: 0 }) ||
+        // ES1.1: so does `earlyStart`, which only decides when a claim starts.
+        verifiedBy(assigned!.destination) === verifiedBy(dest) ||
         (assigned!.destination.repository.toLowerCase() ===
           dest.repository.toLowerCase() &&
           assigned!.destination.base === dest.base &&
@@ -1061,7 +1148,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)
           park(dest);
-        else row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+        else {
+          const on = earlyOn(dest);
+          if (!on) row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+          // ES1.3, ES2.5: an early start waits for room under both caps. It
+          // claims nothing here, so it takes no claim from a ready task.
+          else if (claims >= policy.maxClaims || early >= policy.earlyClaims)
+            row("ready", driver, "Claim on the next bounded pass.");
+          else {
+            early++;
+            row(
+              "ready",
+              driver,
+              `Start early on ${on.url} at ${on.head}, ahead of ${waits[0]}'s landing.`,
+            );
+          }
+        }
         continue;
       }
       if (t.id === publicationTask && report.publication) {
@@ -2078,6 +2180,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             `${p.url} at ${p.head} ${why}. Conflict round for ${sent.name} at ${sent.base} on ${round.head}: ${sent.paths?.join(", ") || "no listed path"}.`
           );
         };
+        stuck = unresolvedConflict;
         // BU6: GitHub merges an up-to-date head once its required checks
         // pass, pinned to the head this pass checked. Returns whether
         // auto-merge is on, or "off" when a person turned it off on this head.

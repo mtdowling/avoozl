@@ -19,6 +19,7 @@ const destination: Required<Destination> = {
   publishedHeads: ["o/src"],
   publication: "human",
   branch: "avoozl/{spec}/{task}",
+  earlyStart: true,
   checkSources: {
     "test (ubuntu-latest)": { app: 15368 },
     "ci/status": { creator: "avoozl-gate[bot]" },
