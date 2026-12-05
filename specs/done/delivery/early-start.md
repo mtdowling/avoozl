@@ -20,7 +20,8 @@ union-cache PR #33 (base main)       lenses passed, waits on CI
     -> #34 lands:       squash, after its own checks and lenses
 ```
 
-Alice's `union-mapping` repo sets `earlyStart`. PR #33 for `union-cache`
+Alice's `union-mapping` repo squashes its task PRs, so early start is on.
+PR #33 for `union-cache`
 has its adversarial lens approved and waits on the Windows check. A pass
 claims `union-fixtures` from #33's head, and its worker opens PR #34 into
 #33's branch, so #34 shows only the fixtures. The gate posts `pending` on
@@ -39,10 +40,12 @@ last CI run, gate pass and merge are done.
 ### Requirement ES1: Turn early start on
 
 1. A destination MUST accept `earlyStart`, a boolean that defaults to
-   `false`. A `tasks` override MUST set it for one task. The pass MUST
-   read it from the dependent task's destination.
-2. A policy MUST refuse `earlyStart: true` on a destination whose `method`
-   isn't `squash`.
+   `true` when its `method` is `squash`. A `tasks` override MUST set it
+   for one task. The pass MUST read it from the dependent task's
+   destination.
+2. A destination whose `method` isn't `squash` MUST treat early start as
+   off, and `avoozl setup` MUST note that once. A policy MUST refuse
+   `earlyStart: true` on such a destination.
 3. The policy MUST accept `earlyClaims`, an integer of at least 0 that
    defaults to 2. It caps the epic's claims whose PR targets a
    prerequisite's branch. Those claims MUST also count toward
@@ -173,8 +176,8 @@ which held the base under the strict base rule. The dependent's branch
 holds that head's commits, so merging `main` into it makes the same
 changes on both sides and merges cleanly. The dependent then lands as its
 own squash commit. A `merge` destination would bring the prerequisite's
-original commits to `main` beside its squash, so `earlyStart` needs
-`squash`.
+original commits to `main` beside its squash, so early start applies
+only to `squash`.
 
 ### D3 GitHub moves the base
 
@@ -206,12 +209,15 @@ heads while the prerequisite waits. The head that merges `main` after the
 retarget is new, so its lenses and approvals run again on the same diff,
 with earlier verdicts carried as LH1 of the lens-history spec requires.
 
-### D6 Off by default, two at a time
+### D6 On by default, two at a time
 
-Early start spends CI on every stacked head and again after the retarget,
-and a repository whose CI runs only on PRs into `main` gets no checks on
-a stacked PR. So the repository turns it on. Two early claims bound the
-runs lost when a prerequisite falls back.
+Early start shortens an epic wherever tasks squash, so it is on by
+default there. It spends CI on every stacked head and again after the
+retarget, and a repository whose CI runs only on PRs into `main` gets no
+checks on a stacked PR, so such a repository sets `earlyStart` to
+`false`. A `merge` or `rebase` destination leaves it off without an error,
+since it never set it. Two early claims bound the runs lost when a
+prerequisite falls back.
 
 ### D7 Calls per pass
 
@@ -233,7 +239,8 @@ host and a compiled plan, as the existing epic tests do.
 | Lens pending, two open, stacked | waits, no claim |
 | `landing: human`, manual, paused | waits, no claim |
 | `earlyClaims` reached | ready, `Claim on the next bounded pass` |
-| `earlyStart` with `merge` | policy error |
+| `earlyStart: true` with `merge` | policy error |
+| `merge` with `earlyStart` unset | waits, one setup note |
 | Child spec's first task | early on the parent's task |
 | Stacked PR | row `early`, gate `pending [pass: early]` |
 | Prerequisite head moves, green | one update-branch call |
@@ -254,8 +261,9 @@ host and a compiled plan, as the existing epic tests do.
       says the worker opens its PR into the prerequisite's branch.
   - [x] `es-code` Build early start
     - [x] `es-eligible` Decide which tasks can start early [ES1.1, ES1.2, ES1.3, ES1.4, ES2.1, ES2.2, ES2.3, ES2.4, ES2.5, ES2.6] (§D1, §D4, §D6, §D8)
-      - `earlyStart` defaults to off, a `tasks` override sets it, and
-        `earlyStart` on a `merge` destination fails to load.
+      - `earlyStart` defaults to on for `squash` and off for other
+        methods, a `tasks` override sets it, and `earlyStart: true` on a
+        `merge` destination fails to load.
       - With one unlanded prerequisite whose PR waits only on CI, the
         dependent shows as eligible on a read-only and a writing pass.
       - A pending lens, two unlanded prerequisites, a prerequisite PR

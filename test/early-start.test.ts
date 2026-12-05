@@ -29,7 +29,7 @@ const sdk = { ...settings.repositories.sdk, method: "squash" },
     policy({
       ...settings,
       tasks: {},
-      repositories: { sdk: { ...sdk, earlyStart: true, ...repo } },
+      repositories: { sdk: { ...sdk, ...repo } },
       ...over,
     });
 const spec = (lines: string[]) => ({
@@ -106,23 +106,35 @@ const eligible = (r: ReturnType<typeof runPass>, task: string, p: PullFact) => {
   );
 };
 
-test("ES1.1, ES1.2: earlyStart is off by default, a task override sets it, and a merge destination refuses it", () => {
-  const off = policy({ ...settings, tasks: {} });
-  assert.equal(target(off, "generate").earlyStart, undefined);
-  assert.equal(off.earlyClaims, 2);
-  const one = policy({
-    ...settings,
-    repositories: { sdk },
-    tasks: { generate: { earlyStart: true } },
-  });
-  assert.equal(target(one, "generate").earlyStart, true);
-  assert.equal(target(one, "fixtures").earlyStart, undefined);
+test("ES1.1, ES1.2: earlyStart is on by default for squash, off for other methods, a task override sets it, and a merge destination refuses it", () => {
+  // The fixture's destination merges, so early start doesn't apply there.
+  const merge = policy({ ...settings, tasks: {} });
+  assert.equal(target(merge, "generate").earlyStart, undefined);
+  assert.equal(merge.earlyClaims, 2);
+  assert.equal(
+    target(early({}, { method: "rebase" }), "generate").earlyStart,
+    undefined,
+  );
   assert.equal(target(early(), "generate").earlyStart, true);
+  const off = early({}, { earlyStart: false });
+  assert.equal(target(off, "generate").earlyStart, false);
+  const one = early(
+    { tasks: { generate: { earlyStart: true } } },
+    { earlyStart: false },
+  );
+  assert.equal(target(one, "generate").earlyStart, true);
+  assert.equal(target(one, "fixtures").earlyStart, false);
   assert.equal(
     target(early({ tasks: { generate: { earlyStart: false } } }), "generate")
       .earlyStart,
-    undefined,
+    false,
   );
+  // An integration that merges starts from the raw destination's default.
+  const integrated = early({
+    integrations: { sdk: { base: "next", method: "merge" } },
+  });
+  assert.equal(integrated.repositories.sdk.earlyStart, true);
+  assert.equal(integrated.integrations.sdk.earlyStart, undefined);
   assert.throws(
     () =>
       policy({
@@ -133,27 +145,32 @@ test("ES1.1, ES1.2: earlyStart is off by default, a task override sets it, and a
       }),
     /Set method to squash before turning on earlyStart\./,
   );
-  const merge = policy({
+  const asked = policy({
     ...settings,
     tasks: { generate: { earlyStart: true } },
   });
-  assert.throws(() => target(merge, "generate"), /Set method to squash/);
+  assert.throws(() => target(asked, "generate"), /Set method to squash/);
   assert.throws(() => early({ earlyClaims: -1 }), /at least 0/);
   assert.throws(() => early({}, { earlyStart: "yes" }), /boolean/);
 });
 
-test("ES1.1: with earlyStart off a dependent waits on its prerequisite", () => {
-  const { c } = waiting();
-  c.policy = policy({ ...settings, tasks: {}, repositories: { sdk } });
-  for (const write of [false, true]) {
-    const r = runPass(c, write),
-      x = row(r, "generate");
-    // Turning earlyStart off keeps design's claim.
-    assert.equal(row(r, "design").phase.kind, "checks");
-    assert.equal(x.phase.kind, "prerequisites");
-    assert.equal(x.phase.next, "Verify design.");
-  }
-});
+for (const [how, repo] of [
+  ["set off", { earlyStart: false }],
+  ["off for a merge destination", { method: "merge" }],
+] as const)
+  test(`ES1.1: with earlyStart ${how} a dependent waits on its prerequisite`, () => {
+    const { c } = waiting();
+    c.policy = early({}, repo);
+    for (const write of [false, true]) {
+      const r = runPass(c, write),
+        x = row(r, "generate");
+      // Turning earlyStart off keeps design's claim; a new method doesn't.
+      if (how === "set off")
+        assert.equal(row(r, "design").phase.kind, "checks");
+      assert.equal(x.phase.kind, "prerequisites");
+      assert.equal(x.phase.next, "Verify design.");
+    }
+  });
 
 test("ES2.1, ES2.2, ES2.6: a prerequisite PR that waits only on CI makes its dependents eligible on both passes", () => {
   const { c, hub, design } = waiting();
@@ -398,7 +415,7 @@ for (const [where, other] of [
 ] as const)
   test(`ES2.1, ES2.4: a dependent that lands on ${where} waits on its prerequisite`, () => {
     const { c, hub } = withCache("rel");
-    const on = { ...sdk, earlyStart: true };
+    const on = sdk;
     c.policy = policy({
       ...settings,
       tasks: {},
