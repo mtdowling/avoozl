@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
+import { handoff } from "../src/handoff.ts";
 import { policy } from "../src/policy.ts";
 import {
   parseState,
@@ -349,7 +350,7 @@ test("IS5.6, RL2.5: after the revised claim, a lens verdict from before it is as
   f.hub.open = [openFrom(f.pr, "driver")];
   runPass(f.c, true);
   assert.equal(f.dispatched.length, 2);
-  const claimed = f.state().attempt!.revisedAt!;
+  const claimed = f.state().revisedAt!;
   assert.ok(claimed);
   // Every required check, the old lens verdict included, is green.
   f.pr.missing = [];
@@ -407,4 +408,151 @@ test("IS5.6: an old lens failure after the revised claim sends no repair of its 
   assert.equal(repairs.length, 1);
   assert.equal(repairs[0].feedback?.finding, "Failed checks: test");
   assert.deepEqual(repairs[0].feedback?.sources, []);
+});
+
+// IS5.6, RL2.5: the claim after a `revised` release, with a lens that
+// passed on the pushed head before the text changed.
+function revisedClaim(how: "remote" | "local" | "adopted") {
+  const f = pushed(how, true);
+  f.pr.lensAt = { [lens]: atMinute(1) };
+  runPass(f.c, true);
+  f.end();
+  if (how !== "adopted") f.hub.open = [openFrom(f.pr, "driver")];
+  runPass(f.c, true);
+  if (how === "local") runPass(f.c, true);
+  assert.ok(f.state().revisedAt);
+  assert.equal(f.state().attempt?.assignment.generation, 2);
+  return f;
+}
+// With every required check green, the old lens verdict holds the landing
+// and a fresh review is asked for the new text.
+function heldForLens(f: ReturnType<typeof pushed>, c: Context) {
+  Object.assign(f.pr, { missing: [], lensAt: { [lens]: atMinute(1) } });
+  const r = runPass(c, true);
+  assert.ok(
+    !r.actions.some((x) => x.startsWith("Requested merge")),
+    JSON.stringify(r.actions),
+  );
+  assert.deepEqual(
+    r.reviews.filter((x) => x.task === "fixtures").map((x) => x.acceptance),
+    [["Fixtures compile on CI."]],
+  );
+}
+
+test("IS5.6: an adopted PR's revised claim asks its lens again", () => {
+  const f = revisedClaim("adopted");
+  assert.equal(f.state().attempt?.host, "adopted");
+  heldForLens(f, { ...f.c, now: atMinute(9) });
+});
+
+// A revision then puts an inclusion above the task, which holds it.
+const child = {
+  name: "cache",
+  exists: true,
+  flat: true,
+  files: {
+    "cache.md": [
+      "---",
+      "repo: sdk",
+      "---",
+      "# Cache",
+      "## Tasks",
+      "- [ ] `cache-build` Build the cache",
+      "  - It caches.",
+    ].join("\n"),
+  },
+};
+const included = {
+  ...after,
+  files: {
+    "mapping.md": after.files["mapping.md"].replace(
+      "## Tasks\n",
+      "## Tasks\n- [ ] `cache` Include the [cache design](cache.md)\n",
+    ),
+  },
+};
+
+test("IS5.6: a hold after the revised claim keeps the old lens verdict stale", () => {
+  const f = revisedClaim("remote");
+  const held = mergeLater(f.c, [included, child]);
+  for (let i = 0; i < 2; i++) runPass({ ...held, now: atMinute(10 + i) }, true);
+  assert.ok(f.state().held);
+  // The next revision drops the inclusion, and the hold ends.
+  const dropped = mergeLater(f.c, [after]);
+  for (let i = 0; i < 2; i++)
+    runPass({ ...dropped, now: atMinute(20 + i) }, true);
+  assert.equal(f.state().attempt?.assignment.generation, 3);
+  heldForLens(f, { ...dropped, now: atMinute(30) });
+});
+
+test("IS5.6: a release and new claim after the revised claim keeps the old lens verdict stale", () => {
+  const f = revisedClaim("local");
+  handoff(f.c, "pause");
+  assert.equal(handoff(f.c, "release").tasks[0].claim?.released, true);
+  handoff(f.c, "resume");
+  runPass({ ...f.c, now: atMinute(9) }, true);
+  assert.equal(f.state().attempt?.assignment.generation, 3);
+  heldForLens(f, { ...f.c, now: atMinute(10) });
+});
+
+test("IS5.6: a stop and resume after the revised claim keeps the old lens verdict stale", () => {
+  const f = revisedClaim("remote");
+  f.hub.command(11, "/avoozl stop fixtures", "alice");
+  runPass({ ...f.c, now: atMinute(9) }, true);
+  assert.ok(f.state().stopped);
+  f.hub.command(11, "/avoozl resume fixtures", "alice");
+  runPass({ ...f.c, now: atMinute(10) }, true);
+  assert.equal(f.state().stopped, undefined);
+  heldForLens(f, { ...f.c, now: atMinute(11) });
+});
+
+test("IS5.6: a run that never acknowledged gets no stop, and its claim gives way at once", () => {
+  const f = pushed("remote");
+  const snap = f.c.ledger.read(),
+    next = structuredClone(snap.state);
+  delete next.tasks.fixtures.attempt!.ack;
+  f.c.ledger.save(snap, next);
+  runPass(f.c, true);
+  assert.deepEqual(f.stops(), []);
+  assert.equal(f.released().length, 1);
+  assert.equal(f.state().attempt?.assignment.generation, 2);
+});
+
+test("IS5.6: a claim another writer released gives way on the next pass", () => {
+  const f = pushed("remote");
+  f.hub.poster = "alice";
+  releaseClaim(
+    f.hub,
+    slug,
+    f.site(),
+    claims(f.hub, slug, f.site()).current!,
+    "revised",
+  );
+  f.hub.poster = "driver";
+  runPass(f.c, true);
+  assert.equal(f.state().attempt?.assignment.generation, 2);
+  assert.equal(f.state().attempt?.assignment.existingHead, f.pr.head);
+  assert.equal(f.released().length, 1);
+});
+
+test("IS5.6: the stop is recorded before it is sent, so a failed send isn't repeated", () => {
+  const f = pushed("remote");
+  const worker = f.c.worker!;
+  let sent = 0,
+    saved: string | undefined;
+  f.c.worker = {
+    call(operation, ...rest) {
+      if (operation === "stop" && !sent++) {
+        // What a crash during the send would leave behind.
+        saved = f.state().revised?.sent;
+        throw Error("runner down");
+      }
+      return worker.call(operation, ...rest);
+    },
+  };
+  // The pass records the task's error and goes on.
+  runPass(f.c, true);
+  assert.equal(saved, f.c.now);
+  runPass(f.c, true);
+  assert.equal(sent, 1);
 });

@@ -451,10 +451,11 @@ has the worker revise them for the new text.
   task's branch, its open PR and the old `start`, and the new assignment
   sets `existingHead` to the branch head. A pass or worker never force
   pushes or rebases the branch, so every commit pushed under the old claim
-  stays in the PR. Lens reviews run again for the new text: a lens status
-  posted before the new claim counts as missing, even on an unchanged
-  head, so the PR doesn't land and its findings aren't sent until a fresh
-  verdict arrives.
+  stays in the PR. Lens reviews run again for the new text: the task's
+  state records when the `revised` release was posted, and a lens status
+  posted before then counts as missing, even on an unchanged head and
+  under any later claim. The PR doesn't land, and the lens's findings
+  aren't sent, until a fresh verdict arrives.
 - An adopted PR with no session gets no request. Its claim gives way at
   once, and the PR is adopted again for its author.
 

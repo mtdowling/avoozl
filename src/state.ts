@@ -160,8 +160,6 @@ export interface Attempt {
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
   /** CS7.5: when a resume asked for a new attempt on this claim. */
   restart?: string;
-  /** IS5.6: when this claim took the task after a `revised` release. */
-  revisedAt?: string;
 }
 export interface Phase {
   kind: string;
@@ -193,6 +191,8 @@ export interface TaskState {
   held?: { tasks: string[]; at: string; sent?: string; ended?: string };
   /** IS5.6: when a pass told the worker of a claim with pushed work that its task text changed, and when that claim gave way. */
   revised?: { sent?: string; ended?: string };
+  /** IS5.6: the newest `revised` release. Lens statuses posted before it judged older task text, whatever claim follows. */
+  revisedAt?: string;
   /** RC4.2: when a pass stopped a removed task's worker and turned its auto-merge off. */
   removed?: string;
   /** CS7.1: the comment ID of the last `resume` that undid a stop. */

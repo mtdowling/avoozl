@@ -1438,6 +1438,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           authorized();
           if (!held.released) releaseClaim(hub, repo, site, held, "revised");
+          // RL2.5: kept on the task, so every later claim asks lenses again.
+          rec.revisedAt = now;
           // An adopted PR is adopted again for its author below.
           if (at.host === "adopted") delete rec.revised;
           else rec.revised = { ...rec.revised, ended: now };
@@ -2184,7 +2186,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // IS5.6: so does the claim after a `revised` release.
         if (rec.held?.ended || rec.revised?.ended) {
           attempt.restart = now;
-          if (rec.revised?.ended) attempt.revisedAt = now;
           delete rec.held;
           delete rec.revised;
         }
@@ -2702,7 +2703,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (halt(pull.head)) continue;
         // IS5.6, RL2.5: a lens verdict posted before a `revised` claim judged
         // the old text, so that lens runs again for the new text.
-        const revisedAt = at.revisedAt;
+        const revisedAt = rec.revisedAt;
         if (revisedAt) {
           const stale = Object.entries(pull.lensAt ?? {}).flatMap(([n, t]) =>
             Date.parse(t) < Date.parse(revisedAt) ? [n] : [],
@@ -2711,9 +2712,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             Object.assign(pull, {
               missing: [...new Set([...pull.missing, ...stale])],
               failed: pull.failed.filter((n) => !stale.includes(n)),
-              sources: pull.sources?.filter(
-                (s) => !(s.kind === "check" && stale.includes(s.name)),
-              ),
+              // A review source is named for a login, which has no `/`.
+              sources: pull.sources?.filter((s) => !stale.includes(s.name)),
             });
         }
         feedback = pull.sources;
@@ -3064,7 +3064,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               // BU10: an approval carries over clean merges of the base, as
               // a status on the new head, and no review starts.
               const last = previous[0],
-                revisedAt = attempt.revisedAt;
+                revisedAt = rec.revisedAt;
               if (
                 last?.state === "success" &&
                 // IS5.6: an approval of the old text doesn't carry.
