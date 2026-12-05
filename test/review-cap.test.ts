@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runPass } from "../src/pass.ts";
 import { fromRow } from "../src/gate.ts";
 import { policy, target } from "../src/policy.ts";
-import type { RepairSource } from "../src/github.ts";
+import type { PullFact, RepairSource } from "../src/github.ts";
 import { settings, setup, pull, branch, slug } from "./epic-fixtures.ts";
 
 const lens = "avoozl/lens/correctness",
@@ -42,13 +42,18 @@ function capped(over: Record<string, unknown> = {}) {
     ...over,
   });
   runPass(c, true);
-  const fail = (head: string, sources = [lensFail(head)]) => {
+  const fail = (
+    head: string,
+    sources = [lensFail(head)],
+    over: Partial<PullFact> = {},
+  ) => {
     hub.pulls.set(
       branch("design"),
       pull("design", {
         head,
         failed: [...new Set(sources.map((s) => s.name))],
         sources,
+        ...over,
       }),
     );
     return runPass(c, true).rows[0];
@@ -76,7 +81,7 @@ test("RL4.3: the cap holds a fourth failed lens with a driver row and sends no r
 });
 
 test("RL4.4: a held head's gate is pending, not green", () => {
-  const { fail } = capped({
+  const { c, hub, fail } = capped({
     repositories: {
       sdk: {
         ...settings.repositories.sdk,
@@ -86,9 +91,20 @@ test("RL4.4: a held head's gate is pending, not green", () => {
     },
   });
   fail("a");
-  const [state, reason] = fromRow(fail("b"));
+  // Auto-merge was on for head b, as a pass turns it on for a waiting head.
+  const snap = c.ledger.read();
+  snap.state.tasks.design.attempt!.armed = {
+    head: "b",
+    id: "PR_design",
+    at: "2026-01-01T00:00:00.000Z",
+  };
+  c.ledger.save(snap, snap.state);
+  const [state, reason] = fromRow(
+    fail("b", [lensFail("b")], { autoMerge: true }),
+  );
   assert.equal(state, "pending");
   assert.match(reason, /^review-cap: /);
+  assert.deepEqual(hub.autoMerges, ["disarm PR_design"]);
 });
 
 test("RL4.2: CI and conflict rounds don't count toward the cap", () => {
