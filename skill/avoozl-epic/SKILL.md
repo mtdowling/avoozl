@@ -202,6 +202,11 @@ the spec issue and its task PRs for linked follow-up issues outside the
 spec, and place each one the same way. Comment the spec PR link on the
 issue and close the issue once the spec PR merges.
 
+When a worker reports an acceptance bullet it can't meet, with its
+evidence and proposed text, open one spec PR that changes only that
+bullet and cites the evidence. The person who decides scope merges it.
+Tell the worker when it merges.
+
 Read `changes` for new or edited comments, inline replies and reviews.
 Send actionable feedback to the worker that owns the task. When the user
 owes an answer or review, link the specific discussion and say what needs
@@ -231,6 +236,11 @@ including event wakes and status retries. Resume with the same cursors.
    has no such session, or execute the assignment yourself. Keep the
    attempt ID with its worker. A later pass can return the same attempt
    while work is in flight. Check on that worker before dispatching again.
+   When a worker reports that it can't push, push for it from its
+   worktree with `git push origin HEAD:refs/heads/BRANCH`. First check
+   that its claim generation is still current, as the worker would. Open
+   the draft PR with `gh pr create --draft` on its first push. Keep
+   pushing for that worker until it finishes.
 2. For `repair` on a claim this session owns, send the row's `feedback`,
    `phase.head` and `pullUrl` to its worker. Open each failed check or
    review at its listed `head`. Push the repair to that PR. For
@@ -340,6 +350,10 @@ including event wakes and status retries. Resume with the same cursors.
 - Push a checkpoint commit about every five minutes while you work, and
   update the plan checklist with it. Never put a skip-CI marker on the
   last commit or in the squash message.
+- If your harness refuses `git push`, don't retry it another way. Commit
+  in your worktree and give the driver the worktree path, the branch and
+  the commit as a blocker. Keep working, and report each new commit the
+  same way.
 - Rerun a flaky or infrastructure CI failure once. If it fails again,
   find the cause. Never weaken assertions, skip tests, cut coverage or
   change CI just to get a green check.
@@ -385,6 +399,10 @@ including event wakes and status retries. Resume with the same cursors.
   PR in draft and report it to the driver as a blocker, or bring the
   design problem as the design bullets above say. Never mark a partial
   PR ready.
+- When a bullet can't be met as written, report a blocker with the
+  bullet, the evidence that it can't be met (a command, an output or a
+  link), and proposed replacement text that keeps its intent. Keep the PR
+  in draft and keep building the other bullets.
 - Split off only work outside the acceptance. Give it to the driver as a
   proposed spec task with a title and acceptance bullets, never as an
   issue. The driver places it as in
@@ -456,9 +474,10 @@ taste never fail a head, and go at most in one short `Minor` list.
   that don't need each other in a group whose title ends in
   `(**PARALLEL**)`, and nest an ordinary group inside it for a short
   chain. Docs, tests of existing behavior and separate commands usually
-  run beside the code. A chain of more than three leaves needs a reason.
-  Check the shape with `avoozl validate SPEC --json`: `tasks[].requires`
-  lists what each leaf waits for.
+  run beside the code. Check the shape with `avoozl validate SPEC --json`:
+  `tasks[].requires` lists what each leaf waits for, and `chains` lists the
+  longest path from each start. Above three, write the reason in the
+  spec's design, or split the chain into a `(**PARALLEL**)` group.
 - Use an ordinary task for a design PR reviewed by a person. Configure its
   reviewer and landing policy in the tracker. Use `(**MANUAL**)` only for
   work that needs a person, such as release sign-off. Write any step an

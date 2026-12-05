@@ -11,6 +11,7 @@ import { specsPath } from "./spec/specs-path.ts";
 import { linkedReader, waitsOf } from "./spec/order.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
 import { branchDiagnostics } from "./branch.ts";
+import { chainLengths } from "./spec/ranking.ts";
 import type { Clause } from "./spec/spec-refs.ts";
 
 export type Diagnostic = {
@@ -78,9 +79,34 @@ export function revision(spec: SpecFolder) {
 export function draft(root: string, name: string) {
   return compile(specName(name), readFolders(root));
 }
+export type Chain = { length: number; tasks: string[] };
+// The longest prerequisite path from each task that requires none, with
+// every task counted as open.
+export function chains(plan: Plan): Chain[] {
+  const edges = plan.tasks.flatMap((t) =>
+      t.requires.map((from) => ({ from, to: t.id })),
+    ),
+    below = chainLengths(edges, () => true),
+    next = Map.groupBy(edges, (e) => e.from);
+  return plan.tasks
+    .filter((t) => !t.requires.length)
+    .map((t) => {
+      const tasks = [t.id];
+      for (let at = t.id; below(at); ) {
+        const step = next.get(at)?.find((e) => below(e.to) === below(at) - 1);
+        if (!step) break;
+        tasks.push((at = step.to));
+      }
+      return { length: tasks.length, tasks };
+    });
+}
 // `draft` with the layout checks of `avoozl validate`: each spec of the plan
 // names a category and sits in the folder its category and ticks select.
-export function validate(root: string, name: string): Plan {
+// `chains` reports long prerequisite paths without failing.
+export function validate(
+  root: string,
+  name: string,
+): Plan & { chains: Chain[] } {
   const folders = readFolders(root),
     plan = compile(specName(name), folders),
     links = linkedReader(folders),
@@ -107,7 +133,7 @@ export function validate(root: string, name: string): Plan {
       at("spec.misplaced", `Move ${f.name} to ${prefix}/${expected}.`);
   }
   plan.diagnostics.push(...branchDiagnostics(root, plan));
-  return plan;
+  return Object.assign(plan, { chains: chains(plan) });
 }
 export function epicRoots(folders: SpecFolder[]) {
   const links = linkedReader(folders);
