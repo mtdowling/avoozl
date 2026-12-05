@@ -87,9 +87,13 @@ then, so the label means only one thing.
    text and no pushed work, meaning no commit past its start on its
    branch or in an open PR, is released on the next writing pass, and the
    task is claimed again for the new text on the same branch. A claim with
-   changed text and pushed work, or with a changed destination, waits for
-   reconciliation. A revision that gives a claimed task a prerequisite
-   without a verified landing
+   changed text and pushed work keeps its claim while a writing pass stops
+   its worker, as described in
+   [Revise a task with pushed work](#revise-a-task-with-pushed-work). A
+   claim with a changed destination, with or without pushed work, waits on
+   an `approval` row asking a person to reconcile the changed assignment
+   with its existing claim. A revision that gives a claimed task a
+   prerequisite without a verified landing
    [holds the task](#hold-a-task-that-gains-a-prerequisite).
 2. Start a laptop watch or wake the [external runner](external-runner.md).
    `status --list` discovers root epics with approval or recorded work.
@@ -388,6 +392,39 @@ A run that missed the stop finds the changed claim before it pushes.
 A task held and also stopped by command stays paused after its waiting
 tasks land, until a `resume`. A `resume` during a hold leaves the task
 held.
+
+## Revise a task with pushed work
+
+A merged revision can change a claimed task's own text after its worker
+pushed a commit past the claim's `start`, on the task branch or in an open
+PR. Its destination is unchanged. Avoozl keeps that work and the PR, and
+has the worker revise them for the new text.
+
+- A writing pass that controls the attempt sends a running worker one stop
+  request: a `stop` operation with `reason` set to `revised` for an
+  [external runner](external-runner.md), or a line on the task's row for a
+  laptop session. The request tells the worker to commit its work, push it
+  to the assigned branch by name with no force push, then stop. The pass
+  records when it sent the request in the task's state comment.
+- The claim stays current until the attempt no longer works: `lookup`
+  reports that its run ended its turn or is gone, or the laptop session
+  that owns it passes again. Until then the task's row is `claim`, carries
+  the open PR's head and URL, and says the task text changed. The task
+  gets no dispatch, repair, branch update, lens review or landing.
+- The next writing pass then posts a release comment with reason `revised`
+  and claims the next generation for the new text. The new claim keeps the
+  task's branch, its open PR and the old `start`, and the new assignment
+  sets `existingHead` to the branch head. A pass or worker never force
+  pushes or rebases the branch, so every commit pushed under the old claim
+  stays in the PR. Lens reviews run again for the new text.
+- An adopted PR with no session gets no request. Its claim gives way at
+  once, and the PR is adopted again for its author.
+
+A released claim whose branch has work otherwise gets a new branch named
+for its generation. A `revised` release keeps the original branch, because
+its work was built for the same task. A changed destination puts the work
+in another repository or base, so that claim waits for a person on the
+`approval` row instead.
 
 ## Clean up a removed task
 

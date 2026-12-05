@@ -122,17 +122,21 @@ base after the prerequisite lands. From then on, requests carry no
   [held](github-workflow.md#hold-a-task-that-gains-a-prerequisite)
   because a revision gave it a prerequisite that hasn't landed, or for an
   [early task](github-workflow.md#hold-an-early-task) whose prerequisite
-  fell back, and
+  fell back,
   `removed` for a task a merged revision
-  [removed](github-workflow.md#clean-up-a-removed-task). Have the
-  run commit its work, push it to the assigned branch by name without
-  force, then end its work and keep its branch and PR. When it can't
-  push, say why in `detail`. Avoozl sends it once per stop, hold or
-  removal and shows the reply's `detail` on the task's `paused` or
-  `prerequisites` row. A removed task gets no new attempt. After a
-  resume, or once a hold's waiting tasks land and the run has stopped,
-  Avoozl dispatches a new attempt on the same branch with `existingHead`
-  set to the branch head.
+  [removed](github-workflow.md#clean-up-a-removed-task), and `revised`
+  for a task whose own text a merged revision
+  [changed after the run pushed work](github-workflow.md#revise-a-task-with-pushed-work).
+  Have the run commit its work, push it to the assigned branch by name
+  without force, then end its work and keep its branch and PR. When it
+  can't push, say why in `detail`. Avoozl sends it once per stop, hold,
+  removal or revision and shows the reply's `detail` on the task's
+  `paused`, `prerequisites` or `claim` row. A removed task gets no new
+  attempt. After a resume, once a hold's waiting tasks land and the run
+  has stopped, or once a revised task's run has stopped, Avoozl
+  dispatches a new attempt on the same branch with `existingHead` set to
+  the branch head. A `revised` attempt carries the new title and
+  acceptance, and its PR stays open.
 - `publish-branch` and `open-pull` perform the requested publication step
   for the bound run. Report the destination PR when available.
 - `review` asks for one [lens review](github-workflow.md#review-with-lenses)

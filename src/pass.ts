@@ -1330,6 +1330,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
           ];
+        const site = {
+            specIssue: issue.number,
+            task: t.id,
+            issue: rec.issue,
+          },
+          held = claimsOn(hub, repo, site).current;
         if (
           heads.every((h) => !h || hub.compare(dest.repository, h, a.start))
         ) {
@@ -1342,12 +1348,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          const site = {
-              specIssue: issue.number,
-              task: t.id,
-              issue: rec.issue,
-            },
-            held = claimsOn(hub, repo, site).current;
           if (held?.id === attempt.claim && !held.released)
             releaseClaim(hub, repo, site, held, "revised");
           const left = attempt;
@@ -1359,6 +1359,71 @@ function advance(c: Context, write: boolean, report: Report): Report {
             c.worker.call("stop", left.assignment, left.run);
             report.actions.push(`Requested stop for ${t.id}`);
           }
+          compatible = true;
+        } else if (held?.id === attempt.claim) {
+          // IS5.6, §D6: pushed work keeps its claim while its running worker
+          // gets one `revised` stop. Once the attempt no longer works, as
+          // IF4.1 defines it, the claim gives way, and the next one keeps the
+          // branch, its PR and the old start.
+          const at = attempt,
+            running = !!at.ack,
+            remote = at.host === "remote" && !!c.worker && !!at.run;
+          if (open?.open) pullUrl = open.url;
+          let said: string | undefined,
+            told = false;
+          if (
+            canWrite &&
+            running &&
+            !rec.revised?.sent &&
+            (remote || owns(c, at))
+          ) {
+            rec.revised = { sent: now };
+            told = true;
+            flush();
+            if (remote) {
+              said = c.worker!.call("stop", a, at.run, undefined, undefined, {
+                reason: "revised",
+              }).detail;
+              report.actions.push(`Requested stop for ${t.id}`);
+            }
+          }
+          const reply = remote && !told ? runnerReply() : undefined,
+            stopped =
+              held.released ||
+              !running ||
+              at.host === "adopted" ||
+              (!told &&
+                (at.host === "local"
+                  ? owns(c, at)
+                  : reply?.state === "not-started" || reply?.wait === "human"));
+          if (!stopped || !canWrite) {
+            row(
+              "claim",
+              driver,
+              stopped
+                ? "Claim the changed task text on a writing pass."
+                : at.host === "local"
+                  ? `Its task text changed. Commit your work, push it to ${a.branch} by name with no force push, then stop. Keep the branch and PR.`
+                  : `Its task text changed. ${
+                      said ??
+                      reply?.detail ??
+                      (rec.revised?.sent
+                        ? `Asked its run to commit, push to ${a.branch} and stop.`
+                        : "Stop its worker on a writing pass.")
+                    }`,
+              open?.open ? open.head : undefined,
+            );
+            continue;
+          }
+          authorized();
+          if (!held.released) releaseClaim(hub, repo, site, held, "revised");
+          // An adopted PR is adopted again for its author below.
+          if (at.host === "adopted") delete rec.revised;
+          else rec.revised = { ...rec.revised, ended: now };
+          delete rec.attempt;
+          attempt = undefined;
+          flush();
+          report.actions.push(`Released ${t.id} for its changed task text`);
           compatible = true;
         }
       }
@@ -1686,11 +1751,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
       // IF4.4: a task whose hold ended is claimed again below, not adopted.
+      // IS5.6: so is one whose claim gave way to its changed text.
       // ES6.1: nor is an early start, whose prerequisite hasn't landed, so
       // its PR into the base can't land first.
       const found =
         attempt ||
         rec.held?.ended ||
+        rec.revised?.ended ||
         startOn ||
         (c.destination && !same(dest.repository, c.destination))
           ? []
@@ -1770,6 +1837,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ...posted.current,
           same: posted.current.text === taskText(t),
         };
+        // §D6: a `revised` release keeps its branch, whose work was built
+        // for the same task.
+        const kept = !!old && (old.same || !!rec.revised?.ended);
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
@@ -1898,7 +1968,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             (old?.released &&
               !(
                 old.start &&
-                old.same &&
+                kept &&
                 hub.compare(dest.repository, old.start, existingHead)
               )))
         ) {
@@ -1914,7 +1984,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !existingHead ||
             !old?.released ||
             !old.start ||
-            !old.same ||
+            !kept ||
             !hub.compare(dest.repository, old.start, existingHead)
           ) {
             row(
@@ -2083,9 +2153,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.claim = won.claim.id;
         // IF4.4, CS7.5: the claim after a hold starts a new attempt from the
         // branch head, on the same branch and PR.
-        if (rec.held?.ended) {
+        // IS5.6: so does the claim after a `revised` release.
+        if (rec.held?.ended || rec.revised?.ended) {
           attempt.restart = now;
           delete rec.held;
+          delete rec.revised;
         }
         flush();
         report.actions.push(

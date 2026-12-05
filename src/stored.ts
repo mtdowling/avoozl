@@ -154,6 +154,7 @@ export const taskShape: Shape = {
   steers: [{ name: "login", url: "url" }],
   stopped: { comment: "number", url: "url", at: "time", sent: "time" },
   held: { tasks: ["id"], at: "time", sent: "time", ended: "time" },
+  revised: { sent: "time", ended: "time" },
   removed: "time",
   resumed: "number",
 };
