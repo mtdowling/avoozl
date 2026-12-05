@@ -11,6 +11,7 @@ const approval = {
   via: "id",
   pull: "number",
   at: "time",
+  path: "drop",
 } as const;
 const evidence: Shape = {
   task: "id",
