@@ -27,7 +27,6 @@ const early = (over: Record<string, unknown> = {}, repo = {}) =>
       sdk: {
         ...settings.repositories.sdk,
         method: "squash",
-        earlyStart: true,
         ...repo,
       },
     },
