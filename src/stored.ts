@@ -104,6 +104,7 @@ export const taskShape: Shape = {
         earlyStart: "boolean",
       },
       prerequisites: [evidence],
+      early: { task: "id", branch: "id", head: "id", url: "url" },
       existingHead: "id",
       branch: "id",
       lease: "id",
