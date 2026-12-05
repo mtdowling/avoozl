@@ -11,7 +11,7 @@ import {
   stateLimit,
 } from "../src/state.ts";
 import { heartbeat } from "../src/health.ts";
-import { StoredField } from "../src/stored.ts";
+import { StoredField, landedShape, storable } from "../src/stored.ts";
 import {
   slug,
   now,
@@ -182,7 +182,7 @@ test("IS1.4: each state comment shows a readable summary and parses back to the 
   const summary = tasks.body.slice(0, tasks.body.indexOf("<!--"));
   assert.match(
     summary,
-    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for spec `mapping`:\n- `design`: phase `done`, attempt `[^`]+`, landed landed\n- `fixtures`: phase `\S+`, attempt `[^`]+`\n/,
+    /^\(from Avoozl bot\)\n\n\*\*Avoozl state\*\* for spec `mapping`:\n- `design`: phase `done`, landed landed\n- `fixtures`: phase `\S+`, attempt `[^`]+`\n/,
   );
   assert.deepEqual(parseState(tasks.body), {
     version: 1,
@@ -366,7 +366,9 @@ test("IS1.3: an oversized task state drops old wait history and keeps claims, at
   assert.ok(kept.history!.length > 0 && kept.history!.length < 2000);
   assert.deepEqual(kept.history!.at(-1), design.history.at(-1));
   assert.notDeepEqual(kept.history![0], design.history[0]);
-  assert.deepEqual(kept.attempt, design.attempt);
+  // IS11.2: a landed task keeps its claim in the short form.
+  assert.equal(kept.attempt?.claim, design.attempt?.claim);
+  assert.deepEqual(kept.attempt, storable(design, landedShape, slug).attempt);
   assert.deepEqual(kept.finished, design.finished);
   assert.deepEqual(kept.incidents, design.incidents);
 });
