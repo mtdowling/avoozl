@@ -4,7 +4,7 @@ import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy, target } from "../src/policy.ts";
 import { GitHubHttpError, type PullFact } from "../src/github.ts";
-import { Ledger, type Journal } from "../src/state.ts";
+import { Ledger, parseState, stateBlock, type Journal } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { Evaluation } from "../src/gate.ts";
 import { answer } from "../src/answer.ts";
@@ -987,7 +987,9 @@ function remoteStacked() {
     calls: string[] = [];
   c.worker = {
     call: (op, a, _run, _round, _review, stop) => {
-      calls.push(`${op} ${a.task}${stop ? ` ${stop.reason}` : ""}`);
+      calls.push(
+        `${op} ${a.task}${stop ? ` ${stop.reason}` : ""}${stop?.waiting ? ` ${stop.waiting.join(",")}` : ""}`,
+      );
       return {
         state: "accepted",
         id: `run-${a.task}`,
@@ -1070,7 +1072,7 @@ test("IF1, IF2, ES3.4: a hold for a prerequisite a revision adds reads the bound
   const x = row(runPass(withSchema(c), true), "generate");
   assert.equal(x.phase.kind, "prerequisites");
   assert.match(x.phase.next, /^Waits for verified landings of schema\./);
-  assert.ok(calls.includes("stop generate prerequisite"), calls.join());
+  assert.ok(calls.includes("stop generate prerequisite schema"), calls.join());
 });
 
 test("ES3.4: a changed task text releases the claim after reading its bound stacked PR by its base", () => {
@@ -1267,6 +1269,27 @@ test("ES3.1: an early claim isn't held for its own prerequisite, but is for one 
   assert.ok(design.open);
 });
 
+/** A revision that puts `schema` beside design, so generate waits on both. */
+const withPrep = (c: Context) =>
+  revise(c, (text) =>
+    text.replace(
+      "- [ ] `design` Define union mapping\n  - Review the mapping.\n",
+      "- [ ] `prep` Prepare (**PARALLEL**)\n  - [ ] `design` Define union mapping\n    - Review the mapping.\n  - [ ] `schema` Define the schema\n    - The schema parses.\n",
+    ),
+  );
+/** schema's PR #30, merged into main. */
+const schemaLands = (hub: Forge) =>
+  hub.pulls.set(
+    branch("schema"),
+    prOf("schema", 30, {
+      merged: now,
+      open: false,
+      contained: true,
+      commit: "landed-schema",
+      missing: [],
+    }),
+  );
+
 test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stacked PR takes its prerequisite's branch, not the base's line", () => {
   for (const workflow of [true, false]) {
     const { c, hub, design, pr } = stacked(
@@ -1275,13 +1298,7 @@ test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stack
       { earlyClaims: 1, ...(workflow && { workflowBranchUpdates: ["sdk"] }) },
     );
     runPass(c, true);
-    // A revision adds `schema` beside design, so generate waits on both.
-    const later = revise(c, (text) =>
-      text.replace(
-        "- [ ] `design` Define union mapping\n  - Review the mapping.\n",
-        "- [ ] `prep` Prepare (**PARALLEL**)\n  - [ ] `design` Define union mapping\n    - Review the mapping.\n  - [ ] `schema` Define the schema\n    - The schema parses.\n",
-      ),
-    );
+    const later = withPrep(c);
     assert.deepEqual(later.plan.diagnostics, []);
     const held = row(runPass(later, true), "generate");
     assert.equal(held.phase.kind, "prerequisites");
@@ -1291,16 +1308,7 @@ test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stack
       "schema",
     ]);
     // schema's PR lands, and design's branch moves past #12's head.
-    hub.pulls.set(
-      branch("schema"),
-      prOf("schema", 30, {
-        merged: now,
-        open: false,
-        contained: true,
-        commit: "landed-schema",
-        missing: [],
-      }),
-    );
+    schemaLands(hub);
     Object.assign(pr, {
       behind: true,
       incorporated: false,
@@ -1350,4 +1358,66 @@ test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stack
     assert.equal(x.phase.kind, "early");
     assert.equal(x.pullUrl, pr.url);
   }
+});
+
+test("ES2.2, ES3.1: a hold that ends while the prerequisite can't take an early start claims nothing", () => {
+  const { c, hub, design, pr } = stacked({}, { earlyClaims: 1 });
+  runPass(c, true);
+  const later = withPrep(c);
+  assert.equal(
+    row(runPass(later, true), "generate").phase.kind,
+    "prerequisites",
+  );
+  schemaLands(hub);
+  Object.assign(pr, { behind: false, incorporated: true, missing: [] });
+  // design gets a review requesting changes, so ES2.2 no longer holds.
+  design.changes = true;
+  const released = runPass(later, true);
+  assert.ok(
+    released.actions.includes("Released generate after schema landed"),
+    released.actions.join(),
+  );
+  assert.ok(
+    !released.actions.includes("Claimed generate"),
+    released.actions.join(),
+  );
+  const x = row(released, "generate");
+  assert.equal(x.phase.kind, "prerequisites", x.phase.next);
+  assert.equal(x.phase.next, "Verify design.");
+  const st = new Ledger(hub, slug, c.plan.name).read().state.tasks.generate;
+  assert.equal(st?.attempt, undefined);
+});
+
+test("IF2.2, ES3.1: a remote early run held for an added prerequisite is told it waits only on that one", () => {
+  const { c, calls } = remoteStacked();
+  runPass(c, true);
+  const x = row(runPass(withPrep(c), true), "generate");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.deepEqual(
+    calls.filter((x) => x.startsWith("stop generate")),
+    ["stop generate prerequisite schema"],
+  );
+});
+
+test("ES2.5: an early claim another session wins frees its early slot in the same pass", () => {
+  const { c, hub } = waiting({ earlyClaims: 1 });
+  // Another session posts generate's claim just before this one.
+  hub.beforeComment = (body) => {
+    if (!body.includes('"task":"generate"')) return;
+    hub.beforeComment = undefined;
+    const issue = c.ledger.read().state.specIssues.mapping.number!;
+    const mine = parseState<Record<string, unknown>>(body, "claim")!;
+    hub.post(
+      issue,
+      `Claimed \`generate\` by @bob, generation 1.\n${stateBlock(
+        { ...mine, session: "two", attempt: "rival" },
+        "claim",
+      )}`,
+      "bob",
+    );
+  };
+  const r = runPass(c, true);
+  assert.equal(row(r, "generate").phase.kind, "conflict");
+  assert.equal(row(r, "fixtures").phase.kind, "running");
+  assert.ok(c.ledger.read().state.tasks.fixtures?.attempt?.assignment.early);
 });

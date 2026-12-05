@@ -1889,6 +1889,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         if ("holder" in won) {
           // IS4.2: another session holds this generation; this one stands down.
+          // ES2.5: nor an early slot.
+          if (attempt.assignment.early) early--;
           delete rec.attempt;
           attempt = undefined;
           claims--;
