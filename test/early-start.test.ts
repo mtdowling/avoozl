@@ -213,23 +213,24 @@ test("ES2.2: a prerequisite that waits for a base update or its landing makes it
   eligible(g, "generate", green.design);
 });
 
-test("ES2.2: a pending lens leaves the dependent waiting, and a passed one doesn't", () => {
+test("ES2.2, ES2.6, §D4: a pending, unrequested or passed lens with nothing failed gives the dependent an early claim on both passes", () => {
   const lensed = { lenses: ["adversarial"] },
     over = { lenses: { adversarial: "lenses/adversarial.md" } };
-  const pending = waiting(
-    over,
-    {
-      missing: ["test", "avoozl/lens/adversarial"],
-    },
-    lensed,
-  );
-  for (const write of [false, true])
-    assert.equal(
-      row(runPass(pending.c, write), "generate").phase.kind,
-      "prerequisites",
-    );
-  const passed = waiting(over, {}, lensed);
-  eligible(runPass(passed.c, false), "generate", passed.design);
+  for (const [missing, kind] of [
+    // CI and the lens both pending, so the lens isn't requested yet.
+    [["test", "avoozl/lens/adversarial"], "checks"],
+    // CI passed, and the lens is requested and pending.
+    [["avoozl/lens/adversarial"], "checks"],
+    [[], "landing"],
+  ] as const) {
+    const { c, hub, design } = waiting(over, { missing: [...missing] }, lensed);
+    hub.files.set("lenses/adversarial.md", "Break the change.\n");
+    const r = runPass(c, false);
+    assert.equal(row(r, "design").phase.kind, kind, missing.join());
+    eligible(r, "generate", design);
+    // A passed lens lets a writing pass merge design instead.
+    if (missing.length) started(c, runPass(c, true), "generate", design);
+  }
 });
 
 test("ES2.2: a draft, a change request, missing reviews, a failed check or a conflict leave the dependent waiting", () => {
@@ -286,17 +287,56 @@ test("ES2.4: a prerequisite PR into another task's branch leaves the dependent w
   assert.ok(design.open);
 });
 
-test("ES2.3: landing: human on either task leaves the dependent waiting", () => {
-  for (const tasks of [
-    { design: { landing: "human" } },
-    { generate: { landing: "human" } },
-  ]) {
-    const { c } = waiting({ tasks });
+test("ES2.2, ES2.3, §D4: with landing: human on both destinations, a prerequisite waiting on CI or on its human-merge gives the dependent an early claim", () => {
+  for (const [fact, kind] of [
+    [{}, "checks"],
+    [{ missing: [] }, "human-merge"],
+  ] as const) {
+    const { c, design } = waiting({}, fact, { landing: "human" });
+    const r = runPass(c, false);
+    assert.equal(row(r, "design").phase.kind, kind);
+    eligible(r, "generate", design);
+    const w = runPass(c, true);
+    assert.equal(row(w, "design").phase.kind, kind);
+    started(c, w, "generate", design);
+  }
+});
+
+test("ES2.3, ES3.5, ES6.1: with landing: human, the PR stacked on a human-merge prerequisite has row early", () => {
+  const { c, design, pr } = stacked(
+    { missing: [] },
+    {},
+    { landing: "human" },
+    { missing: [] },
+  );
+  assert.equal(
+    c.ledger.read().state.tasks.generate!.attempt!.assignment.early?.head,
+    design.head,
+  );
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "human-merge");
+    const x = row(r, "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(x.phase.next, `${pr.url} ${waitsOn(design)}`);
+  }
+});
+
+test("ES2.2, ES2.3: with landing: human, a failed lens or a change request on the prerequisite leaves the dependent waiting", () => {
+  for (const fact of [
+    { missing: [], failed: ["avoozl/lens/adversarial"] },
+    { missing: [], changes: true },
+  ] as Partial<PullFact>[]) {
+    const { c } = waiting(
+      { lenses: { adversarial: "lenses/adversarial.md" } },
+      fact,
+      { landing: "human", lenses: ["adversarial"] },
+    );
     for (const write of [false, true])
       assert.equal(
         row(runPass(c, write), "generate").phase.kind,
         "prerequisites",
-        JSON.stringify(tasks),
+        JSON.stringify(fact),
       );
   }
 });
@@ -820,12 +860,17 @@ test("ES3.2: an early assignment lists the landings of its other prerequisites",
  * generate's PR #12 targets design's branch. GitHub lists a PR by its head
  * branch and base, so it binds only through that base.
  */
-function stacked(fact: Partial<PullFact> = {}, over = {}, repo = {}) {
+function stacked(
+  fact: Partial<PullFact> = {},
+  over = {},
+  repo = {},
+  prior: Partial<PullFact> = {},
+) {
   const { c } = setup(),
     hub = new GateForge();
   Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
   c.policy = early(over, repo);
-  const [design] = opened(c, hub, { design: {} });
+  const [design] = opened(c, hub, { design: prior });
   runPass(c, true);
   const pr = prOf("generate", 12, fact);
   hub.pulls.set(branch("generate"), pr);
@@ -1008,8 +1053,8 @@ test("ES3.4: a stacked PR's rebuild into the prerequisite's branch is the task's
  * worker operations with their stop reasons. A lookup of a task in `ended`
  * finds its run ended its turn.
  */
-function remoteStacked(over = {}, repo = {}) {
-  const { c, hub, design } = waiting(over, {}, repo);
+function remoteStacked(over = {}, repo = {}, fact: Partial<PullFact> = {}) {
+  const { c, hub, design } = waiting(over, fact, repo);
   delete c.session;
   const url = `https://github.com/${slug}/pull/12`,
     calls: string[] = [],
@@ -1569,8 +1614,8 @@ const merges = (p: PullFact) =>
  * its stacked PR #12 bound. Every case changes design the way GitHub and a
  * pass write it.
  */
-function bound(over = {}, repo = {}) {
-  const s = remoteStacked(over, repo);
+function bound(over = {}, repo = {}, fact: Partial<PullFact> = {}) {
+  const s = remoteStacked(over, repo, fact);
   assert.equal(row(runPass(s.c, true), "generate").phase.kind, "early");
   const st = () => s.c.ledger.read().state.tasks.generate!;
   return {
@@ -1707,6 +1752,20 @@ for (const end of ["a new head", "a closed round"] as const)
     assert.ok(r.actions.includes("Claimed generate"));
     assert.equal(row(runPass(c, true), "generate").pullUrl, pr.url);
   });
+
+test("ES2.2, ES7.1, §D4: an early claim made while the prerequisite's lens was pending is held with one stop when that lens fails", () => {
+  const s = bound(...lensed, {
+    missing: ["test", "avoozl/lens/adversarial"],
+  });
+  assert.equal(s.st().attempt!.assignment.early?.head, s.design.head);
+  Object.assign(s.design, {
+    missing: [],
+    failed: ["avoozl/lens/adversarial"],
+  });
+  for (const write of [true, true, false])
+    heldOn(s, runPass(s.c, write), /^avoozl\/lens\/adversarial failed$/);
+  assert.deepEqual(s.stops(), ["stop generate prerequisite design"]);
+});
 
 test("ES4.3, ES7.1, §D4: a failed check or a new head on the prerequisite holds nothing", () => {
   const s = bound(...lensed);

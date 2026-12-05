@@ -663,13 +663,14 @@ round for that PR until its head or the base head changes.
 ## Start a task early
 
 With early start on, a pass can claim a task whose one unlanded
-prerequisite has passed its reviews and lenses and waits only on CI, the
-gate, a branch update or auto-merge. The task's worker builds on the
+prerequisite has passed its reviews, has no failed check or lens, and
+waits only on CI, lenses, the gate, a branch update or a merge. The
+task's worker builds on the
 prerequisite's PR, and the task lands only after the prerequisite is on
 the destination base.
 
 ```text
-union-cache PR #33 (base main)       lenses passed, waits on CI
+union-cache PR #33 (base main)       approved, waits on CI
   union-fixtures PR #34 (base avoozl/union-mapping/union-cache)
     -> #33 head moves:  merge it into #34's branch
     -> #33 lands:       #34's base becomes main, main merges into #34
@@ -722,14 +723,21 @@ A task can start early only when all of these hold.
   early on a task that started early. A PR has one base, and a stack two
   deep would retarget twice.
 - The PR's head is ready. It isn't a draft, has no review requesting
-  changes, has the destination's `reviews`, and every lens and every
-  finished required check passes on it. GitHub reports no conflict, and
-  the prerequisite's row is `checks`, `base-update`, `queued` or
-  `landing`.
-- Neither task is manual or an authoring task, neither destination has
-  `landing: human`, and the epic, both specs and their parents are
-  unpaused. Neither task is stopped or held, and the prerequisite has no
-  waiting steer, open steering round or conflict round.
+  changes, has the destination's `reviews`, has no failed lens, and every
+  finished required check passes on it. A lens that is pending or not yet
+  requested doesn't stop the start. GitHub reports no conflict, and the
+  prerequisite's row is `checks`, `base-update`, `queued`, `landing` or
+  `human-merge`.
+- Neither task is manual or an authoring task, and the epic, both specs
+  and their parents are unpaused. Neither task is stopped or held, and
+  the prerequisite has no waiting steer, open steering round or conflict
+  round.
+
+`landing: human` on either destination doesn't stop an early start. A
+person can merge the stacked PR only into the prerequisite's branch,
+which counts as no landing, so the person merges it after its base
+becomes the destination base. The prerequisite's own row waits on its
+person as `human-merge`.
 - The epic has fewer early claims than `earlyClaims`. Otherwise the task
   waits for the next pass.
 

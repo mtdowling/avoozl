@@ -732,7 +732,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         fact = rowReads.get(id),
         p = fact?.pull,
         from = fact?.dest,
-        lenses = (from?.lenses ?? []).map(lensCheck),
         quiet = (r?: TaskState) =>
           !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
       if (!p?.open || !from) return;
@@ -740,13 +739,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // waits on CI. The allowed rows below come only for a held claim,
       // past its manual, paused, stopped, failed-check and steering checks.
       const ready =
-        // ES2.2: the row waits only on CI, the gate, an update or a merge.
-        ["checks", "base-update", "queued", "landing"].includes(fact!.kind) &&
+        // ES2.2, §D4: the row waits only on CI, lenses, the gate, an update
+        // or a merge. A failed check or lens gives a `repair` row, and a
+        // pending or unrequested lens doesn't stop the start.
+        ["checks", "base-update", "queued", "landing", "human-merge"].includes(
+          fact!.kind,
+        ) &&
         !p.draft &&
         !p.changes &&
         p.reviewed &&
         p.mergeable !== false &&
-        !lenses.some((n) => p.missing.includes(n)) &&
         // ES2.3: a `checks` row still comes while a conflict round's head
         // waits on CI. This reads comments only when a round was sent.
         !fact!.unresolved?.(p);
@@ -758,8 +760,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !t.manual &&
         !t.authors &&
         !prior.authors &&
-        dest.landing !== "human" &&
-        from.landing !== "human" &&
         // A paused child spec under an active parent.
         chain.every((n) => {
           const i = specIssues.get(n);
