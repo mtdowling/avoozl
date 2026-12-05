@@ -504,6 +504,33 @@ test("review --verdict posts a comment review and a status linked to it", () => 
   }
 });
 
+test("RL4.6: review --verdict accept turns a changes verdict on the head into a success linked to the ruling", () => {
+  const { hub, head, p, pr, writes } = lensForge(),
+    list = hub.list.bind(hub);
+  let lensState = "success";
+  hub.list = <T>(endpoint: string) =>
+    (endpoint === `repos/${slug}/commits/${head}/statuses`
+      ? [{ context: "avoozl/lens/correctness", state: lensState }]
+      : list<T>(endpoint)) as T[];
+  const accept = () =>
+    reportLens(hub, p, "design", "correctness", head, {
+      verdict: "accept",
+      body: "Accepted at the cap; finding 2 moved to a spec task.\n",
+    });
+  assert.throws(accept, /no changes verdict/);
+  assert.equal(writes.length, 0);
+  lensState = "failure";
+  const result = accept();
+  assert.equal(result.state, "success");
+  assert.equal(writes[0].endpoint, `repos/${slug}/pulls/11/reviews`);
+  assert.deepEqual(writes[1].input, {
+    state: "success",
+    context: "avoozl/lens/correctness",
+    target_url: `${pr.html_url}#pullrequestreview-5`,
+    description: "Lens correctness findings accepted as is.",
+  });
+});
+
 test("review refuses an unknown or unconfigured lens, a stale head, another task's PR and an empty body", () => {
   const { hub, head, p, pr, writes } = lensForge();
   const run = (task: string, lens: string, sha: string, body = "x") =>

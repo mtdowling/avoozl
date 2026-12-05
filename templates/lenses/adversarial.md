@@ -34,6 +34,11 @@ fail a head for a choice you would have made differently, for code you
 would have organized another way, or for a risk you can't show. With no
 real finding, report `approve`.
 
+When the entry lists earlier verdicts, fail the head only on an earlier
+finding still present, a real finding in code changed since the newest
+earlier head, or an acceptance line still unmet. List any other new
+finding under **Minor**.
+
 ## Write the verdict
 
 Start the body with one line per acceptance line, as the epic skill
