@@ -168,7 +168,8 @@ export function claimTask(
       branch: a.branch,
     };
     const body = [
-      `Claimed \`${a.task}\` by @${holder ?? login}, generation ${record.generation}.`,
+      // IS11.1: the login is code, never an @-mention, so a claim pings no one.
+      `Claimed \`${a.task}\` by \`${holder ?? login}\`, generation ${record.generation}.`,
       block(record, "claim", repo),
     ].join("\n");
     h.api(`repos/${repo}/issues/${a.specIssue}/comments`, "POST", { body });
@@ -229,7 +230,7 @@ export function releaseClaim(
 ) {
   const why =
     reason === "reassigned"
-      ? ` from @${c.login}, who left the assignees`
+      ? ` from \`${c.login}\`, who left the assignees`
       : reason === "reopened"
         ? " after its box was unticked"
         : reason === "revised"
