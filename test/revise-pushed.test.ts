@@ -360,6 +360,22 @@ test("IS5.6, RL2.5: after the revised claim, a lens verdict from before it is as
   assert.equal(asked.length, 1);
   assert.deepEqual(asked[0].review?.acceptance, ["Fixtures compile on CI."]);
   assert.equal(asked[0].review?.head, f.pr.head);
+  // BU10: an older head's approval from before the claim doesn't carry
+  // over a clean base merge either.
+  f.hub.lensHistory = () => [
+    {
+      head: "older",
+      state: "success",
+      reviewUrl: `https://github.com/${slug}/pull/11#r300`,
+      at: atMinute(1),
+    },
+  ];
+  f.hub.sameChange = () => true;
+  Object.assign(f.pr, { missing: [], baseHead: "base" });
+  const kept = runPass({ ...f.c, now: atMinute(40) }, true);
+  assert.ok(!kept.actions.some((x) => x.startsWith("Carried")));
+  assert.ok(kept.actions.includes("Requested correctness review for fixtures"));
+  f.hub.lensHistory = () => [];
   // The fresh verdict, posted after the claim, lets the head land.
   // The fake hands each pass the same fact, so it is reset as GitHub would.
   Object.assign(f.pr, { missing: [], lensAt: { [lens]: atMinute(8) } });

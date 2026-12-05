@@ -3063,9 +3063,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 );
               // BU10: an approval carries over clean merges of the base, as
               // a status on the new head, and no review starts.
-              const last = previous[0];
+              const last = previous[0],
+                revisedAt = attempt.revisedAt;
               if (
                 last?.state === "success" &&
+                // IS5.6: an approval of the old text doesn't carry.
+                !(revisedAt && Date.parse(last.at) < Date.parse(revisedAt)) &&
                 pull.baseHead &&
                 c.hub.sameChange(
                   repository,
