@@ -329,12 +329,14 @@ including event wakes and status retries. Resume with the same cursors.
   acceptance criteria.
 - Before writing code, push a first commit to the assigned `branch` and
   open the task PR as a draft with `gh pr create --draft` into
-  `destination.base`. The next pass lists it on the spec issue, so the
-  work shows and another session can take it over. Write
-  `Part of OWNER/TRACKER#N` for the spec issue in the PR body, never
-  `Closes`, so the merge leaves the spec issue open. Add a short plan
-  checklist to the body, and an `Acceptance` checklist that copies each
-  of the task's acceptance bullets and the requirement IDs it cites.
+  `destination.base`. When the assignment has `early`, open it into the
+  prerequisite's branch that `early` names instead. The next pass lists
+  it on the spec issue, so the work shows and another session can take it
+  over. Write `Part of OWNER/TRACKER#N` for the spec issue in the PR
+  body, never `Closes`, so the merge leaves the spec issue open. Add a
+  short plan checklist to the body, and an `Acceptance` checklist that
+  copies each of the task's acceptance bullets and the requirement IDs it
+  cites.
 - Push a checkpoint commit about every five minutes while you work, and
   update the plan checklist with it. Never put a skip-CI marker on the
   last commit or in the squash message.
