@@ -1,8 +1,8 @@
-import { withChecklist } from "./checklist.ts";
+import { withChecklist, withRevision } from "./checklist.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { compile, epicRoots, type Plan } from "./plan.ts";
 import type { Labels, Policy } from "./policy.ts";
-import { withSpecs } from "./source.ts";
+import { withSpecs, type Approval } from "./source.ts";
 
 const specMarker = (spec: string) => `<!-- avoozl-spec:${spec} -->`;
 const isSpecIssue = (i: Issue) =>
@@ -108,9 +108,14 @@ export interface SpecIssue {
 }
 
 /** IS4: the new issue's body, with every task unticked. */
-export function specIssueBody(plan: Plan, spec: string, sha: string) {
+export function specIssueBody(
+  plan: Plan,
+  spec: string,
+  tracker: string,
+  approval: Approval,
+) {
   return withChecklist(
-    `${specMarker(spec)}\n\nApproved revision ${sha}.`,
+    withRevision(specMarker(spec), tracker, approval),
     plan.tasks
       .filter((t) => t.spec === spec && !t.linked)
       .map((t) => ({ id: t.key ?? t.id, title: t.title, done: false })),
@@ -143,14 +148,11 @@ export function plannedSpecIssues(
     planned = new Map<string, SpecIssue>();
   withSpecs(root, repo, p, hub, (source, tip, folders) => {
     const all = [...folders.values()],
-      approvals = new Map<string, string | null>();
+      approvals = new Map<string, Approval | null>();
     const approved = (n: string) => {
       const f = folders.get(n);
       if (!approvals.has(n))
-        approvals.set(
-          n,
-          (f && source.approval(hub, repo, p, tip, f)?.sha) ?? null,
-        );
+        approvals.set(n, (f && source.approval(hub, repo, p, tip, f)) ?? null);
       return approvals.get(n);
     };
     for (const name of epicRoots(all)) {
@@ -163,14 +165,14 @@ export function plannedSpecIssues(
           listed(hub, issues, repo, spec)
         )
           continue;
-        const sha = approved(spec);
-        if (!sha || (plan.parents[spec] ?? []).some((n) => !approved(n)))
+        const approval = approved(spec);
+        if (!approval || (plan.parents[spec] ?? []).some((n) => !approved(n)))
           continue;
         planned.set(spec, {
           repository: repo,
           spec,
           title: `Run spec ${spec}`,
-          body: specIssueBody(plan, spec, sha),
+          body: specIssueBody(plan, spec, repo, approval),
           label: p.labels.spec,
         });
       }

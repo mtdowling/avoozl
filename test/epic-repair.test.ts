@@ -51,6 +51,8 @@ test("a task PR behind its base gets one update with its head as the expected he
   assert.equal(first.rows[0].phase.owner, "driver");
   assert.ok(first.actions.includes("Requested a base update for design"));
   assert.equal(pr.merged, null);
+  const stored = JSON.stringify(c.ledger.read().state);
+  assert.match(stored, /"head-design\.\.moved-base":/);
   // A pass on the same PR head and base head makes no second call.
   assert.equal(runPass(c, true).rows[0].phase.kind, "base-update");
   assert.equal(updates.length, 1);
@@ -80,8 +82,6 @@ test("a task PR behind its base gets one update with its head as the expected he
         (call.input as { force?: boolean } | undefined)?.force !== true,
     ),
   );
-  const stored = JSON.stringify(c.ledger.read().state);
-  assert.match(stored, /"head-design\.\.moved-base":/);
 });
 
 test("a pending required check holds the base update unless GitHub reports a conflict", () => {

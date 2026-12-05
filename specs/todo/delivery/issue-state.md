@@ -6,8 +6,9 @@ category: Delivery
 # Keep epic state on GitHub issues
 
 Avoozl keeps each spec on one GitHub issue. The issue body lists the spec's
-tasks as a checklist that Avoozl ticks as tasks land, and comments on the
-same issue hold the state and the claims. A task gets no issue of its own.
+tasks as a checklist that Avoozl ticks as tasks land. Comments on the same
+issue hold the state, and refs in the tracker hold the claims. A task gets
+no issue of its own.
 A PR from the task's branch counts as its work.
 
 ```markdown
@@ -40,7 +41,8 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    comment at most 60,000 characters. A pass MUST start a new state comment
    only when the last one is full. A state that alone would pass 60,000
    characters MUST drop the oldest wait history first. A pass MUST NOT drop
-   claims, attempts or verified landings.
+   claims, attempts or verified landings beyond what IS11.2 leaves out of
+   a landed task.
 4. Each state comment MUST show a short readable summary, with the state in
    an `avoozl:state` HTML comment below it.
 5. A pass MUST NOT create or update an `avoozl-run/<epic>` branch or any
@@ -56,7 +58,7 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
 
 ### Requirement IS3: Store no free text
 
-1. A state or claim comment MUST hold only task IDs, commit SHAs, enum
+1. A state comment or claim commit MUST hold only task IDs, commit SHAs, enum
    values, times, numbers, GitHub logins, URLs into the tracker or a
    destination, and IDs of at most 200 characters.
 2. A pass MUST NOT store task text, runner `detail`, error messages, review
@@ -79,21 +81,32 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    next pass MUST tick it again. Unticking its box in the spec file after
    the landing reopens it, and so does an approved revision that changes
    the task text its claim recorded, as the GitHub workflow describes.
+5. A writing pass MUST close a spec issue as completed once every task of
+   its spec is verified done. When a closed spec issue's spec has a task
+   with no verified landing, such as a task an approved revision added or
+   an untick reopened, a writing pass MUST reopen the issue, at most once
+   per approved spec commit, from the issue the pass already read. A spec
+   issue closed as not planned MUST stay closed.
 
-### Requirement IS5: Claim on the spec issue
+### Requirement IS5: Claim by ref
 
-1. A pass MUST claim a task by posting a claim comment on the spec issue
-   naming the task and the next generation number, then rereading the
-   issue's comments.
-2. The claim comment with the lowest comment ID for a task and generation
-   MUST hold the claim. Every other session that posted for that task and
-   generation MUST delete its comment and treat the task as taken.
-3. A release MUST post a release comment for the task's current
-   generation. The next claim MUST use the next generation. A pass that
-   reopens a landed task MUST release its spent claim, and that release
-   MUST count from any writer.
-4. Before landing a PR, a pass MUST verify that the PR's claim is the
-   current generation.
+1. A pass MUST claim a task by creating the ref
+   `refs/avoozl/claims/<spec>/<task>/<generation>` in the tracker for the
+   task's next generation. The ref MUST point at a new parentless commit
+   on Git's empty tree whose message holds the claim record: the task,
+   generation, session, attempt, start, task text digest, branch and
+   holder login.
+2. The claim MUST go to the session whose create call succeeds. A session
+   whose create call fails MUST read the ref. A ref at a commit that
+   records the session's own attempt holds the claim for it, a ref at any
+   other commit means the task is taken, and a missing ref lets it retry.
+3. The next generation MUST be one more than the highest generation among
+   the task's claim refs and its stored claims. A release MUST record the
+   release and its reason on the task's state, then delete the claim ref.
+   A deleted claim ref MUST count as released, whoever deleted it. A pass
+   that reopens a landed task MUST release its spent claim.
+4. Before landing a PR, a pass MUST verify that the PR's claim ref exists
+   and points at the claim commit its attempt recorded.
 5. `--mine` MUST limit a session to specs whose issue is assigned to its
    login.
 6. When an approved revision changes a claimed task's own text, its
@@ -114,6 +127,16 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
 7. A claim whose destination changed MUST keep its claim and wait for a
    person on an `approval` row asking to reconcile the changed assignment
    with its existing claim, with or without pushed work.
+8. When a task's landing is verified, a pass MUST record it on the task's
+   state, then delete the task's claim ref. A pass MUST delete any claim
+   ref whose generation the state records as released or landed.
+9. A stored claim with no release whose ref is missing, or points at
+   another commit, MUST count as released with reason `vanished`. The
+   holder's next pass MUST report the release and that its worker should
+   stop. The next claim MUST keep the task's branch and open PR.
+10. A pass MUST read a tracker's claim refs with one matching-refs call on
+    `refs/avoozl/claims/`. Apart from IS9.5, a pass MUST NOT read claim or
+    release comments.
 
 ### Requirement IS6: Adopt a task PR
 
@@ -168,6 +191,46 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
 4. After migrating, a pass MUST NOT read the branch, the lease refs or the
    task issues again, and it MUST show the owner the refs that can be
    deleted.
+5. A stored claim that names a claim comment and has no claim ref MUST
+   get its ref once. A writing pass MUST read that comment by its ID,
+   create the ref from its record under IS5.1 and IS5.2, and store the
+   claim commit in place of the comment ID. A claim whose comment is gone
+   MUST count as `vanished` under IS5.9. Claim and release comments MUST
+   stay on the issue.
+
+### Requirement IS10: Link the approved revision
+
+1. The spec issue body MUST link the PR that approved the revision Avoozl
+   works from. When that revision has no PR, the body MUST link its commit
+   and say it was pushed with no PR.
+2. The body MUST link the spec at the approved commit, as a `blob` URL for
+   a file spec and a `tree` URL for a folder spec, with the path the spec
+   had at that commit.
+3. A writing pass MUST rewrite both links when a new approved revision
+   arrives, in the same body edit as the checklist, and MUST keep text
+   outside the revision region. Finding the links MUST NOT add a GitHub
+   call, and the path MUST NOT be stored.
+
+### Requirement IS11: Quiet spec issues
+
+1. A comment a pass posts on a spec issue for a claim or a release MUST
+   write a login in code style, never as an @-mention.
+2. A landed task's state MUST NOT keep the attempt's ID, session, run,
+   start, approval, authors, prerequisites, early start, existing head,
+   lease commit, epic or tracker, the per-head event times, the repair
+   rounds, retry count, provider wait, restart, update and conflict pairs,
+   auto-merge, gate, lens acceptance, publication, stacking and rebuild
+   records, the merge record, or the receipt's
+   pre-merge `base`. Of the approvals it MUST keep only each spec's
+   revision, of the destination only `repository`, `base`, `checks`,
+   `lenses`, `reviewers`, `reviews`, `reviewRoles` and `landing`, and of
+   its last repair only the key. It MUST keep every other field, among
+   them its phase, wait history, receipt, claim, branch and generation.
+3. A pass MUST read a landed task stored in the full form as before, and
+   its next save MUST write the short form.
+4. When a state comment has room for the first task of the spec's next
+   state comment, a save MUST move that task into it, and MUST delete a
+   state comment left with no tasks.
 
 ## Design
 
@@ -192,15 +255,39 @@ Packing task states in ID order keeps each comment's set of tasks stable,
 so a change to one task rewrites one comment. A spec with many large states
 uses a few comments, never one per task.
 
-### D3 Claims without refs
+### D3 Claims as refs
 
-GitHub has no compare-and-swap for comments, but it gives every new comment
-a larger ID. Posting a claim and rereading the comments therefore elects one
-holder for each task and generation, which replaces both the claim branch
-and the lease refs. State comments use last-write-wins: a pass rereads the
-comment just before it saves and merges per task. A lost write only repeats
-an observation or a feedback delivery, and the attempt ID lets a runner
-ignore the duplicate.
+GitHub's create-reference call fails when the ref already exists, so
+creating a claim ref elects one holder for each task and generation with
+no reread. The claim commit has no parents and the empty tree, so it adds
+no files and shares no history with any branch. Its message carries the
+claim record in an `avoozl:claim` block under the IS3 rule. A 422 can also
+mean a validation error or rate limiting, so IS5.2 reads the ref before
+treating the task as taken.
+
+A release deletes the ref instead of creating the next generation's ref.
+Live refs then match live claims, one call lists them, and a finished task
+leaves no ref. The state records each claim and release before its ref
+goes away, so the next claim still counts past that generation. If a lost
+state write let a generation repeat, the landing check still compares the
+claim commit, so an old attempt can't pass for the new one. GitHub's
+garbage collection removes a deleted ref's commit.
+
+Claim refs live in the tracker, so a private tracker keeps them private.
+A default clone fetches only branches and tags, and GitHub's branch and
+tag lists don't show `refs/avoozl/`. Branch and tag rulesets don't match
+these refs, so any writer can create or delete one, as any writer can post
+or delete a comment. A pass trusts every claim ref, since only a writer
+can make one, and IS5.9 turns a deleted ref into a visible release.
+
+Reading claims takes one matching-refs call per tracker and no permission
+check. A claim takes two calls, creating the commit and the ref. A
+release, a landing and the landing check each take one call.
+
+State comments use last-write-wins: a pass rereads the comment just before
+it saves and merges per task. A lost write only repeats an observation or
+a feedback delivery, and the attempt ID lets a runner ignore the
+duplicate.
 
 ### D4 Finding task PRs
 
@@ -234,6 +321,66 @@ Lens review IDs include a hash of the title and acceptance (RL2.5 of the
 review-lenses spec), so a lens reviews the new text again. A changed
 destination puts the work in another repository or base, and only a person
 can say whether it moves, so IS5.7 keeps that claim waiting.
+
+### D7 Revision links
+
+A pass already finds the approving PR when it reads the approval, so the
+PR number and the merge commit cost no new call. The spec's path comes
+from the same Git read. A spec moves from `todo/` to `done/` as its tasks
+land, so the link uses the path at the approved commit, which stays valid.
+The links sit between `avoozl-revision` markers so a pass can rewrite them
+without touching a person's text.
+
+### D8 Prove claim refs live
+
+GitHub's docs describe these calls for branches and tags. A live run on a
+scratch namespace checks that they behave the same for `refs/avoozl/`
+before any code relies on them.
+
+```sh
+REPO=mtdowling/avoozl
+REF=avoozl/proof/$(date +%s)/cr-task/1
+EMPTY=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+A=$(gh api "repos/$REPO/git/commits" -f message=a -f tree=$EMPTY --jq .sha)
+B=$(gh api "repos/$REPO/git/commits" -f message=b -f tree=$EMPTY --jq .sha)
+gh api "repos/$REPO/git/refs" -f ref="refs/$REF" -f sha="$A" --jq .ref
+gh api "repos/$REPO/git/refs" -f ref="refs/$REF" -f sha="$B"
+gh api "repos/$REPO/git/ref/$REF" --jq .object.sha
+gh api "repos/$REPO/git/matching-refs/${REF%/*}/" --jq '.[].ref'
+gh api -X DELETE "repos/$REPO/git/refs/$REF"
+gh api "repos/$REPO/git/ref/$REF"
+```
+
+| Step          | Expected output                                   |
+| ------------- | ------------------------------------------------- |
+| First create  | `refs/avoozl/proof/<run>/cr-task/1`               |
+| Second create | `Reference already exists (HTTP 422)`, exit 1     |
+| Read          | the SHA in `$A`                                   |
+| List          | `refs/avoozl/proof/<run>/cr-task/1`               |
+| Delete        | no output, exit 0                                 |
+| Read again    | `Not Found (HTTP 404)`, exit 1                    |
+
+### D9 Quiet spec issues
+
+GitHub notifies every login a new comment @-mentions, so a spec with 22
+claims sent its driver 22 notifications that said nothing new. The claim
+block already names the holder, so the text needs no mention.
+
+A landed task's full state held about 4,000 characters, most of it for
+the attempt that ran: the approval twice, each prerequisite's receipt, the
+repair rounds and per-head event times. A later pass still reads part of
+it. The done check reads the landed commit and the gate reads the PR head.
+Reopening on a revision reads the claim and the approved
+revisions. Health groups landings by destination and counts first-pass
+landings by the repair key, integration matches the destination
+repository and base, and the driver reads `rows[].artifact.checks` for
+build times. IS11.2 keeps those fields and drops the rest, which roughly
+halves a landed task's state. Reads don't depend on the form, so a full
+state already on an issue reads as before and shortens on its next save.
+
+A state comment passed tasks forward only when it overflowed, so a spec
+that split into two comments stayed split after its tasks shrank. A save
+now moves tasks back while they fit, and the emptied comment goes.
 
 ## Tasks
 
@@ -316,3 +463,69 @@ can say whether it moves, so IS5.7 keeps that claim waiting.
   - A changed destination still shows the reconcile row.
   - `docs/github-workflow.md` and `docs/external-runner.md` describe the
     `revised` stop and the kept branch.
+- [x] `is-links` Link the approving PR and the spec at its commit on the spec issue [IS10.1, IS10.2, IS10.3] (§D7)
+  - A new spec issue links its approving PR and the spec's `blob` URL at
+    the approved commit.
+  - A new approved revision moves both links in one body edit, and a pass
+    with no new revision edits nothing.
+  - A revision with no PR links its commit, and a folder spec gets a
+    `tree` URL.
+  - An older one-line revision is replaced, and text a person added is
+    kept.
+  - `docs/github-workflow.md` shows the revision links.
+- [x] `is-reopen` Reopen a closed spec issue when its spec gains a task that isn't done [IS4.5]
+  - A spec issue closed with every task done reopens once when an approved
+    revision adds a task, and a person's close at that commit stays.
+  - A spec issue with every task done stays closed across passes.
+  - A spec issue closed as not planned stays closed.
+  - Unticking the last landed task reopens it and its spec issue.
+  - `docs/github-workflow.md` describes closing and reopening spec issues.
+- [x] `is-lean` Claim without mentions and keep landed task state short [IS11.1, IS11.2, IS11.3, IS11.4] (§D9)
+  - Claim and release comments name logins in code style with no `@`.
+  - A 27-task spec of landed tasks stored in the full form reads back
+    unchanged, and its next save writes one state comment shorter than the
+    full form.
+  - A landed task keeps its claim, landing commit, PR head and check
+    receipts, and a second save writes nothing.
+  - `docs/github-workflow.md` shows the claim text and the landed short
+    form.
+- [ ] `cr-proof` Check claim refs live on GitHub (§D3, §D8)
+  - `scripts/claim-ref-proof.ts` runs the §D8 steps on a repository named
+    by a flag, under `refs/avoozl/proof/<run>/`, and deletes every ref it
+    made.
+  - On `mtdowling/avoozl`, each step prints its §D8 output, the ref stays
+    at the first commit after the refused create, and two creates sent at
+    once leave one ref and one 422.
+  - While the ref is live, `git ls-remote` lists it and a fresh
+    `git clone` doesn't fetch it.
+  - The PR body shows each command and its output.
+- [ ] `cr-build` Move claims to refs and document them (**PARALLEL**)
+  - [ ] `cr-code` Claim by ref and move live claims
+    - [ ] `cr-refs` Claim, release and land by claim ref [IS3.1, IS5.1, IS5.2, IS5.3, IS5.4, IS5.8, IS5.9, IS5.10] (§D3)
+      - Two sessions claiming one task at once leave one claim ref, and
+        the other session treats the task as taken.
+      - A retry after a lost response finds its own commit and holds the
+        claim, and a 422 with no ref behind it retries.
+      - A release deletes the ref, and the next claim takes the next
+        generation with no ref left.
+      - A landed task's ref, and a leftover ref of a released generation,
+        are gone after the next pass.
+      - A PR whose claim ref was deleted or moved doesn't land. The
+        holder's pass reports `vanished` and the stop, and the next claim
+        keeps the branch and the PR.
+      - A pass reads claims with one matching-refs call per tracker, and
+        posts, reads and deletes no claim or release comment.
+    - [ ] `cr-move` Move live claim comments to claim refs once [IS9.5]
+      - A spec whose live claims are comments keeps the same holders and
+        generations, now as claim refs, after one writing pass.
+      - Each moved claim reads its comment once by ID, and later passes
+        read no claim comment.
+      - A claim whose comment was deleted counts as `vanished`.
+      - Claim and release comments stay on the issue.
+  - [ ] `cr-docs` Document claim refs [IS5.1, IS5.3, IS5.8, IS5.9] (§D3)
+    - `docs/github-workflow.md` describes claim refs, release by deletion,
+      deletion on landing, who can delete a ref and `vanished`, with no
+      claim comments.
+    - `docs/external-runner.md`, `README.md` and the driver skill name
+      claim refs in place of claim comments, and the skill's worker checks
+      its claim ref before a push.

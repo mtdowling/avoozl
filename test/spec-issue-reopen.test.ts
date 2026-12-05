@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { compile, revision } from "../src/plan.ts";
+import { runPass, type Context } from "../src/pass.ts";
+import {
+  atMinute,
+  designRow as design,
+  mergeDesign,
+  settings,
+  setup,
+  type Forge,
+} from "./epic-fixtures.ts";
+
+const spec = (lines: string[]) => ({
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: {
+    "mapping.md": ["---", "repo: sdk", "---", "# Mapping", "## Tasks"]
+      .concat(lines)
+      .join("\n"),
+  },
+});
+const one = spec(["- [ ] `design` Define union mapping", "  - Review it."]);
+
+// IS4.5: `design`, the spec's only task, landed and its spec issue closed.
+function closed() {
+  const { c, hub } = setup(one);
+  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+  mergeDesign(c, hub);
+  const r = runPass(c, true);
+  assert.equal(design(r).phase.kind, "done");
+  assert.ok(r.actions.includes("Closed spec issue #1"), r.actions.join("; "));
+  assert.equal(hub.tickets[0].state, "closed");
+  return { c, hub };
+}
+const reopens = (r: ReturnType<typeof runPass>) =>
+  r.actions.filter((a) => a.startsWith("Reopened spec issue"));
+const closes = (r: ReturnType<typeof runPass>) =>
+  r.actions.filter((a) => a.startsWith("Closed spec issue"));
+
+// An approved revision at `sha` that ticks `design` and adds `extra`.
+function addTask(c: Context, sha: string) {
+  const next = spec([
+    "- [x] `design` Define union mapping",
+    "  - Review it.",
+    "- [ ] `extra` Add more mappings",
+    "  - More compile.",
+  ]);
+  c.plan = compile("mapping", [next]);
+  c.approvals = {
+    mapping: { ...c.approvals.mapping!, sha, revision: revision(next) },
+  };
+}
+
+test("a spec issue closed with every task done reopens once a new task arrives", () => {
+  const { c, hub } = closed();
+  addTask(c, "approved-2");
+  const r = runPass(c, true);
+  assert.deepEqual(reopens(r), ["Reopened spec issue #1"]);
+  assert.deepEqual(closes(r), []);
+  assert.equal(hub.tickets[0].state, "open");
+  assert.equal(c.ledger.read().state.specIssues.mapping.reopened, "approved-2");
+  // An open issue with a task left makes no further close or reopen.
+  const again = runPass(c, true);
+  assert.deepEqual([...reopens(again), ...closes(again)], []);
+  // A person's close at the same approved commit stays closed.
+  hub.tickets[0].state = "closed";
+  hub.clock = atMinute(5);
+  assert.deepEqual(reopens(runPass(c, true)), []);
+  assert.equal(hub.tickets[0].state, "closed");
+  // The next approved commit with an open task reopens it again.
+  addTask(c, "approved-3");
+  assert.deepEqual(reopens(runPass(c, true)), ["Reopened spec issue #1"]);
+});
+
+test("a spec issue with every task done stays closed", () => {
+  const { c, hub } = closed();
+  for (const n of [1, 2]) {
+    hub.clock = atMinute(n);
+    const r = runPass(c, true);
+    assert.deepEqual([...reopens(r), ...closes(r)], []);
+  }
+  assert.equal(hub.tickets[0].state, "closed");
+});
+
+test("a spec issue closed as not planned stays closed with a new task", () => {
+  const { c, hub } = closed();
+  (hub as Forge).tickets[0].state_reason = "not_planned";
+  addTask(c, "approved-2");
+  assert.deepEqual(reopens(runPass(c, true)), []);
+  assert.equal(hub.tickets[0].state, "closed");
+});
+
+test("unticking the last landed task reopens it and its spec issue", () => {
+  const { c, hub } = closed();
+  hub.unrelated.add("head-design");
+  c.unticked = { design: { commit: "0123456789untick", at: atMinute(5) } };
+  const r = runPass(c, true);
+  assert.ok(r.actions.includes("Reopened design, unticked in 012345678"));
+  assert.deepEqual(reopens(r), ["Reopened spec issue #1"]);
+  assert.notEqual(design(r).phase.kind, "done");
+  assert.equal(hub.tickets[0].state, "open");
+  assert.equal(c.ledger.read().state.tasks.design.finished, undefined);
+});

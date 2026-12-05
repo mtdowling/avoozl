@@ -1,5 +1,6 @@
 import { splitRefs } from "./spec/spec-refs.ts";
 import type { Plan } from "./plan.ts";
+import type { Approval } from "./source.ts";
 import type { Journal } from "./state.ts";
 
 // IS4: the spec issue body carries one checklist line per task between these
@@ -78,6 +79,40 @@ export function refreshChecklist(
         };
       }),
   );
+}
+
+// IS10: the approved revision sits between these markers. An older body has
+// the one-line form instead, which the first rewrite replaces.
+const REVISION =
+  /<!-- avoozl-revision -->[\s\S]*?<!-- \/avoozl-revision -->|^Approved revision [0-9a-f]+\.$/m;
+
+/** IS10.1, IS10.2: the spec at the approved commit and what approved it. */
+export function revisionText(tracker: string, a: Approval) {
+  const at = `https://github.com/${tracker}`,
+    short = a.sha.slice(0, 12),
+    spec = a.path?.replace(/\/$/, ""),
+    file = spec
+      ? `- Spec: [${spec}](${at}/${a.path!.endsWith("/") ? "tree" : "blob"}/${a.sha}/${spec}) at \`${short}\``
+      : `- Spec at \`${short}\``,
+    approved = a.pull
+      ? `- Approved by #${a.pull}`
+      : `- Approved by commit [\`${short}\`](${at}/commit/${a.sha}), pushed with no PR`;
+  return `<!-- avoozl-revision -->\n${file}\n${approved}\n<!-- /avoozl-revision -->`;
+}
+
+/**
+ * IS10.3: `body` with its revision region rewritten, after the marker line
+ * when it has none. Text outside the region is kept.
+ */
+export function withRevision(body: string, tracker: string, a: Approval) {
+  const region = revisionText(tracker, a);
+  if (REVISION.test(body)) return body.replace(REVISION, () => region);
+  const [first, ...rest] = body.split("\n");
+  return /^<!-- avoozl-spec:\S+ -->$/.test(first)
+    ? [first, "", region, ...rest].join("\n")
+    : body.trim()
+      ? `${region}\n\n${body}`
+      : region;
 }
 
 /** The body with its checklist region replaced, or appended when missing. */

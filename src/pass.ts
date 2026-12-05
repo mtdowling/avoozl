@@ -8,7 +8,7 @@ import { branchName } from "./branch.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
-import { refreshChecklist } from "./checklist.ts";
+import { refreshChecklist, withRevision } from "./checklist.ts";
 import {
   eligible as verified,
   landing,
@@ -407,7 +407,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const i = hub.openIssue(
         repo,
         `Run spec ${name}`,
-        specIssueBody(plan, name, approval.sha),
+        specIssueBody(plan, name, repo, approval),
         [],
         [hub.labels.spec],
       );
@@ -3614,10 +3614,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
     // ticked only for a verified landing, so a person's tick or untick is
     // reverted here. A paused pass reads no PR, so its lines keep theirs.
+    // IS10.3: the revision links follow the approval this pass read.
     const pulls = new Map(report.rows.map((r) => [r.task, r.pullUrl]));
     for (const [n, i] of specIssues) {
       const body = refreshChecklist(
-        i.body ?? "",
+        withRevision(i.body ?? "", repo, c.approvals[n]!),
         plan,
         n,
         state,
@@ -3636,19 +3637,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (!seen.has(n)) delete state.specPulls![n];
     state.finalWaits = finalWaits;
     for (const [n, i] of specIssues) {
-      const members = ordered.filter((t) => authority(t.spec).includes(n));
+      const members = ordered.filter((t) => authority(t.spec).includes(n)),
+        slot = state.specIssues[n],
+        sha = c.approvals[n]!.sha;
+      if (!active(i) || !members.length) continue;
       if (
         (n !== plan.name || report.done) &&
-        members.length &&
         members.every((t) => done.has(t.id)) &&
-        i.state === "open" &&
-        active(i)
+        i.state === "open"
       ) {
         hub.updateIssue(repo, i.number, {
           state: "closed",
           state_reason: "completed",
         });
         report.actions.push(`Closed spec issue #${i.number}`);
+      } else if (
+        // IS4.5: a closed issue whose spec gained or reopened a task opens
+        // once per approved spec commit. Closing needs every task done and
+        // this needs one never landed, so the two can't alternate.
+        i.state === "closed" &&
+        i.state_reason !== "not_planned" &&
+        slot.reopened !== sha &&
+        members.some((t) => !state.tasks[t.id]?.finished)
+      ) {
+        hub.updateIssue(repo, i.number, { state: "open" });
+        slot.reopened = sha;
+        report.actions.push(`Reopened spec issue #${i.number}`);
       }
     }
     // A lost close reply is reconciled independently of the verified completion.
