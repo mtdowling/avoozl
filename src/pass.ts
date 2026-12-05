@@ -1131,12 +1131,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         else {
           const on = earlyOn(dest);
           if (!on) row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
-          // ES1.3, ES2.5: an early start counts toward both caps.
+          // ES1.3, ES2.5: an early start waits for room under both caps. It
+          // claims nothing here, so it takes no claim from a ready task.
           else if (claims >= policy.maxClaims || early >= policy.earlyClaims)
             row("ready", driver, "Claim on the next bounded pass.");
           else {
             early++;
-            claims++;
             row(
               "ready",
               driver,

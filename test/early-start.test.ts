@@ -263,7 +263,7 @@ test("ES2.3: a manual task waits on its prerequisite", () => {
     assert.equal(row(runPass(c, write), "sign").phase.kind, "prerequisites");
 });
 
-test("ES2.3: a paused spec, or a stopped, held or steered prerequisite, leaves the dependent waiting", () => {
+test("ES2.3: a paused spec, or a stopped, held or steered task on either side, leaves the dependent waiting", () => {
   const paused = waiting();
   paused.hub.tickets[0].labels.push({ name: "spec:paused" });
   for (const write of [false, true])
@@ -288,18 +288,56 @@ test("ES2.3: a paused spec, or a stopped, held or steered prerequisite, leaves t
         at: "2026-01-01T12:00:00.000Z",
       },
     },
-  ]) {
-    const { c } = waiting();
-    const snap = c.ledger.read(),
-      state = structuredClone(snap.state);
-    Object.assign(state.tasks.design, mark);
-    c.ledger.save(snap, state, "base");
+  ])
+    for (const task of ["design", "generate"]) {
+      const { c } = waiting();
+      const snap = c.ledger.read(),
+        state = structuredClone(snap.state);
+      Object.assign((state.tasks[task] ??= {}), mark);
+      c.ledger.save(snap, state, "base");
+      const r = runPass(c, false);
+      assert.equal(
+        row(r, "generate").phase.kind,
+        "prerequisites",
+        `${task} ${JSON.stringify(mark)}`,
+      );
+      // The other dependent still starts early.
+      if (task === "generate")
+        assert.equal(row(r, "fixtures").phase.kind, "ready");
+    }
+});
+
+test("ES2.1, ES2.4: a dependent that lands on another base waits on its prerequisite", () => {
+  const parent = spec([
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+      "- [ ] `cache` Include the [cache design](cache.md)",
+    ]),
+    cache = {
+      name: "cache",
+      exists: true,
+      flat: true,
+      files: {
+        "cache.md":
+          "---\nrepo: rel\n---\n# Cache\n## Tasks\n- [ ] `cache-build` Build the cache\n  - It caches.\n",
+      },
+    };
+  const { c, hub } = setup(parent);
+  c.plan = compile("mapping", [parent, cache]);
+  assert.deepEqual(c.plan.diagnostics, []);
+  c.approvals.cache = { ...c.approvals.mapping!, revision: revision(cache) };
+  const on = { ...sdk, earlyStart: true };
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    repositories: { sdk: on, rel: { ...on, base: "release" } },
+  });
+  opened(c, hub, { design: {} });
+  for (const write of [false, true])
     assert.equal(
-      row(runPass(c, false), "generate").phase.kind,
+      row(runPass(c, write), "cache-build").phase.kind,
       "prerequisites",
-      JSON.stringify(mark),
     );
-  }
 });
 
 test("ES1.4: a child spec's first task can start early on the parent's task", () => {
@@ -335,7 +373,7 @@ test("ES1.4: a child spec's first task can start early on the parent's task", ()
   }
 });
 
-test("ES1.3, ES2.5: eligibility stops at earlyClaims and counts toward maxClaims", () => {
+test("ES1.3, ES2.5: eligibility stops at earlyClaims", () => {
   const capped = waiting({ earlyClaims: 1 });
   for (const write of [false, true]) {
     const r = runPass(capped.c, write);
@@ -350,15 +388,4 @@ test("ES1.3, ES2.5: eligibility stops at earlyClaims and counts toward maxClaims
       row(runPass(none.c, false), task).phase.next,
       "Claim on the next bounded pass.",
     );
-  // generate takes the pass's one claim, so fixtures waits for the next.
-  const { c, hub } = setup();
-  c.policy = early({ maxClaims: 1 });
-  runPass(c, true);
-  hub.pulls.set(branch("design"), prOf("design", 11));
-  const r = runPass(c, false);
-  assert.equal(row(r, "generate").phase.next.startsWith("Start early"), true);
-  assert.equal(
-    row(r, "fixtures").phase.next,
-    "Claim on the next bounded pass.",
-  );
 });
