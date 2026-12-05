@@ -48,7 +48,6 @@ interface Pull {
   draft: boolean;
   merged: boolean;
   merged_at: string | null;
-  closed_at?: string | null;
   merge_commit_sha: string | null;
   head: { ref: string; sha: string; repo: { full_name: string } | null };
   base: { ref: string; repo: { full_name: string } };
@@ -61,6 +60,35 @@ interface Pull {
   body?: string | null;
   node_id?: string;
   auto_merge?: unknown;
+}
+/** ES7.4: a PR's last closes, merges, reopens and base branch deletions, in order. */
+const BASE_CLOSE = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      timelineItems(last: 100, itemTypes: [CLOSED_EVENT, MERGED_EVENT, REOPENED_EVENT, BASE_REF_DELETED_EVENT]) {
+        nodes {
+          __typename
+          ... on ClosedEvent { createdAt }
+          ... on MergedEvent { createdAt }
+          ... on ReopenedEvent { createdAt }
+          ... on BaseRefDeletedEvent { createdAt baseRefName }
+        }
+      }
+    }
+  }
+}`;
+interface BaseClosePage {
+  repository: {
+    pullRequest: {
+      timelineItems: {
+        nodes: {
+          __typename: string;
+          createdAt: string;
+          baseRefName?: string;
+        }[];
+      };
+    } | null;
+  } | null;
 }
 interface Review {
   user: { login: string };
@@ -109,8 +137,6 @@ export interface PullFact {
   reviewEvidence?: { login: string; head: string; at: string; role?: string }[];
   created: string;
   merged: string | null;
-  /** ES7.4: when GitHub or a person closed the PR, if it is closed. */
-  closed?: string | null;
   commit: string | null;
   incorporated: boolean;
   /** BU1.1: the head doesn't contain the destination base head. */
@@ -642,6 +668,37 @@ export class GitHub extends GitHubApi {
     return { runs, statuses, sources, checkEvidence, missing, failed };
   }
   /**
+   * ES7.4: whether GitHub closed PR `number` when its base branch `base` was
+   * deleted, from one read of its timeline. GitHub records the deletion as
+   * a `base_ref_deleted` event. The PR must have been open, not closed or
+   * merged, just before the last one, and nobody may have reopened it
+   * since. A close in the same second as the deletion is GitHub's, in
+   * either order. shortcut: a person's close in that same second counts as
+   * GitHub's too; read the close event's actor if that ever matters.
+   */
+  baseClosed(repo: string, number: number, base: string) {
+    const [owner, name] = repo.split("/"),
+      items =
+        this.api<{ data: BaseClosePage }>("graphql", "POST", {
+          query: BASE_CLOSE,
+          variables: { owner, name, number },
+        }).data.repository?.pullRequest?.timelineItems.nodes ?? [],
+      gone = items.findLastIndex(
+        (n) => n.__typename === "BaseRefDeletedEvent" && n.baseRefName === base,
+      );
+    if (gone < 0) return false;
+    const at = items[gone].createdAt;
+    let open = true;
+    for (const n of items.slice(0, gone))
+      if (n.__typename === "ReopenedEvent") open = true;
+      else if (n.__typename === "MergedEvent") open = false;
+      else if (n.__typename === "ClosedEvent" && n.createdAt !== at)
+        open = false;
+    return (
+      open && !items.slice(gone).some((n) => n.__typename === "ReopenedEvent")
+    );
+  }
+  /**
    * BU8.6: branches `<branch>-2`, `<branch>-3` and on whose PR into the
    * destination base is open or merged, for a claim branch whose PR closed
    * unmerged. Probing stops at the first suffix with no PR.
@@ -805,7 +862,6 @@ export class GitHub extends GitHubApi {
       })),
       created: p.created_at,
       merged: p.merged_at,
-      closed: p.closed_at ?? null,
       commit: merged,
       incorporated:
         head !== start && holdsBase && this.compare(repo, start, head),

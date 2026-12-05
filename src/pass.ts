@@ -982,33 +982,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         return;
       }
       if (observed?.open) pullCommands(rec, dest.repository, observed);
-      // ES7.4: the first sight of the stacked PR closed decides, once, who
-      // closed it. GitHub closes it when the prerequisite's branch goes,
-      // which closes the prerequisite's PR too, so its close comes no
-      // earlier. A close with that branch still there, or one before the
-      // prerequisite's PR closed, is a person's, and stays closed.
-      const first =
-          !!a.early &&
-          !!observed &&
-          !observed.open &&
-          !rec.held?.gone &&
-          !rec.held?.kept,
-        prior = a.early && rowReads.get(a.early.task)?.pull,
-        kept =
-          first &&
-          (!!hub.ref(dest.repository, a.early!.branch) ||
-            (!!prior?.closed &&
-              !!observed!.closed &&
-              Date.parse(observed!.closed) < Date.parse(prior.closed)));
-      // IF1.3: the hold rides on the state comment, changed only with its
-      // tasks, or when it first sees that close.
-      if (canWrite && (rec.held?.tasks.join() !== holding.join() || first)) {
-        rec.held = {
-          ...rec.held,
-          tasks: holding,
-          at: rec.held?.at ?? now,
-          ...(first && (kept ? { kept: now } : { gone: now })),
-        };
+      // IF1.3: the hold rides on the state comment, changed only with its tasks.
+      if (canWrite && rec.held?.tasks.join() !== holding.join()) {
+        rec.held = { ...rec.held, tasks: holding, at: rec.held?.at ?? now };
         flush();
       }
       // IF2.1, IF2.5: one stop per hold, to a run this pass controls.
@@ -1163,7 +1139,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           back && e && p
             ? p.open && back.branch !== e.branch
               ? { base: back.branch }
-              : !p.open && rec.held!.gone && back.branch === e.branch
+              : !p.open &&
+                  back.branch === e.branch &&
+                  // A person's close stays closed, as with no hold.
+                  hub.baseClosed(dest.repository, p.number, e.branch)
                 ? { state: "open" }
                 : undefined
             : undefined;

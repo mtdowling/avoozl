@@ -866,7 +866,6 @@ test("GitHub.observe skips a PR on the branch whose head does not extend the cla
       sha,
       merged,
       merge_commit_sha: merged ? `merge-${number}` : null,
-      closed_at: merged ? now : null,
       user: { login: "worker" },
       merged_by: null,
       html_url: `https://github.com/${slug}/pull/${number}`,
@@ -904,19 +903,12 @@ test("GitHub.observe skips a PR on the branch whose head does not extend the cla
   }
   const hub = new Api();
   assert.equal(hub.observe(dest, "task", "start")?.number, 2);
-  // ES7.4: an open PR has no close time.
-  assert.equal(hub.observe(dest, "task", "start")?.closed, null);
   hub.pulls = [hub.pulls[0]];
   assert.equal(hub.observe(dest, "task", "start"), null);
   // A lookup that is not for a claim still finds it.
   assert.equal(
     hub.observe(dest, "task", "start", undefined, slug, false)?.number,
     1,
-  );
-  // ES7.4: a closed one carries GitHub's close time.
-  assert.equal(
-    hub.observe(dest, "task", "start", undefined, slug, false)?.closed,
-    now,
   );
 });
 
