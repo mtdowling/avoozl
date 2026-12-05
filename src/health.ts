@@ -75,6 +75,7 @@ export function alarm(p: Phase, now: string, policy: Policy) {
         : null;
     case "conflict":
     case "repair-failed":
+    case "review-cap":
     case "configuration":
       return p.kind;
     default:
