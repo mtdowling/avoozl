@@ -11,7 +11,9 @@ whenever the right resolution is clear, and explains each file on the PR.
 Only a conflict whose sides want different outcomes reaches the owner.
 An open spec PR is updated the same way, and its conflict goes to the
 driver. Task PRs into one base are updated one at a time, and GitHub
-merges each one the moment its checks pass.
+merges each one the moment its checks pass. On a base that a person
+merges into and that doesn't require up-to-date branches, a clean PR whose
+checks pass is left as it is for that person's merge.
 
 ```text
 task PR behind main
@@ -166,6 +168,31 @@ An open spec PR that falls behind or conflicts gets no row at all.
    closed PR. A writing pass MUST then open one progress PR for the ticks
    still missing on the base, and none when nothing is missing.
 
+### Requirement BU9: Leave a clean head for a person's merge
+
+1. On a destination with `landing: human` and a `method` of `squash` or
+   `rebase`, when no rule on the base requires a branch to be up to date
+   before merging, a pass MUST NOT update a task PR that is behind its
+   base, merges cleanly and meets every other condition of a `human-merge`
+   row: its required checks and lenses pass on its head, its reviews and
+   sign-off hold, and no change request, unresolved conflict or closing
+   keyword stands.
+2. A pass MUST NOT offer such a PR to the workflow's branch updater, and
+   the PR MUST NOT hold its base's line under BU8. The next behind PR in
+   landing order MUST get the line's update.
+3. The PR's row MUST be `human-merge`, naming the PR, its head and the
+   base head it misses, and saying that the person's merge accepts the
+   missing base.
+4. A pass MUST treat the base as requiring up-to-date branches when its
+   classic protection requires strict status checks, when an active
+   ruleset on it has a strict required status checks rule, or when it
+   can't read either. Who may bypass the rule MUST NOT matter.
+5. A PR that doesn't merge cleanly MUST still go through BU2 to BU4, and a
+   PR with a failed, pending or missing required check or lens MUST still
+   be handled as BU1 requires.
+6. The progress PR, spec PRs and every other PR that isn't a task PR MUST
+   keep BU1 and BU5.
+
 ## Design
 
 ### D1 GitHub's update
@@ -247,6 +274,36 @@ A conflicting task PR gets the same rebuild, on `<claim branch>-2`, `-3`
 and so on. The pass probes those branches in order, stopping at the
 first with no PR, and keeps only PRs that build on the claim's start.
 
+### D7 A person's merge already accepts the base
+
+On `landing: human`, Avoozl never merges a task PR. A person's merge
+verifies even when the head missed the latest base, and the receipt lists
+`base` among what was unmet. Updating a clean PR whose checks pass only
+reruns CI for a state that merge doesn't need, and on a busy base each
+landing puts every waiting PR behind again. The workflow's branch updater
+picks from the candidates the pass offers, so leaving the PR out of them
+stops that update too. A PR left this way holds no line, so the PRs
+behind it still get their turn.
+
+A strict rule on the base makes GitHub refuse to merge a behind PR, so
+BU1 stays there. Automatic landing checks whether a strict rule binds
+everyone, since a pinned merge must not land an untested combination.
+BU9 checks whether a strict rule exists at all, since a person who can't
+bypass it would find the merge blocked. Rules a pass can't read count as
+strict, so the update stays the fallback.
+
+`method: merge` keeps BU1. When the merge isn't a person's acceptance,
+for example when the runner merged it, Avoozl verifies a merge
+destination only from a head that holds its base, because the head's own
+commits land unchanged. A squash or rebase landing falls back to the
+checks on the landed commit.
+
+GitHub's update adds a merge commit to the PR branch, and GitHub's
+documentation doesn't say how its rebase merge treats that commit. A PR
+that BU9 leaves alone never gets one, so a person's rebase merge applies
+only the task's own commits. On a strict base, BU1 still updates a rebase
+destination's PRs as it does today.
+
 ## Tasks
 
 - [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
@@ -303,3 +360,21 @@ first with no PR, and keeps only PRs that build on the claim's start.
   - The second is updated on the pass after the first merges, or after it
     fails a check.
   - The progress PR waits while a task PR holds its line.
+- [ ] `bu-human` Leave a clean head for a person's merge [BU9.1, BU9.2, BU9.3, BU9.4, BU9.5, BU9.6] (§D7)
+  - On a `landing: human` squash destination with no strict rule, a task
+    PR that is behind, merges cleanly and passes its checks, lenses and
+    reviews shows `human-merge` naming its head and the missed base head.
+    The pass makes no update-branch call and offers no workflow update.
+  - A second behind PR into the same base that still needs an update gets
+    it in that pass, not `queued`.
+  - The same PR gets one update when classic protection or a ruleset
+    requires strict checks, including one that admins may bypass, and when
+    the rules can't be read.
+  - A `method: merge` destination, the progress PR and a spec PR still get
+    updates.
+  - A conflicting PR still gets one conflict round, and a PR with a
+    pending or failed required check gets no `human-merge` row.
+  - The gate posts `success` on the behind head, and a person's merge of it
+    verifies with `base` unmet.
+  - `docs/github-workflow.md` says when a pass leaves a behind PR for a
+    person's merge.
