@@ -174,7 +174,22 @@ one task edits one comment. The root spec's issue also carries one epic
 comment with the epic's state and, for an unattended epic, an hourly
 heartbeat. Each comment shows a short summary, with the state in an
 `avoozl:state` HTML comment below it. A pass edits a comment only when its
-stored fields change. Stored state holds only task IDs, commit SHAs, enum
+stored fields change.
+
+```markdown
+**Avoozl state** for spec `union-mapping`:
+- `union-design`: phase `done`, landed 08cd1166f
+- `union-fixtures`: phase `running`, attempt `6b8e567d-c65c-42ad-a10d-b0e87044fc49`
+```
+
+A landed task keeps a short state: its phase, wait history, landing
+receipt, claim, branch, generation, the approved revision of
+each spec and the destination fields health and integration read. Its
+attempt ID, session, start, approval, prerequisites, event times and repair
+rounds go. A full state saved before this reads the same and shortens on
+the next save. When a state comment has room again, it takes back tasks
+from the spec's next state comment, and an emptied one is deleted. Stored
+state holds only task IDs, commit SHAs, enum
 values, times, numbers, GitHub logins, tracker or destination URLs and IDs
 of at most 200 characters. A write with any other field fails before it
 reaches GitHub, and the pass reports a `configuration` row naming the
@@ -185,8 +200,10 @@ To claim a task, a pass posts a claim comment naming the task and the next
 generation, then rereads the issue's comments.
 
 ```markdown
-Claimed `union-fixtures` by @alice, generation 3.
+Claimed `union-fixtures` by `alice`, generation 3.
 ```
+
+Claim and release comments write the login in code, so they notify no one.
 
 The claim comment with the lowest comment ID for that task and generation
 holds the claim. Every other session that posted for the same generation
