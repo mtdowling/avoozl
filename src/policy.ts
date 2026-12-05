@@ -83,15 +83,8 @@ export const promptEvents = [
 export type PromptEvent = (typeof promptEvents)[number];
 /** PH1.2: an event's tracker path, or `null` to turn the hook off there. */
 export type Prompts = Partial<Record<PromptEvent, string | null>>;
-/**
- * PH1.2, §D4: each level's hooks. They stay out of `Destination`, so no
- * hook path reaches a stored assignment (PH3.6).
- */
-export interface PromptLevels {
-  policy: Prompts;
-  repositories: Record<string, Prompts>;
-  tasks: Record<string, Prompts>;
-}
+/** A task's overrides of its destination. */
+export type TaskPolicy = Partial<Destination> & { prompts?: Prompts };
 /** §D6: a path a lens brief or a prompt hook can be read from. */
 function trackerPath(path: unknown): path is string {
   return (
@@ -122,7 +115,13 @@ export interface Policy {
   specsBranch: string;
   approvers: string[]; // Optional signers of manual tasks only.
   lenses: Record<string, string>; // Lens ID to its brief's tracker path.
-  prompts: PromptLevels;
+  /** PH1.1: the policy's prompt hooks. */
+  prompts: Prompts;
+  /**
+   * PH1.2: each destination's prompt hooks, by alias. They stay out of
+   * `Destination`, so no hook path reaches a stored assignment (PH3.6).
+   */
+  repositoryPrompts: Record<string, Prompts>;
   runner: string;
   repositories: Record<string, Destination>;
   /** Destination aliases whose squash PRs are updated by the Actions workflow. */
@@ -131,7 +130,7 @@ export interface Policy {
   gateApp?: string;
   /** GP9.2: the workflow, not the pass, opens spec issues. */
   workflowSpecIssues?: boolean;
-  tasks: Record<string, Partial<Destination>>;
+  tasks: Record<string, TaskPolicy>;
   integrations: Record<string, Destination>;
   publicationTask?: string;
   sweepMinutes: number;
@@ -316,21 +315,19 @@ export function policy(input: unknown): Policy {
           ].includes(key)
         )
           throw Error(`Unknown task policy ${key}.`);
-      const { prompts: _, ...rest } = o;
-      return [k, rest];
+      if (o.prompts !== undefined)
+        return [k, { ...o, prompts: prompts(o.prompts, `tasks.${k}`) }];
+      return [k, o];
     }),
   );
-  const levels: PromptLevels = {
-    policy: prompts(p.prompts ?? {}, "the policy"),
-    repositories: {},
-    tasks: {},
-  };
-  for (const [k, v] of Object.entries(record(p.repositories)))
-    if (record(v).prompts !== undefined)
-      levels.repositories[k] = prompts(record(v).prompts, `repositories.${k}`);
-  for (const [k, v] of Object.entries(record(p.tasks ?? {})))
-    if (record(v).prompts !== undefined)
-      levels.tasks[k] = prompts(record(v).prompts, `tasks.${k}`);
+  const repositoryPrompts = Object.fromEntries(
+    Object.entries(record(p.repositories)).flatMap(([k, v]) => {
+      const hooks = record(v).prompts;
+      return hooks === undefined
+        ? []
+        : [[k, prompts(hooks, `repositories.${k}`)]];
+    }),
+  );
   const integrations = Object.fromEntries(
     Object.entries(record(p.integrations ?? {})).map(([k, value]) => {
       if (!Object.hasOwn(repos, k))
@@ -383,7 +380,8 @@ export function policy(input: unknown): Policy {
     specsBranch: branch(p.specsBranch),
     approvers,
     lenses,
-    prompts: levels,
+    prompts: prompts(p.prompts ?? {}, "the policy"),
+    repositoryPrompts,
     runner: typeof p.runner === "string" ? p.runner : "",
     repositories: repos,
     ...(workflowBranchUpdates.length ? { workflowBranchUpdates } : {}),
@@ -419,11 +417,13 @@ function destinationKey(p: Policy, id: string, repo?: string) {
  * policy's, and a `null` turns the event off.
  */
 export function promptPaths(p: Policy, id: string, repo?: string) {
-  const { policy, repositories, tasks } = p.prompts,
-    levels = {
-      ...policy,
-      ...repositories[destinationKey(p, id, repo)],
-      ...(Object.hasOwn(tasks, id) ? tasks[id] : {}),
+  const key = destinationKey(p, id, repo),
+    levels: Prompts = {
+      ...p.prompts,
+      ...(Object.hasOwn(p.repositoryPrompts, key)
+        ? p.repositoryPrompts[key]
+        : {}),
+      ...(Object.hasOwn(p.tasks, id) ? p.tasks[id].prompts : {}),
     };
   return promptEvents.flatMap((event) => {
     const path = levels[event];
