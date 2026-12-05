@@ -71,6 +71,14 @@ approved spec commit (`approval.sha`), prerequisite artifacts, destination,
 task `branch`, claim `generation`, start commit and stable `attempt` ID.
 Later requests may include `run`, the ID returned on acceptance.
 
+A `dispatch` or `repair` assignment carries `prompt` when one of the
+tracker's [prompt hooks](github-workflow.md#add-prompt-hooks) applies to
+it. `assignment.prompt` holds the approved hook text for that request's
+events, joined by a blank line. Add it to the run's instructions for that
+request. A pass rebuilds it from the current tracker, so use the text in
+each request rather than a stored copy. Other operations carry no
+`prompt`, and an assignment with no hook omits it.
+
 A task that [starts early](github-workflow.md#start-a-task-early) carries
 `early` with its unlanded prerequisite's task ID, branch, head and PR
 URL. Its start commit is that head, and `prerequisites` lists only the
