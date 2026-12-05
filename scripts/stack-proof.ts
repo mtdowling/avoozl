@@ -14,7 +14,7 @@
 // auto-merge and squash merges, lets Actions approve PRs, adds an approval
 // workflow to the base if it lacks one, and adds a ruleset on the base. It
 // restores the settings and deletes the ruleset when it ends.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,7 +80,9 @@ export function squashedInOrder(log: LogLine[], numbers: number[]) {
 export const scrub = (text: string, dirs: string[]) =>
   [...dirs, homedir()]
     .filter(Boolean)
-    .reduce((t, d) => t.split(d).join("<local>"), text);
+    .reduce((t, d) => t.split(d).join("<local>"), text)
+    .replace(/([?&]token=)[^"&\s]+/g, "$1<redacted>")
+    .replace(/\bgh[opsu]_[A-Za-z0-9]+/g, "<redacted>");
 
 const pause = (ms: number) =>
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -108,6 +110,9 @@ export function proof(repo: string, base: string, log = console.error) {
   const hub = new GitHub();
   const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
   const dir = mkdtempSync(join(tmpdir(), "avoozl-stack-proof-"));
+  const token =
+    process.env.GH_TOKEN ||
+    execFileSync("gh", ["auth", "token"], { encoding: "utf8" }).trim();
   const report: string[] = [];
   const steps: string[] = [];
   const answers: string[] = [];
@@ -124,24 +129,43 @@ export function proof(repo: string, base: string, log = console.error) {
     log(`$ ${command}\n${clip(answer, 4)}`);
   };
   /** A command in the clone, recorded with its output. */
-  const sh = (cmd: string, args: string[], quiet = false) => {
-    let out: string;
-    try {
-      out = execFileSync(cmd, args, {
-        cwd: dir,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
-        timeout: 300000,
-      });
-    } catch (e) {
-      const err = e as { stdout?: string; stderr?: string; message: string };
-      const text = `${err.stdout ?? ""}${err.stderr ?? ""}` || err.message;
-      record(`${cmd} ${args.join(" ")}`, `failed: ${text}`);
-      throw Error(`${cmd} ${args.join(" ")} failed: ${clip(text, 6)}`);
+  const sh = (cmd: string, args: string[], quiet = false, gitTrace = false) => {
+    const r = spawnSync(cmd, args, {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        // gh hands its extensions a token of its own choosing, which
+        // GitHub's stacks list answered 404 in a live run, so `gh stack`
+        // gets the login Avoozl's own calls use.
+        GH_TOKEN: token,
+        GH_PROMPT_DISABLED: "1",
+        GIT_EDITOR: "true",
+        NO_COLOR: "1",
+        // gh stack's debug output lists each Git command it runs.
+        ...(gitTrace ? { GH_DEBUG: "1" } : {}),
+      },
+      timeout: 300000,
+    });
+    let text = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+    // Keep gh stack's Git commands and its own messages, not its HTTP trace.
+    if (gitTrace)
+      text = text
+        .split("\n")
+        .filter(
+          (l) =>
+            /^\[git (-c \S+ )*(push|rebase|merge|reset|update-ref) /.test(l) ||
+            /^[^*<>{}\s"[]/.test(l),
+        )
+        .join("\n");
+    if (r.status !== 0) {
+      const why = text || r.error?.message || `exit ${r.status}`;
+      record(`${cmd} ${args.join(" ")}`, `failed: ${why}`);
+      throw Error(`${cmd} ${args.join(" ")} failed: ${clip(why, 6)}`);
     }
-    if (!quiet) record(`${cmd} ${args.join(" ")}`, out);
-    return out.trim();
+    if (!quiet) record(`${cmd} ${args.join(" ")}`, text);
+    return (r.stdout ?? "").trim();
   };
   const git = (...args: string[]) => sh("git", args, true);
   /** A REST or GraphQL call through Avoozl's GitHub layer, with its status. */
@@ -215,6 +239,8 @@ export function proof(repo: string, base: string, log = console.error) {
       return p.mergeStateStatus === "UNKNOWN" ? undefined : p;
     });
   const states = (label: string, numbers: number[]) => {
+    // GitHub recomputes merge states a few seconds after a change.
+    pause(10000);
     const all = numbers.map((n) => state(n));
     record(
       `graphql mergeStateStatus ${label}`,
@@ -493,11 +519,17 @@ export function proof(repo: string, base: string, log = console.error) {
       middle,
     ])[0];
     status(first.head.sha, "success");
-    const passed = states("after CI, statuses and approvals", [
+    let passed = states("after CI, statuses and approvals", [
       bottom,
       middle,
       top,
     ]);
+    for (let i = 0; i < 6 && passed[1].mergeStateStatus === "BLOCKED"; i++)
+      passed = states("after CI, statuses and approvals, again", [
+        bottom,
+        middle,
+        top,
+      ]);
     answers.push(
       `- CI and a required status run on the middle PR: ${yes(
         middleCi === "success" && pending.mergeStateStatus === "BLOCKED",
@@ -510,9 +542,19 @@ export function proof(repo: string, base: string, log = console.error) {
     commit(`bottom-${id}.txt`, "fix\n", "Fix the bottom");
     sh("git", ["push", "origin", main.branches[0]]);
     const bottomPushed = git("rev-parse", "HEAD");
+    until("the bottom's push", () =>
+      pull(bottom).head.sha === bottomPushed ? true : undefined,
+    );
+    // BU1's merge update through GitHub's API, then the same merge by Git
+    // when GitHub refuses it for a stacked PR.
     const update = call("PUT", `repos/${repo}/pulls/${bottom}/update-branch`, {
       expected_head_sha: bottomPushed,
     });
+    if (update.status !== 202) {
+      git("fetch", "--quiet", "origin");
+      sh("git", ["merge", "--no-edit", `origin/${base}`]);
+      sh("git", ["push", "origin", main.branches[0]]);
+    }
     until("the bottom's merge update", () =>
       pull(bottom).head.sha !== bottomPushed ? true : undefined,
     );
@@ -522,6 +564,7 @@ export function proof(repo: string, base: string, log = console.error) {
       top,
     ]);
     git("fetch", "--quiet", "origin");
+    git("checkout", "--quiet", main.branches[0]);
     git("merge", "--quiet", "--ff-only", `origin/${main.branches[0]}`);
 
     // Rebase the rest with gh stack, then push with --force-with-lease.
@@ -534,8 +577,8 @@ export function proof(repo: string, base: string, log = console.error) {
     const ownDiff = (below: string, head: string) =>
       git("diff", "--full-index", below, head);
     const diffBefore = ownDiff(before.oldBottom, before.middle);
-    sh("gh", ["stack", "rebase", "--no-trunk"]);
-    sh("gh", ["stack", "push"]);
+    sh("gh", ["stack", "rebase", "--no-trunk"], false, true);
+    sh("gh", ["stack", "push"], false, true);
     git("fetch", "--quiet", "origin");
     const rebased = pull(middle);
     const sameDiff =
@@ -559,11 +602,15 @@ export function proof(repo: string, base: string, log = console.error) {
 
     ready([bottom, middle, top]);
     const rebasedStates = states("after the rebase", [bottom, middle, top]);
+    const clean = rebasedStates.every((s) => s.mergeStateStatus === "CLEAN");
+    const how =
+      update.status === 202
+        ? "through `update-branch`"
+        : `through a Git merge pushed by name, since \`update-branch\` answered ${update.status} (${update.body?.message ?? ""})`;
     answers.push(
       `- A merge update of the bottom from \`${base}\` keeps the stack mergeable: ${yes(
-        update.status === 202 &&
-          rebasedStates.every((s) => s.mergeStateStatus === "CLEAN"),
-        `update-branch answered ${update.status}; right after it the states were ${updated.map((s) => `#${s.number} ${s.mergeStateStatus}`).join(", ")}, and after the rebase and push ${rebasedStates.map((s) => `#${s.number} ${s.mergeStateStatus}`).join(", ")}`,
+        clean,
+        `the update went ${how}; right after it the states were ${updated.map((s) => `#${s.number} ${s.mergeStateStatus}`).join(", ")}, and after the rebase and push ${rebasedStates.map((s) => `#${s.number} ${s.mergeStateStatus}`).join(", ")}`,
       )}.`,
     );
 
@@ -587,7 +634,9 @@ export function proof(repo: string, base: string, log = console.error) {
       "the PRs above to move",
       () => {
         const m = pull(middle);
-        return m.base.ref === base ? m : undefined;
+        return m.base.ref === base && m.head.sha !== above.middle.head.sha
+          ? m
+          : undefined;
       },
       36,
     );
@@ -609,7 +658,12 @@ export function proof(repo: string, base: string, log = console.error) {
     ready([middle, top]);
     states("before gh stack merge", [middle, top]);
     const rest = stackOf(middle) ?? stack;
-    sh("gh", ["stack", "merge", String(rest.number), "--yes", "--squash"]);
+    sh(
+      "gh",
+      ["stack", "merge", String(rest.number), "--yes", "--squash"],
+      false,
+      true,
+    );
     until("the stack to merge", () =>
       pull(top).merged && pull(middle).merged ? true : undefined,
     );
@@ -676,6 +730,20 @@ export function proof(repo: string, base: string, log = console.error) {
     opened.push(...strict.numbers);
     branches.push(...strict.branches);
     ready(strict.numbers);
+    // The base moves past the bottom while the ruleset is off.
+    setRules(true, "disabled");
+    pushBase(`Move ${base} past the strict stack ${id}`);
+    setRules(true);
+    const behind = states("with the bottom behind under strict checks", [
+      ...strict.numbers,
+    ]);
+    // A Git merge update of the bottom, then the top rebased onto it.
+    git("checkout", "--quiet", strict.branches[0]);
+    sh("git", ["merge", "--no-edit", `origin/${base}`]);
+    sh("git", ["push", "origin", strict.branches[0]]);
+    sh("gh", ["stack", "rebase", "--no-trunk"], false, true);
+    sh("gh", ["stack", "push"], false, true);
+    ready(strict.numbers);
     const strictStates = states("with strict status checks", strict.numbers);
     const strictTop = pull(strict.numbers[1]);
     const strictMerge = mergeAsync(strict.numbers[1], strictTop.head.sha);
@@ -686,7 +754,7 @@ export function proof(repo: string, base: string, log = console.error) {
     answers.push(
       `- A rule that requires up-to-date branches blocks a stacked PR: ${yes(
         strictMerge?.status !== "merged",
-        `with both PRs up to date with \`${base}\`, the states were ${strictStates.map((s) => `#${s.number} ${s.mergeStateStatus}`).join(", ")}, and \`merge-async\` on #${strict.numbers[1]} ended ${strictMerge?.status}${strictMerge?.details?.message ? ` (${strictMerge.details.message})` : ""}`,
+        `with \`${base}\` past the bottom the states were ${behind.map((s) => `#${s.number} ${s.mergeStateStatus}`).join(", ")}; after a Git merge update of the bottom and a rebase of the top, both up to date with \`${base}\`, they were ${strictStates.map((s) => `#${s.number} ${s.mergeStateStatus}`).join(", ")}, and \`merge-async\` on #${strict.numbers[1]} ended ${strictMerge?.status}${strictMerge?.details?.message ? ` (${strictMerge.details.message})` : ""}`,
       )}.`,
     );
     for (const n of strict.numbers)
