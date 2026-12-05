@@ -161,9 +161,11 @@ test("an adopted PR's author who leaves the assignees hands its PR to the new as
   );
   assert.ok(!alice.actions.includes("Adopted PR #34 for design"));
   assert.ok(alice.actions.includes("Claimed design"));
-  const attempt = c.ledger.read().state.tasks.design.attempt!;
+  // The new claim kept PR #34, which landed in the same pass.
+  const design = c.ledger.read().state.tasks.design,
+    attempt = design.attempt!;
   assert.equal(attempt.assignment.branch, "bob/design");
-  assert.equal(attempt.assignment.existingHead, "head-34");
+  assert.equal(design.finished?.head, "head-34");
   assert.equal(attempt.assignment.generation, 2);
   assert.equal(attempt.actor, "alice");
   assert.equal(attempt.host, "local");

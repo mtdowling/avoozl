@@ -2,7 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Approval } from "./source.ts";
 import type { Destination } from "./policy.ts";
 import type { CheckEvidence, GitHub, RepairSource } from "./github.ts";
-import { epicShape, pruned, storable, taskShape } from "./stored.ts";
+import {
+  epicShape,
+  landedShape,
+  pruned,
+  storable,
+  taskShape,
+} from "./stored.ts";
 import { fromBot } from "./github-api.ts";
 export interface Evidence {
   task: string;
@@ -296,8 +302,8 @@ function epicSummary(state: Journal) {
 }
 function taskLine(task: string, t: TaskState) {
   const parts = [`phase \`${t.phase?.kind ?? "none"}\``];
-  if (t.attempt) parts.push(`attempt \`${t.attempt.assignment.attempt}\``);
-  if (t.finished) parts.push(`landed ${t.finished.commit}`);
+  if (t.finished) parts.push(`landed ${t.finished.commit.slice(0, 9)}`);
+  else if (t.attempt) parts.push(`attempt \`${t.attempt.assignment.attempt}\``);
   return `- \`${task}\`: ${parts.join(", ")}`;
 }
 // IS1.4: a readable summary, then the state in an HTML comment.
@@ -526,8 +532,15 @@ export class Ledger {
   ): Snapshot {
     // IS3.3: every comment body is checked before the first GitHub call.
     const kept: Journal["tasks"] = Object.create(null);
+    // IS11.2: a landed task keeps a short form. A state saved in the full
+    // form reads the same, and this save shortens it.
     for (const [id, t] of Object.entries(state.tasks))
-      kept[id] = storable(t, taskShape, this.repo, `tasks.${id}`);
+      kept[id] = storable(
+        t,
+        t.finished ? landedShape : taskShape,
+        this.repo,
+        `tasks.${id}`,
+      );
     const epicPart = storable({ ...state, tasks: {} }, epicShape, this.repo);
     const issue = state.specIssues[this.epic]?.number ?? this.specIssue();
     // Until the spec issue exists there is nowhere to keep state.
@@ -582,15 +595,25 @@ export class Ledger {
     // IS1.3: a full comment passes its last tasks on, so a new comment
     // starts only when the last one is full.
     for (const [spec, gs] of groups)
-      for (let k = 0; k < gs.length; k++) {
-        const g = gs[k];
+      for (const g of gs)
         g.tasks = g.tasks
           .filter((id) => id in tasks && specOf(id) === spec)
           .sort(byId);
+    for (const [spec, gs] of groups)
+      for (let k = 0; k < gs.length; k++) {
+        const g = gs[k];
         while (g.tasks.length > 1 && body(spec, g.tasks).length > stateLimit)
           (gs[k + 1] ??= { issue: g.issue, tasks: [] }).tasks.unshift(
             g.tasks.pop()!,
           );
+        // IS11.4: a comment with room takes back the next one's first
+        // tasks, so a spec that fits again goes back to fewer comments.
+        for (let next = gs[k + 1]; next?.tasks.length; ) {
+          const id = next.tasks[0];
+          if (body(spec, [...g.tasks, id]).length > stateLimit) break;
+          g.tasks.push(id);
+          next.tasks.shift();
+        }
       }
     const path = `repos/${this.repo}/issues`,
       comments: NonNullable<Snapshot["comments"]> = {};
