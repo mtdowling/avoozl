@@ -97,7 +97,12 @@ function fake(isPrivate = true) {
   const call: Call = (endpoint, method, body) => {
     calls.push({ endpoint, method, body });
     if (endpoint === "graphql")
-      return { data: graphql(body.query, body.variables) };
+      return {
+        data: graphql(
+          (body as { query: string }).query,
+          (body as { variables: Record<string, any> }).variables,
+        ),
+      };
     if (endpoint.endsWith("/issues"))
       return {
         node_id: "N1",
