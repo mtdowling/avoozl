@@ -3562,19 +3562,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (!seen.has(n)) delete state.specPulls![n];
     state.finalWaits = finalWaits;
     for (const [n, i] of specIssues) {
-      const members = ordered.filter((t) => authority(t.spec).includes(n));
+      const members = ordered.filter((t) => authority(t.spec).includes(n)),
+        slot = state.specIssues[n],
+        sha = c.approvals[n]!.sha;
+      if (!active(i) || !members.length) continue;
       if (
         (n !== plan.name || report.done) &&
-        members.length &&
         members.every((t) => done.has(t.id)) &&
-        i.state === "open" &&
-        active(i)
+        i.state === "open"
       ) {
         hub.updateIssue(repo, i.number, {
           state: "closed",
           state_reason: "completed",
         });
         report.actions.push(`Closed spec issue #${i.number}`);
+      } else if (
+        // IS4.5: a closed issue whose spec gained or reopened a task opens
+        // once per approved spec commit. Closing needs every task done and
+        // this needs one never landed, so the two can't alternate.
+        i.state === "closed" &&
+        i.state_reason !== "not_planned" &&
+        slot.reopened !== sha &&
+        members.some((t) => !state.tasks[t.id]?.finished)
+      ) {
+        hub.updateIssue(repo, i.number, { state: "open" });
+        slot.reopened = sha;
+        report.actions.push(`Reopened spec issue #${i.number}`);
       }
     }
     // A lost close reply is reconciled independently of the verified completion.
