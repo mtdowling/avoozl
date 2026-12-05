@@ -76,7 +76,7 @@ in GitHub Projects tracks Avoozl's work by hand.
 
 1. Each item MUST carry GitHub's built-in `Status` field. A task PR's
    `Status` MUST be `In progress` while its row is `running`, `dispatch`,
-   `repair` or `early`; `In review` while its row is `checks`,
+   `repair` or `stacked`; `In review` while its row is `checks`,
    `base-update`, `queued`, `landing`, `review`, `human-review` or
    `human-merge`; `Blocked` while its row is `conflict`, `configuration`
    or `held` or its task is stopped; and `Done` once the pass verifies its
