@@ -291,7 +291,7 @@ test("ES2.2, ES2.3, §D4: with landing: human on both destinations, a prerequisi
   for (const [fact, kind] of [
     [{}, "checks"],
     [{ missing: [] }, "human-merge"],
-  ] as const) {
+  ] as [Partial<PullFact>, string][]) {
     const { c, design } = waiting({}, fact, { landing: "human" });
     const r = runPass(c, false);
     assert.equal(row(r, "design").phase.kind, kind);
