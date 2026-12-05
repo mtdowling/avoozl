@@ -231,20 +231,21 @@ export function proof(repo: string, log = console.error) {
     const landed = hub.ref(repo, branch.base)!;
     section("Base after the prerequisite landed", baseLog(root));
 
-    // ES5.1, §D3: deleting the prerequisite's branch should move the
-    // dependent's base; otherwise the pass changes it once.
-    hub.api(`repos/${repo}/git/refs/heads/${branch.pre}`, "DELETE");
+    // ES5.1, §D3: GitHub's automatic branch deletion should move the
+    // dependent's base. When the branch stays, the pass changes it once.
+    // Deleting the branch by hand closes the dependent instead.
     const based = (p: Pull) => p.base.ref === branch.base || p.state !== "open";
-    let retarget = "GitHub moved it when the prerequisite's branch was deleted";
-    let moved: Pull;
-    try {
-      moved = settle(dep.number, based);
-    } catch {
+    const auto = hub.api<{ delete_branch_on_merge: boolean }>(
+      `repos/${repo}`,
+    ).delete_branch_on_merge;
+    let retarget = "GitHub moved it when it deleted the prerequisite's branch";
+    if (!auto) {
       hub.retarget(repo, dep.number, branch.base);
-      retarget = "one base change moved it";
-      moved = settle(dep.number, based);
+      retarget = "one base change moved it, since the branch stays";
     }
+    const moved = settle(dep.number, based);
     if (moved.state !== "open") throw Error(`PR #${dep.number} closed.`);
+    if (!auto) hub.api(`repos/${repo}/git/refs/heads/${branch.pre}`, "DELETE");
     log(`Dependent base is ${branch.base} (${retarget}).`);
 
     // ES5.2: BU1 merges the base into the dependent before it lands.
