@@ -486,6 +486,33 @@ test("ES2.2: a closed prerequisite PR leaves the dependent waiting", () => {
   }
 });
 
+test("ES2.1: a merged prerequisite PR whose landing waits on CI leaves the dependent waiting", () => {
+  const { c, hub } = waiting(
+    {},
+    {
+      open: false,
+      merged: "2026-01-01T00:00:00Z",
+      commit: "landed-head-design",
+      contained: true,
+    },
+  );
+  // CI still runs on the merged commit, so the landing isn't verified.
+  const checks = hub.checks.bind(hub);
+  hub.checks = (d, head) =>
+    head === "landed-head-design"
+      ? {
+          ...checks(d, head),
+          missing: ["test"],
+          runs: [{ name: "test", status: "in_progress" }] as never,
+        }
+      : checks(d, head);
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "checks");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  }
+});
+
 test("ES2.3: a held prerequisite that takes its base update leaves the dependent waiting", () => {
   const { c, hub } = waiting(
     {},

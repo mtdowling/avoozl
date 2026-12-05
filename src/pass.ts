@@ -697,9 +697,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         lenses = (from?.lenses ?? []).map(lensCheck),
         quiet = (r?: TaskState) =>
           !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
-      if (!p || !from) return;
-      // ES2.1-ES2.3: these rows come only for a held claim's open PR, past
-      // its manual, paused, stopped, failed-check and steering checks.
+      if (!p?.open || !from) return;
+      // ES2.1-ES2.3: a merged PR still shows `checks` while its landing
+      // waits on CI. The allowed rows below come only for a held claim,
+      // past its manual, paused, stopped, failed-check and steering checks.
       const ready =
         // ES2.2: the row waits only on CI, the gate, an update or a merge.
         ["checks", "base-update", "queued", "landing"].includes(fact!.kind) &&
