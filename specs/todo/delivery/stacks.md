@@ -146,13 +146,16 @@ stack when its bottom merges, and merges a stack all or nothing.
 
 ### Requirement SK7: Commands, reviews and claims on a stacked task
 
-1. Stop, resume, steer, pause, repair rounds and review rounds MUST act
-   on a stacked task and its own PR as on any task. A command on a task
-   below MUST NOT stop it.
-2. Lens reviews MUST run on each stacked head against its diff with the
+1. Stop, resume, steer, pause and repair rounds MUST act on a stacked
+   task and its own PR as on any task. A command on a task below MUST NOT
+   stop it.
+2. A stacked task's review rounds MUST count against its own
+   `reviewRounds` cap, as RL4 of the review-lenses spec requires. A
+   rebase round MUST NOT count as a review round.
+3. Lens reviews MUST run on each stacked head against its diff with the
    branch below, with earlier verdicts carried as LH1 of the lens-history
    spec requires.
-3. The claim, its generation and its release MUST follow the usual claim
+4. The claim, its generation and its release MUST follow the usual claim
    rules. A claim released while its task stacks MUST leave its PR open.
 
 ### Requirement SK8: Bounded calls
@@ -185,6 +188,10 @@ stack when its bottom merges, and merges a stack all or nothing.
    in code and tests MUST be gone.
 3. The early-start spec, its docs sections and its tests MUST be deleted.
    Its tasks MUST NOT reopen or keep a live claim.
+4. The open PRs of the dropped early-start tasks, #1436 for `es-wider`
+   and #1438 for `es-rebase-proof`, MUST be closed unmerged with a comment
+   that names this spec, and their claims released with
+   `avoozl handoff early-start --prune`. Their branches MUST stay.
 
 ## Design
 
@@ -250,14 +257,15 @@ groups, and each PR's landing is verified once it merges.
 ### D7 Remove early start
 
 The early-start spec keeps only its landed tasks, with their own text,
-so they stay done. `st-remove` closes any PR that its dropped tasks
-`es-wider`, `es-rebase-proof` and `es-rebase` left open, releases their
-claims with `avoozl handoff early-start --prune`, then deletes the spec
-with the code, so nothing reopens or rebuilds it.
+so they stay done. Its dropped tasks `es-wider`, `es-rebase-proof` and
+`es-rebase` become removed tasks. Avoozl's removed-task rule stops the
+workers of open PRs #1436 and #1438 and turns off their auto-merge, so
+neither lands. `st-remove` then closes both, releases the claims, and
+deletes the spec with the code, so nothing reopens or rebuilds it.
 
-The chain `st-proof`, `st-remove`, `st-stack`, `st-land` is four long
-because each edits `src/pass.ts`, and stacking builds on the code early
-start leaves once removed.
+`st-remove` and `st-stack` both edit `src/pass.ts`, so they run in order.
+The removal needs no proof, so it runs beside `st-proof`, and the longest
+chain is three tasks.
 
 ### D8 Test plan
 
@@ -285,28 +293,30 @@ host and a compiled plan, as the existing epic tests do.
 
 ## Tasks
 
-- [ ] `st-proof` Prove stacks live on a scratch repository [SK9.1] (§D4, §D5)
-  - `scripts/stack-proof.ts` runs the SK9.1 check on a scratch repository
-    named by a flag, with `gh stack` installed by the script's own
-    instructions.
-  - The PR body lists each command, GitHub's answer and the scratch
-    repository's `main` log, and answers each question in SK9.1.
-- [ ] `st-work` Replace early start with stacks (**PARALLEL**)
+- [ ] `st-start` Prove stacks and remove early start (**PARALLEL**)
+  - [ ] `st-proof` Prove stacks live on a scratch repository [SK9.1] (§D4, §D5)
+    - `scripts/stack-proof.ts` runs the SK9.1 check on a scratch
+      repository named by a flag, with `gh stack` installed by the
+      script's own instructions.
+    - The PR body lists each command, GitHub's answer and the scratch
+      repository's `main` log, and answers each question in SK9.1.
+  - [ ] `st-remove` Remove early start [SK10.1, SK10.2, SK10.3, SK10.4] (§D7, §D8)
+    - A policy with `earlyStart` or `earlyClaims` fails to load, and
+      `git grep -n -E "earlyStart|earlyClaims|ES[0-9]"` in `src`, `test`,
+      `docs` and `skill` finds nothing.
+    - PRs #1436 and #1438 are closed unmerged with a comment naming this
+      spec, their branches remain, `es-wider`, `es-rebase-proof` and
+      `es-rebase` have no live claim, and the early-start spec is gone.
+    - On a fixture with the landed early-start state, a pass reopens no
+      task and `avoozl status --list` doesn't list `early-start`.
+- [ ] `st-work` Build stacks (**PARALLEL**)
   - [ ] `st-docs` Document stacks [SK1.1, SK1.3, SK2.1, SK2.2, SK3.3, SK4.2, SK5.1, SK6.1, SK10.3] (§D1, §D2, §D3, §D4)
     - `docs/github-workflow.md` describes when a task stacks, the stacked
       PR, the rebase round, the stack merge and the hold, and has no
       early-start section.
     - `docs/external-runner.md` and the driver skill list the
       assignment's `stack` field, the PR base, and the rebase push.
-  - [ ] `st-code` Build stacks
-    - [ ] `st-remove` Remove early start [SK10.1, SK10.2, SK10.3] (§D7, §D8)
-      - A policy with `earlyStart` or `earlyClaims` fails to load, and
-        `git grep -n -E "earlyStart|earlyClaims|ES[0-9]"` in `src`, `test`,
-        `docs` and `skill` finds nothing.
-      - `es-wider`, `es-rebase-proof` and `es-rebase` have no live claim
-        and no open PR, and the early-start spec file is gone.
-      - On a fixture with the landed early-start state, a pass reopens no
-        task and `avoozl status --list` doesn't list `early-start`.
+  - [ ] `st-code` Build stacks in the pass
     - [ ] `st-stack` Claim and link stacked tasks [SK1.1, SK1.2, SK1.3, SK2.1, SK2.2, SK2.3, SK2.4, SK2.5, SK2.6, SK2.7, SK3.1, SK3.2, SK3.3, SK3.4, SK3.5, SK3.6, SK8.1, SK8.2] (§D1, §D2, §D3, §D6, §D8)
       - With one prerequisite PR open and ready, the dependent is claimed
         at its head on a writing pass and shows as stacking on a
@@ -332,10 +342,11 @@ host and a compiled plan, as the existing epic tests do.
           shows on the row.
         - No pass merges a stacked PR with `PUT .../merge` or turns on
           its auto-merge.
-      - [ ] `st-hold` Keep working through a fallback mid-stack [SK6.1, SK6.2, SK6.3, SK6.4, SK6.5, SK7.1, SK7.2, SK7.3] (§D2, §D8)
+      - [ ] `st-hold` Keep working through a fallback mid-stack [SK6.1, SK6.2, SK6.3, SK6.4, SK6.5, SK7.1, SK7.2, SK7.3, SK7.4] (§D2, §D8)
         - A review requesting changes on the PR below neither holds nor
           stops the task above, and the PR below still lands.
         - A PR below that closes unmerged holds the tasks above with one
           `stop` each and one unstack call.
-        - After the hold, one base change and one rebase move the PR, and
-          `stop` and `steer` on the task act on its own PR.
+        - After the hold, one base change and one rebase move the PR,
+          `stop` and `steer` on the task act on its own PR, and a rebase
+          round doesn't count toward `reviewRounds`.
