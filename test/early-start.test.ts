@@ -1319,6 +1319,25 @@ test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stack
     const updates: number[] = [],
       candidates: UpdateCandidate[] = [];
     hub.updateBranch = (_repo, number) => void updates.push(number);
+    // ES4.1, ES8.2: design's row hasn't read moved-design, and then reads a
+    // failed check there, so the hold stays with no update.
+    const wait = (next: string) => {
+      const x = row(runPass(later, true), "generate");
+      assert.equal(x.phase.kind, "prerequisites");
+      assert.equal(x.phase.next, `schema landed. ${pr.url} ${next}`);
+      assert.deepEqual(updates, [], `workflow ${workflow}`);
+    };
+    wait(
+      `takes ${branch("design")} at moved-design once design's required checks pass on that head.`,
+    );
+    // ES4.3
+    Object.assign(design, { head: "moved-design", failed: ["test"] });
+    wait(
+      `waits for design's repair of test on ${design.url} before taking ${branch("design")}.`,
+    );
+    // design's checks pass on moved-design. GitHub's merge waits on the gate.
+    hub.gate = true;
+    Object.assign(design, { failed: [], missing: [] });
     for (const _ of [1, 2, 3]) {
       const r = runPass(
         { ...later, onUpdateCandidate: (u) => candidates.push(u) },
@@ -1578,7 +1597,7 @@ test("ES4.3: a failed check on the prerequisite's head gives no update and no co
     assert.equal(x.phase.kind, "early", JSON.stringify(fact));
     assert.equal(
       x.phase.next,
-      `${pr.url} waits for design's repair of test on ${design.url} before taking ${branch("design")}.`,
+      `${pr.url} waits for design's repair of test on ${design.url}${pr.incorporated ? "" : ` before taking ${branch("design")}`}.`,
     );
     assert.deepEqual(updates, []);
     assert.ok(!r.actions.some((a) => /conflict round/.test(a)), r.actions[0]);
@@ -1676,4 +1695,40 @@ test("ES4.4: a stacked head that holds the prerequisite's branch gets its lens r
     [["adversarial", pr.url, pr.head]],
   );
   assert.ok(!pr.autoMerge);
+});
+
+test("ES4.3: a failed lens on the prerequisite's head gives no update", () => {
+  const { c, design, pr, updates } = following();
+  Object.assign(design, { missing: [], failed: [adversarial] });
+  for (const write of [true, false]) {
+    const x = row(runPass(c, write), "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(
+      x.phase.next,
+      `${pr.url} waits for design's repair of ${adversarial} on ${design.url} before taking ${branch("design")}.`,
+    );
+  }
+  assert.deepEqual(updates, []);
+});
+
+test("ES4.3, ES4.4: a stacked head that holds the prerequisite's branch gets its lens review while the prerequisite's check is failed", () => {
+  const { c, design, pr } = following({
+    behind: false,
+    incorporated: true,
+    missing: [adversarial],
+  });
+  design.failed = ["test"];
+  const r = runPass(c, true),
+    x = row(r, "generate");
+  assert.equal(x.phase.kind, "early");
+  assert.equal(
+    x.phase.next,
+    `${pr.url} waits for design's repair of test on ${design.url}.`,
+  );
+  assert.deepEqual(
+    r.reviews
+      .filter((v) => v.task === "generate")
+      .map((v) => [v.lens, v.pullUrl, v.head]),
+    [["adversarial", pr.url, pr.head]],
+  );
 });

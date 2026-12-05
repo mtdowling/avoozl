@@ -748,6 +748,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
         quiet(state.tasks[id]);
       return ready && allowed ? p : undefined;
     }
+    // ES4.1, ES4.3, ES8.2: why stacked PR `p` can't take its prerequisite's
+    // branch head yet, which counts only as the prerequisite's row read it.
+    function follow(early: NonNullable<Assignment["early"]>, p: PullFact) {
+      const prior = rowReads.get(early.task),
+        under = prior?.pull?.head === p.baseHead ? prior?.pull : undefined,
+        lensed = (prior?.dest?.lenses ?? []).map(lensCheck),
+        failing = [...(under?.failed ?? [])].sort();
+      // ES4.3: a failed check, lenses included, means the prerequisite's
+      // head will change, so the PR waits for that repair.
+      if (failing.length)
+        return `${p.url} waits for ${early.task}'s repair of ${failing.join(", ")} on ${under!.url}${p.incorporated ? "" : ` before taking ${early.branch}`}.`;
+      // ES4.1: the PR takes that head once every required check other than
+      // lenses passed on it.
+      if (
+        !p.incorporated &&
+        (!under || under.missing.some((n) => !lensed.includes(n)))
+      )
+        return `${p.url} takes ${early.branch} at ${p.baseHead} once ${early.task}'s required checks pass on that head.`;
+    }
     // ES6.1, §D7: no pass turns on a stacked PR's auto-merge, and a writing
     // pass turns off the auto-merge a person turned on, on any row.
     function unarm(p: PullFact | null) {
@@ -996,6 +1015,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ) {
         // ES3.4, ES6.1: a stacked PR takes its prerequisite's branch, and
         // holds no line on the destination base.
+        // ES4.1, ES4.3: the hold stays until the prerequisite's row passed
+        // its checks on the branch head the update would take.
+        const waiting = at.assignment.early && follow(at.assignment.early, p);
+        if (waiting) {
+          row("prerequisites", driver, `${list} landed. ${waiting}`, p.head);
+          return true;
+        }
         const workflow =
             !at.assignment.early &&
             workflowUpdates(policy, dest, at.published?.repo),
@@ -2465,33 +2491,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 `${pull.url} targets ${early!.branch}. It lands after ${early!.task}'s ${early!.url} lands on ${dest.base}.`,
               pull.head,
             );
-        if (early) {
-          // ES4.1, ES4.3, ES8.2: the prerequisite's branch head counts only
-          // as its own row read it.
-          const prior = rowReads.get(early.task),
-            under =
-              prior?.pull?.head === pull.baseHead ? prior?.pull : undefined,
-            lensed = (prior?.dest?.lenses ?? []).map(lensCheck),
-            failing = [...(under?.failed ?? [])].sort();
-          // ES4.3: a failed check means the prerequisite's head will change,
-          // so the PR waits for that repair, and its worker keeps building.
-          if (failing.length) {
-            stacked(
-              `${pull.url} waits for ${early.task}'s repair of ${failing.join(", ")} on ${under!.url} before taking ${early.branch}.`,
-            );
-            continue;
-          }
-          // ES4.1: the PR takes that head once every required check other
-          // than lenses passed on it.
-          if (
-            !pull.incorporated &&
-            (!under || under.missing.some((n) => !lensed.includes(n)))
-          ) {
-            stacked(
-              `${pull.url} takes ${early.branch} at ${pull.baseHead} once ${early.task}'s required checks pass on that head.`,
-            );
-            continue;
-          }
+        // ES4.3, ES4.4: a head that holds the prerequisite's branch still
+        // gets its lens reviews below, and its worker keeps building.
+        const waiting = early && follow(early, pull);
+        if (waiting && !pull.incorporated) {
+          stacked(waiting);
+          continue;
         }
         if (!pull.incorporated) {
           const base = pull.baseHead;
@@ -2677,7 +2682,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             }
           // ES4.4: a stacked head gets its lens reviews, and holds no line.
           if (early) {
-            stacked();
+            stacked(waiting || undefined);
             continue;
           }
           // BU6, BU8: a head that waits only on checks holds its line, and
@@ -2706,7 +2711,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         if (early) {
-          stacked();
+          stacked(waiting || undefined);
           continue;
         }
         if (pull.changes || !pull.reviewed || pull.draft) {
