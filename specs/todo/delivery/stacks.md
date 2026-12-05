@@ -118,8 +118,9 @@ stack when its bottom merges, and merges a stack all or nothing.
    the row of every unlanded PR below it, allows landing under the usual
    rules. Elsewhere it MUST name only the bottom PR. It MUST send one
    request per stack per set of heads.
-2. The request MUST set `merge_action` `direct_merge` unless the base has
-   a merge queue, and MUST NOT set `bypass_rules`.
+2. The request MUST set `merge_action` `direct_merge`, except on a queue
+   base under MQ1 of the merge-queue spec, where it MUST set
+   `merge_queue` and no `merge_method`. It MUST NOT set `bypass_rules`.
 3. A pass MUST store the request's UUID and read its result on the next
    pass with `GET .../merge-async/{uuid}`. A 409 MUST store the UUID it
    returns. A 404 on the result MUST read the PRs' merge state instead.
