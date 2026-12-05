@@ -139,6 +139,31 @@ These rules hold for the driver, workers and reviewers.
   epic, search the repository's issues for that comment. Ask again only
   when the average rises clearly above the recorded figure or the user
   asks.
+- Watch the queue on the same sweep. Queue time is separate from run
+  time. When the run next to land has been queued for more than about 30
+  minutes, or more than about an hour of work is queued in total, find
+  the cause with one query and count the runs by workflow and branch.
+
+  ```sh
+  gh run list --status queued --limit 100 \
+    --json databaseId,workflowName,headBranch,headSha,createdAt
+  ```
+
+  1. Cancel queued runs for superseded heads of the same PR with
+     `gh run cancel RUN`. Only the newest head can land.
+  2. Fix what floods the queue as a normal task-style fix: duplicate
+     `push` and `pull_request` runs, missing `concurrency` groups or
+     triggers on events that can't change a result.
+  3. While the queue drains, start no new tasks and push no branch
+     updates. Land the PR closest to merging first.
+  4. Keep workers busy with local tests, as in the local VM rule under
+     [Execute one assignment](#execute-one-assignment).
+  5. When the cause is outside the repository, such as a GitHub outage,
+     offline self-hosted runners or the account's runner or minutes
+     limit, tell the user once.
+
+  Larger or extra runners and paid minutes cost money. Name the option
+  and its cost, and never turn it on yourself.
 
 ## Watch PRs and issues
 
