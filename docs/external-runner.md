@@ -119,7 +119,9 @@ base after the prerequisite lands.
   [stopped by command](github-workflow.md#steer-a-task-by-comment),
   `prerequisite` for a task
   [held](github-workflow.md#hold-a-task-that-gains-a-prerequisite)
-  because a revision gave it a prerequisite that hasn't landed, and
+  because a revision gave it a prerequisite that hasn't landed, or for an
+  [early task](github-workflow.md#hold-an-early-task) whose prerequisite
+  fell back, and
   `removed` for a task a merged revision
   [removed](github-workflow.md#clean-up-a-removed-task). Have the
   run commit its work, push it to the assigned branch by name without

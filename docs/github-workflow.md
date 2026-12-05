@@ -343,8 +343,11 @@ held, and the child spec's tasks are its waiting tasks.
   landing, and a prerequisite in the approved plan with no verified
   landing. Every pass derives this from the plan and the stored landings,
   so the gate's pass on the push that merges the revision already sees
-  it. A writing pass records the waiting task IDs and the hold's start
-  time in the task's state comment.
+  it. A task with an `early` record isn't held for the prerequisite it
+  [started early](#start-a-task-early) on. It is held only on the
+  fallbacks in [Hold an early task](#hold-an-early-task), or for another
+  prerequisite with no verified landing. A writing pass records the
+  waiting task IDs and the hold's start time in the task's state comment.
 - A writing pass that controls the attempt sends a running worker one stop
   request per hold: a `stop` operation with `reason` set to
   `prerequisite` for an [external runner](external-runner.md), or a line
@@ -367,13 +370,13 @@ held, and the child spec's tasks are its waiting tasks.
   those above the inclusion and beside it in a `(**PARALLEL**)` group,
   keep running and landing.
 
-A hold ends once every waiting task has a verified landing and the held
-attempt no longer works: `lookup` reports that its run ended its turn or
-is gone, or the laptop session that owns it dropped the attempt. Until
-then the row stays `prerequisites` and says it waits for the worker to
-stop. The next writing pass then posts a release comment with reason
-`held` and claims the next generation. A `held` release counts from any
-writer.
+A hold ends once every waiting task has a verified landing, or an early
+task's prerequisite is eligible again, and the held attempt no longer
+works: `lookup` reports that its run ended its turn or is gone, or the
+laptop session that owns it dropped the attempt. Until then the row stays
+`prerequisites` and says it waits for the worker to stop. The next writing
+pass then posts a release comment with reason `held` and claims the next
+generation. A `held` release counts from any writer.
 
 The new assignment keeps the task's branch, its open PR and the old
 `start`, sets `existingHead` to the branch head and lists the verified
