@@ -233,7 +233,9 @@ including event wakes and status retries. Resume with the same cursors.
    chat or a tracked work item. When the host offers other machines or
    crews, place workers there first and keep this machine for what they
    can't take. Use a hidden helper such as a subagent only when the host
-   has no such session, or execute the assignment yourself. Keep the
+   has no such session, or execute the assignment yourself. When the
+   assignment has `prompt`, pass that text to the worker verbatim with the
+   assignment, unedited and unsummarized. Keep the
    attempt ID with its worker. A later pass can return the same attempt
    while work is in flight. Check on that worker before dispatching again.
    When a worker reports that it can't push, push for it from its
@@ -242,7 +244,8 @@ including event wakes and status retries. Resume with the same cursors.
    the draft PR with `gh pr create --draft` on its first push. Keep
    pushing for that worker until it finishes.
 2. For `repair` on a claim this session owns, send the row's `feedback`,
-   `phase.head` and `pullUrl` to its worker. Open each failed check or
+   `phase.head` and `pullUrl` to its worker, with the assignment's
+   `prompt` verbatim when it has one. Open each failed check or
    review at its listed `head`. Push the repair to that PR. For
    `base-update` on a claim this
    session owns, have its worker update the existing PR against its
@@ -358,6 +361,10 @@ including event wakes and status retries. Resume with the same cursors.
   `generation`, `start`, pinned `approval.sha` and prerequisite commits.
   Read the task in the approved spec, then implement and test its
   acceptance criteria.
+- Follow the assignment's `prompt` when it has one. It holds the repo's
+  [prompt hooks](../../docs/github-workflow.md#add-prompt-hooks) for this
+  start or repair. These rules still apply, and the task's acceptance
+  still decides what is done.
 - Before writing code, push a first commit to the assigned `branch` and
   open the task PR as a draft with `gh pr create --draft` into
   `destination.base`. When the assignment has `early`, open it into the
