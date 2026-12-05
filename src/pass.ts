@@ -2276,7 +2276,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
         if (!chosen) {
-          row("ready", driver, skip);
+          // DR1.3: the PR's commands still count while the restart waits.
+          observed = hub.observe(
+            into,
+            attempt.rebuild ?? a.branch,
+            a.start,
+            attempt.published,
+          );
+          const head = observed?.open ? observed.head : undefined;
+          if (observed?.open) {
+            pullUrl = observed.url;
+            pullCommands(rec, dest.repository, observed);
+          }
+          if (!halt(head)) row("ready", driver, skip, head);
           continue;
         }
         authorized();

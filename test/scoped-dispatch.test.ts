@@ -138,6 +138,23 @@ test("DR1.2: a resumed unselected task restarts only on a pass that selects it",
   assert.ok(r.actions.includes("Restarted generate"));
 });
 
+test("DR1.3: a stop on the PR of a resumed, unselected task is recorded and holds it", () => {
+  const { c, hub } = claimed();
+  hub.command(1, "/avoozl stop generate", "alice");
+  runPass(c, true);
+  hub.command(1, "/avoozl resume generate", "alice");
+  c.only = ["fixtures"];
+  runPass(c, true);
+  const stop = hub.command(12, "/avoozl stop generate", "alice");
+  const r = runPass(c, true);
+  const state = c.ledger.read().state.tasks.generate;
+  assert.equal(state.stopped?.comment, stop.id);
+  assert.equal(row(r, "generate").phase.kind, "paused");
+  // Selected later, the task stays stopped and no worker restarts.
+  c.only = ["generate"];
+  assert.ok(!runPass(c, true).actions.includes("Restarted generate"));
+});
+
 /** A remote worker whose calls land in `calls`, answering `state`. */
 function remote(c: Context, state: "accepted" | "not-started") {
   const calls: string[] = [];
@@ -239,6 +256,29 @@ test("DR1.1: an unknown, group or linked selector fails before the pass writes a
   assert.deepEqual(hub.comments, []);
   assert.deepEqual([...hub.branches.keys()], ["main"]);
   assert.equal(hub.writes, 0);
+  // `cache` links a spec an earlier open task writes, so it is no leaf.
+  const linked = setup({
+    ...solo,
+    files: {
+      "mapping.md": solo.files["mapping.md"].replace(
+        "## Tasks\n",
+        [
+          "## Tasks",
+          "- [ ] `write-cache` Write the cache spec",
+          "  - The cache spec exists.",
+          "- [ ] `cache` Include the [cache design](cache.md)",
+          "",
+        ].join("\n"),
+      ),
+    },
+  });
+  assert.ok(linked.c.plan.tasks.some((t) => t.id === "cache" && t.linked));
+  linked.c.only = ["cache"];
+  assert.throws(
+    () => runPass(linked.c, true),
+    /--only names no leaf task of mapping: cache\./,
+  );
+  assert.equal(linked.hub.writes, 0);
 });
 
 test("DR1.2: a blocked selection names its prerequisite and claims nothing", () => {
@@ -337,6 +377,15 @@ test("DR1.4: a selected leaf lands only as --land allows, and an unselected one 
   assert.deepEqual(merged(["generate"], "fixtures"), []);
   // A pass with no selection lands both.
   assert.deepEqual(merged(undefined, "*"), [12, 13]);
+});
+
+test("DR1.4: an unselected leaf ready to land says how to select it", () => {
+  const { c, generate, fixtures } = claimed();
+  generate.missing = fixtures.missing = [];
+  c.only = ["generate"];
+  const fixed = row(runPass(c, true), "fixtures");
+  assert.equal(fixed.phase.kind, "human-merge");
+  assert.equal(fixed.phase.next, skip("fixtures"));
 });
 
 test("DR1.3: a stop on an unselected local task turns its auto-merge off and tells its session", () => {
