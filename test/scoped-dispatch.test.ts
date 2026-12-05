@@ -1,0 +1,381 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { runPass, type Context } from "../src/pass.ts";
+import { policy } from "../src/policy.ts";
+import type { PullFact } from "../src/github.ts";
+import {
+  branch,
+  now,
+  openProgress,
+  pull,
+  settings,
+  setup,
+  slug,
+  type Forge,
+} from "./epic-fixtures.ts";
+
+// DR1: `generate` and `fixtures` are independent ready leaves.
+const parallel = {
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: {
+    "mapping.md": [
+      "---",
+      "repo: sdk",
+      "---",
+      "# Mapping",
+      "## Tasks",
+      "- [ ] `build` Build the mapping (**PARALLEL**)",
+      "  - [ ] `generate` Generate unions",
+      "    - The generator emits a union.",
+      "  - [ ] `fixtures` Write fixtures",
+      "    - Fixtures compile.",
+    ].join("\n"),
+  },
+};
+// One leaf, so its landing completes the epic.
+const solo = {
+  ...parallel,
+  files: {
+    "mapping.md": [
+      "---",
+      "repo: sdk",
+      "---",
+      "# Mapping",
+      "## Tasks",
+      "- [ ] `generate` Generate unions",
+      "  - The generator emits a union.",
+    ].join("\n"),
+  },
+};
+const skip = (id: string) => `Select ${id} with --only to advance it.`;
+const row = (r: ReturnType<typeof runPass>, task: string) =>
+  r.rows.find((x) => x.task === task)!;
+const tasks = (r: ReturnType<typeof runPass>) =>
+  r.assignments.map((a) => a.task).sort();
+
+/** Both leaves claimed, each with an open PR waiting on `test`. */
+function claimed(over: (c: Context, hub: Forge) => void = () => {}) {
+  const { c, hub } = setup(parallel);
+  c.policy = { ...settings, tasks: {} };
+  over(c, hub);
+  runPass(c, true);
+  const open = (id: string, number: number) => {
+    const p = pull(id, {
+      number,
+      url: `https://github.com/${slug}/pull/${number}`,
+      missing: ["test"],
+    });
+    hub.pulls.set(branch(id), p);
+    return p;
+  };
+  const generate = open("generate", 12),
+    fixtures = open("fixtures", 13);
+  runPass(c, true);
+  return { c, hub, generate, fixtures };
+}
+
+test("DR1.2: a selection claims and dispatches only its leaf, and a pass with no selection claims the rest", () => {
+  const { c, hub } = setup(parallel);
+  c.policy = { ...settings, tasks: {} };
+  c.only = ["generate"];
+  let r = runPass(c, true);
+  assert.deepEqual(tasks(r), ["generate"]);
+  assert.equal(row(r, "fixtures").phase.kind, "ready");
+  assert.equal(row(r, "fixtures").phase.next, skip("fixtures"));
+  assert.equal(hub.claimComments().length, 1);
+  assert.equal(hub.ref(slug, branch("fixtures")), null);
+  assert.equal(c.ledger.read().state.tasks.fixtures?.attempt, undefined);
+  delete c.only;
+  r = runPass(c, true);
+  assert.deepEqual(tasks(r), ["fixtures", "generate"]);
+  assert.equal(hub.claimComments().length, 2);
+});
+
+test("DR1.1: an unknown, group or linked selector fails before the pass writes anything", () => {
+  const { c, hub } = setup();
+  for (const only of [["nope"], ["build"], ["design", "nope"]]) {
+    c.only = only;
+    assert.throws(
+      () => runPass(c, true),
+      new RegExp(`--only names no leaf task of mapping: ${only.at(-1)}\\.`),
+    );
+  }
+  assert.deepEqual(hub.tickets, []);
+  assert.deepEqual(hub.comments, []);
+  assert.deepEqual([...hub.branches.keys()], ["main"]);
+  assert.equal(hub.writes, 0);
+});
+
+test("DR1.2: a blocked selection names its prerequisite and claims nothing", () => {
+  const { c, hub } = setup();
+  c.only = ["generate"];
+  const r = runPass(c, true);
+  assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  assert.equal(row(r, "generate").phase.next, "Verify design.");
+  assert.equal(row(r, "design").phase.next, skip("design"));
+  assert.deepEqual(r.assignments, []);
+  assert.deepEqual(hub.claimComments(), []);
+});
+
+test("DR1.2: only a selected leaf gets a repair round", () => {
+  const { c, generate, fixtures } = claimed();
+  for (const p of [generate, fixtures])
+    Object.assign(p, { missing: [], failed: ["test"] });
+  c.only = ["fixtures"];
+  const r = runPass(c, true);
+  assert.deepEqual(r.actions, ["Requested repair for fixtures"]);
+  assert.deepEqual(tasks(r), ["fixtures"]);
+  assert.equal(row(r, "generate").phase.kind, "repair");
+  assert.match(row(r, "generate").phase.next, /Select generate with --only/);
+  const state = c.ledger.read().state.tasks;
+  assert.equal(state.generate.attempt?.repair, undefined);
+  assert.ok(state.fixtures.attempt?.repair);
+  // A pass with no selection repairs both.
+  delete c.only;
+  assert.ok(runPass(c, true).actions.includes("Requested repair for generate"));
+});
+
+test("DR1.2: only a selected leaf returns a lens review entry", () => {
+  const lens = "avoozl/lens/correctness";
+  const { c, generate, fixtures } = claimed((c, hub) => {
+    c.policy = {
+      ...c.policy,
+      lenses: { correctness: "review/correctness.md" },
+      repositories: {
+        sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+      },
+    };
+    hub.files.set("review/correctness.md", "Check it.\n");
+  });
+  for (const p of [generate, fixtures]) p.missing = [lens];
+  c.only = ["generate"];
+  assert.deepEqual(
+    runPass(c, true).reviews.map((x) => x.task),
+    ["generate"],
+  );
+  delete c.only;
+  assert.deepEqual(
+    runPass(c, true)
+      .reviews.map((x) => x.task)
+      .sort(),
+    ["fixtures", "generate"],
+  );
+});
+
+test("DR1.2: only a selected leaf gets a base update", () => {
+  const updated = (only?: string[]) => {
+    const { c, hub, generate, fixtures } = claimed();
+    for (const p of [generate, fixtures])
+      Object.assign(p, {
+        missing: [],
+        incorporated: false,
+        behind: true,
+        baseHead: "moved",
+        pending: [],
+      });
+    const updates: number[] = [];
+    hub.updateBranch = (_repo, number) => void updates.push(number);
+    c.only = only;
+    return { r: runPass(c, true), updates };
+  };
+  const { r, updates } = updated(["fixtures"]);
+  assert.deepEqual(updates, [13]);
+  assert.equal(row(r, "generate").phase.kind, "base-update");
+  assert.match(row(r, "generate").phase.next, /Select generate with --only/);
+  // With no selection, generate comes first in the base's line.
+  assert.deepEqual(updated().updates, [12]);
+});
+
+test("DR1.4: a selected leaf lands only as --land allows, and an unselected one never lands", () => {
+  const merged = (only: string[] | undefined, land: string | undefined) => {
+    const { c, generate, fixtures } = claimed();
+    generate.missing = fixtures.missing = [];
+    c.only = only;
+    c.land = land;
+    runPass(c, true);
+    return [generate, fixtures].filter((p) => p.merged).map((p) => p.number);
+  };
+  assert.deepEqual(merged(["generate"], "*"), [12]);
+  assert.deepEqual(merged(["generate"], "generate"), [12]);
+  // A selection alone authorizes no landing, and `--land` no unselected one.
+  assert.deepEqual(merged(["generate"], undefined), []);
+  assert.deepEqual(merged(["generate"], "fixtures"), []);
+  // A pass with no selection lands both.
+  assert.deepEqual(merged(undefined, "*"), [12, 13]);
+});
+
+test("DR1.3: a stop on an unselected local task turns its auto-merge off and tells its session", () => {
+  const { c, hub } = claimed((c, hub) => {
+    hub.gate = true;
+  });
+  assert.deepEqual(hub.autoMerges.sort(), [
+    "arm PR_fixtures head-fixtures",
+    "arm PR_generate head-generate",
+  ]);
+  const stop = hub.command(12, "/avoozl stop generate", "alice");
+  c.only = ["fixtures"];
+  const r = runPass(c, true);
+  assert.ok(hub.autoMerges.includes("disarm PR_generate"));
+  assert.ok(!hub.autoMerges.includes("disarm PR_fixtures"));
+  assert.equal(row(r, "generate").phase.kind, "paused");
+  assert.match(
+    row(r, "generate").phase.next,
+    /Stop working on this task, and keep its branch and PR\./,
+  );
+  const held = c.ledger.read().state.tasks.generate;
+  assert.equal(held.stopped?.comment, stop.id);
+  assert.ok(held.stopped?.sent);
+});
+
+test("DR1.3: a stop on an unselected remote task turns its auto-merge off and sends stop", () => {
+  const calls: string[] = [];
+  let run = 0;
+  const { c, hub } = claimed((c, hub) => {
+    hub.gate = true;
+    delete c.session;
+    c.worker = {
+      call(operation, a, r) {
+        calls.push(`${operation} ${a.task}`);
+        return {
+          state: "accepted",
+          id: operation === "dispatch" ? `run-${++run}` : r!,
+        };
+      },
+    };
+  });
+  hub.command(12, "/avoozl stop generate", "alice");
+  c.only = ["fixtures"];
+  runPass(c, true);
+  assert.ok(hub.autoMerges.includes("disarm PR_generate"));
+  assert.ok(!hub.autoMerges.includes("disarm PR_fixtures"));
+  assert.ok(calls.includes("stop generate"));
+});
+
+test("DR1.2: an early-eligible selection starts early and its sibling waits", () => {
+  const { c, hub } = setup();
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    repositories: {
+      sdk: {
+        ...settings.repositories.sdk,
+        method: "squash",
+        earlyStart: true,
+      },
+    },
+  });
+  runPass(c, true);
+  const design = pull("design", { missing: ["test"] });
+  hub.pulls.set(branch("design"), design);
+  c.only = ["generate"];
+  const r = runPass(c, true);
+  assert.equal(row(r, "generate").phase.kind, "running");
+  assert.deepEqual(
+    c.ledger.read().state.tasks.generate.attempt?.assignment.early,
+    {
+      task: "design",
+      branch: branch("design"),
+      head: design.head,
+      url: design.url,
+    },
+  );
+  assert.equal(row(r, "fixtures").phase.next, skip("fixtures"));
+  assert.equal(c.ledger.read().state.tasks.fixtures?.attempt, undefined);
+});
+
+/** `generate` was claimed, and the progress PR #7 passes its checks. */
+function progressed(only?: string[]) {
+  const { c, hub } = setup(solo);
+  c.policy = policy({ ...settings, tasks: {}, progress: "pull" });
+  runPass(c, true);
+  const tracked = "avoozl-progress/mapping/0123456789abcdef",
+    progress = pull("progress", {
+      number: 7,
+      id: "PR_7",
+      url: `https://github.com/${slug}/pull/7`,
+      head: "progress-head",
+      pending: [],
+    });
+  hub.pulls.set(tracked, progress);
+  openProgress(c, hub, tracked, progress);
+  c.edits = () => [];
+  c.only = only;
+  runPass(c, true);
+  return progress;
+}
+
+test("DR1.4: --land '*' with a selection merges no progress PR", () => {
+  assert.ok(progressed().merged);
+  assert.equal(progressed(["generate"]).merged, null);
+});
+
+/** `generate` landed on `develop`, whose final PR into main passes. */
+function integrated(only?: string[]) {
+  const { c, hub } = setup(solo);
+  const sdk = { ...settings.repositories.sdk, base: "develop" };
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    repositories: { sdk },
+    integrations: { sdk: { base: "main", checks: ["test"], landing: "auto" } },
+  });
+  hub.branches.set("develop", "base");
+  c.only = only;
+  runPass(c, true);
+  hub.pulls.set(
+    branch("generate"),
+    pull("generate", {
+      merged: now,
+      contained: true,
+      commit: "merged-generate",
+      open: false,
+    }),
+  );
+  const final: PullFact = pull("integrate", { head: "base", number: 30 });
+  hub.pulls.set("develop", final);
+  const r = runPass(c, true);
+  return { final, r };
+}
+
+test("DR1.4: --land '*' with a selection merges no final integration PR", () => {
+  const all = integrated();
+  assert.ok(all.final.merged);
+  const scoped = integrated(["generate"]);
+  assert.equal(scoped.final.merged, null);
+  assert.deepEqual(
+    scoped.r.integrations.map((i) => i.wait),
+    ["human-merge"],
+  );
+});
+
+const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const fails = (...args: string[]) => {
+  const out = spawnSync(process.execPath, [cli, ...args, "--json"], {
+    encoding: "utf8",
+  });
+  assert.equal(out.status, 1, args.join(" "));
+  return (JSON.parse(out.stderr) as { error: string }).error;
+};
+
+test("DR1.1: --only needs one spec, a laptop session and advance", () => {
+  assert.equal(
+    fails("advance", "--session", "s", "--only", "a"),
+    "Use --only with advance SPEC.",
+  );
+  assert.equal(
+    fails("status", "mapping", "--session", "s", "--only", "a"),
+    "Use --only with advance SPEC.",
+  );
+  assert.equal(
+    fails("advance", "mapping", "--runner", "/bin/true", "--only", "a"),
+    "Choose a laptop session or an external runner.",
+  );
+  assert.equal(
+    fails("advance", "mapping", "--only", "a"),
+    "Task pickup filters require a local session.",
+  );
+});
