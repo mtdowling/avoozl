@@ -59,8 +59,8 @@ task's own text.
    `repair.checks`, `repair.review`, `repair.conflict` and
    `repair.steer`. An unknown event, or a path a lens brief couldn't
    use, MUST fail to load.
-2. A destination and `tasks.<id>` MUST accept `prompts` of the same
-   shape. For each event, the task's path MUST replace its destination's,
+2. A `repositories` destination and `tasks.<id>`, but not
+   `integrations`, MUST accept `prompts` of the same shape. For each event, the task's path MUST replace its destination's,
    which MUST replace the policy's. A `null` path MUST turn that event's
    hook off at that level.
 
@@ -93,7 +93,8 @@ task's own text.
 6. A pass MUST rebuild `prompt` from the current tracker commit. It MUST
    NOT store `prompt` in tracker state, start a new attempt, resend an
    accepted request or count as a changed assignment when a hook's text or
-   path changes.
+   path changes. It MUST NOT store a hook path either: an assignment's
+   `destination` MUST NOT carry `prompts`.
 
 ### Requirement PH4: Hand the text to the worker
 
@@ -127,18 +128,18 @@ Each event is a worker request the pass already makes.
 | `repair.conflict` | `repair` | source kind `conflict` |
 | `repair.steer` | `repair` | source kind `comment` |
 
-An early start is a `dispatch` with `early`, so it gets `start`. Its base
-moves have no worker: GitHub merges the prerequisite's branch, and the
-pass retargets the PR. A conflict from either comes as
-`repair.conflict`. Landing, auto-merge, base updates, spec PR updates,
+A stacked start is a `dispatch` with `stack`, so it gets `start`. A
+stacked PR's rebase round is a `repair` whose source kind is `conflict`,
+so it gets `repair.conflict`. GitHub's own rebase after the bottom
+merges has no worker. Landing, auto-merge, base updates, spec PR updates,
 the gate and publication have no worker and get no hook. A `stop` keeps
 its fixed text: commit, push and end. A lens reviewer gets its brief.
 
 ### D3 Approved text only
 
-The tracker's specs branch takes changes only through reviewed PRs, and
-a worker writes only its task branch. A worker that edits a hook file in
-its own PR changes nothing until that PR lands on the specs branch.
+The tracker's specs branch takes changes only through PRs that pass its
+checks and lenses, so a worker that edits a hook file in its own PR
+changes nothing until that PR lands.
 
 ### D4 Replace per event
 
@@ -151,7 +152,9 @@ per event, and a repo that wants both texts puts them in one file.
 A revision that changes a hook file or path changes only the entries
 built after it. It doesn't reopen a task, start an attempt or resend a
 request. A local claim's assignment shows the current text on each pass,
-since it is rebuilt each pass like `commentRule`.
+since it is rebuilt each pass like `commentRule`. `prompt` is set on the
+copy sent with `dispatch` or `repair` and on the local claim's entry in
+`assignments`. It is never set on `attempt.assignment`.
 
 ### D6 Shared loader
 
@@ -176,12 +179,16 @@ bad lens brief does, so the owner sees one error and fixes the tracker.
       - A policy with an unknown event or a `..` path fails to load.
       - A task's `start` path replaces its destination's, and `null`
         turns the policy's hook off for that task.
+      - `prompts` under `integrations` fails to load.
+      - A claim on a destination with `prompts` saves its state comment,
+        and the comment holds no hook path.
     - [ ] `ph-entries` Load hook text into each worker entry [PH2.1, PH2.2, PH2.3, PH3.1, PH3.2, PH3.3, PH3.4, PH3.5, PH3.6] (§D2, §D3, §D5, §D6)
       - A `dispatch` carries the `start` text read at the tracker commit,
         and a hook file changed only on a task branch has no effect.
       - A repair round with a failed check and a steer carries the
         `repair.checks` text, a blank line, then the `repair.steer` text.
       - `stop` and `review` requests carry no `prompt`.
+      - `avoozl advance` text and `--json` show a local claim's `prompt`.
       - A missing or oversized hook file fails the pass, naming the event
         and path.
       - A changed hook file gives the next entry the new text with no new
