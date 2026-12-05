@@ -365,6 +365,11 @@ export class Forge extends GitHub {
   override strictBase() {
     return true;
   }
+  /** BU9.4: whether any rule on the base requires up-to-date branches. */
+  strict = true;
+  override strictRule() {
+    return this.strict;
+  }
   override observe(
     _d: Destination,
     b: string,
