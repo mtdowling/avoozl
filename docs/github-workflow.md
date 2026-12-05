@@ -43,9 +43,9 @@ to a worker's entry for each work event, described in
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
 `reviewRoles`, `landing`, `earlyStart`, `reviewRounds` and `prompts` by
-task ID. `earlyStart` lets a task [start early](#start-a-task-early) on its prerequisite's PR. The
-SDK example requires a human merge for the design and permits automatic
-implementation merges. See the
+task ID. `earlyStart` lets a task [start early](#start-a-task-early) on
+its prerequisite's PR. The SDK example requires a human merge for the
+design and permits automatic implementation merges. See the
 [example policy](../pilot/.github/avoozl-toolkit.json).
 
 For a private tracker with a public destination, set `shareTaskText` on
