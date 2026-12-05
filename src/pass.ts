@@ -215,6 +215,18 @@ function updateBase(
 // GP7.1-GP7.2: GitHub merges a PR on its own only where the base's rules
 // require the App's `avoozl/gate`, which is green only when every landing
 // condition holds on the head. Each destination's answer is read once a pass.
+/**
+ * A destination with the fields a claim may change under: GP4.2's check
+ * sources, read from the policy on each pass, and ES1.1's `earlyStart`,
+ * which only decides when a claim starts.
+ */
+function verifiedBy({
+  checkSources: _sources,
+  earlyStart: _early,
+  ...rest
+}: Destination) {
+  return JSON.stringify(rest);
+}
 function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
   const key = `${d.repository}:${d.base}`.toLowerCase();
   if (!cache.has(key))
@@ -538,7 +550,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // early start with no read of the prerequisite's PR.
   const rowReads = new Map<
     string,
-    { kind: string; pull: PullFact | null; dest?: Destination; held: boolean }
+    { kind: string; pull: PullFact | null; dest?: Destination }
   >();
   // IS6.1 / D4: one read of open PRs per destination base for each pass.
   const openPulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
@@ -669,7 +681,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         kind,
         pull: observed,
         dest: landsAt,
-        held: !!(attempt?.claim || attempt?.leaseSha),
       });
     }
     // ES2.1-ES2.4, §D1, §D4: the one unlanded prerequisite's open PR when
@@ -679,22 +690,23 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (!dest.earlyStart || waits.length !== 1 || attempt || rec.finished)
         return;
       const id = waits[0],
-        prior = byId.get(id),
+        prior = byId.get(id)!,
         fact = rowReads.get(id),
         p = fact?.pull,
         from = fact?.dest,
         lenses = (from?.lenses ?? []).map(lensCheck),
         quiet = (r?: TaskState) =>
           !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
-      if (!prior || !fact?.held || !p?.open || !from) return;
+      if (!p || !from) return;
+      // ES2.1-ES2.3: these rows come only for a held claim's open PR, past
+      // its manual, paused, stopped, failed-check and steering checks.
       const ready =
         // ES2.2: the row waits only on CI, the gate, an update or a merge.
-        ["checks", "base-update", "queued", "landing"].includes(fact.kind) &&
+        ["checks", "base-update", "queued", "landing"].includes(fact!.kind) &&
         !p.draft &&
         !p.changes &&
         p.reviewed &&
         p.mergeable !== false &&
-        !p.failed.length &&
         !lenses.some((n) => p.missing.includes(n));
       const allowed =
         // ES2.4: same repository and base, so the PR targets the base.
@@ -702,17 +714,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
         from.base === dest.base &&
         // ES2.3
         !t.manual &&
-        !prior.manual &&
         !t.authors &&
         !prior.authors &&
         dest.landing !== "human" &&
         from.landing !== "human" &&
-        !state.paused &&
-        [...chain, ...authority(prior.spec)].every((n) => {
+        // A paused child spec under an active parent.
+        chain.every((n) => {
           const i = specIssues.get(n);
           return !!i && active(i);
         }) &&
         quiet(rec) &&
+        // A held prerequisite's base update still shows `base-update`.
         quiet(state.tasks[id]);
       return ready && allowed ? p : undefined;
     }
@@ -1040,11 +1052,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // GP4.2: check sources tighten how a head is verified, so a
         // change to them keeps the claim; each pass reads them from `dest`.
         // ES1.1: so does `earlyStart`, which only decides when a claim starts.
-        JSON.stringify({
-          ...assigned!.destination,
-          checkSources: 0,
-          earlyStart: 0,
-        }) === JSON.stringify({ ...dest, checkSources: 0, earlyStart: 0 }) ||
+        verifiedBy(assigned!.destination) === verifiedBy(dest) ||
         (assigned!.destination.repository.toLowerCase() ===
           dest.repository.toLowerCase() &&
           assigned!.destination.base === dest.base &&

@@ -4,6 +4,7 @@ import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy, target } from "../src/policy.ts";
 import type { PullFact } from "../src/github.ts";
+import type { Journal } from "../src/state.ts";
 import {
   branch,
   pull,
@@ -118,7 +119,10 @@ test("ES1.1: with earlyStart off a dependent waits on its prerequisite", () => {
   const { c } = waiting();
   c.policy = policy({ ...settings, tasks: {}, repositories: { sdk } });
   for (const write of [false, true]) {
-    const x = row(runPass(c, write), "generate");
+    const r = runPass(c, write),
+      x = row(r, "generate");
+    // Turning earlyStart off keeps design's claim.
+    assert.equal(row(r, "design").phase.kind, "checks");
     assert.equal(x.phase.kind, "prerequisites");
     assert.equal(x.phase.next, "Verify design.");
   }
@@ -333,29 +337,35 @@ test("ES2.3: a paused spec, or a stopped, held or steered task on either side, l
     }
 });
 
+/** `design`, then the `cache` spec's `cache-build` on `repo`, then `after`. */
+function withCache(repo: string, after: string[] = []) {
+  const parent = spec([
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+      "- [ ] `cache` Include the [cache design](cache.md)",
+      ...after,
+    ]),
+    cache = {
+      name: "cache",
+      exists: true,
+      flat: true,
+      files: {
+        "cache.md": `---\nrepo: ${repo}\n---\n# Cache\n## Tasks\n- [ ] \`cache-build\` Build the cache\n  - It caches.\n`,
+      },
+    };
+  const { c, hub } = setup(parent);
+  c.plan = compile("mapping", [parent, cache]);
+  assert.deepEqual(c.plan.diagnostics, []);
+  c.approvals.cache = { ...c.approvals.mapping!, revision: revision(cache) };
+  return { c, hub };
+}
+
 for (const [where, other] of [
   ["another base", { base: "release" }],
   ["another repository", { repository: "other/repo", shareTaskText: true }],
 ] as const)
   test(`ES2.1, ES2.4: a dependent that lands on ${where} waits on its prerequisite`, () => {
-    const parent = spec([
-        "- [ ] `design` Define union mapping",
-        "  - Review the mapping.",
-        "- [ ] `cache` Include the [cache design](cache.md)",
-      ]),
-      cache = {
-        name: "cache",
-        exists: true,
-        flat: true,
-        files: {
-          "cache.md":
-            "---\nrepo: rel\n---\n# Cache\n## Tasks\n- [ ] `cache-build` Build the cache\n  - It caches.\n",
-        },
-      };
-    const { c, hub } = setup(parent);
-    c.plan = compile("mapping", [parent, cache]);
-    assert.deepEqual(c.plan.diagnostics, []);
-    c.approvals.cache = { ...c.approvals.mapping!, revision: revision(cache) };
+    const { c, hub } = withCache("rel");
     const on = { ...sdk, earlyStart: true };
     c.policy = policy({
       ...settings,
@@ -371,26 +381,10 @@ for (const [where, other] of [
   });
 
 test("ES1.4: a child spec's first task can start early on the parent's task", () => {
-  const parent = spec([
-      "- [ ] `design` Define union mapping",
-      "  - Review the mapping.",
-      "- [ ] `cache` Include the [cache design](cache.md)",
-      "- [ ] `fixtures` Write fixtures",
-      "  - Fixtures compile.",
-    ]),
-    cache = {
-      name: "cache",
-      exists: true,
-      flat: true,
-      files: {
-        "cache.md":
-          "---\nrepo: sdk\n---\n# Cache\n## Tasks\n- [ ] `cache-build` Build the cache\n  - It caches.\n",
-      },
-    };
-  const { c, hub } = setup(parent);
-  c.plan = compile("mapping", [parent, cache]);
-  assert.deepEqual(c.plan.diagnostics, []);
-  c.approvals.cache = { ...c.approvals.mapping!, revision: revision(cache) };
+  const { c, hub } = withCache("sdk", [
+    "- [ ] `fixtures` Write fixtures",
+    "  - Fixtures compile.",
+  ]);
   c.policy = early();
   const [design] = opened(c, hub, { design: {} });
   for (const write of [false, true]) {
@@ -400,6 +394,21 @@ test("ES1.4: a child spec's first task can start early on the parent's task", ()
     assert.match(x.phase.next, new RegExp(`^Start early on ${design.url}`));
     // fixtures waits on the child's task, which has no PR.
     assert.equal(row(r, "fixtures").phase.kind, "prerequisites");
+  }
+});
+
+test("ES2.3: a paused child spec's first task waits on the parent's task", () => {
+  const { c, hub } = withCache("sdk");
+  c.policy = early();
+  opened(c, hub, { design: {} });
+  const issue = hub.tickets.find((x) =>
+    x.body?.includes("<!-- avoozl-spec:cache -->"),
+  )!;
+  issue.labels.push({ name: "spec:paused" });
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "checks");
+    assert.equal(row(r, "cache-build").phase.kind, "prerequisites");
   }
 });
 
@@ -418,4 +427,106 @@ test("ES1.3, ES2.5: eligibility stops at earlyClaims", () => {
       row(runPass(none.c, false), task).phase.next,
       "Claim on the next bounded pass.",
     );
+});
+
+/** Edits the stored state of `waiting`'s fixture, as a later pass reads it. */
+function edit(c: Context, change: (tasks: Journal["tasks"]) => void) {
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  change(state.tasks);
+  c.ledger.save(snap, state, "base");
+}
+
+test("ES2.2: a prerequisite row other than checks, base-update, queued or landing leaves the dependent waiting", () => {
+  // A green PR whose body closes the spec issue gets a `repair` row.
+  const { c } = waiting({}, { missing: [], body: "Closes #1" });
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "repair");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  }
+});
+
+test("ES2.2: a change request already sent for an older head leaves the dependent waiting", () => {
+  const url = `https://github.com/${slug}/pull/11#pullrequestreview-1`;
+  const { c } = waiting(
+    {},
+    {
+      changes: true,
+      sources: [{ kind: "review", name: "alice", head: "old", url }],
+    },
+  );
+  edit(c, (tasks) => {
+    const at = tasks.design.attempt!;
+    at.repairs = {
+      sent: {
+        key: "sent",
+        head: "old",
+        at: c.now,
+        attempt: at.assignment.attempt,
+        sent: true,
+        sources: [{ kind: "review", name: "alice", head: "old", url }],
+      },
+    };
+  });
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    // GitHub keeps the review open on the new head, which waits on CI.
+    assert.equal(row(r, "design").phase.kind, "checks");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  }
+});
+
+test("ES2.2: a closed prerequisite PR leaves the dependent waiting", () => {
+  const { c } = waiting({}, { open: false });
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "conflict");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  }
+});
+
+test("ES2.3: a held prerequisite that takes its base update leaves the dependent waiting", () => {
+  const { c, hub } = waiting(
+    {},
+    { missing: [], incorporated: false, behind: true, baseHead: "next" },
+  );
+  hub.updateBranch = () => {};
+  edit(c, (tasks) => {
+    tasks.design.held = { tasks: ["landed"], at: c.now };
+  });
+  const r = runPass(c, true);
+  assert.equal(row(r, "design").phase.kind, "base-update");
+  assert.equal(row(r, "generate").phase.kind, "prerequisites");
+});
+
+test("ES2.1: a dependent with a stored attempt or a landing doesn't start early", () => {
+  for (const mark of ["attempt", "finished"] as const) {
+    const { c, design } = waiting();
+    edit(c, (tasks) => {
+      tasks.generate =
+        mark === "attempt"
+          ? {
+              attempt: {
+                ...structuredClone(tasks.design.attempt!),
+                claim: undefined,
+              },
+            }
+          : {
+              finished: {
+                task: "generate",
+                repository: slug,
+                head: "landed",
+                commit: "landed",
+                url: design.url,
+                at: c.now,
+              },
+            };
+    });
+    assert.equal(
+      row(runPass(c, false), "generate").phase.kind === "ready",
+      false,
+      mark,
+    );
+  }
 });
