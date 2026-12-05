@@ -1,0 +1,364 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { compile, revision } from "../src/plan.ts";
+import { runPass, type Context } from "../src/pass.ts";
+import { policy, target } from "../src/policy.ts";
+import type { PullFact } from "../src/github.ts";
+import {
+  branch,
+  pull,
+  settings,
+  setup,
+  slug,
+  type Forge,
+} from "./epic-fixtures.ts";
+
+// ES1, ES2, §D8: `design` has PR #11 open, and `generate` and `fixtures`
+// wait on it alone.
+const sdk = { ...settings.repositories.sdk, method: "squash" },
+  early = (over: Record<string, unknown> = {}, repo = {}) =>
+    policy({
+      ...settings,
+      tasks: {},
+      repositories: { sdk: { ...sdk, earlyStart: true, ...repo } },
+      ...over,
+    });
+const spec = (lines: string[]) => ({
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: {
+    "mapping.md": ["---", "repo: sdk", "---", "# Mapping", "## Tasks"]
+      .concat(lines)
+      .join("\n"),
+  },
+});
+const prOf = (id: string, number: number, over: Partial<PullFact> = {}) =>
+  pull(id, {
+    number,
+    url: `https://github.com/${slug}/pull/${number}`,
+    missing: ["test"],
+    ...over,
+  });
+const row = (r: ReturnType<typeof runPass>, task: string) =>
+  r.rows.find((x) => x.task === task)!;
+
+/** Claims the ready tasks, then opens a PR for each of `open`. */
+function opened(
+  c: Context,
+  hub: Forge,
+  open: Record<string, Partial<PullFact>>,
+) {
+  runPass(c, true);
+  const pulls = Object.entries(open).map(([id, over], i) => {
+    const p = prOf(id, 11 + i, over);
+    hub.pulls.set(branch(id), p);
+    return p;
+  });
+  return pulls;
+}
+
+function waiting(
+  over: Record<string, unknown> = {},
+  fact: Partial<PullFact> = {},
+  repo = {},
+) {
+  const { c, hub } = setup();
+  c.policy = early(over, repo);
+  const [design] = opened(c, hub, { design: fact });
+  return { c, hub, design };
+}
+
+const eligible = (r: ReturnType<typeof runPass>, task: string, p: PullFact) => {
+  const x = row(r, task);
+  assert.equal(x.phase.kind, "ready", task);
+  assert.equal(
+    x.phase.next,
+    `Start early on ${p.url} at ${p.head}, ahead of design's landing.`,
+  );
+};
+
+test("ES1.1, ES1.2: earlyStart is off by default, a task override sets it, and a merge destination refuses it", () => {
+  const off = policy({ ...settings, tasks: {} });
+  assert.equal(target(off, "generate").earlyStart, undefined);
+  assert.equal(off.earlyClaims, 2);
+  const one = policy({
+    ...settings,
+    repositories: { sdk },
+    tasks: { generate: { earlyStart: true } },
+  });
+  assert.equal(target(one, "generate").earlyStart, true);
+  assert.equal(target(one, "fixtures").earlyStart, undefined);
+  assert.equal(target(early(), "generate").earlyStart, true);
+  assert.equal(
+    target(early({ tasks: { generate: { earlyStart: false } } }), "generate")
+      .earlyStart,
+    undefined,
+  );
+  assert.throws(
+    () =>
+      policy({
+        ...settings,
+        repositories: {
+          sdk: { ...settings.repositories.sdk, earlyStart: true },
+        },
+      }),
+    /Set method to squash before turning on earlyStart\./,
+  );
+  const merge = policy({
+    ...settings,
+    tasks: { generate: { earlyStart: true } },
+  });
+  assert.throws(() => target(merge, "generate"), /Set method to squash/);
+  assert.throws(() => early({ earlyClaims: -1 }), /at least 0/);
+  assert.throws(() => early({}, { earlyStart: "yes" }), /boolean/);
+});
+
+test("ES1.1: with earlyStart off a dependent waits on its prerequisite", () => {
+  const { c } = waiting();
+  c.policy = policy({ ...settings, tasks: {}, repositories: { sdk } });
+  for (const write of [false, true]) {
+    const x = row(runPass(c, write), "generate");
+    assert.equal(x.phase.kind, "prerequisites");
+    assert.equal(x.phase.next, "Verify design.");
+  }
+});
+
+test("ES2.1, ES2.2, ES2.6: a prerequisite PR that waits only on CI makes its dependents eligible on both passes", () => {
+  const { c, hub, design } = waiting();
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "checks");
+    eligible(r, "generate", design);
+    eligible(r, "fixtures", design);
+    // The manual release waits on two tasks.
+    assert.equal(row(r, "release").phase.kind, "prerequisites");
+  }
+  // Eligibility claims nothing yet.
+  const tasks = c.ledger.read().state.tasks;
+  assert.equal(tasks.generate?.attempt, undefined);
+  assert.ok(!hub.claimComments().some((x) => x.body.includes("`generate`")));
+});
+
+test("ES2.2: a prerequisite that waits for a base update or its landing makes its dependents eligible", () => {
+  const behind = waiting(
+      {},
+      { missing: [], incorporated: false, behind: true, baseHead: "next" },
+    ),
+    updates: number[] = [];
+  behind.hub.updateBranch = (_repo, number) => void updates.push(number);
+  for (const write of [false, true]) {
+    const r = runPass(behind.c, write);
+    assert.equal(row(r, "design").phase.kind, "base-update");
+    eligible(r, "generate", behind.design);
+  }
+  assert.deepEqual(updates, [11]);
+  const green = waiting({}, { missing: [] });
+  green.hub.gate = true;
+  const r = runPass(green.c, false);
+  assert.equal(row(r, "design").phase.kind, "landing");
+  eligible(r, "generate", green.design);
+});
+
+test("ES2.2: a pending lens leaves the dependent waiting, and a passed one doesn't", () => {
+  const lensed = { lenses: ["adversarial"] },
+    over = { lenses: { adversarial: "lenses/adversarial.md" } };
+  const pending = waiting(
+    over,
+    {
+      missing: ["test", "avoozl/lens/adversarial"],
+    },
+    lensed,
+  );
+  for (const write of [false, true])
+    assert.equal(
+      row(runPass(pending.c, write), "generate").phase.kind,
+      "prerequisites",
+    );
+  const passed = waiting(over, {}, lensed);
+  eligible(runPass(passed.c, false), "generate", passed.design);
+});
+
+test("ES2.2: a draft, a change request, missing reviews, a failed check or a conflict leave the dependent waiting", () => {
+  for (const fact of [
+    { draft: true },
+    { changes: true },
+    { reviewed: false },
+    { failed: ["test"], missing: [] },
+    { mergeable: false, behind: true, baseHead: "next" },
+  ] as Partial<PullFact>[]) {
+    const { c } = waiting({}, fact);
+    for (const write of [false, true])
+      assert.equal(
+        row(runPass(c, write), "generate").phase.kind,
+        "prerequisites",
+        JSON.stringify(fact),
+      );
+  }
+});
+
+test("ES2.1: a task with two unlanded prerequisites waits on them", () => {
+  const { c, hub } = setup(
+    spec([
+      "- [ ] `pair` Build both halves (**PARALLEL**)",
+      "  - [ ] `one` Build one",
+      "    - One builds.",
+      "  - [ ] `two` Build two",
+      "    - Two builds.",
+      "- [ ] `three` Join them",
+      "  - They join.",
+    ]),
+  );
+  c.policy = early();
+  opened(c, hub, { one: {}, two: {} });
+  for (const write of [false, true]) {
+    const x = row(runPass(c, write), "three");
+    assert.equal(x.phase.kind, "prerequisites");
+    assert.equal(x.phase.next, "Verify one, two.");
+  }
+});
+
+test("ES2.4: a prerequisite PR into another task's branch leaves the dependent waiting", () => {
+  const { c, hub, design } = waiting();
+  // GitHub lists a task's PRs by base, so a PR into another branch isn't
+  // the prerequisite's PR into main.
+  const observe = hub.observe.bind(hub);
+  hub.observe = ((...args: Parameters<Forge["observe"]>) =>
+    args[1] === branch("design") ? null : observe(...args)) as Forge["observe"];
+  for (const write of [false, true])
+    assert.equal(
+      row(runPass(c, write), "generate").phase.kind,
+      "prerequisites",
+    );
+  assert.ok(design.open);
+});
+
+test("ES2.3: landing: human on either task leaves the dependent waiting", () => {
+  for (const tasks of [
+    { design: { landing: "human" } },
+    { generate: { landing: "human" } },
+  ]) {
+    const { c } = waiting({ tasks });
+    for (const write of [false, true])
+      assert.equal(
+        row(runPass(c, write), "generate").phase.kind,
+        "prerequisites",
+        JSON.stringify(tasks),
+      );
+  }
+});
+
+test("ES2.3: a manual task waits on its prerequisite", () => {
+  const { c, hub } = setup(
+    spec([
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+      "- [ ] `sign` Sign the mapping (**MANUAL**)",
+      "  - The owner signs it.",
+    ]),
+  );
+  c.policy = early();
+  opened(c, hub, { design: {} });
+  for (const write of [false, true])
+    assert.equal(row(runPass(c, write), "sign").phase.kind, "prerequisites");
+});
+
+test("ES2.3: a paused spec, or a stopped, held or steered prerequisite, leaves the dependent waiting", () => {
+  const paused = waiting();
+  paused.hub.tickets[0].labels.push({ name: "spec:paused" });
+  for (const write of [false, true])
+    assert.equal(
+      row(runPass(paused.c, write), "generate").phase.kind,
+      "prerequisites",
+    );
+  for (const mark of [
+    {
+      steers: [
+        {
+          name: "alice",
+          url: "https://github.com/test/sdk/pull/11#issuecomment-1",
+        },
+      ],
+    },
+    { held: { tasks: ["x"], at: "2026-01-01T12:00:00.000Z" } },
+    {
+      stopped: {
+        comment: 1,
+        url: "https://github.com/test/sdk/pull/11#issuecomment-2",
+        at: "2026-01-01T12:00:00.000Z",
+      },
+    },
+  ]) {
+    const { c } = waiting();
+    const snap = c.ledger.read(),
+      state = structuredClone(snap.state);
+    Object.assign(state.tasks.design, mark);
+    c.ledger.save(snap, state, "base");
+    assert.equal(
+      row(runPass(c, false), "generate").phase.kind,
+      "prerequisites",
+      JSON.stringify(mark),
+    );
+  }
+});
+
+test("ES1.4: a child spec's first task can start early on the parent's task", () => {
+  const parent = spec([
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+      "- [ ] `cache` Include the [cache design](cache.md)",
+      "- [ ] `fixtures` Write fixtures",
+      "  - Fixtures compile.",
+    ]),
+    cache = {
+      name: "cache",
+      exists: true,
+      flat: true,
+      files: {
+        "cache.md":
+          "---\nrepo: sdk\n---\n# Cache\n## Tasks\n- [ ] `cache-build` Build the cache\n  - It caches.\n",
+      },
+    };
+  const { c, hub } = setup(parent);
+  c.plan = compile("mapping", [parent, cache]);
+  assert.deepEqual(c.plan.diagnostics, []);
+  c.approvals.cache = { ...c.approvals.mapping!, revision: revision(cache) };
+  c.policy = early();
+  const [design] = opened(c, hub, { design: {} });
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    const x = row(r, "cache-build");
+    assert.equal(x.phase.kind, "ready");
+    assert.match(x.phase.next, new RegExp(`^Start early on ${design.url}`));
+    // fixtures waits on the child's task, which has no PR.
+    assert.equal(row(r, "fixtures").phase.kind, "prerequisites");
+  }
+});
+
+test("ES1.3, ES2.5: eligibility stops at earlyClaims and counts toward maxClaims", () => {
+  const capped = waiting({ earlyClaims: 1 });
+  for (const write of [false, true]) {
+    const r = runPass(capped.c, write);
+    eligible(r, "generate", capped.design);
+    const x = row(r, "fixtures");
+    assert.equal(x.phase.kind, "ready");
+    assert.equal(x.phase.next, "Claim on the next bounded pass.");
+  }
+  const none = waiting({ earlyClaims: 0 });
+  for (const task of ["generate", "fixtures"])
+    assert.equal(
+      row(runPass(none.c, false), task).phase.next,
+      "Claim on the next bounded pass.",
+    );
+  // generate takes the pass's one claim, so fixtures waits for the next.
+  const { c, hub } = setup();
+  c.policy = early({ maxClaims: 1 });
+  runPass(c, true);
+  hub.pulls.set(branch("design"), prOf("design", 11));
+  const r = runPass(c, false);
+  assert.equal(row(r, "generate").phase.next.startsWith("Start early"), true);
+  assert.equal(
+    row(r, "fixtures").phase.next,
+    "Claim on the next bounded pass.",
+  );
+});
