@@ -1975,11 +1975,47 @@ function advance(c: Context, write: boolean, report: Report): Report {
         `${p.url} merged into ${on.branch}, not ${dest.base}. Reconcile it with ${on.task}'s ${on.url}.`;
       const watch = attempt.stacked;
       if (watch) {
-        const open = hub.openPull(
-          repository,
-          a.branch,
-          attempt.published?.repo,
-        );
+        const from = attempt.published?.repo,
+          kept = { ...dest, base: watch.branch };
+        // The task's PR, on the kept branch or the base: the claim branch's
+        // open PR, else, past a closed one, a BU8.6 rebuild.
+        let open:
+            | { number: number; url: string; head: string; base: string }
+            | null
+            | undefined = hub.openPull(repository, a.branch, from),
+          gone: PullFact | null = null,
+          rebuilt: { b: string; p: PullFact; base: string } | undefined;
+        if (!open) {
+          gone = hub.observe(kept, a.branch, a.start, undefined, from);
+          if (gone?.open) gone = null;
+          if (gone && !gone.merged && !attempt.published) {
+            const found = [kept, dest].flatMap((d) =>
+                hub.rebuilds(d, a.branch).flatMap((b) => {
+                  const p = hub.observe(d, b, a.start);
+                  return p && (p.open || p.merged)
+                    ? [{ b, p, base: d.base }]
+                    : [];
+                }),
+              ),
+              merged = found.filter((x) => x.p.merged),
+              pick = merged.length ? merged : found;
+            if (pick.length > 1) {
+              pullUrl = gone.url;
+              row(
+                "conflict",
+                driver,
+                `${pick.map((x) => x.p.url).join(" and ")} each rebuild ${gone.url}; close all but one.`,
+                gone.head,
+              );
+              continue;
+            }
+            rebuilt = pick[0];
+          }
+          // An open rebuild on the kept branch moves as the claim's PR would.
+          if (rebuilt?.p.open && rebuilt.base === watch.branch)
+            open = { ...rebuilt.p, base: watch.branch };
+          else if (rebuilt?.base === watch.branch) gone = rebuilt.p;
+        }
         if (open && open.base !== dest.base) {
           const fix = `Change its base to ${dest.base}.`;
           if (watch.moved) {
@@ -2018,32 +2054,35 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           report.actions.push(`Moved ${t.id}'s PR to ${dest.base}`);
         }
+        // BU8.6: a rebuild now on the base is the task's PR. The claim
+        // branch's own PR stays closed on the kept branch, so the task binds
+        // the rebuild by number.
+        const bound =
+          rebuilt && (open || rebuilt.base === dest.base) ? rebuilt : undefined;
+        if (bound)
+          attempt.published = {
+            number: bound.p.number,
+            repo: repository,
+            branch: bound.b,
+            head: bound.p.head,
+          };
         // With no PR yet, the watch stays, so a PR opened later into the
         // kept branch still moves.
-        if (open) delete attempt.stacked;
-        else {
-          // ES6.2: so is one merged there before or after the prerequisite
-          // landed, and one a person closed there stays closed, as for any
-          // task PR. Neither is open, so only this read finds it.
-          const gone = hub.observe(
-            { ...dest, base: watch.branch },
-            a.branch,
-            a.start,
-            undefined,
-            attempt.published?.repo,
+        if (open || bound) delete attempt.stacked;
+        else if (gone) {
+          // ES6.2: a stacked PR merged into the kept branch, before or after
+          // the prerequisite landed, is still no landing, and one a person
+          // closed there stays closed, as for any task PR.
+          pullUrl = gone.url;
+          row(
+            "conflict",
+            driver,
+            gone.merged
+              ? mergedOn(gone, watch)
+              : "Inspect the closed, unmerged PR.",
+            gone.head,
           );
-          if (gone && !gone.open) {
-            pullUrl = gone.url;
-            row(
-              "conflict",
-              driver,
-              gone.merged
-                ? mergedOn(gone, watch)
-                : "Inspect the closed, unmerged PR.",
-              gone.head,
-            );
-            continue;
-          }
+          continue;
         }
       }
       // ES3.3, ES3.4: a stacked PR is bound by its head branch and its base,

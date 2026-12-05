@@ -57,15 +57,24 @@ function byBase(hub: GateForge, forks = new Map<number, string>()) {
     baseOf = (p: PullFact) => hub.bases.get(p.number) ?? "main";
   hub.observe = ((...args: Parameters<Forge["observe"]>) => {
     const [d, b, , binding, from = d.repository] = args,
-      p = hub.pulls.get(b);
+      // A bound read is by number, as GitHub.observe reads it.
+      p = binding
+        ? [...hub.pulls.values()].find((x) => x.number === binding.number)
+        : hub.pulls.get(b);
+    if (binding && p && p.branch !== binding.branch)
+      throw Error("PR destination changed during observation.");
     // An unbound read lists PRs by head repository, so a fork's is missed.
     if (p && !binding && (forks.get(p.number) ?? slug) !== from) return null;
     if (p && baseOf(p) !== d.base) {
       if (binding) throw Error("PR destination changed during observation.");
       return null;
     }
-    return observe(...args);
+    return binding ? (p ?? null) : observe(...args);
   }) as Forge["observe"];
+  // BU8.6: rebuilds are listed by the base of their PR too.
+  const rebuilds = hub.rebuilds.bind(hub);
+  hub.rebuilds = (d, b) =>
+    rebuilds(d, b).filter((r) => baseOf(hub.pulls.get(r)!) === d.base);
   hub.openPull = (_repo, b, from = slug) => {
     calls.push(`read ${b}`);
     const p = hub.pulls.get(b);
@@ -355,8 +364,9 @@ test("ES5.1: a stacked PR that opens between the pass's two reads isn't called c
   assert.ok(r.actions.includes("Moved generate's PR to main"));
 });
 
-test("ES5.1, ES6.2: a remote host's stacked PR from a fork is read from the fork, and moves to main or stays a conflict", () => {
-  for (const merged of [false, true]) {
+test("ES5.1, ES6.2, BU8.6: a remote host's stacked PR from a fork is read from the fork, and moves to main or stays a conflict", () => {
+  for (const end of ["open", "merged", "closed"]) {
+    const merged = end === "merged";
     const { c } = setup(),
       hub = new GateForge(),
       fork = "fork/sdk",
@@ -403,9 +413,19 @@ test("ES5.1, ES6.2: a remote host's stacked PR from a fork is read from the fork
         contained: true,
         commit: "landed-head-generate",
       });
+    // A person closes the bound #12 and rebuilds it on `-2`. As before
+    // the landing (BU8.6), a bound PR takes no rebuild.
+    if (end === "closed") {
+      pr.open = false;
+      hub.pulls.set(`${branch("generate")}-2`, prOf("generate", 13));
+      hub.bases.set(13, branch("design"));
+    }
     lands(design, pr);
     const x = row(runPass(c, true), "generate");
-    if (merged) {
+    if (end === "closed") {
+      assert.equal(x.phase.next, "Inspect the closed, unmerged PR.");
+      assert.deepEqual(moves(calls), []);
+    } else if (merged) {
       assert.equal(x.phase.kind, "conflict");
       assert.equal(
         x.phase.next,
@@ -418,6 +438,241 @@ test("ES5.1, ES6.2: a remote host's stacked PR from a fork is read from the fork
     }
     assert.equal(earlyOf(c), undefined);
   }
+});
+
+/** #12 is closed and rebuilt as #13 on `-2`, into design's branch. */
+function rebuilt(over = {}, opts: Partial<PullFact> = {}) {
+  const made = stacked(over),
+    { hub, pr } = made;
+  pr.open = false;
+  const again = prOf("generate", 13, {
+    missing: [],
+    branch: `${branch("generate")}-2`,
+    head: "head-rebuild",
+    ...opts,
+  });
+  hub.pulls.set(again.branch, again);
+  hub.bases.set(13, branch("design"));
+  return { ...made, again };
+}
+
+test("BU8.6, ES5.1-ES5.3: an open rebuild of a stacked PR moves to main and lands after the prerequisite lands", () => {
+  for (const kept of [true, false]) {
+    const { c, hub, design, again, calls, updates } = rebuilt();
+    const before = row(runPass(c, true), "generate");
+    assert.equal(before.phase.kind, "early");
+    assert.equal(before.pullUrl, again.url);
+    lands(design, again);
+    // GitHub deleted design's branch and moved #13, or the branch stays.
+    if (!kept) hub.bases.set(13, "main");
+    const read = row(runPass(c, false), "generate");
+    assert.equal(
+      read.phase.next,
+      kept
+        ? `Move ${again.url} from ${branch("design")} to main on a writing pass.`
+        : `Merge main at landed-design into ${again.url} on a writing pass.`,
+      `kept ${kept}`,
+    );
+    const r = runPass(c, true),
+      x = row(r, "generate");
+    assert.equal(x.phase.kind, "base-update", `kept ${kept}`);
+    assert.equal(x.pullUrl, again.url);
+    assert.deepEqual(moves(calls), kept ? ["move #13 to main"] : []);
+    assert.deepEqual(updates, [13]);
+    assert.equal(stackedOf(c), undefined);
+    // BU8.6: the task binds #13, which its claim branch no longer leads to.
+    assert.deepEqual(c.ledger.read().state.tasks.generate?.attempt?.published, {
+      number: 13,
+      repo: slug,
+      branch: again.branch,
+      head: again.head,
+    });
+    // GitHub merges main in, and the new head passes.
+    Object.assign(again, {
+      head: "rebuild-holds-main",
+      incorporated: true,
+      behind: false,
+    });
+    runPass(c, true);
+    assert.equal(again.merged, now);
+    const done = row(runPass(c, true), "generate");
+    assert.equal(done.phase.kind, "done");
+    assert.equal(
+      c.ledger.read().state.tasks.generate?.finished?.head,
+      "rebuild-holds-main",
+    );
+    assert.deepEqual(moves(calls), kept ? ["move #13 to main"] : []);
+  }
+});
+
+test("BU8.6, ES5.3: a rebuild merged into main after the prerequisite lands is the landing", () => {
+  const { c, hub, design, again } = rebuilt();
+  lands(design, again);
+  hub.bases.set(13, "main");
+  Object.assign(again, {
+    incorporated: true,
+    behind: false,
+    merged: now,
+    open: false,
+    contained: true,
+    commit: "landed-rebuild",
+  });
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "done", x.phase.next);
+  assert.equal(
+    c.ledger.read().state.tasks.generate?.finished?.head,
+    again.head,
+  );
+});
+
+test("BU8.6, ES6.2: a rebuild merged into the prerequisite's branch stays a conflict naming it after the prerequisite lands", () => {
+  const { c, design, again, calls } = rebuilt();
+  Object.assign(again, {
+    merged: now,
+    open: false,
+    contained: true,
+    commit: "landed-rebuild",
+  });
+  const text = `${again.url} merged into ${branch("design")}, not main. Reconcile it with design's ${design.url}.`;
+  assert.equal(row(runPass(c, true), "generate").phase.next, text);
+  lands(design, again);
+  for (const write of [true, false, true]) {
+    const r = runPass(c, write),
+      x = row(r, "generate");
+    assert.equal(x.phase.kind, "conflict", `write ${write}`);
+    assert.equal(x.phase.next, text);
+    assert.equal(x.notice, "conflict");
+    assert.equal(x.pullUrl, again.url);
+    assert.equal(x.phase.head, again.head);
+    assert.ok(!r.assignments.some((a) => a.task === "generate"));
+  }
+  assert.deepEqual(moves(calls), []);
+  assert.equal(c.ledger.read().state.tasks.generate?.finished, undefined);
+});
+
+test("BU8.6: a remote host's rebuild GitHub moved to main is bound at its own head", () => {
+  const { c } = setup(),
+    hub = new GateForge();
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  c.policy = early();
+  delete c.session;
+  c.worker = {
+    call: (_op, a) => ({ state: "accepted", id: `run-${a.task}` }),
+  };
+  const { design, pr } = stack(c, hub);
+  pr.open = false;
+  const again = prOf("generate", 13, {
+    missing: [],
+    branch: `${branch("generate")}-2`,
+    head: "head-rebuild",
+  });
+  hub.pulls.set(again.branch, again);
+  hub.bases.set(13, "main");
+  lands(design, again);
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "base-update", x.phase.next);
+  assert.equal(
+    c.ledger.read().state.tasks.generate?.attempt?.published?.head,
+    "head-rebuild",
+  );
+});
+
+test("BU8.6: of two rebuilds after the prerequisite lands, the merged one is the landing", () => {
+  const { c, hub, design, again } = rebuilt();
+  const third = prOf("generate", 14, {
+    branch: `${branch("generate")}-3`,
+    head: "head-third",
+    missing: [],
+    incorporated: true,
+    merged: now,
+    open: false,
+    contained: true,
+    commit: "landed-third",
+  });
+  hub.pulls.set(third.branch, third);
+  hub.bases.set(14, "main");
+  lands(design, again);
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "done", x.phase.next);
+  assert.equal(
+    c.ledger.read().state.tasks.generate?.finished?.head,
+    "head-third",
+  );
+});
+
+test("BU8.6: an open or merged claim PR wins over a rebuild, before and after the prerequisite lands", () => {
+  for (const merged of [false, true])
+    for (const landed of [false, true]) {
+      const { c, design, pr, again, calls } = rebuilt();
+      // #12 is open or merged into design's branch, beside the rebuild #13.
+      Object.assign(
+        pr,
+        merged
+          ? {
+              open: false,
+              merged: now,
+              contained: true,
+              commit: "landed-head-generate",
+            }
+          : { open: true },
+      );
+      if (landed) lands(design, pr);
+      const r = runPass(c, true),
+        x = row(r, "generate"),
+        at = `merged ${merged} landed ${landed}`;
+      assert.equal(x.pullUrl, pr.url, at);
+      if (merged)
+        assert.equal(
+          x.phase.next,
+          `${pr.url} merged into ${branch("design")}, not main. Reconcile it with design's ${design.url}.`,
+          at,
+        );
+      else assert.equal(x.phase.kind, landed ? "base-update" : "early", at);
+      assert.deepEqual(
+        moves(calls),
+        landed && !merged ? ["move #12 to main"] : [],
+        at,
+      );
+      assert.notEqual(
+        c.ledger.read().state.tasks.generate?.attempt?.published?.number,
+        again.number,
+      );
+    }
+});
+
+test("BU8.6: a PR GitHub moved to main and a person then closed is read on main", () => {
+  const { c, hub, design, pr } = stacked();
+  lands(design, pr);
+  hub.bases.set(12, "main");
+  pr.open = false;
+  for (const write of [true, false]) {
+    const x = row(runPass(c, write), "generate");
+    assert.equal(x.phase.kind, "conflict");
+    assert.equal(x.phase.next, "Inspect the closed, unmerged PR.");
+    assert.equal(x.pullUrl, pr.url);
+  }
+});
+
+test("BU8.6: two rebuilds of a closed stacked PR after the prerequisite lands are a conflict", () => {
+  const { c, hub, design, pr, again, calls } = rebuilt();
+  const third = prOf("generate", 14, {
+    missing: [],
+    branch: `${branch("generate")}-3`,
+  });
+  hub.pulls.set(third.branch, third);
+  lands(design, again);
+  // One rebuild stays on design's branch, and GitHub moved the other.
+  hub.bases.set(14, "main");
+  for (const write of [true, false]) {
+    const x = row(runPass(c, write), "generate");
+    assert.equal(x.phase.kind, "conflict");
+    assert.equal(
+      x.phase.next,
+      `${again.url} and ${third.url} each rebuild ${pr.url}; close all but one.`,
+    );
+    assert.equal(x.pullUrl, pr.url);
+  }
+  assert.deepEqual(moves(calls), []);
 });
 
 test("ES5.1: after the prerequisite lands, a remote host's calls for a task with no PR yet carry no early record", () => {
