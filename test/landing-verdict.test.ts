@@ -279,6 +279,17 @@ test("a person's merge on a human-landing destination accepts the PR and names w
   assert.deepEqual(evidence.unmet, ["test", "reviews"]);
 });
 
+test("a person's merge of a head behind its base accepts the PR and names the base", () => {
+  const v = verifyLanding(
+    forge(pass),
+    dest({ landing: "human" }),
+    "start",
+    merged({ incorporated: false, merger: person }),
+  );
+  assert.equal(v.proof?.acceptedBy, "owner");
+  assert.deepEqual(v.proof?.unmet, ["base"]);
+});
+
 test("a person's merge that met every condition is verified, not merely accepted", () => {
   const v = verifyLanding(
     forge(pass),
@@ -345,4 +356,26 @@ test("the pass lands a person's merged task PR on a human destination and stores
   assert.equal(row.artifact?.acceptedBy, "owner");
   const stored = c.ledger.read().state.tasks.design.finished;
   assert.deepEqual(stored?.unmet, ["test", "reviews"]);
+});
+
+test("the pass accepts a person's merge of a head behind its base and names the base", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  hub.pulls.set(
+    branch("design"),
+    pull("design", {
+      merged: now,
+      commit: "merged-design",
+      contained: true,
+      open: false,
+      incorporated: false,
+      merger: person,
+    }),
+  );
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "done");
+  assert.equal(row.phase.next, "Accepted owner's merge without `base`.");
+  assert.deepEqual(c.ledger.read().state.tasks.design.finished?.unmet, [
+    "base",
+  ]);
 });
