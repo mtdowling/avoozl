@@ -25,9 +25,10 @@ export interface Destination {
   checkSources?: Record<string, CheckSource>;
   /**
    * ES1.1: a dependent task may start on its one unlanded prerequisite's
-   * PR. Omitted when off, so older assignments still match.
+   * PR. On by default for a squash destination, and omitted for any other
+   * method, where early start doesn't apply.
    */
-  earlyStart?: true;
+  earlyStart?: boolean;
 }
 export type CheckSource = { app: number } | { creator: string };
 /** GP9.2, GP9.5: the tracker's label names for spec issues and paused specs. */
@@ -147,9 +148,11 @@ function destination(v: Record<string, unknown>): Destination {
     throw Error("Set method to merge, squash or rebase.");
   if (v.earlyStart !== undefined && typeof v.earlyStart !== "boolean")
     throw Error("earlyStart must be a boolean.");
-  // ES1.2, §D2: only a squash keeps the prerequisite's commits off the base.
+  // ES1.2, §D2: only a squash keeps the prerequisite's commits off the base,
+  // so another method refuses an explicit `true` and leaves the default off.
   if (v.earlyStart && method !== "squash")
     throw Error("Set method to squash before turning on earlyStart.");
+  const earlyStart = method === "squash" && v.earlyStart !== false;
   const publication = v.publication ?? "human";
   if (publication !== "human" && publication !== "auto")
     throw Error("Set publication to human or auto.");
@@ -204,7 +207,9 @@ function destination(v: Record<string, unknown>): Destination {
     method,
     ...(typeof v.branch === "string" ? { branch: v.branch } : {}),
     ...(Object.keys(checkSources).length ? { checkSources } : {}),
-    ...(v.earlyStart ? { earlyStart: true as const } : {}),
+    // ES1.1: a squash destination keeps an explicit `false`, so a task
+    // override or integration built from it stays off.
+    ...(method === "squash" ? { earlyStart } : {}),
   };
 }
 export function policy(input: unknown): Policy {
@@ -265,7 +270,12 @@ export function policy(input: unknown): Policy {
     Object.entries(record(p.integrations ?? {})).map(([k, value]) => {
       if (!Object.hasOwn(repos, k))
         throw Error(`Unknown integration destination ${k}.`);
-      const final = destination({ ...repos[k], ...record(value) });
+      // From the raw destination, so its default `earlyStart` doesn't
+      // become an explicit one when the integration sets another method.
+      const final = destination({
+        ...record(record(p.repositories)[k]),
+        ...record(value),
+      });
       if (
         final.repository.toLowerCase() === repos[k].repository.toLowerCase() &&
         final.base === repos[k].base
