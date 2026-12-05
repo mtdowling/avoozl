@@ -44,7 +44,9 @@ import {
   type Policy,
   defaultReviewRounds,
   lensCheck,
+  promptPaths,
   target,
+  type PromptEvent,
 } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
@@ -575,15 +577,45 @@ function advance(c: Context, write: boolean, report: Report): Report {
     open: (id) => !state.tasks[id]?.finished,
   }))
     visit(task);
-  const briefs = new Map<string, string>();
+  // PH2.1, PH2.2, §D6: lens briefs and prompt hooks read the tracker at the
+  // plan's commit, each path at most once and only when an entry needs it.
+  const texts = new Map<string, string | null>();
+  function trackerText(path: string) {
+    if (!texts.has(path)) texts.set(path, hub.file(repo, path, c.tip));
+    return texts.get(path)!;
+  }
   function brief(lens: string) {
-    if (!briefs.has(lens)) {
-      const path = policy.lenses[lens],
-        text = hub.file(repo, path, c.tip);
-      if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
-      briefs.set(lens, text);
-    }
-    return briefs.get(lens)!;
+    const path = policy.lenses[lens],
+      text = trackerText(path);
+    if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
+    return text;
+  }
+  // PH3.1, PH3.3: the hooks a request's events select, in event order.
+  const events: Record<RepairSource["kind"], PromptEvent> = {
+    check: "repair.checks",
+    review: "repair.review",
+    conflict: "repair.conflict",
+    comment: "repair.steer",
+  };
+  function prompt(t: Leaf, start: boolean, round?: Repair) {
+    const chosen = new Set<PromptEvent>(
+      (round?.sources ?? []).map((s) => events[s.kind]),
+    );
+    if (start) chosen.add("start");
+    const parts = promptPaths(policy, t.id, t.repo)
+      .filter((h) => chosen.has(h.event))
+      .map(({ event, path }) => {
+        const text = trackerText(path);
+        // PH2.3: as a missing lens brief does, a bad hook fails the pass.
+        if (text === null)
+          throw Error(`Add the file ${path} for prompt hook ${event}.`);
+        if (Buffer.byteLength(text) > 16384)
+          throw Error(
+            `Shorten ${path} for prompt hook ${event} to 16 KiB or less.`,
+          );
+        return text.trimEnd();
+      });
+    return parts.length ? parts.join("\n\n") : undefined;
   }
   let claims = 0,
     // ES1.3, ES2.5: the epic's early claims, whose PR targets a
@@ -699,6 +731,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       return heard;
     };
     const runnerDetail = () => (runnerReply(), detail);
+    // PH3.1, PH3.6, §D5: the copy of `a` a request sends or a pass returns,
+    // with the hook text its events select, rebuilt on each pass.
+    const entry = (a: Assignment, start: boolean, round?: Repair) => {
+      const text = prompt(t, start, round);
+      return text === undefined ? a : { ...a, prompt: text };
+    };
     // CS5.1: each waiting steer as a `comment` source on the head the pass read.
     const steering = (head: string): RepairSource[] =>
       (rec.steers ?? []).map((s) => ({ kind: "comment", ...s, head }));
@@ -724,11 +762,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function sendRound(round: Repair, head: string, replace: boolean) {
       const at = attempt!,
         a = at.assignment;
-      let reply = c.worker!.call("repair", a, at.run, round);
+      let reply = c.worker!.call(
+        "repair",
+        entry(a, false, round),
+        at.run,
+        round,
+      );
       if (replace && reply.state === "not-started") {
         reply = c.worker!.call(
           "dispatch",
-          { ...a, attempt: round.attempt, existingHead: head },
+          entry(
+            { ...a, attempt: round.attempt, existingHead: head },
+            true,
+            round,
+          ),
           undefined,
           round,
         );
@@ -2330,9 +2377,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let next = `${round ? `${round.finding}. ` : ""}Continue the task on its branch and PR.`;
         if (attempt.host === "local") {
           attempt.ack = now;
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         } else {
-          const result = hear(c.worker!.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker!.call("dispatch", entry(a, true, round), undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -2809,7 +2858,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
-          if (canWrite && owns(c, attempt)) report.assignments.push(a);
+          if (canWrite && owns(c, attempt))
+            report.assignments.push(entry(a, false, current));
           row(
             "repair",
             holder,
@@ -2984,7 +3034,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
               continue;
             }
-            if (canWrite && owns(c, attempt)) report.assignments.push(a);
+            if (canWrite && owns(c, attempt))
+              report.assignments.push(entry(a, false, round));
             row(
               "repair",
               owner,
@@ -3294,7 +3345,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             attempt.ack = now;
           }
           flush();
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         }
         if (round) {
           feedback = round.sources;
@@ -3344,7 +3395,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
             ? steerRound(a.start)
             : attempt.repair;
           flush();
-          const result = hear(c.worker.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker.call("dispatch", entry(a, true, round), undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
