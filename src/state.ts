@@ -124,6 +124,12 @@ export interface Attempt {
    * it there (ES8.3).
    */
   stacked?: { task: string; branch: string; url: string; moved?: string };
+  /**
+   * BU8.6, ES5.1: the `<branch>-<n>` rebuild that holds the task's PR once
+   * a landed prerequisite's watch found it, since the claim branch's own PR
+   * stays closed on that prerequisite's branch.
+   */
+  rebuild?: string;
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;

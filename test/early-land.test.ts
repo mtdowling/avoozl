@@ -480,13 +480,11 @@ test("BU8.6, ES5.1-ES5.3: an open rebuild of a stacked PR moves to main and land
     assert.deepEqual(moves(calls), kept ? ["move #13 to main"] : []);
     assert.deepEqual(updates, [13]);
     assert.equal(stackedOf(c), undefined);
-    // BU8.6: the task binds #13, which its claim branch no longer leads to.
-    assert.deepEqual(c.ledger.read().state.tasks.generate?.attempt?.published, {
-      number: 13,
-      repo: slug,
-      branch: again.branch,
-      head: again.head,
-    });
+    // BU8.6: the task reads #13 by its branch, which its claim branch's
+    // closed PR no longer leads to.
+    const at = c.ledger.read().state.tasks.generate?.attempt;
+    assert.equal(at?.rebuild, again.branch);
+    assert.equal(at?.published, undefined);
     // GitHub merges main in, and the new head passes.
     Object.assign(again, {
       head: "rebuild-holds-main",
@@ -550,7 +548,7 @@ test("BU8.6, ES6.2: a rebuild merged into the prerequisite's branch stays a conf
   assert.equal(c.ledger.read().state.tasks.generate?.finished, undefined);
 });
 
-test("BU8.6: a remote host's rebuild GitHub moved to main is bound at its own head", () => {
+test("BU8.6, ES5.2, ES5.3: a remote host's rebuild GitHub moved to main takes main and lands", () => {
   const { c } = setup(),
     hub = new GateForge();
   Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
@@ -571,9 +569,25 @@ test("BU8.6: a remote host's rebuild GitHub moved to main is bound at its own he
   lands(design, again);
   const x = row(runPass(c, true), "generate");
   assert.equal(x.phase.kind, "base-update", x.phase.next);
+  assert.equal(x.pullUrl, again.url);
+  const at = () => c.ledger.read().state.tasks.generate?.attempt;
+  assert.equal(at()?.rebuild, again.branch);
+  // The rebuild isn't the host's publication, so its new head needs no
+  // confirmation from the host.
+  assert.equal(at()?.published, undefined);
+  // GitHub merges main in, and the new head passes.
+  Object.assign(again, {
+    head: "rebuild-holds-main",
+    incorporated: true,
+    behind: false,
+  });
+  const landing = row(runPass(c, true), "generate");
+  assert.notEqual(landing.phase.kind, "conflict", landing.phase.next);
+  assert.equal(again.merged, now);
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "done");
   assert.equal(
-    c.ledger.read().state.tasks.generate?.attempt?.published?.head,
-    "head-rebuild",
+    c.ledger.read().state.tasks.generate?.finished?.head,
+    "rebuild-holds-main",
   );
 });
 
@@ -768,8 +782,9 @@ test("ES5.2, ES5.3, ES5.4: the task lands by squash after checks and lenses pass
   );
 });
 
-test("ES5.4, ES2.5: an early claim whose prerequisite lands frees its slot in the same pass, with or without its PR open", () => {
-  for (const opened of [true, false]) {
+test("ES5.4, ES2.5: an early claim whose prerequisite lands frees its slot in the same pass once no open PR targets that prerequisite's branch", () => {
+  for (const mode of ["moved", "kept", "none"]) {
+    const opened = mode !== "none";
     // design and schema each have a PR, and generate and fixtures wait on
     // them one apiece.
     const folder = {
@@ -808,15 +823,20 @@ test("ES5.4, ES2.5: an early claim whose prerequisite lands frees its slot in th
     const full = row(runPass(c, true), "fixtures");
     assert.equal(full.phase.next, "Claim on the next bounded pass.");
     lands(design, pr);
-    hub.bases.set(12, "main");
+    if (mode === "moved") hub.bases.set(12, "main");
     const read = runPass(c, false);
     assert.equal(
       row(read, "generate").phase.kind,
       opened ? "base-update" : "running",
     );
+    // ES1.3: a read-only pass can't move #12 off design's kept branch, so
+    // the claim still counts there.
     assert.equal(
       row(read, "fixtures").phase.next,
-      `Start early on ${schema.url} at ${schema.head}, ahead of schema's landing.`,
+      mode === "kept"
+        ? "Claim on the next bounded pass."
+        : `Start early on ${schema.url} at ${schema.head}, ahead of schema's landing.`,
+      mode,
     );
     assert.equal(row(runPass(c, true), "fixtures").phase.kind, "running");
     assert.equal(earlyOf(c), undefined);

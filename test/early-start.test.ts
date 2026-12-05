@@ -826,8 +826,12 @@ function baseAware(hub: Forge, base = () => branch("design")) {
   const reads: string[] = [],
     observe = hub.observe.bind(hub),
     rebuilds = hub.rebuilds.bind(hub),
+    // ES5.1: PRs a landed prerequisite's watch moved to main.
+    moved = new Set<number>(),
+    baseOf = (b: string) =>
+      moved.has(hub.pulls.get(b)?.number ?? 0) ? "main" : base(),
     off = (d: { base: string }, b: string) =>
-      b.startsWith(branch("generate")) && d.base !== base();
+      b.startsWith(branch("generate")) && d.base !== baseOf(b);
   hub.observe = ((...args: Parameters<Forge["observe"]>) => {
     const [d, b, , binding] = args;
     reads.push(`${b} into ${d.base}`);
@@ -836,6 +840,13 @@ function baseAware(hub: Forge, base = () => branch("design")) {
     return off(d, b) ? null : observe(...args);
   }) as Forge["observe"];
   hub.rebuilds = (d, b) => (off(d, b) ? [] : rebuilds(d, b));
+  hub.openPull = (_repo, b) => {
+    const p = hub.pulls.get(b);
+    if (!p?.open) return null;
+    const on = b.startsWith(branch("generate")) ? baseOf(b) : "main";
+    return { number: p.number, url: p.url, head: p.head, base: on };
+  };
+  hub.retarget = (_repo, number) => void moved.add(number);
   return reads;
 }
 const waitsOn = (design: PullFact) =>
@@ -1797,12 +1808,10 @@ test("ES7.3: a hold the prerequisite's landing ends keeps the stacked PR on the 
   heldOn(s, runPass(s.c, true), /^a steer waits for it$/);
   // design's PR merges with its branch kept, and generate's run ended.
   const a = lands(s, s.design);
-  assert.deepEqual(a.early, {
-    task: "design",
-    branch: branch("design"),
-    head: s.design.head,
-    url: s.design.url,
-  });
+  // ES5.1, ES5.4: the next claim keeps #12, which moves to main in the same
+  // pass, so the claim is no longer early.
+  assert.equal(a.early, undefined);
+  assert.equal(s.st().attempt?.stacked, undefined);
   s.ended.clear();
   assert.equal(row(runPass(s.c, true), "generate").pullUrl, s.pr.url);
 });
@@ -1907,14 +1916,22 @@ test("ES2.5, ES7.3: a claim after a hold that keeps its stacked PR still counts 
   assert.equal(row(held, "generate").phase.kind, "prerequisites");
   capped(held);
   // design lands with its branch kept, and the next claim keeps #12.
+  // ES5.4: GitHub refuses to move #12 to main, so it still targets design's
+  // branch and the claim still counts.
+  hub.retarget = () => {
+    throw new GitHubHttpError(422, "Base is locked");
+  };
   merges(design);
   const r = runPass(c, true);
   assert.ok(r.actions.includes("Released generate after design landed"));
   assert.ok(r.actions.includes("Claimed generate"));
   const tasks = c.ledger.read().state.tasks;
-  assert.equal(tasks.generate?.attempt?.assignment.early?.task, "design");
+  assert.equal(tasks.generate?.attempt?.stacked?.task, "design");
+  assert.equal(tasks.generate?.attempt?.stacked?.moved, now);
   capped(r);
   assert.equal(tasks.second?.attempt, undefined);
+  // The next pass still counts it.
+  capped(runPass(c, true));
 });
 
 /**
