@@ -445,6 +445,29 @@ test("IF4.1-IF4.6: after the waiting tasks land and the run ended, the held clai
   assert.equal(f.dispatched.length, 1);
 });
 
+test("DR1.2: a pass that selects another task doesn't update a held PR whose hold ended", () => {
+  const f = held("remote");
+  f.land();
+  f.end();
+  Object.assign(f.pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: "moved",
+    mergeable: true,
+  });
+  const updates: number[] = [];
+  f.hub.updateBranch = (_repo, number) => void updates.push(number);
+  const row = f.fixtures(runPass({ ...f.c, only: ["cache-build"] }, true));
+  assert.equal(row.phase.kind, "prerequisites");
+  assert.equal(
+    row.phase.next,
+    "cache-build landed. Select fixtures with --only to advance it.",
+  );
+  assert.deepEqual(updates, []);
+  runPass({ ...f.c, only: ["fixtures"] }, true);
+  assert.deepEqual(updates, [11]);
+});
+
 test("IF4.3: a held release posted by another writer ends the hold", () => {
   const f = held("remote");
   f.land();
