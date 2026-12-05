@@ -72,6 +72,48 @@ function labels(v: unknown): Labels {
     throw Error("Give labels.spec and labels.paused different names.");
   return out as unknown as Labels;
 }
+/** PH1.1: the worker events a prompt hook can add text to, in entry order. */
+export const promptEvents = [
+  "start",
+  "repair.checks",
+  "repair.review",
+  "repair.conflict",
+  "repair.steer",
+] as const;
+export type PromptEvent = (typeof promptEvents)[number];
+/** PH1.2: an event's tracker path, or `null` to turn the hook off there. */
+export type Prompts = Partial<Record<PromptEvent, string | null>>;
+/**
+ * PH1.2, §D4: each level's hooks. They stay out of `Destination`, so no
+ * hook path reaches a stored assignment (PH3.6).
+ */
+export interface PromptLevels {
+  policy: Prompts;
+  repositories: Record<string, Prompts>;
+  tasks: Record<string, Prompts>;
+}
+/** §D6: a path a lens brief or a prompt hook can be read from. */
+function trackerPath(path: unknown): path is string {
+  return (
+    typeof path === "string" &&
+    !!path.trim() &&
+    !path.startsWith("/") &&
+    !path.split(/[\\/]/).includes("..")
+  );
+}
+function prompts(v: unknown, at: string): Prompts {
+  return Object.fromEntries(
+    Object.entries(record(v)).map(([event, path]) => {
+      if (!(promptEvents as readonly string[]).includes(event))
+        throw Error(`Unknown prompt event ${event} in ${at}.`);
+      if (path !== null && !trackerPath(path))
+        throw Error(
+          `Give prompt ${event} in ${at} a tracker path, or null to turn it off.`,
+        );
+      return [event, path];
+    }),
+  );
+}
 export interface Policy {
   /** The spec issue and pause labels, defaulting to `defaultLabels`. */
   labels: Labels;
@@ -80,6 +122,7 @@ export interface Policy {
   specsBranch: string;
   approvers: string[]; // Optional signers of manual tasks only.
   lenses: Record<string, string>; // Lens ID to its brief's tracker path.
+  prompts: PromptLevels;
   runner: string;
   repositories: Record<string, Destination>;
   /** Destination aliases whose squash PRs are updated by the Actions workflow. */
@@ -269,16 +312,34 @@ export function policy(input: unknown): Policy {
             "landing",
             "earlyStart",
             "reviewRounds",
+            "prompts",
           ].includes(key)
         )
           throw Error(`Unknown task policy ${key}.`);
-      return [k, o];
+      const { prompts: _, ...rest } = o;
+      return [k, rest];
     }),
   );
+  const levels: PromptLevels = {
+    policy: prompts(p.prompts ?? {}, "the policy"),
+    repositories: {},
+    tasks: {},
+  };
+  for (const [k, v] of Object.entries(record(p.repositories)))
+    if (record(v).prompts !== undefined)
+      levels.repositories[k] = prompts(record(v).prompts, `repositories.${k}`);
+  for (const [k, v] of Object.entries(record(p.tasks ?? {})))
+    if (record(v).prompts !== undefined)
+      levels.tasks[k] = prompts(record(v).prompts, `tasks.${k}`);
   const integrations = Object.fromEntries(
     Object.entries(record(p.integrations ?? {})).map(([k, value]) => {
       if (!Object.hasOwn(repos, k))
         throw Error(`Unknown integration destination ${k}.`);
+      // PH1.2: an integration takes its destination's hooks.
+      if (Object.hasOwn(record(value), "prompts"))
+        throw Error(
+          `Set prompts on repositories.${k}, not on its integration.`,
+        );
       // From the raw destination, so its default `earlyStart` doesn't
       // become an explicit one when the integration sets another method.
       const final = destination({
@@ -296,12 +357,7 @@ export function policy(input: unknown): Policy {
   const lenses = Object.fromEntries(
     Object.entries(record(p.lenses ?? {})).map(([id, path]) => {
       if (!lensId.test(id)) throw Error(`Invalid lens ID ${id}.`);
-      if (
-        typeof path !== "string" ||
-        !path.trim() ||
-        path.startsWith("/") ||
-        path.split(/[\\/]/).includes("..")
-      )
+      if (!trackerPath(path))
         throw Error(`Give lens ${id} the tracker path of its brief.`);
       return [id, path];
     }),
@@ -327,6 +383,7 @@ export function policy(input: unknown): Policy {
     specsBranch: branch(p.specsBranch),
     approvers,
     lenses,
+    prompts: levels,
     runner: typeof p.runner === "string" ? p.runner : "",
     repositories: repos,
     ...(workflowBranchUpdates.length ? { workflowBranchUpdates } : {}),
@@ -346,7 +403,7 @@ export function policy(input: unknown): Policy {
     unattended: p.unattended === true,
   };
 }
-export function target(p: Policy, id: string, repo?: string) {
+function destinationKey(p: Policy, id: string, repo?: string) {
   const key =
     repo ??
     (Object.keys(p.repositories).length === 1
@@ -354,6 +411,27 @@ export function target(p: Policy, id: string, repo?: string) {
       : "");
   if (!Object.hasOwn(p.repositories, key))
     throw Error(`No destination configured for ${id} (${key}).`);
+  return key;
+}
+/**
+ * PH1.2, §D4: task `id`'s hook path for each event, in `promptEvents`
+ * order. A task's path replaces its destination's, which replaces the
+ * policy's, and a `null` turns the event off.
+ */
+export function promptPaths(p: Policy, id: string, repo?: string) {
+  const { policy, repositories, tasks } = p.prompts,
+    levels = {
+      ...policy,
+      ...repositories[destinationKey(p, id, repo)],
+      ...(Object.hasOwn(tasks, id) ? tasks[id] : {}),
+    };
+  return promptEvents.flatMap((event) => {
+    const path = levels[event];
+    return typeof path === "string" ? [{ event, path }] : [];
+  });
+}
+export function target(p: Policy, id: string, repo?: string) {
+  const key = destinationKey(p, id, repo);
   return destination({
     ...p.repositories[key],
     ...(Object.hasOwn(p.tasks, id) ? p.tasks[id] : {}),
