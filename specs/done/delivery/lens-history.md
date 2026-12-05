@@ -76,6 +76,11 @@ doesn't rediscover can drop without anyone deciding it was fixed.
    look fixed.
 3. `docs/github-workflow.md` **Review with lenses** MUST describe
    `previous`.
+4. When `previous` isn't empty, the skill MUST have the reviewer fail the
+   head only on an earlier finding still present, a real finding in code
+   changed since the newest earlier head, or an acceptance line still
+   unmet. Other new findings MUST go under **Minor** and MUST NOT fail the
+   head.
 
 ## Design
 
@@ -111,3 +116,7 @@ current head is still the reviewer's own.
     diff since the newest earlier head, and still review the whole head.
   - `docs/github-workflow.md` describes `previous` and says the history is
     context only.
+- [x] `lh-scope` Narrow what fails a repaired head [LH2.4]
+  - **Review one lens** fails a repaired head only on an earlier finding
+    still present, a finding in code changed since the newest earlier
+    head, or an unmet acceptance line, and lists other findings as minor.
