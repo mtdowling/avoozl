@@ -8,7 +8,7 @@ import { branchName } from "./branch.ts";
 import { authorize, owns } from "./identity.ts";
 import { rankReady } from "./spec/ranking.ts";
 import { progressPR, type Edit } from "./progress.ts";
-import { refreshChecklist } from "./checklist.ts";
+import { refreshChecklist, withRevision } from "./checklist.ts";
 import {
   eligible as verified,
   landing,
@@ -394,7 +394,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const i = hub.openIssue(
         repo,
         `Run spec ${name}`,
-        specIssueBody(plan, name, approval.sha),
+        specIssueBody(plan, name, repo, approval),
         [],
         [hub.labels.spec],
       );
@@ -3540,10 +3540,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
     // ticked only for a verified landing, so a person's tick or untick is
     // reverted here. A paused pass reads no PR, so its lines keep theirs.
+    // IS10.3: the revision links follow the approval this pass read.
     const pulls = new Map(report.rows.map((r) => [r.task, r.pullUrl]));
     for (const [n, i] of specIssues) {
       const body = refreshChecklist(
-        i.body ?? "",
+        withRevision(i.body ?? "", repo, c.approvals[n]!),
         plan,
         n,
         state,

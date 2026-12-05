@@ -169,6 +169,19 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    task issues again, and it MUST show the owner the refs that can be
    deleted.
 
+### Requirement IS10: Link the approved revision
+
+1. The spec issue body MUST link the PR that approved the revision Avoozl
+   works from. When that revision has no PR, the body MUST link its commit
+   and say it was pushed with no PR.
+2. The body MUST link the spec at the approved commit, as a `blob` URL for
+   a file spec and a `tree` URL for a folder spec, with the path the spec
+   had at that commit.
+3. A writing pass MUST rewrite both links when a new approved revision
+   arrives, in the same body edit as the checklist, and MUST keep text
+   outside the revision region. Finding the links MUST NOT add a GitHub
+   call, and the path MUST NOT be stored.
+
 ## Design
 
 ### D1 Why comments
@@ -234,6 +247,15 @@ Lens review IDs include a hash of the title and acceptance (RL2.5 of the
 review-lenses spec), so a lens reviews the new text again. A changed
 destination puts the work in another repository or base, and only a person
 can say whether it moves, so IS5.7 keeps that claim waiting.
+
+### D7 Revision links
+
+A pass already finds the approving PR when it reads the approval, so the
+PR number and the merge commit cost no new call. The spec's path comes
+from the same Git read. A spec moves from `todo/` to `done/` as its tasks
+land, so the link uses the path at the approved commit, which stays valid.
+The links sit between `avoozl-revision` markers so a pass can rewrite them
+without touching a person's text.
 
 ## Tasks
 
@@ -316,3 +338,13 @@ can say whether it moves, so IS5.7 keeps that claim waiting.
   - A changed destination still shows the reconcile row.
   - `docs/github-workflow.md` and `docs/external-runner.md` describe the
     `revised` stop and the kept branch.
+- [x] `is-links` Link the approving PR and the spec at its commit on the spec issue [IS10.1, IS10.2, IS10.3] (§D7)
+  - A new spec issue links its approving PR and the spec's `blob` URL at
+    the approved commit.
+  - A new approved revision moves both links in one body edit, and a pass
+    with no new revision edits nothing.
+  - A revision with no PR links its commit, and a folder spec gets a
+    `tree` URL.
+  - An older one-line revision is replaced, and text a person added is
+    kept.
+  - `docs/github-workflow.md` shows the revision links.
