@@ -103,6 +103,7 @@ export const taskShape: Shape = {
         // GP4: check names map to an App ID or a status creator's login.
         checkSources: any({ app: "number", creator: "login" }),
         earlyStart: "boolean",
+        reviewRounds: "number",
       },
       prerequisites: [evidence],
       early: { task: "id", branch: "id", head: "id", url: "url" },
@@ -199,6 +200,7 @@ export const landedShape = without(taskShape, {
         branch: true,
         checkSources: true,
         earlyStart: true,
+        reviewRounds: true,
       },
       prerequisites: true,
       early: true,

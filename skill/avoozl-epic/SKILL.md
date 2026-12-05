@@ -254,6 +254,23 @@ including event wakes and status retries. Resume with the same cursors.
    reviewer. A later pass can return the same `id` while it works. Check
    on that reviewer before dispatching again. A `changes` verdict comes
    back as `repair` for the writer.
+   A `review-cap` row means the task used its
+   [review rounds](../../docs/github-workflow.md#cap-review-rounds), and
+   Avoozl sends its worker nothing more. Never send that worker a fix
+   yourself. Read the row's `feedback` and the linked reviews, then rule:
+   - For one more round, post `/avoozl steer TASK` on the PR with what to
+     fix on the next lines. The next pass sends the round, and the next
+     failed head holds again.
+   - To accept, write the ruling and the findings it leaves to a file
+     outside the checkout, then run
+     `avoozl review TASK --lens ID --head SHA --verdict accept --body FILE`
+     for each failed lens.
+   - To split, open a spec PR that adds a task for the leftover findings,
+     then accept with that PR's link in the ruling.
+   - To drop the task, open a spec PR that removes it. Its PR then
+     follows the removed-task steps below.
+   Tell the user which ruling you made and why. A person's requested
+   changes wait for that person.
 4. Default to review. For "land this task when green", carry `--land TASK`
    on subsequent passes. For "land all routine work", carry `--land '*'`.
    Honor required reviews and manual gates. Keep other work moving while
@@ -323,8 +340,8 @@ including event wakes and status retries. Resume with the same cursors.
   commit, for example with `gh run list --commit SHA`, and report a
   missing run. Check the other prerequisites before saying a task can
   start. Say a worker started only after confirming pickup.
-- For a stall, `repair-failed`, `conflict` or persistent diagnostic, report
-  the evidence, action taken, owner and next check.
+- For a stall, `repair-failed`, `review-cap`, `conflict` or persistent
+  diagnostic, report the evidence, action taken, owner and next check.
   For example, "The fixture PR fell behind main. Its worker updated the
   same PR and CI is running again. Nothing needs you."
 - Keep unchanged polls quiet. Update the chat when a PR, verified merge,
@@ -433,6 +450,10 @@ including event wakes and status retries. Resume with the same cursors.
   evidence. The history is context only. Still review the whole head
   against the brief and every acceptance line, and never approve a head
   only because the earlier findings look fixed.
+- On a head with earlier verdicts, fail only on an earlier finding still
+  present, a real finding in code changed since the newest earlier
+  `head`, or an acceptance line still unmet. List any other new finding
+  under **Minor**.
 - Whatever the lens, rule on each line of the entry's `acceptance`
   against the diff and tests at `head`. The lines come from the approved
   spec in order. Compare them with the PR body's `Acceptance` checklist.

@@ -35,11 +35,12 @@ independent check. Use the exact check name or status context that CI
 reports on the PR head. `reviews` defaults to 1 and `landing` to `human`.
 `method` names how task PRs land, as `merge`, `squash` or `rebase`, and
 defaults to `merge`. Choose one the repository's merge settings allow.
-`lenses` adds agent reviews as required checks, described in
+`lenses` adds agent reviews as required checks, and `reviewRounds` caps
+the review rounds a task gets, both described in
 [Review with lenses](#review-with-lenses).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
-`reviewRoles`, `landing` and `earlyStart` by task ID. `earlyStart` lets
+`reviewRoles`, `landing`, `earlyStart` and `reviewRounds` by task ID. `earlyStart` lets
 a task [start early](#start-a-task-early) on its prerequisite's PR. The
 SDK example requires a human merge for the design and permits automatic
 implementation merges. See the
@@ -1041,8 +1042,11 @@ The history is context only. The reviewer reads the earlier reviews and
 the diff from the newest earlier head, and reports a finding that is still
 present as a current finding. It still reviews the whole head against the
 brief and every acceptance line, and doesn't approve a head only because
-the earlier findings look fixed. Avoozl tracks no findings, so the PR, its
-checks and its reviews stay the only record.
+the earlier findings look fixed. On a head with earlier verdicts, it fails
+the head only on an earlier finding still present, a real finding in code
+changed since the newest earlier head, or an acceptance line still unmet.
+It lists any other new finding under **Minor**. Avoozl tracks no findings,
+so the PR, its checks and its reviews stay the only record.
 
 The reviewer reports through `avoozl review`. `--start` sets the lens
 status to `pending`. `--verdict` posts the body file as a comment review on
@@ -1065,6 +1069,58 @@ reviewer's independence. A team that needs proof keeps a human review in
 `reviews`. A team that runs a review agent in CI can list that job under
 `checks` instead.
 
+### Cap review rounds
+
+`reviewRounds` on a destination or `tasks.<id>` caps the review rounds a
+task's worker gets. It defaults to 3, and `0` turns the cap off.
+
+```json
+{
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "lenses": [
+        "adversarial"
+      ],
+      "reviewRounds": 3
+    }
+  }
+}
+```
+
+A review round is a repair round whose feedback holds a failed lens or a
+person's requested changes. Rounds for failed CI checks alone, conflict
+rounds and steer-only rounds don't count. The count covers every head and
+PR of the task's attempt, so a new head doesn't reset it. Each new failed
+lens verdict gets its own round until the cap.
+
+Once the task has used its rounds, a pass sends no further round for a
+failed lens or requested changes. The task's row is `review-cap`, owned by
+the driver, with the unmet findings in `feedback` and a notice.
+`avoozl/gate` stays pending on that head and the pass turns off the PR's
+auto-merge. The driver rules on it:
+
+- Post a [`steer`](#steer-a-task-by-comment) on the PR for one more
+  round. The round carries the findings and the steer, and counts, so the
+  next failed head holds again.
+- Accept a failed lens verdict as is. The command posts the ruling as a
+  comment review and sets the lens status to `success`, linked to it. It
+  refuses a head whose lens status isn't `failure`.
+
+  ```sh
+  avoozl review union-generator --lens adversarial --head "$HEAD" \
+    --verdict accept --body ruling.md
+  ```
+
+- Split the leftover findings into a task in a spec PR, then accept.
+- Drop the task by removing it from its spec.
+
+A person's requested changes clear only through that person's review.
+
 ## Recover a stalled epic
 
 Run `avoozl status SPEC --json`. Each task row has a phase, owner, next
@@ -1085,7 +1141,9 @@ issue as blockers appear or clear.
 - `repair` gives the worker the failed check or change request on the
   existing PR. Each entry in `feedback` names the check or reviewer, links
   to GitHub and identifies the affected commit. When the same check fails
-  on a later head, `repair-failed` gives the owner both SHAs. After the
+  on a later head, `repair-failed` gives the owner both SHAs. A failed
+  lens instead gets a new round per verdict until
+  [the cap](#cap-review-rounds), where the row is `review-cap`. After the
   worker pushes a fix for a review, `human-review` names the reviewer who
   requested it. A new change request goes back to the same worker.
 - For `human-review`, `human-merge`, `human-host` or `manual`, ask the

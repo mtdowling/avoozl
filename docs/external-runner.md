@@ -93,7 +93,9 @@ base after the prerequisite lands. From then on, requests carry no
   `comment`), `name`, affected `head` and GitHub `url`. Reviews with inline
   comments also carry their discussion URLs in `comments`. A review can
   refer to an earlier commit. Keep the assignment, run and PR when applying
-  a repair.
+  a repair. A task past its
+  [review round cap](github-workflow.md#cap-review-rounds) gets no further
+  `repair` for a failed lens or requested changes until the driver rules.
 - A `repair` source whose `kind` is `comment` is a writer's
   [steer command](github-workflow.md#steer-a-task-by-comment). Its `name`
   is the author's login, `head` the PR or branch head and `url` the
