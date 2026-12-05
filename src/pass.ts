@@ -104,6 +104,8 @@ export interface Context {
   destination?: string;
   mine?: boolean;
   land?: string;
+  /** DR1: the leaf task IDs a pass advances; every task when unset. */
+  only?: string[];
   edits?: (ids: Set<string>) => Edit[];
   onUpdateCandidate?: (candidate: UpdateCandidate) => void;
 }
@@ -295,6 +297,15 @@ export function runPass(c: Context, write: boolean): Report {
     diagnostics: c.plan.diagnostics,
     retired: [],
   };
+  // DR1.1: a selection names leaves of this epic, checked before any write.
+  const leaves = new Set(
+      c.plan.tasks.filter((t) => !t.linked).map((t) => t.id),
+    ),
+    unknown = (c.only ?? []).filter((id) => !leaves.has(id));
+  if (unknown.length)
+    throw Error(
+      `--only names no leaf task of ${c.plan.name}: ${unknown.join(", ")}.`,
+    );
   try {
     return advance(c, write, report);
   } catch (e) {
@@ -320,6 +331,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (write) authorize(c);
   const { hub, policy, plan, repo, now } = c;
   const driver = policy.runner || "repository writer";
+  // DR1.4: a selection authorizes no final integration or progress merge.
+  const finals = (!c.session || c.land === "*") && !c.only;
   let snap: Snapshot = c.ledger.read(),
     state: Journal = structuredClone(snap.state);
   const read = snap;
@@ -537,7 +550,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       done,
       Boolean(canWrite && issue && active(issue)),
       flush,
-      !c.session || c.land === "*",
+      finals,
     );
     return report.integrations.every((i) => i.state === "merged");
   }
@@ -635,6 +648,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       observed: PullFact | null = null,
       landsAt: Destination | undefined,
       stuck: ((p: PullFact) => string | undefined) | undefined;
+    // DR1.2, DR1.3: an unselected task still holds and stops, but this pass
+    // claims, dispatches, repairs, reviews, updates and lands none of it.
+    const chosen = !c.only || c.only.includes(t.id),
+      skip = `Select ${t.id} with --only to advance it.`;
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
@@ -870,6 +887,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function startEarly(dest: Destination) {
       const on = earlyOn(dest);
       if (!on) row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+      else if (!chosen) row("ready", driver, skip);
       // ES1.3, ES2.5: an early start waits for room under both caps. It
       // claims nothing here, so it takes no claim from a ready task.
       else if (claims >= policy.maxClaims || early >= policy.earlyClaims)
@@ -1144,6 +1162,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           return true;
         }
         if (!ready) return unready();
+        if (!chosen) {
+          row("prerequisites", driver, `${list}. ${skip}`, p.head);
+          return true;
+        }
         const workflow =
             !at.assignment.early &&
             workflowUpdates(policy, dest, at.published?.repo),
@@ -1827,8 +1849,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        if (!canWrite) {
-          row("ready", driver, `Adopt ${p.url} on a writing pass.`);
+        if (!canWrite || !chosen) {
+          row(
+            "ready",
+            driver,
+            chosen ? `Adopt ${p.url} on a writing pass.` : skip,
+          );
           continue;
         }
         attempt = {
@@ -1949,6 +1975,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
             dest.repository,
             "A writer in the destination repository can claim this task.",
           );
+          continue;
+        }
+        if (!chosen) {
+          row("ready", driver, skip, undefined, rec.ready);
           continue;
         }
         if (claims >= policy.maxClaims) {
@@ -2338,6 +2368,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
+        if (!chosen) {
+          // DR1.3: the PR's commands still count while the restart waits.
+          observed = hub.observe(
+            into,
+            attempt.rebuild ?? a.branch,
+            a.start,
+            attempt.published,
+          );
+          const head = observed?.open ? observed.head : undefined;
+          if (observed?.open) {
+            pullUrl = observed.url;
+            pullCommands(rec, dest.repository, observed);
+          }
+          if (!halt(head)) row("ready", driver, skip, head);
+          continue;
+        }
         authorized();
         Object.assign(a, {
           attempt: attemptId(),
@@ -2521,7 +2567,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !a.early &&
         workflowUpdates(policy, dest, attempt.published?.repo);
       const considerUpdate = (p: PullFact) => {
-        if (!workflow || !c.onUpdateCandidate) return;
+        if (!workflow || !c.onUpdateCandidate || !chosen) return;
         const candidate = updateCandidate(dest, p, false);
         if (
           candidate &&
@@ -2621,7 +2667,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         unarm(pull);
         const at = attempt,
           line = `${repository}:${dest.base}`.toLowerCase(),
+          // DR1.4: only a selected leaf lands, and only as `--land` allows.
           landable =
+            chosen &&
             dest.landing !== "human" &&
             !(adopted && !lands) &&
             !(
@@ -2817,6 +2865,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
+          if (!chosen) {
+            row("repair", holder, `${finding}. ${skip}`, pull.head);
+            continue;
+          }
           let current = old ?? attempt.repair;
           if (canWrite && (!old || steers.length) && controlsAttempt) {
             const repair: Repair = {
@@ -2911,6 +2963,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // reviews below, and its worker keeps building.
         const waiting = early && follow(early, pull);
         if (!pull.incorporated && !waiting) {
+          if (!chosen) {
+            row(
+              "base-update",
+              driver,
+              `${pull.url} needs ${into.base}. ${skip}`,
+              pull.head,
+            );
+            continue;
+          }
           const base = pull.baseHead;
           // BU2: a base that doesn't merge cleanly goes to the task's worker
           // at once, as one conflict repair per pair of PR head and base head.
@@ -3048,7 +3109,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
           const lenses = new Map(
             (dest.lenses ?? []).map((id) => [lensCheck(id), id]),
           );
-          if (!pull.draft && pull.missing.every((name) => lenses.has(name)))
+          if (
+            chosen &&
+            !pull.draft &&
+            pull.missing.every((name) => lenses.has(name))
+          )
             for (const name of pull.missing) {
               const since = pull.pendingSince?.[name];
               if (since && minutes(since, now) < 30) continue;
@@ -3219,7 +3284,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           row(
             "human-merge",
             attempt.actor || driver,
-            `Merge ${pull.url}.`,
+            chosen ? `Merge ${pull.url}.` : skip,
             pull.head,
           );
           continue;
@@ -3312,7 +3377,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const openPR = `Push the claim branch and open its PR${a.early ? ` into ${a.early.branch}` : ""}.`;
       if (attempt.host === "local") {
         let round: Repair | undefined;
-        if (canWrite && owns(c, attempt)) {
+        if (canWrite && chosen && owns(c, attempt)) {
           authorized();
           if (rec.steers?.length) round = steerRound(branchHead());
           if (!attempt.ack) {
@@ -3331,7 +3396,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("running", holder, openPR, undefined, attempt.ack);
         continue;
       }
-      if (!attempt.ack && attempt.host === "remote" && c.worker && canWrite) {
+      if (
+        !attempt.ack &&
+        attempt.host === "remote" &&
+        c.worker &&
+        canWrite &&
+        chosen
+      ) {
         let submit = !attempt.requested;
         if (attempt.requested) {
           const result = hear(c.worker.call("lookup", a, attempt.run));
@@ -3385,6 +3456,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // CS5.2: a running worker gets waiting steers at once on its branch head.
       if (
         canWrite &&
+        chosen &&
         c.worker &&
         controlsAttempt &&
         attempt.ack &&
@@ -3495,8 +3567,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const shown = report.rows.at(-1),
         head = observed?.open ? observed.head : undefined,
         seen = at?.gate;
+      // DR1.2: an unselected row may differ from the gate's on purpose.
       if (
         canWrite &&
+        chosen &&
         at &&
         head &&
         landsAt &&
@@ -3571,7 +3645,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       flush,
       tracker && {
         dest: tracker,
-        auto: !c.session || c.land === "*",
+        auto: finals,
         // BU8: the progress PR comes last in its line.
         ahead: lines.get(`${repo}:${policy.specsBranch}`.toLowerCase()),
         cover: () => covered(hub, tracker, rules),
