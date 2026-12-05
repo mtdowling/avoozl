@@ -35,6 +35,7 @@ export interface Issue {
   node_id?: string;
   body: string | null;
   state: string;
+  state_reason?: string | null;
   user: { login: string };
   assignees: { login: string }[];
   labels: { name: string }[];
