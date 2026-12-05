@@ -261,9 +261,8 @@ host and a compiled plan, as the existing epic tests do.
       says the worker opens its PR into the prerequisite's branch.
   - [x] `es-code` Build early start
     - [x] `es-eligible` Decide which tasks can start early [ES1.1, ES1.2, ES1.3, ES1.4, ES2.1, ES2.2, ES2.3, ES2.4, ES2.5, ES2.6] (§D1, §D4, §D6, §D8)
-      - `earlyStart` defaults to on for `squash` and off for other
-        methods, a `tasks` override sets it, and `earlyStart: true` on a
-        `merge` destination fails to load.
+      - `earlyStart` defaults to off, a `tasks` override sets it, and
+        `earlyStart` on a `merge` destination fails to load.
       - With one unlanded prerequisite whose PR waits only on CI, the
         dependent shows as eligible on a read-only and a writing pass.
       - A pending lens, two unlanded prerequisites, a prerequisite PR
