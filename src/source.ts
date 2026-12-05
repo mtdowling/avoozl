@@ -17,6 +17,8 @@ export interface Approval {
   via: string;
   pull: number;
   at: string;
+  /** IS10.1: the spec's path at `sha`, a folder ending in `/`. Not stored. */
+  path?: string;
 }
 // Read an existing complete checkout when it contains the observed tip. A shallow CI
 // checkout needs full first-parent history. Keep the temporary object store private.
@@ -280,6 +282,7 @@ export class Source {
             via: "merged PR",
             pull: pull.number,
             at: pull.at,
+            path: landed.places?.[0] && `${this.path}/${landed.places[0]}`,
           };
         if (newest) unmerged?.(newest);
         return null;

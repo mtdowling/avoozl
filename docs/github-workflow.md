@@ -119,9 +119,15 @@ then, so the label means only one thing.
 
 The spec issue body lists the spec's tasks as a checklist in file order.
 Each line gives the task ID, its title from the approved spec, the holder's
-login while claimed and the PR number once the task has one.
+login while claimed and the PR number once the task has one. Above the
+checklist, the body links the PR that approved the revision Avoozl works
+from and the spec file at that commit. A revision pushed with no PR links
+its commit instead. A folder spec links its folder.
 
 ```markdown
+- Spec: [specs/todo/sdk/union-mapping.md](https://github.com/example/widget-plans/blob/4f2c9e1a7b3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e/specs/todo/sdk/union-mapping.md) at `4f2c9e1a7b3d`
+- Approved by #28
+
 - [x] `union-design` Design the union mapping (#31)
 - [ ] `union-fixtures` Generate fixtures, claimed by @alice (#34)
 - [ ] `union-release` Publish the release notes
@@ -130,7 +136,7 @@ login while claimed and the PR number once the task has one.
 `advance` ticks a box when it verifies the task's landing, and only then. A
 manual task's box is ticked by its person's commit. A pass edits the body
 only when a line changes and keeps the marker line and any text a person
-adds outside the checklist. Unticking a landed task's box on the spec issue
+adds outside the checklist and the revision links. Unticking a landed task's box on the spec issue
 changes nothing: the next pass ticks it again. To reopen a landed task,
 untick its box in the spec file, as described in
 [Verify a landing](#verify-a-landing).
@@ -138,7 +144,8 @@ untick its box in the spec file, as described in
 Every writing pass rewrites the checklist from the approved plan and the
 stored landings, holders and PRs, including on a paused epic. A paused
 pass makes no other write, so a revision merged during a pause shows its
-new task IDs on the next pass. A line shows a holder only for a current
+new task IDs, its PR and its spec link on the next pass, in the same
+body edit. A line shows a holder only for a current
 claim on that task ID, so the claim of a
 [removed task](#clean-up-a-removed-task) shows on no line. To rewrite the
 checklists of every spec issue in an epic now, without a pass that could
