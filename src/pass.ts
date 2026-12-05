@@ -620,7 +620,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // so a person reopened the task. Under `progress: pull` an open box alone
     // only lags the landing.
     const untick = !t.manual && !t.checked ? c.unticked?.[t.id] : undefined;
-    let attempt = rec.attempt;
+    let attempt = rec.attempt,
+      // ES3.1: the PR a writing pass claims this task early on.
+      startOn: PullFact | undefined;
     const writes = t.writes?.map((w) => `${policy.specsPath}/${w}`);
     // IS3.2: a stored assignment holds no task text, so the pass refills it
     // from the approved plan.
@@ -761,6 +763,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
       }
     }
+    // ES2, ES3.1: the PR a task with no claim starts early on, which a
+    // writing pass claims below. Otherwise its row says why it waits.
+    function startEarly(dest: Destination) {
+      const on = earlyOn(dest);
+      if (!on) row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+      // ES1.3, ES2.5: an early start waits for room under both caps. It
+      // claims nothing here, so it takes no claim from a ready task.
+      else if (claims >= policy.maxClaims || early >= policy.earlyClaims)
+        row("ready", driver, "Claim on the next bounded pass.");
+      else {
+        early++;
+        if (canWrite) return on;
+        row(
+          "ready",
+          driver,
+          `Start early on ${on.url} at ${on.head}, ahead of ${waits[0]}'s landing.`,
+        );
+      }
+    }
     function row(
       kind: string,
       owner: string,
@@ -855,7 +876,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function park(dest: Destination) {
       const at = attempt!,
         a = at.assignment,
-        list = waits.join(", ");
+        // ES3.1: an early task isn't held for the prerequisite it started on.
+        holding = waits.filter((id) => id !== a.early?.task),
+        list = holding.join(", ");
       // IF6.2: the held task's one PR read. BU7 below turns its auto-merge off.
       observed = hub.observe(
         pullInto(dest, a),
@@ -880,8 +903,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       if (observed?.open) pullCommands(rec, dest.repository, observed);
       // IF1.3: the hold rides on the state comment, changed only with its tasks.
-      if (canWrite && rec.held?.tasks.join() !== waits.join()) {
-        rec.held = { ...rec.held, tasks: [...waits], at: rec.held?.at ?? now };
+      if (canWrite && rec.held?.tasks.join() !== holding.join()) {
+        rec.held = { ...rec.held, tasks: holding, at: rec.held?.at ?? now };
         flush();
       }
       // IF2.1, IF2.5: one stop per hold, to a run this pass controls.
@@ -900,7 +923,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (remote) {
           said = c.worker!.call("stop", a, at.run, undefined, undefined, {
             reason: "prerequisite",
-            waiting: [...waits],
+            waiting: [...holding],
           }).detail;
           report.actions.push(`Requested stop for ${t.id}`);
         }
@@ -971,23 +994,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
         p.baseHead &&
         !p.failed.some((n) => n !== "avoozl/gate")
       ) {
-        const workflow = workflowUpdates(policy, dest, at.published?.repo),
+        // ES3.4, ES6.1: a stacked PR takes its prerequisite's branch, and
+        // holds no line on the destination base.
+        const workflow =
+            !at.assignment.early &&
+            workflowUpdates(policy, dest, at.published?.repo),
           update =
             workflow && c.onUpdateCandidate && updateCandidate(dest, p, false);
         if (update) c.onUpdateCandidate!(update);
-        mergeBase(dest, p, at, workflow);
+        mergeBase(pullInto(dest, at.assignment), p, at, workflow);
         return true;
       }
       authorized();
       if (!current.released) releaseClaim(hub, repo, site, current, "held");
       report.actions.push(`Released ${t.id} after ${list} landed`);
+      // ES2.5: the released claim no longer counts as early.
+      if (at.assignment.early) early--;
       // An adopted PR is adopted again for its author below.
       if (at.host === "adopted") delete rec.held;
       else rec.held!.ended = now;
       delete rec.attempt;
       attempt = undefined;
       flush();
-      return false;
+      // ES3.1: an early task whose hold for an added prerequisite ended is
+      // claimed early again, on the prerequisite it started on.
+      if (waits.length) startOn = startEarly(dest);
+      return !!waits.length && !startOn;
     }
     // BU1, BU8: GitHub merges the base into a clean branch, once per pair of
     // heads, after pending required checks finish: the branch updater in
@@ -1178,30 +1210,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // ES3.1, ES3.4: an early claim goes on, past the prerequisite it
       // started on, to its stacked PR below.
-      let startOn: PullFact | undefined;
       if (waits.some((id) => id !== attempt?.assignment.early?.task)) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)
           park(dest);
-        else {
-          const on = earlyOn(dest);
-          if (!on) row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
-          // ES1.3, ES2.5: an early start waits for room under both caps. It
-          // claims nothing here, so it takes no claim from a ready task.
-          else if (claims >= policy.maxClaims || early >= policy.earlyClaims)
-            row("ready", driver, "Claim on the next bounded pass.");
-          else {
-            early++;
-            // ES3.1: a pass that can claim does so below, at the PR's head.
-            if (canWrite) startOn = on;
-            else
-              row(
-                "ready",
-                driver,
-                `Start early on ${on.url} at ${on.head}, ahead of ${waits[0]}'s landing.`,
-              );
-          }
-        }
+        else startOn = startEarly(dest);
         if (!startOn) continue;
       }
       if (t.id === publicationTask && report.publication) {
@@ -1808,7 +1821,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             early: {
               task: waits[0],
               branch: startOn.branch,
-              head: startOn.head,
+              // A kept branch resumes at its own start, an older head.
+              head: start,
               url: startOn.url,
             },
           }),

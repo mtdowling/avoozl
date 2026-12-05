@@ -1266,3 +1266,88 @@ test("ES3.1: an early claim isn't held for its own prerequisite, but is for one 
   assert.match(x.phase.next, /^Waits for verified landings of schema\./);
   assert.ok(design.open);
 });
+
+test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stacked PR takes its prerequisite's branch, not the base's line", () => {
+  for (const workflow of [true, false]) {
+    const { c, hub, design, pr } = stacked(
+      {},
+      // One early claim, which the claim after the hold takes again.
+      { earlyClaims: 1, ...(workflow && { workflowBranchUpdates: ["sdk"] }) },
+    );
+    runPass(c, true);
+    // A revision adds `schema` beside design, so generate waits on both.
+    const later = revise(c, (text) =>
+      text.replace(
+        "- [ ] `design` Define union mapping\n  - Review the mapping.\n",
+        "- [ ] `prep` Prepare (**PARALLEL**)\n  - [ ] `design` Define union mapping\n    - Review the mapping.\n  - [ ] `schema` Define the schema\n    - The schema parses.\n",
+      ),
+    );
+    assert.deepEqual(later.plan.diagnostics, []);
+    const held = row(runPass(later, true), "generate");
+    assert.equal(held.phase.kind, "prerequisites");
+    // ES3.1: it isn't held for design, which it started on.
+    assert.match(held.phase.next, /^Waits for verified landings of schema\./);
+    assert.deepEqual(c.ledger.read().state.tasks.generate?.held?.tasks, [
+      "schema",
+    ]);
+    // schema's PR lands, and design's branch moves past #12's head.
+    hub.pulls.set(
+      branch("schema"),
+      prOf("schema", 30, {
+        merged: now,
+        open: false,
+        contained: true,
+        commit: "landed-schema",
+        missing: [],
+      }),
+    );
+    Object.assign(pr, {
+      behind: true,
+      incorporated: false,
+      baseHead: "moved-design",
+      mergeable: true,
+      missing: [],
+    });
+    const updates: number[] = [],
+      candidates: UpdateCandidate[] = [];
+    hub.updateBranch = (_repo, number) => void updates.push(number);
+    for (const _ of [1, 2, 3]) {
+      const r = runPass(
+        { ...later, onUpdateCandidate: (u) => candidates.push(u) },
+        true,
+      );
+      assert.equal(row(r, "schema").phase.kind, "done");
+      const x = row(r, "generate");
+      assert.equal(x.phase.kind, "base-update", `workflow ${workflow}`);
+      assert.match(
+        x.phase.next,
+        new RegExp(`^Requested a merge of ${branch("design")} at moved-design`),
+      );
+    }
+    assert.deepEqual(updates, [12], `workflow ${workflow}`);
+    assert.ok(!candidates.some((u) => u.number === 12), `workflow ${workflow}`);
+    assert.equal(design.open, true);
+    // GitHub merges design's branch in and design's PR head moves. The
+    // hold ends, and the next claim resumes the kept branch at its start.
+    Object.assign(pr, {
+      head: "updated-12",
+      behind: false,
+      incorporated: true,
+    });
+    design.head = "moved-design";
+    const released = runPass(later, true);
+    assert.ok(
+      released.actions.includes("Released generate after schema landed"),
+      released.actions.join(),
+    );
+    assert.ok(released.actions.includes("Claimed generate"));
+    const a = new Ledger(hub, slug, c.plan.name).read().state.tasks.generate
+      ?.attempt?.assignment;
+    assert.equal(a?.early?.task, "design");
+    assert.equal(a?.start, "head-design");
+    assert.equal(a?.early?.head, a?.start);
+    const x = row(runPass(later, true), "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(x.pullUrl, pr.url);
+  }
+});
