@@ -1399,9 +1399,8 @@ test("IF2.2, ES3.1: a remote early run held for an added prerequisite is told it
   );
 });
 
-test("ES2.5: an early claim another session wins frees its early slot in the same pass", () => {
-  const { c, hub } = waiting({ earlyClaims: 1 });
-  // Another session posts generate's claim just before this one.
+/** generate's claim by @bob's session, posted just before this pass's own. */
+function race(c: Context, hub: Forge, start?: string) {
   hub.beforeComment = (body) => {
     if (!body.includes('"task":"generate"')) return;
     hub.beforeComment = undefined;
@@ -1410,14 +1409,83 @@ test("ES2.5: an early claim another session wins frees its early slot in the sam
     hub.post(
       issue,
       `Claimed \`generate\` by @bob, generation 1.\n${stateBlock(
-        { ...mine, session: "two", attempt: "rival" },
+        { ...mine, session: "two", attempt: "rival", ...(start && { start }) },
+        "claim",
+      )}`,
+      "bob",
+    );
+  };
+}
+/** The live claims that start at `head`, by task. */
+const startingAt = (hub: Forge, head: string) =>
+  hub
+    .claimComments()
+    .map((x) => parseState<{ task: string; start: string }>(x.body, "claim")!)
+    .filter((x) => x.start === head)
+    .map((x) => x.task);
+
+test("ES1.3, ES2.5: an early claim another session wins at the same head keeps its slot", () => {
+  const { c, hub, design } = waiting({ earlyClaims: 1 });
+  race(c, hub);
+  for (const _ of [1, 2]) {
+    const r = runPass(c, true);
+    assert.equal(
+      row(r, "fixtures").phase.next,
+      "Claim on the next bounded pass.",
+    );
+    // Only @bob's generate claim starts at design's head.
+    assert.deepEqual(startingAt(hub, design.head), ["generate"]);
+  }
+  assert.equal(c.ledger.read().state.tasks.fixtures?.attempt, undefined);
+});
+
+test("ES2.5: an early claim lost to a claim from another start frees its slot", () => {
+  const { c, hub, design } = waiting({ earlyClaims: 1 });
+  // @bob's session claimed generate from the base, not early.
+  race(c, hub, "base");
+  const r = runPass(c, true);
+  assert.equal(row(r, "generate").phase.kind, "conflict");
+  assert.equal(row(r, "fixtures").phase.kind, "running");
+  assert.deepEqual(startingAt(hub, design.head), ["fixtures"]);
+});
+
+test("ES2.5: a lost race for a claim that isn't early frees no early slot", () => {
+  // solo has no prerequisite, and second waits only on first's PR.
+  const { c, hub } = setup(
+    spec([
+      "- [ ] `prep` Prepare (**PARALLEL**)",
+      "  - [ ] `solo` Build solo",
+      "    - Solo builds.",
+      "  - [ ] `chain` Build the chain",
+      "    - [ ] `first` Build first",
+      "      - First builds.",
+      "    - [ ] `second` Build second",
+      "      - Second builds.",
+    ]),
+  );
+  c.policy = early({ earlyClaims: 0, maxClaims: 1 });
+  const one = runPass(c, true);
+  assert.equal(row(one, "first").phase.kind, "running");
+  assert.equal(row(one, "solo").phase.kind, "ready");
+  hub.pulls.set(branch("first"), prOf("first", 11));
+  // @bob's session claims solo from an older base just before this one.
+  hub.beforeComment = (body) => {
+    if (!body.includes('"task":"solo"')) return;
+    hub.beforeComment = undefined;
+    const issue = c.ledger.read().state.specIssues.mapping.number!;
+    const mine = parseState<Record<string, unknown>>(body, "claim")!;
+    hub.post(
+      issue,
+      `Claimed \`solo\` by @bob, generation 1.\n${stateBlock(
+        { ...mine, session: "two", attempt: "rival", start: "older" },
         "claim",
       )}`,
       "bob",
     );
   };
   const r = runPass(c, true);
-  assert.equal(row(r, "generate").phase.kind, "conflict");
-  assert.equal(row(r, "fixtures").phase.kind, "running");
-  assert.ok(c.ledger.read().state.tasks.fixtures?.attempt?.assignment.early);
+  assert.equal(row(r, "solo").phase.kind, "conflict");
+  const x = row(r, "second");
+  assert.equal(x.phase.kind, "ready");
+  assert.equal(x.phase.next, "Claim on the next bounded pass.");
 });
