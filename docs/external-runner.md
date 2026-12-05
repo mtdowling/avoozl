@@ -77,7 +77,8 @@ URL. Its start commit is that head, and `prerequisites` lists only the
 other prerequisites' verified landings. Have the run open its PR with the
 prerequisite's branch as the base, not the destination base, so the PR
 shows only the task's own commits. Avoozl moves the PR to the destination
-base after the prerequisite lands.
+base after the prerequisite lands. From then on, requests carry no
+`early`, so a run with no PR yet opens it into the destination base.
 
 - `dispatch` starts or finds one run for `assignment.attempt`. Retain that
   mapping so the next pass can recover a lost reply.

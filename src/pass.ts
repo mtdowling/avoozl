@@ -554,9 +554,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
   let claims = 0,
     // ES1.3, ES2.5: the epic's early claims, whose PR targets a
     // prerequisite's branch, count against `earlyClaims` with new ones.
-    early = plan.tasks.filter(
-      (t) => state.tasks[t.id]?.attempt?.assignment.early,
-    ).length;
+    // ES5.4: so does a landed prerequisite's watch whose last pass saw an
+    // open PR of it still on that prerequisite's branch.
+    early = plan.tasks.filter((t) => {
+      const at = state.tasks[t.id]?.attempt;
+      return at?.assignment.early || at?.stacked?.open;
+    }).length;
   // ES2, ES8.2: what each task's own row read, so a dependent decides its
   // early start with no read of the prerequisite's PR.
   const rowReads = new Map<
@@ -2023,10 +2026,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ? !c.session || c.land === t.id || c.land === "*"
         : controlsAttempt;
       const a = attempt.assignment,
-        repository = dest.repository,
-        // ES3.3, ES3.4: a stacked PR is bound by its head branch and its
-        // base, the prerequisite's branch.
-        into = pullInto(dest, a);
+        repository = dest.repository;
       const held = (at: Attempt) =>
         !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
@@ -2098,6 +2098,141 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
+      // ES5.1, ES5.4, §D3: once the prerequisite landed, or left the task's
+      // prerequisites, the task stops being early, so every assignment and
+      // row names the destination base. Its PR, opened now or later, goes to
+      // that base: GitHub moves it when the prerequisite's branch is deleted,
+      // and a writing pass moves it when the branch stays.
+      const e = a.early,
+        ended = !!e && (done.has(e.task) || !t.requires.includes(e.task));
+      if (e && ended) {
+        attempt.stacked = { task: e.task, branch: e.branch, url: e.url };
+        delete a.early;
+      }
+      // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
+      // landing, and a person must reconcile the two PRs.
+      const mergedOn = (
+        p: PullFact,
+        on: { task: string; branch: string; url: string },
+      ) =>
+        `${p.url} merged into ${on.branch}, not ${dest.base}. Reconcile it with ${on.task}'s ${on.url}.`;
+      const watch = attempt.stacked;
+      if (watch) {
+        // ES1.3, ES5.4: the claim counts toward `earlyClaims` only while an
+        // open PR of it still targets the prerequisite's branch.
+        if (ended || watch.open) early--;
+        delete watch.open;
+        const from = attempt.published?.repo,
+          kept = { ...dest, base: watch.branch };
+        // The task's PR, on the kept branch or the base: the claim branch's
+        // open PR, else, past a closed one, a BU8.6 rebuild.
+        let open:
+            | { number: number; url: string; head: string; base: string }
+            | null
+            | undefined = hub.openPull(repository, a.branch, from),
+          gone: PullFact | null = null,
+          rebuilt: { b: string; p: PullFact; base: string } | undefined;
+        if (!open) {
+          gone = hub.observe(kept, a.branch, a.start, undefined, from);
+          if (gone?.open) gone = null;
+          if (gone && !gone.merged && !attempt.published) {
+            const found = [kept, dest].flatMap((d) =>
+                hub.rebuilds(d, a.branch).flatMap((b) => {
+                  const p = hub.observe(d, b, a.start);
+                  return p && (p.open || p.merged)
+                    ? [{ b, p, base: d.base }]
+                    : [];
+                }),
+              ),
+              merged = found.filter((x) => x.p.merged),
+              pick = merged.length ? merged : found;
+            if (pick.length > 1) {
+              pullUrl = gone.url;
+              row(
+                "conflict",
+                driver,
+                `${pick.map((x) => x.p.url).join(" and ")} each rebuild ${gone.url}; close all but one.`,
+                gone.head,
+              );
+              continue;
+            }
+            rebuilt = pick[0];
+          }
+          // An open rebuild on the kept branch moves as the claim's PR would.
+          if (rebuilt?.p.open && rebuilt.base === watch.branch)
+            open = { ...rebuilt.p, base: watch.branch };
+          else if (rebuilt?.base === watch.branch) gone = rebuilt.p;
+        }
+        if (open && open.base !== dest.base) {
+          const fix = `Change its base to ${dest.base}.`;
+          // ES1.3: until it moves, it still targets that branch.
+          early++;
+          watch.open = true;
+          if (watch.moved) {
+            row(
+              "conflict",
+              driver,
+              `GitHub didn't move ${open.url} from ${open.base} to ${dest.base}. ${fix}`,
+              open.head,
+            );
+            continue;
+          }
+          if (!canWrite) {
+            row(
+              "base-update",
+              driver,
+              `Move ${open.url} from ${open.base} to ${dest.base} on a writing pass.`,
+              open.head,
+            );
+            continue;
+          }
+          authorized();
+          // ES8.3: recorded first, so a pass asks at most once per PR.
+          watch.moved = now;
+          flush();
+          try {
+            hub.retarget(repository, open.number, dest.base);
+          } catch (err) {
+            if (!(err instanceof GitHubHttpError)) throw err;
+            row(
+              "conflict",
+              driver,
+              `GitHub refused to move ${open.url} to ${dest.base}: ${err.message}. ${fix}`,
+              open.head,
+            );
+            continue;
+          }
+          early--;
+          report.actions.push(`Moved ${t.id}'s PR to ${dest.base}`);
+        }
+        // BU8.6: a rebuild now on the base is the task's PR. The claim
+        // branch's own PR stays closed on the kept branch, so the task reads
+        // the rebuild's branch from then on.
+        const bound =
+          rebuilt && (open || rebuilt.base === dest.base) ? rebuilt : undefined;
+        if (bound) attempt.rebuild = bound.b;
+        // With no PR yet, the watch stays, so a PR opened later into the
+        // kept branch still moves.
+        if (open || bound) delete attempt.stacked;
+        else if (gone) {
+          // ES6.2: a stacked PR merged into the kept branch, before or after
+          // the prerequisite landed, is still no landing, and one a person
+          // closed there stays closed, as for any task PR.
+          pullUrl = gone.url;
+          row(
+            "conflict",
+            driver,
+            gone.merged
+              ? mergedOn(gone, watch)
+              : "Inspect the closed, unmerged PR.",
+            gone.head,
+          );
+          continue;
+        }
+      }
+      // ES3.3, ES3.4: a stacked PR is bound by its head branch and its base,
+      // the prerequisite's branch.
+      const into = pullInto(dest, a);
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
@@ -2142,8 +2277,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      let prBranch = a.branch,
-        pull = hub.observe(into, a.branch, a.start, attempt.published);
+      let prBranch = attempt.rebuild ?? a.branch,
+        pull = hub.observe(into, prBranch, a.start, attempt.published);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
       // is the task's PR. observe keeps only PRs that extend this claim's start.
@@ -2320,15 +2455,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
-      // landing, and a person must reconcile the two PRs.
       if (a.early && pull?.merged) {
-        row(
-          "conflict",
-          driver,
-          `${pull.url} merged into ${a.early.branch}, not ${dest.base}. Reconcile it with ${a.early.task}'s ${a.early.url}.`,
-          pull.head,
-        );
+        row("conflict", driver, mergedOn(pull, a.early), pull.head);
         continue;
       }
       if (pull?.merged) {
