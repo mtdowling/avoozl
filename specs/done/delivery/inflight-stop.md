@@ -44,6 +44,8 @@ continue, and the PR's gate tag doesn't match the row.
 1. A task MUST be held when it has a current claim with an attempt, no
    verified landing, and at least one prerequisite in the approved plan
    without a verified landing. Those prerequisites are its waiting tasks.
+   A prerequisite whose open PR is below the task's PR in its stack under
+   SK6.2 of the stacks spec is not a waiting task.
 2. A task whose prerequisites all have verified landings MUST NOT be held.
    A task with no claim MUST wait on `prerequisites` as before, with no
    stop request.
@@ -107,7 +109,8 @@ continue, and the PR's gate tag doesn't match the row.
    list the verified commits of every prerequisite.
 5. Before the new attempt builds, the branch MUST receive the destination
    base by the base-updates spec's merge update. A pass or worker MUST NOT
-   force push or rebase the branch.
+   force push or rebase the branch, except a stacked PR under SK6.5 of the
+   stacks spec.
 6. Every commit pushed under the old generation MUST stay on the branch
    and in the task PR.
 7. A held task also stopped by command MUST stay paused after its waiting
