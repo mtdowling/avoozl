@@ -782,40 +782,149 @@ test("ES5.2, ES5.3, ES5.4: the task lands by squash after checks and lenses pass
   );
 });
 
+/**
+ * design and schema each have a PR, and generate and fixtures wait on them
+ * one apiece, under `earlyClaims: 1`. With `right` first, schema and
+ * fixtures come first in plan order.
+ */
+function pair(right = false) {
+  const left = [
+      "  - [ ] `left` Build the left",
+      "    - [ ] `design` Design",
+      "      - It reads.",
+      "    - [ ] `generate` Generate",
+      "      - It generates.",
+    ],
+    other = [
+      "  - [ ] `right` Build the right",
+      "    - [ ] `schema` Schema",
+      "      - It parses.",
+      "    - [ ] `fixtures` Fixtures",
+      "      - They compile.",
+    ],
+    folder = {
+      name: "mapping",
+      exists: true,
+      flat: true,
+      files: {
+        "mapping.md": [
+          "---",
+          "repo: sdk",
+          "---",
+          "# Mapping",
+          "## Tasks",
+          "- [ ] `pair` Build both (**PARALLEL**)",
+          ...(right ? [...other, ...left] : [...left, ...other]),
+        ].join("\n"),
+      },
+    },
+    { c } = setup(folder),
+    hub = new GateForge();
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  c.policy = early({ earlyClaims: 1 });
+  return { c, hub };
+}
+
+test("ES1.3, ES2.5, ES5.4: a landed prerequisite's watch with no open PR off the base frees the slot for a task earlier in plan order", () => {
+  for (const mode of ["moved", "kept", "none", "closed", "refused"]) {
+    const { c, hub } = pair(true),
+      { design, pr } = stack(c, hub, mode !== "none"),
+      schema = prOf("schema", 13);
+    hub.pulls.set(branch("schema"), schema);
+    const order = runPass(c, true);
+    assert.deepEqual(
+      order.rows
+        .map((x) => x.task)
+        .filter((x) => x !== "design" && x !== "schema"),
+      ["fixtures", "generate"],
+    );
+    assert.equal(
+      row(order, "fixtures").phase.next,
+      "Claim on the next bounded pass.",
+    );
+    if (mode === "closed") pr.open = false;
+    if (mode === "refused")
+      hub.retarget = () => {
+        throw new GitHubHttpError(422, "Base is locked");
+      };
+    lands(design, pr);
+    if (mode === "moved") hub.bases.set(12, "main");
+    // fixtures comes first, while generate's claim is still early.
+    const landing = runPass(c, true);
+    assert.equal(
+      row(landing, "fixtures").phase.next,
+      "Claim on the next bounded pass.",
+      mode,
+    );
+    // ES5.4: only a PR GitHub refused to move still targets design's branch.
+    for (const write of [false, true]) {
+      const x = row(runPass(c, write), "fixtures");
+      if (mode === "refused")
+        assert.equal(x.phase.next, "Claim on the next bounded pass.", mode);
+      else
+        assert.equal(
+          x.phase.kind,
+          write ? "running" : "ready",
+          `${mode} ${write}`,
+        );
+    }
+    assert.equal(!!stackedOf(c)?.open, mode === "refused", mode);
+  }
+});
+
+test("ES1.3, ES5.4: a PR GitHub refused to move frees the slot once a person moves or closes it", () => {
+  for (const then of ["moves", "closes"]) {
+    // fixtures comes after generate when a person moves #12, and before it
+    // when a person closes #12.
+    const { c, hub } = pair(then === "closes"),
+      { design, pr } = stack(c, hub),
+      schema = prOf("schema", 13);
+    hub.pulls.set(branch("schema"), schema);
+    hub.retarget = () => {
+      throw new GitHubHttpError(422, "Base is locked");
+    };
+    lands(design, pr);
+    runPass(c, true);
+    const refused = runPass(c, true);
+    assert.equal(row(refused, "generate").phase.kind, "conflict");
+    assert.equal(
+      row(refused, "fixtures").phase.next,
+      "Claim on the next bounded pass.",
+    );
+    assert.equal(stackedOf(c)?.open, true);
+    if (then === "moves") {
+      hub.bases.set(12, "main");
+      // generate's watch ends before fixtures is reached.
+      const r = runPass(c, true);
+      assert.equal(row(r, "fixtures").phase.kind, "running", then);
+      assert.equal(stackedOf(c), undefined);
+    } else {
+      pr.open = false;
+      // fixtures still sees the flag from the last pass, which this pass
+      // clears, so the pass after starts it.
+      const r = runPass(c, true);
+      assert.equal(
+        row(r, "generate").phase.next,
+        "Inspect the closed, unmerged PR.",
+      );
+      assert.equal(
+        row(r, "fixtures").phase.next,
+        "Claim on the next bounded pass.",
+      );
+      assert.equal(stackedOf(c)?.open, undefined);
+      assert.equal(
+        row(runPass(c, true), "fixtures").phase.kind,
+        "running",
+        then,
+      );
+    }
+  }
+});
+
 test("ES5.4, ES2.5: an early claim whose prerequisite lands frees its slot in the same pass once no open PR targets that prerequisite's branch", () => {
   for (const mode of ["moved", "kept", "none"]) {
     const opened = mode !== "none";
-    // design and schema each have a PR, and generate and fixtures wait on
-    // them one apiece.
-    const folder = {
-        name: "mapping",
-        exists: true,
-        flat: true,
-        files: {
-          "mapping.md": [
-            "---",
-            "repo: sdk",
-            "---",
-            "# Mapping",
-            "## Tasks",
-            "- [ ] `pair` Build both (**PARALLEL**)",
-            "  - [ ] `left` Build the left",
-            "    - [ ] `design` Design",
-            "      - It reads.",
-            "    - [ ] `generate` Generate",
-            "      - It generates.",
-            "  - [ ] `right` Build the right",
-            "    - [ ] `schema` Schema",
-            "      - It parses.",
-            "    - [ ] `fixtures` Fixtures",
-            "      - They compile.",
-          ].join("\n"),
-        },
-      },
-      { c } = setup(folder),
-      hub = new GateForge();
-    Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
-    c.policy = early({ earlyClaims: 1 });
+    const { c, hub } = pair();
     // generate takes the one early slot, on design's PR, before schema's opens.
     const { design, pr } = stack(c, hub, opened),
       schema = prOf("schema", 13);

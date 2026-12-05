@@ -554,11 +554,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
   let claims = 0,
     // ES1.3, ES2.5: the epic's early claims, whose PR targets a
     // prerequisite's branch, count against `earlyClaims` with new ones.
-    // ES5.4: so does a landed prerequisite's watch, until its pass finds
-    // that no open PR targets that prerequisite's branch.
+    // ES5.4: so does a landed prerequisite's watch whose last pass saw an
+    // open PR of it still on that prerequisite's branch.
     early = plan.tasks.filter((t) => {
       const at = state.tasks[t.id]?.attempt;
-      return at?.assignment.early || at?.stacked;
+      return at?.assignment.early || at?.stacked?.open;
     }).length;
   // ES2, ES8.2: what each task's own row read, so a dependent decides its
   // early start with no read of the prerequisite's PR.
@@ -2103,8 +2103,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // row names the destination base. Its PR, opened now or later, goes to
       // that base: GitHub moves it when the prerequisite's branch is deleted,
       // and a writing pass moves it when the branch stays.
-      const e = a.early;
-      if (e && (done.has(e.task) || !t.requires.includes(e.task))) {
+      const e = a.early,
+        ended = !!e && (done.has(e.task) || !t.requires.includes(e.task));
+      if (e && ended) {
         attempt.stacked = { task: e.task, branch: e.branch, url: e.url };
         delete a.early;
       }
@@ -2119,7 +2120,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (watch) {
         // ES1.3, ES5.4: the claim counts toward `earlyClaims` only while an
         // open PR of it still targets the prerequisite's branch.
-        early--;
+        if (ended || watch.open) early--;
+        delete watch.open;
         const from = attempt.published?.repo,
           kept = { ...dest, base: watch.branch };
         // The task's PR, on the kept branch or the base: the claim branch's
@@ -2165,6 +2167,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           const fix = `Change its base to ${dest.base}.`;
           // ES1.3: until it moves, it still targets that branch.
           early++;
+          watch.open = true;
           if (watch.moved) {
             row(
               "conflict",

@@ -123,7 +123,14 @@ export interface Attempt {
    * the destination base, and `moved` says when a pass asked GitHub to move
    * it there (ES8.3).
    */
-  stacked?: { task: string; branch: string; url: string; moved?: string };
+  stacked?: {
+    task: string;
+    branch: string;
+    url: string;
+    moved?: string;
+    /** ES1.3: the last pass saw an open PR of it on that branch. */
+    open?: boolean;
+  };
   /**
    * BU8.6, ES5.1: the `<branch>-<n>` rebuild that holds the task's PR once
    * a landed prerequisite's watch found it, since the claim branch's own PR
