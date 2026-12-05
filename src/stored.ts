@@ -146,6 +146,7 @@ export const taskShape: Shape = {
     merged: evidence,
     reviews: any("time"),
     restart: "time",
+    revisedAt: "time",
   },
   reassigned: { session: "id", actor: "login", at: "time" },
   phase,
@@ -233,6 +234,7 @@ export const landedShape = without(taskShape, {
     merged: true,
     reviews: true,
     restart: true,
+    revisedAt: true,
   },
 });
 // IS3.1: a claim or release comment holds a generation, IDs and a commit.

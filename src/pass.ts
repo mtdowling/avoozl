@@ -2183,6 +2183,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // IS5.6: so does the claim after a `revised` release.
         if (rec.held?.ended || rec.revised?.ended) {
           attempt.restart = now;
+          if (rec.revised?.ended) attempt.revisedAt = now;
           delete rec.held;
           delete rec.revised;
         }
@@ -2698,6 +2699,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         pullCommands(rec, dest.repository, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
         if (halt(pull.head)) continue;
+        // IS5.6, RL2.5: a lens verdict posted before a `revised` claim judged
+        // the old text, so that lens runs again for the new text.
+        const revisedAt = at.revisedAt;
+        if (revisedAt) {
+          const stale = Object.entries(pull.lensAt ?? {}).flatMap(([n, t]) =>
+            Date.parse(t) < Date.parse(revisedAt) ? [n] : [],
+          );
+          if (stale.length)
+            Object.assign(pull, {
+              missing: [...new Set([...pull.missing, ...stale])],
+              failed: pull.failed.filter((n) => !stale.includes(n)),
+              sources: pull.sources?.filter(
+                (s) => !(s.kind === "check" && stale.includes(s.name)),
+              ),
+            });
+        }
         feedback = pull.sources;
         checks = pull.checkEvidence;
         const prior = Object.values(attempt.repairs ?? {});

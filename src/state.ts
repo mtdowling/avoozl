@@ -158,6 +158,8 @@ export interface Attempt {
   reviews?: Record<string, string>; // Lens review ID to when a worker accepted it.
   /** CS7.5: when a resume asked for a new attempt on this claim. */
   restart?: string;
+  /** IS5.6: when this claim took the task after a `revised` release. */
+  revisedAt?: string;
 }
 export interface Phase {
   kind: string;

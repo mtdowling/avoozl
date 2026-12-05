@@ -2,10 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
-import { parseState, type Assignment } from "../src/state.ts";
+import {
+  parseState,
+  type Assignment,
+  type LensReview,
+  type Repair,
+} from "../src/state.ts";
 import { claimTask, claims, releaseClaim } from "../src/claims.ts";
 import type { StopReason } from "../src/host.ts";
 import {
+  atMinute,
   branch,
   mergeLater,
   openFrom,
@@ -36,20 +42,43 @@ const spec = (bullet: string) => ({
 });
 const before = spec("Fixtures compile."),
   after = spec("Fixtures compile on CI.");
-type Call = { operation: string; run?: string; stop?: StopReason };
+type Call = {
+  operation: string;
+  run?: string;
+  stop?: StopReason;
+  feedback?: Repair;
+  review?: LensReview;
+};
+const lens = "avoozl/lens/correctness";
 const reconcile = "Reconcile the changed assignment with its existing claim.";
 
-function pushed(how: "remote" | "local" | "adopted") {
+function pushed(how: "remote" | "local" | "adopted", lensed = false) {
   const { c, hub } = setup(before);
-  c.policy = policy({ ...settings, tasks: {} });
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    ...(lensed && {
+      lenses: { correctness: "review/correctness.md" },
+      repositories: {
+        sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+      },
+    }),
+  });
+  hub.files.set("review/correctness.md", "Check the fixtures.\n");
   const calls: Call[] = [],
     dispatched: Assignment[] = [];
   let ended = false;
   if (how === "remote") {
     delete c.session;
     c.worker = {
-      call(operation, a, run, _feedback, _review, stop) {
-        calls.push({ operation, run, ...(stop ? { stop } : {}) });
+      call(operation, a, run, feedback, review, stop) {
+        calls.push({
+          operation,
+          run,
+          ...(stop ? { stop } : {}),
+          ...(feedback ? { feedback } : {}),
+          ...(review ? { review } : {}),
+        });
         if (operation === "dispatch") dispatched.push(structuredClone(a));
         return {
           state: "accepted",
@@ -279,4 +308,87 @@ test("IS5.7: a changed destination keeps the reconcile row, with or without push
     assert.equal(f.state().attempt?.claim, f.first.claim);
     assert.equal(f.state().revised, undefined);
   }
+});
+
+test("IS5.6: a read-only pass after the run ended releases nothing", () => {
+  const f = pushed("remote");
+  runPass(f.c, true);
+  f.end();
+  const row = f.row(runPass(f.c, false));
+  assert.equal(row.phase.kind, "claim");
+  assert.equal(
+    row.phase.next,
+    "Claim the changed task text on a writing pass.",
+  );
+  assert.deepEqual(f.released(), []);
+  assert.equal(f.state().attempt?.claim, f.first.claim);
+});
+
+test("IS5.6: another laptop session's writing pass neither tells nor releases the owner's claim", () => {
+  const f = pushed("local");
+  const other: Context = { ...f.c, session: "two" };
+  for (let i = 0; i < 2; i++) {
+    assert.equal(f.row(runPass(other, true)).phase.kind, "claim");
+    assert.equal(f.state().revised, undefined);
+    assert.deepEqual(f.released(), []);
+    assert.equal(f.state().attempt?.claim, f.first.claim);
+  }
+  runPass(f.c, true);
+  assert.ok(f.state().revised?.sent);
+  assert.deepEqual(f.released(), []);
+  runPass(f.c, true);
+  assert.equal(f.released().length, 1);
+});
+
+test("IS5.6, RL2.5: after the revised claim, a lens verdict from before it is asked again and holds the landing", () => {
+  const f = pushed("remote", true);
+  // The lens passed on the pushed head before the revision.
+  f.pr.lensAt = { [lens]: atMinute(1) };
+  runPass(f.c, true);
+  f.end();
+  f.hub.open = [openFrom(f.pr, "driver")];
+  runPass(f.c, true);
+  assert.equal(f.dispatched.length, 2);
+  const claimed = f.state().attempt!.revisedAt!;
+  assert.ok(claimed);
+  // Every required check, the old lens verdict included, is green.
+  f.pr.missing = [];
+  const r = runPass({ ...f.c, now: atMinute(7) }, true);
+  assert.ok(!r.actions.some((x) => x.startsWith("Requested merge")));
+  assert.equal(f.row(r).phase.kind, "checks");
+  const asked = f.calls.filter((x) => x.operation === "review");
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0].review?.acceptance, ["Fixtures compile on CI."]);
+  assert.equal(asked[0].review?.head, f.pr.head);
+  // The fresh verdict, posted after the claim, lets the head land.
+  // The fake hands each pass the same fact, so it is reset as GitHub would.
+  Object.assign(f.pr, { missing: [], lensAt: { [lens]: atMinute(8) } });
+  const landed = runPass({ ...f.c, now: atMinute(9) }, true);
+  assert.ok(landed.actions.some((x) => x.startsWith("Requested merge")));
+});
+
+test("IS5.6: an old lens failure after the revised claim sends no repair of its findings", () => {
+  const f = pushed("remote", true);
+  const source = {
+    kind: "check" as const,
+    name: lens,
+    head: f.pr.head,
+    url: `https://github.com/${slug}/pull/11#pullrequestreview-9`,
+  };
+  runPass(f.c, true);
+  f.end();
+  f.hub.open = [openFrom(f.pr, "driver")];
+  runPass(f.c, true);
+  // The lens failed on the head before the revision, and CI fails now.
+  Object.assign(f.pr, {
+    missing: [],
+    failed: ["test", lens],
+    sources: [source],
+    lensAt: { [lens]: atMinute(1) },
+  });
+  runPass({ ...f.c, now: atMinute(7) }, true);
+  const repairs = f.calls.filter((x) => x.operation === "repair");
+  assert.equal(repairs.length, 1);
+  assert.equal(repairs[0].feedback?.finding, "Failed checks: test");
+  assert.deepEqual(repairs[0].feedback?.sources, []);
 });
