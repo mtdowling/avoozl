@@ -300,32 +300,59 @@ test("ES5.3: a PR opened into main after the prerequisite lands and merged betwe
   assert.equal(c.ledger.read().state.tasks.generate?.finished?.head, pr.head);
 });
 
-test("ES6.2: a stacked PR merged into the prerequisite's branch stays a conflict after the prerequisite lands", () => {
-  for (const seen of [true, false]) {
-    const { c, design, pr, calls } = stacked();
-    // A person merges #12 into design's kept branch.
-    Object.assign(pr, {
-      merged: now,
-      open: false,
-      contained: true,
-      commit: "landed-head-generate",
-    });
-    const text = `${pr.url} merged into ${branch("design")}, not main. Reconcile it with design's ${design.url}.`;
-    if (seen) assert.equal(row(runPass(c, true), "generate").phase.next, text);
-    lands(design, pr);
-    for (const write of [true, false, true]) {
-      const r = runPass(c, write),
-        x = row(r, "generate");
-      assert.equal(x.phase.kind, "conflict", `seen ${seen} write ${write}`);
-      assert.equal(x.phase.next, text);
-      assert.equal(x.notice, "conflict");
-      assert.equal(x.pullUrl, pr.url);
-      assert.ok(!r.assignments.some((a) => a.task === "generate"));
-      assert.ok(!r.actions.includes(`Verified ${pr.url}`));
+test("ES6.2, ES5.3: a stacked PR merged or closed on the prerequisite's branch stays a conflict after the prerequisite lands", () => {
+  for (const merged of [true, false])
+    for (const seen of [true, false]) {
+      const { c, design, pr, calls } = stacked();
+      // A person merges #12 into design's kept branch, or closes it.
+      Object.assign(
+        pr,
+        merged
+          ? {
+              merged: now,
+              open: false,
+              contained: true,
+              commit: "landed-head-generate",
+            }
+          : { open: false },
+      );
+      const text = merged
+        ? `${pr.url} merged into ${branch("design")}, not main. Reconcile it with design's ${design.url}.`
+        : "Inspect the closed, unmerged PR.";
+      if (seen)
+        assert.equal(row(runPass(c, true), "generate").phase.next, text);
+      lands(design, pr);
+      for (const write of [true, false, true]) {
+        const r = runPass(c, write),
+          x = row(r, "generate"),
+          at = `merged ${merged} seen ${seen} write ${write}`;
+        assert.equal(x.phase.kind, "conflict", at);
+        assert.equal(x.phase.next, text, at);
+        assert.equal(x.notice, "conflict", at);
+        assert.equal(x.pullUrl, pr.url, at);
+        assert.equal(x.phase.head, pr.head, at);
+        assert.ok(!r.assignments.some((a) => a.task === "generate"), at);
+        assert.ok(!r.actions.includes(`Verified ${pr.url}`), at);
+      }
+      assert.deepEqual(moves(calls), []);
+      assert.equal(c.ledger.read().state.tasks.generate?.finished, undefined);
     }
-    assert.deepEqual(moves(calls), []);
-    assert.equal(c.ledger.read().state.tasks.generate?.finished, undefined);
-  }
+});
+
+test("ES5.1: a stacked PR that opens between the pass's two reads isn't called closed", () => {
+  const { c, hub, design, pr } = stacked({}, {}, false);
+  lands(design, pr);
+  hub.pulls.set(branch("generate"), pr);
+  // The open-PR read misses #12, which opens before the kept-branch read.
+  const open = hub.openPull.bind(hub);
+  let misses = 1;
+  hub.openPull = (...args) => (misses-- > 0 ? null : open(...args));
+  const x = row(runPass(c, true), "generate");
+  assert.notEqual(x.phase.kind, "conflict");
+  assert.ok(stackedOf(c));
+  // The next pass finds #12 and moves it.
+  const r = runPass(c, true);
+  assert.ok(r.actions.includes("Moved generate's PR to main"));
 });
 
 test("ES5.1, ES6.2: a remote host's stacked PR from a fork is read from the fork, and moves to main or stays a conflict", () => {

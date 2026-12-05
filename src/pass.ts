@@ -2023,7 +2023,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (open) delete attempt.stacked;
         else {
           // ES6.2: so is one merged there before or after the prerequisite
-          // landed. It holds no open PR, so only this read finds it.
+          // landed, and one a person closed there stays closed, as for any
+          // task PR. Neither is open, so only this read finds it.
           const gone = hub.observe(
             { ...dest, base: watch.branch },
             a.branch,
@@ -2031,9 +2032,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
             undefined,
             attempt.published?.repo,
           );
-          if (gone?.merged) {
+          if (gone && !gone.open) {
             pullUrl = gone.url;
-            row("conflict", driver, mergedOn(gone, watch), gone.head);
+            row(
+              "conflict",
+              driver,
+              gone.merged
+                ? mergedOn(gone, watch)
+                : "Inspect the closed, unmerged PR.",
+              gone.head,
+            );
             continue;
           }
         }
