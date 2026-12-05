@@ -52,7 +52,8 @@ An open spec PR that falls behind or conflicts gets no row at all.
 5. A pass MUST NOT update an adopted PR with no session. Its row MUST name
    the PR author as today.
 6. After an update, a pass MUST require the destination's checks, reviews
-   and lenses on the new head before landing.
+   and lenses on the new head before landing. A lens approval MAY carry to
+   the new head as BU10 allows.
 
 ### Requirement BU2: Resolve a conflict with an agent
 
@@ -193,6 +194,32 @@ An open spec PR that falls behind or conflicts gets no row at all.
 6. The progress PR, spec PRs and every other PR that isn't a task PR MUST
    keep BU1 and BU5.
 
+### Requirement BU10: Carry a lens approval over a clean base merge
+
+1. Before a pass returns a review entry for a lens on a task PR head,
+   when that lens's newest verdict on an earlier head of the PR is
+   `success`, the pass MUST check whether the new head holds the same
+   change as the reviewed head.
+2. The change MUST count as the same only when, compared with the PR's
+   current base head, the new head keeps every commit of the reviewed
+   head, every commit it adds has two or more parents, no conflict round
+   of the attempt started from the reviewed head or an added commit,
+   neither compare lists fewer commits or files than the PR holds, and
+   both list the same paths, statuses and patches with hunk line numbers
+   dropped. The base is the destination base, or the prerequisite's
+   branch for a stacked PR.
+3. When it does, a writing pass MUST post the lens status `success` on
+   the new head, linked to the carried review, with the description
+   `Carried from <head>: only clean base merges since.` naming the head
+   that was reviewed, and MUST NOT return a review entry for the lens. A
+   read-only pass MUST post nothing and return no entry for it.
+4. A carried verdict MUST appear in the lens history with `carried`
+   naming the reviewed head, and a verdict carried from a carried one MUST
+   name the head of the first review. A carried verdict MUST NOT count as
+   a review round.
+5. A `failure` verdict MUST NOT carry. A new head that fails BU10.2 MUST
+   get a fresh review as before.
+
 ## Design
 
 ### D1 GitHub's update
@@ -304,6 +331,32 @@ that BU9 leaves alone never gets one, so a person's rebase merge applies
 only the task's own commits. On a strict base, BU1 still updates a rebase
 destination's PRs as it does today.
 
+### D8 A clean merge keeps the reviewed change
+
+A lens verdict binds one head, and every base update makes a new head. A
+lens review takes 15 to 20 minutes, so on a busy base each update voided
+the review before it finished and the PR never landed, while it held its
+base's line under BU8. A merge of the base that needed no resolution
+leaves the PR's own change as it was, which is what the lens reviewed.
+
+Two compares against the current base head show it. GitHub's three-dot
+compare diffs each head against its merge base with the base, so the files
+and patches are the PR's own change at that head. Equal patches mean the
+reviewer would see the same diff again. Hunk line numbers are dropped
+because base lines added above a change move them, while the context
+lines stay in the comparison, so a base edit next to the change still
+voids the verdict. Any extra edit in a merge commit, a conflict resolution
+and a new commit change the patches, and a force-moved head loses a
+reviewed commit. The conflict-round check voids a resolved merge even if
+its patches matched. The check costs two API calls, only on a head that
+would otherwise start a review, and needs no clone.
+
+The carried status keeps the same lens context, so the gate and the
+pass's own checks read it as any lens status, while CI and the gate still
+run on the new head. Carrying from the newest verdict makes a chain of
+updates carry one step at a time, and the description keeps the first
+reviewed head.
+
 ## Tasks
 
 - [x] `bu-update` Update a clean task branch through GitHub [BU1.1, BU1.2, BU1.3, BU1.4, BU1.5, BU1.6] (§D1)
@@ -378,3 +431,18 @@ destination's PRs as it does today.
     verifies with `base` unmet.
   - `docs/github-workflow.md` says when a pass leaves a behind PR for a
     person's merge.
+- [x] `bu-carry` Carry a lens approval over a clean base merge [BU1.6, BU10.1, BU10.2, BU10.3, BU10.4, BU10.5] (§D8)
+  - A head that only merged the base, with the same patches at moved line
+    numbers, gets a `success` lens status linked to the earlier review and
+    naming the reviewed head, and no review entry.
+  - Three base merges in a row each carry, and each status names the
+    first reviewed head.
+  - A changed patch, a new commit of the PR's own, a force-moved head, a
+    merge after a conflict round, a cut-short compare and a `changes`
+    verdict each get a fresh review and no carried status.
+  - A read-only pass posts nothing.
+  - A review entry after a carry lists the carried verdict with `carried`
+    naming the first reviewed head, and `advance` text says so.
+  - The new head's row waits for its own CI after the lens carries, and
+    the gate stays pending.
+  - `docs/github-workflow.md` describes the carry and its check.
