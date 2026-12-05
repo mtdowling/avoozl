@@ -83,6 +83,33 @@ and nothing tells the driver which heads still need a review.
    acceptance line by number, count a line it doesn't rule on as `fail`,
    and report `changes` when any line fails.
 
+### Requirement RL4: Cap review rounds
+
+1. A destination or `tasks.<id>` MUST accept `reviewRounds`, a whole
+   number with default 3. A task's value MUST replace its destination's,
+   and 0 MUST turn the cap off.
+2. A review round MUST be a repair round sent to the worker whose sources
+   include a failed lens or a person's requested changes. A round of only
+   failed CI checks, a conflict round and a round of only steers MUST NOT
+   count. The count MUST cover every head and PR of the attempt, so a new
+   head MUST NOT reset it.
+3. A failed lens on a later head MUST get its own round until the cap,
+   instead of `repair-failed`.
+4. Once an attempt has sent `reviewRounds` review rounds, a pass MUST NOT
+   send another for a head that fails a lens or has requested changes.
+   The row MUST be `review-cap`, owned by the driver, with the unmet
+   findings in `feedback` and a notice. `avoozl/gate` MUST stay pending
+   on that head, and the pass MUST turn off the PR's auto-merge.
+5. A `steer` handled for the held task MUST send one more round with the
+   findings, and that round MUST count.
+6. `avoozl review TASK --lens ID --head SHA --verdict accept --body FILE`
+   MUST post the body as a comment review and set the lens status to
+   `success`, linked to it. It MUST refuse a head whose lens status isn't
+   `failure`.
+7. The driver skill MUST have the driver rule on a `review-cap` row:
+   steer one more round, accept the verdict, split the rest into a spec
+   task, or drop the task.
+
 ## Design
 
 ### D1 Lenses are checks
@@ -119,6 +146,43 @@ A spec or progress PR needs only its destination's checks. `avoozl/gate`
 folds lens statuses into its verdict, so the ruleset keeps requiring only
 the test checks and `avoozl/gate`.
 
+### D5 Review round cap
+
+The pass counts the attempt's stored repair rounds whose sources hold a
+failed lens or a `review` source, so the count needs no new state and
+survives a new head or a rebuilt PR. CI failures and conflicts are
+mechanical, and a steer is the owner's own input, so none of them spends
+the review budget. A held head is a pass row like any other, so the gate
+reads it as pending and the pass's usual cleanup turns auto-merge off.
+
+The driver's two moves reuse commands that already exist. A `steer`
+already sends a round with the head's findings, so it grants exactly one
+more. An accept is a lens verdict, so it lives in `avoozl review` and
+shows on GitHub as the lens status and the ruling's comment review.
+
+```json
+{
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "lenses": [
+        "adversarial"
+      ],
+      "reviewRounds": 3
+    }
+  },
+  "tasks": {
+    "union-generator": {
+      "reviewRounds": 5
+    }
+  }
+}
+```
+
 ## Tasks
 
 - [x] `lens-policy` Parse lenses and require their checks [RL1.1, RL1.2, RL1.3] (§D1)
@@ -149,3 +213,16 @@ the test checks and `avoozl/gate`.
   - A changed acceptance line changes the entry ID.
   - The driver skill has the reviewer rule on every line by number, and a
     skipped line counts as `fail`.
+- [x] `lens-cap` Hold a task past its review round cap [RL4.1, RL4.2, RL4.3, RL4.4, RL4.5] (§D5)
+  - The fourth failed lens under the default cap gets a `review-cap` row
+    for the driver and no round, and its gate is pending.
+  - CI-only and conflict rounds don't count, a task's value replaces its
+    destination's, and 0 turns the cap off.
+  - A steer at the cap sends one more round, and the next failed head
+    holds again.
+- [x] `lens-accept` Accept a failed lens verdict [RL4.6]
+  - `--verdict accept` posts the ruling and sets the lens status to
+    `success`, and refuses a head with no failed lens status.
+- [x] `lens-cap-docs` Document the cap and the driver's ruling [RL4.7]
+  - The driver skill handles `review-cap`, and
+    `docs/github-workflow.md` describes `reviewRounds` and the ruling.
