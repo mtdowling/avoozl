@@ -129,8 +129,8 @@ test("a reopened task claims afresh past its spent, unreleased claim", () => {
   );
   assert.equal(r.assignments[0].start, "moved");
   assert.deepEqual(claimLines(hub), [
-    "Claimed `design` by @driver, generation 1.",
-    "Claimed `design` by @driver, generation 2.",
+    "Claimed `design` by `driver`, generation 1.",
+    "Claimed `design` by `driver`, generation 2.",
   ]);
   assert.equal(
     hub.comments.filter((n) => n.body.startsWith("Released `design`")).length,

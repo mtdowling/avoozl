@@ -41,7 +41,8 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    comment at most 60,000 characters. A pass MUST start a new state comment
    only when the last one is full. A state that alone would pass 60,000
    characters MUST drop the oldest wait history first. A pass MUST NOT drop
-   claims, attempts or verified landings.
+   claims, attempts or verified landings beyond what IS11.2 leaves out of
+   a landed task.
 4. Each state comment MUST show a short readable summary, with the state in
    an `avoozl:state` HTML comment below it.
 5. A pass MUST NOT create or update an `avoozl-run/<epic>` branch or any
@@ -210,6 +211,27 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    outside the revision region. Finding the links MUST NOT add a GitHub
    call, and the path MUST NOT be stored.
 
+### Requirement IS11: Quiet spec issues
+
+1. A comment a pass posts on a spec issue for a claim or a release MUST
+   write a login in code style, never as an @-mention.
+2. A landed task's state MUST NOT keep the attempt's ID, session, run,
+   start, approval, authors, prerequisites, early start, existing head,
+   lease commit, epic or tracker, the per-head event times, the repair
+   rounds, retry count, provider wait, restart, update and conflict pairs,
+   auto-merge, gate, lens acceptance, publication, stacking and rebuild
+   records, the merge record, or the receipt's
+   pre-merge `base`. Of the approvals it MUST keep only each spec's
+   revision, of the destination only `repository`, `base`, `checks`,
+   `lenses`, `reviewers`, `reviews`, `reviewRoles` and `landing`, and of
+   its last repair only the key. It MUST keep every other field, among
+   them its phase, wait history, receipt, claim, branch and generation.
+3. A pass MUST read a landed task stored in the full form as before, and
+   its next save MUST write the short form.
+4. When a state comment has room for the first task of the spec's next
+   state comment, a save MUST move that task into it, and MUST delete a
+   state comment left with no tasks.
+
 ## Design
 
 ### D1 Why comments
@@ -338,6 +360,28 @@ gh api "repos/$REPO/git/ref/$REF"
 | Delete        | no output, exit 0                                 |
 | Read again    | `Not Found (HTTP 404)`, exit 1                    |
 
+### D9 Quiet spec issues
+
+GitHub notifies every login a new comment @-mentions, so a spec with 22
+claims sent its driver 22 notifications that said nothing new. The claim
+block already names the holder, so the text needs no mention.
+
+A landed task's full state held about 4,000 characters, most of it for
+the attempt that ran: the approval twice, each prerequisite's receipt, the
+repair rounds and per-head event times. A later pass still reads part of
+it. The done check reads the landed commit and the gate reads the PR head.
+Reopening on a revision reads the claim and the approved
+revisions. Health groups landings by destination and counts first-pass
+landings by the repair key, integration matches the destination
+repository and base, and the driver reads `rows[].artifact.checks` for
+build times. IS11.2 keeps those fields and drops the rest, which roughly
+halves a landed task's state. Reads don't depend on the form, so a full
+state already on an issue reads as before and shortens on its next save.
+
+A state comment passed tasks forward only when it overflowed, so a spec
+that split into two comments stayed split after its tasks shrank. A save
+now moves tasks back while they fit, and the emptied comment goes.
+
 ## Tasks
 
 - [x] `is-quiet` Write only real changes and an hourly heartbeat [IS2.1, IS2.2, IS2.3]
@@ -436,6 +480,15 @@ gh api "repos/$REPO/git/ref/$REF"
   - A spec issue closed as not planned stays closed.
   - Unticking the last landed task reopens it and its spec issue.
   - `docs/github-workflow.md` describes closing and reopening spec issues.
+- [x] `is-lean` Claim without mentions and keep landed task state short [IS11.1, IS11.2, IS11.3, IS11.4] (§D9)
+  - Claim and release comments name logins in code style with no `@`.
+  - A 27-task spec of landed tasks stored in the full form reads back
+    unchanged, and its next save writes one state comment shorter than the
+    full form.
+  - A landed task keeps its claim, landing commit, PR head and check
+    receipts, and a second save writes nothing.
+  - `docs/github-workflow.md` shows the claim text and the landed short
+    form.
 - [ ] `cr-proof` Check claim refs live on GitHub (§D3, §D8)
   - `scripts/claim-ref-proof.ts` runs the §D8 steps on a repository named
     by a flag, under `refs/avoozl/proof/<run>/`, and deletes every ref it

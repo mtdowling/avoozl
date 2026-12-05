@@ -158,6 +158,80 @@ export const taskShape: Shape = {
   removed: "time",
   resumed: "number",
 };
+type Drops = { [field: string]: true | Drops };
+// `shape` with each field named in `drops` left out of the comment.
+function without(shape: Shape, drops: Drops): Shape {
+  if (typeof shape === "string" || Array.isArray(shape))
+    throw Error("Only an object shape has fields to drop.");
+  for (const k of Object.keys(drops))
+    if (!(k in shape)) throw Error(`No stored field ${k} to drop.`);
+  return Object.fromEntries(
+    Object.entries(shape).map(([k, s]) => {
+      const d = drops[k];
+      return [k, d === true ? "drop" : d ? without(s, d) : s];
+    }),
+  );
+}
+// IS11.2: a landed task keeps what a later pass, the gate, handoff, health
+// and the status report still read: its phase, wait history, issue, landing
+// receipt, claim comment ID, branch, generation, the revisions its claim was
+// approved under (§D6), the destination fields health groups by and
+// integration matches on, and whether it needed a repair. The rest served
+// the attempt while it ran.
+export const landedShape = without(taskShape, {
+  events: true,
+  finished: { base: true },
+  attempt: {
+    assignment: {
+      epic: true,
+      tracking: true,
+      authors: true,
+      approval: true,
+      authorities: {
+        "*": { sha: true, actor: true, via: true, pull: true, at: true },
+      },
+      destination: {
+        method: true,
+        shareTaskText: true,
+        publishedHeads: true,
+        publication: true,
+        branch: true,
+        checkSources: true,
+        earlyStart: true,
+      },
+      prerequisites: true,
+      early: true,
+      existingHead: true,
+      start: true,
+      attempt: true,
+    },
+    session: true,
+    leaseSha: true,
+    run: true,
+    providerWait: true,
+    publishRequests: true,
+    published: true,
+    stacked: true,
+    rebuild: true,
+    retries: true,
+    repairs: true,
+    repair: {
+      sources: true,
+      head: true,
+      at: true,
+      attempt: true,
+      sent: true,
+      closed: true,
+    },
+    updates: true,
+    conflicts: true,
+    armed: true,
+    gate: true,
+    merged: true,
+    reviews: true,
+    restart: true,
+  },
+});
 // IS3.1: a claim or release comment holds a generation, IDs and a commit.
 export const claimShape: Shape = {
   task: "id",
