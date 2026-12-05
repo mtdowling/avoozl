@@ -80,6 +80,12 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    next pass MUST tick it again. Unticking its box in the spec file after
    the landing reopens it, and so does an approved revision that changes
    the task text its claim recorded, as the GitHub workflow describes.
+5. A writing pass MUST close a spec issue as completed once every task of
+   its spec is verified done. When a closed spec issue's spec has a task
+   with no verified landing, such as a task an approved revision added or
+   an untick reopened, a writing pass MUST reopen the issue, at most once
+   per approved spec commit, from the issue the pass already read. A spec
+   issue closed as not planned MUST stay closed.
 
 ### Requirement IS5: Claim by ref
 
@@ -423,6 +429,13 @@ gh api "repos/$REPO/git/ref/$REF"
   - An older one-line revision is replaced, and text a person added is
     kept.
   - `docs/github-workflow.md` shows the revision links.
+- [x] `is-reopen` Reopen a closed spec issue when its spec gains a task that isn't done [IS4.5]
+  - A spec issue closed with every task done reopens once when an approved
+    revision adds a task, and a person's close at that commit stays.
+  - A spec issue with every task done stays closed across passes.
+  - A spec issue closed as not planned stays closed.
+  - Unticking the last landed task reopens it and its spec issue.
+  - `docs/github-workflow.md` describes closing and reopening spec issues.
 - [ ] `cr-proof` Check claim refs live on GitHub (§D3, §D8)
   - `scripts/claim-ref-proof.ts` runs the §D8 steps on a repository named
     by a flag, under `refs/avoozl/proof/<run>/`, and deletes every ref it

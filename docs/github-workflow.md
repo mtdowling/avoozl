@@ -141,6 +141,13 @@ changes nothing: the next pass ticks it again. To reopen a landed task,
 untick its box in the spec file, as described in
 [Verify a landing](#verify-a-landing).
 
+A writing pass closes the spec issue as completed once every task of its
+spec is verified done. When the spec later has a task with no verified
+landing, because an approved revision added it or an untick reopened one,
+the next writing pass reopens the issue. It reopens at most once per
+approved spec commit, so a person who closes it again at that commit
+keeps it closed. A spec issue closed as not planned stays closed.
+
 Every writing pass rewrites the checklist from the approved plan and the
 stored landings, holders and PRs, including on a paused epic. A paused
 pass makes no other write, so a revision merged during a pause shows its

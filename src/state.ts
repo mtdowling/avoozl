@@ -192,10 +192,13 @@ export interface Journal {
   version: 1;
   epic: string;
   tracking: string;
-  /** CS3.2: `handled` is the highest spec issue comment ID a pass handled. */
+  /**
+   * CS3.2: `handled` is the highest spec issue comment ID a pass handled.
+   * IS4.5: `reopened` is the approved spec commit a pass last reopened at.
+   */
   specIssues: Record<
     string,
-    { number?: number; intent?: string; handled?: number }
+    { number?: number; intent?: string; handled?: number; reopened?: string }
   >;
   tasks: Record<string, TaskState>;
   /** BU6: `armed` is the progress PR head GitHub may auto-merge. */
