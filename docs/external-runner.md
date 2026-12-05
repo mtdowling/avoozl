@@ -71,6 +71,14 @@ approved spec commit (`approval.sha`), prerequisite artifacts, destination,
 task `branch`, claim `generation`, start commit and stable `attempt` ID.
 Later requests may include `run`, the ID returned on acceptance.
 
+A task that [starts early](github-workflow.md#start-a-task-early) carries
+`early` with its unlanded prerequisite's task ID, branch, head and PR
+URL. Its start commit is that head, and `prerequisites` lists only the
+other prerequisites' verified landings. Have the run open its PR with the
+prerequisite's branch as the base, not the destination base, so the PR
+shows only the task's own commits. Avoozl moves the PR to the destination
+base after the prerequisite lands.
+
 - `dispatch` starts or finds one run for `assignment.attempt`. Retain that
   mapping so the next pass can recover a lost reply.
 - `lookup` finds the existing run by `run`, or by `assignment.attempt` if
