@@ -818,17 +818,16 @@ function stacked(fact: Partial<PullFact> = {}, over = {}) {
 }
 
 /**
- * generate's PRs, rebuilds included, target design's branch. As
- * GitHub.observe, a read into another base finds none, and a bound read
- * throws. Returns the reads, as `<branch> into <base>`.
+ * generate's PRs, rebuilds included, target `base()`, design's branch by
+ * default. As GitHub.observe, a read into another base finds none, and a
+ * bound read throws. Returns the reads, as `<branch> into <base>`.
  */
-function baseAware(hub: Forge) {
-  const base = branch("design");
+function baseAware(hub: Forge, base = () => branch("design")) {
   const reads: string[] = [],
     observe = hub.observe.bind(hub),
     rebuilds = hub.rebuilds.bind(hub),
     off = (d: { base: string }, b: string) =>
-      b.startsWith(branch("generate")) && d.base !== base;
+      b.startsWith(branch("generate")) && d.base !== base();
   hub.observe = ((...args: Parameters<Forge["observe"]>) => {
     const [d, b, , binding] = args;
     reads.push(`${b} into ${d.base}`);
@@ -1750,6 +1749,11 @@ test("ES7.3: the hold ends on a fresh claim that keeps the branch and PR once th
   );
   assert.ok(r.actions.includes("Claimed generate"));
   assert.ok(r.actions.includes("Restarted generate"), r.actions.join());
+  // The PR stays on the same branch, so nothing edits it.
+  assert.ok(
+    !r.actions.some((x) => /^(Moved|Reopened) /.test(x)),
+    r.actions.join(),
+  );
   const a = s.st().attempt!.assignment;
   assert.notEqual(s.st().attempt?.claim, s.claim);
   assert.equal(a.generation, 2);
@@ -1802,8 +1806,12 @@ test("ES7.4, ES7.5: a prerequisite PR closed with its branch deleted holds the e
     );
     assert.equal(x.phase.head, undefined);
   }
-  // A person rebuilds design on its `-2` branch and it lands.
-  const rebuilt = prOf("design", 21, { branch: `${branch("design")}-2` });
+  // A person rebuilds design on its `-2` branch, which GitHub reports as
+  // conflicting, so it can't carry an early start, and it lands.
+  const rebuilt = prOf("design", 21, {
+    branch: `${branch("design")}-2`,
+    mergeable: false,
+  });
   s.hub.pulls.set(`${branch("design")}-2`, rebuilt);
   const open = heldOn(s, runPass(s.c, true), /\/pull\/21 rebuilds it$/, {
     closed: true,
@@ -1888,4 +1896,163 @@ test("ES2.5, ES7.3: a claim after a hold that keeps its stacked PR still counts 
   assert.equal(tasks.generate?.attempt?.assignment.early?.task, "design");
   capped(r);
   assert.equal(tasks.second?.attempt, undefined);
+});
+
+/**
+ * ES7.3, ES7.4: `generate`, claimed early by this laptop session on
+ * design's PR #11, has stacked PR #12 into design's branch. A PATCH of #12
+ * moves its base or reopens it, as GitHub does, and `edits` lists them.
+ */
+function restack() {
+  const { c, hub, design } = waiting();
+  started(c, runPass(c, true), "generate", design);
+  const pr = prOf("generate", 12);
+  hub.pulls.set(branch("generate"), pr);
+  const base = { now: branch("design") },
+    edits: unknown[] = [],
+    api = hub.api.bind(hub);
+  baseAware(hub, () => base.now);
+  hub.api = (<T>(endpoint: string, method = "GET", input?: unknown): T => {
+    if (method !== "PATCH" || !endpoint.endsWith("/pulls/12"))
+      return api<T>(endpoint, method, input);
+    const edit = input as { base?: string; state?: string };
+    edits.push(edit);
+    if (edit.base) base.now = edit.base;
+    if (edit.state === "open") pr.open = true;
+    return null as T;
+  }) as Forge["api"];
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
+  const st = () => c.ledger.read().state.tasks.generate!;
+  return { c, hub, design, pr, base, edits, st };
+}
+
+test("ES7.3, ES8.3: a rebuild of the prerequisite that can carry an early start ends the hold, and the stacked PR moves onto it once", () => {
+  const { c, hub, design, pr, edits, st } = restack();
+  const first = st().attempt!.claim;
+  // design's PR #11 closes with its branch kept, and #21 rebuilds it.
+  design.open = false;
+  const rebuilt = prOf("design", 21, {
+    branch: `${branch("design")}-2`,
+    draft: true,
+  });
+  hub.pulls.set(`${branch("design")}-2`, rebuilt);
+  // A draft rebuild can't carry an early start, so the hold goes on.
+  for (const _ of [1, 2]) {
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "prerequisites");
+    assert.match(x.phase.next, /\/pull\/21 rebuilds it\./);
+    assert.equal(st().attempt?.claim, first);
+  }
+  assert.deepEqual(edits, []);
+  // #21 is ready and waits only on CI.
+  rebuilt.draft = false;
+  const r = runPass(c, true);
+  assert.ok(
+    r.actions.includes(`Moved ${pr.url} onto ${branch("design")}-2`),
+    r.actions.join(),
+  );
+  assert.ok(
+    r.actions.includes("Released generate after design is ready again"),
+  );
+  assert.ok(r.actions.includes("Claimed generate"));
+  const a = st().attempt!.assignment;
+  assert.equal(a.branch, branch("generate"));
+  assert.deepEqual(a.early, {
+    task: "design",
+    branch: `${branch("design")}-2`,
+    head: a.start,
+    url: rebuilt.url,
+  });
+  for (const _ of [1, 2]) {
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(x.pullUrl, pr.url);
+  }
+  assert.deepEqual(edits, [{ base: `${branch("design")}-2` }]);
+});
+
+test("ES7.4: a stacked PR GitHub closed is reopened on the kept branch once its prerequisite's branch and PR are back", () => {
+  const { c, hub, design, pr, edits, st } = restack();
+  // design's PR #11 closes and its branch goes, so GitHub closes #12.
+  design.open = false;
+  const kept = hub.branches.get(branch("design"))!;
+  hub.branches.delete(branch("design"));
+  pr.open = false;
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.notice, "prerequisite closed");
+  // A person restores design's branch and reopens #11.
+  hub.branches.set(branch("design"), kept);
+  design.open = true;
+  const r = runPass(c, true);
+  assert.ok(r.actions.includes(`Reopened ${pr.url}`), r.actions.join());
+  assert.ok(r.actions.includes("Claimed generate"));
+  assert.equal(st().attempt?.assignment.branch, branch("generate"));
+  for (const _ of [1, 2]) {
+    const y = row(runPass(c, true), "generate");
+    assert.equal(y.phase.kind, "early", y.phase.next);
+    assert.equal(y.pullUrl, pr.url);
+  }
+  assert.equal(pr.open, true);
+  assert.deepEqual(edits, [{ state: "open" }]);
+});
+
+test("ES7.4: GitHub's refusal to reopen a stacked PR is reported", () => {
+  const { c, hub, design, pr } = restack();
+  design.open = false;
+  pr.open = false;
+  runPass(c, true);
+  design.open = true;
+  const api = hub.api.bind(hub);
+  hub.api = (<T>(endpoint: string, method = "GET", input?: unknown): T => {
+    if (method === "PATCH" && endpoint.endsWith("/pulls/12"))
+      throw new GitHubHttpError(422, "base branch missing");
+    return api<T>(endpoint, method, input);
+  }) as Forge["api"];
+  const r = runPass(c, true);
+  assert.ok(
+    r.actions.includes(`GitHub refused to edit ${pr.url}: base branch missing`),
+    r.actions.join(),
+  );
+  assert.ok(r.actions.includes("Claimed generate"));
+});
+
+test("ES7.3, ES7.4: a ready rebuild first holds the early task, then ends the hold, and a stacked PR GitHub closed is left for a new PR from the kept branch", () => {
+  const { c, hub, design, pr, edits, st } = restack();
+  // design's PR #11 closes, its branch goes, GitHub closes #12, and a
+  // ready rebuild #21 opens on `-2`.
+  design.open = false;
+  hub.branches.delete(branch("design"));
+  pr.open = false;
+  const rebuilt = prOf("design", 21, { branch: `${branch("design")}-2` });
+  hub.pulls.set(`${branch("design")}-2`, rebuilt);
+  const held = row(runPass(c, true), "generate");
+  assert.equal(held.phase.kind, "prerequisites");
+  assert.match(held.phase.next, /\/pull\/21 rebuilds it\./);
+  assert.deepEqual(st().held?.tasks, ["design"]);
+  const r = runPass(c, true);
+  assert.ok(
+    r.actions.includes("Released generate after design is ready again"),
+  );
+  assert.ok(r.actions.includes("Claimed generate"), r.actions.join());
+  const a = st().attempt!.assignment;
+  assert.equal(a.branch, branch("generate"));
+  assert.equal(a.early?.branch, `${branch("design")}-2`);
+  // #12 targets the deleted branch, so it is neither moved nor reopened, and
+  // the worker opens a PR from the same branch into the rebuild's branch.
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "running");
+  assert.match(x.phase.next, new RegExp(`into ${branch("design")}-2\\.$`));
+  assert.deepEqual(edits, []);
+  assert.ok(hub.branches.has(branch("generate")));
+});
+
+test("ES6.2, ES7.4: a stacked PR merged during the hold isn't reopened", () => {
+  const { c, design, pr, edits } = restack();
+  design.changes = true;
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
+  // A person merges #12 into design's branch, and design is ready again.
+  Object.assign(pr, { merged: now, open: false, contained: true });
+  design.changes = false;
+  for (const _ of [1, 2]) runPass(c, true);
+  assert.deepEqual(edits, []);
 });

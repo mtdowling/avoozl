@@ -797,7 +797,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         (round && !round.closed && round.head === p?.head)
       )
         return { why: "a steer waits for it" };
-      if (p && p.url !== e.url) return { why: `${p.url} rebuilds it` };
+      if (p && p.url !== e.url)
+        return { why: `${p.url} rebuilds it`, rebuild: true };
       // ES7.5: only a closed PR with no rebuild needs a person.
       if (p && !p.open && !p.merged)
         return { why: "it closed unmerged", notice: true };
@@ -1041,7 +1042,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       observed = p;
       // ES7.3: until the prerequisite this claim started on lands, the hold
       // ends only once it can carry an early start again.
-      if (waits.length && !earlyOn(dest, true)) {
+      const back = waits.length ? earlyOn(dest, true) : undefined;
+      if (waits.length && !back) {
         row(
           "prerequisites",
           driver,
@@ -1093,6 +1095,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
         return true;
       }
       authorized();
+      // ES7.3, ES7.4, ES8.3: the next claim keeps the stacked PR. An open one
+      // moves, once, onto a rebuild's branch. One GitHub closed when its base
+      // branch went is reopened once that branch and its PR are back.
+      const e = at.assignment.early,
+        edit =
+          back && e && p && !p.merged
+            ? p.open && back.branch !== e.branch
+              ? { base: back.branch }
+              : !p.open && back.branch === e.branch
+                ? { state: "open" }
+                : undefined
+            : undefined;
+      if (edit)
+        try {
+          hub.api(`repos/${dest.repository}/pulls/${p!.number}`, "PATCH", edit);
+          report.actions.push(
+            "base" in edit
+              ? `Moved ${p!.url} onto ${back!.branch}`
+              : `Reopened ${p!.url}`,
+          );
+        } catch (err) {
+          if (!(err instanceof GitHubHttpError)) throw err;
+          report.actions.push(
+            `GitHub refused to edit ${p!.url}: ${err.message}`,
+          );
+        }
       if (!current.released) releaseClaim(hub, repo, site, current, "held");
       report.actions.push(`Released ${t.id} after ${list}`);
       // ES7.3: once the prerequisite landed, the next claim keeps the open
@@ -1305,8 +1333,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // ES3.1, ES3.4: an early claim goes on, past the prerequisite it
       // started on, to its stacked PR below.
       // ES7.1: until that prerequisite falls back.
-      const on = attempt?.assignment.early,
-        fell = on && waits.includes(on.task) ? fellBack(on) : undefined;
+      const on = attempt?.assignment.early;
+      let fell = on && waits.includes(on.task) ? fellBack(on) : undefined;
+      // ES7.3: a held task whose prerequisite's rebuild can carry an early
+      // start ends its hold below, on that rebuild.
+      if (fell?.rebuild && rec.held && earlyOn(dest, true)) fell = undefined;
       if (waits.some((id) => id !== on?.task || fell)) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)
