@@ -3388,15 +3388,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         if (submit) {
           authorized();
-          rec.firstDispatch ??= now;
-          attempt.requested ??= now;
           // CS5.3: steers go with the first assignment; a retry resends them.
           const round = rec.steers?.length
-            ? steerRound(a.start)
-            : attempt.repair;
+              ? steerRound(a.start)
+              : attempt.repair,
+            // PH2.3: a bad hook fails before the request counts as made.
+            sent = entry(a, true, round);
+          rec.firstDispatch ??= now;
+          attempt.requested ??= now;
           flush();
           const result = hear(
-            c.worker.call("dispatch", entry(a, true, round), undefined, round),
+            c.worker.call("dispatch", sent, undefined, round),
           );
           if (result.state === "accepted") {
             attempt.ack = now;
