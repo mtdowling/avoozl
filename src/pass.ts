@@ -1389,9 +1389,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           const reply = remote && !told ? runnerReply() : undefined,
             stopped =
+              // An adopted PR has no worker to stop.
               held.released ||
               !running ||
-              at.host === "adopted" ||
               (!told &&
                 (at.host === "local"
                   ? owns(c, at)

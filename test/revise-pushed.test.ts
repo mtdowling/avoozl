@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { parseState, type Assignment } from "../src/state.ts";
-import { claims } from "../src/claims.ts";
+import { claimTask, claims, releaseClaim } from "../src/claims.ts";
 import type { StopReason } from "../src/host.ts";
 import {
-  atMinute,
   branch,
+  mergeLater,
+  openFrom,
+  openTask,
   pull,
   settings,
   setup,
@@ -64,42 +65,12 @@ function pushed(how: "remote" | "local" | "adopted") {
   const pr = pull("fixtures", { missing: ["test"], author: "bob" });
   // The pushed commit is work of its own, past the claim's start.
   hub.ahead.add(pr.head);
-  if (how === "adopted") {
-    hub.open = [
-      {
-        number: 11,
-        url: pr.url,
-        repo: slug,
-        branch: branch("fixtures"),
-        head: pr.head,
-        author: "bob",
-      },
-    ];
-    hub.pulls.set(branch("fixtures"), pr);
-    runPass(c, true);
-  } else {
-    runPass(c, true);
-    hub.pulls.set(branch("fixtures"), pr);
-    runPass(c, true);
-  }
+  openTask(c, hub, pr, how === "adopted");
   hub.branches.set(branch("fixtures"), pr.head);
   const first = c.ledger.read().state.tasks.fixtures.attempt!;
   assert.ok(first.claim);
   // The owner merges the revision five minutes later.
-  const later: Context = {
-    ...c,
-    now: atMinute(6),
-    plan: compile("mapping", [after]),
-    approvals: {
-      mapping: {
-        ...c.approvals.mapping!,
-        sha: "revised",
-        revision: revision(after),
-        at: atMinute(5),
-      },
-    },
-  };
-  assert.deepEqual(later.plan.diagnostics, []);
+  const later = mergeLater(c, [after]);
   const state = () => c.ledger.read().state.tasks.fixtures;
   const site = () => ({
     specIssue: first.assignment.specIssue!,
@@ -153,6 +124,8 @@ test("IS5.6: once the run stopped, the claim moves to the next generation on the
   const f = pushed("remote");
   runPass(f.c, true);
   f.end();
+  // The PR from the task's branch isn't adopted; the new claim takes it.
+  f.hub.open = [openFrom(f.pr, "driver")];
   const report = runPass(f.c, true),
     row = f.row(report);
   const [release, ...more] = f.released();
@@ -215,26 +188,68 @@ test("IS5.6: a laptop session is told to push and stop, then its next pass resum
   );
   assert.ok(f.state().revised?.sent);
   assert.deepEqual(f.released(), []);
-  const report = runPass(f.c, true),
-    a = report.assignments.find((x) => x.task === "fixtures");
-  assert.ok(a);
-  assert.equal(a.generation, 2);
-  assert.equal(a.branch, branch("fixtures"));
-  assert.equal(a.start, f.first.assignment.start);
-  assert.equal(a.existingHead, f.pr.head);
+  const [a] = runPass(f.c, true).assignments;
+  const { generation, branch: on, start, existingHead } = a;
+  assert.deepEqual(
+    { task: a.task, generation, on, start, existingHead },
+    {
+      task: "fixtures",
+      generation: 2,
+      on: f.first.assignment.branch,
+      start: f.first.assignment.start,
+      existingHead: f.pr.head,
+    },
+  );
   assert.equal(f.released().length, 1);
 });
 
 test("IS5.6: an adopted PR with no session gets no stop, and its author's PR is adopted again", () => {
   const f = pushed("adopted");
   runPass(f.c, true);
-  assert.deepEqual(f.stops(), []);
-  assert.equal(f.released().length, 1);
+  const { generation, login } = claims(f.hub, slug, f.site()).current!;
+  assert.deepEqual(
+    {
+      stops: f.stops().length,
+      released: f.released().length,
+      generation,
+      login,
+      host: f.state().attempt?.host,
+      revised: f.state().revised,
+    },
+    {
+      stops: 0,
+      released: 1,
+      generation: 2,
+      login: "bob",
+      host: "adopted",
+      revised: undefined,
+    },
+  );
+});
+
+test("IS5.6: a newer claim by another session is left alone", () => {
+  const f = pushed("remote");
+  runPass(f.c, true);
+  f.end();
+  // Another writer releases generation 1 and claims generation 2.
+  const old = claims(f.hub, slug, f.site()).current!;
+  f.hub.poster = "alice";
+  releaseClaim(f.hub, slug, f.site(), old, "held");
+  const other = {
+    ...f.first.assignment,
+    attempt: "other-attempt",
+    title: "Write fixtures",
+    acceptance: ["Fixtures compile on CI."],
+  };
+  assert.ok("claim" in claimTask(f.hub, slug, other, "alice", "other", 1));
+  f.hub.poster = "driver";
+  const newer = claims(f.hub, slug, f.site()).current!;
+  assert.equal(newer.generation, 2);
+  runPass(f.c, true);
   const now = claims(f.hub, slug, f.site()).current!;
-  assert.equal(now.generation, 2);
-  assert.equal(now.login, "bob");
-  assert.equal(f.state().attempt?.host, "adopted");
-  assert.equal(f.state().revised, undefined);
+  assert.equal(now.id, newer.id);
+  assert.equal(now.released, false);
+  assert.ok(!f.hub.comments.some((x) => x.body.includes("generation 2 for")));
 });
 
 test("IS5.7: a changed destination keeps the reconcile row, with or without pushed work, and sends no stop", () => {
