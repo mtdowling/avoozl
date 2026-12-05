@@ -785,9 +785,10 @@ test("ES5.2, ES5.3, ES5.4: the task lands by squash after checks and lenses pass
 /**
  * design and schema each have a PR, and generate and fixtures wait on them
  * one apiece, under `earlyClaims: 1`. With `right` first, schema and
- * fixtures come first in plan order.
+ * fixtures come first in plan order. With `third`, beta waits on alpha
+ * after them all.
  */
-function pair(right = false) {
+function pair(right = false, third = false) {
   const left = [
       "  - [ ] `left` Build the left",
       "    - [ ] `design` Design",
@@ -815,6 +816,15 @@ function pair(right = false) {
           "## Tasks",
           "- [ ] `pair` Build both (**PARALLEL**)",
           ...(right ? [...other, ...left] : [...left, ...other]),
+          ...(third
+            ? [
+                "  - [ ] `third` Build the third",
+                "    - [ ] `alpha` Alpha",
+                "      - It runs.",
+                "    - [ ] `beta` Beta",
+                "      - It checks.",
+              ]
+            : []),
         ].join("\n"),
       },
     },
@@ -869,6 +879,33 @@ test("ES1.3, ES2.5, ES5.4: a landed prerequisite's watch with no open PR off the
         );
     }
     assert.equal(!!stackedOf(c)?.open, mode === "refused", mode);
+  }
+});
+
+test("ES1.3, ES2.5: a landed prerequisite's watch with no open PR off the base frees no slot it doesn't hold", () => {
+  for (const mode of ["none", "closed"]) {
+    const { c, hub } = pair(false, true),
+      // generate claims early on design's #11 and, in "none", opens no PR.
+      { design, pr } = stack(c, hub, mode !== "none");
+    if (mode === "closed") pr.open = false;
+    lands(design, pr);
+    for (const _ of [1, 2]) runPass(c, true);
+    assert.ok(stackedOf(c), mode);
+    assert.equal(stackedOf(c)?.open, undefined, mode);
+    // fixtures takes the one early slot on schema's PR.
+    hub.pulls.set(branch("schema"), prOf("schema", 13));
+    runPass(c, true);
+    assert.equal(earlyOf(c, "fixtures")?.task, "schema", mode);
+    // beta comes after generate's watch and still finds the slot taken.
+    hub.pulls.set(branch("alpha"), prOf("alpha", 14));
+    for (const _ of [1, 2]) {
+      const x = row(runPass(c, true), "beta");
+      assert.equal(x.phase.next, "Claim on the next bounded pass.", mode);
+    }
+    const held = Object.entries(c.ledger.read().state.tasks)
+      .filter(([, t]) => t?.attempt?.assignment.early)
+      .map(([id]) => id);
+    assert.deepEqual(held, ["fixtures"], mode);
   }
 });
 
