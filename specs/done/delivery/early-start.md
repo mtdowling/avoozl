@@ -44,8 +44,8 @@ last CI run, gate pass and merge are done.
    `true` when its `method` is `squash`. A `tasks` override MUST set it
    for one task. The pass MUST read it from the dependent task's
    destination.
-2. A destination whose `method` is `merge`, or `rebase` while ES9.2
-   doesn't allow it, MUST treat early start as off, and `avoozl setup`
+2. A destination whose `method` is `merge` or `rebase` MUST treat early
+   start as off, and `avoozl setup`
    MUST note that once. A policy MUST refuse `earlyStart: true` on such a
    destination.
 3. The policy MUST accept `earlyClaims`, an integer of at least 0 that
@@ -160,20 +160,6 @@ last CI run, gate pass and merge are done.
 3. A pass MUST make at most one base change per task PR and one update
    request per pair of PR head and prerequisite head.
 
-### Requirement ES9: Rebase destinations
-
-1. A live check on a scratch repository MUST land a prerequisite PR by
-   GitHub's rebase merge, then a dependent PR stacked on it as ES3 to ES5
-   describe, also by rebase merge. It MUST record whether GitHub accepts
-   the dependent's rebase merge, whether the base's commits after the
-   prerequisite's carry only the dependent's changes with no repeated or
-   empty commits, and whether the base's tree then matches the
-   dependent's last head.
-2. When every answer in ES9.1 is yes, a `rebase` destination MUST treat
-   early start as a `squash` destination does under ES1.1 and ES1.2.
-   Otherwise ES1.2 MUST keep it off, and §D2 MUST give the check's
-   result.
-
 ## Design
 
 ### D1 Stack on the prerequisite's PR
@@ -194,18 +180,8 @@ which held the base under the strict base rule. The dependent's branch
 holds that head's commits, so merging `main` into it makes the same
 changes on both sides and merges cleanly. The dependent then lands as its
 own squash commit. A `merge` destination would bring the prerequisite's
-original commits to `main` beside its squash, so early start never
-applies to `merge`.
-
-A `rebase` destination lands the prerequisite as new commits that carry
-its patches, so merging `main` into the dependent again makes the same
-changes on both sides. The dependent's branch then holds the
-prerequisite's original commits and that merge commit. GitHub's rebase
-merge replays the commits that `main` lacks, which includes the
-prerequisite's originals, and the docs don't say whether a patch already
-on `main` replays as an empty commit, a conflict or nothing
-([About merge methods](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github#rebasing-and-merging-your-commits)).
-So ES9.1 checks it live before ES9.2 lifts the refusal.
+original commits to `main` beside its squash, and a `rebase` one would
+replay them, so early start applies only to `squash`.
 
 ### D3 GitHub moves the base
 
@@ -257,8 +233,8 @@ Early start shortens an epic wherever tasks squash, so it is on by
 default there. It spends CI on every stacked head and again after the
 retarget, and a repository whose CI runs only on PRs into `main` gets no
 checks on a stacked PR, so such a repository sets `earlyStart` to
-`false`. A `merge` destination, and a `rebase` one until ES9.2 allows it,
-leaves it off without an error, since it never set it. Two early claims
+`false`. A `merge` or `rebase` destination leaves it off without an
+error, since it never set it. Two early claims
 bound the runs lost when a prerequisite falls back.
 
 ### D7 Calls per pass
@@ -295,7 +271,6 @@ host and a compiled plan, as the existing epic tests do.
 | Prerequisite lands, branch kept | one base change |
 | Stacked PR merged by a person | row `conflict`, no landing |
 | Prerequisite PR closed unmerged | hold, notice |
-| `earlyStart` unset with `rebase`, ES9.1 passed | early claim |
 
 ## Tasks
 
@@ -351,31 +326,3 @@ host and a compiled plan, as the existing epic tests do.
           attempt opens a PR from it.
         - Only a prerequisite PR closed unmerged with no rebuild sends a
           notice.
-
-- [ ] `es-reach` Start early in more cases (**PARALLEL**)
-  - [ ] `es-wider` Start during lenses and on human landing [ES2.2, ES2.3] (§D4, §D8)
-    - A prerequisite with `missing: ["test", "avoozl/lens/adversarial"]`
-      and nothing failed gives the dependent an early claim on a
-      read-only and a writing pass.
-    - After that claim, a failed lens on the prerequisite holds the
-      dependent with one `stop`.
-    - With `landing: human` on both destinations, the dependent gets an
-      early claim on a prerequisite whose row is `human-merge`, and the
-      stacked PR's row is `early`.
-    - A failed lens or a review requesting changes on the prerequisite
-      still leaves the dependent waiting on `prerequisites`.
-    - `docs/github-workflow.md` says a pending or unrequested lens and
-      `landing: human` don't stop an early start.
-  - [ ] `es-rebase-work` Allow early start on rebase destinations
-    - [ ] `es-rebase-proof` Check a stacked rebase landing live [ES9.1] (§D2)
-      - `scripts/rebase-stack-proof.ts` runs the ES9.1 check on a scratch
-        repository named by a flag, using the PR flow of ES3 to ES5.
-      - The PR body names the scratch repository, shows the base's log
-        after each landing and answers each question in ES9.1.
-    - [ ] `es-rebase` Lift or keep the squash-only rule [ES1.2, ES9.2] (§D2, §D6, §D8)
-      - When the proof answered yes to every question, a `rebase`
-        destination defaults `earlyStart` to on, accepts
-        `earlyStart: true`, and its dependent gets an early claim.
-      - Otherwise the refusal stays, and §D2 gives the proof's result.
-      - `docs/github-workflow.md` names the methods early start applies
-        to.
