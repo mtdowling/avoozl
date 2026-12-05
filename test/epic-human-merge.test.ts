@@ -6,6 +6,7 @@ import { policy } from "../src/policy.ts";
 import type { UpdateCandidate } from "../src/branch-updates.ts";
 import { Evaluation } from "../src/gate.ts";
 import {
+  acceptsBehindMerge,
   branch,
   folder,
   now,
@@ -353,10 +354,5 @@ test("BU9.3, §D7: the gate posts success on the behind head, and a person's mer
     open: false,
     merger: person,
   });
-  const row = runPass(c, true).rows[0];
-  assert.equal(row.phase.kind, "done");
-  assert.equal(row.phase.next, "Accepted owner's merge without `base`.");
-  assert.deepEqual(c.ledger.read().state.tasks.design.finished?.unmet, [
-    "base",
-  ]);
+  acceptsBehindMerge(c);
 });

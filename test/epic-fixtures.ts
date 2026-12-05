@@ -597,6 +597,16 @@ export const approve = (login: string, commit_id: string, type = "User") => ({
   submitted_at: now,
 });
 
+/** A pass accepts a person's merge of design's behind head, naming `base`. */
+export function acceptsBehindMerge(c: Context) {
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "done");
+  assert.equal(row.phase.next, "Accepted owner's merge without `base`.");
+  assert.deepEqual(c.ledger.read().state.tasks.design.finished?.unmet, [
+    "base",
+  ]);
+}
+
 /** Claims the ready tasks, then merges `design`'s PR at `now`. */
 export function mergeDesign(c: Context, hub: Forge) {
   runPass(c, true);
