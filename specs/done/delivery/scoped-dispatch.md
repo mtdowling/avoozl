@@ -30,7 +30,7 @@ claim unrelated ready tasks.
    state for the full epic. It SHALL start claims, dispatch and repair
    assignments, return lens review entries, request base updates, turn
    auto-merge on and merge only for the selected leaves. A selection that
-   isn't ready, and can't start early under the early-start rules, SHALL
+   isn't ready, and can't stack under SK2 of the stacks spec, SHALL
    report its prerequisite without claiming it.
 3. A pass with a selection SHALL still run, for every task, the actions
    that hold or stop work: recording commands, turning auto-merge off,
