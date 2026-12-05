@@ -77,7 +77,10 @@ then, so the label means only one thing.
 1. Merge the spec PR into `specsBranch` (the tracker's default branch unless
    configured). The first pass binds the assignment to the approved commit.
    GitHub's normal review and merge rules govern approval. Checkbox changes
-   preserve the approved text. A material revision needs a merged PR. A
+   preserve the approved text. A material revision needs a merged PR. When
+   a commit pushed without a PR changes approved text, each task's
+   `approval` row names that commit. Revert it to restore the approval, or
+   open a PR with the change and merge it to approve the revision. A
    task's own text is its task line, refs included, and its acceptance
    bullets, with each run of whitespace read as one space; its box is not
    part of it. A verified landing stays done after a later revision that

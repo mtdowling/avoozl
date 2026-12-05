@@ -82,6 +82,8 @@ export interface Context {
   plan: Plan;
   tip: string;
   approvals: Record<string, Approval | null>;
+  /** The newest commit that changed each unapproved spec with no merged PR. */
+  unmerged?: Record<string, string>;
   manual: Record<string, Evidence>;
   /** The newest commit that unticked each open task's box, by task ID. */
   unticked?: Record<string, { commit: string; at: string }>;
@@ -1385,12 +1387,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
       }
       if (!approved || !compatible) {
+        // A spec whose approved text changed in a commit with no merged PR.
+        const edited = approved
+            ? undefined
+            : chain.find((n) => !c.approvals[n] && c.unmerged?.[n]),
+          sha = edited && c.unmerged![edited].slice(0, 9);
         row(
           "approval",
           "spec PR reviewers",
-          compatible
-            ? "Merge a PR with the material spec revision."
-            : "Reconcile the changed assignment with its existing claim.",
+          sha
+            ? `${edited}'s text changed in ${sha} on ${policy.specsBranch} without a merged PR. Revert ${sha}, or open a PR with the change; merging it approves the revision.`
+            : compatible
+              ? "Merge a PR with the material spec revision."
+              : "Reconcile the changed assignment with its existing claim.",
         );
         continue;
       }

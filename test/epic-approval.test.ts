@@ -115,6 +115,74 @@ test("approval reads real Git history; progress cannot approve a material edit",
   assert.deepEqual(discover(), ["mapping"]);
 });
 
+test("a direct push names its commit on the approval row, and a revert approves again with claims kept", (t) => {
+  const root = specRepo(t, "direct");
+  mkdirSync(join(root, "specs"));
+  const commit = (text: string) => {
+    writeFileSync(join(root, "specs/mapping.md"), text);
+    git(root, ["add", "."]);
+    git(root, ["commit", "-qm", "Update spec"]);
+    return git(root, ["rev-parse", "HEAD"]).trim();
+  };
+  const approved = commit(markdown),
+    hub = new Forge();
+  hub.mergedPull = (_r, sha) =>
+    sha === approved
+      ? {
+          sha,
+          at: now,
+          number: 96,
+          merger: { login: "repo-maintainer", type: "User" },
+          head: sha,
+          commits: 1,
+        }
+      : null;
+  const pass = () => {
+    const tip = git(root, ["rev-parse", "HEAD"]).trim();
+    hub.branches.set("main", tip);
+    hub.commits.set(tip, { ...hub.commits.get("base")!, sha: tip });
+    const facts = loadApproved(root, slug, settings, "mapping", hub);
+    return {
+      facts,
+      report: runPass(
+        {
+          ...setup().c,
+          ...facts,
+          hub,
+          ledger: new Ledger(hub, slug, "mapping"),
+        },
+        true,
+      ),
+    };
+  };
+  assert.deepEqual(
+    pass().report.assignments.map((a) => a.task),
+    ["design"],
+  );
+  const claims = hub.claimComments().map((c) => c.body);
+  const pushed = commit(
+    markdown.replace("Review the mapping.", "Review the altered mapping."),
+  );
+  const edited = pass();
+  assert.equal(edited.facts.approvals.mapping, null);
+  assert.equal(edited.facts.unmerged.mapping, pushed);
+  const rows = edited.report.rows.filter((r) => r.phase.kind === "approval");
+  assert.ok(rows.some((r) => r.task === "design"));
+  for (const r of rows) {
+    assert.ok(r.phase.next.includes(`Revert ${pushed.slice(0, 9)}`));
+    assert.ok(r.phase.next.includes("on main without a merged PR"));
+  }
+  commit(markdown);
+  const reverted = pass();
+  assert.equal(reverted.facts.approvals.mapping?.sha, approved);
+  assert.ok(reverted.report.rows.every((r) => r.phase.kind !== "approval"));
+  assert.ok(reverted.report.rows.some((r) => r.task === "design" && r.claim));
+  assert.deepEqual(
+    hub.claimComments().map((c) => c.body),
+    claims,
+  );
+});
+
 test("a move keeps approval, landed tasks, claims and completion; an edited move is a revision", (t) => {
   const root = specRepo(t, "move");
   mkdirSync(join(root, "specs/todo/delivery"), { recursive: true });
