@@ -80,6 +80,8 @@ const waits = new Set([
   "manual",
   // ES3.5: a stacked PR waits for its prerequisite's landing.
   "early",
+  // RL4.4: a task past its review round cap waits on the driver's ruling.
+  "review-cap",
 ]);
 const eligible = (pass: string) => pass === "done" || ready.has(pass);
 const held = (pass: string) =>
