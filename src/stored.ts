@@ -174,7 +174,12 @@ export const epicShape: Shape = {
   version: "number",
   epic: "id",
   tracking: "id",
-  specIssues: any({ number: "number", intent: "time", handled: "number" }),
+  specIssues: any({
+    number: "number",
+    intent: "time",
+    handled: "number",
+    reopened: "id",
+  }),
   tasks: any(taskShape),
   progress: { branch: "id", head: "id", requested: "boolean", armed: "id" },
   activatedAt: "time",
