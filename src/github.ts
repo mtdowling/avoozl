@@ -69,8 +69,6 @@ const BASE_CLOSE = `query($owner: String!, $name: String!, $number: Int!) {
         nodes {
           __typename
           ... on ClosedEvent { createdAt }
-          ... on MergedEvent { createdAt }
-          ... on ReopenedEvent { createdAt }
           ... on BaseRefDeletedEvent { createdAt baseRefName }
         }
       }
@@ -83,7 +81,7 @@ interface BaseClosePage {
       timelineItems: {
         nodes: {
           __typename: string;
-          createdAt: string;
+          createdAt?: string;
           baseRefName?: string;
         }[];
       };

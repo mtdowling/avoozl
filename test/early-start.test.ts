@@ -1942,7 +1942,7 @@ function restack() {
         (input as { variables: { number: number } }).variables.number,
         12,
       );
-      return timelineAnswer(timeline) as T;
+      return timelineAnswer(timeline, input) as T;
     }
     if (method !== "PATCH" || !endpoint.endsWith("/pulls/12"))
       return api<T>(endpoint, method, input);
@@ -2526,13 +2526,40 @@ type Timeline = {
 }[];
 const at = (minute: number) =>
   `2026-01-01T12:${String(minute).padStart(2, "0")}:00Z`;
-const timelineAnswer = (nodes: Timeline) => ({
-  data: {
-    repository: {
-      pullRequest: { timelineItems: { nodes: structuredClone(nodes) } },
+/**
+ * GitHub's answer to `input`'s timeline query, as GitHub gives it: only the
+ * item types it asks for, with only the fields its fragments name.
+ */
+function timelineAnswer(nodes: Timeline, input: unknown) {
+  const { query } = input as { query: string },
+    types = /itemTypes:\s*\[([^\]]*)\]/.exec(query)?.[1].split(/[\s,]+/) ?? [],
+    item = (t: string) => t.replace(/(?<!^)[A-Z]/g, "_$&").toUpperCase(),
+    fields = (t: string) =>
+      new RegExp(`\\.\\.\\. on ${t} \\{([^}]*)\\}`)
+        .exec(query)?.[1]
+        .trim()
+        .split(/\s+/) ?? [];
+  return {
+    data: {
+      repository: {
+        pullRequest: {
+          timelineItems: {
+            nodes: nodes
+              .filter((n) => types.includes(item(n.__typename)))
+              .map((n) =>
+                Object.fromEntries(
+                  Object.entries(n).filter(
+                    ([k]) =>
+                      k === "__typename" || fields(n.__typename).includes(k),
+                  ),
+                ),
+              ),
+          },
+        },
+      },
     },
-  },
-});
+  };
+}
 /** The hold ends on a new claim, which finds #12 closed for a person. */
 function staysClosed(s: ReturnType<typeof restack>) {
   s.back();
@@ -2651,7 +2678,7 @@ test("ES7.4: GitHub.baseClosed reads one timeline and tells GitHub's close from 
           method,
           (input as { variables: unknown }).variables,
         ]);
-        return timelineAnswer(nodes) as T;
+        return timelineAnswer(nodes, input) as T;
       }
     }
     assert.equal(new Api().baseClosed(dest, 12, "design"), want, name);
