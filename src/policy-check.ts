@@ -13,6 +13,8 @@ export interface PolicyFindings {
   problems: string[];
   /** Gaps that let a landing go unverified until someone acts. */
   warnings: string[];
+  /** Defaults that don't apply to a destination, such as early start. */
+  notes: string[];
 }
 
 interface MergeSettings {
@@ -104,7 +106,8 @@ export function checkPolicy(
   author: string,
 ): PolicyFindings {
   const problems: string[] = [],
-    warnings: string[] = [];
+    warnings: string[] = [],
+    notes: string[] = [];
   const opener = (p.runner || author).toLowerCase();
   for (const d of destinations(p)) {
     const where = `${d.repository}:${d.base}`;
@@ -119,6 +122,12 @@ export function checkPolicy(
         blocking.push(
           `${d.repository} doesn't allow ${m} merges, which the policy's method names for ${where}. Set method to ${allowed.join(" or ") || "a method the repository allows"}.`,
         );
+    // ES1.1-ES1.2: early start is on by default only where PRs squash.
+    const unsquashed = [...d.methods].filter((m) => m !== "squash");
+    if (unsquashed.length)
+      notes.push(
+        `Early start is off for ${where} because its task PRs land with ${unsquashed.join(" or ")}. Set method to squash to let a task start on its prerequisite's PR.`,
+      );
     if (d.reviews > 0) {
       const named = d.reviewers.map((r) => r.toLowerCase());
       const all = writers(hub, d.repository);
@@ -145,5 +154,5 @@ export function checkPolicy(
         `${where} doesn't require ${loose.map((c) => `\`${c}\``).join(", ")}, so a PR can merge before ${loose.length === 1 ? "it passes" : "they pass"}. Avoozl then verifies the landing from the landed commit's checks. Require ${loose.length === 1 ? "it" : "them"} in a ruleset on ${d.base}.`,
       );
   }
-  return { problems, warnings };
+  return { problems, warnings, notes };
 }

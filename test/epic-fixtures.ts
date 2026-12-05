@@ -443,6 +443,7 @@ export function setup(spec: SpecFolder = folder) {
       via: "merged PR",
       revision: revision(spec),
       pull: 11,
+      path: "specs/mapping.md",
       at: now,
     };
   assert.deepEqual(plan.diagnostics, []);

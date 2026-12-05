@@ -6,22 +6,24 @@ coverage: required
 
 # Start a dependent task on a prerequisite that waits only on machines
 
-When a task's one unlanded prerequisite has passed its reviews and lenses
-and waits only on CI, the gate, a branch update or auto-merge, Avoozl can
-claim the task early on top of the prerequisite's PR. It keeps the task's
-branch current with the prerequisite, and lands it only after the
-prerequisite is on the destination base.
+When a task's one unlanded prerequisite has passed its reviews, has no
+failed check or lens, and waits only on CI, lenses, the gate, a branch
+update or a merge, Avoozl can claim the task early on top of the
+prerequisite's PR. It keeps the task's branch current with the
+prerequisite, and lands it only after the prerequisite is on the
+destination base.
 
 ```text
-union-cache PR #33 (base main)       lenses passed, waits on CI
+union-cache PR #33 (base main)       approved, waits on CI
   union-fixtures PR #34 (base avoozl/union-mapping/union-cache)
     -> #33 head moves:  merge it into #34's branch
     -> #33 lands:       #34's base becomes main, main merges into #34
     -> #34 lands:       squash, after its own checks and lenses
 ```
 
-Alice's `union-mapping` repo sets `earlyStart`. PR #33 for `union-cache`
-has its adversarial lens approved and waits on the Windows check. A pass
+Alice's `union-mapping` repo squashes its task PRs, so early start is on.
+PR #33 for `union-cache` is approved and waits on the Windows check, and
+its adversarial lens runs once CI passes. A pass
 claims `union-fixtures` from #33's head, and its worker opens PR #34 into
 #33's branch, so #34 shows only the fixtures. The gate posts `pending` on
 #34 with `[pass: early]`. #33 lands by squash, and deleting its branch
@@ -39,10 +41,13 @@ last CI run, gate pass and merge are done.
 ### Requirement ES1: Turn early start on
 
 1. A destination MUST accept `earlyStart`, a boolean that defaults to
-   `false`. A `tasks` override MUST set it for one task. The pass MUST
-   read it from the dependent task's destination.
-2. A policy MUST refuse `earlyStart: true` on a destination whose `method`
-   isn't `squash`.
+   `true` when its `method` is `squash`. A `tasks` override MUST set it
+   for one task. The pass MUST read it from the dependent task's
+   destination.
+2. A destination whose `method` is `merge`, or `rebase` while ES9.2
+   doesn't allow it, MUST treat early start as off, and `avoozl setup`
+   MUST note that once. A policy MUST refuse `earlyStart: true` on such a
+   destination.
 3. The policy MUST accept `earlyClaims`, an integer of at least 0 that
    defaults to 2. It caps the epic's claims whose PR targets a
    prerequisite's branch. Those claims MUST also count toward
@@ -58,13 +63,14 @@ last CI run, gate pass and merge are done.
    prerequisite's current claim has an open PR into the same repository
    and base.
 2. That PR's head MUST be ready, with no draft, no review requesting
-   changes, the destination's `reviews` on the head, every lens and every
-   finished required check passing on the head, and no conflict GitHub
-   reports. Its row MUST be `checks`, `base-update`, `queued` or
-   `landing`.
+   changes, the destination's `reviews` on the head, no failed lens,
+   every finished required check passing on the head, and no conflict
+   GitHub reports. A lens that is pending or not yet requested MUST NOT
+   stop the start. Its row MUST be `checks`, `base-update`, `queued`,
+   `landing` or `human-merge`.
 3. A task MUST NOT start early when either task is manual or an authoring
-   task, either destination has `landing: human`, the epic or either spec
-   or parent is paused, either task is stopped or held, or the
+   task, the epic or either spec or parent is paused, either task is
+   stopped or held, or the
    prerequisite has a steer waiting, an open steering round or a conflict
    round.
 4. The prerequisite's PR MUST target its destination base, so no task
@@ -112,7 +118,8 @@ last CI run, gate pass and merge are done.
 2. A task PR whose base became the destination base MUST receive that
    base through BU1 and BU8 of the base-updates spec before landing.
 3. From then on the task MUST follow the usual landing rules, including
-   checks, reviews and lenses on the new head and squash landing.
+   checks, reviews and lenses on the new head and the destination's
+   `method`.
 4. The task's `early` record MUST end once its PR targets the destination
    base, and the claim MUST stop counting toward `earlyClaims`.
 
@@ -153,6 +160,20 @@ last CI run, gate pass and merge are done.
 3. A pass MUST make at most one base change per task PR and one update
    request per pair of PR head and prerequisite head.
 
+### Requirement ES9: Rebase destinations
+
+1. A live check on a scratch repository MUST land a prerequisite PR by
+   GitHub's rebase merge, then a dependent PR stacked on it as ES3 to ES5
+   describe, also by rebase merge. It MUST record whether GitHub accepts
+   the dependent's rebase merge, whether the base's commits after the
+   prerequisite's carry only the dependent's changes with no repeated or
+   empty commits, and whether the base's tree then matches the
+   dependent's last head.
+2. When every answer in ES9.1 is yes, a `rebase` destination MUST treat
+   early start as a `squash` destination does under ES1.1 and ES1.2.
+   Otherwise ES1.2 MUST keep it off, and §D2 MUST give the check's
+   result.
+
 ## Design
 
 ### D1 Stack on the prerequisite's PR
@@ -173,8 +194,18 @@ which held the base under the strict base rule. The dependent's branch
 holds that head's commits, so merging `main` into it makes the same
 changes on both sides and merges cleanly. The dependent then lands as its
 own squash commit. A `merge` destination would bring the prerequisite's
-original commits to `main` beside its squash, so `earlyStart` needs
-`squash`.
+original commits to `main` beside its squash, so early start never
+applies to `merge`.
+
+A `rebase` destination lands the prerequisite as new commits that carry
+its patches, so merging `main` into the dependent again makes the same
+changes on both sides. The dependent's branch then holds the
+prerequisite's original commits and that merge commit. GitHub's rebase
+merge replays the commits that `main` lacks, which includes the
+prerequisite's originals, and the docs don't say whether a patch already
+on `main` replays as an empty commit, a conflict or nothing
+([About merge methods](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github#rebasing-and-merging-your-commits)).
+So ES9.1 checks it live before ES9.2 lifts the refusal.
 
 ### D3 GitHub moves the base
 
@@ -189,7 +220,14 @@ Either change fires `pull_request` `edited`, which the gate's hop
 workflow already handles. The same docs say that deleting a branch before
 its PR merged closes the PRs that use it, which ES7.4 covers.
 
-### D4 Start strict, then hold on a failure
+### D4 Start on no failure, then hold on a failure
+
+A pass asks for a lens only once every other required check passed on
+the head, so a start that needed passing lenses could never overlap the
+prerequisite's first CI run. ES2.2 needs no failure instead of every
+pass: a pending or unrequested lens is the same bet as a pending check.
+ES7.1 holds the dependent when that lens fails or asks for changes, so
+the bet costs at most the dependent's work so far.
 
 A head move resets its lens statuses, so a strict check on every pass would
 drop the dependent whenever the prerequisite takes a branch update. The
@@ -199,6 +237,13 @@ asking for changes, a steer, a stop or a closed PR. A failed check usually
 means a small fix, so the dependent keeps building and only its updates
 wait.
 
+A destination with `landing: human` can start early too. A person can
+merge a stacked PR only into the prerequisite's branch, and ES6.2 turns
+that merge into a `conflict` row with no landing. ES6.1 and ES6.3 keep the
+pass and the gate from landing it, so a person merges it only after its
+base becomes the destination base. The prerequisite's own row waits on
+that person as `human-merge`, which ES2.2 allows.
+
 ### D5 Reviews run twice
 
 Lens statuses belong to a head, so the worker can fix findings on stacked
@@ -206,12 +251,15 @@ heads while the prerequisite waits. The head that merges `main` after the
 retarget is new, so its lenses and approvals run again on the same diff,
 with earlier verdicts carried as LH1 of the lens-history spec requires.
 
-### D6 Off by default, two at a time
+### D6 On by default, two at a time
 
-Early start spends CI on every stacked head and again after the retarget,
-and a repository whose CI runs only on PRs into `main` gets no checks on
-a stacked PR. So the repository turns it on. Two early claims bound the
-runs lost when a prerequisite falls back.
+Early start shortens an epic wherever tasks squash, so it is on by
+default there. It spends CI on every stacked head and again after the
+retarget, and a repository whose CI runs only on PRs into `main` gets no
+checks on a stacked PR, so such a repository sets `earlyStart` to
+`false`. A `merge` destination, and a `rebase` one until ES9.2 allows it,
+leaves it off without an error, since it never set it. Two early claims
+bound the runs lost when a prerequisite falls back.
 
 ### D7 Calls per pass
 
@@ -230,10 +278,14 @@ host and a compiled plan, as the existing epic tests do.
 | Case | Expected |
 | --- | --- |
 | Prerequisite approved, waits on CI | early claim, start at its head |
-| Lens pending, two open, stacked | waits, no claim |
-| `landing: human`, manual, paused | waits, no claim |
+| CI and lens pending, nothing failed | early claim |
+| Early claim, then the lens fails | hold, one `stop` |
+| Two open, stacked | waits, no claim |
+| `landing: human` on both | early claim, stacked row `early` |
+| Manual, paused | waits, no claim |
 | `earlyClaims` reached | ready, `Claim on the next bounded pass` |
-| `earlyStart` with `merge` | policy error |
+| `earlyStart: true` with `merge` | policy error |
+| `merge` with `earlyStart` unset | waits, one setup note |
 | Child spec's first task | early on the parent's task |
 | Stacked PR | row `early`, gate `pending [pass: early]` |
 | Prerequisite head moves, green | one update-branch call |
@@ -243,6 +295,7 @@ host and a compiled plan, as the existing epic tests do.
 | Prerequisite lands, branch kept | one base change |
 | Stacked PR merged by a person | row `conflict`, no landing |
 | Prerequisite PR closed unmerged | hold, notice |
+| `earlyStart` unset with `rebase`, ES9.1 passed | early claim |
 
 ## Tasks
 
@@ -298,3 +351,31 @@ host and a compiled plan, as the existing epic tests do.
           attempt opens a PR from it.
         - Only a prerequisite PR closed unmerged with no rebuild sends a
           notice.
+
+- [ ] `es-reach` Start early in more cases (**PARALLEL**)
+  - [ ] `es-wider` Start during lenses and on human landing [ES2.2, ES2.3] (§D4, §D8)
+    - A prerequisite with `missing: ["test", "avoozl/lens/adversarial"]`
+      and nothing failed gives the dependent an early claim on a
+      read-only and a writing pass.
+    - After that claim, a failed lens on the prerequisite holds the
+      dependent with one `stop`.
+    - With `landing: human` on both destinations, the dependent gets an
+      early claim on a prerequisite whose row is `human-merge`, and the
+      stacked PR's row is `early`.
+    - A failed lens or a review requesting changes on the prerequisite
+      still leaves the dependent waiting on `prerequisites`.
+    - `docs/github-workflow.md` says a pending or unrequested lens and
+      `landing: human` don't stop an early start.
+  - [ ] `es-rebase-work` Allow early start on rebase destinations
+    - [ ] `es-rebase-proof` Check a stacked rebase landing live [ES9.1] (§D2)
+      - `scripts/rebase-stack-proof.ts` runs the ES9.1 check on a scratch
+        repository named by a flag, using the PR flow of ES3 to ES5.
+      - The PR body names the scratch repository, shows the base's log
+        after each landing and answers each question in ES9.1.
+    - [ ] `es-rebase` Lift or keep the squash-only rule [ES1.2, ES9.2] (§D2, §D6, §D8)
+      - When the proof answered yes to every question, a `rebase`
+        destination defaults `earlyStart` to on, accepts
+        `earlyStart: true`, and its dependent gets an early claim.
+      - Otherwise the refusal stays, and §D2 gives the proof's result.
+      - `docs/github-workflow.md` names the methods early start applies
+        to.

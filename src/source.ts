@@ -17,6 +17,8 @@ export interface Approval {
   via: string;
   pull: number;
   at: string;
+  /** IS10.1: the spec's path at `sha`, a folder ending in `/`. Not stored. */
+  path?: string;
 }
 // Read an existing complete checkout when it contains the observed tip. A shallow CI
 // checkout needs full first-parent history. Keep the temporary object store private.
@@ -252,8 +254,11 @@ export class Source {
     p: Policy,
     tip: string,
     spec: SpecFolder,
+    unmerged?: (sha: string) => void,
   ): Approval | null {
     const expected = revision(spec);
+    // The newest commit that changed the revision without a merged PR.
+    let newest: string | undefined;
     for (const sha of this.history(tip, spec.name)) {
       const f = this.folders(sha, spec.name).get(spec.name);
       const parent = git(this.root, ["show", "-s", "--format=%P", sha])
@@ -269,17 +274,20 @@ export class Source {
           pull.sha === sha
             ? f
             : this.folders(pull.sha, spec.name).get(spec.name);
-        return landed && revision(landed) === expected
-          ? {
-              sha: pull.sha,
-              revision: expected,
-              actor: pull.merger?.login ?? "GitHub",
-              via: "merged PR",
-              pull: pull.number,
-              at: pull.at,
-            }
-          : null;
+        if (landed && revision(landed) === expected)
+          return {
+            sha: pull.sha,
+            revision: expected,
+            actor: pull.merger?.login ?? "GitHub",
+            via: "merged PR",
+            pull: pull.number,
+            at: pull.at,
+            path: landed.places?.[0] && `${this.path}/${landed.places[0]}`,
+          };
+        if (newest) unmerged?.(newest);
+        return null;
       }
+      newest ??= sha;
     }
     return null;
   }
@@ -379,10 +387,13 @@ export function loadApproved(
   return withSpecs(root, repo, p, hub, (source, tip, folders) => {
     const dir = source.root,
       plan = compile(name, [...folders.values()]),
-      approvals: Record<string, Approval | null> = {};
+      approvals: Record<string, Approval | null> = {},
+      unmerged: Record<string, string> = {};
     for (const n of plan.specs) {
       const f = folders.get(n);
-      approvals[n] = f ? source.approval(hub, repo, p, tip, f) : null;
+      approvals[n] = f
+        ? source.approval(hub, repo, p, tip, f, (sha) => (unmerged[n] = sha))
+        : null;
     }
     const manual: Record<string, Evidence> = Object.create(null),
       unticked: Record<string, { commit: string; at: string }> =
@@ -470,6 +481,6 @@ export function loadApproved(
         if (!found.length) throw Error(`Missing spec file ${path}.`);
         return found;
       });
-    return { plan, approvals, tip, manual, unticked, edits };
+    return { plan, approvals, unmerged, tip, manual, unticked, edits };
   });
 }

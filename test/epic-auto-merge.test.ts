@@ -113,6 +113,15 @@ test("BU7.2: an armed PR keeps auto-merge through GitHub's update of its branch"
   assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
 });
 
+test("BU6.2: a base that fails automatic landing's strict-check rule gets no auto-merge call, even where the rules require the gate", () => {
+  const { c, hub } = armed();
+  hub.strictBase = () => false;
+  for (let i = 0; i < 2; i++)
+    assert.equal(runPass(c, true).rows[0].phase.kind, "checks");
+  assert.deepEqual(hub.autoMerges, []);
+  assert.equal(c.ledger.read().state.tasks.design.attempt?.armed, undefined);
+});
+
 // BU8: generate (#12) and fixtures (#13) both fall behind main.
 function line(p = { ...settings, tasks: {} }) {
   const { c, hub } = setup();
@@ -152,7 +161,13 @@ const kinds = (c: Parameters<typeof runPass>[0]) =>
 test("GP9.1: Actions gets behind task PRs in landing order, including a human landing, and the driver releases its line", () => {
   const p = policy({
     ...settings,
-    repositories: { sdk: { ...settings.repositories.sdk, method: "squash" } },
+    repositories: {
+      sdk: {
+        ...settings.repositories.sdk,
+        method: "squash",
+        earlyStart: false,
+      },
+    },
     tasks: { generate: { landing: "human" } },
   });
   const { c, hub, generate, fixtures, updates } = line(p);

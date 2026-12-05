@@ -84,6 +84,9 @@ base after the prerequisite lands. From then on, requests carry no
   mapping so the next pass can recover a lost reply.
 - `lookup` finds the existing run by `run`, or by `assignment.attempt` if
   its ID has yet to reach Avoozl. Report the current wait or destination PR.
+  A run whose harness refuses `git push` commits in its worktree and
+  returns `wait: "human"` with the branch and commit in `detail`, so the
+  driver can push for it.
 - `repair` updates the existing PR and run. `feedback` carries the failed
   `head`, the `finding` and the repair `attempt` ID. Each entry in
   `feedback.sources` gives the `kind` (`check`, `review`, `conflict` or

@@ -204,6 +204,10 @@ With `--json`, the same clause appears in `diagnostics` with code
   without `coverage: required`. Without the key, the spec adds no
   diagnostic. Any value other than `required` produces a front matter
   diagnostic.
+- `chains` lists the longest prerequisite path from each task that requires
+  none, as `{ "length": 5, "tasks": ["t1", "t2", "t3", "t4", "t5"] }`.
+  Text output adds `chain: 5 tasks (t1 -> ... -> t5)` for a path over three
+  tasks. A long chain adds no diagnostic.
 
 ## Write a spec, then run it
 
