@@ -2456,14 +2456,42 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         // ES3.5, ES6.1, ES6.3: a stacked PR waits for its prerequisite's
         // landing, and no pass lands it or arms it.
-        if (a.early) {
-          row(
-            "early",
-            driver,
-            `${pull.url} targets ${a.early.branch}. It lands after ${a.early.task}'s ${a.early.url} lands on ${dest.base}.`,
-            pull.head,
-          );
-          continue;
+        const early = a.early,
+          stacked = (next?: string) =>
+            row(
+              "early",
+              driver,
+              next ??
+                `${pull.url} targets ${early!.branch}. It lands after ${early!.task}'s ${early!.url} lands on ${dest.base}.`,
+              pull.head,
+            );
+        if (early) {
+          // ES4.1, ES4.3, ES8.2: the prerequisite's branch head counts only
+          // as its own row read it.
+          const prior = rowReads.get(early.task),
+            under =
+              prior?.pull?.head === pull.baseHead ? prior?.pull : undefined,
+            lensed = (prior?.dest?.lenses ?? []).map(lensCheck),
+            failing = [...(under?.failed ?? [])].sort();
+          // ES4.3: a failed check means the prerequisite's head will change,
+          // so the PR waits for that repair, and its worker keeps building.
+          if (failing.length) {
+            stacked(
+              `${pull.url} waits for ${early.task}'s repair of ${failing.join(", ")} on ${under!.url} before taking ${early.branch}.`,
+            );
+            continue;
+          }
+          // ES4.1: the PR takes that head once every required check other
+          // than lenses passed on it.
+          if (
+            !pull.incorporated &&
+            (!under || under.missing.some((n) => !lensed.includes(n)))
+          ) {
+            stacked(
+              `${pull.url} takes ${early.branch} at ${pull.baseHead} once ${early.task}'s required checks pass on that head.`,
+            );
+            continue;
+          }
         }
         if (!pull.incorporated) {
           const base = pull.baseHead;
@@ -2512,15 +2540,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
               row(
                 "conflict",
                 driver,
-                `${pull.url} at ${pull.head} doesn't merge ${dest.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
+                `${pull.url} at ${pull.head} doesn't merge ${into.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
                 pull.head,
               );
               continue;
             }
             if (!round && canWrite) {
+              // ES4.2: a stacked PR's conflict is with the prerequisite's branch.
               const source: RepairSource = {
                 kind: "conflict",
-                name: dest.base,
+                name: into.base,
                 head: pull.head,
                 base,
                 paths: hub.conflictPaths(repository, base, pull.head),
@@ -2584,7 +2613,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             // BU7: an armed PR stays armed through GitHub's update, whose
             // only new commit merges the base; the rules hold it for checks.
             keep = !!at.armed && !pull.draft && armable();
-            mergeBase(dest, pull, at, workflow && pull.mergeable !== false);
+            // ES4.1: a stacked PR takes its prerequisite's branch.
+            mergeBase(into, pull, at, workflow && pull.mergeable !== false);
             continue;
           }
           row(
@@ -2645,6 +2675,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 }
               }
             }
+          // ES4.4: a stacked head gets its lens reviews, and holds no line.
+          if (early) {
+            stacked();
+            continue;
+          }
           // BU6, BU8: a head that waits only on checks holds its line, and
           // GitHub merges it once they pass when the rules cover the policy.
           let armed: boolean | "off" = false;
@@ -2668,6 +2703,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.head,
             pull.queueAt ?? pull.startAt ?? undefined,
           );
+          continue;
+        }
+        if (early) {
+          stacked();
           continue;
         }
         if (pull.changes || !pull.reviewed || pull.draft) {
