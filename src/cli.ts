@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { GitHub, SetupNeeded } from "./github.ts";
-import { draft, validate, type Plan } from "./plan.ts";
+import { draft, validate, type Chain, type Plan } from "./plan.ts";
 import { git, loadApproved, mergedEpics } from "./source.ts";
 import { repository } from "./policy.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
@@ -521,6 +521,12 @@ function human(value: unknown) {
         .map(
           ([spec, clauses]) =>
             `${spec}: ${clauses.length} uncovered clause${clauses.length === 1 ? "" : "s"}`,
+        ),
+      ...((p as { chains?: Chain[] }).chains ?? [])
+        .filter((c) => c.length > 3)
+        .map(
+          (c) =>
+            `chain: ${c.length} tasks (${c.tasks[0]} -> ... -> ${c.tasks.at(-1)})`,
         ),
     ].join("\n");
   }

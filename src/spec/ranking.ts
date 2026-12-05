@@ -32,7 +32,7 @@ export function unblockCounts(edges: Edge[], open: Open) {
 }
 
 // The longest chain of open tasks below each task, counting the tasks on it.
-function chainLengths(edges: Edge[], open: Open) {
+export function chainLengths(edges: Edge[], open: Open) {
   const next = successors(edges);
   const memo = new Map<string, number>(),
     depth = (id: string, path: Set<string>): number => {

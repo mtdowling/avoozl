@@ -75,6 +75,8 @@ interface TrackerSetup {
   detail: string;
   /** Gaps that leave landings unverified until someone acts. */
   warnings?: string[];
+  /** Defaults that don't apply, such as early start off without squash. */
+  notes?: string[];
   next: string;
 }
 
@@ -123,7 +125,7 @@ function inspectTracker(
       !hub.writer(checkout, login)
     )
       return access(checkout);
-    const { problems, warnings } = checkPolicy(hub, policy, login);
+    const { problems, warnings, notes } = checkPolicy(hub, policy, login);
     if (problems.length)
       return {
         state: "policy",
@@ -141,6 +143,7 @@ function inspectTracker(
       repo,
       login,
       warnings: [...warnings, ...labels.warnings],
+      notes,
       detail: `${repo} already has rules for checking and merging task PRs.${labels.labeled ? ` Added the ${policy.labels.spec} label to its spec issues.` : ""}`,
       next: `Show me the approved epics I can drive in ${repo}. If the list is empty, ask what I want to ship and help me draft a spec PR.`,
     };
@@ -196,6 +199,7 @@ export function setupText(report: SetupReport) {
     "",
     report.detail,
     ...(report.warnings ?? []).map((w) => `Warning: ${w}`),
+    ...(report.notes ?? []).map((n) => `Note: ${n}`),
     ...(report.login ? [`Signed in to GitHub as ${report.login}.`] : []),
     ...(registered.length
       ? [`Driver available in ${registered.join(" and ")}.`]

@@ -255,3 +255,46 @@ test("only coverage: required changes the diagnostics", (t) => {
     "3 facts.front Give coverage a single text value.",
   ]);
 });
+
+test("validate reports a chain over three tasks without failing", (t) => {
+  const ids = ["t1", "t2", "t3", "t4", "t5"],
+    root = checkout(t, {
+      um: [
+        ...front(),
+        "## Tasks",
+        ...ids.flatMap((id) => [`- [ ] \`${id}\` Step ${id}`, "  - Done."]),
+      ],
+    });
+  const plan = validate(root, "um");
+  assert.deepEqual(plan.diagnostics, []);
+  assert.deepEqual(plan.chains, [{ length: 5, tasks: ids }]);
+  const result = run(root, "--json");
+  assert.equal(result.status, 0);
+  assert.deepEqual(JSON.parse(result.stdout).chains, plan.chains);
+  assert.equal(run(root).stdout, "um\nchain: 5 tasks (t1 -> ... -> t5)\n");
+});
+
+test("validate reports each start's longest branch through a parallel group", (t) => {
+  const root = checkout(t, {
+    um: [
+      ...front(),
+      "## Tasks",
+      "- [ ] `g` Two starts (**PARALLEL**)",
+      "  - [ ] `a` Short",
+      "    - Done.",
+      "  - [ ] `b` Long",
+      "    - [ ] `b-1` One",
+      "      - Done.",
+      "    - [ ] `b-2` Two",
+      "      - Done.",
+      "- [ ] `end` End",
+      "  - Done.",
+    ],
+  });
+  const plan = validate(root, "um");
+  assert.deepEqual(plan.chains, [
+    { length: 2, tasks: ["a", "end"] },
+    { length: 3, tasks: ["b-1", "b-2", "end"] },
+  ]);
+  assert.equal(run(root).stdout, "um\n");
+});

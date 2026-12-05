@@ -77,7 +77,10 @@ then, so the label means only one thing.
 1. Merge the spec PR into `specsBranch` (the tracker's default branch unless
    configured). The first pass binds the assignment to the approved commit.
    GitHub's normal review and merge rules govern approval. Checkbox changes
-   preserve the approved text. A material revision needs a merged PR. A
+   preserve the approved text. A material revision needs a merged PR. When
+   a commit pushed without a PR changes approved text, each task's
+   `approval` row names that commit. Revert it to restore the approval, or
+   open a PR with the change and merge it to approve the revision. A
    task's own text is its task line, refs included, and its acceptance
    bullets, with each run of whitespace read as one space; its box is not
    part of it. A verified landing stays done after a later revision that
@@ -673,13 +676,15 @@ union-cache PR #33 (base main)       lenses passed, waits on CI
     -> #34 lands:       squash, after its own checks and lenses
 ```
 
-Set `earlyStart` to `true` on a destination, or on one task in its
-`tasks` overrides. It defaults to `false`, and a pass reads it from the
-dependent task's destination. A destination with `earlyStart` must use
-`"method": "squash"`, and the policy fails to load otherwise. The
-policy's `earlyClaims` caps the epic's claims whose PR targets a
-prerequisite's branch. It is an integer of at least 0, defaults to 2,
-and those claims also count toward `maxClaims`.
+Early start is on by default for a destination with `"method":
+"squash"`. Set `earlyStart` to `false` on the destination, or on one task
+in its `tasks` overrides, to turn it off. A pass reads it from the
+dependent task's destination. Early start doesn't apply to a `merge` or
+`rebase` destination, and `avoozl setup` notes once that it is off
+there. Setting `earlyStart` to `true` on such a destination makes the
+policy fail to load. The policy's `earlyClaims` caps the epic's claims
+whose PR targets a prerequisite's branch. It is an integer of at least 0,
+defaults to 2, and those claims also count toward `maxClaims`.
 
 ```json
 {
@@ -692,18 +697,17 @@ and those claims also count toward `maxClaims`.
         "test"
       ],
       "landing": "auto",
-      "method": "squash",
-      "earlyStart": true
+      "method": "squash"
     }
   }
 }
 ```
 
-Early start is off by default because it spends CI on every stacked head
-and again after the retarget. A repository whose CI runs only on PRs into
-`main` gets no checks on a stacked PR, so enable PR checks for every base
-first. Two early claims bound the runs lost when a prerequisite falls
-back.
+Early start spends CI on every stacked head and again after the
+retarget. A repository whose CI runs only on PRs into `main` gets no
+checks on a stacked PR, so enable PR checks for every base or set
+`earlyStart` to `false`. Two early claims bound the runs lost when a
+prerequisite falls back.
 
 ### When a task starts early
 

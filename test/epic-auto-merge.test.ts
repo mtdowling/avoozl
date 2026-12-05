@@ -161,7 +161,13 @@ const kinds = (c: Parameters<typeof runPass>[0]) =>
 test("GP9.1: Actions gets behind task PRs in landing order, including a human landing, and the driver releases its line", () => {
   const p = policy({
     ...settings,
-    repositories: { sdk: { ...settings.repositories.sdk, method: "squash" } },
+    repositories: {
+      sdk: {
+        ...settings.repositories.sdk,
+        method: "squash",
+        earlyStart: false,
+      },
+    },
     tasks: { generate: { landing: "human" } },
   });
   const { c, hub, generate, fixtures, updates } = line(p);
