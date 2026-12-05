@@ -1323,7 +1323,7 @@ test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stack
     // failed check there, so the hold stays with no update.
     const wait = (next: string) => {
       const x = row(runPass(later, true), "generate");
-      assert.equal(x.phase.kind, "prerequisites");
+      assert.equal(x.phase.kind, "early");
       assert.equal(x.phase.next, `schema landed. ${pr.url} ${next}`);
       assert.deepEqual(updates, [], `workflow ${workflow}`);
     };
@@ -1515,11 +1515,11 @@ test("ES2.5: a lost race for a claim that isn't early frees no early slot", () =
  * `updates` lists each update-branch call as `<PR> <expected head>`.
  */
 const adversarial = "avoozl/lens/adversarial";
-function following(fact: Partial<PullFact> = {}) {
+function following(fact: Partial<PullFact> = {}, repo = {}) {
   const s = stacked(
     {},
     { lenses: { adversarial: "lenses/adversarial.md" } },
-    { lenses: ["adversarial"] },
+    { lenses: ["adversarial"], ...repo },
   );
   s.hub.files.set("lenses/adversarial.md", "Break the change.\n");
   Object.assign(s.design, { head: "head-design-2", missing: [adversarial] });
@@ -1731,4 +1731,52 @@ test("ES4.3, ES4.4: a stacked head that holds the prerequisite's branch gets its
       .map((v) => [v.lens, v.pullUrl, v.head]),
     [["adversarial", pr.url, pr.head]],
   );
+});
+
+test("ES4.3, ES4.4: a stacked head behind the prerequisite's branch gets its lens review while the prerequisite's check is failed or pending, with no update", () => {
+  for (const [check, next] of [
+    [
+      { failed: ["test"] },
+      (pr: PullFact, design: PullFact) =>
+        `${pr.url} waits for design's repair of test on ${design.url} before taking ${branch("design")}.`,
+    ],
+    [
+      { missing: ["test", adversarial] },
+      (pr: PullFact) => takes(pr, "head-design-2"),
+    ],
+  ] as const) {
+    const { c, design, pr, updates } = following({
+      missing: [adversarial],
+      mergeable: false,
+    });
+    Object.assign(design, check);
+    const r = runPass(c, true),
+      x = row(r, "generate");
+    assert.equal(x.phase.kind, "early");
+    assert.equal(x.phase.next, next(pr, design));
+    assert.deepEqual(
+      r.reviews
+        .filter((v) => v.task === "generate")
+        .map((v) => [v.lens, v.pullUrl, v.head]),
+      [["adversarial", pr.url, "head-generate"]],
+    );
+    assert.deepEqual(updates, []);
+    assert.ok(!r.actions.some((a) => /conflict round/.test(a)));
+  }
+});
+
+test("ES4.1, ES4.3: the prerequisite's avoozl/gate, pending or failed, doesn't hold the update", () => {
+  for (const check of [
+    { missing: ["avoozl/gate", adversarial] },
+    { missing: [adversarial], failed: ["avoozl/gate"] },
+  ]) {
+    const { c, design, updates } = following(
+      {},
+      { checks: ["test", "avoozl/gate"] },
+    );
+    Object.assign(design, check);
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "base-update", JSON.stringify(check));
+    assert.deepEqual(updates, ["12 head-generate"]);
+  }
 });

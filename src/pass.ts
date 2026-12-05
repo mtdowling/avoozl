@@ -754,7 +754,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const prior = rowReads.get(early.task),
         under = prior?.pull?.head === p.baseHead ? prior?.pull : undefined,
         lensed = (prior?.dest?.lenses ?? []).map(lensCheck),
-        failing = [...(under?.failed ?? [])].sort();
+        // As IF4.5 and the branch updater: the gate only mirrors the row.
+        own = (names: string[]) => names.filter((n) => n !== "avoozl/gate"),
+        failing = own(under?.failed ?? []).sort();
       // ES4.3: a failed check, lenses included, means the prerequisite's
       // head will change, so the PR waits for that repair.
       if (failing.length)
@@ -763,7 +765,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // lenses passed on it.
       if (
         !p.incorporated &&
-        (!under || under.missing.some((n) => !lensed.includes(n)))
+        (!under || own(under.missing).some((n) => !lensed.includes(n)))
       )
         return `${p.url} takes ${early.branch} at ${p.baseHead} once ${early.task}'s required checks pass on that head.`;
     }
@@ -1019,7 +1021,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // its checks on the branch head the update would take.
         const waiting = at.assignment.early && follow(at.assignment.early, p);
         if (waiting) {
-          row("prerequisites", driver, `${list} landed. ${waiting}`, p.head);
+          // ES4.3: the row stays `early` while only the update waits.
+          row("early", driver, `${list} landed. ${waiting}`, p.head);
           return true;
         }
         const workflow =
@@ -2491,14 +2494,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 `${pull.url} targets ${early!.branch}. It lands after ${early!.task}'s ${early!.url} lands on ${dest.base}.`,
               pull.head,
             );
-        // ES4.3, ES4.4: a head that holds the prerequisite's branch still
-        // gets its lens reviews below, and its worker keeps building.
+        // ES4.1, ES4.3, ES4.4, §D5: while the prerequisite's head can't be
+        // taken, only the update waits. Every stacked head gets its lens
+        // reviews below, and its worker keeps building.
         const waiting = early && follow(early, pull);
-        if (waiting && !pull.incorporated) {
-          stacked(waiting);
-          continue;
-        }
-        if (!pull.incorporated) {
+        if (!pull.incorporated && !waiting) {
           const base = pull.baseHead;
           // BU2: a base that doesn't merge cleanly goes to the task's worker
           // at once, as one conflict repair per pair of PR head and base head.
