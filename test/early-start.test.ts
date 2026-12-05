@@ -263,6 +263,32 @@ test("ES2.3: a manual task waits on its prerequisite", () => {
     assert.equal(row(runPass(c, write), "sign").phase.kind, "prerequisites");
 });
 
+test("ES2.3: an authoring task on either side waits on its prerequisite", () => {
+  const design = [
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+    ],
+    write = [
+      "- [ ] `write` Write the [runtime](runtime.md) spec",
+      "  - A reviewer can read it.",
+    ];
+  for (const [lines, prior, dependent] of [
+    [[...design, ...write], "design", "write"],
+    [[...write, ...design], "write", "design"],
+  ] as const) {
+    const { c, hub } = setup(spec([...lines]));
+    assert.ok(c.plan.tasks.some((t) => t.authors?.length));
+    c.policy = early();
+    opened(c, hub, { [prior]: {} });
+    for (const write of [false, true])
+      assert.equal(
+        row(runPass(c, write), dependent).phase.kind,
+        "prerequisites",
+        dependent,
+      );
+  }
+});
+
 test("ES2.3: a paused spec, or a stopped, held or steered task on either side, leaves the dependent waiting", () => {
   const paused = waiting();
   paused.hub.tickets[0].labels.push({ name: "spec:paused" });
