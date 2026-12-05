@@ -29,7 +29,13 @@ export interface Destination {
    * method, where early start doesn't apply.
    */
   earlyStart?: boolean;
+  /**
+   * RL4.1: the most review rounds a task's worker gets. Omitted means
+   * `defaultReviewRounds`, and 0 turns the cap off.
+   */
+  reviewRounds?: number;
 }
+export const defaultReviewRounds = 3;
 export type CheckSource = { app: number } | { creator: string };
 /** GP9.2, GP9.5: the tracker's label names for spec issues and paused specs. */
 export interface Labels {
@@ -153,6 +159,7 @@ function destination(v: Record<string, unknown>): Destination {
   if (v.earlyStart && method !== "squash")
     throw Error("Set method to squash before turning on earlyStart.");
   const earlyStart = method === "squash" && v.earlyStart !== false;
+  const reviewRounds = integer(v.reviewRounds ?? defaultReviewRounds, 0);
   const publication = v.publication ?? "human";
   if (publication !== "human" && publication !== "auto")
     throw Error("Set publication to human or auto.");
@@ -210,6 +217,7 @@ function destination(v: Record<string, unknown>): Destination {
     // ES1.1: a squash destination keeps an explicit `false`, so a task
     // override or integration built from it stays off.
     ...(method === "squash" ? { earlyStart } : {}),
+    ...(reviewRounds !== defaultReviewRounds ? { reviewRounds } : {}),
   };
 }
 export function policy(input: unknown): Policy {
@@ -260,6 +268,7 @@ export function policy(input: unknown): Policy {
             "lenses",
             "landing",
             "earlyStart",
+            "reviewRounds",
           ].includes(key)
         )
           throw Error(`Unknown task policy ${key}.`);

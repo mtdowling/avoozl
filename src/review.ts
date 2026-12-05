@@ -11,7 +11,7 @@ interface OpenPull {
 }
 export type LensOutcome =
   | { start: true }
-  | { verdict: "approve" | "changes"; body: string };
+  | { verdict: "approve" | "changes" | "accept"; body: string };
 export interface LensResult {
   task: string;
   lens: string;
@@ -86,18 +86,32 @@ export function reportLens(
     return { ...base, state: "pending" };
   }
   if (!outcome.body.trim()) throw Error("Write the review in the --body file.");
+  // RL4.6: an accept overrides only a `changes` verdict already on the head.
+  if (
+    outcome.verdict === "accept" &&
+    hub
+      .list<{ context: string; state: string }>(
+        `repos/${d.repository}/commits/${head}/statuses`,
+      )
+      .find((s) => s.context === lensCheck(lens))?.state !== "failure"
+  )
+    throw Error(
+      `Lens ${lens} has no changes verdict on ${head} to accept. Accept only a failed lens at the review round cap.`,
+    );
   const review = hub.api<{ html_url: string }>(
       `repos/${d.repository}/pulls/${pull.number}/reviews`,
       "POST",
       { commit_id: head, body: outcome.body, event: "COMMENT" },
     ),
-    state = outcome.verdict === "approve" ? "success" : "failure";
+    state = outcome.verdict === "changes" ? "failure" : "success";
   status(
     state,
     review.html_url,
-    state === "success"
-      ? `Lens ${lens} approved.`
-      : `Lens ${lens} requested changes.`,
+    {
+      approve: `Lens ${lens} approved.`,
+      changes: `Lens ${lens} requested changes.`,
+      accept: `Lens ${lens} findings accepted as is.`,
+    }[outcome.verdict],
   );
   return { ...base, state, reviewUrl: review.html_url };
 }
