@@ -216,7 +216,7 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
 1. A comment a pass posts on a spec issue for a claim or a release MUST
    write a login in code style, never as an @-mention.
 2. A landed task's state MUST NOT keep the attempt's ID, session, run,
-   start, approval, authors, prerequisites, early start, existing head,
+   start, approval, authors, prerequisites, stack, existing head,
    lease commit, epic or tracker, the per-head event times, the repair
    rounds, retry count, provider wait, restart, update and conflict pairs,
    auto-merge, gate, lens acceptance, publication, stacking and rebuild
