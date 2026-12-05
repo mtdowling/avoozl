@@ -550,7 +550,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // early start with no read of the prerequisite's PR.
   const rowReads = new Map<
     string,
-    { kind: string; pull: PullFact | null; dest?: Destination }
+    {
+      kind: string;
+      pull: PullFact | null;
+      dest?: Destination;
+      /** BU3: the PR's last conflict round, when its head hasn't resolved it. */
+      unresolved?: (p: PullFact) => string | undefined;
+    }
   >();
   // IS6.1 / D4: one read of open PRs per destination base for each pass.
   const openPulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
@@ -592,7 +598,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
       observed: PullFact | null = null,
-      landsAt: Destination | undefined;
+      landsAt: Destination | undefined,
+      stuck: ((p: PullFact) => string | undefined) | undefined;
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
@@ -681,6 +688,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         kind,
         pull: observed,
         dest: landsAt,
+        unresolved: stuck,
       });
     }
     // ES2.1-ES2.4, §D1, §D4: the one unlanded prerequisite's open PR when
@@ -708,7 +716,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !p.changes &&
         p.reviewed &&
         p.mergeable !== false &&
-        !lenses.some((n) => p.missing.includes(n));
+        !lenses.some((n) => p.missing.includes(n)) &&
+        // ES2.3: a `checks` row still comes while a conflict round's head
+        // waits on CI. This reads comments only when a round was sent.
+        !fact!.unresolved?.(p);
       const allowed =
         // ES2.4: same repository and base, so the PR targets the base.
         same(from.repository, dest.repository) &&
@@ -2169,6 +2180,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             `${p.url} at ${p.head} ${why}. Conflict round for ${sent.name} at ${sent.base} on ${round.head}: ${sent.paths?.join(", ") || "no listed path"}.`
           );
         };
+        stuck = unresolvedConflict;
         // BU6: GitHub merges an up-to-date head once its required checks
         // pass, pinned to the head this pass checked. Returns whether
         // auto-merge is on, or "off" when a person turned it off on this head.

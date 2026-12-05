@@ -5,6 +5,7 @@ import { runPass, type Context } from "../src/pass.ts";
 import { policy, target } from "../src/policy.ts";
 import type { PullFact } from "../src/github.ts";
 import type { Journal } from "../src/state.ts";
+import { handoff } from "../src/handoff.ts";
 import {
   branch,
   pull,
@@ -555,5 +556,155 @@ test("ES2.1: a dependent with a stored attempt or a landing doesn't start early"
       false,
       mark,
     );
+  }
+});
+
+// Each case below builds the prerequisite's state the way the pass and
+// GitHub write it, then checks the dependent on both passes.
+const waits = (c: Context, task = "generate") => {
+  for (const write of [false, true])
+    assert.equal(
+      row(runPass(c, write), task).phase.kind,
+      "prerequisites",
+      `${task} write=${write}`,
+    );
+};
+
+test("ES2.1: a claimed prerequisite with no PR yet leaves the dependent waiting", () => {
+  const { c } = setup();
+  c.policy = early();
+  runPass(c, true);
+  waits(c);
+});
+
+test("ES2.2: a failed lens on the prerequisite's head leaves the dependent waiting", () => {
+  const { c } = waiting(
+    { lenses: { adversarial: "lenses/adversarial.md" } },
+    { missing: ["test"], failed: ["avoozl/lens/adversarial"] },
+    { lenses: ["adversarial"] },
+  );
+  waits(c);
+});
+
+test("ES2.3: a manual prerequisite leaves the dependent waiting", () => {
+  const { c } = setup(
+    spec([
+      "- [ ] `sign` Sign the mapping (**MANUAL**)",
+      "  - The owner signs it.",
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+    ]),
+  );
+  c.policy = early();
+  runPass(c, true);
+  waits(c, "design");
+});
+
+test("ES2.3: a paused epic leaves the dependent waiting", () => {
+  const { c } = waiting();
+  handoff(c, "pause");
+  waits(c);
+});
+
+test("ES2.3: a stop command on the prerequisite's PR leaves the dependent waiting", () => {
+  const { c, hub } = waiting();
+  hub.command(11, "/avoozl stop design", "alice");
+  for (const write of [true, false]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "paused");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  }
+});
+
+test("ES2.3: a steer on the prerequisite, waiting or in an open round, leaves the dependent waiting", () => {
+  const { c, hub } = waiting();
+  hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
+  // CS1.1: only a writing pass reads commands, so the claim that es-start
+  // makes on a writing pass always sees the steer. That pass sends the
+  // round, which stays open on this head for both passes after it.
+  for (const write of [true, false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "repair");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  }
+});
+
+test("ES2.3: a prerequisite whose conflict round isn't resolved leaves the dependent waiting", () => {
+  const { c, hub, design } = waiting(
+    {},
+    {
+      incorporated: false,
+      behind: true,
+      mergeable: false,
+      baseHead: "next",
+      missing: [],
+    },
+  );
+  hub.resolution = () => false;
+  hub.conflictPaths = () => ["src/default.ts"];
+  assert.equal(row(runPass(c, true), "design").phase.kind, "repair");
+  // The worker pushes a head that merges cleanly but posts no resolution.
+  Object.assign(design, {
+    head: "resolved",
+    incorporated: true,
+    behind: false,
+    mergeable: true,
+    pending: [],
+    missing: ["test"],
+  });
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "design").phase.kind, "checks");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  }
+  // Once it resolves the round, the dependent can start.
+  hub.resolution = () => true;
+  eligible(runPass(c, false), "generate", design);
+});
+
+test("ES2.3: a prerequisite held by a revision that adds an inclusion above it leaves the dependent waiting", () => {
+  const before = spec([
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+      "- [ ] `generate` Generate unions",
+      "  - The generator emits a union.",
+    ]),
+    after = spec([
+      "- [ ] `cache` Include the [cache design](cache.md)",
+      "- [ ] `design` Define union mapping",
+      "  - Review the mapping.",
+      "- [ ] `generate` Generate unions",
+      "  - The generator emits a union.",
+    ]),
+    cache = {
+      name: "cache",
+      exists: true,
+      flat: true,
+      files: {
+        "cache.md":
+          "---\nrepo: sdk\n---\n# Cache\n## Tasks\n- [ ] `cache-build` Build the cache\n  - It caches.\n",
+      },
+    };
+  const { c, hub } = setup(before);
+  c.policy = early();
+  opened(c, hub, { design: {} });
+  eligible(runPass(c, false), "generate", hub.pulls.get(branch("design"))!);
+  const later: Context = {
+    ...c,
+    plan: compile("mapping", [after, cache]),
+    approvals: {
+      mapping: {
+        ...c.approvals.mapping!,
+        sha: "revised",
+        revision: revision(after),
+      },
+      cache: { ...c.approvals.mapping!, revision: revision(cache) },
+    },
+  };
+  assert.deepEqual(later.plan.diagnostics, []);
+  for (const write of [true, false]) {
+    const r = runPass(later, write);
+    assert.equal(row(r, "design").phase.kind, "prerequisites");
+    assert.equal(row(r, "generate").phase.kind, "prerequisites");
   }
 });
