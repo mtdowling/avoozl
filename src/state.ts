@@ -106,6 +106,8 @@ export interface LensVerdict {
   state: "success" | "failure";
   reviewUrl: string;
   at: string;
+  /** BU10.4: the reviewed head a carried verdict came from. */
+  carried?: string;
 }
 export interface Attempt {
   assignment: Assignment;

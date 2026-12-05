@@ -30,6 +30,7 @@ import { migrate } from "./migrate.ts";
 import { removedNotice, removedTasks, settleRemoved } from "./removed.ts";
 import { ensureSpecLabel, specIssueBody } from "./spec-issues.ts";
 import {
+  carriedText,
   GitHubHttpError,
   SetupNeeded,
   type GitHub,
@@ -3029,7 +3030,50 @@ function advance(c: Context, write: boolean, report: Report): Report {
               if (since && minutes(since, now) < 30) continue;
               const lens = lenses.get(name)!,
                 session =
-                  attempt.host === "local" ? attempt.session : attempt.run;
+                  attempt.host === "local" ? attempt.session : attempt.run,
+                previous = c.hub.lensHistory(
+                  dest,
+                  pull.number,
+                  lens,
+                  pull.head,
+                );
+              // BU10: an approval carries over clean merges of the base, as
+              // a status on the new head, and no review starts.
+              const last = previous[0];
+              if (
+                last?.state === "success" &&
+                pull.baseHead &&
+                c.hub.sameChange(
+                  repository,
+                  pull.baseHead,
+                  last.head,
+                  pull.head,
+                  new Set(
+                    Object.values(attempt.repairs ?? {}).flatMap((r) =>
+                      (r.sources ?? []).flatMap((s) =>
+                        s.kind === "conflict" ? [s.head] : [],
+                      ),
+                    ),
+                  ),
+                )
+              ) {
+                if (canWrite) {
+                  c.hub.api(
+                    `repos/${repository}/statuses/${pull.head}`,
+                    "POST",
+                    {
+                      state: "success",
+                      context: name,
+                      target_url: last.reviewUrl,
+                      description: carriedText(last.carried ?? last.head),
+                    },
+                  );
+                  report.actions.push(
+                    `Carried ${lens} approval for ${t.id} from ${last.carried ?? last.head}`,
+                  );
+                }
+                continue;
+              }
               // RL2.5: a revised title or acceptance gets a fresh review.
               const text = hash([t.title, ...t.acceptance].join("\n"));
               const review: LensReview = {
@@ -3044,7 +3088,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 head: pull.head,
                 // LH1.5: the history stays out of the ID, so a sent request
                 // isn't sent again.
-                previous: c.hub.lensHistory(dest, pull.number, lens, pull.head),
+                previous,
                 writer: {
                   ...(attempt.actor ? { login: attempt.actor } : {}),
                   ...(session ? { session } : {}),

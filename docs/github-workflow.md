@@ -670,8 +670,10 @@ head. It waits while a required check on that head is pending, and it
 requests one update for each pair of PR head and base head. No pass
 rebases or force pushes a task branch. The row shows `base-update` until
 the new head appears. The new head needs the destination's checks, reviews
-and lenses again before it lands. A squash landing leaves the update's
-merge commit off `main`. An adopted PR with no session gets no update, and
+and lenses again before it lands. A lens approval carries to the new head
+when the update only merged the base cleanly, as
+[Review with lenses](#review-with-lenses) describes. A squash landing
+leaves the update's merge commit off `main`. An adopted PR with no session gets no update, and
 its row names the PR author.
 
 A pass updates one behind PR for each base at a time, the first in landing
@@ -1016,7 +1018,23 @@ status is 30 minutes old. Each entry has these fields.
   status time `at`. A pending status isn't listed, and a PR's first lens
   review has an empty list. A pass reads the history from the lens
   statuses on the PR's commits, writes nothing and stores nothing, and
-  the history doesn't change the entry `id`.
+  the history doesn't change the entry `id`. A carried verdict also has
+  `carried`, the head whose review it carries.
+
+A lens approval carries to a new head that only merged the base. When
+the lens's newest verdict on the PR is `success`, a writing pass compares
+both heads with the base head through GitHub's compare API. The approval
+carries when the new head keeps every commit of the reviewed head, every
+commit it adds is a merge, no conflict round started from the reviewed
+head or those merges, neither compare is cut short, and both list the same
+files with the same patches, ignoring hunk line numbers. The pass then
+posts `success` for the lens on the new head, linked to the earlier review,
+with the description `Carried from <head>: only clean base merges since.`
+naming the head that was reviewed. No review entry is returned for it, and
+it isn't a new review round. Any other new head, a `changes` verdict, or a
+compare that can't show the whole change gets a fresh review as before.
+The other required checks still run on the new head, and the lens carries
+only once they pass.
 
 ```json
 {
