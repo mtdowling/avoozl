@@ -6,6 +6,7 @@ import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import type { PullFact } from "../src/github.ts";
 import {
+  atMinute,
   branch,
   now,
   openProgress,
@@ -93,6 +94,136 @@ test("DR1.2: a selection claims and dispatches only its leaf, and a pass with no
   r = runPass(c, true);
   assert.deepEqual(tasks(r), ["fixtures", "generate"]);
   assert.equal(hub.claimComments().length, 2);
+  // A claimed leaf's assignment goes out only on a pass that selects it.
+  c.only = ["fixtures"];
+  assert.deepEqual(tasks(runPass(c, true)), ["fixtures"]);
+});
+
+test("DR1.2: an unselected leaf's open PR isn't adopted", () => {
+  const { c, hub } = setup(parallel);
+  c.policy = { ...settings, tasks: {} };
+  const p = pull("fixtures", { number: 34, author: "bob" });
+  hub.open = [
+    {
+      number: 34,
+      url: p.url,
+      repo: slug,
+      branch: p.branch,
+      head: p.head,
+      author: "bob",
+    },
+  ];
+  hub.pulls.set(p.branch, p);
+  c.only = ["generate"];
+  const r = runPass(c, true);
+  assert.equal(row(r, "fixtures").phase.next, skip("fixtures"));
+  assert.equal(c.ledger.read().state.tasks.fixtures?.attempt, undefined);
+  delete c.only;
+  runPass(c, true);
+  assert.equal(c.ledger.read().state.tasks.fixtures.attempt?.host, "adopted");
+});
+
+test("DR1.2: a resumed unselected task restarts only on a pass that selects it", () => {
+  const { c, hub } = claimed();
+  hub.command(1, "/avoozl stop generate", "alice");
+  runPass(c, true);
+  hub.command(1, "/avoozl resume generate", "alice");
+  c.only = ["fixtures"];
+  let r = runPass(c, true);
+  assert.ok(!r.actions.includes("Restarted generate"));
+  assert.ok(!r.assignments.some((a) => a.task === "generate"));
+  assert.equal(row(r, "generate").phase.next, skip("generate"));
+  c.only = ["generate"];
+  r = runPass(c, true);
+  assert.ok(r.actions.includes("Restarted generate"));
+});
+
+/** A remote worker whose calls land in `calls`, answering `state`. */
+function remote(c: Context, state: "accepted" | "not-started") {
+  const calls: string[] = [];
+  let run = 0;
+  delete c.session;
+  c.worker = {
+    call(operation, a, r) {
+      calls.push(`${operation} ${a.task}`);
+      return state === "accepted"
+        ? {
+            state,
+            id: operation === "dispatch" ? `run-${++run}` : r!,
+          }
+        : { state };
+    },
+  };
+  return calls;
+}
+
+test("DR1.2: an unselected remote task gets no lookup or retry of its dispatch", () => {
+  const { c } = setup(parallel);
+  c.policy = { ...settings, tasks: {} };
+  const calls = remote(c, "not-started");
+  runPass(c, true);
+  calls.length = 0;
+  c.only = ["fixtures"];
+  runPass(c, true);
+  assert.deepEqual(calls, ["lookup fixtures"]);
+});
+
+test("DR1.2: an unselected running remote task gets no steering round", () => {
+  const { c, hub } = setup(parallel);
+  c.policy = { ...settings, tasks: {} };
+  const calls = remote(c, "accepted");
+  runPass(c, true);
+  hub.command(1, "/avoozl steer generate\nKeep one decoder.", "bob");
+  calls.length = 0;
+  c.only = ["fixtures"];
+  runPass(c, true);
+  assert.ok(!calls.includes("repair generate"));
+  delete c.only;
+  runPass(c, true);
+  assert.ok(calls.includes("repair generate"));
+});
+
+test("DR1.2: only a selected leaf is a branch updater candidate", () => {
+  const candidates = (only?: string[]) => {
+    const { c, generate, fixtures } = claimed((c) => {
+      c.policy = policy({
+        ...settings,
+        tasks: {},
+        workflowBranchUpdates: ["sdk"],
+        repositories: {
+          sdk: { ...settings.repositories.sdk, method: "squash" },
+        },
+      });
+    });
+    for (const p of [generate, fixtures])
+      Object.assign(p, {
+        missing: [],
+        incorporated: false,
+        behind: true,
+        baseHead: "moved",
+        mergeable: true,
+        pending: [],
+      });
+    const seen: number[] = [];
+    c.only = only;
+    c.onUpdateCandidate = (u) => void seen.push(u.number);
+    runPass(c, true);
+    return [...new Set(seen)];
+  };
+  assert.deepEqual(candidates(["fixtures"]), [13]);
+  assert.deepEqual(candidates().sort(), [12, 13]);
+});
+
+test("DR1.2: a pass asks for no gate rerun on an unselected task's row", () => {
+  const { c, hub } = claimed((c, hub) => {
+    hub.gate = true;
+  });
+  hub.gates.set("head-generate", "failure");
+  hub.gates.set("head-fixtures", "pending");
+  c.only = ["fixtures"];
+  runPass(c, true);
+  runPass({ ...c, now: atMinute(c.policy.sweepMinutes) }, true);
+  assert.deepEqual(hub.dispatches, []);
 });
 
 test("DR1.1: an unknown, group or linked selector fails before the pass writes anything", () => {
@@ -255,36 +386,42 @@ test("DR1.3: a stop on an unselected remote task turns its auto-merge off and se
   assert.ok(calls.includes("stop generate"));
 });
 
-test("DR1.2: an early-eligible selection starts early and its sibling waits", () => {
-  const { c, hub } = setup();
-  c.policy = policy({
-    ...settings,
-    tasks: {},
-    repositories: {
-      sdk: {
-        ...settings.repositories.sdk,
-        method: "squash",
-        earlyStart: true,
+test("DR1.2: an early-eligible selection starts early, and its sibling waits without taking an early slot", () => {
+  for (const [selected, other] of [
+    ["generate", "fixtures"],
+    ["fixtures", "generate"],
+  ]) {
+    const { c, hub } = setup();
+    c.policy = policy({
+      ...settings,
+      tasks: {},
+      earlyClaims: 1,
+      repositories: {
+        sdk: {
+          ...settings.repositories.sdk,
+          method: "squash",
+          earlyStart: true,
+        },
       },
-    },
-  });
-  runPass(c, true);
-  const design = pull("design", { missing: ["test"] });
-  hub.pulls.set(branch("design"), design);
-  c.only = ["generate"];
-  const r = runPass(c, true);
-  assert.equal(row(r, "generate").phase.kind, "running");
-  assert.deepEqual(
-    c.ledger.read().state.tasks.generate.attempt?.assignment.early,
-    {
-      task: "design",
-      branch: branch("design"),
-      head: design.head,
-      url: design.url,
-    },
-  );
-  assert.equal(row(r, "fixtures").phase.next, skip("fixtures"));
-  assert.equal(c.ledger.read().state.tasks.fixtures?.attempt, undefined);
+    });
+    runPass(c, true);
+    const design = pull("design", { missing: ["test"] });
+    hub.pulls.set(branch("design"), design);
+    c.only = [selected];
+    const r = runPass(c, true);
+    assert.equal(row(r, selected).phase.kind, "running", selected);
+    assert.deepEqual(
+      c.ledger.read().state.tasks[selected].attempt?.assignment.early,
+      {
+        task: "design",
+        branch: branch("design"),
+        head: design.head,
+        url: design.url,
+      },
+    );
+    assert.equal(row(r, other).phase.next, skip(other));
+    assert.equal(c.ledger.read().state.tasks[other]?.attempt, undefined);
+  }
 });
 
 /** `generate` was claimed, and the progress PR #7 passes its checks. */
