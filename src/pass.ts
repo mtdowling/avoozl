@@ -2659,7 +2659,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             dest.landing !== "human" ||
             dest.method === "merge" ||
             !p.behind ||
-            // A conflict goes to BU2 and is no updater candidate.
+            // A conflict goes to BU2, or to a read that can't send a round.
+            p.mergeable === false ||
             p.draft ||
             p.changes ||
             !p.reviewed ||
@@ -3028,8 +3029,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // BU9.1-BU9.3: no update and no hold on the line; the person's merge
           // takes the head as it is.
           if (leftForMerge(pull)) {
-            // A conflict goes to BU2 above, so only an unknown answer waits,
-            // with no update and no hold on the line.
+            // A conflict is never left, so only an unknown answer waits, with
+            // no update and no hold on the line.
             if (pull.mergeable === null)
               row(
                 "base-update",

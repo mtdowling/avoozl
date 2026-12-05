@@ -356,6 +356,20 @@ test("BU9.1: an authoring task's PR waits for its sign-off before it is left for
   assert.equal(runPass(c, true).rows[0].phase.kind, "human-merge");
 });
 
+test("BU9.5: a read that can't send a conflict round, such as the gate's, never leaves a conflicting PR for the merge", () => {
+  const { c, hub } = green(human());
+  hub.strict = false;
+  const pr = hub.pulls.get(branch("design"))!;
+  Object.assign(pr, behind("design"));
+  assert.equal(runPass(c, true).rows[0].phase.kind, "human-merge");
+  // The base moves into a conflict, and the gate reads before the owner.
+  pr.mergeable = false;
+  const read = { ...c, session: undefined, worker: undefined };
+  assert.notEqual(runPass(read, false).rows[0].phase.kind, "human-merge");
+  const [v] = new Evaluation(gate(c)).run([11]);
+  assert.notEqual(v.state, "success");
+});
+
 test("BU9.3, §D7: the gate posts success on the behind head, and a person's merge of it verifies with base unmet", () => {
   const { c, hub } = green(human());
   hub.strict = false;
