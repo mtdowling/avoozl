@@ -118,11 +118,12 @@ export interface Attempt {
   publishRequests?: Record<string, string>;
   published?: { number: number; repo: string; branch: string; head: string };
   /**
-   * ES5.1: the landed prerequisite's branch an early task's PR may still
-   * target, kept until a PR targets the destination base, and when a pass
-   * asked GitHub to move it there (ES8.3).
+   * ES5.1: the landed prerequisite, with its branch and PR URL, whose
+   * branch an early task's PR may still target. It stays until a PR targets
+   * the destination base, and `moved` says when a pass asked GitHub to move
+   * it there (ES8.3).
    */
-  stacked?: { branch: string; moved?: string };
+  stacked?: { task: string; branch: string; url: string; moved?: string };
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;

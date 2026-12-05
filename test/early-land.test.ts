@@ -56,8 +56,10 @@ function byBase(hub: GateForge, forks = new Map<number, string>()) {
     observe = hub.observe.bind(hub),
     baseOf = (p: PullFact) => hub.bases.get(p.number) ?? "main";
   hub.observe = ((...args: Parameters<Forge["observe"]>) => {
-    const [d, b, , binding] = args,
+    const [d, b, , binding, from = d.repository] = args,
       p = hub.pulls.get(b);
+    // An unbound read lists PRs by head repository, so a fork's is missed.
+    if (p && !binding && (forks.get(p.number) ?? slug) !== from) return null;
     if (p && baseOf(p) !== d.base) {
       if (binding) throw Error("PR destination changed during observation.");
       return null;
@@ -262,7 +264,11 @@ test("ES5.1, ES5.4: a stacked PR opened after the prerequisite lands still moves
   }
   assert.equal(earlyOf(c), undefined);
   // With no PR yet, the watch stays, so a later PR is still found.
-  assert.deepEqual(stackedOf(c), { branch: branch("design") });
+  assert.deepEqual(stackedOf(c), {
+    task: "design",
+    branch: branch("design"),
+    url: design.url,
+  });
   // The worker opens #12 into design's kept branch.
   hub.pulls.set(branch("generate"), pr);
   const r = runPass(c, true);
@@ -294,55 +300,97 @@ test("ES5.3: a PR opened into main after the prerequisite lands and merged betwe
   assert.equal(c.ledger.read().state.tasks.generate?.finished?.head, pr.head);
 });
 
-test("ES5.1: a remote host's stacked PR from a fork is read from the fork and moves to main", () => {
-  const { c } = setup(),
-    hub = new GateForge(),
-    fork = "fork/sdk",
-    named = { url: false };
-  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
-  c.policy = early();
-  delete c.session;
-  c.worker = {
-    call: (op, a) => ({
-      state: "accepted",
-      id: `run-${a.task}`,
-      ...(op === "lookup" && a.task === "generate" && named.url
-        ? { pullUrl: `https://github.com/${slug}/pull/12` }
-        : {}),
-    }),
-  };
-  const { design, pr, calls, forks } = stack(c, hub, false);
-  // The host publishes #12 from its fork, so only the URL it names binds.
-  forks.set(12, fork);
-  hub.published = () => ({
-    number: 12,
-    repo: fork,
-    branch: branch("generate"),
-    head: pr.head,
-  });
-  const aware = hub.observe.bind(hub);
-  hub.observe = ((...args: Parameters<Forge["observe"]>) =>
-    args[1] === branch("generate") && !args[3]
-      ? null
-      : aware(...args)) as Forge["observe"];
-  hub.pulls.set(branch("generate"), pr);
-  hub.commits.set(pr.head, {
-    sha: pr.head,
-    tree: { sha: "tree" },
-    parents: [{ sha: design.head }],
-    message: "work",
-  });
-  named.url = true;
-  assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
-  assert.equal(
-    c.ledger.read().state.tasks.generate?.attempt?.published?.repo,
-    fork,
-  );
-  lands(design, pr);
-  runPass(c, true);
-  assert.deepEqual(moves(calls), ["move #12 to main"]);
-  assert.equal(earlyOf(c), undefined);
-  assert.equal(stackedOf(c), undefined);
+test("ES6.2: a stacked PR merged into the prerequisite's branch stays a conflict after the prerequisite lands", () => {
+  for (const seen of [true, false]) {
+    const { c, design, pr, calls } = stacked();
+    // A person merges #12 into design's kept branch.
+    Object.assign(pr, {
+      merged: now,
+      open: false,
+      contained: true,
+      commit: "landed-head-generate",
+    });
+    const text = `${pr.url} merged into ${branch("design")}, not main. Reconcile it with design's ${design.url}.`;
+    if (seen) assert.equal(row(runPass(c, true), "generate").phase.next, text);
+    lands(design, pr);
+    for (const write of [true, false, true]) {
+      const r = runPass(c, write),
+        x = row(r, "generate");
+      assert.equal(x.phase.kind, "conflict", `seen ${seen} write ${write}`);
+      assert.equal(x.phase.next, text);
+      assert.equal(x.notice, "conflict");
+      assert.equal(x.pullUrl, pr.url);
+      assert.ok(!r.assignments.some((a) => a.task === "generate"));
+      assert.ok(!r.actions.includes(`Verified ${pr.url}`));
+    }
+    assert.deepEqual(moves(calls), []);
+    assert.equal(c.ledger.read().state.tasks.generate?.finished, undefined);
+  }
+});
+
+test("ES5.1, ES6.2: a remote host's stacked PR from a fork is read from the fork, and moves to main or stays a conflict", () => {
+  for (const merged of [false, true]) {
+    const { c } = setup(),
+      hub = new GateForge(),
+      fork = "fork/sdk",
+      named = { url: false };
+    Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+    c.policy = early();
+    delete c.session;
+    c.worker = {
+      call: (op, a) => ({
+        state: "accepted",
+        id: `run-${a.task}`,
+        ...(op === "lookup" && a.task === "generate" && named.url
+          ? { pullUrl: `https://github.com/${slug}/pull/12` }
+          : {}),
+      }),
+    };
+    const { design, pr, calls, forks } = stack(c, hub, false);
+    // The host publishes #12 from its fork, so only the URL it names binds.
+    forks.set(12, fork);
+    hub.published = () => ({
+      number: 12,
+      repo: fork,
+      branch: branch("generate"),
+      head: pr.head,
+    });
+    hub.pulls.set(branch("generate"), pr);
+    hub.commits.set(pr.head, {
+      sha: pr.head,
+      tree: { sha: "tree" },
+      parents: [{ sha: design.head }],
+      message: "work",
+    });
+    named.url = true;
+    assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
+    assert.equal(
+      c.ledger.read().state.tasks.generate?.attempt?.published?.repo,
+      fork,
+    );
+    // A person merges #12 into design's kept branch.
+    if (merged)
+      Object.assign(pr, {
+        merged: now,
+        open: false,
+        contained: true,
+        commit: "landed-head-generate",
+      });
+    lands(design, pr);
+    const x = row(runPass(c, true), "generate");
+    if (merged) {
+      assert.equal(x.phase.kind, "conflict");
+      assert.equal(
+        x.phase.next,
+        `${pr.url} merged into ${branch("design")}, not main. Reconcile it with design's ${design.url}.`,
+      );
+      assert.deepEqual(moves(calls), []);
+    } else {
+      assert.deepEqual(moves(calls), ["move #12 to main"]);
+      assert.equal(stackedOf(c), undefined);
+    }
+    assert.equal(earlyOf(c), undefined);
+  }
 });
 
 test("ES5.1: after the prerequisite lands, a remote host's calls for a task with no PR yet carry no early record", () => {

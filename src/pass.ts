@@ -1961,11 +1961,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // and a writing pass moves it when the branch stays.
       const e = a.early;
       if (e && (done.has(e.task) || !t.requires.includes(e.task))) {
-        attempt.stacked = { branch: e.branch };
+        attempt.stacked = { task: e.task, branch: e.branch, url: e.url };
         delete a.early;
         // ES5.4: the claim stops counting toward `earlyClaims`.
         early--;
       }
+      // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
+      // landing, and a person must reconcile the two PRs.
+      const mergedOn = (
+        p: PullFact,
+        on: { task: string; branch: string; url: string },
+      ) =>
+        `${p.url} merged into ${on.branch}, not ${dest.base}. Reconcile it with ${on.task}'s ${on.url}.`;
       const watch = attempt.stacked;
       if (watch) {
         const open = hub.openPull(
@@ -2014,6 +2021,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // With no PR yet, the watch stays, so a PR opened later into the
         // kept branch still moves.
         if (open) delete attempt.stacked;
+        else {
+          // ES6.2: so is one merged there before or after the prerequisite
+          // landed. It holds no open PR, so only this read finds it.
+          const gone = hub.observe(
+            { ...dest, base: watch.branch },
+            a.branch,
+            a.start,
+            undefined,
+            attempt.published?.repo,
+          );
+          if (gone?.merged) {
+            pullUrl = gone.url;
+            row("conflict", driver, mergedOn(gone, watch), gone.head);
+            continue;
+          }
+        }
       }
       // ES3.3, ES3.4: a stacked PR is bound by its head branch and its base,
       // the prerequisite's branch.
@@ -2240,15 +2263,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
-      // landing, and a person must reconcile the two PRs.
       if (a.early && pull?.merged) {
-        row(
-          "conflict",
-          driver,
-          `${pull.url} merged into ${a.early.branch}, not ${dest.base}. Reconcile it with ${a.early.task}'s ${a.early.url}.`,
-          pull.head,
-        );
+        row("conflict", driver, mergedOn(pull, a.early), pull.head);
         continue;
       }
       if (pull?.merged) {

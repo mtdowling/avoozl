@@ -126,7 +126,7 @@ export const taskShape: Shape = {
     providerWait: "id",
     publishRequests: any("time"),
     published: { number: "number", repo: "id", branch: "id", head: "id" },
-    stacked: { branch: "id", moved: "time" },
+    stacked: { task: "id", branch: "id", url: "url", moved: "time" },
     retries: "number",
     repairs: any(repair),
     repair,
