@@ -39,8 +39,10 @@ defaults to `merge`. Choose one the repository's merge settings allow.
 [Review with lenses](#review-with-lenses).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
-`reviewRoles` and `landing` by task ID. The SDK example requires a human
-merge for the design and permits automatic implementation merges. See the
+`reviewRoles`, `landing` and `earlyStart` by task ID. `earlyStart` lets
+a task [start early](#start-a-task-early) on its prerequisite's PR. The
+SDK example requires a human merge for the design and permits automatic
+implementation merges. See the
 [example policy](../pilot/.github/avoozl-toolkit.json).
 
 For a private tracker with a public destination, set `shareTaskText` on
@@ -319,11 +321,12 @@ replies once.
 
 ## Hold a task that gains a prerequisite
 
-A pass assigns a task only once every prerequisite has a verified landing.
-A merged spec revision can later give a claimed task a new prerequisite,
-for example by adding an inclusion above it, or reopen the landing of one
-it already had. Avoozl then holds the task: it stops the worker, keeps its
-work on the task branch and holds its PR until the new prerequisites land.
+A pass assigns a task only once every prerequisite has a verified landing,
+unless the task [starts early](#start-a-task-early). A merged spec
+revision can later give a claimed task a new prerequisite, for example by
+adding an inclusion above it, or reopen the landing of one it already had.
+Avoozl then holds the task: it stops the worker, keeps its work on the
+task branch and holds its PR until the new prerequisites land.
 
 ```markdown
 - [ ] `union-build` Build and test the mapping
@@ -340,8 +343,11 @@ held, and the child spec's tasks are its waiting tasks.
   landing, and a prerequisite in the approved plan with no verified
   landing. Every pass derives this from the plan and the stored landings,
   so the gate's pass on the push that merges the revision already sees
-  it. A writing pass records the waiting task IDs and the hold's start
-  time in the task's state comment.
+  it. A task with an `early` record isn't held for the prerequisite it
+  [started early](#start-a-task-early) on. It is held only on the
+  fallbacks in [Hold an early task](#hold-an-early-task), or for another
+  prerequisite with no verified landing. A writing pass records the
+  waiting task IDs and the hold's start time in the task's state comment.
 - A writing pass that controls the attempt sends a running worker one stop
   request per hold: a `stop` operation with `reason` set to
   `prerequisite` for an [external runner](external-runner.md), or a line
@@ -364,13 +370,13 @@ held, and the child spec's tasks are its waiting tasks.
   those above the inclusion and beside it in a `(**PARALLEL**)` group,
   keep running and landing.
 
-A hold ends once every waiting task has a verified landing and the held
-attempt no longer works: `lookup` reports that its run ended its turn or
-is gone, or the laptop session that owns it dropped the attempt. Until
-then the row stays `prerequisites` and says it waits for the worker to
-stop. The next writing pass then posts a release comment with reason
-`held` and claims the next generation. A `held` release counts from any
-writer.
+A hold ends once every waiting task has a verified landing, or an early
+task's prerequisite is eligible again, and the held attempt no longer
+works: `lookup` reports that its run ended its turn or is gone, or the
+laptop session that owns it dropped the attempt. Until then the row stays
+`prerequisites` and says it waits for the worker to stop. The next writing
+pass then posts a release comment with reason `held` and claims the next
+generation. A `held` release counts from any writer.
 
 The new assignment keeps the task's branch, its open PR and the old
 `start`, sets `existingHead` to the branch head and lists the verified
@@ -650,6 +656,155 @@ A pass shows a `conflict` row and sends a notice in these cases.
 The row names the PR, its head, the base head and the paths, and asks the
 owner to choose a resolution or push a new head. No pass sends another
 round for that PR until its head or the base head changes.
+
+## Start a task early
+
+With early start on, a pass can claim a task whose one unlanded
+prerequisite has passed its reviews and lenses and waits only on CI, the
+gate, a branch update or auto-merge. The task's worker builds on the
+prerequisite's PR, and the task lands only after the prerequisite is on
+the destination base.
+
+```text
+union-cache PR #33 (base main)       lenses passed, waits on CI
+  union-fixtures PR #34 (base avoozl/union-mapping/union-cache)
+    -> #33 head moves:  merge it into #34's branch
+    -> #33 lands:       #34's base becomes main, main merges into #34
+    -> #34 lands:       squash, after its own checks and lenses
+```
+
+Set `earlyStart` to `true` on a destination, or on one task in its
+`tasks` overrides. It defaults to `false`, and a pass reads it from the
+dependent task's destination. A destination with `earlyStart` must use
+`"method": "squash"`, and the policy fails to load otherwise. The
+policy's `earlyClaims` caps the epic's claims whose PR targets a
+prerequisite's branch. It is an integer of at least 0, defaults to 2,
+and those claims also count toward `maxClaims`.
+
+```json
+{
+  "earlyClaims": 2,
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "landing": "auto",
+      "method": "squash",
+      "earlyStart": true
+    }
+  }
+}
+```
+
+Early start is off by default because it spends CI on every stacked head
+and again after the retarget. A repository whose CI runs only on PRs into
+`main` gets no checks on a stacked PR, so enable PR checks for every base
+first. Two early claims bound the runs lost when a prerequisite falls
+back.
+
+### When a task starts early
+
+A task can start early only when all of these hold.
+
+- `earlyStart` is on for the task, exactly one of its prerequisites lacks
+  a verified landing, and that prerequisite's current claim has an open
+  PR into the same repository and base. This covers every prerequisite
+  in the approved plan, including those an inclusion adds to a child
+  spec's first tasks and from its last tasks.
+- The prerequisite's PR targets its destination base, so no task starts
+  early on a task that started early. A PR has one base, and a stack two
+  deep would retarget twice.
+- The PR's head is ready. It isn't a draft, has no review requesting
+  changes, has the destination's `reviews`, and every lens and every
+  finished required check passes on it. GitHub reports no conflict, and
+  the prerequisite's row is `checks`, `base-update`, `queued` or
+  `landing`.
+- Neither task is manual or an authoring task, neither destination has
+  `landing: human`, and the epic, both specs and their parents are
+  unpaused. Neither task is stopped or held, and the prerequisite has no
+  waiting steer, open steering round or conflict round.
+- The epic has fewer early claims than `earlyClaims`. Otherwise the task
+  waits for the next pass.
+
+A read-only pass reaches the same answer as a writing pass. A pass
+checks these conditions once, at the claim. After that only the
+fallbacks in [Hold an early task](#hold-an-early-task) stop the task.
+
+### Build on the stacked PR
+
+A writing pass claims the task under the usual claim rules, with the
+prerequisite PR's head as `start`, and creates the task branch at that
+head. The assignment's `early` field names the prerequisite's task ID,
+branch, head and PR URL, and `prerequisites` lists the verified landings
+of the other prerequisites. The worker opens its PR into the
+prerequisite's branch, so the PR shows only the task's own commits.
+
+A pass binds that PR by its head branch and base and reads its checks and
+lenses on its head, as for any task PR. The task's row is `early` and
+names the prerequisite's PR. The gate posts `pending` on the PR's head
+with the tag `[pass: early]`. No pass lands a stacked PR or turns on its
+auto-merge, and a writing pass turns off auto-merge a person turned on. A
+stacked PR merged into the prerequisite's branch doesn't count as a
+landing. Its row is `conflict`, names both PRs and sends a notice.
+
+When the prerequisite's head moves and every required check other than
+lenses passes on it, a pass merges it into the stacked PR's branch with
+the [base update](#update-a-pr-behind-its-base), once for each pair of
+heads. A conflict goes through the same conflict round. While a required
+check on the prerequisite's head has failed, the pass leaves the stacked
+PR and its worker alone, and the row says it waits for the
+prerequisite's repair. Lens reviews run on each stacked head against the
+PR's diff with the prerequisite's branch.
+
+### Retarget and land
+
+Once the prerequisite has a verified landing, or is no longer a
+prerequisite of the task, the stacked PR moves to the destination base.
+
+- With the repository's automatic branch deletion on, GitHub deletes the
+  prerequisite's branch after its merge and changes the base of each open
+  PR that used it to the merged PR's base
+  ([Deleting a branch](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-and-deleting-branches-within-your-repository#deleting-a-branch)).
+- When the branch stays, a writing pass changes the PR's base to the
+  destination base, once per PR.
+
+The next pass then merges the base into the branch with the
+[base update](#update-a-pr-behind-its-base). The prerequisite landed as
+one squash commit whose tree is its last head, and the task branch holds
+that head's commits, so the merge makes the same changes on both sides
+and merges cleanly. From then on the task follows the usual landing
+rules. Its checks, reviews and lenses run again on the new head, with
+earlier lens verdicts carried forward, and it lands as its own squash
+commit. A `merge` destination would bring the prerequisite's original
+commits to `main` beside its squash, which is why early start needs
+`squash`. The task's `early` record ends once its PR targets the
+destination base, and the claim stops counting toward `earlyClaims`.
+
+### Hold an early task
+
+A pass [holds](#hold-a-task-that-gains-a-prerequisite) the early task when
+its prerequisite falls back:
+
+- the prerequisite's PR gets a review requesting changes or a failed lens,
+- the prerequisite gets a waiting steer, a stop command or a pause,
+- its PR closes unmerged or its claim is released,
+- or its task is reopened or held.
+
+A failed check isn't a fallback, because it usually means a small fix.
+The hold keeps the task's claim, branch, commits and PR. A running
+worker gets one stop request with `reason` `prerequisite` and the
+prerequisite's ID. The hold ends once the worker has stopped and the
+prerequisite is eligible again or has a verified landing. The new claim
+keeps the branch and PR.
+
+Deleting the prerequisite's branch before its PR merged makes GitHub
+close the stacked PR. Its branch stays, and the next attempt opens a PR
+from the same branch. A hold sends a notice only when a person must act:
+the prerequisite's PR closed unmerged with no rebuild open, or a stacked
+PR merged into the prerequisite's branch.
 
 ## Integrate from a shadow repository
 
