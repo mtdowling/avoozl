@@ -45,7 +45,7 @@ claim unrelated ready tasks.
 
 ## Tasks
 
-- [ ] `advance-scope` Limit advance actions to selected leaves [DR1]
+- [x] `advance-scope` Limit advance actions to selected leaves [DR1]
   - A fixture with two independent ready leaves claims and dispatches only
     the selected leaf. A blocked selection names its dependency, and
     an unknown selector leaves the tracker and branches untouched.
