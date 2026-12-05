@@ -177,6 +177,12 @@ function conflictBrief(s: RepairSource, branch: string) {
 // reads the input on GitHub.
 const steerLine = (s: RepairSource) =>
   `Steering from ${s.name} at ${s.head} (${s.url}): push a change for it, or reply on that comment's thread saying why you made none`;
+/** CS6.1: an attempt's last round that carries a steer. */
+const lastSteer = (at?: Attempt) =>
+  Object.values(at?.repairs ?? {})
+    .filter((r) => r.sources?.some((s) => s.kind === "comment"))
+    .sort((x, y) => x.at.localeCompare(y.at))
+    .at(-1);
 // BU1.1-BU1.4: GitHub merges the base into a clean branch, once per pair of
 // heads, after pending required checks finish. Returns the row's next step.
 function updateBase(
@@ -622,7 +628,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
     const untick = !t.manual && !t.checked ? c.unticked?.[t.id] : undefined;
     let attempt = rec.attempt,
       // ES3.1: the PR a writing pass claims this task early on.
-      startOn: PullFact | undefined;
+      startOn: PullFact | undefined,
+      // ES7.3: the early record a claim after a hold keeps, while its
+      // stacked PR still targets the landed prerequisite's branch.
+      carried: Assignment["early"],
+      // ES7.5: a notice the row sends when a person must act.
+      warn: string | undefined;
     const writes = t.writes?.map((w) => `${policy.specsPath}/${w}`);
     // IS3.2: a stored assignment holds no task text, so the pass refills it
     // from the approved plan.
@@ -702,8 +713,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // ES2.1-ES2.4, §D1, §D4: the one unlanded prerequisite's open PR when
     // this task may start on it, checked once, before any claim. A read-only
     // pass reads the same rows and records, so it reaches the same answer.
-    function earlyOn(dest: Destination) {
-      if (!dest.earlyStart || waits.length !== 1 || attempt || rec.finished)
+    // ES7.3: with `resume`, it asks the same of a held claim's prerequisite.
+    function earlyOn(dest: Destination, resume = false) {
+      if (
+        !dest.earlyStart ||
+        waits.length !== 1 ||
+        (attempt && !resume) ||
+        rec.finished
+      )
         return;
       const id = waits[0],
         prior = byId.get(id)!,
@@ -743,10 +760,50 @@ function advance(c: Context, write: boolean, report: Report): Report {
           const i = specIssues.get(n);
           return !!i && active(i);
         }) &&
-        quiet(rec) &&
+        quiet(resume ? { ...rec, held: undefined } : rec) &&
         // A held prerequisite's base update still shows `base-update`.
         quiet(state.tasks[id]);
       return ready && allowed ? p : undefined;
+    }
+    // ES7.1, §D4: why the prerequisite an early claim started on fell back,
+    // from its own row and state on this pass. A failed required check alone
+    // doesn't count, so a small fix leaves this task building.
+    function fellBack(e: NonNullable<Assignment["early"]>) {
+      const r = state.tasks[e.task],
+        fact = rowReads.get(e.task),
+        p = fact?.pull,
+        round = lastSteer(r?.attempt),
+        lenses = (fact?.dest?.lenses ?? []).map(lensCheck);
+      // A release, which a reopen also makes, ends or replaces its claim.
+      if (
+        !r?.attempt ||
+        r.attempt.claim !== read.state.tasks[e.task]?.attempt?.claim ||
+        (r.attempt.claim &&
+          !holds(hub, repo, r.attempt.assignment, r.attempt.claim))
+      )
+        return { why: "its claim was released" };
+      if (r.held && !r.held.ended) return { why: "it is held" };
+      if (r.stopped) return { why: `${r.stopped.url} stopped it` };
+      if (
+        state.paused ||
+        !authority(byId.get(e.task)!.spec).every((n) => {
+          const i = specIssues.get(n);
+          return !!i && active(i);
+        })
+      )
+        return { why: "it is paused" };
+      if (
+        r.steers?.length ||
+        (round && !round.closed && round.head === p?.head)
+      )
+        return { why: "a steer waits for it" };
+      if (p && p.url !== e.url) return { why: `${p.url} rebuilds it` };
+      // ES7.5: only a closed PR with no rebuild needs a person.
+      if (p && !p.open && !p.merged)
+        return { why: "it closed unmerged", notice: true };
+      if (p?.changes) return { why: "a review requests changes" };
+      const failed = lenses.find((n) => p?.failed.includes(n));
+      if (failed) return { why: `${failed} failed` };
     }
     // ES4.1, ES4.3, ES8.2: why stacked PR `p` can't take its prerequisite's
     // branch head yet, which counts only as the prerequisite's row read it.
@@ -820,7 +877,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           head,
           observed,
         ),
-        notice = alarm(p, now, policy);
+        notice = warn ?? alarm(p, now, policy);
       note(kind);
       report.rows.push({
         task: t.id,
@@ -894,11 +951,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // IF1-IF3, §D1, §D3: a claimed task that gained a prerequisite with no
     // verified landing keeps its claim, branch and PR. Its running worker
     // gets one stop request, and its PR waits on a pending gate.
-    function park(dest: Destination) {
+    function park(dest: Destination, fell?: ReturnType<typeof fellBack>) {
       const at = attempt!,
         a = at.assignment,
-        // ES3.1: an early task isn't held for the prerequisite it started on.
-        holding = waits.filter((id) => id !== a.early?.task),
+        // ES3.1, ES7.1: an early task is held for the prerequisite it started
+        // on only once that prerequisite fell back.
+        holding = waits.filter((id) => id !== a.early?.task || fell),
+        others = holding.filter((id) => id !== a.early?.task),
         list = holding.join(", ");
       // IF6.2: the held task's one PR read. BU7 below turns its auto-merge off.
       observed = hub.observe(
@@ -962,10 +1021,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 (rec.held?.sent
                   ? `Asked its run to commit, push to ${a.branch} and stop.`
                   : ""));
+      const e = a.early;
+      // ES7.5: a closed prerequisite PR with no rebuild waits on a person.
+      warn = fell?.notice ? "prerequisite closed" : undefined;
       row(
         "prerequisites",
         driver,
-        [`Waits for verified landings of ${list}.`, told]
+        [
+          others.length &&
+            `Waits for verified landings of ${others.join(", ")}.`,
+          fell &&
+            e &&
+            `${e.task}'s ${e.url} fell back: ${fell.why}. Waits for ${e.task} to land or be ready again.`,
+          fell?.notice && `Reopen or rebuild ${e?.url}, or release ${t.id}.`,
+          told,
+        ]
           .filter(Boolean)
           .join(" "),
         observed?.open ? observed.head : undefined,
@@ -977,13 +1047,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // task's row is done for this pass.
     function unpark(dest: Destination, specIssue: number, p: PullFact | null) {
       const at = attempt!,
-        list = rec.held!.tasks.join(", "),
+        // ES7.3: a prerequisite an early claim started on may end the hold
+        // before it lands.
+        list = rec
+          .held!.tasks.map((id) =>
+            done.has(id) ? `${id} landed` : `${id} is ready again`,
+          )
+          .join(", "),
         site = { specIssue, task: t.id, issue: rec.issue },
         current = claimsOn(hub, repo, site).current,
         head = p?.open ? p.head : undefined;
       // A newer claim is checked below like any other.
       if (!current || current.id !== at.claim) return false;
       observed = p;
+      // ES7.3: until the prerequisite this claim started on lands, the hold
+      // ends only once it can carry an early start again.
+      const back = waits.length ? earlyOn(dest, true) : undefined,
+        ready = !waits.length || !!back,
+        unready = () => {
+          row(
+            "prerequisites",
+            driver,
+            `Waits for ${waits[0]} to land or be ready again.`,
+            head,
+          );
+          return true;
+        };
       // IF4.1, IF4.3: a `held` release from any writer ends the hold. So
       // does a run that ended its turn or is gone, or the laptop session that
       // owns the attempt passing again after it was told to stop.
@@ -996,11 +1085,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             ? owns(c, at)
             : reply?.state === "not-started" || reply?.wait === "human");
       if (!stopped || !canWrite) {
+        if (!ready) return unready();
         // IF4.2: the gate stays pending while the worker still works.
         row(
           "prerequisites",
           driver,
-          `${list} landed. ${stopped ? "Claim the task again on a writing pass." : "Waits for its worker to stop."}`,
+          `${list}. ${stopped ? "Claim the task again on a writing pass." : "Waits for its worker to stop."}`,
           head,
         );
         return true;
@@ -1019,12 +1109,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // holds no line on the destination base.
         // ES4.1, ES4.3: the hold stays until the prerequisite's row passed
         // its checks on the branch head the update would take.
+        // ES7.3: a hold on the prerequisite it started on waits for that
+        // prerequisite to be ready again; only a hold on others shows it.
+        if (!ready && rec.held!.tasks.some((id) => !done.has(id)))
+          return unready();
         const waiting = at.assignment.early && follow(at.assignment.early, p);
         if (waiting) {
           // ES4.3: the row stays `early` while only the update waits.
-          row("early", driver, `${list} landed. ${waiting}`, p.head);
+          row("early", driver, `${list}. ${waiting}`, p.head);
           return true;
         }
+        if (!ready) return unready();
         const workflow =
             !at.assignment.early &&
             workflowUpdates(policy, dest, at.published?.repo),
@@ -1034,11 +1129,48 @@ function advance(c: Context, write: boolean, report: Report): Report {
         mergeBase(pullInto(dest, at.assignment), p, at, workflow);
         return true;
       }
+      if (!ready) return unready();
       authorized();
+      // ES7.3, ES7.4, ES8.3: the next claim keeps the stacked PR. An open one
+      // moves, once, onto a rebuild's branch. One GitHub closed when its base
+      // branch went is reopened once that branch and its PR are back.
+      const e = at.assignment.early,
+        edit =
+          back && e && p
+            ? p.open && back.branch !== e.branch
+              ? { base: back.branch }
+              : !p.open &&
+                  back.branch === e.branch &&
+                  // A person's close stays closed, as with no hold.
+                  hub.baseClosed(dest.repository, p.number, e.branch)
+                ? { state: "open" }
+                : undefined
+            : undefined;
+      if (edit)
+        try {
+          hub.api(`repos/${dest.repository}/pulls/${p!.number}`, "PATCH", edit);
+          report.actions.push(
+            "base" in edit
+              ? `Moved ${p!.url} onto ${back!.branch}`
+              : `Reopened ${p!.url}`,
+          );
+        } catch (err) {
+          if (!(err instanceof GitHubHttpError)) throw err;
+          report.actions.push(
+            `GitHub refused to edit ${p!.url}: ${err.message}`,
+          );
+        }
       if (!current.released) releaseClaim(hub, repo, site, current, "held");
-      report.actions.push(`Released ${t.id} after ${list} landed`);
+      report.actions.push(`Released ${t.id} after ${list}`);
+      // ES7.3: once the prerequisite landed, the next claim keeps the open
+      // stacked PR it still targets. A closed one leaves its branch, and the
+      // next attempt opens a PR from it.
+      // shortcut: a claim the caps put off to a later pass carries nothing,
+      // so its worker opens a PR into the base; keep the record in the state
+      // if that happens.
+      if (!waits.length && p?.open) carried = at.assignment.early;
       // ES2.5: the released claim no longer counts as early.
-      if (at.assignment.early) early--;
+      if (at.assignment.early && !carried) early--;
       // An adopted PR is adopted again for its author below.
       if (at.host === "adopted") delete rec.held;
       else rec.held!.ended = now;
@@ -1239,10 +1371,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // ES3.1, ES3.4: an early claim goes on, past the prerequisite it
       // started on, to its stacked PR below.
-      if (waits.some((id) => id !== attempt?.assignment.early?.task)) {
+      // ES7.1: until that prerequisite falls back.
+      const on = attempt?.assignment.early;
+      let fell = on && waits.includes(on.task) ? fellBack(on) : undefined;
+      // ES7.3: a held task whose prerequisite can carry an early start
+      // again, on a rebuild too, ends its hold below. Every other fall back
+      // leaves that prerequisite unable to.
+      if (rec.held && earlyOn(dest, true)) fell = undefined;
+      if (waits.some((id) => id !== on?.task || fell)) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)
-          park(dest);
+          park(dest, fell);
         else startOn = startEarly(dest);
         if (!startOn) continue;
       }
@@ -1846,15 +1985,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
           generation,
           existingHead: existingHead ?? undefined,
           start,
-          ...(startOn && {
-            early: {
-              task: waits[0],
-              branch: startOn.branch,
-              // A kept branch resumes at its own start, an older head.
-              head: start,
-              url: startOn.url,
-            },
-          }),
+          ...(startOn
+            ? {
+                early: {
+                  task: waits[0],
+                  branch: startOn.branch,
+                  // A kept branch resumes at its own start, an older head.
+                  head: start,
+                  url: startOn.url,
+                },
+              }
+            : carried && { early: carried }),
         });
         attempt = {
           assignment,
@@ -2355,10 +2496,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.failed.length ||
             actionable.length ||
             (pull.changes && !reviews.length);
-        const steered = prior
-          .filter((r) => r.sources?.some((s) => s.kind === "comment"))
-          .sort((x, y) => x.at.localeCompare(y.at))
-          .at(-1);
+        const steered = lastSteer(attempt);
         const steeringOpen =
           steered && !steered.closed && steered.head === pull.head;
         if (!steers.length && !steeringOpen && !actionable.length)
