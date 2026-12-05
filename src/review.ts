@@ -108,7 +108,8 @@ export function reviewText(v: LensReview) {
     `  ${v.spec} ${v.task}: ${v.title}`,
     ...v.acceptance.map((line, i) => `  ${i + 1}. ${line}`),
     ...v.previous.map(
-      (p) => `  Earlier ${p.state} at ${p.head}: ${p.reviewUrl}`,
+      (p) =>
+        `  Earlier ${p.state} at ${p.head}${p.carried ? ` (carried from ${p.carried})` : ""}: ${p.reviewUrl}`,
     ),
   ].join("\n");
 }
