@@ -812,19 +812,31 @@ function stacked(fact: Partial<PullFact> = {}, over = {}) {
   const pr = prOf("generate", 12, fact);
   hub.pulls.set(branch("generate"), pr);
   hub.bases.set(12, branch("design"));
+  const reads = baseAware(hub);
+  return { c, hub, design, pr, reads };
+}
+
+/**
+ * generate's PRs, rebuilds included, target design's branch. As
+ * GitHub.observe, a read into another base finds none, and a bound read
+ * throws. Returns the reads, as `<branch> into <base>`.
+ */
+function baseAware(hub: Forge) {
+  const base = branch("design");
   const reads: string[] = [],
     observe = hub.observe.bind(hub),
     rebuilds = hub.rebuilds.bind(hub),
-    // generate's PRs, rebuilds included, target only design's branch.
     off = (d: { base: string }, b: string) =>
-      b.startsWith(branch("generate")) && d.base !== branch("design");
+      b.startsWith(branch("generate")) && d.base !== base;
   hub.observe = ((...args: Parameters<Forge["observe"]>) => {
-    const [d, b] = args;
+    const [d, b, , binding] = args;
     reads.push(`${b} into ${d.base}`);
+    if (off(d, b) && binding)
+      throw Error("PR destination changed during observation.");
     return off(d, b) ? null : observe(...args);
   }) as Forge["observe"];
   hub.rebuilds = (d, b) => (off(d, b) ? [] : rebuilds(d, b));
-  return { c, hub, design, pr, reads };
+  return reads;
 }
 const waitsOn = (design: PullFact) =>
   `targets ${branch("design")}. It lands after design's ${design.url} lands on main.`;
@@ -966,10 +978,10 @@ test("ES3.4: a remote worker's stacked PR is bound with the prerequisite's branc
   delete c.session;
   const url = `https://github.com/${slug}/pull/12`;
   c.worker = {
-    call: (op) => ({
+    call: (op, a) => ({
       state: "accepted",
-      id: "run",
-      ...(op === "lookup" ? { pullUrl: url } : {}),
+      id: `run-${a.task}`,
+      ...(op === "lookup" && a.task === "generate" ? { pullUrl: url } : {}),
     }),
   };
   runPass(c, true);
@@ -992,9 +1004,54 @@ test("ES3.4: a remote worker's stacked PR is bound with the prerequisite's branc
       head: pr.head,
     };
   };
-  const r = runPass(c, true);
-  assert.deepEqual(bases, [branch("design")]);
-  assert.equal(row(r, "generate").phase.kind, "early");
+  baseAware(hub);
+  // Only the host's URL finds the PR, as for one it publishes from a fork.
+  const aware = hub.observe.bind(hub);
+  hub.observe = ((...args: Parameters<Forge["observe"]>) =>
+    args[1] === branch("generate") && !args[3]
+      ? null
+      : aware(...args)) as Forge["observe"];
+  // The bound read on this pass and the next take design's branch as base.
+  for (const _ of [1, 2]) {
+    const r = runPass(c, true);
+    assert.deepEqual(bases, [branch("design")]);
+    assert.equal(row(r, "generate").phase.kind, "early");
+    const read = new Ledger(hub, slug, c.plan.name).read();
+    assert.equal(read.state.tasks.generate?.attempt?.published?.number, 12);
+  }
+});
+
+test("ES6.1: an early start doesn't adopt the task branch's PR into the base, which can't land before its prerequisite", () => {
+  for (const gated of [true, false]) {
+    const { c, hub } = waiting();
+    hub.gate = gated;
+    // A person pushed generate's branch and opened green PR #20 into main.
+    const into = prOf("generate", 20, { head: "head-20", missing: [] });
+    hub.pulls.set(branch("generate"), into);
+    hub.branches.set(branch("generate"), into.head);
+    hub.open = [
+      {
+        number: 20,
+        url: into.url,
+        repo: slug,
+        branch: branch("generate"),
+        head: into.head,
+        author: "driver",
+      },
+    ];
+    for (const _ of [1, 2, 3]) {
+      const x = row(runPass(c, true), "generate");
+      assert.ok(
+        !["landing", "human-merge"].includes(x.phase.kind),
+        x.phase.kind,
+      );
+    }
+    assert.equal(into.merged, null, `gate ${gated}`);
+    assert.ok(
+      !hub.autoMerges.some((m) => m.includes(into.id!)),
+      `gate ${gated}`,
+    );
+  }
 });
 
 test("ES3.1: an early claim isn't held for its own prerequisite, but is for one a revision adds", () => {

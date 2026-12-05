@@ -1473,9 +1473,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
       // IF4.4: a task whose hold ended is claimed again below, not adopted.
+      // ES6.1: nor is an early start, whose prerequisite hasn't landed, so
+      // its PR into the base can't land first.
       const found =
         attempt ||
         rec.held?.ended ||
+        startOn ||
         (c.destination && !same(dest.repository, c.destination))
           ? []
           : taskPulls(dest, t);
