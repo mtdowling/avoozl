@@ -934,6 +934,35 @@ export class GitHub extends GitHubApi {
       expected_head_sha: head,
     });
   }
+  /**
+   * ES5.1: the open PR from `from`'s `branch` into `repo`, with its base,
+   * whichever base GitHub has moved it to.
+   */
+  openPull(repo: string, branch: string, from = repo) {
+    const owner = from.split("/")[0],
+      rows = this.list<Pull>(
+        `repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`,
+      ).filter(
+        (p) =>
+          p.head.ref === branch &&
+          p.head.repo?.full_name.toLowerCase() === from.toLowerCase() &&
+          p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
+      );
+    if (rows.length > 1) throw Error(`Multiple PRs claim ${repo}:${branch}.`);
+    const p = rows[0];
+    return p
+      ? {
+          number: p.number,
+          url: p.html_url,
+          head: p.head.sha,
+          base: p.base.ref,
+        }
+      : null;
+  }
+  /** ES5.1, §D3: GitHub changes the PR's base branch. */
+  retarget(repo: string, number: number, base: string) {
+    this.api(`repos/${repo}/pulls/${number}`, "PATCH", { base });
+  }
   merge(d: Destination, p: PullFact) {
     const result = this.api<{ merged: boolean; message: string }>(
       `repos/${d.repository}/pulls/${p.number}/merge`,

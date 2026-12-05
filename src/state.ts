@@ -41,7 +41,14 @@ export interface Assignment {
    * ES3.2: the unlanded prerequisite whose PR this task started on. Its PR
    * targets `branch`, the prerequisite's branch, until the prerequisite lands.
    */
-  early?: { task: string; branch: string; head: string; url: string };
+  early?: {
+    task: string;
+    branch: string;
+    head: string;
+    url: string;
+    /** ES5.1, ES8.3: when a pass asked GitHub to move the PR to the base. */
+    moved?: string;
+  };
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;

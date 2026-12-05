@@ -1853,10 +1853,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ? !c.session || c.land === t.id || c.land === "*"
         : controlsAttempt;
       const a = attempt.assignment,
-        repository = dest.repository,
-        // ES3.3, ES3.4: a stacked PR is bound by its head branch and its
-        // base, the prerequisite's branch.
-        into = pullInto(dest, a);
+        repository = dest.repository;
+      // ES3.3, ES3.4: a stacked PR is bound by its head branch and its base,
+      // the prerequisite's branch.
+      let into = pullInto(dest, a);
       const held = (at: Attempt) =>
         !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
@@ -1971,6 +1971,59 @@ function advance(c: Context, write: boolean, report: Report): Report {
           attempt.requested,
         );
         continue;
+      }
+      // ES5.1, ES5.4, §D3: once the prerequisite landed, or left the task's
+      // prerequisites, the stacked PR goes to the destination base and the
+      // task stops being early. GitHub moves it when the prerequisite's
+      // branch is deleted, and a writing pass moves it when the branch stays.
+      const e = a.early;
+      if (e && (done.has(e.task) || !t.requires.includes(e.task))) {
+        const open = hub.openPull(
+          repository,
+          a.branch,
+          attempt.published?.repo,
+        );
+        if (open && open.base !== dest.base) {
+          const fix = `Change its base to ${dest.base}.`;
+          if (e.moved) {
+            row(
+              "conflict",
+              driver,
+              `GitHub didn't move ${open.url} from ${open.base} to ${dest.base}. ${fix}`,
+              open.head,
+            );
+            continue;
+          }
+          if (!canWrite) {
+            row(
+              "base-update",
+              driver,
+              `Move ${open.url} from ${open.base} to ${dest.base} on a writing pass.`,
+              open.head,
+            );
+            continue;
+          }
+          authorized();
+          // ES8.3: recorded first, so a pass asks at most once per PR.
+          e.moved = now;
+          flush();
+          try {
+            hub.retarget(repository, open.number, dest.base);
+          } catch (err) {
+            if (!(err instanceof GitHubHttpError)) throw err;
+            row(
+              "conflict",
+              driver,
+              `GitHub refused to move ${open.url} to ${dest.base}: ${err.message}. ${fix}`,
+              open.head,
+            );
+            continue;
+          }
+          report.actions.push(`Moved ${t.id}'s PR to ${dest.base}`);
+        }
+        delete a.early;
+        early--;
+        into = dest;
       }
       let prBranch = a.branch,
         pull = hub.observe(into, a.branch, a.start, attempt.published);
