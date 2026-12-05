@@ -57,6 +57,13 @@ export interface Assignment {
   issue?: number;
   specIssue: number;
 }
+/**
+ * ES3.3, ES3.4: where a task's PR targets, which every read of it must
+ * use: an early start's prerequisite branch, else the destination base.
+ */
+export function pullInto(d: Destination, a?: Pick<Assignment, "early">) {
+  return a?.early ? { ...d, base: a.early.branch } : d;
+}
 // IS3.2: finding and detail are text for the worker and the status row. A
 // state comment leaves them out, so a repair is matched by its key.
 export interface Repair {

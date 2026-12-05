@@ -63,6 +63,7 @@ import {
   type TaskState,
   attemptId,
   Contention,
+  pullInto,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
@@ -611,9 +612,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // A recovered landing must follow every prerequisite's landing.
       after = (p: { merged: string | null }) =>
         !!p.merged &&
-        t.requires.every(
-          (id) => Date.parse(done.get(id)!.at) <= Date.parse(p.merged!),
-        );
+        t.requires.every((id) => {
+          const d = done.get(id);
+          return !!d && Date.parse(d.at) <= Date.parse(p.merged!);
+        });
     // A box unticked after a landing must have been ticked at or after it,
     // so a person reopened the task. Under `progress: pull` an open box alone
     // only lags the landing.
@@ -744,6 +746,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
         quiet(state.tasks[id]);
       return ready && allowed ? p : undefined;
     }
+    // ES6.1, §D7: no pass turns on a stacked PR's auto-merge, and a writing
+    // pass turns off the auto-merge a person turned on, on any row.
+    function unarm(p: PullFact | null) {
+      if (!attempt?.assignment.early || !p?.autoMerge || !p.id || !canWrite)
+        return;
+      try {
+        hub.disarmMerge(p.id);
+        report.actions.push(`Turned off auto-merge for ${t.id}`);
+      } catch (e) {
+        if (!(e instanceof GitHubHttpError)) throw e;
+        report.actions.push(
+          `GitHub refused to turn off auto-merge for ${t.id}: ${e.message}`,
+        );
+      }
+    }
     function row(
       kind: string,
       owner: string,
@@ -840,8 +857,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
         a = at.assignment,
         list = waits.join(", ");
       // IF6.2: the held task's one PR read. BU7 below turns its auto-merge off.
-      observed = hub.observe(dest, a.branch, a.start, at.published);
+      observed = hub.observe(
+        pullInto(dest, a),
+        a.branch,
+        a.start,
+        at.published,
+      );
       if (observed) pullUrl = observed.url;
+      unarm(observed);
       const revised = Math.max(
         ...chain.map((n) => Date.parse(c.approvals[n]!.at)),
       );
@@ -1073,7 +1096,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           dest.repository.toLowerCase() &&
           assigned!.destination.base === dest.base &&
           !!hub.observe(
-            dest,
+            pullInto(dest, assigned),
             assigned!.branch,
             assigned!.start,
             attempt!.published,
@@ -1101,7 +1124,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         sameDest()
       ) {
         const a = attempt.assignment,
-          open = hub.observe(dest, a.branch, a.start, attempt.published),
+          open = hub.observe(
+            pullInto(dest, a),
+            a.branch,
+            a.start,
+            attempt.published,
+          ),
           heads = [
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
@@ -1405,7 +1433,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         open =
           (rec.stopped || parked) && attempt
             ? hub.observe(
-                dest,
+                pullInto(dest, attempt.assignment),
                 attempt.assignment.branch,
                 attempt.assignment.start,
                 attempt.published,
@@ -1414,6 +1442,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (open?.open) {
         pullUrl = open.url;
         pullCommands(rec, dest.repository, open);
+        unarm(open);
       }
       // IF4.7: a held task stopped by command stays paused until a resume.
       if (halt(open?.head)) continue;
@@ -1813,7 +1842,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         repository = dest.repository,
         // ES3.3, ES3.4: a stacked PR is bound by its head branch and its
         // base, the prerequisite's branch.
-        into = a.early ? { ...dest, base: a.early.branch } : dest;
+        into = pullInto(dest, a);
       const held = (at: Attempt) =>
         !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
@@ -1966,6 +1995,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !pull &&
         !attempt.published &&
         attempt.host === "local" &&
+        !a.early &&
         same(rivals[0].author, attempt.actor) &&
         canWrite
       ) {
@@ -2171,18 +2201,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        // ES6.1, §D7: no pass turns on a stacked PR's auto-merge, and a
-        // writing pass turns off the auto-merge a person turned on.
-        if (a.early && pull.autoMerge && pull.id && canWrite)
-          try {
-            hub.disarmMerge(pull.id);
-            report.actions.push(`Turned off auto-merge for ${t.id}`);
-          } catch (e) {
-            if (!(e instanceof GitHubHttpError)) throw e;
-            report.actions.push(
-              `GitHub refused to turn off auto-merge for ${t.id}: ${e.message}`,
-            );
-          }
+        unarm(pull);
         const at = attempt,
           line = `${repository}:${dest.base}`.toLowerCase(),
           landable =
@@ -2738,7 +2757,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             }
           }
           authorized();
-          const fresh = hub.observe(dest, prBranch, a.start, attempt.published);
+          const fresh = hub.observe(into, prBranch, a.start, attempt.published);
           if (
             fresh?.open &&
             fresh.head === pull.head &&

@@ -7,6 +7,7 @@ import { GitHubHttpError, type PullFact } from "../src/github.ts";
 import { Ledger, type Journal } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { Evaluation } from "../src/gate.ts";
+import { answer } from "../src/answer.ts";
 import { claims } from "../src/claims.ts";
 import type { UpdateCandidate } from "../src/branch-updates.ts";
 import {
@@ -973,16 +974,26 @@ test("ES3.4: a stacked PR's rebuild into the prerequisite's branch is the task's
   assert.equal(x.phase.next, `${rebuilt.url} ${waitsOn(design)}`);
 });
 
-test("ES3.4: a remote worker's stacked PR is bound with the prerequisite's branch as its base", () => {
+/**
+ * ES3.4: a remote worker holds `generate`, claimed early on design's PR
+ * #11, and names its stacked PR #12 by URL, as for a PR it publishes from
+ * a fork. Reads check the base as GitHub.observe does. `calls` lists the
+ * worker operations with their stop reasons.
+ */
+function remoteStacked() {
   const { c, hub, design } = waiting();
   delete c.session;
-  const url = `https://github.com/${slug}/pull/12`;
+  const url = `https://github.com/${slug}/pull/12`,
+    calls: string[] = [];
   c.worker = {
-    call: (op, a) => ({
-      state: "accepted",
-      id: `run-${a.task}`,
-      ...(op === "lookup" && a.task === "generate" ? { pullUrl: url } : {}),
-    }),
+    call: (op, a, _run, _round, _review, stop) => {
+      calls.push(`${op} ${a.task}${stop ? ` ${stop.reason}` : ""}`);
+      return {
+        state: "accepted",
+        id: `run-${a.task}`,
+        ...(op === "lookup" && a.task === "generate" ? { pullUrl: url } : {}),
+      };
+    },
   };
   runPass(c, true);
   const pr = prOf("generate", 12);
@@ -1005,12 +1016,16 @@ test("ES3.4: a remote worker's stacked PR is bound with the prerequisite's branc
     };
   };
   baseAware(hub);
-  // Only the host's URL finds the PR, as for one it publishes from a fork.
   const aware = hub.observe.bind(hub);
   hub.observe = ((...args: Parameters<Forge["observe"]>) =>
     args[1] === branch("generate") && !args[3]
       ? null
       : aware(...args)) as Forge["observe"];
+  return { c, hub, design, pr, bases, calls };
+}
+
+test("ES3.4: a remote worker's stacked PR is bound with the prerequisite's branch as its base", () => {
+  const { c, hub, bases } = remoteStacked();
   // The bound read on this pass and the next take design's branch as base.
   for (const _ of [1, 2]) {
     const r = runPass(c, true);
@@ -1019,6 +1034,189 @@ test("ES3.4: a remote worker's stacked PR is bound with the prerequisite's branc
     const read = new Ledger(hub, slug, c.plan.name).read();
     assert.equal(read.state.tasks.generate?.attempt?.published?.number, 12);
   }
+});
+
+/** A revision that puts `schema` between design and build. */
+const withSchema = (c: Context) =>
+  revise(c, (text) =>
+    text.replace(
+      "- [ ] `build`",
+      "- [ ] `schema` Define the schema\n  - The schema parses.\n- [ ] `build`",
+    ),
+  );
+
+test("CS7.2, ES3.4: a stop and a resume on a local stacked PR are read there", () => {
+  const { c, hub, pr } = stacked();
+  hub.command(12, "/avoozl stop generate", "alice");
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "paused");
+  hub.command(12, "/avoozl resume generate", "alice");
+  runPass(c, true);
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "early");
+  assert.equal(x.pullUrl, pr.url);
+});
+
+test("CS7.2, ES3.4: a stopped remote task's bound stacked PR is read by its base", () => {
+  const { c, hub } = remoteStacked();
+  runPass(c, true);
+  hub.command(12, "/avoozl stop generate", "alice");
+  for (const _ of [1, 2])
+    assert.equal(row(runPass(c, true), "generate").phase.kind, "paused");
+});
+
+test("IF1, IF2, ES3.4: a hold for a prerequisite a revision adds reads the bound stacked PR by its base and stops the run", () => {
+  const { c, calls } = remoteStacked();
+  runPass(c, true);
+  const x = row(runPass(withSchema(c), true), "generate");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.match(x.phase.next, /^Waits for verified landings of schema\./);
+  assert.ok(calls.includes("stop generate prerequisite"), calls.join());
+});
+
+test("ES3.4: a changed task text releases the claim after reading its bound stacked PR by its base", () => {
+  const { c, hub } = remoteStacked();
+  runPass(c, true);
+  // No work past the start: the branch and PR head are its start.
+  hub.ahead.clear();
+  const later = revise(c, (text) =>
+    text.replace(
+      "The generator emits a union.",
+      "The generator emits a tagged union.",
+    ),
+  );
+  const r = runPass(later, true);
+  assert.notEqual(row(r, "generate").phase.kind, "configuration");
+  assert.ok(
+    r.actions.includes("Released generate for its changed task text"),
+    r.actions.join(),
+  );
+});
+
+test("ES3.4: a changed destination reads the bound stacked PR by its base", () => {
+  const { c } = remoteStacked();
+  runPass(c, true);
+  c.policy = early({}, { checks: ["test", "lint"] });
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "approval");
+  assert.equal(
+    x.phase.next,
+    "Reconcile the changed assignment with its existing claim.",
+  );
+});
+
+test("ES6.1: a writing pass turns off a person's auto-merge on a stopped or held stacked PR", () => {
+  const off = (hub: Forge, pr: PullFact) =>
+    hub.autoMerges.filter((x) => x === `disarm ${pr.id}`).length;
+  const stopped = stacked();
+  stopped.hub.command(12, "/avoozl stop generate", "alice");
+  runPass(stopped.c, true);
+  stopped.pr.autoMerge = true;
+  assert.equal(row(runPass(stopped.c, true), "generate").phase.kind, "paused");
+  assert.equal(off(stopped.hub, stopped.pr), 1);
+  const held = stacked();
+  runPass(held.c, true);
+  held.pr.autoMerge = true;
+  const x = row(runPass(withSchema(held.c), true), "generate");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.equal(off(held.hub, held.pr), 1);
+});
+
+test("ES3.1: a merge of the task branch into the base before its prerequisite's landing recovers nothing", () => {
+  const { c, hub } = waiting();
+  runPass(c, true);
+  // The state lost its attempt, the branch is gone, and its PR into main
+  // merged while design hasn't landed.
+  edit(c, (tasks) => {
+    delete tasks.generate;
+  });
+  hub.branches.delete(branch("generate"));
+  hub.pulls.set(
+    branch("generate"),
+    prOf("generate", 20, {
+      merged: now,
+      open: false,
+      contained: true,
+      commit: "landed-20",
+      missing: [],
+    }),
+  );
+  for (const write of [true, false]) {
+    const x = row(runPass(c, write), "generate");
+    assert.notEqual(x.phase.kind, "configuration", x.phase.next);
+    assert.notEqual(x.phase.kind, "done");
+  }
+});
+
+test("ES3.4: a local holder's PR into the base from an early task's branch isn't adopted", () => {
+  const { c, hub } = waiting();
+  runPass(c, true);
+  baseAware(hub);
+  const aware = hub.observe.bind(hub);
+  // PR #20 targets main, so a read into design's branch finds none.
+  hub.observe = ((...args: Parameters<Forge["observe"]>) =>
+    args[1] === branch("generate") && args[0].base === branch("design")
+      ? args[3]
+        ? (() => {
+            throw Error("PR destination changed during observation.");
+          })()
+        : null
+      : aware(...args)) as Forge["observe"];
+  const into = prOf("generate", 20, { head: "head-20" });
+  hub.pulls.set(branch("generate"), into);
+  hub.open = [
+    {
+      number: 20,
+      url: into.url,
+      repo: "driver/sdk",
+      branch: branch("generate"),
+      head: into.head,
+      author: "driver",
+    },
+  ];
+  for (const _ of [1, 2]) {
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "conflict");
+    assert.match(x.phase.next, /is from the task's branch, but @driver holds/);
+  }
+  const at = c.ledger.read().state.tasks.generate?.attempt;
+  assert.equal(at?.published, undefined);
+});
+
+test("RC2.2, ES3.4: a removed early task names its stacked PR as its work", () => {
+  const { c, hub, pr } = stacked();
+  runPass(c, true);
+  hub.taskPulls = ((d: { base: string }) =>
+    d.base === branch("design")
+      ? [
+          {
+            number: 12,
+            url: pr.url,
+            repo: slug,
+            branch: branch("generate"),
+            head: pr.head,
+            author: "driver",
+          },
+        ]
+      : []) as Forge["taskPulls"];
+  // The revision drops the build group, with generate and fixtures.
+  const later = revise(c, (text) =>
+    text.replace(/- \[ \] `build`[^]*?(?=- \[ \] `release`)/, ""),
+  );
+  assert.deepEqual(later.plan.diagnostics, []);
+  const wait = runPass(later, false).waits.find((w) => w.task === "generate");
+  assert.match(wait?.phase.next ?? "", new RegExp(`has work in ${pr.url}\\.`));
+});
+
+test("GP9.3, ES3.4: the gate answers a command on a stacked PR", () => {
+  const { c, hub, pr } = stacked();
+  runPass(c, true);
+  const stop = hub.post(12, "/avoozl stop generate", "bob");
+  hub.asApp = true;
+  const { answers } = answer(new Evaluation(gate(c)), {});
+  hub.asApp = false;
+  assert.deepEqual(answers, [
+    { url: `${pr.url}#issuecomment-${stop.id}`, word: "stop" },
+  ]);
 });
 
 test("ES6.1: an early start doesn't adopt the task branch's PR into the base, which can't land before its prerequisite", () => {

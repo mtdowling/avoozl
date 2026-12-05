@@ -165,7 +165,7 @@ export class Evaluation {
    * shortcut: once that PR merged and its branch stayed, the stacked PR is
    * uncovered until a pass moves its base; read the epics if that matters.
    */
-  private destination(p: Pull) {
+  destination(p: Pull) {
     const { policy } = this.g,
       own = destinationOf(policy, this.dest, p.base.ref);
     if (own) return own;
