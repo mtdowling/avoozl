@@ -41,14 +41,7 @@ export interface Assignment {
    * ES3.2: the unlanded prerequisite whose PR this task started on. Its PR
    * targets `branch`, the prerequisite's branch, until the prerequisite lands.
    */
-  early?: {
-    task: string;
-    branch: string;
-    head: string;
-    url: string;
-    /** ES5.1, ES8.3: when a pass asked GitHub to move the PR to the base. */
-    moved?: string;
-  };
+  early?: { task: string; branch: string; head: string; url: string };
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;
@@ -124,6 +117,12 @@ export interface Attempt {
   providerWait?: "running" | "human";
   publishRequests?: Record<string, string>;
   published?: { number: number; repo: string; branch: string; head: string };
+  /**
+   * ES5.1: the landed prerequisite's branch an early task's PR may still
+   * target, kept until a PR targets the destination base, and when a pass
+   * asked GitHub to move it there (ES8.3).
+   */
+  stacked?: { branch: string; moved?: string };
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;

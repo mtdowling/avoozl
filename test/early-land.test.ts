@@ -42,6 +42,8 @@ const row = (r: ReturnType<typeof runPass>, id: string) =>
   r.rows.find((x) => x.task === id)!;
 const earlyOf = (c: Context, task = "generate") =>
   c.ledger.read().state.tasks[task]?.attempt?.assignment.early;
+const stackedOf = (c: Context, task = "generate") =>
+  c.ledger.read().state.tasks[task]?.attempt?.stacked;
 
 /**
  * As GitHub does, a PR is read only through the base it has now, by number
@@ -151,6 +153,7 @@ test("ES5.1, ES5.2, ES8.3: after the prerequisite lands and GitHub moved the bas
   assert.deepEqual(moves(calls), []);
   // ES5.4: the early record ends, so no later pass reads #12's base again.
   assert.equal(earlyOf(c), undefined);
+  assert.equal(stackedOf(c), undefined);
   assert.equal(
     calls.filter((x) => x === `read ${branch("generate")}`).length,
     2,
@@ -174,6 +177,7 @@ test("ES5.1, ES8.3: when the prerequisite's branch stays, one base change moves 
   assert.equal(row(r, "generate").phase.kind, "base-update");
   assert.deepEqual(updates, [12]);
   assert.equal(earlyOf(c), undefined);
+  assert.equal(stackedOf(c), undefined);
   runPass(c, true);
   assert.deepEqual(moves(calls), ["move #12 to main"]);
   assert.deepEqual(updates, [12]);
@@ -193,7 +197,7 @@ test("ES5.1, ES8.3: a base change GitHub refuses is asked for once, and a person
     `GitHub refused to move ${pr.url} to main: Base is locked. Change its base to main.`,
   );
   assert.equal(refused.notice, "conflict");
-  assert.equal(earlyOf(c)?.moved, now);
+  assert.equal(stackedOf(c)?.moved, now);
   for (const write of [true, false]) {
     const x = row(runPass(c, write), "generate");
     assert.equal(x.phase.kind, "conflict");
@@ -207,6 +211,7 @@ test("ES5.1, ES8.3: a base change GitHub refuses is asked for once, and a person
   hub.bases.set(12, "main");
   assert.equal(row(runPass(c, true), "generate").phase.kind, "base-update");
   assert.equal(earlyOf(c), undefined);
+  assert.equal(stackedOf(c), undefined);
 });
 
 test("ES5.1: a base change that fails other than by GitHub's answer stops the task's row", () => {
@@ -215,7 +220,7 @@ test("ES5.1: a base change that fails other than by GitHub's answer stops the ta
   const stored: (string | undefined)[] = [];
   hub.retarget = () => {
     // ES8.3: the request is on record before GitHub hears it.
-    stored.push(earlyOf(c)?.moved);
+    stored.push(stackedOf(c)?.moved);
     throw Error("socket closed");
   };
   const x = row(runPass(c, true), "generate");
@@ -246,19 +251,24 @@ test("ES5.1, ES5.4: a stacked PR opened after the prerequisite lands still moves
   const { c, hub, design, pr, calls, updates } = stacked({}, {}, false);
   lands(design, pr);
   for (const write of [false, true]) {
-    const x = row(runPass(c, write), "generate");
+    const r = runPass(c, write),
+      x = row(r, "generate");
     assert.equal(x.phase.kind, "running");
-    // design landed, so the PR opens into main.
+    // design landed, so the row and the session's assignment name main.
     assert.equal(x.phase.next, "Push the claim branch and open its PR.");
+    const sent = r.assignments.filter((a) => a.task === "generate");
+    assert.equal(sent.length, write ? 1 : 0);
+    assert.equal(sent[0]?.early, undefined);
   }
-  // With no PR yet, the record stays, so a later PR is still found.
-  assert.equal(earlyOf(c)?.task, "design");
+  assert.equal(earlyOf(c), undefined);
+  // With no PR yet, the watch stays, so a later PR is still found.
+  assert.deepEqual(stackedOf(c), { branch: branch("design") });
   // The worker opens #12 into design's kept branch.
   hub.pulls.set(branch("generate"), pr);
   const r = runPass(c, true);
   assert.ok(r.actions.includes("Moved generate's PR to main"));
   assert.equal(row(r, "generate").phase.kind, "base-update");
-  assert.equal(earlyOf(c), undefined);
+  assert.equal(stackedOf(c), undefined);
   runPass(c, true);
   assert.deepEqual(moves(calls), ["move #12 to main"]);
   assert.deepEqual(updates, [12]);
@@ -332,6 +342,32 @@ test("ES5.1: a remote host's stacked PR from a fork is read from the fork and mo
   runPass(c, true);
   assert.deepEqual(moves(calls), ["move #12 to main"]);
   assert.equal(earlyOf(c), undefined);
+  assert.equal(stackedOf(c), undefined);
+});
+
+test("ES5.1: after the prerequisite lands, a remote host's calls for a task with no PR yet carry no early record", () => {
+  const { c } = setup(),
+    hub = new GateForge(),
+    sent: string[] = [];
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  c.policy = early();
+  delete c.session;
+  c.worker = {
+    call: (op, a) => {
+      if (a.task === "generate") sent.push(`${op} ${a.early?.branch ?? "-"}`);
+      return { state: "accepted", id: `run-${a.task}` };
+    },
+  };
+  const { design, pr } = stack(c, hub, false);
+  assert.ok(sent.includes(`dispatch ${branch("design")}`), sent.join());
+  lands(design, pr);
+  sent.length = 0;
+  runPass(c, true);
+  assert.ok(sent.length > 0);
+  assert.deepEqual(
+    sent.filter((x) => !x.endsWith(" -")),
+    [],
+  );
 });
 
 test("ES5.1: a revision that drops the prerequisite moves the PR to main before it lands", () => {
@@ -356,6 +392,7 @@ test("ES5.1: a revision that drops the prerequisite moves the PR to main before 
   );
   assert.deepEqual(moves(calls), ["move #12 to main"]);
   assert.equal(earlyOf(c), undefined);
+  assert.equal(stackedOf(c), undefined);
 });
 
 test("ES5.2, ES5.3, ES5.4: the task lands by squash after checks and lenses pass on the head that holds main, and stops counting as early", () => {
@@ -401,55 +438,61 @@ test("ES5.2, ES5.3, ES5.4: the task lands by squash after checks and lenses pass
   );
 });
 
-test("ES5.4, ES2.5: an early claim whose prerequisite lands frees its slot in the same pass", () => {
-  // design and schema each have a PR, and generate and fixtures wait on
-  // them one apiece.
-  const folder = {
-      name: "mapping",
-      exists: true,
-      flat: true,
-      files: {
-        "mapping.md": [
-          "---",
-          "repo: sdk",
-          "---",
-          "# Mapping",
-          "## Tasks",
-          "- [ ] `pair` Build both (**PARALLEL**)",
-          "  - [ ] `left` Build the left",
-          "    - [ ] `design` Design",
-          "      - It reads.",
-          "    - [ ] `generate` Generate",
-          "      - It generates.",
-          "  - [ ] `right` Build the right",
-          "    - [ ] `schema` Schema",
-          "      - It parses.",
-          "    - [ ] `fixtures` Fixtures",
-          "      - They compile.",
-        ].join("\n"),
+test("ES5.4, ES2.5: an early claim whose prerequisite lands frees its slot in the same pass, with or without its PR open", () => {
+  for (const opened of [true, false]) {
+    // design and schema each have a PR, and generate and fixtures wait on
+    // them one apiece.
+    const folder = {
+        name: "mapping",
+        exists: true,
+        flat: true,
+        files: {
+          "mapping.md": [
+            "---",
+            "repo: sdk",
+            "---",
+            "# Mapping",
+            "## Tasks",
+            "- [ ] `pair` Build both (**PARALLEL**)",
+            "  - [ ] `left` Build the left",
+            "    - [ ] `design` Design",
+            "      - It reads.",
+            "    - [ ] `generate` Generate",
+            "      - It generates.",
+            "  - [ ] `right` Build the right",
+            "    - [ ] `schema` Schema",
+            "      - It parses.",
+            "    - [ ] `fixtures` Fixtures",
+            "      - They compile.",
+          ].join("\n"),
+        },
       },
-    },
-    { c } = setup(folder),
-    hub = new GateForge();
-  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
-  c.policy = early({ earlyClaims: 1 });
-  // generate takes the one early slot, on design's PR, before schema's opens.
-  const { design, pr } = stack(c, hub),
-    schema = prOf("schema", 13);
-  hub.pulls.set(branch("schema"), schema);
-  const full = row(runPass(c, true), "fixtures");
-  assert.equal(full.phase.next, "Claim on the next bounded pass.");
-  lands(design, pr);
-  hub.bases.set(12, "main");
-  const read = runPass(c, false);
-  assert.equal(row(read, "generate").phase.kind, "base-update");
-  assert.equal(
-    row(read, "fixtures").phase.next,
-    `Start early on ${schema.url} at ${schema.head}, ahead of schema's landing.`,
-  );
-  assert.equal(row(runPass(c, true), "fixtures").phase.kind, "running");
-  assert.equal(earlyOf(c), undefined);
-  assert.equal(earlyOf(c, "fixtures")?.task, "schema");
+      { c } = setup(folder),
+      hub = new GateForge();
+    Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+    c.policy = early({ earlyClaims: 1 });
+    // generate takes the one early slot, on design's PR, before schema's opens.
+    const { design, pr } = stack(c, hub, opened),
+      schema = prOf("schema", 13);
+    hub.pulls.set(branch("schema"), schema);
+    const full = row(runPass(c, true), "fixtures");
+    assert.equal(full.phase.next, "Claim on the next bounded pass.");
+    lands(design, pr);
+    hub.bases.set(12, "main");
+    const read = runPass(c, false);
+    assert.equal(
+      row(read, "generate").phase.kind,
+      opened ? "base-update" : "running",
+    );
+    assert.equal(
+      row(read, "fixtures").phase.next,
+      `Start early on ${schema.url} at ${schema.head}, ahead of schema's landing.`,
+    );
+    assert.equal(row(runPass(c, true), "fixtures").phase.kind, "running");
+    assert.equal(earlyOf(c), undefined);
+    assert.equal(!stackedOf(c), opened);
+    assert.equal(earlyOf(c, "fixtures")?.task, "schema");
+  }
 });
 
 test("GitHub.openPull reads the open PR from a branch with its base, and GitHub.retarget changes the base", () => {

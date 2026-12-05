@@ -1854,9 +1854,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         : controlsAttempt;
       const a = attempt.assignment,
         repository = dest.repository;
-      // ES3.3, ES3.4: a stacked PR is bound by its head branch and its base,
-      // the prerequisite's branch.
-      let into = pullInto(dest, a);
       const held = (at: Attempt) =>
         !!at.claim && holds(hub, repo, at.assignment, at.claim);
       if (!attempt.leaseSha && !attempt.claim) {
@@ -1928,6 +1925,70 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
+      // ES5.1, ES5.4, §D3: once the prerequisite landed, or left the task's
+      // prerequisites, the task stops being early, so every assignment and
+      // row names the destination base. Its PR, opened now or later, goes to
+      // that base: GitHub moves it when the prerequisite's branch is deleted,
+      // and a writing pass moves it when the branch stays.
+      const e = a.early;
+      if (e && (done.has(e.task) || !t.requires.includes(e.task))) {
+        attempt.stacked = { branch: e.branch };
+        delete a.early;
+        // ES5.4: the claim stops counting toward `earlyClaims`.
+        early--;
+      }
+      const watch = attempt.stacked;
+      if (watch) {
+        const open = hub.openPull(
+          repository,
+          a.branch,
+          attempt.published?.repo,
+        );
+        if (open && open.base !== dest.base) {
+          const fix = `Change its base to ${dest.base}.`;
+          if (watch.moved) {
+            row(
+              "conflict",
+              driver,
+              `GitHub didn't move ${open.url} from ${open.base} to ${dest.base}. ${fix}`,
+              open.head,
+            );
+            continue;
+          }
+          if (!canWrite) {
+            row(
+              "base-update",
+              driver,
+              `Move ${open.url} from ${open.base} to ${dest.base} on a writing pass.`,
+              open.head,
+            );
+            continue;
+          }
+          authorized();
+          // ES8.3: recorded first, so a pass asks at most once per PR.
+          watch.moved = now;
+          flush();
+          try {
+            hub.retarget(repository, open.number, dest.base);
+          } catch (err) {
+            if (!(err instanceof GitHubHttpError)) throw err;
+            row(
+              "conflict",
+              driver,
+              `GitHub refused to move ${open.url} to ${dest.base}: ${err.message}. ${fix}`,
+              open.head,
+            );
+            continue;
+          }
+          report.actions.push(`Moved ${t.id}'s PR to ${dest.base}`);
+        }
+        // With no PR yet, the watch stays, so a PR opened later into the
+        // kept branch still moves.
+        if (open) delete attempt.stacked;
+      }
+      // ES3.3, ES3.4: a stacked PR is bound by its head branch and its base,
+      // the prerequisite's branch.
+      const into = pullInto(dest, a);
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
@@ -1972,65 +2033,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      // ES5.1, ES5.4, §D3: once the prerequisite landed, or left the task's
-      // prerequisites, the stacked PR goes to the destination base and the
-      // task stops being early. GitHub moves it when the prerequisite's
-      // branch is deleted, and a writing pass moves it when the branch stays.
-      const e = a.early;
-      if (e && (done.has(e.task) || !t.requires.includes(e.task))) {
-        const open = hub.openPull(
-          repository,
-          a.branch,
-          attempt.published?.repo,
-        );
-        if (open && open.base !== dest.base) {
-          const fix = `Change its base to ${dest.base}.`;
-          if (e.moved) {
-            row(
-              "conflict",
-              driver,
-              `GitHub didn't move ${open.url} from ${open.base} to ${dest.base}. ${fix}`,
-              open.head,
-            );
-            continue;
-          }
-          if (!canWrite) {
-            row(
-              "base-update",
-              driver,
-              `Move ${open.url} from ${open.base} to ${dest.base} on a writing pass.`,
-              open.head,
-            );
-            continue;
-          }
-          authorized();
-          // ES8.3: recorded first, so a pass asks at most once per PR.
-          e.moved = now;
-          flush();
-          try {
-            hub.retarget(repository, open.number, dest.base);
-          } catch (err) {
-            if (!(err instanceof GitHubHttpError)) throw err;
-            row(
-              "conflict",
-              driver,
-              `GitHub refused to move ${open.url} to ${dest.base}: ${err.message}. ${fix}`,
-              open.head,
-            );
-            continue;
-          }
-          report.actions.push(`Moved ${t.id}'s PR to ${dest.base}`);
-        }
-        // ES5.4: the record ends once a PR targets the base. With no PR yet,
-        // it stays, so a PR opened later into the kept branch still moves.
-        if (open) {
-          delete a.early;
-          early--;
-        }
-        into = dest;
-      }
-      // ES3.4, ES5.1: the prerequisite a PR read on its branch stacks on.
-      const stackedOn = into !== dest ? a.early : undefined;
       let prBranch = a.branch,
         pull = hub.observe(into, a.branch, a.start, attempt.published);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
@@ -2211,11 +2213,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
       // landing, and a person must reconcile the two PRs.
-      if (stackedOn && pull?.merged) {
+      if (a.early && pull?.merged) {
         row(
           "conflict",
           driver,
-          `${pull.url} merged into ${stackedOn.branch}, not ${dest.base}. Reconcile it with ${stackedOn.task}'s ${stackedOn.url}.`,
+          `${pull.url} merged into ${a.early.branch}, not ${dest.base}. Reconcile it with ${a.early.task}'s ${a.early.url}.`,
           pull.head,
         );
         continue;
@@ -2866,8 +2868,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       // ES3.3: the worker opens a stacked PR into the prerequisite's branch.
-      // ES5.1: after the prerequisite lands, the PR opens into the base.
-      const openPR = `Push the claim branch and open its PR${stackedOn ? ` into ${stackedOn.branch}` : ""}.`;
+      const openPR = `Push the claim branch and open its PR${a.early ? ` into ${a.early.branch}` : ""}.`;
       if (attempt.host === "local") {
         let round: Repair | undefined;
         if (canWrite && owns(c, attempt)) {
