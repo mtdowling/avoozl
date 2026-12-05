@@ -8,7 +8,7 @@ import { Ledger, parseState, stateBlock, type Journal } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { Evaluation } from "../src/gate.ts";
 import { answer } from "../src/answer.ts";
-import { claims } from "../src/claims.ts";
+import { claims, releaseClaim } from "../src/claims.ts";
 import type { UpdateCandidate } from "../src/branch-updates.ts";
 import {
   branch,
@@ -978,20 +978,23 @@ test("ES3.4: a stacked PR's rebuild into the prerequisite's branch is the task's
  * ES3.4: a remote worker holds `generate`, claimed early on design's PR
  * #11, and names its stacked PR #12 by URL, as for a PR it publishes from
  * a fork. Reads check the base as GitHub.observe does. `calls` lists the
- * worker operations with their stop reasons.
+ * worker operations with their stop reasons. A lookup of a task in `ended`
+ * finds its run ended its turn.
  */
-function remoteStacked() {
-  const { c, hub, design } = waiting();
+function remoteStacked(over = {}, repo = {}) {
+  const { c, hub, design } = waiting(over, {}, repo);
   delete c.session;
   const url = `https://github.com/${slug}/pull/12`,
-    calls: string[] = [];
+    calls: string[] = [],
+    ended = new Set<string>();
   c.worker = {
     call: (op, a, _run, _round, _review, stop) => {
       calls.push(
         `${op} ${a.task}${stop ? ` ${stop.reason}` : ""}${stop?.waiting ? ` ${stop.waiting.join(",")}` : ""}`,
       );
       return {
-        state: "accepted",
+        state:
+          op === "lookup" && ended.has(a.task) ? "not-started" : "accepted",
         id: `run-${a.task}`,
         ...(op === "lookup" && a.task === "generate" ? { pullUrl: url } : {}),
       };
@@ -1023,7 +1026,7 @@ function remoteStacked() {
     args[1] === branch("generate") && !args[3]
       ? null
       : aware(...args)) as Forge["observe"];
-  return { c, hub, design, pr, bases, calls };
+  return { c, hub, design, pr, bases, calls, ended };
 }
 
 test("ES3.4: a remote worker's stacked PR is bound with the prerequisite's branch as its base", () => {
@@ -1360,7 +1363,7 @@ test("IF4.5, ES3.4, ES6.1: when a hold for an added prerequisite ends, the stack
   }
 });
 
-test("ES2.2, ES3.1: a hold that ends while the prerequisite can't take an early start claims nothing", () => {
+test("ES7.1, ES7.3: a hold for an added prerequisite goes on while the prerequisite it started on can't take an early start", () => {
   const { c, hub, design, pr } = stacked({}, { earlyClaims: 1 });
   runPass(c, true);
   const later = withPrep(c);
@@ -1368,24 +1371,40 @@ test("ES2.2, ES3.1: a hold that ends while the prerequisite can't take an early 
     row(runPass(later, true), "generate").phase.kind,
     "prerequisites",
   );
+  const claim = () =>
+    new Ledger(hub, slug, c.plan.name).read().state.tasks.generate;
+  const first = claim()?.attempt?.claim;
   schemaLands(hub);
   Object.assign(pr, { behind: false, incorporated: true, missing: [] });
-  // design gets a review requesting changes, so ES2.2 no longer holds.
+  // design gets a review requesting changes, so the hold moves onto it.
   design.changes = true;
-  const released = runPass(later, true);
-  assert.ok(
-    released.actions.includes("Released generate after schema landed"),
-    released.actions.join(),
-  );
-  assert.ok(
-    !released.actions.includes("Claimed generate"),
-    released.actions.join(),
-  );
-  const x = row(released, "generate");
+  const moved = runPass(later, true);
+  assert.ok(!moved.actions.some((a) => a.startsWith("Released generate")));
+  const x = row(moved, "generate");
   assert.equal(x.phase.kind, "prerequisites", x.phase.next);
-  assert.equal(x.phase.next, "Verify design.");
-  const st = new Ledger(hub, slug, c.plan.name).read().state.tasks.generate;
-  assert.equal(st?.attempt, undefined);
+  assert.match(x.phase.next, /fell back: a review requests changes\./);
+  assert.deepEqual(claim()?.held?.tasks, ["design"]);
+  assert.equal(claim()?.attempt?.claim, first);
+  // The review is dismissed, but design's head lacks its reviews, so it
+  // can't carry an early start yet and the hold goes on.
+  Object.assign(design, { changes: false, reviewed: false });
+  for (const _ of [1, 2]) {
+    const r = runPass(later, true);
+    assert.ok(!r.actions.some((a) => a.startsWith("Released generate")));
+    assert.equal(
+      row(r, "generate").phase.next,
+      "Waits for design to land or be ready again.",
+    );
+    assert.equal(claim()?.attempt?.claim, first);
+  }
+  design.reviewed = true;
+  const back = runPass(later, true);
+  assert.ok(
+    back.actions.includes("Released generate after design is ready again"),
+    back.actions.join(),
+  );
+  assert.ok(back.actions.includes("Claimed generate"), back.actions.join());
+  assert.equal(claim()?.attempt?.assignment.early?.task, "design");
 });
 
 test("IF2.2, ES3.1: a remote early run held for an added prerequisite is told it waits only on that one", () => {
@@ -1488,4 +1507,385 @@ test("ES2.5: a lost race for a claim that isn't early frees no early slot", () =
   const x = row(r, "second");
   assert.equal(x.phase.kind, "ready");
   assert.equal(x.phase.next, "Claim on the next bounded pass.");
+});
+
+/** design's PR, or its rebuild, merges into main. */
+const merges = (p: PullFact) =>
+  Object.assign(p, {
+    merged: now,
+    open: false,
+    contained: true,
+    commit: "landed-design",
+    missing: [],
+  });
+/**
+ * ES7, §D8: `generate` runs remotely, claimed early on design's PR #11, with
+ * its stacked PR #12 bound. Every case changes design the way GitHub and a
+ * pass write it.
+ */
+function bound(over = {}, repo = {}) {
+  const s = remoteStacked(over, repo);
+  assert.equal(row(runPass(s.c, true), "generate").phase.kind, "early");
+  const st = () => s.c.ledger.read().state.tasks.generate!;
+  return {
+    ...s,
+    st,
+    claim: st().attempt!.claim,
+    stops: () => s.calls.filter((x) => x.startsWith("stop generate")),
+  };
+}
+type Bound = ReturnType<typeof bound>;
+/** ES7.3: `p` lands design while generate is held and its run ended. Returns the next claim's assignment. */
+function lands(s: Bound, p: PullFact) {
+  merges(p);
+  s.ended.add("generate");
+  const r = runPass(s.c, true);
+  assert.equal(row(r, "design").phase.kind, "done");
+  assert.ok(r.actions.includes("Released generate after design landed"));
+  assert.ok(r.actions.includes("Claimed generate"));
+  const a = s.st().attempt!.assignment;
+  assert.equal(a.branch, branch("generate"));
+  return a;
+}
+/** ES7.1, ES7.2: generate is held on design for `why`, and keeps its claim, branch and PR. */
+function heldOn(
+  s: Bound,
+  r: ReturnType<typeof runPass>,
+  why: RegExp,
+  { closed = false, stored = true } = {},
+) {
+  const x = row(r, "generate");
+  assert.equal(x.phase.kind, "prerequisites", x.phase.next);
+  const said = `design's ${s.design.url} fell back: `;
+  assert.ok(x.phase.next.startsWith(said), x.phase.next);
+  const [reason, rest] = x.phase.next.slice(said.length).split(". Waits ");
+  assert.match(reason, why);
+  assert.ok(rest?.startsWith("for design to land or be ready again."), rest);
+  assert.equal(x.pullUrl, s.pr.url);
+  assert.equal(x.phase.head, closed ? undefined : s.pr.head);
+  // A paused epic or a read-only pass stores no hold.
+  if (stored) assert.deepEqual(s.st().held?.tasks, ["design"]);
+  assert.equal(s.st().attempt?.claim, s.claim);
+  assert.equal(s.st().attempt?.published?.number, 12);
+  assert.ok(s.hub.branches.has(branch("generate")));
+  return x;
+}
+const lensed = [
+  { lenses: { adversarial: "lenses/adversarial.md" } },
+  { lenses: ["adversarial"] },
+] as const;
+
+const fallbacks: [string, RegExp, (s: Bound) => void, ...unknown[]][] = [
+  [
+    "a review requesting changes",
+    /^a review requests changes$/,
+    (s) => void (s.design.changes = true),
+  ],
+  [
+    "a failed lens",
+    /^avoozl\/lens\/adversarial failed$/,
+    (s) => void (s.design.failed = ["avoozl/lens/adversarial"]),
+    ...lensed,
+  ],
+  [
+    "a steer",
+    /^a steer waits for it$/,
+    (s) => void s.hub.command(11, "/avoozl steer design\nOne decoder.", "bob"),
+  ],
+  [
+    "a stop",
+    /\/pull\/11#issuecomment-\d+ stopped it$/,
+    (s) => void s.hub.command(11, "/avoozl stop design", "bob"),
+  ],
+  [
+    "a paused spec",
+    /^it is paused$/,
+    (s) => void s.hub.tickets[0].labels.push({ name: "spec:paused" }),
+  ],
+];
+for (const [name, why, fall, over, repo] of fallbacks)
+  test(`ES7.1, ES7.2: ${name} on the prerequisite holds the early task with one stop`, () => {
+    const s = bound(over as object, repo as object);
+    fall(s);
+    for (const write of [true, true, false]) {
+      const x = heldOn(s, runPass(s.c, write), why);
+      assert.equal(x.notice, null);
+    }
+    assert.deepEqual(s.stops(), ["stop generate prerequisite design"]);
+  });
+
+test("ES7.1: a paused epic shows the early task held on its prerequisite and writes nothing", () => {
+  const s = bound();
+  handoff(s.c, "pause");
+  for (const write of [true, false])
+    heldOn(s, runPass(s.c, write), /^it is paused$/, { stored: false });
+  assert.deepEqual(s.stops(), []);
+});
+
+test("ES7.1: a steer handled on the prerequisite's PR but not yet sent holds the early task", () => {
+  const s = bound();
+  edit(s.c, (tasks) => {
+    tasks.design.steers = [{ name: "bob", url: `${s.design.url}#c-1` }];
+  });
+  heldOn(s, runPass(s.c, false), /^a steer waits for it$/, { stored: false });
+});
+
+for (const end of ["a new head", "a closed round"] as const)
+  test(`ES7.1, ES7.3: a steering round on the prerequisite holds the early task until ${end}`, () => {
+    const { c, hub, design, pr } = stacked();
+    hub.command(11, "/avoozl steer design\nOne decoder.", "bob");
+    for (const _ of [1, 2]) {
+      const r = runPass(c, true);
+      assert.equal(row(r, "design").phase.kind, "repair");
+      const x = row(r, "generate");
+      assert.equal(x.phase.kind, "prerequisites");
+      assert.match(x.phase.next, /fell back: a steer waits for it\./);
+    }
+    const tasks = c.ledger.read().state.tasks;
+    assert.equal(tasks.design.steers, undefined);
+    const round = Object.values(tasks.design.attempt!.repairs!)[0];
+    assert.equal(round.sources?.[0].kind, "comment");
+    // The worker pushes for the steer, or a remote lookup closed the round.
+    if (end === "a new head") design.head = "steered-design";
+    else
+      edit(c, (t) => {
+        const at = t.design.attempt!;
+        at.repairs![round.key].closed = c.now;
+        at.repair = at.repairs![round.key];
+      });
+    const r = runPass(c, true);
+    assert.ok(
+      r.actions.includes("Released generate after design is ready again"),
+      r.actions.join(),
+    );
+    assert.ok(r.actions.includes("Claimed generate"));
+    assert.equal(row(runPass(c, true), "generate").pullUrl, pr.url);
+  });
+
+test("ES4.3, ES7.1, §D4: a failed check or a new head on the prerequisite holds nothing", () => {
+  const s = bound(...lensed);
+  // The lens passed, and the required check failed.
+  Object.assign(s.design, { failed: ["test"], missing: [] });
+  for (const write of [true, false]) {
+    const r = runPass(s.c, write);
+    assert.equal(row(r, "design").phase.kind, "repair");
+    assert.equal(row(r, "generate").phase.kind, "early");
+  }
+  s.design.head = "repaired-design";
+  Object.assign(s.design, { failed: [], missing: ["test"] });
+  assert.equal(row(runPass(s.c, true), "generate").phase.kind, "early");
+  assert.deepEqual(s.stops(), []);
+  assert.equal(s.st().held, undefined);
+});
+
+test("ES7.1: a hold on the prerequisite holds the early task", () => {
+  const s = bound();
+  // A revision puts `pre` ahead of design, which holds design's claim.
+  const later = revise(s.c, (text) =>
+    text.replace(
+      "- [ ] `design`",
+      "- [ ] `pre` Prepare the mapping\n  - It prepares.\n- [ ] `design`",
+    ),
+  );
+  const r = runPass(later, true);
+  assert.equal(row(r, "design").phase.kind, "prerequisites");
+  heldOn({ ...s, c: later }, r, /^it is held$/);
+  assert.deepEqual(s.stops(), ["stop generate prerequisite design"]);
+});
+
+test("ES7.1: a release of the prerequisite's claim holds the early task", () => {
+  const s = bound();
+  const site = { specIssue: 1, task: "design" };
+  // A writer releases design's claim on the spec issue.
+  releaseClaim(s.hub, slug, site, claims(s.hub, slug, site).current!);
+  for (const write of [true, false])
+    heldOn(s, runPass(s.c, write), /^its claim was released$/);
+  assert.deepEqual(s.stops(), ["stop generate prerequisite design"]);
+});
+
+test("ES7.1: a prerequisite released and claimed again on the same pass holds the early task", () => {
+  const s = bound();
+  // design's text changes before any work past its start, so the pass
+  // releases its claim and claims it again for the new text.
+  const later = revise(s.c, (text) =>
+    text.replace("Review the mapping.", "Review the tagged mapping."),
+  );
+  const r = runPass(later, true);
+  assert.ok(r.actions.includes("Released design for its changed task text"));
+  assert.ok(r.actions.includes("Claimed design"), r.actions.join());
+  heldOn({ ...s, c: later }, r, /^its claim was released$/);
+});
+
+test("ES7.1: a released prerequisite with no new claim keeps the early task held", () => {
+  const s = bound();
+  // The assignee changes, so the released claim isn't taken again here.
+  s.hub.tickets[0].assignees = [{ login: "bob" }];
+  const later = revise(s.c, (text) =>
+    text.replace("Review the mapping.", "Review the tagged mapping."),
+  );
+  for (const _ of [1, 2]) {
+    const r = runPass(later, true);
+    assert.equal(later.ledger.read().state.tasks.design?.attempt, undefined);
+    heldOn({ ...s, c: later }, r, /^its claim was released$/);
+  }
+  assert.deepEqual(s.stops(), ["stop generate prerequisite design"]);
+});
+
+test("ES7.3: the hold ends on a fresh claim that keeps the branch and PR once the prerequisite is ready again", () => {
+  const s = bound();
+  s.design.changes = true;
+  heldOn(s, runPass(s.c, true), /^a review requests changes$/);
+  // The review is dismissed while the run still works.
+  s.design.changes = false;
+  const busy = row(runPass(s.c, true), "generate");
+  assert.equal(
+    busy.phase.next,
+    "design is ready again. Waits for its worker to stop.",
+  );
+  assert.equal(s.st().attempt?.claim, s.claim);
+  s.ended.add("generate");
+  const r = runPass(s.c, true);
+  assert.ok(
+    r.actions.includes("Released generate after design is ready again"),
+  );
+  assert.ok(r.actions.includes("Claimed generate"));
+  assert.ok(r.actions.includes("Restarted generate"), r.actions.join());
+  const a = s.st().attempt!.assignment;
+  assert.notEqual(s.st().attempt?.claim, s.claim);
+  assert.equal(a.generation, 2);
+  assert.equal(a.branch, branch("generate"));
+  assert.equal(a.start, s.design.head);
+  assert.deepEqual(a.early, {
+    task: "design",
+    branch: branch("design"),
+    head: s.design.head,
+    url: s.design.url,
+  });
+  assert.equal(s.st().held, undefined);
+  s.ended.clear();
+  const x = row(runPass(s.c, true), "generate");
+  assert.equal(x.phase.kind, "early");
+  assert.equal(x.pullUrl, s.pr.url);
+});
+
+test("ES7.3: a hold the prerequisite's landing ends keeps the stacked PR on the next claim", () => {
+  const s = bound();
+  s.hub.command(11, "/avoozl steer design\nOne decoder.", "bob");
+  heldOn(s, runPass(s.c, true), /^a steer waits for it$/);
+  // design's PR merges with its branch kept, and generate's run ended.
+  const a = lands(s, s.design);
+  assert.deepEqual(a.early, {
+    task: "design",
+    branch: branch("design"),
+    head: s.design.head,
+    url: s.design.url,
+  });
+  s.ended.clear();
+  assert.equal(row(runPass(s.c, true), "generate").pullUrl, s.pr.url);
+});
+
+test("ES7.4, ES7.5: a prerequisite PR closed with its branch deleted holds the early task with a notice, and the next attempt opens a PR from the kept branch", () => {
+  const s = bound();
+  // design's PR is closed and its branch deleted, so GitHub closes #12.
+  s.design.open = false;
+  s.hub.branches.delete(branch("design"));
+  s.pr.open = false;
+  for (const write of [true, false]) {
+    const x = heldOn(s, runPass(s.c, write), /^it closed unmerged$/, {
+      closed: true,
+    });
+    assert.equal(x.notice, "prerequisite closed");
+    assert.ok(
+      x.phase.next.includes(
+        `Reopen or rebuild ${s.design.url}, or release generate.`,
+      ),
+    );
+    assert.equal(x.phase.head, undefined);
+  }
+  // A person rebuilds design on its `-2` branch and it lands.
+  const rebuilt = prOf("design", 21, { branch: `${branch("design")}-2` });
+  s.hub.pulls.set(`${branch("design")}-2`, rebuilt);
+  const open = heldOn(s, runPass(s.c, true), /\/pull\/21 rebuilds it$/, {
+    closed: true,
+  });
+  assert.equal(open.notice, null);
+  const a = lands(s, rebuilt);
+  assert.equal(a.early, undefined);
+  assert.ok(s.hub.branches.has(branch("generate")));
+  // The new run opens a PR from the same branch, into main.
+  assert.ok(s.calls.includes("dispatch generate"), s.calls.join());
+  assert.equal(a.existingHead, s.hub.branches.get(branch("generate")));
+});
+
+test("ES7.1: a landed prerequisite the task started on doesn't hold it, even while its spec is paused", () => {
+  const s = bound();
+  merges(s.design);
+  assert.equal(row(runPass(s.c, true), "design").phase.kind, "done");
+  // A revision adds schema beside design, and the spec is paused.
+  const later = withPrep(s.c);
+  s.hub.tickets[0].labels.push({ name: "spec:paused" });
+  const x = row(runPass(later, true), "generate");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.match(x.phase.next, /^Waits for verified landings of schema\. /);
+  assert.ok(!x.phase.next.includes("fell back"), x.phase.next);
+  assert.deepEqual(later.ledger.read().state.tasks.generate?.held?.tasks, [
+    "schema",
+  ]);
+});
+
+test("IF3.4, ES7.1: the gate keeps a stacked PR held for its prerequisite pending", () => {
+  const { c, hub, pr } = stacked();
+  hub.command(11, "/avoozl stop design", "bob");
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.match(x.phase.next, /Commit your work, push it to /);
+  const [v] = new Evaluation(gate(c)).run([12]);
+  assert.equal(v.state, "pending");
+  assert.equal(v.pass, "prerequisites");
+  assert.ok(hub.posts.at(-1)!.startsWith(`${pr.head} pending prerequisites`));
+});
+
+test("ES2.5, ES7.3: a claim after a hold that keeps its stacked PR still counts toward earlyClaims", () => {
+  const { c, hub } = setup(
+    spec([
+      "- [ ] `prep` Prepare (**PARALLEL**)",
+      "  - [ ] `chain` Build the chain",
+      "    - [ ] `design` Define union mapping",
+      "      - Review the mapping.",
+      "    - [ ] `generate` Generate unions",
+      "      - The generator emits a union.",
+      "  - [ ] `pair` Build the pair",
+      "    - [ ] `first` Build first",
+      "      - First builds.",
+      "    - [ ] `second` Build second",
+      "      - Second builds.",
+    ]),
+  );
+  c.policy = early({ earlyClaims: 1 });
+  const [design] = opened(c, hub, { design: {} });
+  // generate starts early on design's PR #11 and opens #12 into its branch.
+  started(c, runPass(c, true), "generate", design);
+  const pr = prOf("generate", 12);
+  hub.pulls.set(branch("generate"), pr);
+  baseAware(hub);
+  // first's PR #13 waits only on CI, so second could start early on it.
+  hub.pulls.set(branch("first"), prOf("first", 13));
+  const capped = (r: ReturnType<typeof runPass>) =>
+    assert.equal(
+      row(r, "second").phase.next,
+      "Claim on the next bounded pass.",
+    );
+  hub.command(11, "/avoozl steer design\nOne decoder.", "bob");
+  const held = runPass(c, true);
+  assert.equal(row(held, "generate").phase.kind, "prerequisites");
+  capped(held);
+  // design lands with its branch kept, and the next claim keeps #12.
+  merges(design);
+  const r = runPass(c, true);
+  assert.ok(r.actions.includes("Released generate after design landed"));
+  assert.ok(r.actions.includes("Claimed generate"));
+  const tasks = c.ledger.read().state.tasks;
+  assert.equal(tasks.generate?.attempt?.assignment.early?.task, "design");
+  capped(r);
+  assert.equal(tasks.second?.attempt, undefined);
 });
