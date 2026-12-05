@@ -2128,17 +2128,22 @@ test("ES7.3: a running worker held on a prerequisite that isn't ready again is t
   );
 });
 
-test("IF3.1, ES7.3: a held stacked PR behind a prerequisite that isn't ready again gets no update", () => {
-  const { c, hub, design, pr } = restack();
-  design.changes = true;
-  assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
-  // design's checks passed on a new head that #12 lacks, but its head
-  // lacks its reviews.
+/**
+ * IF3.1, ES7.3: design moves to a head #12 lacks, with `fact`, and that
+ * head lacks its reviews, so design can't carry an early start. Two passes
+ * of `c` send #12 no update and say generate waits for design.
+ */
+function waitsUnready(
+  c: Context,
+  { hub, design, pr }: { hub: Forge; design: PullFact; pr: PullFact },
+  fact: Partial<PullFact> = {},
+) {
   Object.assign(design, {
     changes: false,
     reviewed: false,
     head: "moved-design",
     missing: [],
+    ...fact,
   });
   Object.assign(pr, {
     behind: true,
@@ -2149,12 +2154,20 @@ test("IF3.1, ES7.3: a held stacked PR behind a prerequisite that isn't ready aga
   });
   const updates: number[] = [];
   hub.updateBranch = (_repo, number) => void updates.push(number);
-  for (const _ of [1, 2])
-    assert.equal(
-      row(runPass(c, true), "generate").phase.next,
-      "Waits for design to land or be ready again.",
-    );
+  for (const _ of [1, 2]) {
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "prerequisites");
+    assert.equal(x.phase.next, "Waits for design to land or be ready again.");
+  }
   assert.deepEqual(updates, []);
+}
+
+test("IF3.1, ES7.3: a held stacked PR behind a prerequisite that isn't ready again gets no update", () => {
+  const s = restack();
+  s.design.changes = true;
+  assert.equal(row(runPass(s.c, true), "generate").phase.kind, "prerequisites");
+  // design's checks passed on its new head.
+  waitsUnready(s.c, s);
 });
 
 test("ES7.4, ES8.1: a hold with an open stacked PR reads no prerequisite branch for GitHub's close", () => {
@@ -2481,4 +2494,131 @@ test("ES7.4: a hold that sees GitHub close the stacked PR later still reopens it
   assert.ok(r.actions.includes(`Reopened ${pr.url}`), r.actions.join());
   assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
   assert.deepEqual(edits, [{ state: "open" }]);
+});
+
+const at = (minute: number) =>
+  `2026-01-01T12:${String(minute).padStart(2, "0")}:00Z`;
+/** design's PR #11 closes at `minute` and its branch goes. Returns a restore. */
+function designGoes(
+  s: Pick<ReturnType<typeof restack>, "hub" | "design">,
+  minute: number,
+) {
+  const kept = s.hub.branches.get(branch("design"))!;
+  Object.assign(s.design, { open: false, closed: at(minute) });
+  s.hub.branches.delete(branch("design"));
+  return () => {
+    s.hub.branches.set(branch("design"), kept);
+    Object.assign(s.design, { open: true, closed: null });
+  };
+}
+/** #12 stays closed for a person to inspect, and nothing edits it. */
+function staysClosed(s: ReturnType<typeof restack>) {
+  // The hold ends on a new claim, which finds #12 closed.
+  const r = runPass(s.c, true);
+  assert.ok(r.actions.includes("Claimed generate"), r.actions.join());
+  for (const _ of [1, 2])
+    assert.equal(
+      row(runPass(s.c, true), "generate").phase.next,
+      "Inspect the closed, unmerged PR.",
+    );
+  assert.equal(s.pr.open, false);
+  assert.deepEqual(s.edits, []);
+}
+
+test("ES7.4: a person's close of a held stacked PR stays closed when the prerequisite's branch goes later and comes back", () => {
+  const s = restack();
+  s.design.changes = true;
+  assert.equal(row(runPass(s.c, true), "generate").phase.kind, "prerequisites");
+  // A person closes #12 while design's branch is there.
+  Object.assign(s.pr, { open: false, closed: at(1) });
+  runPass(s.c, true);
+  assert.equal(s.st().held?.kept, s.c.now);
+  // Later design's PR closes and its branch goes, then both come back.
+  const restore = designGoes(s, 2);
+  runPass(s.c, true);
+  assert.equal(s.st().held?.gone, undefined);
+  restore();
+  s.design.changes = false;
+  staysClosed(s);
+});
+
+test("ES7.4: a person's close of a stacked PR before its prerequisite's PR closed stays closed", () => {
+  const s = restack();
+  // A person closes #12 while generate isn't held.
+  Object.assign(s.pr, { open: false, closed: at(1) });
+  assert.equal(
+    row(runPass(s.c, true), "generate").phase.next,
+    "Inspect the closed, unmerged PR.",
+  );
+  // Then design's PR closes and its branch goes, which holds generate on
+  // its first sight of #12 closed.
+  const restore = designGoes(s, 2);
+  assert.equal(row(runPass(s.c, true), "generate").phase.kind, "prerequisites");
+  assert.equal(s.st().held?.kept, s.c.now);
+  assert.equal(s.st().held?.gone, undefined);
+  restore();
+  staysClosed(s);
+});
+
+test("ES7.4: GitHub's close of a stacked PR when its prerequisite's branch went closes it no earlier than that PR, and is reopened", () => {
+  const s = restack();
+  // Deleting design's branch closes #11 and #12 at the same time.
+  const restore = designGoes(s, 2);
+  Object.assign(s.pr, { open: false, closed: at(2) });
+  runPass(s.c, true);
+  assert.equal(s.st().held?.gone, s.c.now);
+  assert.equal(s.st().held?.kept, undefined);
+  restore();
+  const r = runPass(s.c, true);
+  assert.ok(r.actions.includes(`Reopened ${s.pr.url}`), r.actions.join());
+  assert.deepEqual(s.edits, [{ state: "open" }]);
+});
+
+test("ES7.4, ES8.1: a hold that already knows who closed its stacked PR reads no prerequisite branch again", () => {
+  const s = restack();
+  designGoes(s, 2);
+  s.pr.open = false;
+  runPass(s.c, true);
+  assert.equal(s.st().held?.gone, s.c.now);
+  const reads: string[] = [],
+    ref = s.hub.ref.bind(s.hub);
+  s.hub.ref = (repo, name) => (reads.push(name), ref(repo, name));
+  for (const _ of [1, 2]) runPass(s.c, true);
+  assert.ok(!reads.includes(branch("design")), reads.join());
+});
+
+test("ES4.3, ES7.3: a task held on its prerequisite waits for it to be ready again even while that prerequisite's new head failed a check", () => {
+  const s = restack();
+  s.design.changes = true;
+  assert.equal(row(runPass(s.c, true), "generate").phase.kind, "prerequisites");
+  waitsUnready(s.c, s, { failed: ["test"] });
+});
+
+test("ES7.4: a person's close after the prerequisite's PR closed, seen before its branch goes, stays closed", () => {
+  const s = restack();
+  // design's PR #11 closes with its branch kept, which holds generate.
+  Object.assign(s.design, { open: false, closed: at(1) });
+  assert.equal(row(runPass(s.c, true), "generate").phase.kind, "prerequisites");
+  // A person closes #12 while design's branch is still there.
+  Object.assign(s.pr, { open: false, closed: at(2) });
+  runPass(s.c, true);
+  assert.equal(s.st().held?.kept, s.c.now);
+  // Then the branch goes, and later it and #11 come back.
+  const restore = designGoes(s, 1);
+  runPass(s.c, true);
+  assert.equal(s.st().held?.gone, undefined);
+  restore();
+  staysClosed(s);
+});
+
+test("IF3.1, ES7.3: a hold that ended for its other prerequisites sends no update while the one it started on isn't ready", () => {
+  const s = stacked({}, { earlyClaims: 1 });
+  runPass(s.c, true);
+  const later = withPrep(s.c);
+  assert.equal(
+    row(runPass(later, true), "generate").phase.kind,
+    "prerequisites",
+  );
+  schemaLands(s.hub);
+  waitsUnready(later, s);
 });

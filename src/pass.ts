@@ -982,25 +982,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
         return;
       }
       if (observed?.open) pullCommands(rec, dest.repository, observed);
-      // ES7.4: GitHub closed the stacked PR because the prerequisite's
-      // branch went, which a person's close doesn't do. An open PR needs
-      // no ref read.
-      const gone =
-        !!a.early &&
-        !!observed &&
-        !observed.open &&
-        !hub.ref(dest.repository, a.early.branch);
+      // ES7.4: the first sight of the stacked PR closed decides, once, who
+      // closed it. GitHub closes it when the prerequisite's branch goes,
+      // which closes the prerequisite's PR too, so its close comes no
+      // earlier. A close with that branch still there, or one before the
+      // prerequisite's PR closed, is a person's, and stays closed.
+      const first =
+          !!a.early &&
+          !!observed &&
+          !observed.open &&
+          !rec.held?.gone &&
+          !rec.held?.kept,
+        prior = a.early && rowReads.get(a.early.task)?.pull,
+        kept =
+          first &&
+          (!!hub.ref(dest.repository, a.early!.branch) ||
+            (!!prior?.closed &&
+              !!observed!.closed &&
+              Date.parse(observed!.closed) < Date.parse(prior.closed)));
       // IF1.3: the hold rides on the state comment, changed only with its
       // tasks, or when it first sees that close.
-      if (
-        canWrite &&
-        (rec.held?.tasks.join() !== holding.join() || (gone && !rec.held?.gone))
-      ) {
+      if (canWrite && (rec.held?.tasks.join() !== holding.join() || first)) {
         rec.held = {
           ...rec.held,
           tasks: holding,
           at: rec.held?.at ?? now,
-          ...(gone && !rec.held?.gone && { gone: now }),
+          ...(first && (kept ? { kept: now } : { gone: now })),
         };
         flush();
       }
@@ -1126,6 +1133,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // holds no line on the destination base.
         // ES4.1, ES4.3: the hold stays until the prerequisite's row passed
         // its checks on the branch head the update would take.
+        // ES7.3: a hold on the prerequisite it started on waits for that
+        // prerequisite to be ready again; only a hold on others shows it.
+        if (!ready && rec.held!.tasks.some((id) => !done.has(id)))
+          return unready();
         const waiting = at.assignment.early && follow(at.assignment.early, p);
         if (waiting) {
           // ES4.3: the row stays `early` while only the update waits.

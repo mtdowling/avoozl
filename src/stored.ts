@@ -151,6 +151,7 @@ export const taskShape: Shape = {
     sent: "time",
     ended: "time",
     gone: "time",
+    kept: "time",
   },
   removed: "time",
   resumed: "number",

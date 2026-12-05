@@ -48,6 +48,7 @@ interface Pull {
   draft: boolean;
   merged: boolean;
   merged_at: string | null;
+  closed_at?: string | null;
   merge_commit_sha: string | null;
   head: { ref: string; sha: string; repo: { full_name: string } | null };
   base: { ref: string; repo: { full_name: string } };
@@ -108,6 +109,8 @@ export interface PullFact {
   reviewEvidence?: { login: string; head: string; at: string; role?: string }[];
   created: string;
   merged: string | null;
+  /** ES7.4: when GitHub or a person closed the PR, if it is closed. */
+  closed?: string | null;
   commit: string | null;
   incorporated: boolean;
   /** BU1.1: the head doesn't contain the destination base head. */
@@ -802,6 +805,7 @@ export class GitHub extends GitHubApi {
       })),
       created: p.created_at,
       merged: p.merged_at,
+      closed: p.closed_at ?? null,
       commit: merged,
       incorporated:
         head !== start && holdsBase && this.compare(repo, start, head),
