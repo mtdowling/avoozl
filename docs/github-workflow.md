@@ -37,13 +37,15 @@ reports on the PR head. `reviews` defaults to 1 and `landing` to `human`.
 defaults to `merge`. Choose one the repository's merge settings allow.
 `lenses` adds agent reviews as required checks, and `reviewRounds` caps
 the review rounds a task gets, both described in
-[Review with lenses](#review-with-lenses).
+[Review with lenses](#review-with-lenses). `prompts` adds tracker text
+to a worker's entry for each work event, described in
+[Add prompt hooks](#add-prompt-hooks).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
-`reviewRoles`, `landing`, `earlyStart` and `reviewRounds` by task ID. `earlyStart` lets
-a task [start early](#start-a-task-early) on its prerequisite's PR. The
-SDK example requires a human merge for the design and permits automatic
-implementation merges. See the
+`reviewRoles`, `landing`, `earlyStart`, `reviewRounds` and `prompts` by
+task ID. `earlyStart` lets a task [start early](#start-a-task-early) on
+its prerequisite's PR. The SDK example requires a human merge for the
+design and permits automatic implementation merges. See the
 [example policy](../pilot/.github/avoozl-toolkit.json).
 
 For a private tracker with a public destination, set `shareTaskText` on
@@ -1172,6 +1174,96 @@ auto-merge. The driver rules on it:
 - Drop the task by removing it from its spec.
 
 A person's requested changes clear only through that person's review.
+
+## Add prompt hooks
+
+A prompt hook is a tracker file whose text Avoozl adds to a worker's
+entry for one work event. Map each event to the tracker path of its text
+under `prompts`.
+
+```json
+{
+  "prompts": {
+    "start": "prompts/start.md",
+    "repair.checks": "prompts/fix-checks.md"
+  },
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "prompts": {
+        "repair.conflict": "prompts/sdk-conflicts.md"
+      }
+    }
+  },
+  "tasks": {
+    "union-fixtures": {
+      "prompts": {
+        "start": "prompts/fixtures-start.md"
+      }
+    }
+  }
+}
+```
+
+Here a new worker on `union-fixtures` gets the text of
+`prompts/fixtures-start.md`. A worker repairing a failed check on any task
+gets `prompts/fix-checks.md`, and one resolving a conflict in
+`example/widget-sdk` gets `prompts/sdk-conflicts.md`.
+
+Each event names a worker request a pass already makes.
+
+| Event | Request | Source |
+| --- | --- | --- |
+| `start` | `dispatch`, or a local claim in `assignments` | new, retried, resumed or replaced attempt |
+| `repair.checks` | `repair` | source kind `check` |
+| `repair.review` | `repair` | source kind `review`, including a lens `changes` |
+| `repair.conflict` | `repair` | source kind `conflict` |
+| `repair.steer` | `repair` | source kind `comment` |
+
+A stacked start is a `dispatch`, so it gets `start`, and a stacked PR's
+rebase round gets `repair.conflict`. Landing, auto-merge, base updates,
+spec PR updates, the gate and publication have no worker and get no hook.
+A `stop` keeps its fixed text, and a lens reviewer gets its lens brief.
+
+A repository destination and `tasks.<id>` take `prompts` of the same
+shape. An `integrations` entry doesn't. For each event, a task's path
+replaces its destination's, and a destination's path replaces the
+policy's, as a task's lens list replaces its destination's. Each event
+keeps one text, so put both texts in one file to send both. Set an
+event's path to `null` to turn its hook off at that level.
+
+```json
+{
+  "tasks": {
+    "union-fixtures": {
+      "prompts": {
+        "repair.checks": null
+      }
+    }
+  }
+}
+```
+
+A hook path follows the lens brief path rule. An unknown event or a path
+a lens brief couldn't use fails to load the policy. A pass reads hook
+text from the tracker at the same commit it reads lens briefs from, never
+from a task branch or PR head, so a worker that edits a hook file in its
+PR changes nothing until that PR lands. A missing hook file, or one over
+16 KiB, fails the pass with an error that names the event and the path.
+
+The pass joins the text of each selected hook, in the table's order with
+a blank line between, into the assignment's `prompt`. A repair round with
+a failed check and a steer carries the `repair.checks` text, then the
+`repair.steer` text. The next entry built after a hook changes carries
+the new text, with no new attempt or resent request.
+
+A hook only adds instructions. No check reads a hook, and Avoozl never
+tests whether a worker followed one. To enforce a rule, add a check or a
+[lens](#review-with-lenses).
 
 ## Recover a stalled epic
 
