@@ -246,14 +246,14 @@ host and a compiled plan, as the existing epic tests do.
 
 ## Tasks
 
-- [ ] `es-work` Start dependent tasks early (**PARALLEL**)
-  - [ ] `es-docs` Document early start [ES1.1, ES1.2, ES1.3, ES2.1, ES3.3, ES5.1, ES7.1] (§D1, §D2, §D3, §D6)
+- [x] `es-work` Start dependent tasks early (**PARALLEL**)
+  - [x] `es-docs` Document early start [ES1.1, ES1.2, ES1.3, ES2.1, ES3.3, ES5.1, ES7.1] (§D1, §D2, §D3, §D6)
     - `docs/github-workflow.md` describes `earlyStart` and `earlyClaims`,
       when a task starts early, the stacked PR, the retarget and the hold.
     - `docs/external-runner.md` lists the assignment's `early` field and
       says the worker opens its PR into the prerequisite's branch.
-  - [ ] `es-code` Build early start
-    - [ ] `es-eligible` Decide which tasks can start early [ES1.1, ES1.2, ES1.3, ES1.4, ES2.1, ES2.2, ES2.3, ES2.4, ES2.5, ES2.6] (§D1, §D4, §D6, §D8)
+  - [x] `es-code` Build early start
+    - [x] `es-eligible` Decide which tasks can start early [ES1.1, ES1.2, ES1.3, ES1.4, ES2.1, ES2.2, ES2.3, ES2.4, ES2.5, ES2.6] (§D1, §D4, §D6, §D8)
       - `earlyStart` defaults to off, a `tasks` override sets it, and
         `earlyStart` on a `merge` destination fails to load.
       - With one unlanded prerequisite whose PR waits only on CI, the
@@ -263,7 +263,7 @@ host and a compiled plan, as the existing epic tests do.
         paused spec each leave the task waiting on `prerequisites`.
       - A child spec's first task can be eligible on the parent's task.
       - Eligibility stops at `earlyClaims`.
-    - [ ] `es-start` Claim early and hold the stacked PR [ES3.1, ES3.2, ES3.3, ES3.4, ES3.5, ES6.1, ES6.2, ES6.3, ES8.1, ES8.2] (§D1, §D7, §D8)
+    - [x] `es-start` Claim early and hold the stacked PR [ES3.1, ES3.2, ES3.3, ES3.4, ES3.5, ES6.1, ES6.2, ES6.3, ES8.1, ES8.2] (§D1, §D7, §D8)
       - An eligible task is claimed with `start` at the prerequisite's
         head, and its assignment carries `early`.
       - A PR from the task branch into the prerequisite's branch binds to
@@ -273,8 +273,8 @@ host and a compiled plan, as the existing epic tests do.
         when a person turned it on.
       - A stacked PR merged into the prerequisite's branch gives a
         `conflict` row naming both PRs and no landing.
-    - [ ] `es-after` Follow the prerequisite (**PARALLEL**)
-      - [ ] `es-follow` Merge the prerequisite's new heads [ES4.1, ES4.2, ES4.3, ES4.4, ES8.3] (§D4, §D5, §D8)
+    - [x] `es-after` Follow the prerequisite (**PARALLEL**)
+      - [x] `es-follow` Merge the prerequisite's new heads [ES4.1, ES4.2, ES4.3, ES4.4, ES8.3] (§D4, §D5, §D8)
         - A prerequisite head with green checks gives one update-branch
           call on the stacked PR, and a second pass on the same heads
           makes none.
@@ -282,14 +282,14 @@ host and a compiled plan, as the existing epic tests do.
           clear-cut shows `conflict`.
         - A failed check on the prerequisite gives no update and no stop.
         - Lens reviews are requested for the stacked head.
-      - [ ] `es-land` Retarget and land after the prerequisite [ES5.1, ES5.2, ES5.3, ES5.4, ES8.3] (§D2, §D3, §D5, §D8)
+      - [x] `es-land` Retarget and land after the prerequisite [ES5.1, ES5.2, ES5.3, ES5.4, ES8.3] (§D2, §D3, §D5, §D8)
         - After the prerequisite lands and GitHub moved the base, the
           next pass merges `main` into the task branch through BU1.
         - When the prerequisite's branch stays, one base change moves the
           PR to `main`, and a second pass makes none.
         - The task lands by squash after checks and lenses pass on the
           head that holds `main`, and stops counting as early.
-      - [ ] `es-hold` Hold an early task when its prerequisite falls back [ES7.1, ES7.2, ES7.3, ES7.4, ES7.5] (§D4, §D8)
+      - [x] `es-hold` Hold an early task when its prerequisite falls back [ES7.1, ES7.2, ES7.3, ES7.4, ES7.5] (§D4, §D8)
         - A changes-requested review, a failed lens, a steer, a stop or
           a pause on the prerequisite holds the task with one `stop`.
         - The hold keeps the branch and PR, and ends on a fresh claim
