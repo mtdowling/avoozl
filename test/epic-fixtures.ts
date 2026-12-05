@@ -241,8 +241,24 @@ export class Forge extends GitHub {
       return structuredClone(found) as T;
     }
     if (found) return structuredClone(found) as T;
+    const compared = /\/compare\/(.+)$/.exec(endpoint);
+    // An unlisted compare reads as cut short, so nothing carries.
+    if (compared && method === "GET")
+      return structuredClone(
+        this.compares.get(compared[1]) ?? { total_commits: 1, commits: [] },
+      ) as T;
+    const status = /\/statuses\/([^/]+)$/.exec(endpoint);
+    if (status && method === "POST") {
+      this.statuses.set(status[1], [
+        { ...(input as { context: string; state: string }), created_at: now },
+        ...(this.statuses.get(status[1]) ?? []),
+      ]);
+      return null as T;
+    }
     throw Error(endpoint);
   }
+  /** GitHub's compare answers, by `<base>...<head>`. */
+  compares = new Map<string, unknown>();
   reviews: {
     id: number;
     user: { login: string; type: string };
@@ -260,6 +276,7 @@ export class Forge extends GitHub {
       state: string;
       created_at: string;
       target_url?: string;
+      description?: string;
       creator?: { login: string };
     }[]
   >();
