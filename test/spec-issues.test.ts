@@ -109,7 +109,17 @@ test("GP9.2: a spec push opens one labeled spec issue, and a second run opens no
   assert.equal(issue.user.login, bot);
   assert.deepEqual(issue.labels, [{ name: specLabel }]);
   assert.ok(issue.body?.startsWith(`<!-- avoozl-spec:mapping -->\n\n`));
-  assert.ok(issue.body?.includes(`Approved revision ${sha}.`));
+  // IS10.1, IS10.2: the PR that approved it and the spec at that commit.
+  assert.ok(
+    issue.body?.includes(
+      [
+        "<!-- avoozl-revision -->",
+        `- Spec: [specs/mapping.md](https://github.com/${slug}/blob/${sha}/specs/mapping.md) at \`${sha.slice(0, 12)}\``,
+        "- Approved by #9",
+        "<!-- /avoozl-revision -->",
+      ].join("\n"),
+    ),
+  );
   assert.deepEqual(
     issue.body?.split("\n").filter((l) => l.startsWith("- [")),
     [
