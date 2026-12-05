@@ -2021,10 +2021,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           report.actions.push(`Moved ${t.id}'s PR to ${dest.base}`);
         }
-        delete a.early;
-        early--;
+        // ES5.4: the record ends once a PR targets the base. With no PR yet,
+        // it stays, so a PR opened later into the kept branch still moves.
+        if (open) {
+          delete a.early;
+          early--;
+        }
         into = dest;
       }
+      // ES3.4, ES5.1: the prerequisite a PR read on its branch stacks on.
+      const stackedOn = into !== dest ? a.early : undefined;
       let prBranch = a.branch,
         pull = hub.observe(into, a.branch, a.start, attempt.published);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
@@ -2205,11 +2211,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
       // landing, and a person must reconcile the two PRs.
-      if (a.early && pull?.merged) {
+      if (stackedOn && pull?.merged) {
         row(
           "conflict",
           driver,
-          `${pull.url} merged into ${a.early.branch}, not ${dest.base}. Reconcile it with ${a.early.task}'s ${a.early.url}.`,
+          `${pull.url} merged into ${stackedOn.branch}, not ${dest.base}. Reconcile it with ${stackedOn.task}'s ${stackedOn.url}.`,
           pull.head,
         );
         continue;
@@ -2860,7 +2866,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       // ES3.3: the worker opens a stacked PR into the prerequisite's branch.
-      const openPR = `Push the claim branch and open its PR${a.early ? ` into ${a.early.branch}` : ""}.`;
+      // ES5.1: after the prerequisite lands, the PR opens into the base.
+      const openPR = `Push the claim branch and open its PR${stackedOn ? ` into ${stackedOn.branch}` : ""}.`;
       if (attempt.host === "local") {
         let round: Repair | undefined;
         if (canWrite && owns(c, attempt)) {

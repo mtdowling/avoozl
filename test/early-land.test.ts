@@ -46,9 +46,10 @@ const earlyOf = (c: Context, task = "generate") =>
 /**
  * As GitHub does, a PR is read only through the base it has now, by number
  * in `hub.bases`, and a bound read through another base throws. `calls`
- * lists the open-PR reads and the base changes.
+ * lists the open-PR reads and the base changes. `forks` names the repository
+ * a PR's head is in, by number, when it isn't `slug`.
  */
-function byBase(hub: GateForge) {
+function byBase(hub: GateForge, forks = new Map<number, string>()) {
   const calls: string[] = [],
     observe = hub.observe.bind(hub),
     baseOf = (p: PullFact) => hub.bases.get(p.number) ?? "main";
@@ -61,10 +62,10 @@ function byBase(hub: GateForge) {
     }
     return observe(...args);
   }) as Forge["observe"];
-  hub.openPull = (_repo, b) => {
+  hub.openPull = (_repo, b, from = slug) => {
     calls.push(`read ${b}`);
     const p = hub.pulls.get(b);
-    return p?.open
+    return p?.open && (forks.get(p.number) ?? slug) === from
       ? { number: p.number, url: p.url, head: p.head, base: baseOf(p) }
       : null;
   };
@@ -75,28 +76,34 @@ function byBase(hub: GateForge) {
   return calls;
 }
 
-/** generate's stacked PR #12 on design's PR #11, under `c`'s policy. */
-function stack(c: Context, hub: GateForge) {
+/**
+ * generate's stacked PR #12 on design's PR #11, under `c`'s policy. With
+ * `opened` false, generate is claimed early and #12 isn't open yet.
+ */
+function stack(c: Context, hub: GateForge, opened = true) {
   runPass(c, true);
   const design = prOf("design", 11);
   hub.pulls.set(branch("design"), design);
   runPass(c, true);
   assert.equal(earlyOf(c)?.task, "design");
   const pr = prOf("generate", 12, { missing: [] });
-  hub.pulls.set(branch("generate"), pr);
   hub.bases.set(12, branch("design"));
-  const calls = byBase(hub),
+  const forks = new Map<number, string>(),
+    calls = byBase(hub, forks),
     updates: number[] = [];
   hub.updateBranch = (_repo, number) => void updates.push(number);
-  assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
-  return { design, pr, calls, updates };
+  if (opened) {
+    hub.pulls.set(branch("generate"), pr);
+    assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
+  }
+  return { design, pr, calls, updates, forks };
 }
-function stacked(over = {}, repo = {}) {
+function stacked(over = {}, repo = {}, opened = true) {
   const { c } = setup(),
     hub = new GateForge();
   Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
   c.policy = early(over, repo);
-  return { c, hub, ...stack(c, hub) };
+  return { c, hub, ...stack(c, hub, opened) };
 }
 
 /** design's PR #11 lands by squash, and #12 now misses `main`. */
@@ -233,6 +240,98 @@ test("ES5.1: a base change waits for a pass whose spec revision still holds", ()
   assert.equal(x.phase.kind, "configuration");
   assert.match(x.phase.next, /^The spec revision or pause status changed/);
   assert.deepEqual(moves(calls), []);
+});
+
+test("ES5.1, ES5.4: a stacked PR opened after the prerequisite lands still moves to main", () => {
+  const { c, hub, design, pr, calls, updates } = stacked({}, {}, false);
+  lands(design, pr);
+  for (const write of [false, true]) {
+    const x = row(runPass(c, write), "generate");
+    assert.equal(x.phase.kind, "running");
+    // design landed, so the PR opens into main.
+    assert.equal(x.phase.next, "Push the claim branch and open its PR.");
+  }
+  // With no PR yet, the record stays, so a later PR is still found.
+  assert.equal(earlyOf(c)?.task, "design");
+  // The worker opens #12 into design's kept branch.
+  hub.pulls.set(branch("generate"), pr);
+  const r = runPass(c, true);
+  assert.ok(r.actions.includes("Moved generate's PR to main"));
+  assert.equal(row(r, "generate").phase.kind, "base-update");
+  assert.equal(earlyOf(c), undefined);
+  runPass(c, true);
+  assert.deepEqual(moves(calls), ["move #12 to main"]);
+  assert.deepEqual(updates, [12]);
+});
+
+test("ES5.3: a PR opened into main after the prerequisite lands and merged between passes is the landing", () => {
+  const { c, hub, design, pr } = stacked({}, {}, false);
+  lands(design, pr);
+  runPass(c, true);
+  // The worker opens #12 into main, and a person merges it.
+  hub.bases.set(12, "main");
+  hub.pulls.set(branch("generate"), pr);
+  Object.assign(pr, {
+    incorporated: true,
+    behind: false,
+    merged: now,
+    open: false,
+    contained: true,
+    commit: "landed-generate",
+  });
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "done", x.phase.next);
+  assert.equal(c.ledger.read().state.tasks.generate?.finished?.head, pr.head);
+});
+
+test("ES5.1: a remote host's stacked PR from a fork is read from the fork and moves to main", () => {
+  const { c } = setup(),
+    hub = new GateForge(),
+    fork = "fork/sdk",
+    named = { url: false };
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  c.policy = early();
+  delete c.session;
+  c.worker = {
+    call: (op, a) => ({
+      state: "accepted",
+      id: `run-${a.task}`,
+      ...(op === "lookup" && a.task === "generate" && named.url
+        ? { pullUrl: `https://github.com/${slug}/pull/12` }
+        : {}),
+    }),
+  };
+  const { design, pr, calls, forks } = stack(c, hub, false);
+  // The host publishes #12 from its fork, so only the URL it names binds.
+  forks.set(12, fork);
+  hub.published = () => ({
+    number: 12,
+    repo: fork,
+    branch: branch("generate"),
+    head: pr.head,
+  });
+  const aware = hub.observe.bind(hub);
+  hub.observe = ((...args: Parameters<Forge["observe"]>) =>
+    args[1] === branch("generate") && !args[3]
+      ? null
+      : aware(...args)) as Forge["observe"];
+  hub.pulls.set(branch("generate"), pr);
+  hub.commits.set(pr.head, {
+    sha: pr.head,
+    tree: { sha: "tree" },
+    parents: [{ sha: design.head }],
+    message: "work",
+  });
+  named.url = true;
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "early");
+  assert.equal(
+    c.ledger.read().state.tasks.generate?.attempt?.published?.repo,
+    fork,
+  );
+  lands(design, pr);
+  runPass(c, true);
+  assert.deepEqual(moves(calls), ["move #12 to main"]);
+  assert.equal(earlyOf(c), undefined);
 });
 
 test("ES5.1: a revision that drops the prerequisite moves the PR to main before it lands", () => {
