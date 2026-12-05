@@ -101,7 +101,14 @@ test("BU9.2: the workflow's branch updater is offered no PR left for a person's 
   assert.equal(runPass(c, true).rows[0].phase.kind, "base-update");
 });
 
-test("BU9.2: a PR left for a person's merge holds no line, so the next behind PR gets the update in that pass", () => {
+test("BU9.2: a PR left for a person's merge, or waiting on GitHub's mergeability, holds no line, so the next behind PR gets the update in that pass", () => {
+  for (const [mergeable, row] of [
+    [true, "human-merge"],
+    [null, "base-update"],
+  ] as const)
+    nextInLine(mergeable, row);
+});
+function nextInLine(mergeable: boolean | null, kind: string) {
   const { c, hub, updates } = leftAlone();
   hub.pulls.set(
     branch("design"),
@@ -119,7 +126,10 @@ test("BU9.2: a PR left for a person's merge holds no line, so the next behind PR
     number: n,
     url: `https://github.com/${slug}/pull/${n}`,
   });
-  hub.pulls.set(branch("generate"), behind("generate", at(12)));
+  hub.pulls.set(
+    branch("generate"),
+    behind("generate", { ...at(12), mergeable }),
+  );
   // fixtures' `test` hasn't reported, so it still needs the update.
   hub.pulls.set(
     branch("fixtures"),
@@ -128,10 +138,10 @@ test("BU9.2: a PR left for a person's merge holds no line, so the next behind PR
   const kinds = Object.fromEntries(
     runPass(c, true).rows.map((r) => [r.task, r.phase.kind]),
   );
-  assert.equal(kinds.generate, "human-merge");
+  assert.equal(kinds.generate, kind);
   assert.equal(kinds.fixtures, "base-update");
   assert.deepEqual(updates, [13]);
-});
+}
 
 test("BU9.4: a strict rule or unreadable rules keep the one update, whoever may bypass them", () => {
   const { c, hub, updates } = leftAlone();
@@ -251,6 +261,24 @@ test("BU9.5: a conflicting PR still gets one conflict round, and a pending or fa
   assert.deepEqual(updates, []);
 });
 
+test("BU9.1, BU9.2: while GitHub computes mergeability the pass waits with no update, no updater candidate and no hold, then decides", () => {
+  const { c, pr, updates } = leftAlone();
+  pr.mergeable = null;
+  for (let i = 0; i < 2; i++) {
+    const [row] = runPass(c, true).rows;
+    assert.equal(row.phase.kind, "base-update");
+    assert.match(row.phase.next, /Waiting for GitHub to say whether main/);
+  }
+  assert.deepEqual(updates, []);
+  c.policy = { ...c.policy, workflowBranchUpdates: ["sdk"] };
+  assert.deepEqual(candidates(c), []);
+  pr.mergeable = true;
+  assert.equal(runPass(c, true).rows[0].phase.kind, "human-merge");
+  pr.mergeable = false;
+  assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
+  assert.deepEqual(updates, []);
+});
+
 test("BU9.1, BU9.5: a PR that misses any other human-merge condition isn't left for the merge", () => {
   const { c, pr, work } = leftAlone();
   const kind = (facts: Partial<PullFact>) => {
@@ -268,7 +296,6 @@ test("BU9.1, BU9.5: a PR that misses any other human-merge condition isn't left 
     { pending: ["test"], missing: ["test"] },
     { missing: ["test"] },
     { failed: ["test"] },
-    { mergeable: null },
     { behind: false },
     { draft: true },
     { reviewed: false },

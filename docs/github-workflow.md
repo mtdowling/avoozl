@@ -687,9 +687,10 @@ behind PRs as they are. On a `landing: human` destination with
 `method: squash` or `rebase`, a pass doesn't update a task PR that merges
 cleanly, passes its required checks and lenses, has its reviews and
 sign-off, and has no change request, unresolved conflict round or closing
-keyword. Its
-row shows `human-merge`, naming its head and the base head it misses, and
-the gate posts `success` on that head. The PR holds no line and isn't
+keyword. Its row shows `human-merge`, naming its head and the base head it
+misses, and the gate posts `success` on that head. While GitHub still
+computes whether the PR merges cleanly, the row shows `base-update` and the
+pass makes no update until GitHub answers. The PR holds no line and isn't
 offered to the branch updater, so the next behind PR gets the update. The
 person's merge verifies with `base` listed as unmet. A pass still updates
 the PR when classic protection or an active ruleset on the base requires

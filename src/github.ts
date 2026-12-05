@@ -506,13 +506,11 @@ export class GitHub extends GitHubApi {
         !!this.optional<{ required_status_checks?: { strict: boolean } }>(
           `repos/${repo}/branches/${branch}/protection`,
         )?.required_status_checks?.strict ||
+        // Only a required status checks rule carries this parameter.
         this.list<{
-          type: string;
           parameters?: { strict_required_status_checks_policy?: boolean };
         }>(`repos/${repo}/rules/branches/${branch}`).some(
-          (r) =>
-            r.type === "required_status_checks" &&
-            !!r.parameters?.strict_required_status_checks_policy,
+          (r) => !!r.parameters?.strict_required_status_checks_policy,
         )
       );
     } catch (e) {

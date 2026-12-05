@@ -2659,7 +2659,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             dest.landing !== "human" ||
             dest.method === "merge" ||
             !p.behind ||
-            p.mergeable !== true ||
+            // A conflict goes to BU2 and is no updater candidate.
             p.draft ||
             p.changes ||
             !p.reviewed ||
@@ -3028,12 +3028,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // BU9.1-BU9.3: no update and no hold on the line; the person's merge
           // takes the head as it is.
           if (leftForMerge(pull)) {
-            row(
-              "human-merge",
-              attempt.actor || driver,
-              `Merge ${pull.url} at ${pull.head}. It misses ${dest.base} at ${base}, which a person's merge accepts.`,
-              pull.head,
-            );
+            // A conflict goes to BU2 above, so only an unknown answer waits,
+            // with no update and no hold on the line.
+            if (pull.mergeable === null)
+              row(
+                "base-update",
+                driver,
+                `Waiting for GitHub to say whether ${dest.base} at ${base} merges cleanly into ${pull.url}.`,
+                pull.head,
+              );
+            else
+              row(
+                "human-merge",
+                attempt.actor || driver,
+                `Merge ${pull.url} at ${pull.head}. It misses ${dest.base} at ${base}, which a person's merge accepts.`,
+                pull.head,
+              );
             continue;
           }
           // BU1: GitHub merges the base into a clean branch, once per pair of
