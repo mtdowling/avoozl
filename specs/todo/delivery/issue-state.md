@@ -96,6 +96,24 @@ holder runs `avoozl handoff`. A pass also opens one issue per task, so a
    current generation.
 5. `--mine` MUST limit a session to specs whose issue is assigned to its
    login.
+6. When an approved revision changes a claimed task's own text, its
+   destination is unchanged, and its branch or open PR has a commit past
+   its `start`, a writing pass that controls the attempt MUST send its
+   running worker one `stop` request with `reason` set to `revised`,
+   through the path IF2.1 of the in-flight-stop spec uses, and record when
+   it sent it on the task's state. The claim MUST stay current until the
+   attempt no longer works, as IF4.1 of that spec defines it. Until then a
+   pass MUST NOT dispatch, repair, update the branch of, request lens
+   reviews for, or land the task. The pass MUST then release the claim
+   with reason `revised` and claim the task again for the new text under
+   the usual claim rules. The new claim MUST keep the task's branch, its
+   open PR and the old `start`, and set `existingHead` to the branch head,
+   as IF4.4 of that spec requires. A pass or worker MUST NOT force push or
+   rebase the branch, so every commit pushed under the old claim stays in
+   the PR. Lens reviews MUST run again for the new text.
+7. A claim whose destination changed MUST keep its claim and wait for a
+   person on an `approval` row asking to reconcile the changed assignment
+   with its existing claim, with or without pushed work.
 
 ### Requirement IS6: Adopt a task PR
 
@@ -197,6 +215,26 @@ branch isn't a task PR.
 Spec issues, the paused label, `avoozl handoff` and verified
 landings stay as they are.
 
+### D6 Revised task text
+
+A claim records its task's own text. When an approved revision changes that
+text before any work was pushed, a writing pass releases the claim with
+reason `revised` and claims the task again on the same branch. Pushed work
+needs more care, because the worker may still hold commits it hasn't
+pushed. Releasing first would make the worker's check before it pushes
+fail, so the pass stops the worker first and releases the claim only once
+the attempt no longer works, the way a held task resumes. The new
+assignment carries `existingHead`, so the worker revises the work it
+already pushed for the new text.
+
+A released claim whose text changed otherwise gets a branch named for its
+generation when its kept branch has work. A `revised` release keeps the
+original branch instead, because that work was built for the same task.
+Lens review IDs include a hash of the title and acceptance (RL2.5 of the
+review-lenses spec), so a lens reviews the new text again. A changed
+destination puts the work in another repository or base, and only a person
+can say whether it moves, so IS5.7 keeps that claim waiting.
+
 ## Tasks
 
 - [x] `is-quiet` Write only real changes and an hourly heartbeat [IS2.1, IS2.2, IS2.3]
@@ -270,3 +308,11 @@ landings stay as they are.
     comments.
   - Later passes read neither ref nor the task issues, and status lists the
     refs to delete.
+- [ ] `is-revise-pushed` Keep pushed work when a revision changes task text [IS5.6, IS5.7] (§D6)
+  - A claim with a pushed commit and a revised bullet gets one `stop`.
+  - After the stop, the claim moves to the next generation on the same
+    branch, and the PR stays open.
+  - The next assignment carries `existingHead`.
+  - A changed destination still shows the reconcile row.
+  - `docs/github-workflow.md` and `docs/external-runner.md` describe the
+    `revised` stop and the kept branch.
