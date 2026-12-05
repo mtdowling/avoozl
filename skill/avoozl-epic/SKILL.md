@@ -112,13 +112,33 @@ These rules hold for the driver, workers and reviewers.
   Offer the actions that make sense now, in plain language, such as
   "show me the design PR", "land routine work when green" or "pause the
   epic". An offer leaves that choice with the user.
-- When an epic starts, time its first task PRs' CI runs, for example with
-  `gh run list --branch BRANCH --json createdAt,updatedAt`. If the
-  required checks average more than 30 minutes, ask the user whether to
-  halt the line with `avoozl handoff SPEC --pause` and bring CI under 30
-  minutes first. Name the slowest jobs and the likely fix: CI config,
-  slow tests or a design problem in the code. Carry an accepted fix as in
+- Time CI when an epic starts and on each sweep, at most every 10
+  minutes. Read the last completed runs of the required checks on the
+  epic's task PRs in one query. Keep the runs whose `headBranch` is one
+  of the epic's task branches.
+
+  ```sh
+  gh run list --event pull_request --status completed --limit 50 \
+    --json databaseId,headBranch,workflowName,createdAt,startedAt,updatedAt
+  ```
+
+  Count only run time, from `startedAt` to `updatedAt`. Queue time, from
+  `createdAt` to `startedAt`, doesn't count. When the average of the last
+  few runs is over 30 minutes, ask the user once whether to halt the line
+  with `avoozl handoff SPEC --pause` and bring CI under 30 minutes first.
+  Name the slowest jobs from `gh run view RUN --json jobs` and the likely
+  fix: CI config, slow tests or a design problem in the code. Carry an
+  accepted fix as in
   [Land the accepted fix](references/build-savings.md#land-the-accepted-fix).
+  Don't ask again for that epic unless the average rises again after a fix or
+  the user asks. When a speed-up attempt shows CI can't realistically get
+  under 30 minutes, because the slow part is inherent, such as the real
+  test time, or the tried fixes didn't help, record the measured average
+  and the reason in a comment on the epic's tracking issue. Tell the user
+  once and stop asking for that repository. Before asking in a later
+  epic, search the repository's issues for that comment. Ask again only
+  when the average rises clearly above the recorded figure or the user
+  asks.
 
 ## Watch PRs and issues
 
