@@ -246,6 +246,10 @@ including event wakes and status retries. Resume with the same cursors.
    back as `repair` for the writer.
 4. Default to review. For "land this task when green", carry `--land TASK`
    on subsequent passes. For "land all routine work", carry `--land '*'`.
+   When the user follows only some tasks, add `--only TASK` for each one.
+   That pass claims, dispatches, repairs, reviews, updates and lands only
+   those leaves, and still stops and holds the rest. `--only` authorizes
+   no landing, and with it `--land '*'` merges no final or progress PR.
    Honor required reviews and manual gates. Keep other work moving while
    a person decides.
 5. Read `waits` for final integration and progress PRs. Inspect the existing

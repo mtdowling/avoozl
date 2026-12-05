@@ -499,6 +499,13 @@ const fails = (...args: string[]) => {
 };
 
 test("DR1.1: --only needs one spec, a laptop session and advance", () => {
+  const help = spawnSync(process.execPath, [cli, "advance", "--help"], {
+    encoding: "utf8",
+  });
+  assert.match(
+    help.stdout,
+    /advance SPEC --session ID .*\[--only TASK \.\.\.\]/,
+  );
   assert.equal(
     fails("advance", "--session", "s", "--only", "a"),
     "Use --only with advance SPEC.",

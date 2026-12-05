@@ -104,13 +104,43 @@ then, so the label means only one thing.
    destination. Assign the spec issue to choose which logins drive it.
    `--mine` limits a laptop session to specs whose issue is assigned to
    its login. From the tracker, `--destination OWNER/SDK` limits pickup to
-   one destination.
+   one destination. `--only TASK`, repeatable, limits a laptop pass to
+   those leaves, as described in
+   [Advance selected tasks](#advance-selected-tasks).
 4. Each pass claims up to `maxClaims` new tasks (default 4). It favors work
    that unblocks more open tasks, then longer dependency chains, then file
    order. The assignment includes the task, approval, criteria, destination,
    expanded `branch`, claim `generation` and verified prerequisite commits.
    A second session can take a different ready task while the first
    continues working.
+
+### Advance selected tasks
+
+A laptop session that follows one change names its leaves with `--only`.
+
+```sh
+avoozl advance release-tools --session local-drive \
+  --only linux-package --land linux-package
+```
+
+Each `--only` names a leaf task ID in the form `avoozl validate` reports.
+An unknown ID, a group ID, `--only` with `--runner` or `--only` without a
+spec name fails before the pass writes anything. The pass still reads the
+whole epic's prerequisites and claims. Only a selected leaf gets a claim,
+an early start, an assignment, a repair or conflict round, a lens review
+entry, a base update, auto-merge or a merge. A selected leaf that isn't
+ready and can't [start early](#start-a-task-early) keeps its
+`prerequisites` row, which names the tasks it waits on.
+
+Every other task still gets the actions that hold or stop work. The pass
+records commands, sends `stop` requests and holds, releases claims, turns
+off auto-merge on PRs it doesn't land, and writes the state comment and
+checklist. An unselected row reads "Select TASK with --only to advance
+it."
+
+`--only` authorizes no landing. A selected leaf lands only when `--land`
+names it or is `'*'`. With `--only`, `--land '*'` merges no final
+integration or progress PR. A pass without `--only` advances every task.
 
 ## Track work on the spec issue
 
@@ -580,8 +610,8 @@ For a coordinated release, use `repositories.<key>.base` as each SDK's
 integration branch and `integrations.<key>.base` as its final branch. Once
 implementation lands, `advance` freezes the participating integration
 heads and opens a final PR for each destination. Avoozl verifies each
-merge against those commits. In a laptop session, `--land '*'` also
-authorizes eligible automatic final merges. `--land TASK` applies only
+merge against those commits. In a laptop session, `--land '*'` without
+`--only` also authorizes eligible automatic final merges. `--land TASK` applies only
 to that task's PR. Set `publicationTask` to the ID of a final manual
 leaf so sign-off must follow all verified integrations. The release
 owner then publishes the SDK.
