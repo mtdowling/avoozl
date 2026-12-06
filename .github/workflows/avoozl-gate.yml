@@ -26,7 +26,41 @@ on:
         required: true
 permissions: {}
 jobs:
+  # Runs outside the queue, so a burst of events doesn't line up one job per
+  # event behind the running one. A newer unfinished run whose called jobs
+  # exist starts after this run's event and either evaluates or passes the
+  # work to a run newer still, so this run skips its gate job. On any API
+  # error this run goes on to the queue.
+  newer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      superseded: ${{ steps.newer.outputs.superseded }}
+    steps:
+      - name: Leave the work to a newer run
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          NUMBER: ${{ github.run_number }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          workflow=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .workflow_id) || exit 0
+          runs=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?per_page=100" --jq \
+            ".workflow_runs[] | select(.status != \"completed\" and .run_number > $NUMBER and .head_branch == \"$DEFAULT\") | .id") || exit 0
+          for run in $runs; do
+            called=$(gh api "repos/$REPO/actions/runs/$run/jobs" --jq \
+              '[.jobs[] | select(.name | contains(" / "))] | length') || continue
+            if [ "$called" -gt 0 ]; then
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              echo "Run $run started after this one and evaluates." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
   gate:
+    needs: newer
+    if: needs.newer.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     environment: avoozl-gate
     # One run at a time. Waiting runs queue instead of replacing each other,

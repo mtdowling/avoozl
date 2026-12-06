@@ -556,8 +556,18 @@ test("GP3.4: runs go one at a time, a run with one waiting ends green, and event
   );
   assert.doesNotMatch(reusable + caller, /cancel-in-progress/);
   assert.match(caller, /permissions:\n {6}actions: read\n/);
+  // A burst ends its older runs before they queue: only the gate job
+  // queues, and it skips when a newer run with called jobs is unfinished.
+  const [newer, gate] = reusable.split("\n  gate:\n");
+  assert.doesNotMatch(newer.split("\n  newer:\n")[1], /concurrency:/);
+  assert.match(
+    gate,
+    /^ {4}needs: newer\n {4}if: needs\.newer\.outputs\.superseded != 'true'\n/,
+  );
+  assert.match(newer, /\.run_number > \$NUMBER/);
+  assert.match(newer, /NUMBER: \$\{\{ github\.run_number \}\}/);
   // After the branch check, every step waits on the defer step.
-  const steps = reusable.split("\n      - ").slice(1);
+  const steps = gate.split("\n      - ").slice(1);
   assert.match(
     steps[1],
     /^name: Leave the work to a waiting run\n {8}id: defer\n/,
