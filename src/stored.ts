@@ -55,6 +55,8 @@ const repair: Shape = {
   sent: "boolean",
   closed: "time",
 };
+// PJ4.2: a board URL to its item ID and the field values a pass last wrote.
+const items: Shape = any({ item: "id", values: any("id") });
 const phase: Shape = {
   kind: "id",
   since: "time",
@@ -156,8 +158,11 @@ export const taskShape: Shape = {
   steers: [{ name: "login", url: "url" }],
   stopped: { comment: "number", url: "url", at: "time", sent: "time" },
   held: { tasks: ["id"], at: "time", sent: "time", ended: "time" },
+  revised: { sent: "time", ended: "time" },
+  revisedAt: "time",
   removed: "time",
   resumed: "number",
+  projects: { pull: "id", boards: items, replaced: ["id"] },
 };
 type Drops = { [field: string]: true | Drops };
 // `shape` with each field named in `drops` left out of the comment.
@@ -255,6 +260,8 @@ export const epicShape: Shape = {
     intent: "time",
     handled: "number",
     reopened: "id",
+    projects: items,
+    started: "boolean",
   }),
   tasks: any(taskShape),
   progress: { branch: "id", head: "id", requested: "boolean", armed: "id" },
@@ -272,6 +279,15 @@ export const epicShape: Shape = {
   incident: "id",
   migrated: "time",
   retired: ["id"],
+  epicBoard: "id",
+  epicBoardUnset: "boolean",
+  boardChecks: any("boolean"),
+  boards: any({
+    retry: "time",
+    missing: ["id"],
+    unresolved: ["id"],
+    checked: "time",
+  }),
 };
 export class StoredField extends Error {
   field: string;

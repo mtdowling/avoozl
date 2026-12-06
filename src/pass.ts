@@ -1,5 +1,6 @@
 import { RateLimited } from "./poll-cache.ts";
 import {
+  queueMismatch,
   updateCandidate,
   workflowUpdates,
   type UpdateCandidate,
@@ -36,6 +37,7 @@ import {
   type GitHub,
   type Issue,
   type PullFact,
+  type QueueRule,
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
@@ -44,7 +46,9 @@ import {
   type Policy,
   defaultReviewRounds,
   lensCheck,
+  promptPaths,
   target,
+  type PromptEvent,
 } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
@@ -73,8 +77,16 @@ import {
   pullInto,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { epicBoard, syncBoards } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
+import {
+  keepItems,
+  specStatus,
+  taskStatus,
+  type Wanted,
+  type Warning,
+} from "./projects-sync.ts";
 import { fromRow } from "./gate.ts";
 import type { HostResult, Worker } from "./host.ts";
 import {
@@ -162,6 +174,8 @@ export interface Report {
   diagnostics: Plan["diagnostics"];
   /** IS9.4: refs no pass reads since the epic moved onto its spec issues. */
   retired: string[];
+  /** PJ4.6, PJ5.2: what Projects sync couldn't write. */
+  warnings?: Warning[];
 }
 const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
 function trackingIssues(state: Journal): Report["trackingIssues"] {
@@ -307,7 +321,7 @@ export function runPass(c: Context, write: boolean): Report {
       `--only names no leaf task of ${c.plan.name}: ${unknown.join(", ")}.`,
     );
   try {
-    return advance(c, write, report);
+    return c.hub.oneRulesRead(() => advance(c, write, report));
   } catch (e) {
     if (!(e instanceof StoredField)) throw e;
     // IS3.3: a refused write stops the pass and names the field.
@@ -331,6 +345,28 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (write) authorize(c);
   const { hub, policy, plan, repo, now } = c;
   const driver = policy.runner || "repository writer";
+  // MQ1.1: each base's merge queue rule, read once a pass.
+  const queues = new Map<string, QueueRule | undefined>(),
+    queueOf = (d: Pick<Destination, "repository" | "base">) => {
+      const key = `${d.repository}:${d.base}`.toLowerCase();
+      if (!queues.has(key))
+        queues.set(key, hub.queueRule(d.repository, d.base));
+      return queues.get(key);
+    },
+    // MQ1.3: the setting a queue rule Avoozl can't land through differs on.
+    refusedBy = (d: Destination) => {
+      const q = queueOf(d);
+      return q && queueMismatch(q, d);
+    };
+  // MQ2.3: the gate's planned branch updates name no PR into a queue base.
+  const heard = c.onUpdateCandidate;
+  if (heard)
+    c = {
+      ...c,
+      onUpdateCandidate: (u) => {
+        if (!queueOf(u)) heard(u);
+      },
+    };
   // DR1.4: a selection authorizes no final integration or progress merge.
   const finals = (!c.session || c.land === "*") && !c.only;
   let snap: Snapshot = c.ledger.read(),
@@ -575,15 +611,45 @@ function advance(c: Context, write: boolean, report: Report): Report {
     open: (id) => !state.tasks[id]?.finished,
   }))
     visit(task);
-  const briefs = new Map<string, string>();
+  // PH2.1, PH2.2, §D6: lens briefs and prompt hooks read the tracker at the
+  // plan's commit, each path at most once and only when an entry needs it.
+  const texts = new Map<string, string | null>();
+  function trackerText(path: string) {
+    if (!texts.has(path)) texts.set(path, hub.file(repo, path, c.tip));
+    return texts.get(path)!;
+  }
   function brief(lens: string) {
-    if (!briefs.has(lens)) {
-      const path = policy.lenses[lens],
-        text = hub.file(repo, path, c.tip);
-      if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
-      briefs.set(lens, text);
-    }
-    return briefs.get(lens)!;
+    const path = policy.lenses[lens],
+      text = trackerText(path);
+    if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
+    return text;
+  }
+  // PH3.1, PH3.3: the hooks a request's events select, in event order.
+  const events: Record<RepairSource["kind"], PromptEvent> = {
+    check: "repair.checks",
+    review: "repair.review",
+    conflict: "repair.conflict",
+    comment: "repair.steer",
+  };
+  function prompt(t: Leaf, start: boolean, sources: RepairSource[] = []) {
+    const chosen = new Set<PromptEvent>(sources.map((s) => events[s.kind]));
+    if (start) chosen.add("start");
+    const parts = promptPaths(policy, t.id, t.repo)
+      .filter((h) => chosen.has(h.event))
+      .map(({ event, path }) => {
+        const text = trackerText(path);
+        // PH2.3: as a missing lens brief does, a bad hook fails the pass.
+        if (text === null)
+          throw Error(`Add the file ${path} for prompt hook ${event}.`);
+        if (Buffer.byteLength(text) > 16384)
+          throw Error(
+            `Shorten ${path} for prompt hook ${event} to 16 KiB or less.`,
+          );
+        return text.trimEnd();
+      })
+      // A file of only whitespace adds no blank paragraph.
+      .filter(Boolean);
+    return parts.length ? parts.join("\n\n") : undefined;
   }
   let claims = 0,
     // ES1.3, ES2.5: the epic's early claims, whose PR targets a
@@ -631,6 +697,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // to land or whose update is under way. Behind PRs wait in `queued` until
   // the pass knows every holder.
   const rules = new Map<string, boolean>(),
+    strictRules = new Map<string, boolean>(),
     lines = new Map<string, string>(),
     hold = (key: string, url: string) => lines.set(key, lines.get(key) ?? url),
     queued: {
@@ -699,6 +766,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       return heard;
     };
     const runnerDetail = () => (runnerReply(), detail);
+    // PH3.1, PH3.6, §D5: the copy of `a` a request sends or a pass returns,
+    // with the hook text its events select, rebuilt on each pass.
+    const entry = (a: Assignment, start: boolean, round?: Repair) => {
+      const text = prompt(t, start, round?.sources);
+      return text === undefined ? a : { ...a, prompt: text };
+    };
     // CS5.1: each waiting steer as a `comment` source on the head the pass read.
     const steering = (head: string): RepairSource[] =>
       (rec.steers ?? []).map((s) => ({ kind: "comment", ...s, head }));
@@ -724,11 +797,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function sendRound(round: Repair, head: string, replace: boolean) {
       const at = attempt!,
         a = at.assignment;
-      let reply = c.worker!.call("repair", a, at.run, round);
+      let reply = c.worker!.call(
+        "repair",
+        entry(a, false, round),
+        at.run,
+        round,
+      );
       if (replace && reply.state === "not-started") {
         reply = c.worker!.call(
           "dispatch",
-          { ...a, attempt: round.attempt, existingHead: head },
+          entry(
+            { ...a, attempt: round.attempt, existingHead: head },
+            true,
+            round,
+          ),
           undefined,
           round,
         );
@@ -770,8 +852,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         from = fact?.dest,
         lenses = (from?.lenses ?? []).map(lensCheck),
         quiet = (r?: TaskState) =>
-          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
-      if (!p?.open || !from) return;
+          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length,
+        // ES2.4: one level deep. A prerequisite claimed early has its PR on
+        // another task's branch, and its `base-update` row would pass the
+        // row check below. Once that PR moves to the base, the record ends.
+        stacked = !!state.tasks[id]?.attempt?.assignment.early;
+      if (!p?.open || !from || stacked) return;
       // ES2.1-ES2.3: a merged PR still shows `checks` while its landing
       // waits on CI. The allowed rows below come only for a held claim,
       // past its manual, paused, stopped, failed-check and steering checks.
@@ -1145,7 +1231,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         p.behind &&
         p.mergeable !== false &&
         p.baseHead &&
-        !p.failed.some((n) => n !== "avoozl/gate")
+        !p.failed.some((n) => n !== "avoozl/gate") &&
+        // MQ2.1: a queue base takes no update.
+        !queueOf(pullInto(dest, at.assignment))
       ) {
         // ES3.4, ES6.1: a stacked PR takes its prerequisite's branch, and
         // holds no line on the destination base.
@@ -1373,6 +1461,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
           ];
+        const site = {
+            specIssue: issue.number,
+            task: t.id,
+            issue: rec.issue,
+          },
+          held = claimsOn(hub, repo, site).current;
         if (
           heads.every((h) => !h || hub.compare(dest.repository, h, a.start))
         ) {
@@ -1385,12 +1479,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          const site = {
-              specIssue: issue.number,
-              task: t.id,
-              issue: rec.issue,
-            },
-            held = claimsOn(hub, repo, site).current;
           if (held?.id === attempt.claim && !held.released)
             releaseClaim(hub, repo, site, held, "revised");
           const left = attempt;
@@ -1402,6 +1490,73 @@ function advance(c: Context, write: boolean, report: Report): Report {
             c.worker.call("stop", left.assignment, left.run);
             report.actions.push(`Requested stop for ${t.id}`);
           }
+          compatible = true;
+        } else if (held?.id === attempt.claim) {
+          // IS5.6, §D6: pushed work keeps its claim while its running worker
+          // gets one `revised` stop. Once the attempt no longer works, as
+          // IF4.1 defines it, the claim gives way, and the next one keeps the
+          // branch, its PR and the old start.
+          const at = attempt,
+            running = !!at.ack,
+            remote = at.host === "remote" && !!c.worker && !!at.run;
+          if (open?.open) pullUrl = open.url;
+          let said: string | undefined,
+            told = false;
+          if (
+            canWrite &&
+            running &&
+            !rec.revised?.sent &&
+            (remote || owns(c, at))
+          ) {
+            rec.revised = { sent: now };
+            told = true;
+            flush();
+            if (remote) {
+              said = c.worker!.call("stop", a, at.run, undefined, undefined, {
+                reason: "revised",
+              }).detail;
+              report.actions.push(`Requested stop for ${t.id}`);
+            }
+          }
+          const reply = remote && !told ? runnerReply() : undefined,
+            stopped =
+              // An adopted PR has no worker to stop.
+              held.released ||
+              !running ||
+              (!told &&
+                (at.host === "local"
+                  ? owns(c, at)
+                  : reply?.state === "not-started" || reply?.wait === "human"));
+          if (!stopped || !canWrite) {
+            row(
+              "claim",
+              driver,
+              stopped
+                ? "Claim the changed task text on a writing pass."
+                : at.host === "local"
+                  ? `Its task text changed. Commit your work, push it to ${a.branch} by name with no force push, then stop. Keep the branch and PR.`
+                  : `Its task text changed. ${
+                      said ??
+                      reply?.detail ??
+                      (rec.revised?.sent
+                        ? `Asked its run to commit, push to ${a.branch} and stop.`
+                        : "Stop its worker on a writing pass.")
+                    }`,
+              open?.open ? open.head : undefined,
+            );
+            continue;
+          }
+          authorized();
+          if (!held.released) releaseClaim(hub, repo, site, held, "revised");
+          // RL2.5: kept on the task, so every later claim asks lenses again.
+          rec.revisedAt = now;
+          // An adopted PR is adopted again for its author below.
+          if (at.host === "adopted") delete rec.revised;
+          else rec.revised = { ...rec.revised, ended: now };
+          delete rec.attempt;
+          attempt = undefined;
+          flush();
+          report.actions.push(`Released ${t.id} for its changed task text`);
           compatible = true;
         }
       }
@@ -1736,11 +1891,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
       // IF4.4: a task whose hold ended is claimed again below, not adopted.
+      // IS5.6: so is one whose claim gave way to its changed text.
       // ES6.1: nor is an early start, whose prerequisite hasn't landed, so
       // its PR into the base can't land first.
       const found =
         attempt ||
         rec.held?.ended ||
+        rec.revised?.ended ||
         startOn ||
         (c.destination && !same(dest.repository, c.destination))
           ? []
@@ -1824,6 +1981,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ...posted.current,
           same: posted.current.text === taskText(t),
         };
+        // §D6: a `revised` release keeps its branch, whose work was built
+        // for the same task.
+        const kept = !!old && (old.same || !!rec.revised?.ended);
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
@@ -1956,7 +2116,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             (old?.released &&
               !(
                 old.start &&
-                old.same &&
+                kept &&
                 hub.compare(dest.repository, old.start, existingHead)
               )))
         ) {
@@ -1972,7 +2132,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !existingHead ||
             !old?.released ||
             !old.start ||
-            !old.same ||
+            !kept ||
             !hub.compare(dest.repository, old.start, existingHead)
           ) {
             row(
@@ -2141,9 +2301,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.claim = won.claim.id;
         // IF4.4, CS7.5: the claim after a hold starts a new attempt from the
         // branch head, on the same branch and PR.
-        if (rec.held?.ended) {
+        // IS5.6: so does the claim after a `revised` release.
+        if (rec.held?.ended || rec.revised?.ended) {
           attempt.restart = now;
           delete rec.held;
+          delete rec.revised;
         }
         flush();
         report.actions.push(
@@ -2311,6 +2473,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         authorized();
+        // PH2.3: a bad hook fails before the restart is spent.
+        prompt(t, true, steering(a.start));
         Object.assign(a, {
           attempt: attemptId(),
           existingHead: hub.ref(repository, a.branch) ?? a.existingHead,
@@ -2330,9 +2494,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let next = `${round ? `${round.finding}. ` : ""}Continue the task on its branch and PR.`;
         if (attempt.host === "local") {
           attempt.ack = now;
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         } else {
-          const result = hear(c.worker!.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker!.call("dispatch", entry(a, true, round), undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -2648,6 +2814,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         };
         stuck = unresolvedConflict;
+        // BU9.1-BU9.5, §D7: a person's merge accepts a missing base, so on a
+        // squash or rebase base with no strict rule, a clean PR that meets
+        // every other human-merge condition keeps its head.
+        const leftForMerge = (p: PullFact) => {
+          // A failed check sends a repair first, and a stacked PR can't be
+          // on a human destination, since a landing change ends its claim.
+          if (
+            dest.landing !== "human" ||
+            dest.method === "merge" ||
+            !p.behind ||
+            // A conflict goes to BU2, or to a read that can't send a round.
+            p.mergeable === false ||
+            p.draft ||
+            p.changes ||
+            !p.reviewed ||
+            // As IF4.5 and the branch updater: the gate only mirrors the row.
+            p.missing.some((n) => n !== "avoozl/gate") ||
+            !signed(p) ||
+            unresolvedConflict(p) ||
+            closesSpec(p).length
+          )
+            return false;
+          if (!strictRules.has(line))
+            strictRules.set(line, hub.strictRule(repository, dest.base));
+          return !strictRules.get(line);
+        };
         // BU6: GitHub merges an up-to-date head once its required checks
         // pass, pinned to the head this pass checked. Returns whether
         // auto-merge is on, or "off" when a person turned it off on this head.
@@ -2675,6 +2867,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
         pullCommands(rec, dest.repository, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
         if (halt(pull.head)) continue;
+        // IS5.6, RL2.5: a lens verdict posted before a `revised` claim judged
+        // the old text, so that lens runs again for the new text.
+        const revisedAt = rec.revisedAt;
+        if (revisedAt) {
+          const stale = Object.entries(pull.lensAt ?? {}).flatMap(([n, t]) =>
+            Date.parse(t) < Date.parse(revisedAt) ? [n] : [],
+          );
+          if (stale.length)
+            Object.assign(pull, {
+              missing: [...new Set([...pull.missing, ...stale])],
+              failed: pull.failed.filter((n) => !stale.includes(n)),
+              // A review source is named for a login, which has no `/`.
+              sources: pull.sources?.filter((s) => !stale.includes(s.name)),
+            });
+        }
         feedback = pull.sources;
         checks = pull.checkEvidence;
         const prior = Object.values(attempt.repairs ?? {});
@@ -2703,7 +2910,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const steered = lastSteer(attempt);
         const steeringOpen =
           steered && !steered.closed && steered.head === pull.head;
-        if (!steers.length && !steeringOpen && !actionable.length)
+        // BU9.2: the workflow's updater never gets a PR left for a merge.
+        if (
+          !steers.length &&
+          !steeringOpen &&
+          !actionable.length &&
+          !leftForMerge(pull)
+        )
           considerUpdate(pull);
         if (found || steers.length) {
           const reported = found
@@ -2782,6 +2995,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           let current = old ?? attempt.repair;
           if (canWrite && (!old || steers.length) && controlsAttempt) {
+            // PH2.3: a bad hook fails before the round is stored.
+            // A run the host proves gone gets the round as a dispatch.
+            prompt(t, attempt.host === "remote" && steers.length > 0, feedback);
             const repair: Repair = {
               key,
               finding,
@@ -2809,7 +3025,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
-          if (canWrite && owns(c, attempt)) report.assignments.push(a);
+          if (canWrite && owns(c, attempt))
+            report.assignments.push(entry(a, false, current));
           row(
             "repair",
             holder,
@@ -2873,7 +3090,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // taken, only the update waits. Every stacked head gets its lens
         // reviews below, and its worker keeps building.
         const waiting = early && follow(early, pull);
-        if (!pull.incorporated && !waiting) {
+        // MQ1.1: only a behind PR needs the rule here, to decide its update.
+        // MQ1.3 holds a refused rule where the pass would write to land.
+        const queue = pull.behind ? queueOf(into) : undefined;
+        // MQ2.1: the queue tests a clean head on the base, so it needs no
+        // update. A conflict still goes through BU2 to BU4.
+        const queueTests = !!queue && pull.behind && pull.mergeable === true;
+        if (!pull.incorporated && !waiting && !queueTests) {
           if (!chosen) {
             row(
               "base-update",
@@ -2944,6 +3167,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 paths: hub.conflictPaths(repository, base, pull.head),
                 url: pull.url,
               };
+              // PH2.3: a bad hook fails before the round is stored, with
+              // `start` for the dispatch a gone remote run gets instead.
+              prompt(t, attempt.host === "remote", [source]);
               round = {
                 key,
                 finding: conflictBrief(source, prBranch),
@@ -2984,11 +3210,44 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
               continue;
             }
-            if (canWrite && owns(c, attempt)) report.assignments.push(a);
+            if (canWrite && owns(c, attempt))
+              report.assignments.push(entry(a, false, round));
             row(
               "repair",
               owner,
               conflictBrief(round.sources![0], prBranch),
+              pull.head,
+            );
+            continue;
+          }
+          // BU9.1-BU9.3: no update and no hold on the line; the person's merge
+          // takes the head as it is.
+          if (leftForMerge(pull)) {
+            // A conflict is never left, so only an unknown answer waits, with
+            // no update and no hold on the line.
+            if (pull.mergeable === null)
+              row(
+                "base-update",
+                driver,
+                `Waiting for GitHub to say whether ${dest.base} at ${base} merges cleanly into ${pull.url}.`,
+                pull.head,
+              );
+            else
+              row(
+                "human-merge",
+                attempt.actor || driver,
+                `Merge ${pull.url} at ${pull.head}. It misses ${dest.base} at ${base}, which a person's merge accepts.`,
+                pull.head,
+              );
+            continue;
+          }
+          // MQ2.1: a queue base takes no update, so only GitHub's answer on
+          // whether the base merges cleanly is awaited.
+          if (queue && pull.behind && pull.mergeable === null) {
+            row(
+              "base-update",
+              driver,
+              `Waiting for GitHub to say whether ${into.base} at ${base} merges cleanly into ${pull.url}.`,
               pull.head,
             );
             continue;
@@ -3039,9 +3298,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 );
               // BU10: an approval carries over clean merges of the base, as
               // a status on the new head, and no review starts.
-              const last = previous[0];
+              const last = previous[0],
+                revisedAt = rec.revisedAt;
               if (
                 last?.state === "success" &&
+                // IS5.6: an approval of the old text doesn't carry.
+                !(revisedAt && Date.parse(last.at) < Date.parse(revisedAt)) &&
                 pull.baseHead &&
                 c.hub.sameChange(
                   repository,
@@ -3128,6 +3390,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !unresolvedConflict(pull) &&
             !closesSpec(pull).length
           ) {
+            // MQ1.3: auto-merge's rules read also gives the queue rule.
+            const why = armable() && refusedBy(dest);
+            if (why) {
+              row("policy", driver, why, pull.head);
+              continue;
+            }
             hold(line, pull.url);
             armed = arm(pull);
             keep = armed !== false;
@@ -3205,6 +3473,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
               "Enable strict, enforced destination checks before automatic merge.",
               pull.head,
             );
+            continue;
+          }
+          // MQ1.3: the strict-check read also gives the queue rule.
+          const why = refusedBy(dest);
+          if (why) {
+            row("policy", driver, why, pull.head);
             continue;
           }
           hold(line, pull.url);
@@ -3287,6 +3561,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let round: Repair | undefined;
         if (canWrite && chosen && owns(c, attempt)) {
           authorized();
+          // PH2.3: a bad hook fails before the steers become a round.
+          prompt(t, true, steering(a.start));
           if (rec.steers?.length) round = steerRound(branchHead());
           if (!attempt.ack) {
             rec.firstDispatch ??= now;
@@ -3294,7 +3570,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             attempt.ack = now;
           }
           flush();
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         }
         if (round) {
           feedback = round.sources;
@@ -3337,14 +3613,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         if (submit) {
           authorized();
-          rec.firstDispatch ??= now;
-          attempt.requested ??= now;
           // CS5.3: steers go with the first assignment; a retry resends them.
           const round = rec.steers?.length
-            ? steerRound(a.start)
-            : attempt.repair;
+              ? steerRound(a.start)
+              : attempt.repair,
+            // PH2.3: a bad hook fails before the request counts as made.
+            sent = entry(a, true, round);
+          rec.firstDispatch ??= now;
+          attempt.requested ??= now;
           flush();
-          const result = hear(c.worker.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker.call("dispatch", sent, undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -3371,8 +3651,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.run &&
         rec.steers?.length
       ) {
-        const head = branchHead(),
-          round = steerRound(head);
+        const head = branchHead();
+        // PH2.3: a bad hook fails before the steers become a round.
+        prompt(t, true, steering(head));
+        const round = steerRound(head);
         round.sent = false;
         flush();
         sendRound(round, head, true);
@@ -3557,6 +3839,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // BU8: the progress PR comes last in its line.
         ahead: lines.get(`${repo}:${policy.specsBranch}`.toLowerCase()),
         cover: () => covered(hub, tracker, rules),
+        queue: () => queueOf(tracker),
         workflow: workflowUpdates(policy, tracker),
         onUpdateCandidate:
           !state.paused && owner && active(owner)
@@ -3671,6 +3954,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       base = pull?.baseHead;
     if (!pull?.open || !pull.behind || !base) continue;
     const task = `spec PR #${s.number}`;
+    if (pull.mergeable !== false && queueOf(specDest!)) continue;
     if (pull.mergeable === false) {
       const paths = hub.conflictPaths(repo, base, pull.head);
       report.specPulls.push({
@@ -3701,6 +3985,98 @@ function advance(c: Context, write: boolean, report: Report): Report {
       pull.head,
     );
   }
+  // PJ2.5, PJ4.5: only a writing pass on an open, unpaused epic makes its
+  // board.
+  const epicIssue = specIssues.get(plan.name);
+  if (
+    canWrite &&
+    policy.projects &&
+    epicIssue?.state === "open" &&
+    active(epicIssue)
+  ) {
+    const made = epicBoard(
+      hub,
+      policy.projects,
+      state,
+      !!isPrivate(repo),
+      flush,
+    );
+    report.actions.push(...made.actions);
+    if (made.wait)
+      wait("projects board", "configuration", "board owner", made.wait);
+  }
+  // PJ2-PJ5: the spec issues this pass drives and their task PRs, with the
+  // values every board shows. A paused spec's items wait with it.
+  function syncProjects(write: boolean) {
+    const p = policy.projects;
+    if (!p) return;
+    const live = (spec: string) =>
+      authority(spec).every((n) => {
+        const i = specIssues.get(n);
+        return !!i && active(i);
+      });
+    const wanted: Wanted[] = [];
+    for (const [n, i] of specIssues) {
+      const members = ordered.filter((t) => authority(t.spec).includes(n)),
+        slot = state.specIssues[n];
+      if (!live(n)) continue;
+      // PJ3.2: `In progress` from the first claim on, even once it's released.
+      const started =
+        slot.started ||
+        members.some((t) => !!state.tasks[t.id]?.attempt || done.has(t.id));
+      if (started) slot.started = true;
+      wanted.push({
+        url: i.html_url,
+        values: {
+          Status: specStatus(
+            started,
+            i.state === "closed" && i.state_reason === "completed",
+          ),
+          Progress: `${members.filter((t) => done.has(t.id)).length}/${members.length}`,
+          Epic: plan.name,
+        },
+        items: slot.projects,
+        keep: (items) => (slot.projects = items),
+      });
+    }
+    for (const r of new Map(report.rows.map((r) => [r.task, r])).values()) {
+      const url = r.pullUrl,
+        rec = state.tasks[r.task];
+      if (!url || !live(r.spec)) continue;
+      const read = rowReads.get(r.task)?.pull,
+        status = taskStatus(
+          r.phase.kind,
+          !!rec.stopped,
+          done.has(r.task),
+          !!read?.draft,
+        );
+      // PJ3.6: a PR that stopped being its task's PR keeps its item, which
+      // no pass writes again, even when it comes back as the row's PR.
+      const prior = rec.projects;
+      if (prior?.replaced?.includes(url)) continue;
+      const replaced =
+        prior && prior.pull !== url
+          ? [...(prior.replaced ?? []), prior.pull]
+          : prior?.replaced;
+      wanted.push({
+        url,
+        values: { ...(status && { Status: status }), Epic: plan.name },
+        items: prior?.pull === url ? prior.boards : undefined,
+        keep: (boards) =>
+          (rec.projects = { pull: url, boards, ...(replaced && { replaced }) }),
+      });
+    }
+    const records = { ...state.boards };
+    report.warnings = keepItems(
+      hub,
+      syncBoards(p, state, !!isPrivate(repo)),
+      wanted,
+      records,
+      now,
+      write,
+    );
+    state.boards = records;
+  }
   if (write) {
     // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
     // ticked only for a verified landing, so a person's tick or untick is
@@ -3730,7 +4106,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
     for (const [n, i] of specIssues) {
       const members = ordered.filter((t) => authority(t.spec).includes(n)),
         slot = state.specIssues[n],
-        sha = c.approvals[n]!.sha;
+        // A reopen keys on the newest spec commit behind the issue's tasks:
+        // the approval of this spec or of a spec it includes, or the untick
+        // of an open task, which reopens it with no new approval.
+        sha = members
+          .flatMap((t) => {
+            const a = c.approvals[t.spec],
+              u = c.unticked?.[t.id];
+            return [
+              ...(a ? [{ commit: a.sha, at: a.at }] : []),
+              ...(u && !state.tasks[t.id]?.finished ? [u] : []),
+            ];
+          })
+          .reduce((a, u) => (Date.parse(u.at) > Date.parse(a.at) ? u : a), {
+            commit: c.approvals[n]!.sha,
+            at: c.approvals[n]!.at,
+          }).commit;
       if (!active(i) || !members.length) continue;
       if (
         (n !== plan.name || report.done) &&
@@ -3741,6 +4132,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           state: "closed",
           state_reason: "completed",
         });
+        Object.assign(i, { state: "closed", state_reason: "completed" });
         report.actions.push(`Closed spec issue #${i.number}`);
       } else if (
         // IS4.5: a closed issue whose spec gained or reopened a task opens
@@ -3752,6 +4144,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         members.some((t) => !state.tasks[t.id]?.finished)
       ) {
         hub.updateIssue(repo, i.number, { state: "open" });
+        i.state = "open";
         slot.reopened = sha;
         report.actions.push(`Reopened spec issue #${i.number}`);
       }
@@ -3765,6 +4158,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         });
         t.issueClosed = true;
       }
+    syncProjects(true);
     state.completed = report.done;
     state.completedTip = report.done ? c.tip : undefined;
     updateNotices(hub, state, report, now, flush);
@@ -3774,7 +4168,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     )
       state.heartbeat = now;
     flush();
-  }
+  } else syncProjects(false);
   report.trackingIssues = trackingIssues(state);
   return report;
 }

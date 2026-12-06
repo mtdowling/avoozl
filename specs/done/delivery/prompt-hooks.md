@@ -129,10 +129,11 @@ Each event is a worker request the pass already makes.
 | `repair.steer` | `repair` | source kind `comment` |
 
 A stacked start is a `dispatch` with `stack`, so it gets `start`. A
-stacked PR's rebase round is a `repair` whose source kind is `conflict`,
-so it gets `repair.conflict`. GitHub's own rebase after the bottom
-merges has no worker. Landing, auto-merge, base updates, spec PR updates,
-the gate and publication have no worker and get no hook. A `stop` keeps
+stacked PR's conflict round is a `repair` whose source kind is
+`conflict`, so it gets `repair.conflict`. The pass's own stack rebase
+and GitHub's rebase after the bottom merges have no worker. Landing,
+auto-merge, base updates, spec PR updates, the gate and publication
+have no worker and get no hook. A `stop` keeps
 its fixed text: commit, push and end. A lens reviewer gets its brief.
 
 ### D3 Approved text only
@@ -166,23 +167,23 @@ bad lens brief does, so the owner sees one error and fixes the tracker.
 
 ## Tasks
 
-- [ ] `ph-work` Add prompt hooks (**PARALLEL**)
-  - [ ] `ph-docs` Document prompt hooks [PH1.1, PH1.2, PH2.3, PH4.1, PH4.2, PH4.3] (§D1, §D2, §D4)
+- [x] `ph-work` Add prompt hooks (**PARALLEL**)
+  - [x] `ph-docs` Document prompt hooks [PH1.1, PH1.2, PH2.3, PH4.1, PH4.2, PH4.3] (§D1, §D2, §D4)
     - `docs/github-workflow.md` lists `prompts`, its five events, the
       replace rule, `null`, the 16 KiB limit and that hooks don't
       enforce.
     - `docs/external-runner.md` lists `assignment.prompt` and says the
       run adds it to its instructions.
     - The driver skill passes `prompt` verbatim to the worker chat.
-  - [ ] `ph-code` Build prompt hooks
-    - [ ] `ph-policy` Parse prompts and their overrides [PH1.1, PH1.2] (§D4, §D6)
+  - [x] `ph-code` Build prompt hooks
+    - [x] `ph-policy` Parse prompts and their overrides [PH1.1, PH1.2] (§D4, §D6)
       - A policy with an unknown event or a `..` path fails to load.
       - A task's `start` path replaces its destination's, and `null`
         turns the policy's hook off for that task.
       - `prompts` under `integrations` fails to load.
       - A claim on a destination with `prompts` saves its state comment,
         and the comment holds no hook path.
-    - [ ] `ph-entries` Load hook text into each worker entry [PH2.1, PH2.2, PH2.3, PH3.1, PH3.2, PH3.3, PH3.4, PH3.5, PH3.6] (§D2, §D3, §D5, §D6)
+    - [x] `ph-entries` Load hook text into each worker entry [PH2.1, PH2.2, PH2.3, PH3.1, PH3.2, PH3.3, PH3.4, PH3.5, PH3.6] (§D2, §D3, §D5, §D6)
       - A `dispatch` carries the `start` text read at the tracker commit,
         and a hook file changed only on a task branch has no effect.
       - A repair round with a failed check and a steer carries the

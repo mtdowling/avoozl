@@ -44,8 +44,8 @@ An open spec PR that falls behind or conflicts gets no row at all.
    pass MUST ask GitHub to update the PR branch, giving the head it read as
    the expected head.
 2. The update MUST merge the base into the branch. A pass MUST NOT rebase
-   or force push a task branch, except a stacked PR's rebase round under
-   SK4 of the stacks spec.
+   or force push a task branch, except a stack's rebase and its conflict
+   rounds under SK4 of the stacks spec.
 3. A pass MUST NOT update a branch while a required check on its current
    head is pending, unless GitHub reports a conflict.
 4. A pass MUST request at most one update for each pair of PR head and base
@@ -414,7 +414,7 @@ reviewed head.
   - The second is updated on the pass after the first merges, or after it
     fails a check.
   - The progress PR waits while a task PR holds its line.
-- [ ] `bu-human` Leave a clean head for a person's merge [BU9.1, BU9.2, BU9.3, BU9.4, BU9.5, BU9.6] (§D7)
+- [x] `bu-human` Leave a clean head for a person's merge [BU9.1, BU9.2, BU9.3, BU9.4, BU9.5, BU9.6] (§D7)
   - On a `landing: human` squash destination with no strict rule, a task
     PR that is behind, merges cleanly and passes its checks, lenses and
     reviews shows `human-merge` naming its head and the missed base head.

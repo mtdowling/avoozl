@@ -10,6 +10,7 @@ import {
   taskShape,
 } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
+import type { BoardRecord, ProjectItem } from "./projects-sync.ts";
 export interface Evidence {
   task: string;
   repository: string;
@@ -51,6 +52,11 @@ export interface Assignment {
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;
+  /**
+   * PH3.1, §D5: the hook text an entry's events select, set only on the
+   * copy a pass sends or returns, never on `attempt.assignment`.
+   */
+  prompt?: string;
   existingHead?: string;
   branch: string;
   /** A claim made before IS4 holds an `avoozl-lease/` ref of this name. */
@@ -189,12 +195,23 @@ export interface TaskState {
   stopped?: { comment: number; url: string; at: string; sent?: string };
   /** IF1.3, IF4.3: the waiting tasks holding this claimed task, since when, when its worker was told, and when its claim gave way. */
   held?: { tasks: string[]; at: string; sent?: string; ended?: string };
+  /** IS5.6: when a pass told the worker of a claim with pushed work that its task text changed, and when that claim gave way. */
+  revised?: { sent?: string; ended?: string };
+  /** IS5.6: the newest `revised` release. Lens statuses posted before it judged older task text, whatever claim follows. */
+  revisedAt?: string;
   /** RC4.2: when a pass stopped a removed task's worker and turned its auto-merge off. */
   removed?: string;
   /** CS7.1: the comment ID of the last `resume` that undid a stop. */
   resumed?: number;
   /** IS7.3: the session whose claim a reassignment released, until it hears. */
   reassigned?: { session: string; actor: string; at: string };
+  /** PJ3.6, PJ4.2: the task PR's items by board URL, for that PR only. */
+  projects?: {
+    pull: string;
+    boards: Record<string, ProjectItem>;
+    /** Earlier PRs of the task, whose items no pass writes again. */
+    replaced?: string[];
+  };
 }
 export interface Journal {
   version: 1;
@@ -202,11 +219,21 @@ export interface Journal {
   tracking: string;
   /**
    * CS3.2: `handled` is the highest spec issue comment ID a pass handled.
-   * IS4.5: `reopened` is the approved spec commit a pass last reopened at.
+   * IS4.5: `reopened` is the newest approved commit of the spec or a spec
+   * it includes, or of an untick of an open task, a pass last reopened at.
    */
   specIssues: Record<
     string,
-    { number?: number; intent?: string; handled?: number; reopened?: string }
+    {
+      number?: number;
+      intent?: string;
+      handled?: number;
+      reopened?: string;
+      /** PJ4.2: the spec issue's items by board URL. */
+      projects?: Record<string, ProjectItem>;
+      /** PJ3.2: a task of the spec was claimed or landed. */
+      started?: boolean;
+    }
   >;
   tasks: Record<string, TaskState>;
   /** BU6: `armed` is the progress PR head GitHub may auto-merge. */
@@ -233,6 +260,14 @@ export interface Journal {
   migrated?: string;
   /** IS9.4: `<repository>:<ref>` for each ref no pass reads again. */
   retired?: string[];
+  /** PJ2.5: the URL of the board a pass created or found for the epic. */
+  epicBoard?: string;
+  /** PJ2.5: set while the created board's visibility write hasn't taken. */
+  epicBoardUnset?: boolean;
+  /** PJ1.5: in a private tracker, whether each board URL read as public. */
+  boardChecks?: Record<string, boolean>;
+  /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
+  boards?: Record<string, BoardRecord>;
 }
 export interface Snapshot {
   sha: string | null;
@@ -609,12 +644,16 @@ export class Ledger {
             g.tasks.pop()!,
           );
         // IS11.4: a comment with room takes back the next one's first
-        // tasks, so a spec that fits again goes back to fewer comments.
-        for (let next = gs[k + 1]; next?.tasks.length; ) {
-          const id = next.tasks[0];
-          if (body(spec, [...g.tasks, id]).length > stateLimit) break;
-          g.tasks.push(id);
-          next.tasks.shift();
+        // tasks, so a spec that fits again goes back to fewer comments. A
+        // comment it empties passes the turn to the one after it.
+        for (let j = k + 1; j < gs.length; j++) {
+          const next = gs[j];
+          while (
+            next.tasks.length &&
+            body(spec, [...g.tasks, next.tasks[0]]).length <= stateLimit
+          )
+            g.tasks.push(next.tasks.shift()!);
+          if (next.tasks.length) break;
         }
       }
     const path = `repos/${this.repo}/issues`,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GitHub, type PullFact } from "../src/github.ts";
+import { GitHub, type PullFact, type QueueRule } from "../src/github.ts";
 import { git } from "../src/source.ts";
 import { compile, revision } from "../src/plan.ts";
 import { type SpecFolder } from "../src/spec/folders.ts";
@@ -382,6 +382,16 @@ export class Forge extends GitHub {
   override strictBase() {
     return true;
   }
+  /** MQ1.1: the base's `merge_queue` rule, by base. */
+  queues = new Map<string, QueueRule>();
+  override queueRule(_repo: string, base: string) {
+    return this.queues.get(base);
+  }
+  /** BU9.4: whether any rule on the base requires up-to-date branches. */
+  strict = true;
+  override strictRule() {
+    return this.strict;
+  }
   override observe(
     _d: Destination,
     b: string,
@@ -582,6 +592,55 @@ export function revise(
   };
 }
 
+/**
+ * The owner merges `specs`, the mapping spec first, at minute 5, and the
+ * next pass runs at minute 6.
+ */
+export function mergeLater(c: Context, specs: SpecFolder[]): Context {
+  const later: Context = {
+    ...c,
+    now: atMinute(6),
+    plan: compile("mapping", specs),
+    approvals: {
+      mapping: {
+        ...c.approvals.mapping!,
+        sha: "revised",
+        revision: revision(specs[0]),
+        at: atMinute(5),
+      },
+    },
+  };
+  assert.deepEqual(later.plan.diagnostics, []);
+  return later;
+}
+
+/** `pr` as an open PR from its branch into the base, for adoption (IS6). */
+export const openFrom = (pr: PullFact, author: string) => ({
+  number: pr.number,
+  url: pr.url,
+  repo: slug,
+  branch: pr.branch,
+  head: pr.head,
+  author,
+});
+
+/**
+ * Opens `pr` for its task: claimed by a pass that then reads the PR, or,
+ * when `adopted`, a PR by `author` that the pass adopts (IS6).
+ */
+export function openTask(
+  c: Context,
+  hub: Forge,
+  pr: PullFact,
+  adopted: boolean,
+  author = "bob",
+) {
+  if (adopted) hub.open = [openFrom(pr, author)];
+  else runPass(c, true);
+  hub.pulls.set(pr.branch, pr);
+  runPass(c, true);
+}
+
 export const branch = (id: string) => `avoozl/mapping/${id}`;
 
 /** A Git repository whose `commit` writes specs/mapping.md, removed after the test. */
@@ -608,6 +667,16 @@ export const approve = (login: string, commit_id: string, type = "User") => ({
   commit_id,
   submitted_at: now,
 });
+
+/** A pass accepts a person's merge of design's behind head, naming `base`. */
+export function acceptsBehindMerge(c: Context) {
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "done");
+  assert.equal(row.phase.next, "Accepted owner's merge without `base`.");
+  assert.deepEqual(c.ledger.read().state.tasks.design.finished?.unmet, [
+    "base",
+  ]);
+}
 
 /** Claims the ready tasks, then merges `design`'s PR at `now`. */
 export function mergeDesign(c: Context, hub: Forge) {
@@ -705,4 +774,62 @@ export function openProgress(
     state = structuredClone(snap.state);
   state.progress = { branch: tracked, head: "progress-head", requested: true };
   c.ledger.save(snap, state, "base");
+}
+
+/** A PR behind main that merges cleanly, with no pending check. */
+export const behindPull = (id: string, over: Partial<PullFact> = {}) =>
+  pull(id, {
+    incorporated: false,
+    behind: true,
+    baseHead: "moved",
+    mergeable: true,
+    pending: [],
+    ...over,
+  });
+
+/** BU5, BU8: spec PR #36 and progress PR #7, both behind main. */
+export function behindSpecAndProgress(c: Context, hub: Forge) {
+  hub.specs = [
+    {
+      number: 36,
+      branch: "spec/mapping-limits",
+      head: "spec-head",
+      paths: ["specs/mapping.md"],
+      added: false,
+    },
+  ];
+  hub.pulls.set(
+    "spec/mapping-limits",
+    behindPull("spec", {
+      number: 36,
+      url: `https://github.com/${slug}/pull/36`,
+      head: "spec-head",
+    }),
+  );
+  const tracked = "avoozl-progress/mapping/0123456789abcdef",
+    progress = behindPull("progress", {
+      number: 7,
+      id: "PR_7",
+      url: `https://github.com/${slug}/pull/7`,
+      head: "progress-head",
+    });
+  hub.pulls.set(tracked, progress);
+  openProgress(c, hub, tracked, progress);
+  c.edits = () => [
+    { path: "specs/mapping.md", mode: "100644", content: "ticked" },
+  ];
+}
+
+/** BU2.7: a conflicting design PR gets one conflict round over two passes, and no update. */
+export function oneConflictRound(c: Context, pr: PullFact, updates: number[]) {
+  pr.mergeable = false;
+  const conflict = runPass(c, true);
+  assert.equal(conflict.rows[0].phase.kind, "repair");
+  assert.ok(conflict.actions.includes("Requested a conflict round for design"));
+  runPass(c, true);
+  const rounds = Object.values(
+    c.ledger.read().state.tasks.design.attempt?.repairs ?? {},
+  ).filter((r) => r.sources?.[0]?.kind === "conflict");
+  assert.equal(rounds.length, 1);
+  assert.deepEqual(updates, []);
 }

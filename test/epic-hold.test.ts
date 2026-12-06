@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compile, revision } from "../src/plan.ts";
+import { revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { Ledger, parseState, type Assignment } from "../src/state.ts";
@@ -10,6 +10,8 @@ import type { StopReason } from "../src/host.ts";
 import {
   atMinute,
   branch,
+  mergeLater,
+  openTask,
   pull,
   settings,
   setup,
@@ -87,41 +89,11 @@ function claimed(
     };
   }
   const pr = pull("fixtures", { missing: ["test"], author: "bob" });
-  if (how === "adopted") {
-    hub.open = [
-      {
-        number: 11,
-        url: pr.url,
-        repo: slug,
-        branch: branch("fixtures"),
-        head: pr.head,
-        author: "bob",
-      },
-    ];
-    hub.pulls.set(branch("fixtures"), pr);
-    runPass(c, true);
-  } else {
-    runPass(c, true);
-    hub.pulls.set(branch("fixtures"), pr);
-    runPass(c, true);
-  }
+  openTask(c, hub, pr, how === "adopted");
   const claim = c.ledger.read().state.tasks.fixtures.attempt!.claim;
   assert.ok(claim);
   // The owner merges the revision five minutes later.
-  const later: Context = {
-    ...c,
-    now: atMinute(6),
-    plan: compile("mapping", [after, child]),
-    approvals: {
-      mapping: {
-        ...c.approvals.mapping!,
-        sha: "revised",
-        revision: revision(after),
-        at: atMinute(5),
-      },
-    },
-  };
-  assert.deepEqual(later.plan.diagnostics, []);
+  const later = mergeLater(c, [after, child]);
   const fixtures = (r: ReturnType<typeof runPass>) =>
     r.rows.find((x) => x.task === "fixtures")!;
   const state = () => c.ledger.read().state.tasks.fixtures;
@@ -445,8 +417,8 @@ test("IF4.1-IF4.6: after the waiting tasks land and the run ended, the held clai
   assert.equal(f.dispatched.length, 1);
 });
 
-test("DR1.2: a pass that selects another task doesn't update a held PR whose hold ended", () => {
-  const f = held("remote");
+// The hold ends with the run's turn, and the held PR falls behind main.
+function endBehind(f: ReturnType<typeof held>) {
   f.land();
   f.end();
   Object.assign(f.pr, {
@@ -457,6 +429,24 @@ test("DR1.2: a pass that selects another task doesn't update a held PR whose hol
   });
   const updates: number[] = [];
   f.hub.updateBranch = (_repo, number) => void updates.push(number);
+  return updates;
+}
+
+test("MQ2.1: a held PR into a queue base gives way to the next claim with no update", () => {
+  const f = held("remote");
+  f.hub.queues.set("main", {
+    merge_method: f.c.policy.repositories.sdk.method.toUpperCase(),
+    grouping_strategy: "ALLGREEN",
+  });
+  const updates = endBehind(f);
+  runPass(f.c, true);
+  assert.deepEqual(updates, []);
+  assert.equal(f.released().length, 1);
+});
+
+test("DR1.2: a pass that selects another task doesn't update a held PR whose hold ended", () => {
+  const f = held("remote"),
+    updates = endBehind(f);
   const row = f.fixtures(runPass({ ...f.c, only: ["cache-build"] }, true));
   assert.equal(row.phase.kind, "prerequisites");
   assert.equal(
