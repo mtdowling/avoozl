@@ -314,6 +314,40 @@ export function spent(refs: LiveClaim[], rec: TaskState | undefined) {
   return refs.filter((l) => l.generation <= Math.max(gone, landed));
 }
 
+/**
+ * IS9.5: gives a stored claim comment its claim ref, once. Reads the
+ * comment by its ID and creates the ref from its record under IS5.1 and
+ * IS5.2. Returns the claim commit, or nothing when the comment is gone,
+ * holds another task's or generation's claim, or the ref holds another
+ * claim, so IS5.9 counts the claim as `vanished`. The comment stays.
+ */
+export function moveClaim(
+  h: GitHub,
+  repo: string,
+  refs: ClaimRefs,
+  spec: string,
+  at: Attempt,
+) {
+  const c = h.optional<Comment>(`repos/${repo}/issues/comments/${at.claim}`),
+    r = c ? parseState<ClaimRecord>(c.body, "claim") : undefined,
+    task = at.assignment.task;
+  if (!r || r.task !== task || r.generation !== generationOf(at.assignment))
+    return undefined;
+  const { generation, session, attempt, start, text, login, branch } = r;
+  const won = refs.claim(spec, {
+    task,
+    generation,
+    session,
+    attempt,
+    start,
+    text,
+    login,
+    branch,
+    at: r.at,
+  });
+  return "claim" in won ? won.claim.sha : undefined;
+}
+
 // IS9.1-IS9.3: the claim comments of epics moved onto spec issues. Only
 // the migration reads them.
 
