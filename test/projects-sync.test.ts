@@ -67,6 +67,14 @@ class Boards extends Forge {
   calls: Call[] = [];
   /** While set, every Projects request fails as GitHub's GraphQL errors do. */
   fail = false;
+  /** Whether the tracker repository is private. */
+  secret = false;
+  /** The board URLs that are public. */
+  publics = new Set<string>();
+  /** The board URLs whose visibility read GitHub refuses. */
+  unreadable = new Set<string>();
+  /** The board the shared board's owner has titled after the epic, if any. */
+  titled?: string;
   constructor() {
     super();
     this.board(SHARED);
@@ -90,11 +98,36 @@ class Boards extends Forge {
     return t;
   }
   override api<T>(endpoint: string, method = "GET", input?: unknown): T {
+    if (endpoint === `repos/${slug}`)
+      return { private: this.secret, default_branch: "main" } as T;
     if (endpoint !== "graphql") return super.api<T>(endpoint, method, input);
     const { query, variables: v } = input as {
       query: string;
       variables: Record<string, never>;
     };
+    // The epic board's own reads, which these tests don't count.
+    if (/query BoardVisibility/.test(query)) {
+      const b = this.boards.get(`${v.l0}/${v.n0}`);
+      if (!b || this.unreadable.has(b.url))
+        throw Error("GraphQL: Could not resolve to a ProjectV2.");
+      return {
+        data: {
+          b0: { projectV2: { id: b.id, public: this.publics.has(b.url) } },
+        },
+      } as T;
+    }
+    if (/query EpicBoard/.test(query))
+      return {
+        data: {
+          repositoryOwner: this.titled && {
+            id: "U_alice",
+            projectV2: { id: "P_alice_4" },
+            projectsV2: {
+              nodes: [{ url: this.titled, title: "mapping", public: false }],
+            },
+          },
+        },
+      } as T;
     const inputs = Object.entries(v).filter(([k]) => /^m\d+$/.test(k)) as [
       string,
       Record<string, string & Record<string, string>>,
@@ -465,6 +498,51 @@ test("a read for another change writes the values a fixed board gained", () => {
     progress: "0/4",
     Epic: "mapping",
   });
+});
+
+test("PJ1.5: a private tracker writes no item to a public board, only to one that read private", () => {
+  const { c, hub } = fixture({ mapping: EPIC });
+  hub.secret = true;
+  hub.publics.add(SHARED);
+  c.only = ["release"];
+  const first = hub.pass(c);
+  // Only the private epics board gets the spec issue.
+  assert.deepEqual(first.calls, ["read 12 1", "add 12 1", "set 12 3"]);
+  assert.equal(hub.shown(SHARED, spec), undefined);
+  assert.match(
+    first.report.waits.find((w) => w.task === "projects board")!.phase.next,
+    /alice\/projects\/4 is public/,
+  );
+  // Once the shared board is private, it gets the item too.
+  hub.publics.delete(SHARED);
+  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 3"]);
+  assert.equal(hub.shown(SHARED, spec)?.Status, "Todo");
+});
+
+test("PJ1.5: a private tracker writes no item to a board whose visibility it couldn't read", () => {
+  const { c, hub } = fixture({ mapping: EPIC });
+  hub.secret = true;
+  hub.unreadable.add(EPIC);
+  c.only = ["release"];
+  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 3"]);
+  assert.equal(hub.shown(EPIC, spec), undefined);
+});
+
+test("PJ2.2, PJ2.5: the board a pass records for the epic gets its items", () => {
+  const { c, hub } = fixture();
+  c.policy = {
+    ...c.policy,
+    projects: { ...c.policy.projects!, epicBoards: true },
+  };
+  hub.titled = EPIC;
+  c.only = ["release"];
+  const first = hub.pass(c);
+  assert.ok(
+    first.report.actions.includes(`Recorded the board ${EPIC} for mapping`),
+  );
+  assert.deepEqual(hub.shown(EPIC, spec), hub.shown(SHARED, spec));
+  assert.equal(hub.shown(EPIC, spec)?.Status, "Todo");
+  assert.ok(first.calls.includes("add 12 1"));
 });
 
 test("an epic board that is the shared board is synced once", () => {
