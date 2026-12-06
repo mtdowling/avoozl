@@ -254,6 +254,25 @@ test("MQ3.4: a request GitHub refuses at once keeps its message across passes", 
   assert.deepEqual(reads(hub), []);
 });
 
+test("MQ3.4: a failure message past 200 characters is cut so the state saves and the row stays", () => {
+  for (const later of [false, true]) {
+    const { c, hub, design } = queueBase();
+    const long: MergeAsync = {
+      status: "failed",
+      details: { message: "x".repeat(250) },
+    };
+    if (later) hub.asyncResults.set("uuid-1", long);
+    else hub.asyncAnswer = long;
+    if (later) runPass(c, true);
+    for (let i = 0; i < 2; i++) {
+      const r = row(runPass(c, true));
+      assert.equal(r.phase.kind, "human-merge", `later ${later}`);
+      assert.match(r.phase.next, /merge queue: x{200}\./);
+    }
+    assert.equal(design().attempt?.enqueue?.detail, "x".repeat(200));
+  }
+});
+
 test("MQ3.3: a new head after a failed request gets its own request, and the old failure no longer shows", () => {
   const { c, hub, pr } = queueBase();
   hub.asyncAnswer = { status: "failed", details: { message: "Not ready" } };
