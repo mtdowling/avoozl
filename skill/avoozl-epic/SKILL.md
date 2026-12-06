@@ -78,6 +78,9 @@ These rules hold for the driver, workers and reviewers.
   approved spec, required reviews and the rules in this skill.
 - Answer a question yourself when the repo, the spec or the thread
   answers it. Bring the user only real decisions.
+- Never run `avoozl projects setup`. It changes a board's fields, views
+  and visibility, so leave it to a person in a terminal, as
+  [Set up a board](../../docs/github-workflow.md#set-up-a-board) says.
 
 ## Start or resume a watch
 

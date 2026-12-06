@@ -72,6 +72,41 @@ function labels(v: unknown): Labels {
     throw Error("Give labels.spec and labels.paused different names.");
   return out as unknown as Labels;
 }
+/** PH1.1: the worker events a prompt hook can add text to, in entry order. */
+export const promptEvents = [
+  "start",
+  "repair.checks",
+  "repair.review",
+  "repair.conflict",
+  "repair.steer",
+] as const;
+export type PromptEvent = (typeof promptEvents)[number];
+/** PH1.2: an event's tracker path, or `null` to turn the hook off there. */
+export type Prompts = Partial<Record<PromptEvent, string | null>>;
+/** A task's overrides of its destination. */
+export type TaskPolicy = Partial<Destination> & { prompts?: Prompts };
+/** §D6: a path a lens brief or a prompt hook can be read from. */
+function trackerPath(path: unknown): path is string {
+  return (
+    typeof path === "string" &&
+    !!path.trim() &&
+    !path.startsWith("/") &&
+    !path.split(/[\\/]/).includes("..")
+  );
+}
+function prompts(v: unknown, at: string): Prompts {
+  return Object.fromEntries(
+    Object.entries(record(v)).map(([event, path]) => {
+      if (!(promptEvents as readonly string[]).includes(event))
+        throw Error(`Unknown prompt event ${event} in ${at}.`);
+      if (path !== null && !trackerPath(path))
+        throw Error(
+          `Give prompt ${event} in ${at} a tracker path, or null to turn it off.`,
+        );
+      return [event, path];
+    }),
+  );
+}
 /** PJ1.1: the GitHub Projects boards a tracker keeps current. */
 export interface Projects {
   /** The shared board's URL. */
@@ -144,6 +179,13 @@ export interface Policy {
   specsBranch: string;
   approvers: string[]; // Optional signers of manual tasks only.
   lenses: Record<string, string>; // Lens ID to its brief's tracker path.
+  /** PH1.1: the policy's prompt hooks. */
+  prompts: Prompts;
+  /**
+   * PH1.2: each destination's prompt hooks, by alias. They stay out of
+   * `Destination`, so no hook path reaches a stored assignment (PH3.6).
+   */
+  repositoryPrompts: Record<string, Prompts>;
   runner: string;
   repositories: Record<string, Destination>;
   /** Destination aliases whose squash PRs are updated by the Actions workflow. */
@@ -152,7 +194,7 @@ export interface Policy {
   gateApp?: string;
   /** GP9.2: the workflow, not the pass, opens spec issues. */
   workflowSpecIssues?: boolean;
-  tasks: Record<string, Partial<Destination>>;
+  tasks: Record<string, TaskPolicy>;
   integrations: Record<string, Destination>;
   publicationTask?: string;
   sweepMinutes: number;
@@ -333,16 +375,32 @@ export function policy(input: unknown): Policy {
             "landing",
             "earlyStart",
             "reviewRounds",
+            "prompts",
           ].includes(key)
         )
           throw Error(`Unknown task policy ${key}.`);
+      if (o.prompts !== undefined)
+        return [k, { ...o, prompts: prompts(o.prompts, `tasks.${k}`) }];
       return [k, o];
+    }),
+  );
+  const repositoryPrompts = Object.fromEntries(
+    Object.entries(record(p.repositories)).flatMap(([k, v]) => {
+      const hooks = record(v).prompts;
+      return hooks === undefined
+        ? []
+        : [[k, prompts(hooks, `repositories.${k}`)]];
     }),
   );
   const integrations = Object.fromEntries(
     Object.entries(record(p.integrations ?? {})).map(([k, value]) => {
       if (!Object.hasOwn(repos, k))
         throw Error(`Unknown integration destination ${k}.`);
+      // PH1.2: an integration takes its destination's hooks.
+      if (Object.hasOwn(record(value), "prompts"))
+        throw Error(
+          `Set prompts on repositories.${k}, not on its integration.`,
+        );
       // From the raw destination, so its default `earlyStart` doesn't
       // become an explicit one when the integration sets another method.
       const final = destination({
@@ -360,12 +418,7 @@ export function policy(input: unknown): Policy {
   const lenses = Object.fromEntries(
     Object.entries(record(p.lenses ?? {})).map(([id, path]) => {
       if (!lensId.test(id)) throw Error(`Invalid lens ID ${id}.`);
-      if (
-        typeof path !== "string" ||
-        !path.trim() ||
-        path.startsWith("/") ||
-        path.split(/[\\/]/).includes("..")
-      )
+      if (!trackerPath(path))
         throw Error(`Give lens ${id} the tracker path of its brief.`);
       return [id, path];
     }),
@@ -392,6 +445,8 @@ export function policy(input: unknown): Policy {
     specsBranch: branch(p.specsBranch),
     approvers,
     lenses,
+    prompts: prompts(p.prompts ?? {}, "the policy"),
+    repositoryPrompts,
     runner: typeof p.runner === "string" ? p.runner : "",
     repositories: repos,
     ...(workflowBranchUpdates.length ? { workflowBranchUpdates } : {}),
@@ -411,7 +466,7 @@ export function policy(input: unknown): Policy {
     unattended: p.unattended === true,
   };
 }
-export function target(p: Policy, id: string, repo?: string) {
+function destinationKey(p: Policy, id: string, repo?: string) {
   const key =
     repo ??
     (Object.keys(p.repositories).length === 1
@@ -419,6 +474,29 @@ export function target(p: Policy, id: string, repo?: string) {
       : "");
   if (!Object.hasOwn(p.repositories, key))
     throw Error(`No destination configured for ${id} (${key}).`);
+  return key;
+}
+/**
+ * PH1.2, §D4: task `id`'s hook path for each event, in `promptEvents`
+ * order. A task's path replaces its destination's, which replaces the
+ * policy's, and a `null` turns the event off.
+ */
+export function promptPaths(p: Policy, id: string, repo?: string) {
+  const key = destinationKey(p, id, repo),
+    levels: Prompts = {
+      ...p.prompts,
+      ...(Object.hasOwn(p.repositoryPrompts, key)
+        ? p.repositoryPrompts[key]
+        : {}),
+      ...(Object.hasOwn(p.tasks, id) ? p.tasks[id].prompts : {}),
+    };
+  return promptEvents.flatMap((event) => {
+    const path = levels[event];
+    return typeof path === "string" ? [{ event, path }] : [];
+  });
+}
+export function target(p: Policy, id: string, repo?: string) {
+  const key = destinationKey(p, id, repo);
   return destination({
     ...p.repositories[key],
     ...(Object.hasOwn(p.tasks, id) ? p.tasks[id] : {}),
