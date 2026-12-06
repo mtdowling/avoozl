@@ -435,44 +435,6 @@ test("DR1.3: a stop on an unselected remote task turns its auto-merge off and se
   assert.ok(calls.includes("stop generate"));
 });
 
-test("DR1.2: an early-eligible selection starts early, and its sibling waits without taking an early slot", () => {
-  for (const [selected, other] of [
-    ["generate", "fixtures"],
-    ["fixtures", "generate"],
-  ]) {
-    const { c, hub } = setup();
-    c.policy = policy({
-      ...settings,
-      tasks: {},
-      earlyClaims: 1,
-      repositories: {
-        sdk: {
-          ...settings.repositories.sdk,
-          method: "squash",
-          earlyStart: true,
-        },
-      },
-    });
-    runPass(c, true);
-    const design = pull("design", { missing: ["test"] });
-    hub.pulls.set(branch("design"), design);
-    c.only = [selected];
-    const r = runPass(c, true);
-    assert.equal(row(r, selected).phase.kind, "running", selected);
-    assert.deepEqual(
-      c.ledger.read().state.tasks[selected].attempt?.assignment.early,
-      {
-        task: "design",
-        branch: branch("design"),
-        head: design.head,
-        url: design.url,
-      },
-    );
-    assert.equal(row(r, other).phase.next, skip(other));
-    assert.equal(c.ledger.read().state.tasks[other]?.attempt, undefined);
-  }
-});
-
 /** `generate` was claimed, and the progress PR #7 passes its checks. */
 function progressed(only?: string[]) {
   const { c, hub } = setup(solo);

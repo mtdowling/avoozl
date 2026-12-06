@@ -3,27 +3,10 @@ import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
 import { ClaimRefs } from "../src/claims.ts";
 import { parseState, stateBlock, type Journal } from "../src/state.ts";
-import {
-  slug,
-  mergeDesign,
-  settings,
-  setup,
-  type Forge,
-} from "./epic-fixtures.ts";
+import { slug, started, type Forge } from "./epic-fixtures.ts";
 
 const secret = "SECRET free text";
 
-/** Design landed, and generate and fixtures are claimed at generation 1. */
-function started() {
-  const { c, hub } = setup();
-  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
-  mergeDesign(c, hub);
-  assert.deepEqual(
-    runPass(c, true).assignments.map((a) => a.task),
-    ["generate", "fixtures"],
-  );
-  return { c, hub, spec: hub.tickets[0].number };
-}
 /** A lease ref's commit, as a pass before IS5 wrote it. */
 function lease(hub: Forge, task: string, generation: number, released = false) {
   const ref = `avoozl-lease/mapping/${task}/${generation}`,

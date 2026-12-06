@@ -77,7 +77,6 @@ import {
   type TaskState,
   attemptId,
   Contention,
-  pullInto,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
 import { epicBoard, syncBoards } from "./epic-boards.ts";
@@ -265,13 +264,10 @@ function updateBase(
 // condition holds on the head. Each destination's answer is read once a pass.
 /**
  * A destination with the fields a claim may change under: GP4.2's check
- * sources, read from the policy on each pass, and ES1.1's `earlyStart`,
- * which only decides when a claim starts. RL4.1's `reviewRounds` is also
- * read from the policy on each pass.
+ * sources and RL4.1's `reviewRounds`, read from the policy on each pass.
  */
 function verifiedBy({
   checkSources: _sources,
-  earlyStart: _early,
   reviewRounds: _rounds,
   ...rest
 }: Destination) {
@@ -681,27 +677,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       .filter(Boolean);
     return parts.length ? parts.join("\n\n") : undefined;
   }
-  let claims = 0,
-    // ES1.3, ES2.5: the epic's early claims, whose PR targets a
-    // prerequisite's branch, count against `earlyClaims` with new ones.
-    // ES5.4: so does a landed prerequisite's watch whose last pass saw an
-    // open PR of it still on that prerequisite's branch.
-    early = plan.tasks.filter((t) => {
-      const at = state.tasks[t.id]?.attempt;
-      return at?.assignment.early || at?.stacked?.open;
-    }).length;
-  // ES2, ES8.2: what each task's own row read, so a dependent decides its
-  // early start with no read of the prerequisite's PR.
-  const rowReads = new Map<
-    string,
-    {
-      kind: string;
-      pull: PullFact | null;
-      dest?: Destination;
-      /** BU3: the PR's last conflict round, when its head hasn't resolved it. */
-      unresolved?: (p: PullFact) => string | undefined;
-    }
-  >();
+  let claims = 0;
+  // PJ3: the PR each task's row read, so its board item shows a draft.
+  const rowReads = new Map<string, PullFact | null>();
   // IS6.1 / D4: one read of open PRs per destination base for each pass.
   const openPulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
   function pullsInto(d: Destination) {
@@ -743,8 +721,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
       observed: PullFact | null = null,
-      landsAt: Destination | undefined,
-      stuck: ((p: PullFact) => string | undefined) | undefined;
+      landsAt: Destination | undefined;
     // DR1.2, DR1.3: an unselected task still holds and stops, but this pass
     // claims, dispatches, repairs, reviews, updates and lands none of it.
     const chosen = !c.only || c.only.includes(t.id),
@@ -756,22 +733,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // A recovered landing must follow every prerequisite's landing.
       after = (p: { merged: string | null }) =>
         !!p.merged &&
-        t.requires.every((id) => {
-          const d = done.get(id);
-          return !!d && Date.parse(d.at) <= Date.parse(p.merged!);
-        });
+        t.requires.every(
+          (id) => Date.parse(done.get(id)!.at) <= Date.parse(p.merged!),
+        );
     // A box unticked after a landing must have been ticked at or after it,
     // so a person reopened the task. Under `progress: pull` an open box alone
     // only lags the landing.
     const untick = !t.manual && !t.checked ? c.unticked?.[t.id] : undefined;
-    let attempt = rec.attempt,
-      // ES3.1: the PR a writing pass claims this task early on.
-      startOn: PullFact | undefined,
-      // ES7.3: the early record a claim after a hold keeps, while its
-      // stacked PR still targets the landed prerequisite's branch.
-      carried: Assignment["early"],
-      // ES7.5: a notice the row sends when a person must act.
-      warn: string | undefined;
+    let attempt = rec.attempt;
     const writes = t.writes?.map((w) => `${policy.specsPath}/${w}`);
     // IS3.2: a stored assignment holds no task text, so the pass refills it
     // from the approved plan.
@@ -855,146 +824,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
-    function note(kind: string) {
-      rowReads.set(t.id, {
-        kind,
-        pull: observed,
-        dest: landsAt,
-        unresolved: stuck,
-      });
-    }
-    // ES2.1-ES2.4, §D1, §D4: the one unlanded prerequisite's open PR when
-    // this task may start on it, checked once, before any claim. A read-only
-    // pass reads the same rows and records, so it reaches the same answer.
-    // ES7.3: with `resume`, it asks the same of a held claim's prerequisite.
-    function earlyOn(dest: Destination, resume = false) {
-      if (
-        !dest.earlyStart ||
-        waits.length !== 1 ||
-        (attempt && !resume) ||
-        rec.finished
-      )
-        return;
-      const id = waits[0],
-        prior = byId.get(id)!,
-        fact = rowReads.get(id),
-        p = fact?.pull,
-        from = fact?.dest,
-        lenses = (from?.lenses ?? []).map(lensCheck),
-        quiet = (r?: TaskState) =>
-          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length,
-        // ES2.4: one level deep. A prerequisite claimed early has its PR on
-        // another task's branch, and its `base-update` row would pass the
-        // row check below. Once that PR moves to the base, the record ends.
-        stacked = !!state.tasks[id]?.attempt?.assignment.early;
-      if (!p?.open || !from || stacked) return;
-      // ES2.1-ES2.3: a merged PR still shows `checks` while its landing
-      // waits on CI. The allowed rows below come only for a held claim,
-      // past its manual, paused, stopped, failed-check and steering checks.
-      const ready =
-        // ES2.2: the row waits only on CI, the gate, an update or a merge.
-        ["checks", "base-update", "queued", "landing"].includes(fact!.kind) &&
-        !p.draft &&
-        !p.changes &&
-        p.reviewed &&
-        p.mergeable !== false &&
-        !lenses.some((n) => p.missing.includes(n)) &&
-        // ES2.3: a `checks` row still comes while a conflict round's head
-        // waits on CI. This reads comments only when a round was sent.
-        !fact!.unresolved?.(p);
-      const allowed =
-        // ES2.4: same repository and base, so the PR targets the base.
-        same(from.repository, dest.repository) &&
-        from.base === dest.base &&
-        // ES2.3
-        !t.manual &&
-        !t.authors &&
-        !prior.authors &&
-        dest.landing !== "human" &&
-        from.landing !== "human" &&
-        // A paused child spec under an active parent.
-        chain.every((n) => {
-          const i = specIssues.get(n);
-          return !!i && active(i);
-        }) &&
-        quiet(resume ? { ...rec, held: undefined } : rec) &&
-        // A held prerequisite's base update still shows `base-update`.
-        quiet(state.tasks[id]);
-      return ready && allowed ? p : undefined;
-    }
-    // ES7.1, §D4: why the prerequisite an early claim started on fell back,
-    // from its own row and state on this pass. A failed required check alone
-    // doesn't count, so a small fix leaves this task building.
-    function fellBack(e: NonNullable<Assignment["early"]>) {
-      const r = state.tasks[e.task],
-        fact = rowReads.get(e.task),
-        p = fact?.pull,
-        round = lastSteer(r?.attempt),
-        lenses = (fact?.dest?.lenses ?? []).map(lensCheck);
-      // A release, which a reopen also makes, ends or replaces its claim.
-      if (
-        !r?.attempt ||
-        r.attempt.claimSha !== read.state.tasks[e.task]?.attempt?.claimSha ||
-        (r.attempt.claimSha &&
-          !refs.holds(
-            byId.get(e.task)!.spec,
-            e.task,
-            generationOf(r.attempt.assignment),
-            r.attempt.claimSha,
-          ))
-      )
-        return { why: "its claim was released" };
-      if (r.held && !r.held.ended) return { why: "it is held" };
-      if (r.stopped) return { why: `${r.stopped.url} stopped it` };
-      if (
-        state.paused ||
-        !authority(byId.get(e.task)!.spec).every((n) => {
-          const i = specIssues.get(n);
-          return !!i && active(i);
-        })
-      )
-        return { why: "it is paused" };
-      if (
-        r.steers?.length ||
-        (round && !round.closed && round.head === p?.head)
-      )
-        return { why: "a steer waits for it" };
-      if (p && p.url !== e.url) return { why: `${p.url} rebuilds it` };
-      // ES7.5: only a closed PR with no rebuild needs a person.
-      if (p && !p.open && !p.merged)
-        return { why: "it closed unmerged", notice: true };
-      if (p?.changes) return { why: "a review requests changes" };
-      const failed = lenses.find((n) => p?.failed.includes(n));
-      if (failed) return { why: `${failed} failed` };
-    }
-    // ES4.1, ES4.3, ES8.2: why stacked PR `p` can't take its prerequisite's
-    // branch head yet, which counts only as the prerequisite's row read it.
-    function follow(early: NonNullable<Assignment["early"]>, p: PullFact) {
-      const prior = rowReads.get(early.task),
-        under = prior?.pull?.head === p.baseHead ? prior?.pull : undefined,
-        lensed = (prior?.dest?.lenses ?? []).map(lensCheck),
-        // As IF4.5 and the branch updater: the gate only mirrors the row.
-        own = (names: string[]) => names.filter((n) => n !== "avoozl/gate"),
-        failing = own(under?.failed ?? []).sort();
-      // ES4.3: a failed check, lenses included, means the prerequisite's
-      // head will change, so the PR waits for that repair.
-      if (failing.length)
-        return `${p.url} waits for ${early.task}'s repair of ${failing.join(", ")} on ${under!.url}${p.incorporated ? "" : ` before taking ${early.branch}`}.`;
-      // ES4.1: the PR takes that head once every required check other than
-      // lenses passed on it.
-      if (
-        !p.incorporated &&
-        (!under || own(under.missing).some((n) => !lensed.includes(n)))
-      )
-        return `${p.url} takes ${early.branch} at ${p.baseHead} once ${early.task}'s required checks pass on that head.`;
-    }
-    // ES6.1, §D7: no pass turns on a stacked PR's auto-merge, and a writing
-    // pass turns off the auto-merge a person turned on, on any row.
-    function unarm(p: PullFact | null) {
-      if (!attempt?.assignment.early || !p?.autoMerge || !p.id || !canWrite)
-        return;
-      disarm(p.id);
-    }
+    const note = () => rowReads.set(t.id, observed);
     // Turns auto-merge off, and returns whether GitHub did.
     function disarm(id: string) {
       try {
@@ -1007,26 +837,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           `GitHub refused to turn off auto-merge for ${t.id}: ${e.message}`,
         );
         return false;
-      }
-    }
-    // ES2, ES3.1: the PR a task with no claim starts early on, which a
-    // writing pass claims below. Otherwise its row says why it waits.
-    function startEarly(dest: Destination) {
-      const on = earlyOn(dest);
-      if (!on) row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
-      else if (!chosen) row("ready", driver, skip);
-      // ES1.3, ES2.5: an early start waits for room under both caps. It
-      // claims nothing here, so it takes no claim from a ready task.
-      else if (claims >= policy.maxClaims || early >= policy.earlyClaims)
-        row("ready", driver, "Claim on the next bounded pass.");
-      else {
-        early++;
-        if (canWrite) return on;
-        row(
-          "ready",
-          driver,
-          `Start early on ${on.url} at ${on.head}, ahead of ${waits[0]}'s landing.`,
-        );
       }
     }
     function row(
@@ -1046,8 +856,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           head,
           observed,
         ),
-        notice = warn ?? alarm(p, now, policy);
-      note(kind);
+        notice = alarm(p, now, policy);
+      note();
       report.rows.push({
         task: t.id,
         spec: t.spec,
@@ -1120,23 +930,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // IF1-IF3, §D1, §D3: a claimed task that gained a prerequisite with no
     // verified landing keeps its claim, branch and PR. Its running worker
     // gets one stop request, and its PR waits on a pending gate.
-    function park(dest: Destination, fell?: ReturnType<typeof fellBack>) {
+    function park(dest: Destination) {
       const at = attempt!,
         a = at.assignment,
-        // ES3.1, ES7.1: an early task is held for the prerequisite it started
-        // on only once that prerequisite fell back.
-        holding = waits.filter((id) => id !== a.early?.task || fell),
-        others = holding.filter((id) => id !== a.early?.task),
-        list = holding.join(", ");
+        list = waits.join(", ");
       // IF6.2: the held task's one PR read. BU7 below turns its auto-merge off.
-      observed = hub.observe(
-        pullInto(dest, a),
-        a.branch,
-        a.start,
-        at.published,
-      );
+      observed = hub.observe(dest, a.branch, a.start, at.published);
       if (observed) pullUrl = observed.url;
-      unarm(observed);
       const revised = Math.max(
         ...chain.map((n) => Date.parse(c.approvals[n]!.at)),
       );
@@ -1152,8 +952,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       if (observed?.open) pullCommands(rec, dest.repository, observed);
       // IF1.3: the hold rides on the state comment, changed only with its tasks.
-      if (canWrite && rec.held?.tasks.join() !== holding.join()) {
-        rec.held = { ...rec.held, tasks: holding, at: rec.held?.at ?? now };
+      if (canWrite && rec.held?.tasks.join() !== waits.join()) {
+        rec.held = { ...rec.held, tasks: [...waits], at: rec.held?.at ?? now };
         flush();
       }
       // IF2.1, IF2.5: one stop per hold, to a run this pass controls.
@@ -1172,7 +972,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (remote) {
           said = c.worker!.call("stop", a, at.run, undefined, undefined, {
             reason: "prerequisite",
-            waiting: [...holding],
+            waiting: [...waits],
           }).detail;
           report.actions.push(`Requested stop for ${t.id}`);
         }
@@ -1190,21 +990,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 (rec.held?.sent
                   ? `Asked its run to commit, push to ${a.branch} and stop.`
                   : ""));
-      const e = a.early;
-      // ES7.5: a closed prerequisite PR with no rebuild waits on a person.
-      warn = fell?.notice ? "prerequisite closed" : undefined;
       row(
         "prerequisites",
         driver,
-        [
-          others.length &&
-            `Waits for verified landings of ${others.join(", ")}.`,
-          fell &&
-            e &&
-            `${e.task}'s ${e.url} fell back: ${fell.why}. Waits for ${e.task} to land or be ready again.`,
-          fell?.notice && `Reopen or rebuild ${e?.url}, or release ${t.id}.`,
-          told,
-        ]
+        [`Waits for verified landings of ${list}.`, told]
           .filter(Boolean)
           .join(" "),
         observed?.open ? observed.head : undefined,
@@ -1216,32 +1005,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // task's row is done for this pass.
     function unpark(dest: Destination, p: PullFact | null) {
       const at = attempt!,
-        // ES7.3: a prerequisite an early claim started on may end the hold
-        // before it lands.
-        list = rec
-          .held!.tasks.map((id) =>
-            done.has(id) ? `${id} landed` : `${id} is ready again`,
-          )
-          .join(", "),
+        list = rec.held!.tasks.join(", "),
         current = refs.current(t.spec, t.id, rec).current,
         head = p?.open ? p.head : undefined;
       // A newer claim is checked below like any other.
       if (!current || current.released || current.sha !== at.claimSha)
         return false;
       observed = p;
-      // ES7.3: until the prerequisite this claim started on lands, the hold
-      // ends only once it can carry an early start again.
-      const back = waits.length ? earlyOn(dest, true) : undefined,
-        ready = !waits.length || !!back,
-        unready = () => {
-          row(
-            "prerequisites",
-            driver,
-            `Waits for ${waits[0]} to land or be ready again.`,
-            head,
-          );
-          return true;
-        };
       // IF4.1, IF4.3: a run that ended its turn or is gone ends the hold, as
       // does the laptop session that owns the attempt passing again after it
       // was told to stop. A deleted claim ref released it already (IS5.9).
@@ -1253,12 +1023,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
             ? owns(c, at)
             : reply?.state === "not-started" || reply?.wait === "human");
       if (!stopped || !canWrite) {
-        if (!ready) return unready();
         // IF4.2: the gate stays pending while the worker still works.
         row(
           "prerequisites",
           driver,
-          `${list}. ${stopped ? "Claim the task again on a writing pass." : "Waits for its worker to stop."}`,
+          `${list} landed. ${stopped ? "Claim the task again on a writing pass." : "Waits for its worker to stop."}`,
           head,
         );
         return true;
@@ -1273,88 +1042,29 @@ function advance(c: Context, write: boolean, report: Report): Report {
         p.baseHead &&
         !p.failed.some((n) => n !== "avoozl/gate") &&
         // MQ2.1: a queue base takes no update.
-        !queueOf(pullInto(dest, at.assignment))
+        !queueOf(dest)
       ) {
-        // ES3.4, ES6.1: a stacked PR takes its prerequisite's branch, and
-        // holds no line on the destination base.
-        // ES4.1, ES4.3: the hold stays until the prerequisite's row passed
-        // its checks on the branch head the update would take.
-        // ES7.3: a hold on the prerequisite it started on waits for that
-        // prerequisite to be ready again; only a hold on others shows it.
-        if (!ready && rec.held!.tasks.some((id) => !done.has(id)))
-          return unready();
-        const waiting = at.assignment.early && follow(at.assignment.early, p);
-        if (waiting) {
-          // ES4.3: the row stays `early` while only the update waits.
-          row("early", driver, `${list}. ${waiting}`, p.head);
-          return true;
-        }
-        if (!ready) return unready();
         if (!chosen) {
-          row("prerequisites", driver, `${list}. ${skip}`, p.head);
+          row("prerequisites", driver, `${list} landed. ${skip}`, p.head);
           return true;
         }
-        const workflow =
-            !at.assignment.early &&
-            workflowUpdates(policy, dest, at.published?.repo),
+        const workflow = workflowUpdates(policy, dest, at.published?.repo),
           update =
             workflow && c.onUpdateCandidate && updateCandidate(dest, p, false);
         if (update) c.onUpdateCandidate!(update);
-        mergeBase(pullInto(dest, at.assignment), p, at, workflow);
+        mergeBase(dest, p, at, workflow);
         return true;
       }
-      if (!ready) return unready();
       authorized();
-      // ES7.3, ES7.4, ES8.3: the next claim keeps the stacked PR. An open one
-      // moves, once, onto a rebuild's branch. One GitHub closed when its base
-      // branch went is reopened once that branch and its PR are back.
-      const e = at.assignment.early,
-        edit =
-          back && e && p
-            ? p.open && back.branch !== e.branch
-              ? { base: back.branch }
-              : !p.open &&
-                  back.branch === e.branch &&
-                  // A person's close stays closed, as with no hold.
-                  hub.baseClosed(dest.repository, p.number, e.branch)
-                ? { state: "open" }
-                : undefined
-            : undefined;
-      if (edit)
-        try {
-          hub.api(`repos/${dest.repository}/pulls/${p!.number}`, "PATCH", edit);
-          report.actions.push(
-            "base" in edit
-              ? `Moved ${p!.url} onto ${back!.branch}`
-              : `Reopened ${p!.url}`,
-          );
-        } catch (err) {
-          if (!(err instanceof GitHubHttpError)) throw err;
-          report.actions.push(
-            `GitHub refused to edit ${p!.url}: ${err.message}`,
-          );
-        }
       letGo(rec, current, "held");
-      report.actions.push(`Released ${t.id} after ${list}`);
-      // ES7.3: once the prerequisite landed, the next claim keeps the open
-      // stacked PR it still targets. A closed one leaves its branch, and the
-      // next attempt opens a PR from it.
-      // shortcut: a claim the caps put off to a later pass carries nothing,
-      // so its worker opens a PR into the base; keep the record in the state
-      // if that happens.
-      if (!waits.length && p?.open) carried = at.assignment.early;
-      // ES2.5: the released claim no longer counts as early.
-      if (at.assignment.early && !carried) early--;
+      report.actions.push(`Released ${t.id} after ${list} landed`);
       // An adopted PR is adopted again for its author below.
       if (at.host === "adopted") delete rec.held;
       else rec.held!.ended = now;
       delete rec.attempt;
       attempt = undefined;
       flush();
-      // ES3.1: an early task whose hold for an added prerequisite ended is
-      // claimed early again, on the prerequisite it started on.
-      if (waits.length) startOn = startEarly(dest);
-      return !!waits.length && !startOn;
+      return false;
     }
     // BU1, BU8: GitHub merges the base into a clean branch, once per pair of
     // heads, after pending required checks finish: the branch updater in
@@ -1380,9 +1090,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // BU8: a PR whose update is under way holds its line, and one that
       // needs an update waits for the line to clear.
       if (at.updates?.[`${p.head}..${p.baseHead}`]) hold(line, p.url);
-      else if (canWrite && !p.pending?.length) {
-        // Its row comes at the end of the pass, as `base-update` or `queued`.
-        note("base-update");
+      else if (canWrite && !p.pending?.length)
         return void queued.push({
           key: line,
           index: report.rows.length,
@@ -1390,7 +1098,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           update,
           emit: (kind, next) => row(kind, driver, next, p.head),
         });
-      }
       row("base-update", driver, update(), p.head);
     }
     // IS5.9, IS7.1-IS7.3: lets go of a claim its holder didn't release. The
@@ -1512,13 +1219,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const sameDest = () =>
         // GP4.2: check sources tighten how a head is verified, so a
         // change to them keeps the claim; each pass reads them from `dest`.
-        // ES1.1: so does `earlyStart`, which only decides when a claim starts.
+        // RL4.1: so does `reviewRounds`.
         verifiedBy(assigned!.destination) === verifiedBy(dest) ||
         (assigned!.destination.repository.toLowerCase() ===
           dest.repository.toLowerCase() &&
           assigned!.destination.base === dest.base &&
           !!hub.observe(
-            pullInto(dest, assigned),
+            dest,
             assigned!.branch,
             assigned!.start,
             attempt!.published,
@@ -1545,12 +1252,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         sameDest()
       ) {
         const a = attempt.assignment,
-          open = hub.observe(
-            pullInto(dest, a),
-            a.branch,
-            a.start,
-            attempt.published,
-          ),
+          open = hub.observe(dest, a.branch, a.start, attempt.published),
           heads = [
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
@@ -1664,21 +1366,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      // ES3.1, ES3.4: an early claim goes on, past the prerequisite it
-      // started on, to its stacked PR below.
-      // ES7.1: until that prerequisite falls back.
-      const on = attempt?.assignment.early;
-      let fell = on && waits.includes(on.task) ? fellBack(on) : undefined;
-      // ES7.3: a held task whose prerequisite can carry an early start
-      // again, on a rebuild too, ends its hold below. Every other fall back
-      // leaves that prerequisite unable to.
-      if (rec.held && earlyOn(dest, true)) fell = undefined;
-      if (waits.some((id) => id !== on?.task || fell)) {
+      if (waits.length) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claimSha || attempt.leaseSha) && !rec.finished)
-          park(dest, fell);
-        else startOn = startEarly(dest);
-        if (!startOn) continue;
+          park(dest);
+        else row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+        continue;
       }
       if (t.id === publicationTask && report.publication) {
         integrated = verifyIntegration();
@@ -1878,7 +1571,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         open =
           (rec.stopped || parked) && attempt
             ? hub.observe(
-                pullInto(dest, attempt.assignment),
+                dest,
                 attempt.assignment.branch,
                 attempt.assignment.start,
                 attempt.published,
@@ -1887,7 +1580,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (open?.open) {
         pullUrl = open.url;
         pullCommands(rec, dest.repository, open);
-        unarm(open);
       }
       // IF4.7: a held task stopped by command stays paused until a resume.
       if (halt(open?.head)) continue;
@@ -1917,12 +1609,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const assign = (
         over: Pick<
           Assignment,
-          | "branch"
-          | "generation"
-          | "start"
-          | "existingHead"
-          | "feedback"
-          | "early"
+          "branch" | "generation" | "start" | "existingHead" | "feedback"
         >,
       ): Assignment => ({
         epic: plan.name,
@@ -1936,8 +1623,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         tracking: repo,
         approval: c.approvals[t.spec]!,
         authorities: Object.fromEntries(chain.map((n) => [n, c.approvals[n]!])),
-        // ES3.2: an early start lists the other prerequisites' landings.
-        prerequisites: t.requires.flatMap((id) => done.get(id) ?? []),
+        prerequisites: t.requires.map((id) => done.get(id)!),
         destination: dest,
         ...over,
         attempt: attemptId(),
@@ -1948,13 +1634,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
       // IF4.4: a task whose hold ended is claimed again below, not adopted.
       // IS5.6: so is one whose claim gave way to its changed text.
-      // ES6.1: nor is an early start, whose prerequisite hasn't landed, so
-      // its PR into the base can't land first.
       const found =
         attempt ||
         rec.held?.ended ||
         rec.revised?.ended ||
-        startOn ||
         (c.destination && !same(dest.repository, c.destination))
           ? []
           : taskPulls(dest, t);
@@ -2242,8 +1925,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
         }
-        // ES3.1, ES3.2: an early claim starts at the prerequisite PR's head.
-        const start = (!fresh && old?.start) || startOn?.head || baseHead;
+        const start = (!fresh && old?.start) || baseHead;
         const assignment = assign({
           branch,
           // IS4.4: the next claim takes the generation after every claim
@@ -2251,17 +1933,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           generation,
           existingHead: existingHead ?? undefined,
           start,
-          ...(startOn
-            ? {
-                early: {
-                  task: waits[0],
-                  branch: startOn.branch,
-                  // A kept branch resumes at its own start, an older head.
-                  head: start,
-                  url: startOn.url,
-                },
-              }
-            : carried && { early: carried }),
         });
         attempt = {
           assignment,
@@ -2331,9 +2002,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 });
         if ("holder" in won) {
           // IS4.2: another session holds this generation; this one stands down.
-          // ES1.3, ES2.5: a winner that started at the same head holds an
-          // early claim, which keeps the slot; any other start frees it.
-          if (a.early && won.holder.start !== a.start) early--;
           delete rec.attempt;
           attempt = undefined;
           claims--;
@@ -2373,152 +2041,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
-      // ES5.1, ES5.4, §D3: once the prerequisite landed, or left the task's
-      // prerequisites, the task stops being early, so every assignment and
-      // row names the destination base. Its PR, opened now or later, goes to
-      // that base: GitHub moves it when the prerequisite's branch is deleted,
-      // and a writing pass moves it when the branch stays.
-      const e = a.early,
-        ended = !!e && (done.has(e.task) || !t.requires.includes(e.task));
-      if (e && ended) {
-        attempt.stacked = { task: e.task, branch: e.branch, url: e.url };
-        delete a.early;
-      }
-      // ES6.2: a stacked PR merged into the prerequisite's branch isn't a
-      // landing, and a person must reconcile the two PRs.
-      const mergedOn = (
-        p: PullFact,
-        on: { task: string; branch: string; url: string },
-      ) =>
-        `${p.url} merged into ${on.branch}, not ${dest.base}. Reconcile it with ${on.task}'s ${on.url}.`;
-      const watch = attempt.stacked;
-      if (watch) {
-        // ES1.3, ES5.4: the claim counts toward `earlyClaims` only while an
-        // open PR of it still targets the prerequisite's branch.
-        if (ended || watch.open) early--;
-        delete watch.open;
-        const from = attempt.published?.repo,
-          kept = { ...dest, base: watch.branch };
-        // The task's PR, on the kept branch or the base: the claim branch's
-        // open PR, else, past a closed one, a BU8.6 rebuild.
-        let open:
-            | { number: number; url: string; head: string; base: string }
-            | null
-            | undefined = hub.openPull(repository, a.branch, from),
-          gone: PullFact | null = null,
-          rebuilt: { b: string; p: PullFact; base: string } | undefined;
-        if (!open) {
-          gone = hub.observe(kept, a.branch, a.start, undefined, from);
-          if (gone?.open) gone = null;
-          if (gone && !gone.merged && !attempt.published) {
-            const found = [kept, dest].flatMap((d) =>
-                hub.rebuilds(d, a.branch).flatMap((b) => {
-                  const p = hub.observe(d, b, a.start);
-                  return p && (p.open || p.merged)
-                    ? [{ b, p, base: d.base }]
-                    : [];
-                }),
-              ),
-              merged = found.filter((x) => x.p.merged),
-              pick = merged.length ? merged : found;
-            if (pick.length > 1) {
-              pullUrl = gone.url;
-              row(
-                "conflict",
-                driver,
-                `${pick.map((x) => x.p.url).join(" and ")} each rebuild ${gone.url}; close all but one.`,
-                gone.head,
-              );
-              continue;
-            }
-            rebuilt = pick[0];
-          }
-          // An open rebuild on the kept branch moves as the claim's PR would.
-          if (rebuilt?.p.open && rebuilt.base === watch.branch)
-            open = { ...rebuilt.p, base: watch.branch };
-          else if (rebuilt?.base === watch.branch) gone = rebuilt.p;
-        }
-        if (open && open.base !== dest.base) {
-          const fix = `Change its base to ${dest.base}.`;
-          // ES1.3: until it moves, it still targets that branch.
-          early++;
-          watch.open = true;
-          if (watch.moved) {
-            row(
-              "conflict",
-              driver,
-              `GitHub didn't move ${open.url} from ${open.base} to ${dest.base}. ${fix}`,
-              open.head,
-            );
-            continue;
-          }
-          if (!canWrite) {
-            row(
-              "base-update",
-              driver,
-              `Move ${open.url} from ${open.base} to ${dest.base} on a writing pass.`,
-              open.head,
-            );
-            continue;
-          }
-          authorized();
-          // ES8.3: recorded first, so a pass asks at most once per PR.
-          watch.moved = now;
-          flush();
-          try {
-            hub.retarget(repository, open.number, dest.base);
-          } catch (err) {
-            if (!(err instanceof GitHubHttpError)) throw err;
-            row(
-              "conflict",
-              driver,
-              `GitHub refused to move ${open.url} to ${dest.base}: ${err.message}. ${fix}`,
-              open.head,
-            );
-            continue;
-          }
-          early--;
-          report.actions.push(`Moved ${t.id}'s PR to ${dest.base}`);
-        }
-        // BU8.6: a rebuild now on the base is the task's PR. The claim
-        // branch's own PR stays closed on the kept branch, so the task reads
-        // the rebuild's branch from then on.
-        const bound =
-          rebuilt && (open || rebuilt.base === dest.base) ? rebuilt : undefined;
-        if (bound) attempt.rebuild = bound.b;
-        // With no PR yet, the watch stays, so a PR opened later into the
-        // kept branch still moves.
-        if (open || bound) delete attempt.stacked;
-        else if (gone) {
-          // ES6.2: a stacked PR merged into the kept branch, before or after
-          // the prerequisite landed, is still no landing, and one a person
-          // closed there stays closed, as for any task PR.
-          pullUrl = gone.url;
-          row(
-            "conflict",
-            driver,
-            gone.merged
-              ? mergedOn(gone, watch)
-              : "Inspect the closed, unmerged PR.",
-            gone.head,
-          );
-          continue;
-        }
-      }
-      // ES3.3, ES3.4: a stacked PR is bound by its head branch and its base,
-      // the prerequisite's branch.
-      const into = pullInto(dest, a);
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
         if (!chosen) {
           // DR1.3: the PR's commands still count while the restart waits.
-          observed = hub.observe(
-            into,
-            attempt.rebuild ?? a.branch,
-            a.start,
-            attempt.published,
-          );
+          observed = hub.observe(dest, a.branch, a.start, attempt.published);
           const head = observed?.open ? observed.head : undefined;
           if (observed?.open) {
             pullUrl = observed.url;
@@ -2572,14 +2100,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      let prBranch = attempt.rebuild ?? a.branch,
-        pull = hub.observe(into, prBranch, a.start, attempt.published);
+      let prBranch = a.branch,
+        pull = hub.observe(dest, prBranch, a.start, attempt.published);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
       // is the task's PR. observe keeps only PRs that extend this claim's start.
       if (pull && !pull.open && !pull.merged && !attempt.published) {
-        const found = hub.rebuilds(into, a.branch).flatMap((b) => {
-            const p = hub.observe(into, b, a.start);
+        const found = hub.rebuilds(dest, a.branch).flatMap((b) => {
+            const p = hub.observe(dest, b, a.start);
             return p && (p.open || p.merged) ? [{ b, p }] : [];
           }),
           merged = found.filter((f) => f.p.merged),
@@ -2612,7 +2140,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !pull &&
         !attempt.published &&
         attempt.host === "local" &&
-        !a.early &&
         same(rivals[0].author, attempt.actor) &&
         canWrite
       ) {
@@ -2677,7 +2204,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             report.actions.push(`Requested ${reply.publication} for ${t.id}`);
           }
           if (reply.pullUrl) {
-            const candidate = hub.published(into, reply.pullUrl);
+            const candidate = hub.published(dest, reply.pullUrl);
             if (
               attempt.published &&
               attempt.published.number !== candidate.number
@@ -2701,18 +2228,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
             }
             attempt.published = candidate;
-            pull = hub.observe(into, a.branch, a.start, candidate);
+            pull = hub.observe(dest, a.branch, a.start, candidate);
             flush();
           }
         }
       }
       pullUrl = pull?.url;
       observed = pull;
-      // ES6.1: a stacked PR holds no line on the destination base.
       const workflow =
-        !adopted &&
-        !a.early &&
-        workflowUpdates(policy, dest, attempt.published?.repo);
+        !adopted && workflowUpdates(policy, dest, attempt.published?.repo);
       const considerUpdate = (p: PullFact) => {
         if (!workflow || !c.onUpdateCandidate || !chosen) return;
         const candidate = updateCandidate(dest, p, false);
@@ -2748,10 +2272,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           "Wait for the bound host to confirm the updated published head.",
           pull.head,
         );
-        continue;
-      }
-      if (a.early && pull?.merged) {
-        row("conflict", driver, mergedOn(pull, a.early), pull.head);
         continue;
       }
       if (pull?.merged) {
@@ -2821,7 +2341,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        unarm(pull);
         const at = attempt,
           line = `${repository}:${dest.base}`.toLowerCase(),
           // DR1.4: only a selected leaf lands, and only as `--land` allows.
@@ -2878,13 +2397,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
             `${p.url} at ${p.head} ${why}. Conflict round for ${sent.name} at ${sent.base} on ${round.head}: ${sent.paths?.join(", ") || "no listed path"}.`
           );
         };
-        stuck = unresolvedConflict;
         // BU9.1-BU9.5, §D7: a person's merge accepts a missing base, so on a
         // squash or rebase base with no strict rule, a clean PR that meets
         // every other human-merge condition keeps its head.
         const leftForMerge = (p: PullFact) => {
-          // A failed check sends a repair first, and a stacked PR can't be
-          // on a human destination, since a landing change ends its claim.
+          // A failed check sends a repair first.
           if (
             dest.landing !== "human" ||
             dest.method === "merge" ||
@@ -3140,33 +2657,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
         }
-        // ES3.5, ES6.1, ES6.3: a stacked PR waits for its prerequisite's
-        // landing, and no pass lands it or arms it.
-        const early = a.early,
-          stacked = (next?: string) =>
-            row(
-              "early",
-              driver,
-              next ??
-                `${pull.url} targets ${early!.branch}. It lands after ${early!.task}'s ${early!.url} lands on ${dest.base}.`,
-              pull.head,
-            );
-        // ES4.1, ES4.3, ES4.4, §D5: while the prerequisite's head can't be
-        // taken, only the update waits. Every stacked head gets its lens
-        // reviews below, and its worker keeps building.
-        const waiting = early && follow(early, pull);
         // MQ1.1: only a behind PR needs the rule here, to decide its update.
         // MQ1.3 holds a refused rule where the pass would write to land.
-        const queue = pull.behind ? queueOf(into) : undefined;
+        const queue = pull.behind ? queueOf(dest) : undefined;
         // MQ2.1: the queue tests a clean head on the base, so it needs no
         // update. A conflict still goes through BU2 to BU4.
         const queueTests = !!queue && pull.behind && pull.mergeable === true;
-        if (!pull.incorporated && !waiting && !queueTests) {
+        if (!pull.incorporated && !queueTests) {
           if (!chosen) {
             row(
               "base-update",
               driver,
-              `${pull.url} needs ${into.base}. ${skip}`,
+              `${pull.url} needs ${dest.base}. ${skip}`,
               pull.head,
             );
             continue;
@@ -3217,16 +2719,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
               row(
                 "conflict",
                 driver,
-                `${pull.url} at ${pull.head} doesn't merge ${into.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
+                `${pull.url} at ${pull.head} doesn't merge ${dest.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
                 pull.head,
               );
               continue;
             }
             if (!round && canWrite) {
-              // ES4.2: a stacked PR's conflict is with the prerequisite's branch.
               const source: RepairSource = {
                 kind: "conflict",
-                name: into.base,
+                name: dest.base,
                 head: pull.head,
                 base,
                 paths: hub.conflictPaths(repository, base, pull.head),
@@ -3312,7 +2813,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             row(
               "base-update",
               driver,
-              `Waiting for GitHub to say whether ${into.base} at ${base} merges cleanly into ${pull.url}.`,
+              `Waiting for GitHub to say whether ${dest.base} at ${base} merges cleanly into ${pull.url}.`,
               pull.head,
             );
             continue;
@@ -3326,8 +2827,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             // BU7: an armed PR stays armed through GitHub's update, whose
             // only new commit merges the base; the rules hold it for checks.
             keep = !!at.armed && !pull.draft && armable();
-            // ES4.1: a stacked PR takes its prerequisite's branch.
-            mergeBase(into, pull, at, workflow && pull.mergeable !== false);
+            mergeBase(dest, pull, at, workflow && pull.mergeable !== false);
             continue;
           }
           row(
@@ -3438,11 +2938,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 }
               }
             }
-          // ES4.4: a stacked head gets its lens reviews, and holds no line.
-          if (early) {
-            stacked(waiting || undefined);
-            continue;
-          }
           // BU6, BU8: a head that waits only on checks holds its line, and
           // GitHub merges it once they pass when the rules cover the policy.
           let armed: boolean | "off" = false;
@@ -3472,10 +2967,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.head,
             pull.queueAt ?? pull.startAt ?? undefined,
           );
-          continue;
-        }
-        if (early) {
-          stacked(waiting || undefined);
           continue;
         }
         if (pull.changes || !pull.reviewed || pull.draft) {
@@ -3662,7 +3153,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             }
           }
           authorized();
-          const fresh = hub.observe(into, prBranch, a.start, attempt.published);
+          const fresh = hub.observe(dest, prBranch, a.start, attempt.published);
           if (
             fresh?.open &&
             fresh.head === pull.head &&
@@ -3723,8 +3214,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      // ES3.3: the worker opens a stacked PR into the prerequisite's branch.
-      const openPR = `Push the claim branch and open its PR${a.early ? ` into ${a.early.branch}` : ""}.`;
+      const openPR = "Push the claim branch and open its PR.";
       if (attempt.host === "local") {
         let round: Repair | undefined;
         if (canWrite && chosen && owns(c, attempt)) {
@@ -4202,7 +3692,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const url = r.pullUrl,
         rec = state.tasks[r.task];
       if (!url || !live(r.spec)) continue;
-      const read = rowReads.get(r.task)?.pull,
+      const read = rowReads.get(r.task),
         status = taskStatus(
           r.phase.kind,
           !!rec.stopped,

@@ -28,7 +28,6 @@ const human = (over: Record<string, unknown> = {}, extra = {}) =>
         ...settings.repositories.sdk,
         landing: "human",
         method: "squash",
-        earlyStart: false,
         ...over,
       },
     },
