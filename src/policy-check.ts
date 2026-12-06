@@ -6,6 +6,7 @@ import {
   type Destination,
   type Policy,
 } from "./policy.ts";
+import { reports, triggers } from "./workflows.ts";
 
 /** What `checkPolicy` finds wrong with a tracker's policy on GitHub. */
 export interface PolicyFindings {
@@ -69,7 +70,10 @@ function writers(hub: GitHub, repo: string) {
   }
 }
 
-/** The status checks `base`'s rulesets and classic protection require. */
+/**
+ * The status checks `base`'s rulesets and classic protection require, and
+ * whether its rules hold a `merge_queue` rule.
+ */
 function enforced(hub: GitHub, repo: string, base: string) {
   const required = new Set<string>();
   const rules =
@@ -79,6 +83,7 @@ function enforced(hub: GitHub, repo: string, base: string) {
         parameters?: { required_status_checks?: { context: string }[] };
       }[]
     >(`repos/${repo}/rules/branches/${encodeURIComponent(base)}`) ?? [];
+  const queue = rules.some((r) => r.type === "merge_queue");
   for (const r of rules)
     if (r.type === "required_status_checks")
       for (const c of r.parameters?.required_status_checks ?? [])
@@ -91,7 +96,30 @@ function enforced(hub: GitHub, repo: string, base: string) {
   } catch {
     // Reading classic protection needs admin access; rulesets still count.
   }
-  return required;
+  return { required, queue };
+}
+
+/**
+ * MQ1.4: one note for each active workflow on `base` that reports one of
+ * `checks` and has no `merge_group` trigger, so the queue never gets it.
+ */
+function unqueued(hub: GitHub, repo: string, base: string, checks: string[]) {
+  const notes: string[] = [];
+  const workflows = hub.list<{ path: string; state: string }>(
+    `repos/${repo}/actions/workflows`,
+    "workflows",
+  );
+  for (const w of workflows) {
+    if (w.state !== "active") continue;
+    const yaml = hub.file(repo, w.path, base);
+    if (yaml === null || "merge_group" in triggers(yaml)) continue;
+    const missed = checks.filter((c) => reports(yaml, c));
+    if (missed.length)
+      notes.push(
+        `${repo}'s ${w.path} reports ${missed.map((c) => `\`${c}\``).join(", ")}, required on ${base}'s merge queue, and has no merge_group trigger. Add merge_group with types [checks_requested] so the queue gets ${missed.length === 1 ? "it" : "them"}.`,
+      );
+  }
+  return notes;
 }
 
 /**
@@ -141,7 +169,13 @@ export function checkPolicy(
           `${where} requires ${d.reviews} approval${d.reviews === 1 ? "" : "s"} from a writer other than ${opener}, who opens its task PRs, and ${approvers.length ? `only ${approvers.join(", ")} can approve` : "no one else can"}. Set reviews to ${approvers.length}, or give another reviewer write access.`,
         );
     }
-    const required = enforced(hub, d.repository, d.base);
+    const { required, queue } = enforced(hub, d.repository, d.base);
+    if (queue)
+      notes.push(
+        ...unqueued(hub, d.repository, d.base, [
+          ...new Set([...required, ...d.checks]),
+        ]),
+      );
     // A required gate folds the lens statuses into its own.
     const folded = new Set(
       required.has(GATE) ? (d.lenses ?? []).map(lensCheck) : [],
