@@ -13,6 +13,7 @@ import {
   pull,
   branch,
   restPull,
+  acceptsBehindMerge,
 } from "./epic-fixtures.ts";
 
 const sdk = settings.repositories.sdk;
@@ -372,10 +373,5 @@ test("the pass accepts a person's merge of a head behind its base and names the 
       merger: person,
     }),
   );
-  const row = runPass(c, true).rows[0];
-  assert.equal(row.phase.kind, "done");
-  assert.equal(row.phase.next, "Accepted owner's merge without `base`.");
-  assert.deepEqual(c.ledger.read().state.tasks.design.finished?.unmet, [
-    "base",
-  ]);
+  acceptsBehindMerge(c);
 });

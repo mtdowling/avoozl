@@ -80,9 +80,10 @@ interface TrackerSetup {
   next: string;
 }
 
-function inspectTracker(
+export function inspectTracker(
   root: string,
   requested: string | undefined,
+  hub = new GitHub(),
 ): TrackerSetup {
   let checkout: string | undefined;
   let login: string | undefined;
@@ -105,7 +106,6 @@ function inspectTracker(
     };
   }
   try {
-    const hub = new GitHub();
     login = hub.login();
     const access = (target: string): TrackerSetup => ({
       state: "access",
