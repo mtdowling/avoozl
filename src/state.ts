@@ -268,8 +268,6 @@ export interface Journal {
   boardChecks?: Record<string, boolean>;
   /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
   boards?: Record<string, BoardRecord>;
-  /** PJ2.5: the URL of the board a pass created or found for this epic. */
-  epicBoard?: string;
 }
 export interface Snapshot {
   sha: string | null;
