@@ -7,8 +7,10 @@ import {
   branch,
   designRow as design,
   mergeDesign,
+  now,
   pull,
   settings,
+  slug,
   setup,
   type Forge,
 } from "./epic-fixtures.ts";
@@ -41,17 +43,23 @@ const reopens = (r: ReturnType<typeof runPass>) =>
 const closes = (r: ReturnType<typeof runPass>) =>
   r.actions.filter((a) => a.startsWith("Closed spec issue"));
 
-// An approved revision at `sha` that ticks `design` and adds `extra`.
-function addTask(c: Context, sha: string) {
+// An approved revision at `sha`, merged `at`, that adds `extra` and ticks
+// `design` unless it stays unticked.
+function addTask(c: Context, sha: string, at?: string, unticked = false) {
   const next = spec([
-    "- [x] `design` Define union mapping",
+    `- [${unticked ? " " : "x"}] \`design\` Define union mapping`,
     "  - Review it.",
     "- [ ] `extra` Add more mappings",
     "  - More compile.",
   ]);
   c.plan = compile("mapping", [next]);
   c.approvals = {
-    mapping: { ...c.approvals.mapping!, sha, revision: revision(next) },
+    mapping: {
+      ...c.approvals.mapping!,
+      sha,
+      revision: revision(next),
+      ...(at ? { at } : {}),
+    },
   };
 }
 
@@ -195,4 +203,116 @@ test("each untick at the same approved commit reopens the spec issue once", () =
     assert.equal(design(landed).phase.kind, "done");
     assert.deepEqual(closes(landed), ["Closed spec issue #1"]);
   }
+});
+
+// IS4.5: the root spec `mapping` links `child`; each spec has its own issue.
+const child = (lines: string[]) => ({
+  name: "child",
+  exists: true,
+  flat: true,
+  files: {
+    "child.md": [
+      "---",
+      "repo: sdk",
+      "---",
+      "# Child",
+      "## Tasks",
+      ...lines,
+    ].join("\n"),
+  },
+});
+const root = {
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: {
+    "mapping.md": [
+      "---",
+      "repo: sdk",
+      "---",
+      "# Mapping",
+      "## Tasks",
+      "- [ ] `write` Write the design",
+      "  - A reviewer can read it.",
+      "- [ ] `execute` Execute [child](child.md)",
+    ].join("\n"),
+  },
+};
+
+test("an untick in one spec leaves another spec's closed issue alone", () => {
+  const first = child(["- [ ] `implement` Implement it", "  - It passes."]),
+    { c, hub } = setup(root);
+  c.plan = compile("mapping", [root, first]);
+  c.approvals.child = { ...c.approvals.mapping!, revision: revision(first) };
+  c.policy = { ...settings, tasks: {} };
+  runPass(c, true);
+  // `write` lands, then `implement`, claimed after it.
+  for (const [id, number, at] of [
+    ["write", 11, branch("write")],
+    ["implement", 12, "avoozl/child/implement"],
+  ] as const) {
+    hub.pulls.set(
+      at,
+      pull(id, {
+        number,
+        url: `https://github.com/${slug}/pull/${number}`,
+        merged: now,
+        contained: true,
+        commit: `landed-${id}`,
+      }),
+    );
+    runPass(c, true);
+  }
+  const [top, sub] = ["mapping", "child"].map(
+    (s) =>
+      hub.tickets.find((t) =>
+        t.body?.split("\n").includes(`<!-- avoozl-spec:${s} -->`),
+      )!,
+  );
+  assert.deepEqual([top.state, sub.state], ["closed", "closed"]);
+  // An approved revision of `child` adds a task, so both issues reopen once,
+  // and a person closes both again.
+  const next = child([
+    "- [x] `implement` Implement it",
+    "  - It passes.",
+    "- [ ] `more` Implement more",
+    "  - More passes.",
+  ]);
+  c.plan = compile("mapping", [root, next]);
+  c.approvals.child = {
+    ...c.approvals.child,
+    sha: "child-2",
+    revision: revision(next),
+    at: atMinute(10),
+  };
+  hub.clock = atMinute(11);
+  assert.deepEqual(reopens(runPass(c, true)), [
+    `Reopened spec issue #${top.number}`,
+    `Reopened spec issue #${sub.number}`,
+  ]);
+  top.state = sub.state = "closed";
+  // Unticking `write` reopens it and `mapping`'s issue; `child`'s stays.
+  hub.unrelated.add("head-write");
+  c.unticked = { write: { commit: "0123456789untick", at: atMinute(20) } };
+  hub.clock = atMinute(21);
+  const r = runPass(c, true);
+  assert.ok(r.actions.includes("Reopened write, unticked in 012345678"));
+  assert.deepEqual(reopens(r), [`Reopened spec issue #${top.number}`]);
+  assert.equal(sub.state, "closed");
+});
+
+test("a newer approval after an untick reopens the spec issue again", () => {
+  const { c, hub } = closed();
+  c.approvals.mapping = { ...c.approvals.mapping!, at: atMinute(-10) };
+  hub.unrelated.add("head-design");
+  c.unticked = { design: { commit: "0123456789untick", at: atMinute(5) } };
+  hub.clock = atMinute(6);
+  assert.deepEqual(reopens(runPass(c, true)), ["Reopened spec issue #1"]);
+  // A person closes it at the untick, then a newer approval adds a task.
+  hub.tickets[0].state = "closed";
+  hub.clock = atMinute(7);
+  assert.deepEqual(reopens(runPass(c, true)), []);
+  addTask(c, "approved-2", atMinute(10), true);
+  hub.clock = atMinute(11);
+  assert.deepEqual(reopens(runPass(c, true)), ["Reopened spec issue #1"]);
 });
