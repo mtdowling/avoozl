@@ -11,6 +11,42 @@ const section =
   page.split(/^## Claim a task by ref$/m)[1]?.split(/^## /m)[0] ?? "";
 const claimComment = /claim comment|release comment|Claimed `/i;
 
+/**
+ * Splits Markdown into its fenced code blocks, CommonMark style: a closing
+ * fence uses the opener's character, at least as many of it, and nothing
+ * else. Throws on a fence-like line with text after it inside a block, or
+ * on a block left open at the end.
+ */
+function fences(text: string): string[][] {
+  const blocks: string[][] = [];
+  let open: { mark: string; lines: string[]; at: number } | undefined;
+  text.split("\n").forEach((line, i) => {
+    const fence = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!open) {
+      if (fence) open = { mark: fence[1], lines: [], at: i + 1 };
+      return;
+    }
+    const closes =
+      fence &&
+      fence[1][0] === open.mark[0] &&
+      fence[1].length >= open.mark.length;
+    if (closes && fence[2].trim() === "") {
+      blocks.push(open.lines);
+      open = undefined;
+    } else if (closes) {
+      throw new Error(`line ${i + 1}: text after a closing fence`);
+    } else open.lines.push(line.trim());
+  });
+  if (open) throw new Error(`line ${open.at}: fence never closes`);
+  return blocks;
+}
+
+test("fences() rejects a text-tailed or unclosed fence", () => {
+  assert.deepEqual(fences("```sh\na\n```\n\ntext\n"), [["a"]]);
+  assert.throws(() => fences("```sh\na\n``` text\n"), /text after/);
+  assert.throws(() => fences("```sh\na\n"), /never closes/);
+});
+
 test("IS5.1, IS5.3, IS5.8, IS5.9: the workflow page describes claim refs", () => {
   assert.ok(section, "Claim a task by ref section");
   assert.ok(section.includes("refs/avoozl/claims/<spec>/<task>/<generation>"));
@@ -19,6 +55,7 @@ test("IS5.1, IS5.3, IS5.8, IS5.9: the workflow page describes claim refs", () =>
   assert.match(section, /write access to the tracker can create or delete/);
   assert.match(section, /reason `vanished`/);
   assert.doesNotMatch(page, claimComment);
+  fences(page);
 });
 
 test("the runner page, README and skill name claim refs", () => {
@@ -27,8 +64,17 @@ test("the runner page, README and skill name claim refs", () => {
   const skill = read("skill/avoozl-epic/SKILL.md");
   assert.ok(runner.includes("refs/avoozl/claims/<spec>/<task>/<generation>"));
   assert.match(readme, /claim\s+refs/);
-  for (const text of [runner, readme, skill])
+  for (const text of [runner, readme, skill]) {
     assert.doesNotMatch(text, claimComment);
+    fences(text);
+  }
   assert.match(skill, /Before pushing, check that your claim ref still exists/);
-  assert.ok(skill.includes("git/ref/$REF"));
+  const check = fences(skill).find((lines) =>
+    lines.some((line) => line.includes("git/ref/$REF")),
+  );
+  assert.deepEqual(check, [
+    "REF=avoozl/claims/$SPEC/$TASK/$GENERATION",
+    'SHA=$(gh api "repos/$TRACKER/git/ref/$REF" --jq .object.sha)',
+    'gh api "repos/$TRACKER/git/commits/$SHA" --jq .message',
+  ]);
 });

@@ -422,9 +422,10 @@ including event wakes and status retries. Resume with the same cursors.
   REF=avoozl/claims/$SPEC/$TASK/$GENERATION
   SHA=$(gh api "repos/$TRACKER/git/ref/$REF" --jq .object.sha)
   gh api "repos/$TRACKER/git/commits/$SHA" --jq .message
-  ``` When the tracker uses worker-recorded
-  progress and the spec lives in the destination, tick the task in its
-  task PR.
+  ```
+
+  When the tracker uses worker-recorded progress and the spec lives in
+  the destination, tick the task in its task PR.
   In the same commit, `git mv` the spec's files, with no other edit, to
   the path `avoozl validate SPEC` names in `spec.misplaced`:
   `done/<category>/` after its last tick, back to `todo/<category>/`
