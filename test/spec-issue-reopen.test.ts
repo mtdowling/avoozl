@@ -238,19 +238,23 @@ const root = {
     ].join("\n"),
   },
 };
+const implement = ["- [x] `implement` Implement it", "  - It passes."],
+  more = (box: string) => [
+    `- [${box}] \`more\` Implement more`,
+    "  - More passes.",
+  ];
 
-test("an untick in one spec leaves another spec's closed issue alone", () => {
+// `write` and then `implement`, claimed after it, landed, so both issues
+// closed.
+function nested() {
   const first = child(["- [ ] `implement` Implement it", "  - It passes."]),
     { c, hub } = setup(root);
   c.plan = compile("mapping", [root, first]);
   c.approvals.child = { ...c.approvals.mapping!, revision: revision(first) };
   c.policy = { ...settings, tasks: {} };
   runPass(c, true);
-  // `write` lands, then `implement`, claimed after it.
-  for (const [id, number, at] of [
-    ["write", 11, branch("write")],
-    ["implement", 12, "avoozl/child/implement"],
-  ] as const) {
+  // `id`'s PR #`number` from `at` merges, and a pass runs.
+  const land = (id: string, number: number, at: string) => {
     hub.pulls.set(
       at,
       pull(id, {
@@ -261,8 +265,22 @@ test("an untick in one spec leaves another spec's closed issue alone", () => {
         commit: `landed-${id}`,
       }),
     );
-    runPass(c, true);
-  }
+    return runPass(c, true);
+  };
+  // An approved revision of `child` at `sha`, merged at `minute`.
+  const revise = (lines: string[], sha: string, minute: number) => {
+    const next = child(lines);
+    c.plan = compile("mapping", [root, next]);
+    c.approvals.child = {
+      ...c.approvals.child!,
+      sha,
+      revision: revision(next),
+      at: atMinute(minute),
+    };
+    hub.clock = atMinute(minute + 1);
+  };
+  land("write", 11, branch("write"));
+  land("implement", 12, "avoozl/child/implement");
   const [top, sub] = ["mapping", "child"].map(
     (s) =>
       hub.tickets.find((t) =>
@@ -270,22 +288,14 @@ test("an untick in one spec leaves another spec's closed issue alone", () => {
       )!,
   );
   assert.deepEqual([top.state, sub.state], ["closed", "closed"]);
+  return { c, hub, top, sub, land, revise };
+}
+
+test("an untick in one spec leaves another spec's closed issue alone", () => {
+  const { c, hub, top, sub, revise } = nested();
   // An approved revision of `child` adds a task, so both issues reopen once,
   // and a person closes both again.
-  const next = child([
-    "- [x] `implement` Implement it",
-    "  - It passes.",
-    "- [ ] `more` Implement more",
-    "  - More passes.",
-  ]);
-  c.plan = compile("mapping", [root, next]);
-  c.approvals.child = {
-    ...c.approvals.child,
-    sha: "child-2",
-    revision: revision(next),
-    at: atMinute(10),
-  };
-  hub.clock = atMinute(11);
+  revise([...implement, ...more(" ")], "child-2", 10);
   assert.deepEqual(reopens(runPass(c, true)), [
     `Reopened spec issue #${top.number}`,
     `Reopened spec issue #${sub.number}`,
@@ -315,4 +325,29 @@ test("a newer approval after an untick reopens the spec issue again", () => {
   addTask(c, "approved-2", atMinute(10), true);
   hub.clock = atMinute(11);
   assert.deepEqual(reopens(runPass(c, true)), ["Reopened spec issue #1"]);
+});
+
+test("a child spec revision reopens the closed root spec issue", () => {
+  const { c, top, sub, land, revise } = nested();
+  // `child-2` adds `more`; both issues reopen, and close once it lands.
+  revise([...implement, ...more(" ")], "child-2", 10);
+  runPass(c, true);
+  land("more", 13, "avoozl/child/more");
+  assert.deepEqual([top.state, sub.state], ["closed", "closed"]);
+  // `child-3` adds `third`, and the root issue reopens with the child's.
+  revise(
+    [
+      ...implement,
+      ...more("x"),
+      "- [ ] `third` Implement a third",
+      "  - It passes too.",
+    ],
+    "child-3",
+    20,
+  );
+  assert.deepEqual(reopens(runPass(c, true)), [
+    `Reopened spec issue #${top.number}`,
+    `Reopened spec issue #${sub.number}`,
+  ]);
+  assert.deepEqual([top.state, sub.state], ["open", "open"]);
 });
