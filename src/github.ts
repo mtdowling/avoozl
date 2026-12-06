@@ -67,6 +67,8 @@ interface Pull {
   body?: string | null;
   node_id?: string;
   auto_merge?: unknown;
+  /** MQ3.6: the PR's merge queue entry, which only the batched read holds. */
+  merge_queue_entry?: QueueEntry | null;
 }
 /** ES7.4: a PR's last closes, merges, reopens and base branch deletions, in order. */
 const BASE_CLOSE = `query($owner: String!, $name: String!, $number: Int!) {
@@ -129,6 +131,16 @@ export interface QueueRule {
   merge_method: string;
   grouping_strategy: string;
 }
+/** MQ3.6: a PR's place in its base's merge queue. */
+export interface QueueEntry {
+  position: number;
+  state: string;
+}
+/** MQ3.4: GitHub's answer to a `merge-async` request. */
+export interface MergeAsync {
+  status: "pending" | "merged" | "enqueued" | "failed";
+  details: { message?: string; uuid?: string };
+}
 export interface PullFact {
   sources?: RepairSource[];
   number: number;
@@ -138,6 +150,11 @@ export interface PullFact {
   id?: string;
   /** BU6: GitHub has auto-merge turned on for the PR. */
   autoMerge?: boolean;
+  /**
+   * MQ3.6: the PR's merge queue entry, null when it is in no queue, and
+   * missing when the PR read didn't hold it.
+   */
+  queue?: QueueEntry | null;
   url: string;
   /** ES3.2: the PR's head branch, which a stacked PR takes as its base. */
   branch: string;
@@ -923,6 +940,9 @@ export class GitHub extends GitHubApi {
       title: p.title,
       ...(p.node_id ? { id: p.node_id } : {}),
       autoMerge: !!p.auto_merge,
+      ...(p.merge_queue_entry !== undefined
+        ? { queue: p.merge_queue_entry }
+        : {}),
       url: p.html_url,
       branch: p.head.ref,
       head,
@@ -1116,35 +1136,130 @@ export class GitHub extends GitHubApi {
     if (!result.merged) throw Error(result.message);
   }
   /**
+   * MQ3.2: GitHub adds the PR to the base's merge queue, pinned to the head
+   * the pass checked. It sets no `jump` (MQ3.3), method, title or
+   * `bypass_rules`. A 409 answers the pending request's UUID (SK5.3).
+   */
+  enqueue(d: Destination, p: PullFact): MergeAsync {
+    try {
+      return this.api<MergeAsync>(
+        `repos/${d.repository}/pulls/${p.number}/merge-async`,
+        "PUT",
+        { merge_action: "merge_queue", sha: p.head },
+      );
+    } catch (e) {
+      // A server error says nothing of the request, so the next pass asks again.
+      if (!(e instanceof GitHubHttpError) || e.status >= 500) throw e;
+      if (e.status === 409) {
+        const uuid = (
+          JSON.parse(e.text ?? "null") as Partial<MergeAsync> | null
+        )?.details?.uuid;
+        if (uuid) return { status: "pending", details: { uuid } };
+      }
+      return { status: "failed", details: { message: e.message } };
+    }
+  }
+  /** MQ3.4: a `merge-async` request's result, or null once GitHub drops it. */
+  enqueueResult(d: Destination, number: number, uuid: string) {
+    return this.optional<MergeAsync>(
+      `repos/${d.repository}/pulls/${number}/merge-async/${uuid}`,
+    );
+  }
+  /**
+   * MQ3.6, §D7: every entry of the base's merge queue, by PR number, in one
+   * read, for a pass whose PR reads don't hold them.
+   * shortcut: reads the first 100 entries, past GitHub's largest default
+   * queue; page it if a queue grows beyond that.
+   */
+  queueEntries(repo: string, base: string): Map<number, QueueEntry> {
+    const [owner, name] = repo.split("/");
+    const nodes =
+      this.api<{
+        data: {
+          repository: {
+            mergeQueue: {
+              entries: {
+                nodes: (QueueEntry & {
+                  pullRequest: { number: number } | null;
+                })[];
+              };
+            } | null;
+          } | null;
+        };
+      }>("graphql", "POST", {
+        query:
+          "query($owner: String!, $name: String!, $base: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $base) { entries(first: 100) { nodes { position state pullRequest { number } } } } } }",
+        variables: { owner, name, base },
+      }).data.repository?.mergeQueue?.entries.nodes ?? [];
+    return new Map(
+      nodes.flatMap(({ pullRequest, position, state }) =>
+        pullRequest ? [[pullRequest.number, { position, state }]] : [],
+      ),
+    );
+  }
+  /**
+   * MQ4.1: whether the ruleset holding the base's `merge_queue` rule has no
+   * bypass actors. False when there is none, or it can't be read.
+   */
+  queueBypassFree(repo: string, base: string) {
+    try {
+      const rule = this.branchRules<{ type: string; ruleset_id: number }>(
+        repo,
+        base,
+      ).find((r) => r.type === "merge_queue");
+      return (
+        !!rule &&
+        this.api<{ bypass_actors?: unknown[] }>(
+          `repos/${repo}/rulesets/${rule.ruleset_id}?includes_parents=true`,
+        ).bypass_actors?.length === 0
+      );
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return false;
+      throw e;
+    }
+  }
+  /**
    * GP7.1: whether the base's rules require `avoozl/gate` from the App the
-   * repository's `AVOOZL_APP_ID` names, with strict checks. False when
-   * either can't be read.
+   * repository's `AVOOZL_APP_ID` names, with strict checks.
    */
   gated(repo: string, base: string) {
+    return this.gateRule(repo, base) === "strict";
+  }
+  /**
+   * GP7.1, MQ4.1: whether the base's rules require `avoozl/gate` from the
+   * App the repository's `AVOOZL_APP_ID` names: `strict` with strict
+   * checks, `loose` without, and false when not or when either can't be
+   * read.
+   */
+  gateRule(repo: string, base: string): "strict" | "loose" | false {
     try {
       const app = this.optional<{ value: string }>(
         `repos/${repo}/actions/variables/AVOOZL_APP_ID`,
       )?.value?.trim();
-      return (
-        !!app &&
-        this.branchRules<{
-          type: string;
-          parameters?: {
-            strict_required_status_checks_policy?: boolean;
-            required_status_checks?: {
-              context: string;
-              integration_id?: number;
-            }[];
-          };
-        }>(repo, base).some(
-          (r) =>
-            r.type === "required_status_checks" &&
-            !!r.parameters?.strict_required_status_checks_policy &&
-            !!r.parameters.required_status_checks?.some(
-              (c) => c.context === GATE && String(c.integration_id) === app,
-            ),
-        )
+      if (!app) return false;
+      const gates = this.branchRules<{
+        type: string;
+        parameters?: {
+          strict_required_status_checks_policy?: boolean;
+          required_status_checks?: {
+            context: string;
+            integration_id?: number;
+          }[];
+        };
+      }>(repo, base).filter(
+        (r) =>
+          r.type === "required_status_checks" &&
+          !!r.parameters?.required_status_checks?.some(
+            (c) => c.context === GATE && String(c.integration_id) === app,
+          ),
       );
+      return gates.some(
+        (r) => !!r.parameters?.strict_required_status_checks_policy,
+      )
+        ? "strict"
+        : gates.length
+          ? "loose"
+          : false;
     } catch (e) {
       if (e instanceof GitHubHttpError) return false;
       throw e;
