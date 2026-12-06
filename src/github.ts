@@ -495,6 +495,29 @@ export class GitHub extends GitHubApi {
         ).bypass_actors?.length === 0,
     );
   }
+  /**
+   * BU9.4: whether any rule on the base requires a branch to be up to date
+   * before merging, whoever may bypass it. Rules it can't read count.
+   */
+  strictRule(repo: string, base: string) {
+    const branch = encodeURIComponent(base);
+    try {
+      return (
+        !!this.optional<{ required_status_checks?: { strict: boolean } }>(
+          `repos/${repo}/branches/${branch}/protection`,
+        )?.required_status_checks?.strict ||
+        // Only a required status checks rule carries this parameter.
+        this.list<{
+          parameters?: { strict_required_status_checks_policy?: boolean };
+        }>(`repos/${repo}/rules/branches/${branch}`).some(
+          (r) => !!r.parameters?.strict_required_status_checks_policy,
+        )
+      );
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return true;
+      throw e;
+    }
+  }
   published(d: Destination, url: string) {
     const match =
       /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/([1-9]\d*)$/.exec(url);
