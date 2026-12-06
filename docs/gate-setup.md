@@ -91,8 +91,8 @@ the default branch, and it leaves an existing caller as it is.
 - `.github/workflows/avoozl.yml` holds the triggers, the event filter and
   the call to `mtdowling/avoozl/.github/workflows/avoozl-gate.yml@v0`, and
   passes `AVOOZL_APP_KEY` by name. It has no steps.
-- `.github/workflows/avoozl-hop.yml` turns PR and review events into a
-  `workflow_run` event, with no secret and no permission.
+- `.github/workflows/avoozl-hop.yml` turns PR, review and merge queue
+  events into a `workflow_run` event, with no secret and no permission.
 
 ```yaml
 name: Avoozl
@@ -206,6 +206,56 @@ tells agents not to run it.
 With the gate required, GitHub refuses a status from anyone but the App,
 and the pass records a landing by turning on auto-merge pinned to the head
 instead of merging task and progress PRs itself.
+
+## Use a merge queue
+
+A base with GitHub's merge queue lands each PR through the queue, and the
+gate posts `avoozl/gate` on each queued commit.
+[Land through a merge queue](github-workflow.md#land-through-a-merge-queue)
+describes the landing. Queues exist only in public repositories owned by
+an organization and in private ones under GitHub Enterprise Cloud.
+
+The hop workflow takes the queue's event, so the gate runs on each queued
+commit.
+
+```yaml
+on:
+  merge_group:
+    types: [checks_requested]
+```
+
+A `merge_group` run uses the queued commit's copy of a workflow, so the
+caller can't take that event and keep its key on the default branch. The
+hop takes it with no secret and no permission, and its completion fires
+`workflow_run` on the default branch. The caller's filter lets a
+`workflow_run` whose `event` is `merge_group` through. The gate never
+checks out or runs the queued commit's code. Each workflow that reports a
+required check also needs `merge_group`, or the queue waits on a check
+that never runs. `avoozl setup` names each one that lacks it, once per
+queue base.
+
+Set the queue in the same ruleset that requires `avoozl/gate`.
+
+- `grouping_strategy` is `ALLGREEN`, so every queued commit must pass its
+  required checks. With `HEADGREEN`, only a group's last commit must, and a
+  PR whose own queued commit failed the gate could still land.
+- `merge_method` matches the destination's `method`. The queue's method
+  wins over the one Avoozl asks for, so a mismatch would land the PR
+  another way.
+- The ruleset has no bypass actors.
+
+A rule that breaks either of the first two gives the task a `policy` row,
+and `avoozl setup` notes it. To check the rule, read the base's rules.
+
+```sh
+gh api repos/example/widget/rules/branches/main --jq '.[] | select(.type == "merge_queue") | .parameters'
+```
+
+Lenses aren't required checks on a queue base. A lens reviews the PR's
+own head, so no lens status is posted on a queued commit, and the queue
+would time out waiting for one. The gate carries the head's lenses to the
+queued commit instead. `avoozl setup` notes a required check that is an
+`avoozl/lens/` context.
 
 ## Move to a new major
 
