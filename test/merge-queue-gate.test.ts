@@ -88,6 +88,14 @@ test("MQ4.3: an entry that left the queue or moved before success gets no status
   const moved = queued([[entry("q1")], [entry("q1", "other")]]);
   assert.equal(moved.run()[0].posted, false);
   assert.deepEqual(onCommit(moved.hub, "q1"), []);
+  // Rebuilt: GitHub put the entry on a new queued commit.
+  const rebuilt = queued([[entry("q1")], [entry("q1b")]]);
+  assert.equal(rebuilt.run()[0].posted, false);
+  assert.deepEqual(onCommit(rebuilt.hub, "q1"), []);
+  // Another PR: the reread holds the same commit for another PR.
+  const swapped = queued([[entry("q1")], [{ ...entry("q1"), number: 12 }]]);
+  assert.equal(swapped.run()[0].posted, false);
+  assert.deepEqual(onCommit(swapped.hub, "q1"), []);
   // D3: an entry with no queued commit yet waits for a later run.
   const unbuilt = queued([[entry(undefined)]]);
   assert.deepEqual(
@@ -152,6 +160,7 @@ test("MQ4.2, MQ4.4: the queue and its rule come from one GraphQL read and one ru
   ];
   class Hub extends GitHub {
     answer: unknown = rules;
+    status = 200;
     override login() {
       return "me";
     }
@@ -159,7 +168,7 @@ test("MQ4.2, MQ4.4: the queue and its rule come from one GraphQL read and one ru
       return requests.map((r) => {
         sent.push(`${r.method} ${r.endpoint}`);
         return {
-          status: 200,
+          status: this.status,
           headers: new Map(),
           text: JSON.stringify(this.answer),
         };
@@ -172,11 +181,24 @@ test("MQ4.2, MQ4.4: the queue and its rule come from one GraphQL read and one ru
   assert.equal(hub.queueGated("o/r", "main"), false);
   hub.answer = [rules[1]];
   assert.equal(hub.queueGated("o/r", "main"), false);
-  assert.deepEqual(sent, [
-    "GET repos/o/r/rules/branches/main?per_page=100&page=1",
-    "GET repos/o/r/rules/branches/main?per_page=100&page=1",
-    "GET repos/o/r/rules/branches/main?per_page=100&page=1",
-  ]);
+  // A queue base whose required checks leave out the gate isn't gated.
+  hub.answer = [
+    rules[0],
+    {
+      type: "required_status_checks",
+      parameters: { required_status_checks: [{ context: "test" }] },
+    },
+  ];
+  assert.equal(hub.queueGated("o/r", "main"), false);
+  assert.deepEqual(
+    sent,
+    Array(4).fill("GET repos/o/r/rules/branches/main?per_page=100&page=1"),
+  );
+  // A rules read GitHub refuses counts as no gated queue.
+  hub.status = 404;
+  hub.answer = { message: "Not Found" };
+  assert.equal(hub.queueGated("o/r", "main"), false);
+  hub.status = 200;
   sent.length = 0;
   hub.answer = {
     data: {
