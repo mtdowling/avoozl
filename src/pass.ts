@@ -3876,7 +3876,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
     for (const [n, i] of specIssues) {
       const members = ordered.filter((t) => authority(t.spec).includes(n)),
         slot = state.specIssues[n],
-        sha = c.approvals[n]!.sha;
+        // An untick reopens a task with no new approval, so the spec commit
+        // a reopen keys on is the newest of the approval and the unticks of
+        // the spec's open tasks.
+        sha = members
+          .flatMap((t) => {
+            const u = c.unticked?.[t.id];
+            return u && !state.tasks[t.id]?.finished ? [u] : [];
+          })
+          .reduce((a, u) => (Date.parse(u.at) > Date.parse(a.at) ? u : a), {
+            commit: c.approvals[n]!.sha,
+            at: c.approvals[n]!.at,
+          }).commit;
       if (!active(i) || !members.length) continue;
       if (
         (n !== plan.name || report.done) &&
