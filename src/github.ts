@@ -476,6 +476,28 @@ export class GitHub extends GitHubApi {
         (allowed.length > 0 || this.writer(repo, login)),
     );
   }
+  /** One pass's rules reads, by endpoint, while `oneRulesRead` runs. */
+  private ruleReads?: Map<string, unknown[]>;
+  /**
+   * MQ1.1: runs `body` with each base's rules read at most once, so the
+   * queue rule costs no read beyond the strict-check and gate reads.
+   */
+  oneRulesRead<T>(body: () => T): T {
+    if (this.ruleReads) return body();
+    this.ruleReads = new Map();
+    try {
+      return body();
+    } finally {
+      this.ruleReads = undefined;
+    }
+  }
+  private branchRules<T>(repo: string, base: string): T[] {
+    const endpoint = `repos/${repo}/rules/branches/${encodeURIComponent(base)}`;
+    if (!this.ruleReads) return this.list<T>(endpoint);
+    if (!this.ruleReads.has(endpoint))
+      this.ruleReads.set(endpoint, this.list<T>(endpoint));
+    return this.ruleReads.get(endpoint) as T[];
+  }
   strictBase(repo: string, base: string) {
     const branch = encodeURIComponent(base),
       classic = this.optional<{
@@ -488,11 +510,11 @@ export class GitHub extends GitHubApi {
     )
       return true;
     // Active rules apply to the branch. Refuse automatic merge if the actor can bypass a ruleset.
-    const rules = this.list<{
+    const rules = this.branchRules<{
       type: string;
       ruleset_id: number;
       parameters?: { strict_required_status_checks_policy: boolean };
-    }>(`repos/${repo}/rules/branches/${branch}`);
+    }>(repo, base);
     return rules.some(
       (r) =>
         r.type === "required_status_checks" &&
@@ -514,9 +536,9 @@ export class GitHub extends GitHubApi {
           `repos/${repo}/branches/${branch}/protection`,
         )?.required_status_checks?.strict ||
         // Only a required status checks rule carries this parameter.
-        this.list<{
+        this.branchRules<{
           parameters?: { strict_required_status_checks_policy?: boolean };
-        }>(`repos/${repo}/rules/branches/${branch}`).some(
+        }>(repo, base).some(
           (r) => !!r.parameters?.strict_required_status_checks_policy,
         )
       );
@@ -532,8 +554,9 @@ export class GitHub extends GitHubApi {
    */
   queueRule(repo: string, base: string) {
     try {
-      return this.list<{ type: string; parameters?: QueueRule }>(
-        `repos/${repo}/rules/branches/${encodeURIComponent(base)}`,
+      return this.branchRules<{ type: string; parameters?: QueueRule }>(
+        repo,
+        base,
       ).find((r) => r.type === "merge_queue")?.parameters;
     } catch (e) {
       if (e instanceof GitHubHttpError) return undefined;
@@ -1104,7 +1127,7 @@ export class GitHub extends GitHubApi {
       )?.value?.trim();
       return (
         !!app &&
-        this.list<{
+        this.branchRules<{
           type: string;
           parameters?: {
             strict_required_status_checks_policy?: boolean;
@@ -1113,7 +1136,7 @@ export class GitHub extends GitHubApi {
               integration_id?: number;
             }[];
           };
-        }>(`repos/${repo}/rules/branches/${encodeURIComponent(base)}`).some(
+        }>(repo, base).some(
           (r) =>
             r.type === "required_status_checks" &&
             !!r.parameters?.strict_required_status_checks_policy &&

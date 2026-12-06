@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GitHub, GitHubHttpError } from "../src/github.ts";
+import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { Evaluation } from "../src/gate.ts";
@@ -9,6 +9,7 @@ import {
   behindSpecAndProgress,
   branch,
   oneConflictRound,
+  pull,
   settings,
   setup,
   slug,
@@ -77,6 +78,90 @@ test("MQ1.1: a base is a queue base from the merge_queue rule in the rules read,
   ]);
 });
 
+// The reads a second pass makes of the rules, branch protection and the
+// App variable, with GitHub's own rule reads. `read` false leaves the queue
+// rule unread, as before this spec.
+function ruleReads(
+  over: Partial<PullFact>,
+  read: boolean,
+  rules: unknown[] = [],
+) {
+  const { c, hub } = setup();
+  c.policy = squash;
+  const real = GitHub.prototype,
+    gh: GitHub = hub;
+  gh.strictRule = real.strictRule;
+  gh.strictBase = real.strictBase;
+  gh.gated = real.gated;
+  gh.queueRule = read ? real.queueRule : () => undefined;
+  hub.updateBranch = () => {};
+  const reads: string[] = [],
+    list = hub.list.bind(hub),
+    optional = hub.optional.bind(hub);
+  hub.list = <T>(e: string): T[] =>
+    e.includes("/rules/branches/")
+      ? (reads.push(e), structuredClone(rules) as T[])
+      : list<T>(e);
+  const api = hub.api.bind(hub);
+  hub.api = <T>(e: string, method?: string, input?: unknown): T =>
+    e.includes("/rulesets/1?")
+      ? ({ bypass_actors: [] } as T)
+      : api<T>(e, method, input);
+  hub.optional = <T>(e: string): T | null =>
+    /\/protection$|actions\/variables/.test(e)
+      ? (reads.push(e), null)
+      : optional<T>(e);
+  runPass(c, true);
+  hub.pulls.set(branch("design"), pull("design", over));
+  reads.length = 0;
+  runPass(c, true);
+  return reads;
+}
+
+test("MQ1.1, §D7: the queue rule adds no read where a pass reads the rules, and one shared read to decide an update", () => {
+  for (const over of [
+    { missing: ["test"] },
+    {},
+    { missing: ["test"], reviewed: false },
+  ]) {
+    const before = ruleReads(over, false);
+    assert.deepEqual(ruleReads(over, true), before);
+  }
+  // A strict ruleset: the landing's one rules read also gives the queue rule.
+  const strict = [
+    {
+      type: "required_status_checks",
+      ruleset_id: 1,
+      parameters: { strict_required_status_checks_policy: true },
+    },
+  ];
+  assert.deepEqual(ruleReads({}, true, strict), ruleReads({}, false, strict));
+  // A behind PR needs the rule to decide its update: one read per base.
+  assert.deepEqual(ruleReads(behindPull("design"), false), []);
+  assert.deepEqual(ruleReads(behindPull("design"), true), [
+    `repos/${slug}/rules/branches/main`,
+  ]);
+});
+
+test("MQ1.1: within a pass, the gate, strict-check and queue reads share one rules read", () => {
+  const reads: string[] = [];
+  const h = new GitHub();
+  h.list = <T>(e: string) => (reads.push(e), [] as T[]);
+  h.optional = <T>(e: string) =>
+    (e.includes("AVOOZL_APP_ID") ? { value: "1" } : null) as T;
+  const all = () => {
+    h.queueRule(slug, "main");
+    h.gated(slug, "main");
+    h.strictBase(slug, "main");
+    h.strictRule(slug, "main");
+  };
+  h.oneRulesRead(all);
+  assert.equal(reads.length, 1);
+  // Outside a pass each read goes to GitHub, so a later pass sees new rules.
+  all();
+  assert.equal(reads.length, 5);
+});
+
 test("MQ1.2: a base with no merge_queue rule keeps BU1's update", () => {
   const { c, updates } = queued(null);
   assert.equal(runPass(c, true).rows[0].phase.kind, "base-update");
@@ -125,8 +210,14 @@ test("MQ1.3: HEADGREEN or a different merge method gives a policy row naming the
       /merge_method MERGE.*method is squash/,
     ],
   ] as const) {
-    for (const ready of [false, true]) {
+    for (const [ready, gate] of [
+      [false, true],
+      [true, true],
+      [true, false],
+    ]) {
       const { c, hub, pr, updates } = queued(rule);
+      // With no gate, the pass merges a green head itself.
+      hub.gate = gate;
       let merges = 0;
       hub.merge = () => void merges++;
       behindSpecAndProgress(c, hub);
