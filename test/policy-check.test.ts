@@ -21,6 +21,8 @@ class Repo extends GitHub {
   /** Workflow files on `main` by path, and the paths turned off. */
   workflows: Record<string, string> = {};
   disabled = new Set<string>();
+  /** Paths GitHub lists as workflows that `main` doesn't hold. */
+  absent: string[] = [];
   reads: string[] = [];
   override api<T>(endpoint: string): T {
     if (endpoint === `repos/${repo}`) return this.settings as T;
@@ -49,7 +51,7 @@ class Repo extends GitHub {
   }
   override list<T>(endpoint: string, key?: string): T[] {
     if (endpoint === `repos/${repo}/actions/workflows` && key === "workflows")
-      return Object.keys(this.workflows).map((path) => ({
+      return [...Object.keys(this.workflows), ...this.absent].map((path) => ({
         path,
         state: this.disabled.has(path) ? "disabled_manually" : "active",
       })) as T[];
@@ -258,8 +260,15 @@ test("MQ1.4: setup names each workflow that reports a required check of a queue 
     ".github/workflows/docs.yml":
       "on:\n  push:\njobs:\n  docs:\n    name: Docs\n",
     ".github/workflows/old.yml": "on:\n  push:\njobs:\n  lint:\n",
+    // Both have the trigger, in a flow list and under 4-space indent.
+    ".github/workflows/flow.yml":
+      "on: [push, merge_group]\njobs:\n  required-ci:\n    runs-on: x\n",
+    ".github/workflows/deep.yml":
+      "on:\n    pull_request:\n    merge_group:\njobs:\n    required-ci:\n        runs-on: x\n",
   };
   hub.disabled.add(".github/workflows/old.yml");
+  // GitHub lists workflows from every branch; this one isn't on main.
+  hub.absent = [".github/workflows/elsewhere.yml"];
   const p = tracker({
     method: "squash",
     checks: ["required-ci", "test (ubuntu-latest)"],
@@ -271,6 +280,7 @@ test("MQ1.4: setup names each workflow that reports a required check of a queue 
     unqueued(".github/workflows/lint.yml", "`lint`, `test (ubuntu-latest)`"),
   ]);
   assert.ok(!hub.reads.some((r) => r.includes("old.yml")));
+  assert.ok(hub.reads.includes(`${repo}:.github/workflows/elsewhere.yml@main`));
   // The fix clears the note.
   hub.workflows[".github/workflows/compiler.yml"] = nuppStyle(
     "  merge_group:\n    types: [checks_requested]\n",
