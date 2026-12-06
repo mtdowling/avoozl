@@ -455,7 +455,7 @@ now moves tasks back while they fit, and the emptied comment goes.
     comments.
   - Later passes read neither ref nor the task issues, and status lists the
     refs to delete.
-- [ ] `is-revise-pushed` Keep pushed work when a revision changes task text [IS5.6, IS5.7] (§D6)
+- [x] `is-revise-pushed` Keep pushed work when a revision changes task text [IS5.6, IS5.7] (§D6)
   - A claim with a pushed commit and a revised bullet gets one `stop`.
   - After the stop, the claim moves to the next generation on the same
     branch, and the PR stays open.
@@ -489,7 +489,7 @@ now moves tasks back while they fit, and the emptied comment goes.
     receipts, and a second save writes nothing.
   - `docs/github-workflow.md` shows the claim text and the landed short
     form.
-- [ ] `cr-proof` Check claim refs live on GitHub (§D3, §D8)
+- [x] `cr-proof` Check claim refs live on GitHub (§D3, §D8)
   - `scripts/claim-ref-proof.ts` runs the §D8 steps on a repository named
     by a flag, under `refs/avoozl/proof/<run>/`, and deletes every ref it
     made.
@@ -499,9 +499,9 @@ now moves tasks back while they fit, and the emptied comment goes.
   - While the ref is live, `git ls-remote` lists it and a fresh
     `git clone` doesn't fetch it.
   - The PR body shows each command and its output.
-- [ ] `cr-build` Move claims to refs and document them (**PARALLEL**)
-  - [ ] `cr-code` Claim by ref and move live claims
-    - [ ] `cr-refs` Claim, release and land by claim ref [IS3.1, IS5.1, IS5.2, IS5.3, IS5.4, IS5.8, IS5.9, IS5.10] (§D3)
+- [x] `cr-build` Move claims to refs and document them (**PARALLEL**)
+  - [x] `cr-code` Claim by ref and move live claims
+    - [x] `cr-refs` Claim, release and land by claim ref [IS3.1, IS5.1, IS5.2, IS5.3, IS5.4, IS5.8, IS5.9, IS5.10] (§D3)
       - Two sessions claiming one task at once leave one claim ref, and
         the other session treats the task as taken.
       - A retry after a lost response finds its own commit and holds the
@@ -515,14 +515,14 @@ now moves tasks back while they fit, and the emptied comment goes.
         keeps the branch and the PR.
       - A pass reads claims with one matching-refs call per tracker, and
         posts, reads and deletes no claim or release comment.
-    - [ ] `cr-move` Move live claim comments to claim refs once [IS9.5]
+    - [x] `cr-move` Move live claim comments to claim refs once [IS9.5]
       - A spec whose live claims are comments keeps the same holders and
         generations, now as claim refs, after one writing pass.
       - Each moved claim reads its comment once by ID, and later passes
         read no claim comment.
       - A claim whose comment was deleted counts as `vanished`.
       - Claim and release comments stay on the issue.
-  - [ ] `cr-docs` Document claim refs [IS5.1, IS5.3, IS5.8, IS5.9] (§D3)
+  - [x] `cr-docs` Document claim refs [IS5.1, IS5.3, IS5.8, IS5.9] (§D3)
     - `docs/github-workflow.md` describes claim refs, release by deletion,
       deletion on landing, who can delete a ref and `vanished`, with no
       claim comments.
