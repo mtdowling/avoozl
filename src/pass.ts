@@ -2464,11 +2464,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
         pull = hub.observe(into, prBranch, a.start, attempt.published);
       // SK4.7, SK4.8: a branch GitHub rebased after the PR below landed, or a
       // stack conflict round rebased, no longer holds the claim start, so an
-      // unbound PR is found from the head it was rebased onto.
+      // unbound PR is found from the head it was rebased onto. A PR a pass
+      // saw before may sit on the head of the branch below it, which GitHub
+      // rebased too.
       const sent = attempt.repair?.sources?.[0],
         onto =
           (a.stack && done.get(a.stack.task)?.commit) ||
-          (attempt.rebaseConflict && sent?.kind === "conflict" && sent.base);
+          (attempt.rebaseConflict && sent?.kind === "conflict" && sent.base) ||
+          (!pull && attempt.seen && hub.ref(repository, into.base));
       if (!pull && onto) pull = hub.observe(into, prBranch, onto);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
@@ -2678,8 +2681,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // SK4.8: a branch GitHub rebased after the PR below landed, or a stack
       // conflict round rebased, starts at the head it was rebased onto, read
-      // from GitHub.
-      if (inStack && pull?.open && !pull.incorporated && canWrite) {
+      // from GitHub. Any other rewritten head that holds its base, such as
+      // one GitHub rebased onto a PR below that didn't land, or a PR GitHub
+      // left in no stack, starts at the base head it holds.
+      if (
+        (inStack || !!a.stack) &&
+        pull?.open &&
+        !pull.incorporated &&
+        canWrite
+      ) {
         const landed = a.stack && done.get(a.stack.task)?.commit,
           round = attempt.repair,
           sent = round?.sources?.[0],
@@ -2692,7 +2702,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   sent.base &&
                   hub.compare(repository, sent.base, pull.head)
                 ? sent.base
-                : undefined;
+                : // Not incorporated, yet holding its base and past its start,
+                  // so the head no longer contains its start.
+                  pull.baseHead && !pull.behind && pull.head !== a.start
+                  ? pull.baseHead
+                  : undefined;
         if (onto) {
           a.start = onto;
           pull.incorporated = !pull.behind && pull.head !== onto;

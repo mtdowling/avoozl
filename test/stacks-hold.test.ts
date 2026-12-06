@@ -17,6 +17,7 @@ import { gate } from "./gate-fixtures.ts";
 import {
   StackForge,
   chains,
+  linked,
   prOf,
   row,
   sdk,
@@ -693,17 +694,25 @@ function rewrite(
   task: string,
   number: number,
   { start, h1, base, h2 }: Record<"start" | "h1" | "base" | "h2", string>,
+  // Whether the lens approved h1 itself, rather than a carry onto it.
+  approve = true,
 ) {
-  approved(s, h1);
+  if (approve) approved(s, h1);
   s.hub.compares.set(`${start}...${h1}`, diff(h1, "@@ -1 +1 @@\n-a\n+b"));
   s.hub.compares.set(`${base}...${h2}`, diff(h2, "@@ -4 +4 @@\n-a\n+b"));
   s.hub.pullCommits.set(number, [h2]);
   s.hub.forcePushes.set(number, { before: h1, after: h2 });
+  // As GitHub reads it: h2 holds its base but neither the old head nor
+  // the start the old head was built on, so it isn't incorporated until
+  // SK4.8 records its new start.
+  s.hub.rewritten.add(`${start}..${h2}`);
+  s.hub.rewritten.add(`${h1}..${h2}`);
+  const recorded = s.c.ledger.read().state.tasks[task]!.attempt!.assignment;
   Object.assign(s.hub.pulls.get(branch(task))!, {
     head: h2,
     baseHead: base,
     behind: false,
-    incorporated: true,
+    incorporated: s.hub.compare(slug, recorded.start, h2),
     missing: [lens],
     stale: [{ login: "alice", head: h1 }],
   });
@@ -725,7 +734,9 @@ function carriedAndAsked(
     "success",
   );
   assert.deepEqual(
-    s.hub.pullEdits.filter((x) => x.includes("requested_reviewers")),
+    s.hub.pullEdits.filter((x) =>
+      x.includes(`/pulls/${number}/requested_reviewers`),
+    ),
     [
       `POST repos/${slug}/pulls/${number}/requested_reviewers {"reviewers":["alice"]}`,
     ],
@@ -769,6 +780,67 @@ for (const [why, left] of [
     assert.equal(row(r, "cache").phase.kind, "done");
     carriedAndAsked(s, r, "design", 12, "d2");
   });
+
+test("SK4.8, SK7.4, SK7.7: GitHub's rebase of a three-PR stack after its bottom lands carries each rebased PR's lens, and again when the next one lands", () => {
+  const s = stack({}, true),
+    landed = (p: PullFact, commit: string) =>
+      Object.assign(p, {
+        merged: "2026-01-01T12:00:00.000Z",
+        contained: true,
+        commit,
+        open: false,
+        missing: [],
+      });
+  // cache lands. GitHub rebases design onto main as d2, and generate onto
+  // d2 as g2. Neither PR read is bound, so each is found from the head
+  // its branch was rebased onto.
+  landed(s.cache, "merged-cache");
+  s.hub.branches.set("main", "merged-cache");
+  s.hub.branches.set(branch("design"), "d2");
+  Object.assign(s.design, { base: "main", stack: stackOf(1, 2) });
+  s.generate.stack = stackOf(2, 2);
+  rewrite(s, "design", 12, {
+    start: "head-cache",
+    h1: "head-design",
+    base: "merged-cache",
+    h2: "d2",
+  });
+  rewrite(s, "generate", 13, {
+    start: "head-design",
+    h1: "head-generate",
+    base: "d2",
+    h2: "g2",
+  });
+  let r = runPass(s.c, true);
+  const starts = () =>
+    ["design", "generate"].map(
+      (id) => s.c.ledger.read().state.tasks[id]!.attempt!.assignment.start,
+    );
+  assert.deepEqual(starts(), ["merged-cache", "d2"]);
+  carriedAndAsked(s, r, "design", 12, "d2");
+  carriedAndAsked(s, r, "generate", 13, "g2");
+  // design lands, and GitHub rebases generate onto main as g3.
+  landed(s.design, "merged-design");
+  s.hub.branches.set("main", "merged-design");
+  Object.assign(s.generate, { base: "main", stack: null });
+  s.hub.pullEdits.length = 0;
+  rewrite(
+    s,
+    "generate",
+    13,
+    {
+      start: "d2",
+      h1: "g2",
+      base: "merged-design",
+      h2: "g3",
+    },
+    false,
+  );
+  r = runPass(s.c, true);
+  assert.equal(row(r, "design").phase.kind, "done");
+  assert.deepEqual(starts()[1], "merged-design");
+  carriedAndAsked(s, r, "generate", 13, "g3");
+});
 
 test("SK7.4, SK7.7: a stacked PR's conflict round push (SK4.4) carries the lens and asks the dismissed reviewer again", () => {
   const s = stack({}, true);
@@ -1097,4 +1169,31 @@ test("SK6, SK7: a running task stores its stack hold fields, and a landed one dr
     unknown
   >;
   for (const k of Object.keys(attempt)) assert.equal(landed?.[k], undefined, k);
+});
+
+test("SK4.7, SK8.2: a stacked task whose PR no pass has read yet gets one PR read a pass", () => {
+  const { c, hub } = linked();
+  hub.pulls.delete(branch("generate"));
+  hub.reads.length = 0;
+  runPass(c, true);
+  assert.deepEqual(
+    hub.reads.filter((r) => r.startsWith(branch("generate"))),
+    [`${branch("generate")} into ${branch("design")}`],
+  );
+});
+
+test("SK4.8: a stacked PR with no commits past its start keeps its start", () => {
+  const s = stack();
+  // generate's head is still its start, design's head when it stacked.
+  Object.assign(s.generate, {
+    head: "head-design",
+    baseHead: "older",
+    behind: false,
+    incorporated: false,
+  });
+  runPass(s.c, true);
+  assert.equal(
+    s.c.ledger.read().state.tasks.generate!.attempt!.assignment.start,
+    "head-design",
+  );
 });

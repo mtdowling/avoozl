@@ -535,8 +535,11 @@ export class Forge extends GitHub {
   unrelated = new Set<string>();
   /** Commits with work of their own: no other commit contains them. */
   ahead = new Set<string>();
+  /** `<ancestor>..<tip>` pairs where a rewrite left `ancestor` out of `tip`. */
+  rewritten = new Set<string>();
   override compare(_repo: string, ancestor: string, tip: string) {
     return (
+      !this.rewritten.has(`${ancestor}..${tip}`) &&
       !this.unrelated.has(tip) &&
       (ancestor === tip || !this.ahead.has(ancestor))
     );
