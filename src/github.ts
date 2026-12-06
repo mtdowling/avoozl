@@ -124,6 +124,11 @@ export interface CheckEvidence {
     completedAt: string | null;
   }[];
 }
+/** MQ1.3: the `merge_queue` rule's parameters Avoozl checks. */
+export interface QueueRule {
+  merge_method: string;
+  grouping_strategy: string;
+}
 export interface PullFact {
   sources?: RepairSource[];
   number: number;
@@ -515,6 +520,21 @@ export class GitHub extends GitHubApi {
       );
     } catch (e) {
       if (e instanceof GitHubHttpError) return true;
+      throw e;
+    }
+  }
+  /**
+   * MQ1.1: the base's `merge_queue` rule, from the same rules read as
+   * `gated()` and `strictBase()`. None when the rules can't be read, so
+   * the base keeps today's landing.
+   */
+  queueRule(repo: string, base: string) {
+    try {
+      return this.list<{ type: string; parameters?: QueueRule }>(
+        `repos/${repo}/rules/branches/${encodeURIComponent(base)}`,
+      ).find((r) => r.type === "merge_queue")?.parameters;
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return undefined;
       throw e;
     }
   }

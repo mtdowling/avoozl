@@ -232,12 +232,14 @@ export function progressPR(
   return { state: "review", url: p.html_url };
 }
 // How the progress PR lands. `ahead` is the PR its line waits for (BU8),
-// and `cover` says whether the base's rules cover the destination (BU6.2).
+// `cover` says whether the base's rules cover the destination (BU6.2), and
+// `queue` whether the base requires a merge queue (MQ1.1).
 interface Land {
   dest: Destination;
   auto: boolean;
   ahead?: string;
   cover?: () => boolean;
+  queue?: boolean;
   workflow?: boolean;
   onUpdateCandidate?: (candidate: UpdateCandidate) => void;
 }
@@ -248,7 +250,7 @@ function landProgress(
   repo: string,
   progress: NonNullable<Journal["progress"]>,
   number: number,
-  { dest, auto, ahead, cover, workflow, onUpdateCandidate }: Land,
+  { dest, auto, ahead, cover, queue, workflow, onUpdateCandidate }: Land,
   write: boolean,
   save: () => void,
 ): {
@@ -320,7 +322,8 @@ function landProgress(
     disarm();
     return at("conflict");
   }
-  if (pull.behind) {
+  // MQ2.1: the queue tests the head on a queue base, so it takes no update.
+  if (pull.behind && !queue) {
     if (!lands || pull.draft) disarm();
     if (workflow)
       return at(
