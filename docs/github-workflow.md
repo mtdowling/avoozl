@@ -1041,7 +1041,8 @@ status is 30 minutes old. Each entry has these fields.
 
 A lens approval carries to a new head that only merged the base. When
 the lens's newest verdict on the PR is `success`, a writing pass compares
-both heads with the base head through GitHub's compare API. The approval
+both heads with the base head through GitHub's compare API. For a stacked
+PR, the base head is the head of the prerequisite's branch. The approval
 carries when the new head keeps every commit of the reviewed head, every
 commit it adds is a merge, no conflict round started from the reviewed
 head or those merges, neither compare is cut short, and both list the same
