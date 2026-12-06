@@ -93,9 +93,13 @@ then, so the label means only one thing.
    text and no pushed work, meaning no commit past its start on its
    branch or in an open PR, is released on the next writing pass, and the
    task is claimed again for the new text on the same branch. A claim with
-   changed text and pushed work, or with a changed destination, waits for
-   reconciliation. A revision that gives a claimed task a prerequisite
-   without a verified landing
+   changed text and pushed work keeps its claim while a writing pass stops
+   its worker, as described in
+   [Revise a task with pushed work](#revise-a-task-with-pushed-work). A
+   claim with a changed destination, with or without pushed work, waits on
+   an `approval` row asking a person to reconcile the changed assignment
+   with its existing claim. A revision that gives a claimed task a
+   prerequisite without a verified landing
    [holds the task](#hold-a-task-that-gains-a-prerequisite).
 2. Start a laptop watch or wake the [external runner](external-runner.md).
    `status --list` discovers root epics with approval or recorded work.
@@ -456,6 +460,43 @@ A task held and also stopped by command stays paused after its waiting
 tasks land, until a `resume`. A `resume` during a hold leaves the task
 held.
 
+## Revise a task with pushed work
+
+A merged revision can change a claimed task's own text after its worker
+pushed a commit past the claim's `start`, on the task branch or in an open
+PR. Its destination is unchanged. Avoozl keeps that work and the PR, and
+has the worker revise them for the new text.
+
+- A writing pass that controls the attempt sends a running worker one stop
+  request: a `stop` operation with `reason` set to `revised` for an
+  [external runner](external-runner.md), or a line on the task's row for a
+  laptop session. The request tells the worker to commit its work, push it
+  to the assigned branch by name with no force push, then stop. The pass
+  records when it sent the request in the task's state comment.
+- The claim stays current until the attempt no longer works: `lookup`
+  reports that its run ended its turn or is gone, or the laptop session
+  that owns it passes again. Until then the task's row is `claim`, carries
+  the open PR's head and URL, and says the task text changed. The task
+  gets no dispatch, repair, branch update, lens review or landing.
+- The next writing pass then posts a release comment with reason `revised`
+  and claims the next generation for the new text. The new claim keeps the
+  task's branch, its open PR and the old `start`, and the new assignment
+  sets `existingHead` to the branch head. A pass or worker never force
+  pushes or rebases the branch, so every commit pushed under the old claim
+  stays in the PR. Lens reviews run again for the new text: the task's
+  state records when the `revised` release was posted, and a lens status
+  posted before then counts as missing, even on an unchanged head and
+  under any later claim. The PR doesn't land, and the lens's findings
+  aren't sent, until a fresh verdict arrives.
+- An adopted PR with no session gets no request. Its claim gives way at
+  once, and the PR is adopted again for its author.
+
+A released claim whose branch has work otherwise gets a new branch named
+for its generation. A `revised` release keeps the original branch, because
+its work was built for the same task. A changed destination puts the work
+in another repository or base, so that claim waits for a person on the
+`approval` row instead.
+
 ## Clean up a removed task
 
 A merged revision can drop a task that still has a claim or stored state.
@@ -683,6 +724,22 @@ order. The others show `queued`, naming the PR ahead, until that PR lands
 or drops out. A PR holds its base while its update is under way and while
 it waits only on checks or its merge, so CI reruns only on the PR that
 lands next.
+
+A person's merge accepts a head that misses the base, so a pass leaves some
+behind PRs as they are. On a `landing: human` destination with
+`method: squash` or `rebase`, a pass doesn't update a task PR that merges
+cleanly, passes its required checks and lenses, has its reviews and
+sign-off, and has no change request, unresolved conflict round or closing
+keyword. Its row shows `human-merge`, naming its head and the base head it
+misses, and the gate posts `success` on that head. While GitHub still
+computes whether the PR merges cleanly, the row shows `base-update` and the
+pass makes no update until GitHub answers. The PR holds no line and isn't
+offered to the branch updater, so the next behind PR gets the update. The
+person's merge verifies with `base` listed as unmet. A pass still updates
+the PR when classic protection or an active ruleset on the base requires
+strict status checks, whoever may bypass them, or when it can't read
+either. A `method: merge` destination, the progress PR and spec PRs always
+get updates.
 
 When GitHub reports that `main` doesn't merge cleanly, a pass sends the
 task's worker one `repair` with a `conflict` source. The source names the
@@ -1025,7 +1082,8 @@ status is 30 minutes old. Each entry has these fields.
 
 A lens approval carries to a new head that only merged the base. When
 the lens's newest verdict on the PR is `success`, a writing pass compares
-both heads with the base head through GitHub's compare API. The approval
+both heads with the base head through GitHub's compare API. For a stacked
+PR, the base head is the head of the prerequisite's branch. The approval
 carries when the new head keeps every commit of the reviewed head, every
 commit it adds is a merge, no conflict round started from the reviewed
 head or those merges, neither compare is cut short, and both list the same
@@ -1066,7 +1124,8 @@ status to `pending`. `--verdict` posts the body file as a comment review on
 that head and sets the status to `success` for `approve` or `failure` for
 `changes`, linked to the review. Add `--repo OWNER/TRACKER` from outside
 the tracker checkout. The command refuses a head that is no longer the
-task PR's head.
+task PR's head. It finds an early task's stacked PR, whose base is the
+claim branch of an open task PR into the destination base.
 
 ```sh
 avoozl review mapping-generator --lens correctness --head "$HEAD" --start

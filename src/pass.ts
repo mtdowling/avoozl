@@ -631,6 +631,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // to land or whose update is under way. Behind PRs wait in `queued` until
   // the pass knows every holder.
   const rules = new Map<string, boolean>(),
+    strictRules = new Map<string, boolean>(),
     lines = new Map<string, string>(),
     hold = (key: string, url: string) => lines.set(key, lines.get(key) ?? url),
     queued: {
@@ -770,8 +771,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         from = fact?.dest,
         lenses = (from?.lenses ?? []).map(lensCheck),
         quiet = (r?: TaskState) =>
-          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
-      if (!p?.open || !from) return;
+          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length,
+        // ES2.4: one level deep. A prerequisite claimed early has its PR on
+        // another task's branch, and its `base-update` row would pass the
+        // row check below. Once that PR moves to the base, the record ends.
+        stacked = !!state.tasks[id]?.attempt?.assignment.early;
+      if (!p?.open || !from || stacked) return;
       // ES2.1-ES2.3: a merged PR still shows `checks` while its landing
       // waits on CI. The allowed rows below come only for a held claim,
       // past its manual, paused, stopped, failed-check and steering checks.
@@ -1373,6 +1378,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
           ];
+        const site = {
+            specIssue: issue.number,
+            task: t.id,
+            issue: rec.issue,
+          },
+          held = claimsOn(hub, repo, site).current;
         if (
           heads.every((h) => !h || hub.compare(dest.repository, h, a.start))
         ) {
@@ -1385,12 +1396,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          const site = {
-              specIssue: issue.number,
-              task: t.id,
-              issue: rec.issue,
-            },
-            held = claimsOn(hub, repo, site).current;
           if (held?.id === attempt.claim && !held.released)
             releaseClaim(hub, repo, site, held, "revised");
           const left = attempt;
@@ -1402,6 +1407,73 @@ function advance(c: Context, write: boolean, report: Report): Report {
             c.worker.call("stop", left.assignment, left.run);
             report.actions.push(`Requested stop for ${t.id}`);
           }
+          compatible = true;
+        } else if (held?.id === attempt.claim) {
+          // IS5.6, §D6: pushed work keeps its claim while its running worker
+          // gets one `revised` stop. Once the attempt no longer works, as
+          // IF4.1 defines it, the claim gives way, and the next one keeps the
+          // branch, its PR and the old start.
+          const at = attempt,
+            running = !!at.ack,
+            remote = at.host === "remote" && !!c.worker && !!at.run;
+          if (open?.open) pullUrl = open.url;
+          let said: string | undefined,
+            told = false;
+          if (
+            canWrite &&
+            running &&
+            !rec.revised?.sent &&
+            (remote || owns(c, at))
+          ) {
+            rec.revised = { sent: now };
+            told = true;
+            flush();
+            if (remote) {
+              said = c.worker!.call("stop", a, at.run, undefined, undefined, {
+                reason: "revised",
+              }).detail;
+              report.actions.push(`Requested stop for ${t.id}`);
+            }
+          }
+          const reply = remote && !told ? runnerReply() : undefined,
+            stopped =
+              // An adopted PR has no worker to stop.
+              held.released ||
+              !running ||
+              (!told &&
+                (at.host === "local"
+                  ? owns(c, at)
+                  : reply?.state === "not-started" || reply?.wait === "human"));
+          if (!stopped || !canWrite) {
+            row(
+              "claim",
+              driver,
+              stopped
+                ? "Claim the changed task text on a writing pass."
+                : at.host === "local"
+                  ? `Its task text changed. Commit your work, push it to ${a.branch} by name with no force push, then stop. Keep the branch and PR.`
+                  : `Its task text changed. ${
+                      said ??
+                      reply?.detail ??
+                      (rec.revised?.sent
+                        ? `Asked its run to commit, push to ${a.branch} and stop.`
+                        : "Stop its worker on a writing pass.")
+                    }`,
+              open?.open ? open.head : undefined,
+            );
+            continue;
+          }
+          authorized();
+          if (!held.released) releaseClaim(hub, repo, site, held, "revised");
+          // RL2.5: kept on the task, so every later claim asks lenses again.
+          rec.revisedAt = now;
+          // An adopted PR is adopted again for its author below.
+          if (at.host === "adopted") delete rec.revised;
+          else rec.revised = { ...rec.revised, ended: now };
+          delete rec.attempt;
+          attempt = undefined;
+          flush();
+          report.actions.push(`Released ${t.id} for its changed task text`);
           compatible = true;
         }
       }
@@ -1736,11 +1808,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
       // IF4.4: a task whose hold ended is claimed again below, not adopted.
+      // IS5.6: so is one whose claim gave way to its changed text.
       // ES6.1: nor is an early start, whose prerequisite hasn't landed, so
       // its PR into the base can't land first.
       const found =
         attempt ||
         rec.held?.ended ||
+        rec.revised?.ended ||
         startOn ||
         (c.destination && !same(dest.repository, c.destination))
           ? []
@@ -1824,6 +1898,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ...posted.current,
           same: posted.current.text === taskText(t),
         };
+        // §D6: a `revised` release keeps its branch, whose work was built
+        // for the same task.
+        const kept = !!old && (old.same || !!rec.revised?.ended);
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
@@ -1956,7 +2033,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             (old?.released &&
               !(
                 old.start &&
-                old.same &&
+                kept &&
                 hub.compare(dest.repository, old.start, existingHead)
               )))
         ) {
@@ -1972,7 +2049,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !existingHead ||
             !old?.released ||
             !old.start ||
-            !old.same ||
+            !kept ||
             !hub.compare(dest.repository, old.start, existingHead)
           ) {
             row(
@@ -2141,9 +2218,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.claim = won.claim.id;
         // IF4.4, CS7.5: the claim after a hold starts a new attempt from the
         // branch head, on the same branch and PR.
-        if (rec.held?.ended) {
+        // IS5.6: so does the claim after a `revised` release.
+        if (rec.held?.ended || rec.revised?.ended) {
           attempt.restart = now;
           delete rec.held;
+          delete rec.revised;
         }
         flush();
         report.actions.push(
@@ -2648,6 +2727,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         };
         stuck = unresolvedConflict;
+        // BU9.1-BU9.5, §D7: a person's merge accepts a missing base, so on a
+        // squash or rebase base with no strict rule, a clean PR that meets
+        // every other human-merge condition keeps its head.
+        const leftForMerge = (p: PullFact) => {
+          // A failed check sends a repair first, and a stacked PR can't be
+          // on a human destination, since a landing change ends its claim.
+          if (
+            dest.landing !== "human" ||
+            dest.method === "merge" ||
+            !p.behind ||
+            // A conflict goes to BU2, or to a read that can't send a round.
+            p.mergeable === false ||
+            p.draft ||
+            p.changes ||
+            !p.reviewed ||
+            // As IF4.5 and the branch updater: the gate only mirrors the row.
+            p.missing.some((n) => n !== "avoozl/gate") ||
+            !signed(p) ||
+            unresolvedConflict(p) ||
+            closesSpec(p).length
+          )
+            return false;
+          if (!strictRules.has(line))
+            strictRules.set(line, hub.strictRule(repository, dest.base));
+          return !strictRules.get(line);
+        };
         // BU6: GitHub merges an up-to-date head once its required checks
         // pass, pinned to the head this pass checked. Returns whether
         // auto-merge is on, or "off" when a person turned it off on this head.
@@ -2675,6 +2780,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
         pullCommands(rec, dest.repository, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
         if (halt(pull.head)) continue;
+        // IS5.6, RL2.5: a lens verdict posted before a `revised` claim judged
+        // the old text, so that lens runs again for the new text.
+        const revisedAt = rec.revisedAt;
+        if (revisedAt) {
+          const stale = Object.entries(pull.lensAt ?? {}).flatMap(([n, t]) =>
+            Date.parse(t) < Date.parse(revisedAt) ? [n] : [],
+          );
+          if (stale.length)
+            Object.assign(pull, {
+              missing: [...new Set([...pull.missing, ...stale])],
+              failed: pull.failed.filter((n) => !stale.includes(n)),
+              // A review source is named for a login, which has no `/`.
+              sources: pull.sources?.filter((s) => !stale.includes(s.name)),
+            });
+        }
         feedback = pull.sources;
         checks = pull.checkEvidence;
         const prior = Object.values(attempt.repairs ?? {});
@@ -2703,7 +2823,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const steered = lastSteer(attempt);
         const steeringOpen =
           steered && !steered.closed && steered.head === pull.head;
-        if (!steers.length && !steeringOpen && !actionable.length)
+        // BU9.2: the workflow's updater never gets a PR left for a merge.
+        if (
+          !steers.length &&
+          !steeringOpen &&
+          !actionable.length &&
+          !leftForMerge(pull)
+        )
           considerUpdate(pull);
         if (found || steers.length) {
           const reported = found
@@ -2993,6 +3119,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
+          // BU9.1-BU9.3: no update and no hold on the line; the person's merge
+          // takes the head as it is.
+          if (leftForMerge(pull)) {
+            // A conflict is never left, so only an unknown answer waits, with
+            // no update and no hold on the line.
+            if (pull.mergeable === null)
+              row(
+                "base-update",
+                driver,
+                `Waiting for GitHub to say whether ${dest.base} at ${base} merges cleanly into ${pull.url}.`,
+                pull.head,
+              );
+            else
+              row(
+                "human-merge",
+                attempt.actor || driver,
+                `Merge ${pull.url} at ${pull.head}. It misses ${dest.base} at ${base}, which a person's merge accepts.`,
+                pull.head,
+              );
+            continue;
+          }
           // BU1: GitHub merges the base into a clean branch, once per pair of
           // heads, after pending required checks finish.
           if (
@@ -3039,9 +3186,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 );
               // BU10: an approval carries over clean merges of the base, as
               // a status on the new head, and no review starts.
-              const last = previous[0];
+              const last = previous[0],
+                revisedAt = rec.revisedAt;
               if (
                 last?.state === "success" &&
+                // IS5.6: an approval of the old text doesn't carry.
+                !(revisedAt && Date.parse(last.at) < Date.parse(revisedAt)) &&
                 pull.baseHead &&
                 c.hub.sameChange(
                   repository,

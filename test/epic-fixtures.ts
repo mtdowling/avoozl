@@ -382,6 +382,11 @@ export class Forge extends GitHub {
   override strictBase() {
     return true;
   }
+  /** BU9.4: whether any rule on the base requires up-to-date branches. */
+  strict = true;
+  override strictRule() {
+    return this.strict;
+  }
   override observe(
     _d: Destination,
     b: string,
@@ -582,6 +587,55 @@ export function revise(
   };
 }
 
+/**
+ * The owner merges `specs`, the mapping spec first, at minute 5, and the
+ * next pass runs at minute 6.
+ */
+export function mergeLater(c: Context, specs: SpecFolder[]): Context {
+  const later: Context = {
+    ...c,
+    now: atMinute(6),
+    plan: compile("mapping", specs),
+    approvals: {
+      mapping: {
+        ...c.approvals.mapping!,
+        sha: "revised",
+        revision: revision(specs[0]),
+        at: atMinute(5),
+      },
+    },
+  };
+  assert.deepEqual(later.plan.diagnostics, []);
+  return later;
+}
+
+/** `pr` as an open PR from its branch into the base, for adoption (IS6). */
+export const openFrom = (pr: PullFact, author: string) => ({
+  number: pr.number,
+  url: pr.url,
+  repo: slug,
+  branch: pr.branch,
+  head: pr.head,
+  author,
+});
+
+/**
+ * Opens `pr` for its task: claimed by a pass that then reads the PR, or,
+ * when `adopted`, a PR by `author` that the pass adopts (IS6).
+ */
+export function openTask(
+  c: Context,
+  hub: Forge,
+  pr: PullFact,
+  adopted: boolean,
+  author = "bob",
+) {
+  if (adopted) hub.open = [openFrom(pr, author)];
+  else runPass(c, true);
+  hub.pulls.set(pr.branch, pr);
+  runPass(c, true);
+}
+
 export const branch = (id: string) => `avoozl/mapping/${id}`;
 
 /** A Git repository whose `commit` writes specs/mapping.md, removed after the test. */
@@ -608,6 +662,16 @@ export const approve = (login: string, commit_id: string, type = "User") => ({
   commit_id,
   submitted_at: now,
 });
+
+/** A pass accepts a person's merge of design's behind head, naming `base`. */
+export function acceptsBehindMerge(c: Context) {
+  const row = runPass(c, true).rows[0];
+  assert.equal(row.phase.kind, "done");
+  assert.equal(row.phase.next, "Accepted owner's merge without `base`.");
+  assert.deepEqual(c.ledger.read().state.tasks.design.finished?.unmet, [
+    "base",
+  ]);
+}
 
 /** Claims the ready tasks, then merges `design`'s PR at `now`. */
 export function mergeDesign(c: Context, hub: Forge) {

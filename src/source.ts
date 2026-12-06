@@ -9,7 +9,7 @@ import { placeSpecs, specPlace, type SpecFolder } from "./spec/folders.ts";
 import { linkedReader } from "./spec/order.ts";
 import { compile, epicRoots, revision } from "./plan.ts";
 import { GitHub, type Issue } from "./github.ts";
-import { target, type Policy } from "./policy.ts";
+import { checkProjectEpics, target, type Policy } from "./policy.ts";
 export interface Approval {
   sha: string;
   revision: string;
@@ -385,6 +385,7 @@ export function loadApproved(
   hub: GitHub,
 ) {
   return withSpecs(root, repo, p, hub, (source, tip, folders) => {
+    checkProjectEpics(p, epicRoots([...folders.values()]));
     const dir = source.root,
       plan = compile(name, [...folders.values()]),
       approvals: Record<string, Approval | null> = {},

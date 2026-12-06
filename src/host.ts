@@ -11,7 +11,7 @@ export interface HostResult {
 }
 /** IF2.2, §D4: why a `stop` asks a run to stop, and the tasks it waits on. */
 export interface StopReason {
-  reason: "command" | "prerequisite" | "removed";
+  reason: "command" | "prerequisite" | "removed" | "revised";
   waiting?: string[];
 }
 export interface Worker {
