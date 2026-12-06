@@ -64,20 +64,17 @@ class Boards extends Forge {
     const all = Object.values(this.owners).flatMap((o) => o.boards),
       find = (login: unknown, number: unknown) =>
         this.owners[login as string]?.boards.find((b) => b.number === number);
-    if (op === "BoardVisibility")
+    if (op === "BoardVisibility") {
+      const b = find(v.l0, v.n0);
+      // As live GitHub: a missing or hidden board fails the whole request.
+      if (!b)
+        throw Error(
+          `GraphQL: Could not resolve to a ProjectV2 with the number ${v.n0}.`,
+        );
       return {
-        data: Object.fromEntries(
-          Object.keys(v)
-            .filter((k) => k.startsWith("l"))
-            .map((k) => {
-              const b = find(v[k], v["n" + k.slice(1)]);
-              return [
-                "b" + k.slice(1),
-                { projectV2: b ? { id: b.id, public: b.public } : null },
-              ];
-            }),
-        ),
+        data: { b0: { projectV2: { id: b.id, public: b.public } } },
       } as T;
+    }
     if (op === "EpicBoard") {
       const o = this.owners[v.login];
       return {
@@ -370,6 +367,46 @@ test("PJ1.5: a found public board in a private tracker keeps its Needs you row w
   hub.calls = [];
   runPass(c, true);
   assert.deepEqual(hub.calls, [], "a board that read private isn't read again");
+});
+
+test("PJ1.5: an unreadable epics board hides no other board's row", () => {
+  const gone = "https://github.com/orgs/acme-labs/projects/99",
+    { c, hub } = boards({ board: shared, epics: { mapping: gone } });
+  hub.secret = true;
+  hub.board(shared).public = true;
+  for (let pass = 0; pass < 2; pass++) {
+    const report = runPass(c, true);
+    assert.match(row(report)!, new RegExp(`^${shared} is public`));
+    assert.ok(
+      report.actions.includes(
+        `GitHub refused to read the board ${gone}: GraphQL: Could not resolve to a ProjectV2 with the number 99.`,
+      ),
+    );
+  }
+  // The unreadable board is read again on each pass; the public one too.
+  assert.deepEqual(
+    hub.calls.map(([, v]) => v.n0),
+    [4, 99, 4, 99],
+  );
+  assert.equal(hub.notices.length, 1);
+});
+
+test("PJ1.5: a private tracker copies no shared board it couldn't read", () => {
+  const { c, hub } = boards();
+  hub.secret = true;
+  hub.failing = ["BoardVisibility", Error("GraphQL: Something went wrong")];
+  const report = runPass(c, true);
+  assert.deepEqual(ops(hub), ["BoardVisibility"]);
+  assert.equal(recorded(c), undefined);
+  assert.equal(row(report), undefined);
+  // It reads private on the next pass and the copy is made.
+  runPass(c, true);
+  assert.equal(recorded(c), copy);
+  // Any other error on the read still stops the pass.
+  const other = boards();
+  other.hub.secret = true;
+  other.hub.failing = ["BoardVisibility", Error("socket hang up")];
+  assert.throws(() => runPass(other.c, true), /socket hang up/);
 });
 
 test("PJ1.5: the row clears once the tracker turns public", () => {

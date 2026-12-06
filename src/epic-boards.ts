@@ -28,25 +28,25 @@ const VISIBILITY = `mutation($project: ID!, $public: Boolean!) {
     projectV2 { id public }
   }
 }`;
-/** One aliased read of each board's ID and visibility, by URL. */
-function readBoards(hub: GitHub, urls: string[]) {
-  const boards = urls.map((u) => parseBoard(u)!),
-    query = `query BoardVisibility(${boards.map((_, i) => `$l${i}: String!, $n${i}: Int!`).join(", ")}) {
-${boards.map((_, i) => `  b${i}: repositoryOwner(login: $l${i}) { ... on ProjectV2Owner { projectV2(number: $n${i}) { id public } } }`).join("\n")}
+/**
+ * A board's ID and visibility, or null when its owner has no such board.
+ * GitHub fails a whole request for one bad board, so each board is read on
+ * its own.
+ */
+function readBoard(hub: GitHub, url: string) {
+  const b = parseBoard(url)!;
+  return (
+    hub.api<{
+      data: {
+        b0: { projectV2?: { id: string; public: boolean } | null } | null;
+      };
+    }>("graphql", "POST", {
+      query: `query BoardVisibility($l0: String!, $n0: Int!) {
+  b0: repositoryOwner(login: $l0) { ... on ProjectV2Owner { projectV2(number: $n0) { id public } } }
 }`,
-    variables = Object.fromEntries(
-      boards.flatMap((b, i) => [
-        [`l${i}`, b.owner],
-        [`n${i}`, b.number],
-      ]),
-    ),
-    data = hub.api<{
-      data: Record<
-        string,
-        { projectV2?: { id: string; public: boolean } | null } | null
-      >;
-    }>("graphql", "POST", { query, variables }).data;
-  return urls.map((_, i) => data[`b${i}`]?.projectV2 ?? null);
+      variables: { l0: b.owner, n0: b.number },
+    }).data.b0?.projectV2 ?? null
+  );
 }
 /** The board an epic's items go on besides the shared board, if any. */
 export const epicBoardUrl = (p: Projects, state: Journal) =>
@@ -101,18 +101,29 @@ export function epicBoard(
       (u, i, all): u is string =>
         !!u && all.indexOf(u) === i && secret && checks[u] !== false,
     );
-    if (unread.length)
-      readBoards(hub, unread).forEach((b, i) => {
-        checks[unread[i]] = !!b?.public;
-      });
+    // A board GitHub refuses to read keeps no check, so it is read again
+    // next pass and hides no other board's row.
+    for (const url of unread)
+      try {
+        checks[url] = !!readBoard(hub, url)?.public;
+      } catch (e) {
+        if (!projectsError(e)) throw e;
+        actions.push(
+          `GitHub refused to read the board ${url}: ${(e as Error).message}`,
+        );
+      }
     // PJ2.5: a copy whose visibility write failed gets it again.
     if (state.epicBoard && state.epicBoardUnset) {
-      const [b] = readBoards(hub, [state.epicBoard]);
+      const b = readBoard(hub, state.epicBoard);
       if (b && b.public !== !secret) setVisibility(b.id);
       else delete state.epicBoardUnset;
       return result();
     }
-    if (!p.epicBoards || epicBoardUrl(p, state) || checks[p.board])
+    if (
+      !p.epicBoards ||
+      epicBoardUrl(p, state) ||
+      (secret && checks[p.board] !== false)
+    )
       return result();
     const shared = parseBoard(p.board)!,
       owner = hub.api<{
