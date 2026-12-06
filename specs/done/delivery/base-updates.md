@@ -220,6 +220,14 @@ An open spec PR that falls behind or conflicts gets no row at all.
    a review round.
 5. A `failure` verdict MUST NOT carry. A new head that fails BU10.2 MUST
    get a fresh review as before.
+6. When a merged task PR's landed commit lacks a lens status and the
+   lens passed on the PR head by merge time, landing verification MUST
+   count that lens for the landed commit when the landed commit is one
+   commit with one parent, and its compare with that parent and the
+   head's compare with the same parent hold the same change by BU10.2's
+   file and patch match. The evidence MUST name the head the lens passed
+   on. A landed commit that fails this match MUST still need the lens on
+   itself.
 
 ## Design
 
@@ -357,6 +365,14 @@ pass's own checks read it as any lens status, while CI and the gate still
 run on the new head. Carrying from the newest verdict makes a chain of
 updates carry one step at a time, and the description keeps the first
 reviewed head.
+
+A base whose rule doesn't require up-to-date branches lets a PR merge
+while behind it. A squash landing then makes a commit no lens reviewed,
+and `avoozl review` posts only to an open PR's head, so the landing could
+never verify. The squash commit's diff against its parent is the change
+that landed, and the same patch match shows it is the change the lens
+reviewed on the head. The landed commit's other required checks still
+run on it.
 
 ## Tasks
 
