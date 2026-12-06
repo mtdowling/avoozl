@@ -771,8 +771,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         from = fact?.dest,
         lenses = (from?.lenses ?? []).map(lensCheck),
         quiet = (r?: TaskState) =>
-          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
-      if (!p?.open || !from) return;
+          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length,
+        // ES2.4: one level deep. A prerequisite claimed early has its PR on
+        // another task's branch, and its `base-update` row would pass the
+        // row check below. Once that PR moves to the base, the record ends.
+        stacked = !!state.tasks[id]?.attempt?.assignment.early;
+      if (!p?.open || !from || stacked) return;
       // ES2.1-ES2.3: a merged PR still shows `checks` while its landing
       // waits on CI. The allowed rows below come only for a held claim,
       // past its manual, paused, stopped, failed-check and steering checks.
@@ -1374,6 +1378,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
           ];
+        const site = {
+            specIssue: issue.number,
+            task: t.id,
+            issue: rec.issue,
+          },
+          held = claimsOn(hub, repo, site).current;
         if (
           heads.every((h) => !h || hub.compare(dest.repository, h, a.start))
         ) {
@@ -1386,12 +1396,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          const site = {
-              specIssue: issue.number,
-              task: t.id,
-              issue: rec.issue,
-            },
-            held = claimsOn(hub, repo, site).current;
           if (held?.id === attempt.claim && !held.released)
             releaseClaim(hub, repo, site, held, "revised");
           const left = attempt;
@@ -1403,6 +1407,73 @@ function advance(c: Context, write: boolean, report: Report): Report {
             c.worker.call("stop", left.assignment, left.run);
             report.actions.push(`Requested stop for ${t.id}`);
           }
+          compatible = true;
+        } else if (held?.id === attempt.claim) {
+          // IS5.6, §D6: pushed work keeps its claim while its running worker
+          // gets one `revised` stop. Once the attempt no longer works, as
+          // IF4.1 defines it, the claim gives way, and the next one keeps the
+          // branch, its PR and the old start.
+          const at = attempt,
+            running = !!at.ack,
+            remote = at.host === "remote" && !!c.worker && !!at.run;
+          if (open?.open) pullUrl = open.url;
+          let said: string | undefined,
+            told = false;
+          if (
+            canWrite &&
+            running &&
+            !rec.revised?.sent &&
+            (remote || owns(c, at))
+          ) {
+            rec.revised = { sent: now };
+            told = true;
+            flush();
+            if (remote) {
+              said = c.worker!.call("stop", a, at.run, undefined, undefined, {
+                reason: "revised",
+              }).detail;
+              report.actions.push(`Requested stop for ${t.id}`);
+            }
+          }
+          const reply = remote && !told ? runnerReply() : undefined,
+            stopped =
+              // An adopted PR has no worker to stop.
+              held.released ||
+              !running ||
+              (!told &&
+                (at.host === "local"
+                  ? owns(c, at)
+                  : reply?.state === "not-started" || reply?.wait === "human"));
+          if (!stopped || !canWrite) {
+            row(
+              "claim",
+              driver,
+              stopped
+                ? "Claim the changed task text on a writing pass."
+                : at.host === "local"
+                  ? `Its task text changed. Commit your work, push it to ${a.branch} by name with no force push, then stop. Keep the branch and PR.`
+                  : `Its task text changed. ${
+                      said ??
+                      reply?.detail ??
+                      (rec.revised?.sent
+                        ? `Asked its run to commit, push to ${a.branch} and stop.`
+                        : "Stop its worker on a writing pass.")
+                    }`,
+              open?.open ? open.head : undefined,
+            );
+            continue;
+          }
+          authorized();
+          if (!held.released) releaseClaim(hub, repo, site, held, "revised");
+          // RL2.5: kept on the task, so every later claim asks lenses again.
+          rec.revisedAt = now;
+          // An adopted PR is adopted again for its author below.
+          if (at.host === "adopted") delete rec.revised;
+          else rec.revised = { ...rec.revised, ended: now };
+          delete rec.attempt;
+          attempt = undefined;
+          flush();
+          report.actions.push(`Released ${t.id} for its changed task text`);
           compatible = true;
         }
       }
@@ -1737,11 +1808,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       });
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
       // IF4.4: a task whose hold ended is claimed again below, not adopted.
+      // IS5.6: so is one whose claim gave way to its changed text.
       // ES6.1: nor is an early start, whose prerequisite hasn't landed, so
       // its PR into the base can't land first.
       const found =
         attempt ||
         rec.held?.ended ||
+        rec.revised?.ended ||
         startOn ||
         (c.destination && !same(dest.repository, c.destination))
           ? []
@@ -1825,6 +1898,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ...posted.current,
           same: posted.current.text === taskText(t),
         };
+        // §D6: a `revised` release keeps its branch, whose work was built
+        // for the same task.
+        const kept = !!old && (old.same || !!rec.revised?.ended);
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
@@ -1957,7 +2033,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             (old?.released &&
               !(
                 old.start &&
-                old.same &&
+                kept &&
                 hub.compare(dest.repository, old.start, existingHead)
               )))
         ) {
@@ -1973,7 +2049,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !existingHead ||
             !old?.released ||
             !old.start ||
-            !old.same ||
+            !kept ||
             !hub.compare(dest.repository, old.start, existingHead)
           ) {
             row(
@@ -2142,9 +2218,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.claim = won.claim.id;
         // IF4.4, CS7.5: the claim after a hold starts a new attempt from the
         // branch head, on the same branch and PR.
-        if (rec.held?.ended) {
+        // IS5.6: so does the claim after a `revised` release.
+        if (rec.held?.ended || rec.revised?.ended) {
           attempt.restart = now;
           delete rec.held;
+          delete rec.revised;
         }
         flush();
         report.actions.push(
@@ -2702,6 +2780,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
         pullCommands(rec, dest.repository, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
         if (halt(pull.head)) continue;
+        // IS5.6, RL2.5: a lens verdict posted before a `revised` claim judged
+        // the old text, so that lens runs again for the new text.
+        const revisedAt = rec.revisedAt;
+        if (revisedAt) {
+          const stale = Object.entries(pull.lensAt ?? {}).flatMap(([n, t]) =>
+            Date.parse(t) < Date.parse(revisedAt) ? [n] : [],
+          );
+          if (stale.length)
+            Object.assign(pull, {
+              missing: [...new Set([...pull.missing, ...stale])],
+              failed: pull.failed.filter((n) => !stale.includes(n)),
+              // A review source is named for a login, which has no `/`.
+              sources: pull.sources?.filter((s) => !stale.includes(s.name)),
+            });
+        }
         feedback = pull.sources;
         checks = pull.checkEvidence;
         const prior = Object.values(attempt.repairs ?? {});
@@ -3093,9 +3186,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 );
               // BU10: an approval carries over clean merges of the base, as
               // a status on the new head, and no review starts.
-              const last = previous[0];
+              const last = previous[0],
+                revisedAt = rec.revisedAt;
               if (
                 last?.state === "success" &&
+                // IS5.6: an approval of the old text doesn't carry.
+                !(revisedAt && Date.parse(last.at) < Date.parse(revisedAt)) &&
                 pull.baseHead &&
                 c.hub.sameChange(
                   repository,
@@ -3784,7 +3880,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
     for (const [n, i] of specIssues) {
       const members = ordered.filter((t) => authority(t.spec).includes(n)),
         slot = state.specIssues[n],
-        sha = c.approvals[n]!.sha;
+        // A reopen keys on the newest spec commit behind the issue's tasks:
+        // the approval of this spec or of a spec it includes, or the untick
+        // of an open task, which reopens it with no new approval.
+        sha = members
+          .flatMap((t) => {
+            const a = c.approvals[t.spec],
+              u = c.unticked?.[t.id];
+            return [
+              ...(a ? [{ commit: a.sha, at: a.at }] : []),
+              ...(u && !state.tasks[t.id]?.finished ? [u] : []),
+            ];
+          })
+          .reduce((a, u) => (Date.parse(u.at) > Date.parse(a.at) ? u : a), {
+            commit: c.approvals[n]!.sha,
+            at: c.approvals[n]!.at,
+          }).commit;
       if (!active(i) || !members.length) continue;
       if (
         (n !== plan.name || report.done) &&

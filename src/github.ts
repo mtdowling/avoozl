@@ -157,6 +157,8 @@ export interface PullFact {
   failed: string[];
   /** Required contexts whose latest status is pending, with its time. */
   pendingSince?: Record<string, string>;
+  /** IS5.6: when each required lens's latest status was posted. */
+  lensAt?: Record<string, string>;
   reviewed: boolean;
   reviewers: string[];
   author?: string;
@@ -802,10 +804,13 @@ export class GitHub extends GitHubApi {
       this.checks(d, head, `${p.html_url}/checks?sha=${head}`, p.merged_at);
     const required = requiredChecks(d),
       pendingSince: Record<string, string> = {},
+      lensAt: Record<string, string> = {},
       pending: string[] = [];
     for (const key of required) {
       const status = statuses.find((s) => s.context === key);
       if (status?.state === "pending") pendingSince[key] = status.created_at;
+      if (status && key.startsWith(lensCheck("")))
+        lensAt[key] = status.created_at;
       if (
         status?.state === "pending" ||
         runs.some((r) => r.name === key && r.status !== "completed")
@@ -902,6 +907,7 @@ export class GitHub extends GitHubApi {
       missing,
       failed,
       pendingSince,
+      lensAt,
       reviewed:
         eligible.length >= d.reviews &&
         Object.values(d.reviewRoles).every((names) =>
