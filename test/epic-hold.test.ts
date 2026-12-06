@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compile, revision } from "../src/plan.ts";
+import { revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { Ledger, parseState, type Assignment } from "../src/state.ts";
@@ -10,6 +10,8 @@ import type { StopReason } from "../src/host.ts";
 import {
   atMinute,
   branch,
+  mergeLater,
+  openTask,
   pull,
   settings,
   setup,
@@ -87,41 +89,11 @@ function claimed(
     };
   }
   const pr = pull("fixtures", { missing: ["test"], author: "bob" });
-  if (how === "adopted") {
-    hub.open = [
-      {
-        number: 11,
-        url: pr.url,
-        repo: slug,
-        branch: branch("fixtures"),
-        head: pr.head,
-        author: "bob",
-      },
-    ];
-    hub.pulls.set(branch("fixtures"), pr);
-    runPass(c, true);
-  } else {
-    runPass(c, true);
-    hub.pulls.set(branch("fixtures"), pr);
-    runPass(c, true);
-  }
+  openTask(c, hub, pr, how === "adopted");
   const claim = c.ledger.read().state.tasks.fixtures.attempt!.claim;
   assert.ok(claim);
   // The owner merges the revision five minutes later.
-  const later: Context = {
-    ...c,
-    now: atMinute(6),
-    plan: compile("mapping", [after, child]),
-    approvals: {
-      mapping: {
-        ...c.approvals.mapping!,
-        sha: "revised",
-        revision: revision(after),
-        at: atMinute(5),
-      },
-    },
-  };
-  assert.deepEqual(later.plan.diagnostics, []);
+  const later = mergeLater(c, [after, child]);
   const fixtures = (r: ReturnType<typeof runPass>) =>
     r.rows.find((x) => x.task === "fixtures")!;
   const state = () => c.ledger.read().state.tasks.fixtures;
