@@ -438,6 +438,8 @@ test("MQ2.1: a held PR into a queue base gives way to the next claim with no upd
     merge_method: f.c.policy.repositories.sdk.method.toUpperCase(),
     grouping_strategy: "ALLGREEN",
   });
+  // MQ7.1: a queue merge verifies by the checks on its merge commit.
+  f.hub.pushed.set("landed-head-cache-build", { failed: [], missing: [] });
   const updates = endBehind(f);
   // MQ3.2: the pass added cache-build to the queue, and the queue merges it.
   f.hub.merge(

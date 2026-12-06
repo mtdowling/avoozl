@@ -27,6 +27,8 @@ export interface Evidence {
   acceptedBy?: string;
   /** What that merge accepted without, as check names or `reviews`, `changes` and `base`. */
   unmet?: string[];
+  /** MQ7.2: the queued commit a queue merge came from. */
+  queued?: string;
 }
 // IS3.2: title, acceptance and feedback are task text. A state comment
 // leaves them out, and a pass refills them from the approved plan.

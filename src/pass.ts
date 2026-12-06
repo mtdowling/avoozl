@@ -2717,9 +2717,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (pull?.merged) {
-        const verdict = verifyLanding(hub, dest, a.start, pull, policy.runner),
+        const verdict = verifyLanding(
+            hub,
+            dest,
+            a.start,
+            pull,
+            policy.runner,
+            attempt.armed?.head ?? attempt.enqueue?.head,
+          ),
           proof = verdict.proof;
-        if (!proof || !signed(pull)) {
+        // MQ7.4: the proof names the queue's enqueuer as the merger.
+        if (!proof || !signed(proof)) {
+          // MQ7.1: the recorded head outlives the merge until it verifies.
+          keep = true;
           row(
             verdict.wait ? "checks" : "conflict",
             driver,
