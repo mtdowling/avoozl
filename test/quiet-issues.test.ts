@@ -283,6 +283,28 @@ test("IS11.4: a state comment takes the next one's first tasks only while they f
   assert.ok(first.n.body.length + adds > stateLimit);
 });
 
+test("IS11.4: a state comment never takes a task past one it can't take", () => {
+  const { c, hub, spec, ids, posted } = fullForm(30, 10);
+  assert.equal(posted.length, 3);
+  // task-10 opens the second comment and stays too large in the short form
+  // (its check receipts are kept), so the first comment can't take it.
+  const snap = c.ledger.read(),
+    checks = snap.state.tasks["task-10"].finished!.checks![0],
+    run = checks.runs![0];
+  checks.runs = Array.from({ length: 200 }, (_, i) => ({
+    ...run,
+    url: `${run.url}/${"x".repeat(100)}${i}`,
+  }));
+  c.ledger.save(snap, snap.state, "base");
+  const now = packed(hub, spec);
+  assert.ok(now.length > 1);
+  assert.deepEqual(
+    now.flatMap((p) => Object.keys(p.r.tasks)),
+    ids,
+  );
+  for (const p of now) assert.ok(p.n.body.length <= stateLimit);
+});
+
 test("IS11.1, IS11.2: docs/github-workflow.md shows the claim text and the landed short form", () => {
   const doc = readFileSync(
     fileURLToPath(new URL("../docs/github-workflow.md", import.meta.url)),
