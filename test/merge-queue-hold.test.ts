@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
+import { landedShape, storable, taskShape } from "../src/stored.ts";
 import { branch, now, pull, settings, setup, slug } from "./epic-fixtures.ts";
 
 // MQ6: main lands by squash through a queue that meets MQ1.3.
@@ -335,7 +336,9 @@ test("MQ6.1, MQ6.4, MQ8.1: the GitHub layer dequeues and reads the newest remova
   assert.match(read.query, /RemovedFromMergeQueueEvent \{ createdAt reason \}/);
   assert.deepEqual(read.variables, { owner: "test", name: "sdk", number: 41 });
   assert.equal(hub([]).queueRemoval(slug, 41), null);
-  assert.equal(sent.length, 3);
+  // An event with no time can't be told from an earlier entry's.
+  assert.equal(hub([{ reason: "MANUAL" }]).queueRemoval(slug, 41), null);
+  assert.equal(sent.length, 4);
 });
 
 test("MQ6.3, MQ6.4: a head a pass dequeued waits for a person or a new head, with no removal read", () => {
@@ -355,4 +358,75 @@ test("MQ6.3, MQ6.4: a head a pass dequeued waits for a person or a new head, wit
   assert.equal(hub.mergeAsync.length, 0);
   pr.head = "head-design-2";
   assert.equal(row(runPass(c, true)).phase.kind, "landing");
+});
+
+test("MQ6.1: a paused spec dequeues a PR GitHub added after the last pass read it, through merge-async or auto-merge", () => {
+  for (const gate of [false, true]) {
+    const { c, hub, pr } = queued({ queue: null }, { gate });
+    hub.asyncAnswer = { status: "enqueued", details: {} };
+    assert.equal(row(runPass(c, true)).phase.kind, "landing", `gate ${gate}`);
+    // GitHub adds it in the background, and the next pass is paused.
+    pr.queue = { ...inQueue };
+    hub.tickets[0].labels = [{ name: "spec:paused" }];
+    assert.equal(row(runPass(c, true)).phase.kind, "paused");
+    assert.deepEqual(hub.dequeues, ["PR_design"], `gate ${gate}`);
+    runPass(c, true);
+    assert.deepEqual(hub.dequeues, ["PR_design"], `gate ${gate}`);
+  }
+  // The stop case reads its PR, and dequeues the same way.
+  const { c, hub, pr } = queued({ queue: null });
+  hub.asyncAnswer = { status: "enqueued", details: {} };
+  runPass(c, true);
+  pr.queue = { ...inQueue };
+  hub.command(11, "/avoozl stop design", "alice");
+  runPass(c, true);
+  assert.deepEqual(hub.dequeues, ["PR_design"]);
+});
+
+test("MQ6.1: a paused pass takes out the head of the attempt's newest queue record", () => {
+  const { c, hub, pr } = queued();
+  runPass(c, true);
+  hub.tickets[0].labels = [{ name: "spec:paused" }];
+  runPass(c, true);
+  hub.tickets[0].labels = [];
+  // A new head enters through merge-async after the first dequeue.
+  Object.assign(pr, { head: "head-design-2", queue: null });
+  hub.asyncAnswer = { status: "enqueued", details: {} };
+  const later = { ...c, now: "2026-01-01T13:00:00.000Z" };
+  assert.equal(row(runPass(later, true)).phase.kind, "landing");
+  pr.queue = { ...inQueue };
+  hub.tickets[0].labels = [{ name: "spec:paused" }];
+  runPass(later, true);
+  assert.deepEqual(hub.dequeues, ["PR_design", "PR_design"]);
+});
+
+test("MQ6: a landed task's state drops its queue records, and a running one keeps them", () => {
+  const queue = {
+      head: "h",
+      at: now,
+      number: 11,
+      url,
+      id: "PR_design",
+      dequeued: now,
+      removed: { reason: "MANUAL", at: now },
+    },
+    enqueue = {
+      head: "h",
+      at: now,
+      number: 11,
+      url,
+      id: "PR_design",
+      state: "enqueued",
+    },
+    armed = { head: "h", id: "PR_design", at: now, number: 11, url },
+    task = { attempt: { queue, enqueue, armed } };
+  const running = storable(task, taskShape, slug)
+    .attempt as typeof task.attempt;
+  assert.deepEqual(running, { queue, enqueue, armed });
+  const landed = storable(task, landedShape, slug).attempt as Record<
+    string,
+    unknown
+  >;
+  for (const k of ["queue", "enqueue", "armed"])
+    assert.equal(landed?.[k], undefined, k);
 });

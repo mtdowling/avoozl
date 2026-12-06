@@ -1021,19 +1021,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // out of its base's merge queue, once per head. A PR in no queue, merged
     // or closed needs no call. GitHub refuses pushes to a queued PR, so a
     // round's dispatch calls this first. A pass that read no PR, as on a
-    // paused spec, takes out the PR a pass last saw queued.
-    // shortcut: a PR that entered the queue after the last pass read it
-    // stays there through a pause; MQ4.2's gate fails its queued commit
-    // where the base requires the gate. Read the PR here if that gap matters.
+    // paused spec, takes out the PR of the attempt's newest queue record:
+    // the head a pass saw queued, asked the queue to add, or armed, which
+    // GitHub may have added since.
     function dequeue() {
       const at = rec.attempt,
         q = at?.queue,
+        last = [q, at?.enqueue, at?.armed]
+          .filter((r) => !!r)
+          .sort((x, y) => Date.parse(y.at) - Date.parse(x.at))[0],
         p = observed
           ? observed.open
             ? observed
             : undefined
-          : q?.id && q.url && q.number
-            ? { ...q, id: q.id, url: q.url, number: q.number, queue: undefined }
+          : last?.id && last.url && last.number
+            ? {
+                head: last.head,
+                id: last.id,
+                url: last.url,
+                number: last.number,
+                queue: undefined,
+              }
             : undefined,
         d = landsAt;
       if (
@@ -2971,7 +2979,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
           if (at.armed?.head === p.head) return p.autoMerge || "off";
           authorized();
           if (at.armed && p.autoMerge) hub.disarmMerge(at.armed.id);
-          at.armed = { head: p.head, id: p.id, at: now };
+          at.armed = {
+            head: p.head,
+            id: p.id,
+            at: now,
+            number: p.number,
+            url: p.url,
+          };
           flush();
           try {
             hub.armMerge(dest, p);
@@ -3783,6 +3797,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
               at.enqueue = {
                 head: fresh.head,
                 at: now,
+                number: fresh.number,
+                url: fresh.url,
+                ...(fresh.id ? { id: fresh.id } : {}),
                 ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
                 state: answer.status,
                 ...(said(answer.details.message)

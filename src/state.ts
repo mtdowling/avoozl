@@ -166,7 +166,13 @@ export interface Attempt {
   /** BU4.3: `<PR head>..<base head>` to when a pass escalated its conflict. */
   conflicts?: Record<string, string>;
   /** BU6: the head GitHub may auto-merge, the PR's node ID and when. */
-  armed?: { head: string; id: string; at: string };
+  armed?: {
+    head: string;
+    id: string;
+    at: string;
+    number?: number;
+    url?: string;
+  };
   /**
    * MQ3.2, MQ3.4: the head a pass asked GitHub to add to the merge queue,
    * when, the request's UUID, and its last result. `detail` is GitHub's
@@ -175,6 +181,10 @@ export interface Attempt {
   enqueue?: {
     head: string;
     at: string;
+    /** MQ6.1: the PR, for a pass that reads no PR. */
+    number?: number;
+    url?: string;
+    id?: string;
     uuid?: string;
     state: string;
     detail?: string;
