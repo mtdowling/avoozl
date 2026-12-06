@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GitHub, type PullFact } from "../src/github.ts";
+import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
 import { git } from "../src/source.ts";
 import { compile, revision } from "../src/plan.ts";
 import { type SpecFolder } from "../src/spec/folders.ts";
@@ -184,7 +184,93 @@ export class Forge extends GitHub {
     if (this.branches.has(name)) throw Error("HTTP 422");
     this.branches.set(name, sha);
   }
+  /** Claim refs in the tracker, by full ref name (IS5.1). */
+  claimRefs = new Map<string, string>();
+  /** Each claim ref call, as `<method> <ref or prefix>`. */
+  refCalls: string[] = [];
+  /** Runs just before a claim ref is created, to interleave another writer. */
+  beforeClaimRef?: (ref: string) => void;
+  /** Answers each claim ref create with this error once the ref is made. */
+  lostRef?: Error;
+  /** Answers the next claim ref create with a 422 and makes no ref. */
+  refused = 0;
+  /** Claims `task` in another session at `generation`, as its pass would. */
+  claimElsewhere(
+    task: string,
+    generation: number,
+    over: Record<string, unknown> = {},
+  ) {
+    const record = {
+      task,
+      generation,
+      session: "two",
+      attempt: `other-${generation}`,
+      start: "base",
+      login: "carol",
+      branch: branch(task),
+      at: now,
+      ...over,
+    };
+    const sha = this.newCommit(
+      slug,
+      "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      [],
+      `Claim mapping/${task} generation ${generation}\n\n<!-- avoozl:claim ${JSON.stringify(record)} -->`,
+    );
+    this.claimRefs.set(`refs/avoozl/claims/mapping/${task}/${generation}`, sha);
+    return sha;
+  }
+  /** The live claim refs, as `<task>/<generation>`. */
+  get liveClaims() {
+    return [...this.claimRefs.keys()]
+      .map((r) => r.slice("refs/avoozl/claims/mapping/".length))
+      .sort();
+  }
+  private claimApi(endpoint: string, method: string, input: unknown) {
+    const listed = endpoint.split("/git/matching-refs/")[1],
+      one = endpoint.split("/git/ref/")[1],
+      gone = endpoint.split("/git/refs/avoozl/")[1];
+    if (listed?.startsWith("avoozl/")) {
+      this.refCalls.push(`list refs/${listed}`);
+      return [...this.claimRefs]
+        .filter(([r]) => r.startsWith(`refs/${listed}`))
+        .map(([ref, sha]) => ({ ref, object: { sha } }));
+    }
+    if (one?.startsWith("avoozl/")) {
+      this.refCalls.push(`read refs/${one}`);
+      const sha = this.claimRefs.get(`refs/${one}`);
+      if (!sha) throw new GitHubHttpError(404, "Not Found (HTTP 404)");
+      return { ref: `refs/${one}`, object: { sha } };
+    }
+    if (gone && method === "DELETE") {
+      this.refCalls.push(`delete refs/avoozl/${gone}`);
+      if (!this.claimRefs.delete(`refs/avoozl/${gone}`))
+        throw new GitHubHttpError(422, "Reference does not exist (HTTP 422)");
+      return null;
+    }
+    const made = input as { ref?: string; sha: string } | undefined;
+    if (
+      method === "POST" &&
+      endpoint.endsWith("/git/refs") &&
+      made?.ref?.startsWith("refs/avoozl/")
+    ) {
+      this.refCalls.push(`create ${made.ref}`);
+      this.beforeClaimRef?.(made.ref);
+      if (this.refused > 0) {
+        this.refused--;
+        throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
+      }
+      if (this.claimRefs.has(made.ref))
+        throw new GitHubHttpError(422, "Reference already exists (HTTP 422)");
+      this.claimRefs.set(made.ref, made.sha);
+      if (this.lostRef) throw this.lostRef;
+      return { ref: made.ref, object: { sha: made.sha } };
+    }
+    return undefined;
+  }
   override api<T>(endpoint: string, method = "GET", input?: unknown): T {
+    const claimed = this.claimApi(endpoint, method, input);
+    if (claimed !== undefined) return claimed as T;
     const prefix = endpoint.split("/git/matching-refs/heads/")[1];
     if (prefix)
       return [...this.branches.entries()]

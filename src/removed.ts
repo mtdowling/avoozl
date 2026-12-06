@@ -1,4 +1,4 @@
-import { claims, releaseClaim, type Comment } from "./claims.ts";
+import type { ClaimRefs } from "./claims.ts";
 import { GitHubHttpError, type GitHub } from "./github.ts";
 import { owns } from "./identity.ts";
 import type { Context } from "./pass.ts";
@@ -17,16 +17,17 @@ export interface Removed {
 }
 /**
  * RC2.1-RC2.5, RC5.2: the removed tasks of the specs still in the epic,
- * found from the state and spec issue comments the ledger read. Each with a
- * branch costs one branch read and shares one open PR read per destination.
+ * found from the state comments the ledger read and the tracker's claim
+ * refs. Each with a branch costs one branch read and shares one open PR
+ * read per destination.
  */
 export function removedTasks(
   hub: GitHub,
-  repo: string,
+  refs: ClaimRefs,
   policy: Policy,
   plan: Plan,
   state: Journal,
-  snap: Pick<Snapshot, "comments" | "threads">,
+  snap: Pick<Snapshot, "comments">,
   pulls: (d: Destination) => ReturnType<GitHub["taskPulls"]>,
 ): Removed[] {
   const inPlan = new Set(plan.tasks.map((t) => t.id)),
@@ -43,27 +44,14 @@ export function removedTasks(
     if (r && plan.specs.includes(r.spec))
       for (const id of Object.keys(r.tasks ?? {})) add(id, r.spec);
   }
-  const threads = new Map<string, { number: number; thread: Comment[] }>();
-  for (const spec of plan.specs) {
-    const number = state.specIssues[spec]?.number,
-      thread = number ? snap.threads?.[number] : undefined;
-    if (!number || !thread) continue;
-    threads.set(spec, { number, thread });
-    for (const c of thread)
-      for (const kind of ["claim", "release"])
-        if (c.body.includes(`<!-- avoozl:${kind} `))
-          add(parseState<{ task?: unknown }>(c.body, kind)?.task, spec);
-  }
+  for (const l of refs.all())
+    if (plan.specs.includes(l.spec)) add(l.task, l.spec);
   const out: Removed[] = [];
   for (const [task, spec] of found) {
     const rec = state.tasks[task];
     // RC2.5: a verified landing stays as stored.
     if (rec?.finished) continue;
-    const site = threads.get(spec),
-      held = site
-        ? claims(hub, repo, { specIssue: site.number, task }, site.thread)
-            .current
-        : undefined,
+    const held = refs.current(spec, task, rec).current,
       live = held && !held.released ? held : undefined;
     if (!rec && !live) continue;
     const a = rec?.attempt?.assignment,
@@ -124,6 +112,7 @@ function only(policy: Policy, task: string) {
  */
 export function settleRemoved(
   c: Context,
+  refs: ClaimRefs,
   state: Journal,
   r: Removed,
   release: boolean,
@@ -170,15 +159,8 @@ export function settleRemoved(
         `GitHub refused to turn off auto-merge for ${r.task}: ${e.message}`,
       );
     }
-  const specIssue = state.specIssues[r.spec]?.number;
-  if (release && specIssue && r.claim && !r.claim.released)
-    releaseClaim(
-      c.hub,
-      c.repo,
-      { specIssue, task: r.task },
-      r.claim,
-      "removed",
-    );
+  // IS5.3: the saved state no longer holds the task, so its claim refs go.
+  if (release) for (const l of refs.of(r.spec, r.task)) refs.remove(l);
   if (release) actions.push(`Released ${r.task}, which a revision removed`);
   return actions;
 }

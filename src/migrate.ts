@@ -1,5 +1,5 @@
 import {
-  claims,
+  commentClaims as claims,
   leaseRefs,
   postClaim,
   recordedLease,

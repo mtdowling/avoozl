@@ -18,13 +18,15 @@ import {
   type Integration,
 } from "./integration.ts";
 import {
-  claimedText,
-  claims as claimsOn,
-  claimTask,
-  releaseClaim,
+  ClaimRefs,
   generationOf,
-  holds,
+  attemptClaim,
+  released as releaseRecord,
+  spent as spentRefs,
+  storedGeneration,
   taskText,
+  type ClaimRecord,
+  type Reason,
 } from "./claims.ts";
 import { migrate } from "./migrate.ts";
 import { removedNotice, removedTasks, settleRemoved } from "./removed.ts";
@@ -176,6 +178,9 @@ function trackingIssues(state: Journal): Report["trackingIssues"] {
 }
 // BU2.2-BU2.5, §D2: the worker resolves what keeps both sides' intent and
 // explains each path; a choice between outcomes goes to the owner.
+// IS7.3, IS5.9: what the holder's session hears once its claim was let go.
+const releasedBy = (reason: "reassigned" | "vanished") =>
+  `Released ${reason === "vanished" ? "because its claim ref vanished" : "by reassignment of the spec issue"}. Stop working on this task; its branch and PR stay with the next holder.`;
 function conflictBrief(s: RepairSource, branch: string) {
   return [
     `${s.name} at ${s.base} doesn't merge cleanly into ${branch} at ${s.head} (${s.url}).`,
@@ -356,6 +361,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
   state.tasks = Object.assign(Object.create(null), state.tasks);
   state.specIssues = Object.assign(Object.create(null), state.specIssues);
   const canWrite = write && !state.paused;
+  // IS5.10: the tracker's claim refs, read once when a task needs them.
+  const refs = new ClaimRefs(hub, repo);
+  // IS5.3: a release records the claim and its reason on the task's state.
+  // The claim ref goes once the state is saved, at the end of the pass.
+  const letGo = (rec: TaskState, claim: ClaimRecord, reason?: Reason) => {
+    rec.released = releaseRecord(claim, reason, now);
+  };
   // An epic that was never saved has nothing to migrate (IS9).
   const fresh = !state.activatedAt;
   state.activatedAt ??= now;
@@ -870,9 +882,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // A release, which a reopen also makes, ends or replaces its claim.
       if (
         !r?.attempt ||
-        r.attempt.claim !== read.state.tasks[e.task]?.attempt?.claim ||
-        (r.attempt.claim &&
-          !holds(hub, repo, r.attempt.assignment, r.attempt.claim))
+        r.attempt.claimSha !== read.state.tasks[e.task]?.attempt?.claimSha ||
+        (r.attempt.claimSha &&
+          !refs.holds(
+            byId.get(e.task)!.spec,
+            e.task,
+            generationOf(r.attempt.assignment),
+            r.attempt.claimSha,
+          ))
       )
         return { why: "its claim was released" };
       if (r.held && !r.held.ended) return { why: "it is held" };
@@ -924,14 +941,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function unarm(p: PullFact | null) {
       if (!attempt?.assignment.early || !p?.autoMerge || !p.id || !canWrite)
         return;
+      disarm(p.id);
+    }
+    // Turns auto-merge off, and returns whether GitHub did.
+    function disarm(id: string) {
       try {
-        hub.disarmMerge(p.id);
+        hub.disarmMerge(id);
         report.actions.push(`Turned off auto-merge for ${t.id}`);
+        return true;
       } catch (e) {
         if (!(e instanceof GitHubHttpError)) throw e;
         report.actions.push(
           `GitHub refused to turn off auto-merge for ${t.id}: ${e.message}`,
         );
+        return false;
       }
     }
     // ES2, ES3.1: the PR a task with no claim starts early on, which a
@@ -1139,7 +1162,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // worker stopped. The parked claim gives way to the next generation,
     // which keeps the branch, its commits and the PR. Returns whether the
     // task's row is done for this pass.
-    function unpark(dest: Destination, specIssue: number, p: PullFact | null) {
+    function unpark(dest: Destination, p: PullFact | null) {
       const at = attempt!,
         // ES7.3: a prerequisite an early claim started on may end the hold
         // before it lands.
@@ -1148,11 +1171,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
             done.has(id) ? `${id} landed` : `${id} is ready again`,
           )
           .join(", "),
-        site = { specIssue, task: t.id, issue: rec.issue },
-        current = claimsOn(hub, repo, site).current,
+        current = refs.current(t.spec, t.id, rec).current,
         head = p?.open ? p.head : undefined;
       // A newer claim is checked below like any other.
-      if (!current || current.id !== at.claim) return false;
+      if (!current || current.released || current.sha !== at.claimSha)
+        return false;
       observed = p;
       // ES7.3: until the prerequisite this claim started on lands, the hold
       // ends only once it can carry an early start again.
@@ -1167,12 +1190,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           return true;
         };
-      // IF4.1, IF4.3: a `held` release from any writer ends the hold. So
-      // does a run that ended its turn or is gone, or the laptop session that
-      // owns the attempt passing again after it was told to stop.
+      // IF4.1, IF4.3: a run that ended its turn or is gone ends the hold, as
+      // does the laptop session that owns the attempt passing again after it
+      // was told to stop. A deleted claim ref released it already (IS5.9).
       const reply = at.ack && at.host === "remote" ? runnerReply() : undefined,
         stopped =
-          current.released ||
           !at.ack ||
           at.host === "adopted" ||
           (at.host === "local"
@@ -1258,7 +1280,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             `GitHub refused to edit ${p!.url}: ${err.message}`,
           );
         }
-      if (!current.released) releaseClaim(hub, repo, site, current, "held");
+      letGo(rec, current, "held");
       report.actions.push(`Released ${t.id} after ${list}`);
       // ES7.3: once the prerequisite landed, the next claim keeps the open
       // stacked PR it still targets. A closed one leaves its branch, and the
@@ -1317,6 +1339,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       row("base-update", driver, update(), p.head);
     }
+    // IS5.9, IS7.1-IS7.3: lets go of a claim its holder didn't release. The
+    // holder's session hears it once, and a remote worker gets a stop.
+    // Returns whether this pass's session held it, after its row.
+    function giveUp(claim: ClaimRecord, reason: "reassigned" | "vanished") {
+      const left = attempt!,
+        mine = owns(c, left);
+      letGo(rec, claim, reason);
+      if (!mine && left.host === "local" && left.session)
+        rec.reassigned = {
+          session: left.session,
+          actor: left.actor ?? policy.runner,
+          at: now,
+          ...(reason === "vanished" ? { reason } : {}),
+        };
+      delete rec.attempt;
+      attempt = undefined;
+      flush();
+      // IS5.4: the PR doesn't land under the claim that let go.
+      if (left.armed) disarm(left.armed.id);
+      if (left.host === "remote" && c.worker && left.run) {
+        c.worker.call("stop", left.assignment, left.run);
+        report.actions.push(`Requested stop for ${t.id}`);
+      }
+      if (mine) row("paused", driver, releasedBy(reason));
+      return mine;
+    }
     function authorized() {
       if (c.ledger.read().sha !== snap.sha) throw new Contention();
       if (
@@ -1369,11 +1417,28 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
+      // IS5.9: a stored claim whose ref is gone, or points at another
+      // commit, counts as released. The next claim keeps the branch and PR.
+      const stored = storedGeneration(attempt);
+      if (
+        stored &&
+        !rec.finished &&
+        !(rec.released && rec.released.generation >= stored) &&
+        !refs.holds(t.spec, t.id, stored, attempt!.claimSha)
+      ) {
+        if (!canWrite) {
+          row("claim", driver, "Release the vanished claim on a writing pass.");
+          continue;
+        }
+        authorized();
+        report.actions.push(`Released ${t.id}, whose claim ref vanished`);
+        if (giveUp(attemptClaim(attempt!), "vanished")) continue;
+      }
       const assigned = attempt?.assignment;
       // A later spec revision keeps a claim whose own task text, as its claim
       // comment or lease records it, did not change. A claim with changed
       // text, or one not yet posted, is reconciled first.
-      const sameText = () => claimedText(hub, repo, attempt!) === taskText(t);
+      const sameText = () => attempt!.text === taskText(t);
       // A verified landing keeps its receipt across a later spec revision or
       // policy change; the done check below still needs its commit on the
       // destination. A claim whose PR merged before its destination policy
@@ -1408,8 +1473,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         approved &&
         !compatible &&
         issue &&
-        attempt?.claim &&
-        !attempt.leaseSha &&
+        attempt?.claimSha &&
         !rec.finished &&
         !textKept() &&
         sameDest()
@@ -1425,12 +1489,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
           ];
-        const site = {
-            specIssue: issue.number,
-            task: t.id,
-            issue: rec.issue,
-          },
-          held = claimsOn(hub, repo, site).current;
+        const held = refs.current(t.spec, t.id, rec).current;
         if (
           heads.every((h) => !h || hub.compare(dest.repository, h, a.start))
         ) {
@@ -1443,8 +1502,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          if (held?.id === attempt.claim && !held.released)
-            releaseClaim(hub, repo, site, held, "revised");
+          if (held?.sha === attempt.claimSha) letGo(rec, held!, "revised");
           const left = attempt;
           delete rec.attempt;
           attempt = undefined;
@@ -1455,7 +1513,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             report.actions.push(`Requested stop for ${t.id}`);
           }
           compatible = true;
-        } else if (held?.id === attempt.claim) {
+        } else if (held?.sha === attempt.claimSha) {
           // IS5.6, §D6: pushed work keeps its claim while its running worker
           // gets one `revised` stop. Once the attempt no longer works, as
           // IF4.1 defines it, the claim gives way, and the next one keeps the
@@ -1485,7 +1543,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           const reply = remote && !told ? runnerReply() : undefined,
             stopped =
               // An adopted PR has no worker to stop.
-              held.released ||
               !running ||
               (!told &&
                 (at.host === "local"
@@ -1511,7 +1568,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          if (!held.released) releaseClaim(hub, repo, site, held, "revised");
+          letGo(rec, held!, "revised");
           // RL2.5: kept on the task, so every later claim asks lenses again.
           rec.revisedAt = now;
           // An adopted PR is adopted again for its author below.
@@ -1552,7 +1609,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (rec.held && earlyOn(dest, true)) fell = undefined;
       if (waits.some((id) => id !== on?.task || fell)) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
-        if (attempt && (attempt.claim || attempt.leaseSha) && !rec.finished)
+        if (attempt && (attempt.claimSha || attempt.leaseSha) && !rec.finished)
           park(dest, fell);
         else startOn = startEarly(dest);
         if (!startOn) continue;
@@ -1603,9 +1660,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !t.manual &&
         !!assigned &&
         !unrevised() &&
-        ((was) => was !== undefined && was !== taskText(t))(
-          claimedText(hub, repo, attempt!),
-        );
+        ((was) => was !== undefined && was !== taskText(t))(attempt!.text);
       if (unticked || rewritten) {
         const by = untick?.commit.slice(0, 9),
           why = unticked ? `${by} unticked it` : "its approved text changed";
@@ -1614,22 +1669,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         authorized();
-        if (issue) {
-          const site = {
-              specIssue: issue.number,
-              task: t.id,
-              issue: rec.issue,
-            },
-            spent = claimsOn(hub, repo, site).current;
-          if (spent && !spent.released)
-            releaseClaim(
-              hub,
-              repo,
-              site,
-              spent,
-              unticked ? "reopened" : "revised",
-            );
-        }
+        // IS5.3: the landed claim, whose ref went at the landing, is
+        // recorded as released, so the next claim takes the next generation.
+        const spent = refs.current(t.spec, t.id, rec).current;
+        if (spent && spent.generation > (rec.released?.generation ?? 0))
+          letGo(rec, spent, unticked ? "reopened" : "revised");
         if (rec.issue && rec.issueClosed) {
           hub.updateIssue(repo, rec.issue, { state: "open" });
           delete rec.issueClosed;
@@ -1723,28 +1767,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (!rec.ready) rec.ready = now;
-      const released =
-        "Released by reassignment of the spec issue. Stop working on this task; its branch and PR stay with the next holder.";
-      // IS7.3: a session whose claim another pass released hears it once.
+      // IS7.3, IS5.9: a session whose claim another pass released hears it once.
       const gone = rec.reassigned;
       if (gone && c.session === gone.session && same(c.login, gone.actor)) {
         if (canWrite) {
           delete rec.reassigned;
           flush();
         }
-        row("paused", driver, released);
+        row("paused", driver, releasedBy(gone.reason ?? "reassigned"));
         continue;
       }
       // IS7.1-IS7.2: a holder who left the spec issue's assignees gives up
       // the claim, so the next claim keeps its branch and PR. A holder that
       // only went quiet keeps it.
-      if (attempt?.claim && !attempt.leaseSha) {
-        const site = { specIssue: issue.number, task: t.id, issue: rec.issue },
-          taken = claimsOn(hub, repo, site).current;
+      if (attempt?.claimSha) {
+        const taken = refs.current(t.spec, t.id, rec).current;
         if (
-          taken?.id === attempt.claim &&
-          !taken.released &&
-          hub.unassigned(repo, issue, taken.login, taken.at)
+          taken?.sha === attempt.claimSha &&
+          !issue.assignees.some((u) => same(u.login, taken.login)) &&
+          hub.unassigned(repo, issue, taken.login, refs.record(taken.sha)?.at)
         ) {
           if (!canWrite) {
             row(
@@ -1755,34 +1796,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           authorized();
-          releaseClaim(hub, repo, site, taken, "reassigned");
           report.actions.push(
             `Released ${t.id} from @${taken.login} after reassignment`,
           );
-          const mine = owns(c, attempt);
-          if (!mine && attempt.host === "local" && attempt.session)
-            rec.reassigned = {
-              session: attempt.session,
-              actor: attempt.actor ?? policy.runner,
-              at: now,
-            };
-          const left = attempt;
-          delete rec.attempt;
-          attempt = undefined;
-          flush();
-          if (left.host === "remote" && c.worker && left.run) {
-            c.worker.call("stop", left.assignment, left.run);
-            report.actions.push(`Requested stop for ${t.id}`);
-          }
-          if (mine) {
-            row("paused", driver, released);
-            continue;
-          }
+          if (giveUp(taken, "reassigned")) continue;
         }
       }
       // CS7.2: a stopped or held task's open PR is still read, so a resume
       // posted there counts.
-      const parked = !!rec.held && !rec.held.ended && !!attempt?.claim,
+      const parked = !!rec.held && !rec.held.ended && !!attempt?.claimSha,
         open =
           (rec.stopped || parked) && attempt
             ? hub.observe(
@@ -1801,7 +1823,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (halt(open?.head)) continue;
       // shortcut: only a claim comment gives way here, so a held pre-IS5
       // lease goes on under its old attempt; release it by hand if one occurs.
-      if (parked && unpark(dest, issue.number, open)) continue;
+      if (parked && unpark(dest, open)) continue;
       if (t.manual) {
         const proof = c.manual[t.id];
         if (proof && t.checked) {
@@ -1876,20 +1898,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // IS7.2: a PR author who left the assignees doesn't get the task back
       // by adoption. The next claim takes the PR's branch instead.
-      const last =
-        found.length === 1 &&
-        claimsOn(hub, repo, {
-          specIssue: issue.number,
-          task: t.id,
-          issue: rec.issue,
-        }).current;
+      const posted = refs.current(t.spec, t.id, rec),
+        last = found.length === 1 && posted.current;
       if (
         found.length &&
         !(last && last.reassigned && same(last.login, found[0].author))
       ) {
         const p = found[0],
-          site = { specIssue: issue.number, task: t.id, issue: rec.issue },
-          posted = claimsOn(hub, repo, site),
           current = posted.current?.released ? undefined : posted.current,
           rival =
             current && !same(current.login, p.author) && `@${current.login}`;
@@ -1927,20 +1942,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
             branch: p.branch,
             head: p.head,
           },
-          ...(current ? { claim: current.id } : {}),
+          ...(current
+            ? {
+                claimSha: current.sha,
+                ...(current.text ? { text: current.text } : {}),
+              }
+            : {}),
         };
         rec.attempt = attempt;
         flush();
         if (current) report.actions.push(`Adopted ${p.url} for ${t.id}`);
       }
       if (!attempt) {
-        const named = branchName(dest, t.spec, t.key ?? t.id, c.login),
-          posted = claimsOn(hub, repo, {
-            specIssue: issue.number,
-            task: t.id,
-            issue: rec.issue,
-          });
-        // IS5: the task's newest claim comment holds it.
+        const named = branchName(dest, t.spec, t.key ?? t.id, c.login);
+        // IS5.3: the task's newest claim ref holds it, else its last release.
         const old = posted.current && {
           ...posted.current,
           same: posted.current.text === taskText(t),
@@ -1952,7 +1967,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
         // A claim whose branch was deleted after its PR merged keeps only its
-        // comment. Its merged PR for the same task text is verified here.
+        // record. Its merged PR for the same task text is verified here.
         // A reopened task's claim may keep its branch, so its PR is read too.
         const merged =
           old && (!existingHead || untick) && !old.released && old.start
@@ -1961,7 +1976,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // A claim whose PR merged before the task's box was unticked made the
         // landing a person reopened. It is spent, so the next claim is fresh,
         // as after a release. A claim with no merged PR is still live.
-        // shortcut: a revision reopen releases only a claim comment, so a
+        // shortcut: a revision reopen releases only a claim ref, so a
         // pre-IS4 lease left behind still asks for an explicit release.
         const spent =
           !!untick &&
@@ -2059,16 +2074,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // A released claim whose branch is gone has nothing to resume, so
         // the task is claimed afresh from the base for its current text.
         let fresh = (!!old?.released || spent) && !existingHead;
-        // A spent claim comment is released first, so the claim below holds.
+        // A spent claim is released first, so the claim below holds.
         if (spent && posted.current && !posted.current.released) {
           authorized();
-          releaseClaim(
-            hub,
-            repo,
-            { specIssue: issue.number, task: t.id, issue: rec.issue },
-            posted.current,
-            "reopened",
-          );
+          letGo(rec, posted.current, "reopened");
         }
         // So is a released claim whose kept branch can't be resumed for the
         // current text. A kept branch with no work past the base moves up to
@@ -2209,14 +2218,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         : controlsAttempt;
       const a = attempt.assignment,
         repository = dest.repository;
+      // IS5.4: the claim holds while its ref points at its claim commit.
       const held = (at: Attempt) =>
-        !!at.claim && holds(hub, repo, at.assignment, at.claim);
-      if (!attempt.leaseSha && !attempt.claim) {
+        refs.holds(t.spec, t.id, generationOf(at.assignment), at.claimSha);
+      if (!attempt.leaseSha && !storedGeneration(attempt)) {
         if (!canWrite || !(controlsAttempt || adopted)) {
           row("claim", driver, "Reconcile the reserved claim.");
           continue;
         }
-        // The claim comment carries the durable attempt ID, so a retry finds
+        // The claim commit carries the durable attempt ID, so a retry finds
         // it. Never adopt a moved branch. An adopted PR's branch is its own.
         const prev = adopted ? null : hub.ref(repository, a.branch);
         // A fresh claim moves a kept branch with no work up to its start.
@@ -2230,15 +2240,23 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         authorized();
-        const won = claimTask(
-          hub,
-          repo,
-          a,
-          c.login,
-          adopted ? undefined : c.session,
-          generationOf(a) - 1,
-          adopted ? attempt.actor : undefined,
-        );
+        // IS5.1, IS5.2: a newer live claim holds the task already. An
+        // adopted PR's claim names its author and no session (IS6.2).
+        const seen = refs.current(t.spec, t.id, rec).current,
+          won =
+            seen && !seen.released && seen.generation > generationOf(a)
+              ? { holder: seen }
+              : refs.claim(t.spec, {
+                  task: a.task,
+                  generation: generationOf(a),
+                  ...(!adopted && c.session ? { session: c.session } : {}),
+                  attempt: a.attempt,
+                  start: a.start,
+                  text: taskText(t),
+                  login: adopted ? attempt.actor! : c.login,
+                  branch: a.branch,
+                  at: now,
+                });
         if ("holder" in won) {
           // IS4.2: another session holds this generation; this one stands down.
           // ES1.3, ES2.5: a winner that started at the same head holds an
@@ -2262,7 +2280,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             sha: a.start,
             force: false,
           });
-        attempt.claim = won.claim.id;
+        attempt.claimSha = won.claim.sha;
+        attempt.text = won.claim.text;
         // IF4.4, CS7.5: the claim after a hold starts a new attempt from the
         // branch head, on the same branch and PR.
         // IS5.6: so does the claim after a `revised` release.
@@ -3464,7 +3483,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             fresh.head === pull.head &&
             verified(fresh) &&
             !fresh.draft &&
-            held(attempt)
+            // IS5.4, §D3: one fresh read of the claim ref before the merge.
+            refs.check(t.spec, t.id, generationOf(a), attempt.claimSha)
           ) {
             hub.merge(dest, fresh);
             report.actions.push(`Requested merge of ${pull.url}`);
@@ -3670,18 +3690,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ? !c.session || c.land === t.id || c.land === "*"
           : owns(c, at) || (at.host === "remote" && !!c.worker))
       ) {
-        let off = !!observed && (!observed.open || !observed.autoMerge);
-        if (!off)
-          try {
-            hub.disarmMerge(armed.id);
-            report.actions.push(`Turned off auto-merge for ${t.id}`);
-            off = true;
-          } catch (e) {
-            if (!(e instanceof GitHubHttpError)) throw e;
-            report.actions.push(
-              `GitHub refused to turn off auto-merge for ${t.id}: ${e.message}`,
-            );
-          }
+        const off =
+          (!!observed && (!observed.open || !observed.autoMerge)) ||
+          disarm(armed.id);
         if (off) {
           delete at.armed;
           flush();
@@ -3850,7 +3861,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // work waits on a person.
   for (const r of removedTasks(
     hub,
-    repo,
+    refs,
     policy,
     plan,
     state,
@@ -3858,7 +3869,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     pullsInto,
   )) {
     if (canWrite)
-      report.actions.push(...settleRemoved(c, state, r, !r.work, flush));
+      report.actions.push(...settleRemoved(c, refs, state, r, !r.work, flush));
     if (r.work) wait(r.task, "conflict", driver, removedNotice(r));
   }
   // BU5: an open spec PR is kept current as a task PR is. It has no worker,
@@ -4006,6 +4017,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
     )
       state.heartbeat = now;
     flush();
+    // IS5.3, IS5.8: a claim ref goes once the saved state records its
+    // generation as released or landed.
+    for (const t of plan.tasks)
+      for (const l of spentRefs(refs.of(t.spec, t.id), state.tasks[t.id]))
+        refs.remove(l);
   }
   report.trackingIssues = trackingIssues(state);
   return report;

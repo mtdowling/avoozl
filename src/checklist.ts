@@ -68,7 +68,7 @@ export function refreshChecklist(
           id,
           title: t.title,
           done: done(t.id),
-          holder: a?.claim || a?.leaseSha ? a.actor : undefined,
+          holder: a?.claimSha || a?.claim || a?.leaseSha ? a.actor : undefined,
           pull: live
             ? pullRef(tracker, live(t.id))
             : (pullRef(

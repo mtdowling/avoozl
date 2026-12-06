@@ -64,6 +64,20 @@ const phase: Shape = {
   owner: "drop",
   next: "drop",
 };
+// IS3.1: a claim commit, or a moved claim or release comment, holds a
+// generation, IDs, a commit and a time.
+export const claimShape: Shape = {
+  task: "id",
+  generation: "number",
+  session: "id",
+  attempt: "id",
+  start: "id",
+  text: "id",
+  login: "login",
+  branch: "id",
+  reason: "id",
+  at: "time",
+};
 export const taskShape: Shape = {
   issue: "number",
   issueIntent: "time",
@@ -121,6 +135,8 @@ export const taskShape: Shape = {
     host: "id",
     leaseSha: "id",
     claim: "number",
+    claimSha: "id",
+    text: "id",
     requested: "time",
     ack: "time",
     run: "id",
@@ -147,7 +163,9 @@ export const taskShape: Shape = {
     reviews: any("time"),
     restart: "time",
   },
-  reassigned: { session: "id", actor: "login", at: "time" },
+  reassigned: { session: "id", actor: "login", at: "time", reason: "id" },
+  released: claimShape,
+
   phase,
   humanMs: "number",
   incidents: any({ since: "time", published: "time" }),
@@ -236,18 +254,6 @@ export const landedShape = without(taskShape, {
     restart: true,
   },
 });
-// IS3.1: a claim or release comment holds a generation, IDs and a commit.
-export const claimShape: Shape = {
-  task: "id",
-  generation: "number",
-  session: "id",
-  attempt: "id",
-  start: "id",
-  text: "id",
-  login: "login",
-  branch: "id",
-  reason: "id",
-};
 export const epicShape: Shape = {
   version: "number",
   epic: "id",

@@ -1,5 +1,11 @@
 import { authorize, owns } from "./identity.ts";
-import { claims, releaseClaim } from "./claims.ts";
+import {
+  attemptClaim,
+  ClaimRefs,
+  released,
+  storedGeneration,
+  type LiveClaim,
+} from "./claims.ts";
 import { type Context } from "./pass.ts";
 import { target } from "./policy.ts";
 import { branchName } from "./branch.ts";
@@ -31,6 +37,9 @@ export function handoff(
   if (mode === "release" && (!state.paused || !c.session))
     throw Error("Pause the epic and specify the releasing session.");
   const refreshed: number[] = [];
+  // IS5.10: one read of the tracker's claim refs.
+  const refs = new ClaimRefs(c.hub, c.repo),
+    drop: LiveClaim[] = [];
   const issues = c.plan.specs.map((spec) => {
     const i = c.hub.trackingIssue(
       c.repo,
@@ -73,22 +82,21 @@ export function handoff(
           branchName(dest, t.spec, t.key ?? t.id, c.login),
         head = c.hub.ref(dest.repository, branch),
         issue = state.tasks[t.id]?.issue;
-      const specIssue = issues.find((i) => i.spec === t.spec)?.number,
-        site = specIssue && { specIssue, task: t.id, issue };
-      let claim = site ? claims(c.hub, c.repo, site).current : undefined;
+      const rec = state.tasks[t.id];
+      let claim = refs.current(t.spec, t.id, rec).current;
+      // IS5.3: a release records the claim on the state, then deletes its ref.
       if (
         mode === "release" &&
-        site &&
-        attempt?.claim &&
+        attempt?.claimSha &&
         owns(c, attempt) &&
-        claim?.id === attempt.claim &&
-        !claim.released
+        claim?.sha === attempt.claimSha
       ) {
-        releaseClaim(c.hub, c.repo, site, claim);
+        rec!.released = released(claim, undefined, c.now);
+        drop.push(...refs.of(t.spec, t.id).filter((l) => l.sha === claim!.sha));
         claim = { ...claim, released: true };
       }
       const active = !!claim && !claim.released,
-        ours = !!claim && !!attempt?.claim && claim.id === attempt.claim;
+        ours = !!claim && !!attempt?.claimSha && claim.sha === attempt.claimSha;
       return {
         task: t.id,
         spec: t.spec,
@@ -116,6 +124,10 @@ export function handoff(
         foreign: !!active && !ours && !state.tasks[t.id]?.finished,
       };
     });
+  if (drop.length) {
+    c.ledger.save(snapshot, state, c.tip, specs);
+    for (const l of drop) refs.remove(l);
+  }
   if (mode === "resume") {
     if (!state.paused) throw Error("The epic is already enabled.");
     if (
@@ -127,13 +139,16 @@ export function handoff(
       throw Error(
         "Verify merged specs, paused labels and foreign claims before resuming.",
       );
-    for (const t of tasks)
-      if (
-        t.claim?.released &&
-        state.tasks[t.task]?.attempt &&
-        !state.tasks[t.task].finished
-      )
-        delete state.tasks[t.task].attempt;
+    for (const t of tasks) {
+      const rec = state.tasks[t.task],
+        at = rec?.attempt;
+      if (!t.claim?.released || !at || rec.finished) continue;
+      // IS5.9: a claim whose ref vanished counts past its generation too.
+      const gen = storedGeneration(at);
+      if (gen > (rec.released?.generation ?? 0))
+        rec.released = released(attemptClaim(at), "vanished", c.now);
+      delete rec.attempt;
+    }
     state.paused = false;
     c.ledger.save(snapshot, state, c.tip, specs);
   }
@@ -141,7 +156,7 @@ export function handoff(
   const pulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
   const removed = removedTasks(
     c.hub,
-    c.repo,
+    refs,
     c.policy,
     c.plan,
     state,
@@ -168,7 +183,7 @@ export function handoff(
     for (const r of removed)
       if (names.length ? names.includes(r.task) : !r.work) {
         actions.push(
-          ...settleRemoved(c, state, r, true, () => {
+          ...settleRemoved(c, refs, state, r, true, () => {
             snap = c.ledger.save(snap, state, c.tip, specs);
           }),
         );
