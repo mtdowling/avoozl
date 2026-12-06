@@ -1191,7 +1191,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !rec.finished &&
         !(rec.released && rec.released.generation >= stored);
       // IS9.5: a claim comment from before IS5.1 gets its claim ref once,
-      // before the check below, so a moved claim keeps its generation.
+      // before the check below, so a moved claim keeps its generation. The
+      // ref records a claim the state already holds, and a retry after a
+      // lost save finds its own commit (IS5.2), so no authorized() read.
       if (live && canWrite && attempt!.claim) {
         const sha = moveClaim(hub, repo, refs, t.spec, attempt!);
         if (sha) {
