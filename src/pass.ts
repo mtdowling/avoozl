@@ -3896,13 +3896,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
           flush();
           if (queued)
             try {
-              hub.dequeue(p.id!);
-              // MQ13.3: a pass that stops before the add back finds this.
+              // MQ13.3: saved before the call, so a pass that stops after
+              // GitHub took the PR out, whatever it heard, adds it back.
               jumped.dequeued = now;
               flush();
+              hub.dequeue(p.id!);
             } catch (e) {
               jumped.state = "failed";
               jumped.detail = answer(e);
+              delete jumped.dequeued;
               flush();
               report.actions.push(
                 `GitHub refused to take ${p.url} out of the ${dest.base} merge queue for a jump: ${jumped.detail}`,
@@ -3918,8 +3920,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
               jumped.state = "refused";
               (state.jumps ??= {})[key] = { login: c.login, refused: now };
             } else jumped.state = "failed";
-            if (queued) addBack(p, jumped);
+            // MQ14.3: GitHub's answer and any refusal are saved before the
+            // add back, so a pass that stops there keeps them.
             flush();
+            if (queued) {
+              addBack(p, jumped);
+              flush();
+            }
             report.actions.push(
               `GitHub refused to jump ${p.url} to the front of the ${dest.base} merge queue: ${jumped.detail}`,
             );
@@ -3974,6 +3981,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
               url: pull.url,
               ...(pull.id ? { id: pull.id } : {}),
             };
+            flush();
+          }
+          // MQ13.3: a jump a stopped pass left unsettled needs no add back
+          // once the PR shows in the queue, so a later removal stays GitHub's.
+          const unsettled = at.jump?.head === pull.head ? at.jump : undefined;
+          if (canWrite && unsettled) {
+            delete unsettled.dequeued;
             flush();
           }
           // MQ15.2: while the PR is in the queue, its row names its jump.

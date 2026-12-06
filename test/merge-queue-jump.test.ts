@@ -591,11 +591,20 @@ test("MQ12.4, MQ13.3, MQ13.4: a pass stopped by a rate limit after the jump's de
     const sent = hub.queueAdds.length;
     runPass(c, false);
     assert.equal(hub.queueAdds.length, sent, at);
-    const r = row(runPass(c, true));
+    const next = runPass(c, true),
+      r = row(next);
     assert.equal(r.phase.kind, "landing", at);
+    // GitHub's answer, when it came, is kept.
     assert.match(
       r.phase.next,
-      /the pass stopped before GitHub answered\. Avoozl added it back/,
+      at === "jump"
+        ? /the pass stopped before GitHub answered\. Avoozl added it back/
+        : /GraphQL: Jump not allowed\. Avoozl added it back/,
+    );
+    assert.ok(
+      next.actions.includes(
+        `Added ${pull("design").url} back to the main merge queue after its jump`,
+      ),
     );
     assert.equal(hub.queueAdds.at(-1), "PR_design head-design add", at);
     const adds = hub.queueAdds.length;
@@ -606,6 +615,137 @@ test("MQ12.4, MQ13.3, MQ13.4: a pass stopped by a rate limit after the jump's de
   }
 });
 
+test("MQ14.2, MQ14.3: a permission refusal is saved before the add back, so a rate limit there leaves no later jump in the repository", () => {
+  const { c, hub, pr } = twoPRs();
+  hub.permission = "WRITE";
+  queueOf(hub);
+  // An accepted jump lets a WRITE login jump a queued PR.
+  runPass(c, true);
+  pr("generate").head = "g2";
+  pr("generate").queue = { position: 3, state: "QUEUED" };
+  pr("fixtures").head = "f2";
+  pr("fixtures").queue = { position: 4, state: "QUEUED" };
+  hub.queueAnswers = [
+    new GitHubHttpError(422, "GraphQL: permission denied"),
+    new RateLimited(Date.parse(c.now) + 60000),
+  ];
+  assert.throws(() => runPass(c, true), RateLimited);
+  const saved = c.ledger.read().state;
+  assert.equal(saved.jumps?.[slug]?.refused, c.now);
+  assert.equal(saved.tasks.generate.attempt?.jump?.state, "refused");
+  const r = runPass(c, true);
+  assert.deepEqual(hub.dequeues, ["PR_generate"]);
+  assert.equal(hub.queueAdds.at(-1), "PR_generate g2 add");
+  assert.match(row(r, "generate").phase.next, /GraphQL: permission denied/);
+  assert.ok(r.waits.some((w) => w.task === `queue jumps in ${slug}`));
+});
+
+test("MQ13.3: a next-pass add back GitHub refuses leaves the PR for a person", () => {
+  const { c, hub } = jumpBase(
+    { queue: { position: 3, state: "QUEUED" } },
+    { spec: tagged },
+  );
+  queueOf(hub);
+  hub.queueAnswers = [
+    new RateLimited(Date.parse(c.now) + 60000),
+    new GitHubHttpError(422, "GraphQL: Queue is locked"),
+  ];
+  assert.throws(() => runPass(c, true), RateLimited);
+  for (let i = 0; i < 2; i++) {
+    const r = row(runPass(c, true));
+    assert.equal(r.phase.kind, "human-merge");
+    assert.match(
+      r.phase.next,
+      /It refused to add it back: GraphQL: Queue is locked\./,
+    );
+  }
+  assert.equal(hub.queueAdds.length, 2);
+  assert.deepEqual(hub.removalReads, []);
+});
+
+test("MQ13.3: a pass that doesn't control the attempt makes no next-pass add back", () => {
+  const { c, hub } = jumpBase(
+    { queue: { position: 3, state: "QUEUED" } },
+    { spec: tagged },
+  );
+  queueOf(hub);
+  hub.queueAnswers = [new RateLimited(Date.parse(c.now) + 60000)];
+  assert.throws(() => runPass(c, true), RateLimited);
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  state.tasks.design.attempt!.host = "remote";
+  c.ledger.save(snap, state, "base");
+  runPass(c, true);
+  assert.deepEqual(hub.queueAdds, [jumped()]);
+});
+
+test("MQ13.3: a dequeue that took but answered with a network error leads the next pass to add the PR back", () => {
+  const { c, hub, pr } = jumpBase(
+    { queue: { position: 3, state: "QUEUED" } },
+    { spec: tagged },
+  );
+  queueOf(hub);
+  hub.removals.set(11, { reason: "dequeued by driver", at: c.now });
+  hub.dequeue = () => {
+    pr.queue = null;
+    throw Error("socket hang up");
+  };
+  const first = row(runPass(c, true));
+  assert.equal(first.phase.kind, "configuration");
+  assert.match(first.phase.next, /socket hang up/);
+  const r = row(runPass(c, true));
+  assert.equal(r.phase.kind, "landing");
+  assert.deepEqual(hub.queueAdds, ["PR_design head-design add"]);
+  assert.deepEqual(hub.removalReads, []);
+});
+
+// GitHub removes design's PR for failed checks, and the next row says so.
+function removedByGitHub(
+  c: ReturnType<typeof jumpBase>["c"],
+  hub: ReturnType<typeof jumpBase>["hub"],
+  pr: PullFact,
+) {
+  pr.queue = null;
+  hub.removals.set(11, { reason: "failed checks", at: atMinute(5) });
+  const r = row(runPass(c, true));
+  assert.equal(r.phase.kind, "human-merge");
+  assert.match(r.phase.next, /GitHub removed .*: failed checks/);
+}
+
+test("MQ13.4: a stopped jump whose PR stayed queued leaves a later GitHub removal as GitHub's, with no add back", () => {
+  const { c, hub, pr } = jumpBase(
+    { queue: { position: 3, state: "QUEUED" } },
+    { spec: tagged },
+  );
+  queueOf(hub);
+  const dequeue = hub.dequeue.bind(hub);
+  hub.dequeue = () => {
+    throw new RateLimited(Date.parse(c.now) + 60000);
+  };
+  assert.throws(() => runPass(c, true), RateLimited);
+  hub.dequeue = dequeue;
+  // A read-only pass saves nothing.
+  runPass(c, false);
+  assert.ok(c.ledger.read().state.tasks.design.attempt?.jump?.dequeued);
+  assert.equal(row(runPass(c, true)).phase.kind, "merge-queue");
+  assert.equal(
+    c.ledger.read().state.tasks.design.attempt?.jump?.dequeued,
+    undefined,
+  );
+  removedByGitHub(c, hub, pr);
+  assert.deepEqual(hub.queueAdds, []);
+});
+
+test("MQ12.4: a rate limit at the jump of a PR out of the queue gives MQ3's add on the next pass, with no second jump", () => {
+  const { c, hub } = jumpBase({}, { spec: tagged });
+  queueOf(hub);
+  hub.queueAnswers = [new RateLimited(Date.parse(c.now) + 60000)];
+  assert.throws(() => runPass(c, true), RateLimited);
+  runPass(c, true);
+  assert.deepEqual(hub.queueAdds, [jumped()]);
+  assert.equal(puts(hub).length, 1);
+});
+
 test("MQ6.4, MQ13.4: a queued PR GitHub removes after an accepted jump shows the removal and isn't added back", () => {
   const { c, hub, pr } = jumpBase(
     { queue: { position: 3, state: "QUEUED" } },
@@ -613,11 +753,7 @@ test("MQ6.4, MQ13.4: a queued PR GitHub removes after an accepted jump shows the
   );
   queueOf(hub);
   runPass(c, true);
-  pr.queue = null;
-  hub.removals.set(11, { reason: "failed checks", at: atMinute(5) });
-  const r = row(runPass(c, true));
-  assert.equal(r.phase.kind, "human-merge");
-  assert.match(r.phase.next, /GitHub removed .*: failed checks/);
+  removedByGitHub(c, hub, pr);
   assert.deepEqual(hub.queueAdds, [jumped()]);
 });
 
