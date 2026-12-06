@@ -771,8 +771,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         from = fact?.dest,
         lenses = (from?.lenses ?? []).map(lensCheck),
         quiet = (r?: TaskState) =>
-          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length;
-      if (!p?.open || !from) return;
+          !r?.stopped && !(r?.held && !r.held.ended) && !r?.steers?.length,
+        // ES2.4: one level deep. A prerequisite claimed early has its PR on
+        // another task's branch, and its `base-update` row would pass the
+        // row check below. Once that PR moves to the base, the record ends.
+        stacked = !!state.tasks[id]?.attempt?.assignment.early;
+      if (!p?.open || !from || stacked) return;
       // ES2.1-ES2.3: a merged PR still shows `checks` while its landing
       // waits on CI. The allowed rows below come only for a held claim,
       // past its manual, paused, stopped, failed-check and steering checks.
