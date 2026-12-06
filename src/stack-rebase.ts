@@ -154,6 +154,8 @@ export interface StackRebase {
   branches: StackBranch[];
   /** Whether the bottom misses the base head, so it rebases onto it first. */
   bottom: boolean;
+  /** SK6.5: the commit the bottom's own commits start after, when its base changed. */
+  from?: string;
   /** The environment `git` and `gh stack` run with, holding the pass's login. */
   env?: NodeJS.ProcessEnv;
 }
@@ -245,7 +247,15 @@ export function rebaseStack(
       must("git", "branch", "--quiet", b.branch, tracking(b.branch));
     const bottom = s.branches[0].branch;
     must("git", "checkout", "--quiet", bottom);
-    if (s.bottom && step("git", "rebase", "--quiet", s.baseHead).status)
+    if (
+      s.bottom &&
+      step(
+        "git",
+        "rebase",
+        "--quiet",
+        ...(s.from ? ["--onto", s.baseHead, s.from] : [s.baseHead]),
+      ).status
+    )
       return conflict(["git", "rebase", "--abort"]);
     must(
       "gh",

@@ -275,3 +275,28 @@ test("SK4.2, SK4.3: the installed gh stack rebases the stack and the pass pushes
   assert.ok("pushed" in got, JSON.stringify(got));
   assert.ok(r.contains(one, r.head("two")));
 });
+
+test("SK6.5: a PR moved onto the base after a hold rebases only its own commits onto it", (t) => {
+  const r = repository(t),
+    s = r.read(),
+    [one, two] = s.branches,
+    calls: string[] = [];
+  const got = rebaseStack(
+    { ...s, bottom: true, from: one.head, branches: [two] },
+    fakeStack(calls),
+  );
+  assert.ok("pushed" in got, JSON.stringify(got));
+  assert.deepEqual(
+    got.pushed.map((p) => p.branch),
+    ["two"],
+  );
+  assert.ok(
+    calls.some((x) =>
+      x.endsWith(`git rebase --quiet --onto ${s.baseHead} ${one.head}`),
+    ),
+  );
+  // two keeps its own commit on main, without one's.
+  assert.ok(r.contains(s.baseHead, r.head("two")));
+  assert.ok(!r.contains(one.head, r.head("two")));
+  assert.equal(r.head("one"), one.head);
+});

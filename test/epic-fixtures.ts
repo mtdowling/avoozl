@@ -6,6 +6,9 @@ import { join } from "node:path";
 import {
   GitHub,
   GitHubHttpError,
+  type CheckRunRead,
+  type JobRead,
+  type WorkflowRunRead,
   type MergeAsync,
   type PullFact,
   type QueueEntry,
@@ -382,7 +385,15 @@ export class Forge extends GitHub {
       ]);
       return null as T;
     }
-    if (/\/stacks(\/\d+\/add)?$/.test(endpoint)) {
+    // SK6.5, SK7.7: each base change and review request.
+    if (
+      /\/pulls\/\d+(\/requested_reviewers)?$/.test(endpoint) &&
+      method !== "GET"
+    ) {
+      this.pullEdits.push(`${method} ${endpoint} ${JSON.stringify(input)}`);
+      return {} as T;
+    }
+    if (/\/stacks(\/\d+\/(add|unstack))?$/.test(endpoint)) {
       this.stackCalls.push(
         `${method} ${endpoint}${input ? ` ${JSON.stringify(input)}` : ""}`,
       );
@@ -435,8 +446,34 @@ export class Forge extends GitHub {
   rules: { type: string }[] = [];
   /** SK1.1: the HTTP status GitHub answers the stacks list with, if not 200. */
   stacksError = 0;
-  /** SK1.2, SK3.4: each stacks list read and stack write, as `<method> <endpoint> <body>`. */
+  /** SK1.2, SK3.4, SK6.4: each stacks list read and stack write, as `<method> <endpoint> <body>`. */
   stackCalls: string[] = [];
+  /** SK6.5, SK7.7: each PR edit and review request, as `<method> <endpoint> <body>`. */
+  pullEdits: string[] = [];
+  /** SK7.4, SK7.7: each PR's newest force push, by number. */
+  forcePushes = new Map<number, { before: string; after: string }>();
+  forcePushReads: number[] = [];
+  /** A slow check's diagnosis reads, by commit or run, and each read made. */
+  checkRunReads = new Map<string, CheckRunRead[]>();
+  workflowRunReads = new Map<string, WorkflowRunRead[]>();
+  jobReads = new Map<number, JobRead[]>();
+  delayReads: string[] = [];
+  override commitCheckRuns(_repo: string, sha: string) {
+    this.delayReads.push(`check-runs ${sha}`);
+    return structuredClone(this.checkRunReads.get(sha) ?? []);
+  }
+  override workflowRuns(_repo: string, sha: string) {
+    this.delayReads.push(`runs ${sha}`);
+    return structuredClone(this.workflowRunReads.get(sha) ?? []);
+  }
+  override runJobs(_repo: string, id: number) {
+    this.delayReads.push(`jobs ${id}`);
+    return structuredClone(this.jobReads.get(id) ?? []);
+  }
+  override forcePushed(_repo: string, number: number) {
+    this.forcePushReads.push(number);
+    return this.forcePushes.get(number) ?? null;
+  }
   override list<T>(endpoint: string): T[] {
     if (endpoint.includes("/rules/branches/"))
       return structuredClone(this.rules) as T[];
@@ -518,8 +555,11 @@ export class Forge extends GitHub {
   unrelated = new Set<string>();
   /** Commits with work of their own: no other commit contains them. */
   ahead = new Set<string>();
+  /** `<ancestor>..<tip>` pairs where a rewrite left `ancestor` out of `tip`. */
+  rewritten = new Set<string>();
   override compare(_repo: string, ancestor: string, tip: string) {
     return (
+      !this.rewritten.has(`${ancestor}..${tip}`) &&
       !this.unrelated.has(tip) &&
       (ancestor === tip || !this.ahead.has(ancestor))
     );

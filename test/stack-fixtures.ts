@@ -13,9 +13,8 @@ import {
 } from "./epic-fixtures.ts";
 import { GateForge } from "./gate-fixtures.ts";
 
-// SK1-SK3, §D8: `design` has PR #11 open, and `generate` and `fixtures`
-// wait on it alone. The squash destination blocks force pushes, GitHub
-// answers the stacks list, and gh stack is installed.
+// SK1-SK3, §D8: the squash destination blocks force pushes, GitHub answers
+// the stacks list, and gh stack is installed.
 export const sdk = { ...settings.repositories.sdk, method: "squash" },
   squash = (repo = {}) =>
     policy({
@@ -53,6 +52,18 @@ export function stackable(c: Context, hub: Forge) {
   c.stackTool = () => (tool.asked++, tool.installed);
   return tool;
 }
+
+/** A spec in the sdk repository with task lines `lines`. */
+export const chains = (lines: string[]) => ({
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: {
+    "mapping.md": ["---", "repo: sdk", "---", "# Mapping", "## Tasks"]
+      .concat(lines)
+      .join("\n"),
+  },
+});
 
 /**
  * SK3: generate is claimed on design's PR #11, and its PR #12 targets
