@@ -2555,12 +2555,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // SK5.4: in a stack merge, the squash commit of the PR below is this
       // squash commit's first parent, and holding that PR's head holds it.
-      const beneath = a.stack && rowReads.get(a.stack.task)?.pull;
+      // A PR below verified on an earlier pass reads no PR, so its receipt
+      // gives its squash commit and head.
+      const read = a.stack && rowReads.get(a.stack.task)?.pull,
+        beneath = read ?? (a.stack && done.get(a.stack.task));
       if (
         pull?.merged &&
         !pull.incorporated &&
-        beneath?.merged &&
-        beneath.commit &&
+        beneath?.commit &&
         pull.baseHead === beneath.commit &&
         hub.compare(repository, beneath.head, pull.head)
       )
@@ -2580,9 +2582,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
             policy.runner,
             attempt.armed?.head ??
               attempt.enqueue?.head ??
-              // shortcut: only the PR a stack merge named records its head, so
-              // a queue verifies the PRs below it only after a request of their own.
-              attempt.stackMerge?.head,
+              // SK5.4: a stack merge records the heads of every PR it lands
+              // on the attempt of the PR it named.
+              (plan.tasks.some((o) =>
+                state.tasks[o.id]?.attempt?.stackMerge?.heads.includes(
+                  pull!.head,
+                ),
+              )
+                ? pull.head
+                : undefined),
           ),
           proof = verdict.proof;
         // MQ7.4: the proof names the queue's enqueuer as the merger.

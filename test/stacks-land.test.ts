@@ -279,6 +279,67 @@ test("SK5.3, SK5.4: a merged stack shows in the PR reads, and two squash commits
   assert.equal(tasks.generate!.finished!.commit, "squash-generate");
 });
 
+const merge = (p: PullFact, commit: string, over: Partial<PullFact> = {}) =>
+  Object.assign(p, {
+    merged: p.created,
+    open: false,
+    contained: true,
+    commit,
+    merger: { login: "driver", type: "User" },
+    ...over,
+  });
+
+test("SK5.4: on a queue base, every PR the stack merge lands verifies, the bottom included", () => {
+  const { c, hub, design, pr } = stack();
+  hub.queues.set("main", {
+    merge_method: "SQUASH",
+    grouping_strategy: "ALLGREEN",
+  } as never);
+  runPass(c, true);
+  assert.equal(puts(hub).length, 1);
+  // The queue's merge commits pass the destination's checks.
+  for (const sha of ["squash-design", "squash-generate"])
+    hub.pushed.set(sha, { failed: [], missing: [] });
+  merge(design, "squash-design");
+  merge(pr, "squash-generate", {
+    base: "main",
+    baseHead: "squash-design",
+    incorporated: false,
+    behind: true,
+  });
+  const r = runPass(c, true);
+  assert.equal(
+    row(r, "design").phase.kind,
+    "done",
+    row(r, "design").phase.next,
+  );
+  assert.equal(row(r, "generate").phase.kind, "done");
+});
+
+test("SK5.4: a PR below read merged one pass before the PR above still vouches for its squash", () => {
+  const { c, design, pr } = stack();
+  runPass(c, true);
+  merge(design, "squash-design");
+  const first = runPass(c, true);
+  assert.equal(row(first, "design").phase.kind, "done");
+  merge(pr, "squash-generate", {
+    base: "main",
+    baseHead: "squash-design",
+    incorporated: false,
+    behind: true,
+  });
+  const r = runPass(c, true);
+  assert.equal(
+    row(r, "generate").phase.kind,
+    "done",
+    row(r, "generate").phase.next,
+  );
+  assert.equal(
+    c.ledger.read().state.tasks.generate!.finished!.commit,
+    "squash-generate",
+  );
+});
+
 for (const [why, over, below] of [
   ["whose first parent is no squash of the PR below", { baseHead: "x" }, {}],
   // design landed a fix that generate's head never took in.
