@@ -51,9 +51,14 @@ class Boards extends Forge {
     };
     if (endpoint !== "graphql" || !/project/i.test(body?.query ?? ""))
       return super.api(endpoint, method, input);
-    const op = /(copyProjectV2|updateProjectV2|EpicBoard|BoardVisibility)/.exec(
+    const matched =
+      /(copyProjectV2|updateProjectV2\(|EpicBoard|BoardVisibility)/.exec(
         body.query,
-      )![1],
+      );
+    // Item sync's reads are tested in projects-sync.test.ts: here no board
+    // has its fields, so sync writes nothing.
+    if (!matched) return { data: { owner: { projectV2: null } } } as T;
+    const op = matched[1].replace("(", ""),
       v = body.variables;
     this.calls.push([op, v]);
     if (this.failing?.[0] === op) {
