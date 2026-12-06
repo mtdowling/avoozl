@@ -37,6 +37,7 @@ import {
   type GitHub,
   type Issue,
   type PullFact,
+  type QueueEntry,
   type QueueRule,
   type RepairSource,
 } from "./github.ts";
@@ -273,11 +274,19 @@ function verifiedBy({
 }
 function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
   const key = `${d.repository}:${d.base}`.toLowerCase();
-  if (!cache.has(key))
+  if (!cache.has(key)) {
+    // MQ4.1: a queue base's rules cover it in place of GP7.1's strict checks.
+    // A rule MQ1.3 refuses keeps GP7.1, and the landing's policy row holds it.
+    const gate = hub.gateRule(d.repository, d.base),
+      queue = gate && hub.queueRule(d.repository, d.base);
     cache.set(
       key,
-      hub.gated(d.repository, d.base) && hub.strictBase(d.repository, d.base),
+      !!gate &&
+        (queue && !queueMismatch(queue, d)
+          ? hub.queueBypassFree(d.repository, d.base)
+          : gate === "strict" && hub.strictBase(d.repository, d.base)),
     );
+  }
   return cache.get(key)!;
 }
 // GP2.6: the destination a spec or progress PR lands under. Lenses review
@@ -352,6 +361,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (!queues.has(key))
         queues.set(key, hub.queueRule(d.repository, d.base));
       return queues.get(key);
+    },
+    // MQ3.6, §D7: each queue base's entries, read once a pass.
+    entries = new Map<string, Map<number, QueueEntry>>(),
+    entryOf = (d: Pick<Destination, "repository" | "base">, n: number) => {
+      const key = `${d.repository}:${d.base}`.toLowerCase();
+      if (!entries.has(key))
+        entries.set(key, hub.queueEntries(d.repository, d.base));
+      return entries.get(key)!.get(n) ?? null;
     },
     // MQ1.3: the setting a queue rule Avoozl can't land through differs on.
     refusedBy = (d: Destination) => {
@@ -2706,7 +2723,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             a.start,
             pull,
             policy.runner,
-            attempt.armed?.head ?? attempt.merging,
+            attempt.armed?.head ?? attempt.enqueue?.head,
           ),
           proof = verdict.proof;
         if (!proof || !signed(pull)) {
@@ -3465,6 +3482,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        // MQ3.4: GitHub's failure shows on the row, and its state comment
+        // keeps it within an ID's 200 characters.
+        const said = (message?: string) =>
+          message
+            ?.replace(/\p{Cc}+/gu, " ")
+            .trim()
+            .slice(0, 200) || undefined;
+        const queueFailed = (message?: string) =>
+          `GitHub didn't add ${pull.url} at ${pull.head} to the ${dest.base} merge queue${message ? `: ${message}` : ""}. Add it with Merge when ready, or push a new head.`;
+        // MQ3.6: a PR in its base's merge queue, whoever added it, lands.
+        const queueBase = queueOf(dest),
+          inQueue = queueBase
+            ? pull.queue !== undefined
+              ? pull.queue
+              : entryOf(dest, pull.number)
+            : null;
+        if (inQueue) {
+          keep = true;
+          row(
+            "merge-queue",
+            driver,
+            `${pull.url} is at position ${inQueue.position} in the ${dest.base} merge queue, ${inQueue.state}. Verify the merged commit on the destination.`,
+            pull.head,
+          );
+          continue;
+        }
         if (!landable) {
           row(
             "human-merge",
@@ -3475,7 +3518,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         if (canWrite && lands) {
-          if (!hub.strictBase(repository, dest.base)) {
+          // MQ3.2: the queue tests each head on top of the base, so a queue
+          // base needs no strict rule.
+          if (!queueBase && !hub.strictBase(repository, dest.base)) {
             row(
               "configuration",
               driver,
@@ -3491,6 +3536,44 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           hold(line, pull.url);
+          // MQ3.3, MQ3.4: one queue request per head, whose result the next
+          // pass reads once while it is pending.
+          const sent =
+            queueBase && at.enqueue?.head === pull.head
+              ? at.enqueue
+              : undefined;
+          if (sent) {
+            if (sent.state === "pending" && sent.uuid) {
+              // SK5.3: GitHub keeps a result 24 hours; the PR's state, read
+              // above, says the rest.
+              const result = hub.enqueueResult(dest, pull.number, sent.uuid);
+              sent.state = result?.status ?? "expired";
+              const detail = said(result?.details.message);
+              if (detail) sent.detail = detail;
+              flush();
+            }
+            if (sent.state === "failed") {
+              row(
+                "human-merge",
+                attempt.actor || driver,
+                queueFailed(sent.detail),
+                pull.head,
+              );
+              continue;
+            }
+            // MQ3.4: `enqueued` is no landing; the merge commit is.
+            row(
+              "landing",
+              driver,
+              sent.state === "pending"
+                ? `GitHub is adding ${pull.url} to the ${dest.base} merge queue.`
+                : sent.state === "enqueued"
+                  ? `GitHub added ${pull.url} to the ${dest.base} merge queue; verify the merged commit on the destination.`
+                  : "Verify the merged commit on the destination.",
+              pull.head,
+            );
+            continue;
+          }
           // BU6: GitHub is already merging the head this pass checked.
           if (at.armed?.head === pull.head && pull.autoMerge) {
             keep = true;
@@ -3518,7 +3601,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
             // shortcut: GitHub refuses auto-merge on a PR it could merge now,
             // so a head whose gate is already green gets the SHA-pinned merge,
             // which the same rules hold. Drop it if GitHub arms clean PRs.
-            if (on || !/clean status/i.test(refusal)) {
+            // MQ3.1: a repository that allows no auto-merge gets MQ3.2's
+            // request on a queue base.
+            if (
+              on ||
+              !(
+                /clean status/i.test(refusal) ||
+                (queueBase && /auto merge is not allowed/i.test(refusal))
+              )
+            ) {
               keep = on;
               row(
                 "landing",
@@ -3540,10 +3631,36 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !fresh.draft &&
             held(attempt)
           ) {
-            attempt.merging = fresh.head;
-            flush();
-            hub.merge(dest, fresh);
-            report.actions.push(`Requested merge of ${pull.url}`);
+            if (queueBase) {
+              // MQ3.2: the queue merges by its own rule, so the request names
+              // only the head this pass checked.
+              const answer = hub.enqueue(dest, fresh);
+              at.enqueue = {
+                head: fresh.head,
+                at: now,
+                ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
+                state: answer.status,
+                ...(said(answer.details.message)
+                  ? { detail: said(answer.details.message) }
+                  : {}),
+              };
+              flush();
+              report.actions.push(
+                `Asked GitHub to add ${pull.url} to the merge queue`,
+              );
+              if (answer.status === "failed") {
+                row(
+                  "human-merge",
+                  attempt.actor || driver,
+                  queueFailed(at.enqueue.detail),
+                  pull.head,
+                );
+                continue;
+              }
+            } else {
+              hub.merge(dest, fresh);
+              report.actions.push(`Requested merge of ${pull.url}`);
+            }
           }
         }
         row(

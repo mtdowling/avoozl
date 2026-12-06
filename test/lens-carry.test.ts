@@ -4,14 +4,17 @@ import { GitHub } from "../src/github.ts";
 import { fromRow } from "../src/gate.ts";
 import { runPass } from "../src/pass.ts";
 import { reviewText } from "../src/review.ts";
+import { verifyLanding } from "../src/integration.ts";
 import { policy } from "../src/policy.ts";
 import {
   slug,
+  now,
   settings,
   setup,
   pull,
   branch,
   designRow,
+  Forge,
 } from "./epic-fixtures.ts";
 
 // BU10: an approval carries to a head that only merged the base cleanly.
@@ -353,4 +356,68 @@ test("a carried lens leaves the new head's required checks to run, and the gate 
   assert.equal(row.phase.kind, "checks");
   assert.match(row.phase.next, /Waiting for test/);
   assert.equal(fromRow(row)[0], "pending");
+});
+
+// BU10.6: an approved head behind its base, squash-merged, verifies by its
+// lens verdict when the squash holds the same change.
+function squashed(landed: unknown) {
+  const hub = new Forge();
+  hub.pushed.set("landed", { failed: [], missing: [lensCheck] });
+  const answers: Record<string, unknown> = {
+    "b2...head-design": compare([
+      ["c1", 1],
+      ["c2", 1],
+    ]),
+    "b2...landed": landed,
+  };
+  hub.api = <T>(endpoint: string) => {
+    const key = endpoint.split("/compare/")[1];
+    assert.ok(key in answers, endpoint);
+    return structuredClone(answers[key]) as T;
+  };
+  return verifyLanding(
+    hub,
+    {
+      ...settings.repositories.sdk,
+      method: "squash",
+      checks: [],
+      lenses: ["correctness"],
+    },
+    "start",
+    pull("design", {
+      merged: now,
+      commit: "landed",
+      contained: true,
+      open: false,
+      incorporated: false,
+      baseHead: "b2",
+      checkEvidence: [{ name: lensCheck, head: "head-design", at: now }],
+    }),
+  );
+}
+
+test("a lens approval on a head behind its base counts for its squash commit, naming the reviewed head", () => {
+  const v = squashed(compare([["landed", 1]], "@@ -7,2 +7,11 @@ x\n a\n+b"));
+  assert.ok(v.proof, v.reason);
+  assert.deepEqual(
+    v.proof.checkEvidence?.map((e) => [e.name, e.head]),
+    [[lensCheck, "head-design"]],
+  );
+});
+
+test("a squash commit with a different change, or a landing of several commits, carries no lens approval", () => {
+  const ask = /Run `avoozl\/lens\/correctness` on the landed commit landed/;
+  assert.match(
+    squashed(compare([["landed", 1]], "@@ -1,2 +1,11 @@ x\n a\n+c")).reason!,
+    ask,
+  );
+  assert.match(
+    squashed(
+      compare([
+        ["r1", 1],
+        ["landed", 1],
+      ]),
+    ).reason!,
+    ask,
+  );
 });

@@ -54,8 +54,8 @@ function queue(
   const hub = new Forge();
   hub.queues.set("main", allGreen);
   // MQ4.1: the queue base requires the gate with no strict rule.
-  (hub as GitHub).gated = (_repo: string, _base: string, strict = true) =>
-    gate && !strict;
+  hub.gated = () => false;
+  hub.gateRule = () => gate && "loose";
   hub.checks = ((d: Destination, head: string) => {
     const names = requiredChecks(d),
       ok = passed[head] ?? [],
@@ -264,25 +264,6 @@ test("MQ7.4: the GitHub layer reads the newest enqueuer with one GraphQL call", 
   ]);
 });
 
-test("MQ4.1: the GitHub layer finds the App's gate on a queue base without a strict rule", () => {
-  const h = new GitHub();
-  h.optional = <T>() => ({ value: "77" }) as T;
-  h.list = <T>() =>
-    [
-      {
-        type: "required_status_checks",
-        parameters: {
-          strict_required_status_checks_policy: false,
-          required_status_checks: [
-            { context: "avoozl/gate", integration_id: 77 },
-          ],
-        },
-      },
-    ] as T[];
-  assert.equal(h.gated(slug, "main"), false);
-  assert.equal(h.gated(slug, "main", false), true);
-});
-
 // MQ7.1: the pass records the head it armed and verifies the queue's merge.
 const squash = policy({
   ...settings,
@@ -319,21 +300,29 @@ test("MQ7.1, MQ7.2: the pass verifies a queue merge of the head it armed, after 
   assert.equal(stored?.queued, "G1");
 });
 
-test("MQ7.1: the pass records the head it asks GitHub to merge, and verifies the merge of that head", () => {
+test("MQ7.1: the pass verifies a queue merge of the head it asked GitHub to add to the queue", () => {
   const { c, hub } = setup();
   c.policy = squash;
+  hub.strictBase = () => false;
   hub.queues.set("main", allGreen);
+  hub.asyncResults.set("uuid-1", { status: "enqueued", details: {} });
   runPass(c, true);
-  hub.pulls.set(branch("design"), pull("design"));
+  const pr = pull("design");
+  hub.pulls.set(branch("design"), pr);
   runPass(c, true);
   const attempt = () => c.ledger.read().state.tasks.design.attempt;
-  assert.equal(attempt()?.merging, "head-design");
-  hub.pushed.set("landed-head-design", { failed: [], missing: [] });
+  assert.equal(attempt()?.enqueue?.head, "head-design");
+  assert.equal(attempt()?.armed, undefined);
+  Object.assign(pr, {
+    merged: now,
+    commit: "G1",
+    contained: true,
+    open: false,
+    merger: bot,
+  });
+  hub.pushed.set("G1", { failed: [], missing: [] });
   assert.equal(runPass(c, true).rows[0].phase.kind, "done");
-  assert.equal(
-    c.ledger.read().state.tasks.design.finished?.queued,
-    "landed-head-design",
-  );
+  assert.equal(c.ledger.read().state.tasks.design.finished?.queued, "G1");
 });
 
 test("MQ7.5: on landing: human, two PRs from one queue merge each land", () => {

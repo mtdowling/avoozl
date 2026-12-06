@@ -441,6 +441,11 @@ test("MQ2.1: a held PR into a queue base gives way to the next claim with no upd
   // MQ7.1: a queue merge verifies by the checks on its merge commit.
   f.hub.pushed.set("landed-head-cache-build", { failed: [], missing: [] });
   const updates = endBehind(f);
+  // MQ3.2: the pass added cache-build to the queue, and the queue merges it.
+  f.hub.merge(
+    f.c.policy.repositories.sdk,
+    f.hub.pulls.get("avoozl/cache/cache-build")!,
+  );
   runPass(f.c, true);
   assert.deepEqual(updates, []);
   assert.equal(f.released().length, 1);

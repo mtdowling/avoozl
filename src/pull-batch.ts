@@ -12,6 +12,7 @@ export const OPEN_PULLS = `query($owner: String!, $name: String!, $after: String
       nodes {
         id number title url body isDraft createdAt mergeable
         autoMergeRequest { enabledAt }
+        mergeQueueEntry { position state }
         headRefName headRefOid headRepository { nameWithOwner }
         baseRefName baseRepository { nameWithOwner }
         author { __typename login }
@@ -58,6 +59,7 @@ export interface PullNode {
   createdAt: string;
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   autoMergeRequest: { enabledAt: string | null } | null;
+  mergeQueueEntry: { position: number; state: string } | null;
   headRefName: string;
   headRefOid: string;
   headRepository: { nameWithOwner: string } | null;
@@ -187,6 +189,7 @@ export function restAnswers(
     body: n.body,
     node_id: n.id,
     auto_merge: n.autoMergeRequest,
+    merge_queue_entry: n.mergeQueueEntry,
   }));
   out.push(...pages(`${path}/pulls?state=open`, pulls));
   for (const base of new Set(pulls.map((p) => p.base.ref)))
