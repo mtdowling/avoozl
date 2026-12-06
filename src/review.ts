@@ -8,6 +8,7 @@ interface OpenPull {
   html_url: string;
   head: { ref: string; sha: string; repo: { full_name: string } | null };
   base: { ref: string; repo: { full_name: string } };
+  stack?: { base: { ref: string } } | null;
 }
 export type LensOutcome =
   | { start: true }
@@ -40,18 +41,27 @@ function taskPull(
     const d = target(p, task, key);
     if (!d.lenses?.includes(lens)) continue;
     configured = true;
-    const pull = hub
-      .list<OpenPull>(
-        `repos/${d.repository}/pulls?state=open&base=${encodeURIComponent(d.base)}`,
-      )
-      .find(
-        (pr) =>
-          pr.head.sha === head &&
-          claims(pr.head.ref, task) &&
-          same(pr.head.repo?.full_name, d.repository) &&
-          pr.base.ref === d.base &&
-          same(pr.base.repo.full_name, d.repository),
-      );
+    const ours = (pr: OpenPull) =>
+        pr.head.sha === head &&
+        claims(pr.head.ref, task) &&
+        same(pr.head.repo?.full_name, d.repository) &&
+        same(pr.base.repo.full_name, d.repository),
+      pull =
+        hub
+          .list<OpenPull>(
+            `repos/${d.repository}/pulls?state=open&base=${encodeURIComponent(d.base)}`,
+          )
+          .find((pr) => ours(pr) && pr.base.ref === d.base) ??
+        // SK3.5: a stacked PR targets the branch below it, in a stack on
+        // the destination base.
+        // The PR read names its stack.
+        hub
+          .list<OpenPull>(`repos/${d.repository}/pulls?state=open`)
+          .filter(ours)
+          .map((pr) =>
+            hub.api<OpenPull>(`repos/${d.repository}/pulls/${pr.number}`),
+          )
+          .find((pr) => ours(pr) && pr.stack?.base.ref === d.base);
     if (pull) return { d, pull };
   }
   throw Error(

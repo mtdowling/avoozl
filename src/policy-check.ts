@@ -7,6 +7,7 @@ import {
   type Policy,
 } from "./policy.ts";
 import { reports, triggers } from "./workflows.ts";
+import { ghStack, ghStackInstall } from "./stacks.ts";
 
 /** What `checkPolicy` finds wrong with a tracker's policy on GitHub. */
 export interface PolicyFindings {
@@ -72,7 +73,7 @@ function writers(hub: GitHub, repo: string) {
 
 /**
  * The status checks `base`'s rulesets and classic protection require, and
- * whether its rules hold a `merge_queue` rule.
+ * whether its rules hold a `merge_queue` or a `non_fast_forward` rule.
  */
 function enforced(hub: GitHub, repo: string, base: string) {
   const required = new Set<string>();
@@ -83,7 +84,9 @@ function enforced(hub: GitHub, repo: string, base: string) {
         parameters?: { required_status_checks?: { context: string }[] };
       }[]
     >(`repos/${repo}/rules/branches/${encodeURIComponent(base)}`) ?? [];
-  const queue = rules.some((r) => r.type === "merge_queue");
+  const queue = rules.some((r) => r.type === "merge_queue"),
+    // SK1.1: a stacked PR moves only by a leased push, so force pushes must be blocked.
+    fastForward = rules.some((r) => r.type === "non_fast_forward");
   for (const r of rules)
     if (r.type === "required_status_checks")
       for (const c of r.parameters?.required_status_checks ?? [])
@@ -96,7 +99,7 @@ function enforced(hub: GitHub, repo: string, base: string) {
   } catch {
     // Reading classic protection needs admin access; rulesets still count.
   }
-  return { required, queue };
+  return { required, queue, fastForward };
 }
 
 /**
@@ -132,10 +135,12 @@ export function checkPolicy(
   hub: GitHub,
   p: Policy,
   author: string,
+  stackTool = ghStack,
 ): PolicyFindings {
   const problems: string[] = [],
     warnings: string[] = [],
     notes: string[] = [];
+  let stacked = false;
   const opener = (p.runner || author).toLowerCase();
   for (const d of destinations(p)) {
     const where = `${d.repository}:${d.base}`;
@@ -163,7 +168,18 @@ export function checkPolicy(
           `${where} requires ${d.reviews} approval${d.reviews === 1 ? "" : "s"} from a writer other than ${opener}, who opens its task PRs, and ${approvers.length ? `only ${approvers.join(", ")} can approve` : "no one else can"}. Set reviews to ${approvers.length}, or give another reviewer write access.`,
         );
     }
-    const { required, queue } = enforced(hub, d.repository, d.base);
+    const { required, queue, fastForward } = enforced(
+      hub,
+      d.repository,
+      d.base,
+    );
+    // SK1.1: a squash destination stacks only with force pushes blocked.
+    const stacks = d.methods.has("squash") && d.landing === "auto";
+    if (stacks && !fastForward)
+      notes.push(
+        `${where} has no non_fast_forward rule, so its task PRs don't stack. Block force pushes to ${d.base} in a ruleset to stack them.`,
+      );
+    stacked ||= stacks;
     if (queue)
       notes.push(
         ...unqueued(hub, d.repository, d.base, [
@@ -182,5 +198,10 @@ export function checkPolicy(
         `${where} doesn't require ${loose.map((c) => `\`${c}\``).join(", ")}, so a PR can merge before ${loose.length === 1 ? "it passes" : "they pass"}. Avoozl then verifies the landing from the landed commit's checks. Require ${loose.length === 1 ? "it" : "them"} in a ruleset on ${d.base}.`,
       );
   }
+  // SK1.1: once, for a machine that would stack but has no gh stack.
+  if (stacked && !stackTool())
+    notes.push(
+      `gh stack isn't installed on this machine, so its passes stack no task PRs. Install it with: ${ghStackInstall}`,
+    );
   return { problems, warnings, notes };
 }

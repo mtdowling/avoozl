@@ -47,6 +47,11 @@ export interface Assignment {
   authorities: Record<string, Approval>;
   destination: Destination;
   prerequisites: Evidence[];
+  /**
+   * SK3.2: the top PR of the chain this task stacks on: its task ID,
+   * branch, head and URL. The task's PR targets `branch`.
+   */
+  stack?: { task: string; branch: string; head: string; url: string };
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;
@@ -126,6 +131,8 @@ export interface Attempt {
   providerWait?: "running" | "human";
   publishRequests?: Record<string, string>;
   published?: { number: number; repo: string; branch: string; head: string };
+  /** SK3.4: the stacked PR a pass linked into the stack, once per PR. */
+  linked?: { number: number; at: string };
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;
