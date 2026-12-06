@@ -110,11 +110,17 @@ landed tasks and its claims.
 - End a leaf title with `(**MANUAL**)` when a person performs the task.
   Keep an agent-written design as an ordinary task and require a review
   on its PR in the [GitHub workflow](github-workflow.md).
+- End a leaf title with `(**CI-SPEED**)` when the task makes CI faster.
+  On a merge queue base, its PR may then
+  [jump to the front of the queue](github-workflow.md#jump-a-pr-to-the-front-of-the-queue).
+  The tag is the only way Avoozl learns that a task speeds up CI, since
+  it never judges build time from a diff. `avoozl validate` refuses the
+  tag on a group.
 - A title can cite requirements and design sections, as in
   `Define the decoder [R1.2] (§D1)`. The validator resolves the references
   in the spec's `## Requirements` and `## Design` sections or its companion
-  `requirements.md` (or `bugfix.md`) and `design.md`. Put any manual or
-  parallel tag last. In a folder spec, clauses in a `bugfix.md` section
+  `requirements.md` (or `bugfix.md`) and `design.md`. Put any manual,
+  parallel or CI-speed tag last. In a folder spec, clauses in a `bugfix.md` section
   headed `Unchanged behavior` also apply to its leaves.
 
 ## Require clause coverage
