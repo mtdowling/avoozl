@@ -75,6 +75,14 @@ import {
 import { updateNotices } from "./notice.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
+import {
+  boardsFor,
+  keepItems,
+  specStatus,
+  taskStatus,
+  type Wanted,
+  type Warning,
+} from "./projects-sync.ts";
 import { fromRow } from "./gate.ts";
 import type { HostResult, Worker } from "./host.ts";
 import {
@@ -162,6 +170,8 @@ export interface Report {
   diagnostics: Plan["diagnostics"];
   /** IS9.4: refs no pass reads since the epic moved onto its spec issues. */
   retired: string[];
+  /** PJ4.6, PJ5.2: what Projects sync couldn't write. */
+  warnings?: Warning[];
 }
 const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
 function trackingIssues(state: Journal): Report["trackingIssues"] {
@@ -3851,6 +3861,70 @@ function advance(c: Context, write: boolean, report: Report): Report {
       pull.head,
     );
   }
+  // PJ2-PJ5: the spec issues this pass drives and their task PRs, with the
+  // values every board shows. A paused spec's items wait with it.
+  function syncProjects(write: boolean) {
+    const p = policy.projects;
+    if (!p) return;
+    const live = (spec: string) =>
+      authority(spec).every((n) => {
+        const i = specIssues.get(n);
+        return !!i && active(i);
+      });
+    const wanted: Wanted[] = [];
+    for (const [n, i] of specIssues) {
+      const members = ordered.filter((t) => authority(t.spec).includes(n)),
+        slot = state.specIssues[n];
+      if (!live(n)) continue;
+      const started = members.some((t) => {
+        const r = state.tasks[t.id];
+        return !!r?.attempt || done.has(t.id);
+      });
+      wanted.push({
+        url: i.html_url,
+        values: {
+          Status: specStatus(
+            started,
+            i.state === "closed" && i.state_reason === "completed",
+          ),
+          Progress: `${members.filter((t) => done.has(t.id)).length}/${members.length}`,
+          Epic: plan.name,
+        },
+        items: slot.projects,
+        keep: (items) => (slot.projects = items),
+      });
+    }
+    for (const r of new Map(report.rows.map((r) => [r.task, r])).values()) {
+      const url = r.pullUrl,
+        rec = state.tasks[r.task];
+      if (!url || !live(r.spec)) continue;
+      const read = rowReads.get(r.task)?.pull,
+        status = taskStatus(
+          r.phase.kind,
+          !!rec.stopped,
+          done.has(r.task),
+          !!read?.draft,
+        );
+      wanted.push({
+        url,
+        values: { ...(status && { Status: status }), Epic: plan.name },
+        // PJ3.6: a PR that stopped being its task's PR keeps its item, which
+        // no pass writes again.
+        items: rec.projects?.pull === url ? rec.projects.boards : undefined,
+        keep: (boards) => (rec.projects = { pull: url, boards }),
+      });
+    }
+    const records = { ...state.boards };
+    report.warnings = keepItems(
+      hub,
+      boardsFor(p, plan.name),
+      wanted,
+      records,
+      now,
+      write,
+    );
+    state.boards = records;
+  }
   if (write) {
     // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
     // ticked only for a verified landing, so a person's tick or untick is
@@ -3906,6 +3980,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           state: "closed",
           state_reason: "completed",
         });
+        Object.assign(i, { state: "closed", state_reason: "completed" });
         report.actions.push(`Closed spec issue #${i.number}`);
       } else if (
         // IS4.5: a closed issue whose spec gained or reopened a task opens
@@ -3917,6 +3992,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         members.some((t) => !state.tasks[t.id]?.finished)
       ) {
         hub.updateIssue(repo, i.number, { state: "open" });
+        i.state = "open";
         slot.reopened = sha;
         report.actions.push(`Reopened spec issue #${i.number}`);
       }
@@ -3930,6 +4006,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         });
         t.issueClosed = true;
       }
+    syncProjects(true);
     state.completed = report.done;
     state.completedTip = report.done ? c.tip : undefined;
     updateNotices(hub, state, report, now, flush);
@@ -3939,7 +4016,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     )
       state.heartbeat = now;
     flush();
-  }
+  } else syncProjects(false);
   report.trackingIssues = trackingIssues(state);
   return report;
 }
