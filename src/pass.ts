@@ -1,4 +1,5 @@
 import { RateLimited } from "./poll-cache.ts";
+import { ghStack } from "./stacks.ts";
 import {
   queueMismatch,
   updateCandidate,
@@ -123,6 +124,8 @@ export interface Context {
   only?: string[];
   edits?: (ids: Set<string>) => Edit[];
   onUpdateCandidate?: (candidate: UpdateCandidate) => void;
+  /** SK1.1: whether `gh stack --version` succeeds on this machine. */
+  stackTool?: () => boolean;
 }
 export interface Row {
   task: string;
@@ -680,7 +683,30 @@ function advance(c: Context, write: boolean, report: Report): Report {
   }
   let claims = 0;
   // PJ3: the PR each task's row read, so its board item shows a draft.
-  const rowReads = new Map<string, PullFact | null>();
+  // SK2, SK8.2: a dependent decides whether it stacks from these reads, with
+  // no read of its prerequisites' PRs.
+  const rowReads = new Map<
+    string,
+    { pull: PullFact | null; dest?: Destination }
+  >();
+  // SK1.1, SK1.2: whether each destination stacks, decided once a run, so
+  // the stacks list is read at most once per destination.
+  const stacking = new Map<string, boolean>(),
+    // §D3: the top PRs a task stacks on in this pass.
+    tops = new Set<string>(),
+    stackTool = c.stackTool ?? ghStack;
+  function stacks(d: Destination) {
+    if (d.method !== "squash" || d.landing === "human") return false;
+    const key = `${d.repository}:${d.base}`.toLowerCase();
+    if (!stacking.has(key))
+      stacking.set(
+        key,
+        hub.fastForwardOnly(d.repository, d.base) &&
+          stackTool() &&
+          hub.stacksOn(d.repository),
+      );
+    return stacking.get(key)!;
+  }
   // IS6.1 / D4: one read of open PRs per destination base for each pass.
   const openPulls = new Map<string, ReturnType<GitHub["taskPulls"]>>();
   function pullsInto(d: Destination) {
@@ -827,7 +853,72 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
-    const note = () => rowReads.set(t.id, observed);
+    const note = () => rowReads.set(t.id, { pull: observed, dest: landsAt });
+    // SK3.5: a stacked task's PR targets the top PR's branch until the task
+    // that PR belongs to lands.
+    const pullInto = (d: Destination, a?: Assignment) =>
+      a?.stack && !done.has(a.stack.task) ? { ...d, base: a.stack.branch } : d;
+    // SK2, §D2, §D3: the top PR an unclaimed task stacks on, from the rows
+    // its unlanded prerequisites read on this pass. A read-only pass reads
+    // the same rows and records, so it reaches the same answer (SK2.7).
+    function stackOn(dest: Destination) {
+      if (attempt || !waits.length) return;
+      const reads = waits.map((id) => ({ id, ...rowReads.get(id) }));
+      // SK2.1: every unlanded prerequisite has an open PR in this repository.
+      if (
+        !reads.every(
+          (r) =>
+            r.pull?.open && r.dest && same(r.dest.repository, dest.repository),
+        )
+      )
+        return;
+      const place = (p: PullFact) => p.stack?.position ?? 1,
+        top = reads.reduce((x, y) => (place(y.pull!) > place(x.pull!) ? y : x)),
+        p = top.pull!,
+        s = p.stack,
+        // A paused task's row reads no PR, and a paused dependent's row
+        // is `paused`. A held one still reads its PR.
+        quiet = (id: string) => {
+          const r = state.tasks[id];
+          return !r?.stopped && !(r?.held && !r.held.ended);
+        };
+      const ok =
+        // SK2.1: one chain, whose bottom targets the destination base.
+        (s ? s.base : p.base) === dest.base &&
+        reads.every(
+          (r) => r === top || (!!s && r.pull!.stack?.number === s.number),
+        ) &&
+        // A fork's branch can't be a base.
+        same(
+          state.tasks[top.id]?.attempt?.published?.repo ?? dest.repository,
+          dest.repository,
+        ) &&
+        // SK2.4: a stack is one linear chain.
+        (!s || s.position === s.size) &&
+        // SK2.5
+        (s?.size ?? 1) < 3 &&
+        // SK2.2: pending or failed checks and lenses don't stop the start.
+        !p.draft &&
+        !p.changes &&
+        // SK2.3
+        !t.manual &&
+        !t.authors &&
+        // A manual prerequisite has no PR.
+        reads.every(({ id }) => !byId.get(id)!.authors && quiet(id)) &&
+        quiet(t.id);
+      // §D3: one task stacks on a top. The claim order picks it, and a
+      // read-only pass picks the same one.
+      const taken =
+        tops.has(p.url) ||
+        plan.tasks.some(
+          (o) => state.tasks[o.id]?.attempt?.assignment.stack?.url === p.url,
+        );
+      // SK1.2: the stacks list is read only for a task that could stack.
+      if (ok && !taken && stacks(dest)) {
+        tops.add(p.url);
+        return { task: top.id, pull: p };
+      }
+    }
     // Turns auto-merge off, and returns whether GitHub did.
     function disarm(id: string) {
       try {
@@ -1001,7 +1092,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         a = at.assignment,
         list = waits.join(", ");
       // IF6.2: the held task's one PR read. BU7 below turns its auto-merge off.
-      observed = hub.observe(dest, a.branch, a.start, at.published);
+      observed = hub.observe(
+        pullInto(dest, a),
+        a.branch,
+        a.start,
+        at.published,
+      );
       if (observed) pullUrl = observed.url;
       const revised = Math.max(
         ...chain.map((n) => Date.parse(c.approvals[n]!.at)),
@@ -1302,7 +1398,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           dest.repository.toLowerCase() &&
           assigned!.destination.base === dest.base &&
           !!hub.observe(
-            dest,
+            pullInto(dest, assigned),
             assigned!.branch,
             assigned!.start,
             attempt!.published,
@@ -1329,7 +1425,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         sameDest()
       ) {
         const a = attempt.assignment,
-          open = hub.observe(dest, a.branch, a.start, attempt.published),
+          open = hub.observe(
+            pullInto(dest, a),
+            a.branch,
+            a.start,
+            attempt.published,
+          ),
           heads = [
             hub.ref(dest.repository, a.branch),
             open?.open ? open.head : null,
@@ -1443,7 +1544,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      if (waits.length) {
+      // SK2, SK3.1: an unclaimed task with an unlanded prerequisite starts on
+      // the top PR of its prerequisites' chain, claimed below.
+      const startOn = stackOn(dest);
+      // A stacked claim isn't held for a prerequisite whose open PR is below
+      // its own in the stack.
+      const on = attempt?.assignment.stack,
+        under = on && rowReads.get(on.task)?.pull?.stack?.number,
+        below = (id: string) => {
+          const p = rowReads.get(id)?.pull;
+          // shortcut: only a PR below that closed unmerged holds the task;
+          // st-hold (SK6) refines the rest.
+          return id === on?.task
+            ? !(p && !p.open && !p.merged)
+            : !!p?.open && !!under && p.stack?.number === under;
+        };
+      if (!startOn && waits.some((id) => !on || !below(id))) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claimSha || attempt.leaseSha) && !rec.finished)
           park(dest);
@@ -1648,7 +1764,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         open =
           (rec.stopped || parked) && attempt
             ? hub.observe(
-                dest,
+                pullInto(dest, attempt.assignment),
                 attempt.assignment.branch,
                 attempt.assignment.start,
                 attempt.published,
@@ -1686,7 +1802,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const assign = (
         over: Pick<
           Assignment,
-          "branch" | "generation" | "start" | "existingHead" | "feedback"
+          | "branch"
+          | "generation"
+          | "start"
+          | "existingHead"
+          | "feedback"
+          | "stack"
         >,
       ): Assignment => ({
         epic: plan.name,
@@ -1700,7 +1821,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         tracking: repo,
         approval: c.approvals[t.spec]!,
         authorities: Object.fromEntries(chain.map((n) => [n, c.approvals[n]!])),
-        prerequisites: t.requires.map((id) => done.get(id)!),
+        // SK3.2: a stacked task lists the other prerequisites' landings.
+        prerequisites: t.requires.flatMap((id) => done.get(id) ?? []),
         destination: dest,
         ...over,
         attempt: attemptId(),
@@ -1711,10 +1833,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // IS6.1-IS6.5: an open PR from the task's branch becomes its work.
       // IF4.4: a task whose hold ended is claimed again below, not adopted.
       // IS5.6: so is one whose claim gave way to its changed text.
+      // SK3.1: nor is a stacked start, whose PR targets the top PR's branch.
       const found =
         attempt ||
         rec.held?.ended ||
         rec.revised?.ended ||
+        startOn ||
         (c.destination && !same(dest.repository, c.destination))
           ? []
           : taskPulls(dest, t);
@@ -1798,6 +1922,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
+        // shortcut: a task with an earlier claim or a branch already waits
+        // for its prerequisites' landings; stack it again under SK6.5 when
+        // st-hold lands.
+        if (startOn && (old || existingHead)) {
+          row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
+          continue;
+        }
         // A claim whose branch was deleted after its PR merged keeps only its
         // record. Its merged PR for the same task text is verified here.
         // A reopened task's claim may keep its branch, so its PR is read too.
@@ -1894,7 +2025,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           row(
             "ready",
             driver,
-            "Claim from an interactive session or configured worker.",
+            startOn && !canWrite
+              ? `Stack on ${startOn.pull.url} at ${startOn.pull.head}, ahead of ${startOn.task}'s landing.`
+              : "Claim from an interactive session or configured worker.",
             undefined,
             rec.ready,
           );
@@ -2002,7 +2135,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
         }
-        const start = (!fresh && old?.start) || baseHead;
+        // SK3.1, SK3.2: a stacked claim starts at the top PR's head.
+        const top = startOn?.pull,
+          start = (!fresh && old?.start) || top?.head || baseHead;
         const assignment = assign({
           branch,
           // IS4.4: the next claim takes the generation after every claim
@@ -2010,6 +2145,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
           generation,
           existingHead: existingHead ?? undefined,
           start,
+          ...(top && {
+            stack: {
+              task: startOn.task,
+              branch: top.branch,
+              head: top.head,
+              url: top.url,
+            },
+          }),
         });
         attempt = {
           assignment,
@@ -2037,7 +2180,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ? !c.session || c.land === t.id || c.land === "*"
         : controlsAttempt;
       const a = attempt.assignment,
-        repository = dest.repository;
+        repository = dest.repository,
+        // SK3.3, SK3.5: a stacked PR targets the top PR's branch.
+        into = pullInto(dest, a);
       // IS5.4: the claim holds while its ref points at its claim commit.
       const held = (at: Attempt) =>
         refs.holds(t.spec, t.id, generationOf(at.assignment), at.claimSha);
@@ -2123,7 +2268,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (attempt.restart && canWrite && controlsAttempt) {
         if (!chosen) {
           // DR1.3: the PR's commands still count while the restart waits.
-          observed = hub.observe(dest, a.branch, a.start, attempt.published);
+          observed = hub.observe(into, a.branch, a.start, attempt.published);
           const head = observed?.open ? observed.head : undefined;
           if (observed?.open) {
             pullUrl = observed.url;
@@ -2178,13 +2323,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       let prBranch = a.branch,
-        pull = hub.observe(dest, prBranch, a.start, attempt.published);
+        pull = hub.observe(into, prBranch, a.start, attempt.published);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
       // is the task's PR. observe keeps only PRs that extend this claim's start.
       if (pull && !pull.open && !pull.merged && !attempt.published) {
-        const found = hub.rebuilds(dest, a.branch).flatMap((b) => {
-            const p = hub.observe(dest, b, a.start);
+        const found = hub.rebuilds(into, a.branch).flatMap((b) => {
+            const p = hub.observe(into, b, a.start);
             return p && (p.open || p.merged) ? [{ b, p }] : [];
           }),
           merged = found.filter((f) => f.p.merged),
@@ -2223,7 +2368,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const { number, repo: from, branch, head } = rivals[0];
         attempt.published = { number, repo: from, branch, head };
         flush();
-        pull = hub.observe(dest, a.branch, a.start, attempt.published);
+        pull = hub.observe(into, a.branch, a.start, attempt.published);
         report.actions.push(`Adopted ${rivals[0].url} for ${t.id}`);
       } else if (rivals.length) {
         row(
@@ -2281,7 +2426,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             report.actions.push(`Requested ${reply.publication} for ${t.id}`);
           }
           if (reply.pullUrl) {
-            const candidate = hub.published(dest, reply.pullUrl);
+            const candidate = hub.published(into, reply.pullUrl);
             if (
               attempt.published &&
               attempt.published.number !== candidate.number
@@ -2305,15 +2450,43 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
             }
             attempt.published = candidate;
-            pull = hub.observe(dest, a.branch, a.start, candidate);
+            pull = hub.observe(into, a.branch, a.start, candidate);
             flush();
           }
         }
       }
       pullUrl = pull?.url;
       observed = pull;
+      // SK3.4: a writing pass links the stacked PR above the top PR, once per
+      // PR, reading membership from the PR reads this pass made.
+      const stacked = into !== dest,
+        top = stacked ? rowReads.get(a.stack!.task)?.pull : undefined;
+      if (
+        stacked &&
+        canWrite &&
+        chosen &&
+        pull?.open &&
+        !pull.stack &&
+        top &&
+        attempt.linked?.number !== pull.number
+      ) {
+        attempt.linked = { number: pull.number, at: now };
+        flush();
+        try {
+          hub.linkStack(repository, top, pull.number);
+          report.actions.push(`Linked ${pull.url} above ${top.url}`);
+        } catch (e) {
+          if (!(e instanceof GitHubHttpError)) throw e;
+          report.actions.push(
+            `GitHub refused to link ${pull.url} above ${top.url}: ${e.message}`,
+          );
+        }
+      }
+      // SK4.5: a stacked PR takes no base update.
       const workflow =
-        !adopted && workflowUpdates(policy, dest, attempt.published?.repo);
+        !adopted &&
+        !stacked &&
+        workflowUpdates(policy, dest, attempt.published?.repo);
       const considerUpdate = (p: PullFact) => {
         if (!workflow || !c.onUpdateCandidate || !chosen) return;
         const candidate = updateCandidate(dest, p, false);
@@ -2740,6 +2913,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
         }
+        // SK3.6, SK5.5: a stacked head holds its base when it contains the
+        // head of the PR below. Until it does, it waits for a stack rebase,
+        // and no update-branch or merge round goes to it (SK4.5).
+        if (stacked && pull.behind) {
+          row(
+            "base-update",
+            driver,
+            `${pull.url} at ${pull.head} doesn't contain ${a.stack!.branch} at ${pull.baseHead}, the head of ${a.stack!.task}'s PR below it. It waits for a stack rebase.`,
+            pull.head,
+          );
+          continue;
+        }
         // MQ1.1: only a behind PR needs the rule here, to decide its update.
         // MQ1.3 holds a refused rule where the pass would write to land.
         const queue = pull.behind ? queueOf(dest) : undefined;
@@ -3024,7 +3209,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // BU6, BU8: a head that waits only on checks holds its line, and
           // GitHub merges it once they pass when the rules cover the policy.
           let armed: boolean | "off" = false;
+          // SK5.6: GitHub refuses auto-merge in a stack, and a stacked PR
+          // holds no line on the destination base.
           if (
+            !stacked &&
             !pull.changes &&
             pull.reviewed &&
             !pull.draft &&
@@ -3091,6 +3279,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
             "repair",
             holder,
             `Write \`Part of ${refs.join(", ")}\` in place of the closing keyword in the body of ${pull.url}, so its merge leaves the spec issue open.`,
+            pull.head,
+          );
+          continue;
+        }
+        // SK3.6: a stacked PR that passes on its own merits and holds the
+        // head below waits while that PR lacks a landing. The gate passes
+        // it, and GitHub checks the PRs below at merge time.
+        if (stacked) {
+          row(
+            "stacked",
+            driver,
+            `${pull.url} at ${pull.head} stacks on ${a.stack!.task}'s ${top?.url ?? a.stack!.url}, which lacks a landing.`,
             pull.head,
           );
           continue;
@@ -3284,7 +3484,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             }
           }
           authorized();
-          const fresh = hub.observe(dest, prBranch, a.start, attempt.published);
+          const fresh = hub.observe(into, prBranch, a.start, attempt.published);
           if (
             fresh?.open &&
             fresh.head === pull.head &&
@@ -3348,7 +3548,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
-      const openPR = "Push the claim branch and open its PR.";
+      // SK3.3: the worker opens a stacked PR into the top PR's branch.
+      const openPR = `Push the claim branch and open its PR${stacked ? ` into ${into.base}` : ""}.`;
       if (attempt.host === "local") {
         let round: Repair | undefined;
         if (canWrite && chosen && owns(c, attempt)) {
@@ -3821,7 +4022,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const url = r.pullUrl,
         rec = state.tasks[r.task];
       if (!url || !live(r.spec)) continue;
-      const read = rowReads.get(r.task),
+      const read = rowReads.get(r.task)?.pull,
         status = taskStatus(
           r.phase.kind,
           !!rec.stopped,

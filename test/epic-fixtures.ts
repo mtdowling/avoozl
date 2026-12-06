@@ -382,6 +382,17 @@ export class Forge extends GitHub {
       ]);
       return null as T;
     }
+    if (/\/stacks(\/\d+\/add)?$/.test(endpoint)) {
+      this.stackCalls.push(
+        `${method} ${endpoint}${input ? ` ${JSON.stringify(input)}` : ""}`,
+      );
+      if (method === "GET" && this.stacksError)
+        throw new GitHubHttpError(
+          this.stacksError,
+          `Refused (HTTP ${this.stacksError})`,
+        );
+      return (method === "GET" ? [] : {}) as T;
+    }
     // MQ3.2, MQ3.4: each merge-async request and result read, with GitHub's
     // answers by UUID. A result GitHub no longer has answers 404.
     const queued = /\/pulls\/\d+\/merge-async(?:\/(.+))?$/.exec(endpoint);
@@ -420,7 +431,15 @@ export class Forge extends GitHub {
       creator?: { login: string };
     }[]
   >();
+  /** SK1.1: the base's branch rules, by type. */
+  rules: { type: string }[] = [];
+  /** SK1.1: the HTTP status GitHub answers the stacks list with, if not 200. */
+  stacksError = 0;
+  /** SK1.2, SK3.4: each stacks list read and stack write, as `<method> <endpoint> <body>`. */
+  stackCalls: string[] = [];
   override list<T>(endpoint: string): T[] {
+    if (endpoint.includes("/rules/branches/"))
+      return structuredClone(this.rules) as T[];
     if (endpoint.endsWith("/issues?state=open"))
       return structuredClone(
         this.tickets.filter((t) => t.state === "open"),
