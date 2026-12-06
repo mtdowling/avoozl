@@ -35,6 +35,26 @@ const record = (attempt: string, session: string) => ({
 const creates = (hub: Forge) =>
   hub.refCalls.filter((x) => x.startsWith("create "));
 const state = (c: Context) => c.ledger.read().state.tasks.design;
+/** design's generation 1, released, then its ref put back as a failed delete leaves it. */
+function leftover() {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const sha = hub.claimRefs.get(ref("design", 1))!;
+  handoff(c, "pause");
+  handoff(c, "release");
+  handoff(c, "resume");
+  hub.claimRefs.set(ref("design", 1), sha);
+  return { c, hub };
+}
+/** Runs `then` right after each read of the claim refs. */
+function afterList(hub: Forge, then: () => void) {
+  const api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method?: string, input?: unknown) => {
+    const out = api<T>(endpoint, method, input);
+    if (endpoint.includes("/git/matching-refs/avoozl/")) then();
+    return out;
+  };
+}
 /** design claimed with auto landing, its PR open and ready to land. */
 function ready() {
   const { c, hub } = setup();
@@ -209,33 +229,15 @@ test("IS5.8: a landed task's ref, and a leftover ref of a released generation, a
   }
   // A released generation's leftover ref is neither a holder nor kept.
   {
-    const { c, hub } = setup();
-    runPass(c, true);
-    const sha = hub.claimRefs.get(ref("design", 1))!;
-    handoff(c, "pause");
-    handoff(c, "release");
-    handoff(c, "resume");
-    hub.claimRefs.set(ref("design", 1), sha);
+    const { c, hub } = leftover();
     const [next] = runPass(c, true).assignments;
     assert.equal(next.generation, 2);
     assert.deepEqual(hub.liveClaims, ["design/2"]);
   }
   // A leftover ref another writer deletes first is gone all the same.
   {
-    const { c, hub } = setup();
-    runPass(c, true);
-    const sha = hub.claimRefs.get(ref("design", 1))!;
-    handoff(c, "pause");
-    handoff(c, "release");
-    handoff(c, "resume");
-    hub.claimRefs.set(ref("design", 1), sha);
-    const api = hub.api.bind(hub);
-    hub.api = <T>(endpoint: string, method?: string, input?: unknown) => {
-      const out = api<T>(endpoint, method, input);
-      if (endpoint.includes("/git/matching-refs/avoozl/"))
-        hub.claimRefs.delete(ref("design", 1));
-      return out;
-    };
+    const { c, hub } = leftover();
+    afterList(hub, () => hub.claimRefs.delete(ref("design", 1)));
     assert.equal(runPass(c, true).assignments[0].generation, 2);
     assert.ok(hub.refCalls.includes(`delete ${ref("design", 1)}`));
   }
@@ -281,13 +283,7 @@ test("IS5.4, IS5.9: a PR whose claim ref moved to another commit doesn't land", 
 
 test("IS5.4, §D3: the landing check reads the claim ref again, and a ref gone since the pass read it stops the merge", () => {
   const { c, hub, pr } = ready();
-  const api = hub.api.bind(hub);
-  hub.api = <T>(endpoint: string, method?: string, input?: unknown) => {
-    const out = api<T>(endpoint, method, input);
-    if (endpoint.includes("/git/matching-refs/avoozl/"))
-      hub.dropClaim("design");
-    return out;
-  };
+  afterList(hub, () => hub.dropClaim("design"));
   const r = runPass(c, true);
   assert.equal(pr.merged, null);
   assert.equal(designRow(r).phase.kind, "landing");

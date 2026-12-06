@@ -513,9 +513,23 @@ test("IS5.6: a claim another writer released gives way on the next pass", () => 
   // IS5.9: another writer deleted its claim ref.
   f.hub.dropClaim("fixtures");
   runPass(f.c, true);
+  runPass(f.c, true);
   assert.equal(f.state().attempt?.assignment.generation, 2);
   assert.equal(f.state().attempt?.assignment.existingHead, f.pr.head);
   assert.equal(f.released().length, 1);
+});
+
+test("IS5.6, IS5.9: a claim ref deleted after the revised stop ends that stop, and the next claim keeps the branch", () => {
+  const f = pushed("remote");
+  runPass(f.c, true);
+  assert.equal(f.state().revised?.sent, f.c.now);
+  f.hub.dropClaim("fixtures");
+  runPass(f.c, true);
+  runPass(f.c, true);
+  const at = f.state().attempt!;
+  assert.equal(at.assignment.generation, 2);
+  assert.equal(at.assignment.existingHead, f.pr.head);
+  assert.equal(f.state().revised, undefined);
 });
 
 test("IS5.6: the stop is recorded before it is sent, so a failed send isn't repeated", () => {

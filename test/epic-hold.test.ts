@@ -447,9 +447,11 @@ test("IF4.3, IS5.9: a claim ref another writer deleted ends the hold", () => {
   runPass(f.c, true);
   assert.deepEqual(f.released(), []);
   f.hub.dropClaim("fixtures");
-  // The run still works, but the claim gave way.
-  const row = f.fixtures(runPass(f.c, true));
+  // The run still works, but the claim gave way, and the next pass claims
+  // the task again.
+  assert.equal(f.fixtures(runPass(f.c, true)).phase.kind, "ready");
   assert.equal(f.released()[0].reason, "vanished");
+  const row = f.fixtures(runPass(f.c, true));
   const now = f.hub.liveClaim("fixtures")!;
   assert.equal(now.generation, 2);
   assert.equal(now.login, "driver");

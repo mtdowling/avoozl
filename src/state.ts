@@ -11,6 +11,7 @@ import {
   taskShape,
 } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
+import type { BoardRecord, ProjectItem } from "./projects-sync.ts";
 export interface Evidence {
   task: string;
   repository: string;
@@ -219,6 +220,13 @@ export interface TaskState {
   };
   /** IS5.3: the task's last released claim, with its reason. */
   released?: ClaimRecord;
+  /** PJ3.6, PJ4.2: the task PR's items by board URL, for that PR only. */
+  projects?: {
+    pull: string;
+    boards: Record<string, ProjectItem>;
+    /** Earlier PRs of the task, whose items no pass writes again. */
+    replaced?: string[];
+  };
 }
 export interface Journal {
   version: 1;
@@ -231,7 +239,16 @@ export interface Journal {
    */
   specIssues: Record<
     string,
-    { number?: number; intent?: string; handled?: number; reopened?: string }
+    {
+      number?: number;
+      intent?: string;
+      handled?: number;
+      reopened?: string;
+      /** PJ4.2: the spec issue's items by board URL. */
+      projects?: Record<string, ProjectItem>;
+      /** PJ3.2: a task of the spec was claimed or landed. */
+      started?: boolean;
+    }
   >;
   tasks: Record<string, TaskState>;
   /** BU6: `armed` is the progress PR head GitHub may auto-merge. */
@@ -258,6 +275,8 @@ export interface Journal {
   migrated?: string;
   /** IS9.4: `<repository>:<ref>` for each ref no pass reads again. */
   retired?: string[];
+  /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
+  boards?: Record<string, BoardRecord>;
 }
 export interface Snapshot {
   sha: string | null;
