@@ -370,8 +370,8 @@ including event wakes and status retries. Resume with the same cursors.
   still decides what is done.
 - Before writing code, push a first commit to the assigned `branch` and
   open the task PR as a draft with `gh pr create --draft` into
-  `destination.base`. When the assignment has `early`, open it into the
-  prerequisite's branch that `early` names instead. The next pass lists
+  `destination.base`. When the assignment has `stack`, open it into the
+  branch that `stack` names instead. The next pass lists
   it on the spec issue, so the work shows and another session can take it
   over. Write `Part of OWNER/TRACKER#N` for the spec issue in the PR
   body, never `Closes`, so the merge leaves the spec issue open. Add a
@@ -399,6 +399,16 @@ including event wakes and status retries. Resume with the same cursors.
 - On a `comment` repair source, read the input at its `url`. Push a change
   for it, or reply on that comment's thread saying why you made none.
 - On a stop request, stop working and keep your branch and PR.
+- On a `conflict` repair source, merge `base` into your branch, resolve
+  each clear-cut conflict, run the checks and push without force. When
+  your PR is in a stack, rebase only your own commits onto `base`
+  instead, and push your branch alone with
+  `git push origin --atomic --force-with-lease=BRANCH:HEAD BRANCH`, where
+  `HEAD` is the source's `head`. Start every round from the PR head it
+  names, since a stack rebase moves your branch.
+- A pass that stacks tasks needs the `gh stack` extension. When
+  `avoozl setup` notes it missing, install it with
+  `gh extension install github/gh-stack`.
 - On a Mac, run the Linux and Windows tests in a local VM for fast
   feedback instead of waiting on CI for each change. Use UTM for Windows
   and a Linux VM or container for Linux. CI still decides the merge.
