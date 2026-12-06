@@ -48,6 +48,8 @@ test("BU6.1, BU6.4, BU6.5: an up-to-date head waiting only on checks gets auto-m
     head: "head-design",
     id: "PR_design",
     at: now,
+    number: 11,
+    url: `https://github.com/${slug}/pull/11`,
   });
   // A second pass on the same head makes no second call.
   runPass(c, true);
