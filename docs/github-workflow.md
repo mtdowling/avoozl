@@ -1124,7 +1124,8 @@ status to `pending`. `--verdict` posts the body file as a comment review on
 that head and sets the status to `success` for `approve` or `failure` for
 `changes`, linked to the review. Add `--repo OWNER/TRACKER` from outside
 the tracker checkout. The command refuses a head that is no longer the
-task PR's head.
+task PR's head. It finds an early task's stacked PR, whose base is the
+claim branch of an open task PR into the destination base.
 
 ```sh
 avoozl review mapping-generator --lens correctness --head "$HEAD" --start
