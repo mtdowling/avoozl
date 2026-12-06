@@ -20,13 +20,15 @@ permissions: {}
 jobs:
   gate:
     # Waits for the App setup, and starts no runner for an event that can't
-    # change a gate (GP3.4): a CI run on main, which `push` covers; a pending
+    # change a gate (GP3.4): a CI run on main, which `push` covers, though a
+    # queued commit's run (MQ4.5) always goes through; a pending
     # status, the gate's own, or one that isn't a lens or named in
     # AVOOZL_STATUS_CHECKS; an issue without an Avoozl marker; and a
     # comment that isn't Avoozl state or a command, before or after an edit.
     if: >-
       vars.AVOOZL_APP_ID != '' &&
       (github.event_name != 'workflow_run' ||
+        github.event.workflow_run.event == 'merge_group' ||
         github.event.workflow_run.head_branch != github.event.repository.default_branch ||
         github.event.workflow_run.event != 'push') &&
       (github.event_name != 'status' ||

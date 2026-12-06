@@ -54,9 +54,12 @@ Use `{ "creator": "LOGIN" }` for a commit status.
 
 `.github/workflows/avoozl.yml` runs only on events that use the default
 branch's copy of the file, and calls `.github/workflows/avoozl-gate.yml`.
-`avoozl-hop.yml` turns PR and review events, which run a PR's own copy of a
-workflow, into a `workflow_run` event. Its one job is skipped, so the hop
-needs no runner. The gate job reads `AVOOZL_APP_KEY` from the
+`avoozl-hop.yml` turns PR, review and `merge_group` events, which run a PR's
+or a queued commit's own copy of a workflow, into a `workflow_run` event.
+Its one job is skipped, so the hop needs no runner. On a base with a merge
+queue that requires `avoozl/gate`, each run also posts the gate on every
+queued commit: `success` while its PR still lands on the head it entered
+with, and `failure` once it doesn't. No step checks out a queued commit. The gate job reads `AVOOZL_APP_KEY` from the
 `avoozl-gate` environment, which only `main` may use, and skips until the
 variable `AVOOZL_APP_ID` exists.
 
