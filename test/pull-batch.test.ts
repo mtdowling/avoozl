@@ -54,6 +54,7 @@ function node(o: {
     createdAt: "2026-12-03T09:00:00Z",
     mergeable: o.mergeable ?? "MERGEABLE",
     autoMergeRequest: null,
+    mergeQueueEntry: null,
     headRefName: "avoozl/widget/w-1",
     headRefOid: head,
     headRepository: { nameWithOwner: repo },

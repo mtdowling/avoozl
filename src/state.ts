@@ -160,6 +160,18 @@ export interface Attempt {
   conflicts?: Record<string, string>;
   /** BU6: the head GitHub may auto-merge, the PR's node ID and when. */
   armed?: { head: string; id: string; at: string };
+  /**
+   * MQ3.2, MQ3.4: the head a pass asked GitHub to add to the merge queue,
+   * when, the request's UUID, and its last result. `detail` is GitHub's
+   * message on a failure, shown on the pass that read it.
+   */
+  enqueue?: {
+    head: string;
+    at: string;
+    uuid?: string;
+    state: string;
+    detail?: string;
+  };
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;
