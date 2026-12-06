@@ -63,7 +63,8 @@ interface Status {
 }
 
 /** GP2.2: kinds where the pass would land the head, or a person would. */
-const ready = new Set(["landing", "human-merge"]);
+// MQ3.6: a PR in the merge queue lands.
+const ready = new Set(["landing", "human-merge", "merge-queue"]);
 /** Kinds that wait on something that moves by itself. */
 const waits = new Set([
   "checks",

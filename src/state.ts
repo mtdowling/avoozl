@@ -165,6 +165,18 @@ export interface Attempt {
   conflicts?: Record<string, string>;
   /** BU6: the head GitHub may auto-merge, the PR's node ID and when. */
   armed?: { head: string; id: string; at: string };
+  /**
+   * MQ3.2, MQ3.4: the head a pass asked GitHub to add to the merge queue,
+   * when, the request's UUID, and its last result. `detail` is GitHub's
+   * message on a failure, kept while the result stands.
+   */
+  enqueue?: {
+    head: string;
+    at: string;
+    uuid?: string;
+    state: string;
+    detail?: string;
+  };
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;
@@ -275,6 +287,12 @@ export interface Journal {
   migrated?: string;
   /** IS9.4: `<repository>:<ref>` for each ref no pass reads again. */
   retired?: string[];
+  /** PJ2.5: the URL of the board a pass created or found for the epic. */
+  epicBoard?: string;
+  /** PJ2.5: set while the created board's visibility write hasn't taken. */
+  epicBoardUnset?: boolean;
+  /** PJ1.5: in a private tracker, whether each board URL read as public. */
+  boardChecks?: Record<string, boolean>;
   /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
   boards?: Record<string, BoardRecord>;
 }

@@ -6,7 +6,9 @@ import { join } from "node:path";
 import {
   GitHub,
   GitHubHttpError,
+  type MergeAsync,
   type PullFact,
+  type QueueEntry,
   type QueueRule,
 } from "../src/github.ts";
 import { git } from "../src/source.ts";
@@ -378,8 +380,21 @@ export class Forge extends GitHub {
       ]);
       return null as T;
     }
+    // MQ3.2, MQ3.4: each merge-async request and result read, with GitHub's
+    // answers by UUID. A result GitHub no longer has answers 404.
+    const queued = /\/pulls\/\d+\/merge-async(?:\/(.+))?$/.exec(endpoint);
+    if (queued) {
+      this.mergeAsync.push({ method, endpoint, input });
+      if (!queued[1]) return structuredClone(this.asyncAnswer) as T;
+      const result = this.asyncResults.get(queued[1]);
+      if (!result) throw new GitHubHttpError(404, "Not Found");
+      return structuredClone(result) as T;
+    }
     throw Error(endpoint);
   }
+  mergeAsync: { method: string; endpoint: string; input?: unknown }[] = [];
+  asyncAnswer: MergeAsync = { status: "pending", details: { uuid: "uuid-1" } };
+  asyncResults = new Map<string, MergeAsync>();
   /** GitHub's compare answers, by `<base>...<head>`. */
   compares = new Map<string, unknown>();
   reviews: {
@@ -510,6 +525,15 @@ export class Forge extends GitHub {
   override queueRule(_repo: string, base: string) {
     return this.queues.get(base);
   }
+  /** MQ4.1: the queue's ruleset has bypass actors. */
+  queueBypass = false;
+  override queueBypassFree() {
+    return !this.queueBypass;
+  }
+  /** MQ3.6: a PR read here holds its queue entry in `queue`, if any. */
+  override queueEntries(_repo: string, _base: string) {
+    return new Map<number, QueueEntry>();
+  }
   /** BU9.4: whether any rule on the base requires up-to-date branches. */
   strict = true;
   override strictRule() {
@@ -556,6 +580,9 @@ export class Forge extends GitHub {
   gate = false;
   override gated() {
     return this.gate;
+  }
+  override gateRule(): "strict" | "loose" | false {
+    return this.gate && "strict";
   }
   /** The newest `avoozl/gate` state on each head. */
   gates = new Map<string, string>();

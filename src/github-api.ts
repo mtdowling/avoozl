@@ -57,9 +57,12 @@ export function fetched<T>(
 }
 export class GitHubHttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The response body, for an answer that carries more than its message. */
+  readonly text?: string;
+  constructor(status: number, message: string, text?: string) {
     super(message);
     this.status = status;
+    this.text = text;
   }
 }
 /** One API request, before GitHub's host and credentials are added. */
@@ -318,7 +321,11 @@ export class GitHubApi {
     if (status === 304 && cached) return cached.value as T;
     if (status === 401) throw loginRequired();
     if (status >= 400)
-      throw new GitHubHttpError(status, httpMessage(status, endpoint, text));
+      throw new GitHubHttpError(
+        status,
+        httpMessage(status, endpoint, text),
+        text,
+      );
     if (failure) throw failure;
     if (!(status >= 200 && status < 300))
       throw Error(`Unexpected GitHub HTTP status for ${endpoint}.`);
@@ -350,6 +357,29 @@ export class GitHubApi {
   }
   list<T>(endpoint: string, key?: string): T[] {
     return [...this.paginate<T>(endpoint, key)];
+  }
+  /**
+   * The token's OAuth scopes from one read of `user`, which also learns
+   * the login. Undefined when GitHub names none, as for a fine-grained or
+   * App token, whose access shows only when a call is refused.
+   */
+  scopes(): string[] | undefined {
+    const [r] = this.exchange([{ method: "GET", endpoint: "user" }]);
+    if (r instanceof Error) throw r;
+    if (r.status === 401) throw loginRequired();
+    if (r.status >= 400)
+      throw new GitHubHttpError(
+        r.status,
+        httpMessage(r.status, "user", r.text),
+      );
+    this.viewer ??= (JSON.parse(r.text || "{}") as { login?: string }).login;
+    const header = r.headers.get("x-oauth-scopes");
+    return header === undefined
+      ? undefined
+      : header
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
   }
   login(): string {
     // §D1: an App installation token has no viewer, so the gate's

@@ -440,6 +440,11 @@ test("MQ2.1: a held PR into a queue base gives way to the next claim with no upd
     grouping_strategy: "ALLGREEN",
   });
   const updates = endBehind(f);
+  // MQ3.2: the pass added cache-build to the queue, and the queue merges it.
+  f.hub.merge(
+    f.c.policy.repositories.sdk,
+    f.hub.pulls.get("avoozl/cache/cache-build")!,
+  );
   runPass(f.c, true);
   assert.deepEqual(updates, []);
   assert.equal(f.released().length, 1);
