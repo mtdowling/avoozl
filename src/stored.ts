@@ -285,6 +285,9 @@ export const epicShape: Shape = {
   incident: "id",
   migrated: "time",
   retired: ["id"],
+  epicBoard: "id",
+  epicBoardUnset: "boolean",
+  boardChecks: any("boolean"),
   boards: any({
     retry: "time",
     missing: ["id"],
