@@ -209,30 +209,69 @@ test("SK6.3: a claim below that gives way holds the task above, which stacks aga
   assert.equal(row(runPass(c, true), "generate").phase.kind, "stacked");
 });
 
-test("SK6.3: a removed task below holds the task above", () => {
-  const { c, calls } = stack();
-  const next = chains(lines.filter((l) => !/design|^ {2}- Done\.$/.test(l)));
-  next.files["mapping.md"] = next.files["mapping.md"].replace(
-    "- [ ] `generate` Generate",
-    "  - Done.\n- [ ] `generate` Generate\n  - Done.",
-  );
-  const revised: Context = {
-    ...c,
-    plan: compile("mapping", [next]),
-    approvals: {
-      mapping: {
-        ...c.approvals.mapping!,
-        sha: "revised",
-        revision: revision(next),
+/** `c` after the owner merges a revision with task lines `next`. */
+function revised(c: Context, next: string[]): Context {
+  const spec = chains(next),
+    r = {
+      ...c,
+      plan: compile("mapping", [spec]),
+      approvals: {
+        mapping: {
+          ...c.approvals.mapping!,
+          sha: "revised",
+          revision: revision(spec),
+        },
       },
-    },
-  };
-  assert.deepEqual(revised.plan.diagnostics, []);
-  assert.equal(revised.plan.tasks.length, 2);
-  const x = row(runPass(revised, true), "generate");
+    };
+  assert.deepEqual(r.plan.diagnostics, []);
+  return r;
+}
+
+test("SK6.3, SK6.5: a removed task below holds the task above, whose next claim moves its PR onto the base", () => {
+  const { c, hub, calls, ended } = stack();
+  // design is gone, and generate needs nothing else.
+  const next = revised(c, [
+    "- [ ] `prep` Prep (**PARALLEL**)",
+    "  - [ ] `cache` Cache",
+    "    - Done.",
+    "  - [ ] `generate` Generate",
+    "    - Done.",
+  ]);
+  const x = row(runPass(next, true), "generate");
   assert.equal(x.phase.kind, "prerequisites");
-  assert.match(x.phase.next, /^Waits for verified landings of cache\./);
+  assert.match(x.phase.next, /^Waits for verified landings of design\./);
   assert.ok(calls.includes("stop generate"));
+  ended.add("generate");
+  runPass(next, true);
+  assert.deepEqual(hub.pullEdits, [
+    `PATCH repos/${slug}/pulls/13 {"base":"main"}`,
+  ]);
+  const a = next.ledger.read().state.tasks.generate!.attempt!;
+  assert.equal(a.assignment.stack, undefined);
+});
+
+test("SK6.4: a stacked task held for a new prerequisite with no PR leaves the stack alone", () => {
+  const { c, hub, calls } = stack();
+  const next = revised(c, [
+    "- [ ] `prep` Prep (**PARALLEL**)",
+    "  - [ ] `chain` Chain",
+    "    - [ ] `cache` Cache",
+    "      - Done.",
+    "    - [ ] `design` Design",
+    "      - Done.",
+    "  - [ ] `docs` Docs",
+    "    - Done.",
+    "- [ ] `generate` Generate",
+    "  - Done.",
+  ]);
+  const x = row(runPass(next, true), "generate");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.match(x.phase.next, /^Waits for verified landings of design, docs\./);
+  assert.ok(calls.includes("stop generate"));
+  assert.deepEqual(
+    hub.stackCalls.filter((s) => s.startsWith("POST")),
+    [],
+  );
 });
 
 test("SK6.3: a reopened task below holds the task above", () => {
@@ -480,12 +519,48 @@ test("SK7.3, SK7.4: a rebase that changes the PR's own diff gets a fresh lens re
   assert.equal(hub.statuses.get("h2"), undefined);
 });
 
-test("SK7.4: a lens success on another head than the force push replaced doesn't carry", () => {
-  const { c, hub } = rebased("@@ -3 +3 @@\n-a\n+b");
-  hub.forcePushes.set(13, { before: "h0", after: "h2" });
-  const r = runPass(c, true);
-  assert.equal(r.reviews.filter((x) => x.task === "generate").length, 1);
-  assert.equal(hub.statuses.get("h2"), undefined);
+for (const [why, change] of [
+  [
+    "a force push that replaced another head",
+    (s: ReturnType<typeof rebased>) =>
+      s.hub.forcePushes.set(13, { before: "h0", after: "h2" }),
+  ],
+  [
+    "a force push to another head",
+    (s: ReturnType<typeof rebased>) =>
+      s.hub.forcePushes.set(13, { before: "h1", after: "h9" }),
+  ],
+  [
+    "a lens failure on the replaced head",
+    (s: ReturnType<typeof rebased>) =>
+      (s.hub.statuses.get("h1")![0].state = "failure"),
+  ],
+] as const)
+  test(`SK7.4: ${why} carries nothing`, () => {
+    const s = rebased("@@ -3 +3 @@\n-a\n+b");
+    change(s);
+    const r = runPass(s.c, true);
+    assert.equal(r.reviews.filter((x) => x.task === "generate").length, 1);
+    assert.equal(s.hub.statuses.get("h2"), undefined);
+  });
+
+test("SK7.4, SK7.7: a force-pushed PR in no stack carries no lens and asks for no review", () => {
+  const s = rebased("@@ -3 +3 @@\n-a\n+b");
+  // cache's PR #11 is in no stack and was force pushed from h1 to h2.
+  Object.assign(s.cache, {
+    stack: null,
+    head: "h2",
+    baseHead: "b2",
+    missing: [lens],
+    stale: [{ login: "alice", head: "h1" }],
+  });
+  s.hub.forcePushes.set(11, { before: "h1", after: "h2" });
+  s.hub.pullCommits.set(11, ["h2"]);
+  s.generate.missing = ["test"];
+  const r = runPass(s.c, true);
+  assert.equal(r.reviews.filter((x) => x.task === "cache").length, 1);
+  assert.equal(s.hub.statuses.get("h2"), undefined);
+  assert.deepEqual(s.hub.pullEdits, []);
 });
 
 /** generate's PR #13 at h2 lost alice's approval of h1 to a stack rebase. */

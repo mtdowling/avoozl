@@ -2565,7 +2565,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // SK7.4, SK7.7: the PR's newest force push, read once a row. Only a
       // stack rebase or its conflict round force pushes.
-      let pushed: ReturnType<GitHub["forcePushed"]> | undefined;
+      let forced: ReturnType<GitHub["forcePushed"]> | undefined;
       // SK7.7: a writing pass asks each reviewer whose approval of the head
       // the push replaced was dismissed to review again, once per head.
       const stale = pull?.open && (stacked || pull.stack) ? pull.stale : [];
@@ -2578,12 +2578,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const p = pull!;
         attempt.rerequested = p.head;
         flush();
-        pushed = hub.forcePushed(repository, p.number);
+        forced = hub.forcePushed(repository, p.number);
         const again = [
           ...new Set(
             stale.flatMap((r) =>
-              pushed?.after === p.head &&
-              r.head === pushed.before &&
+              forced?.after === p.head &&
+              r.head === forced.before &&
               !p.reviewers.includes(r.login)
                 ? [r.login]
                 : [],
@@ -3284,10 +3284,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
               // no longer hold the head it replaced. Its approval carries when
               // the change against the branch below is the same.
               if (!carry && (stacked || pull.stack)) {
-                pushed ??= c.hub.forcePushed(repository, pull.number);
+                forced ??= c.hub.forcePushed(repository, pull.number);
                 const before =
-                  pushed?.after === pull.head
-                    ? c.hub.lensVerdict(dest, lens, pushed.before)
+                  forced?.after === pull.head
+                    ? c.hub.lensVerdict(dest, lens, forced.before)
                     : undefined;
                 if (
                   approves(before) &&
