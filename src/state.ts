@@ -206,7 +206,8 @@ export interface Journal {
   tracking: string;
   /**
    * CS3.2: `handled` is the highest spec issue comment ID a pass handled.
-   * IS4.5: `reopened` is the approved spec commit a pass last reopened at.
+   * IS4.5: `reopened` is the newest approved commit of the spec or a spec
+   * it includes, or of an untick of an open task, a pass last reopened at.
    */
   specIssues: Record<
     string,
