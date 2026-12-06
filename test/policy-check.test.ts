@@ -16,9 +16,19 @@ class Repo extends GitHub {
   logins: string[] | null = ["owner", "reviewer"];
   rules: string[] = ["test"];
   classic: string[] | null = null;
+  /** Whether `main`'s rules hold a `merge_queue` rule. */
+  queue = false;
+  /** Workflow files on `main` by path, and the paths turned off. */
+  workflows: Record<string, string> = {};
+  disabled = new Set<string>();
+  reads: string[] = [];
   override api<T>(endpoint: string): T {
     if (endpoint === `repos/${repo}`) return this.settings as T;
     throw Error(`Unexpected ${endpoint}`);
+  }
+  override file(r: string, path: string, ref: string) {
+    this.reads.push(`${r}:${path}@${ref}`);
+    return this.workflows[path] ?? null;
   }
   override optional<T>(endpoint: string): T | null {
     if (endpoint === `repos/${repo}/rules/branches/main`)
@@ -29,12 +39,20 @@ class Repo extends GitHub {
             required_status_checks: this.rules.map((context) => ({ context })),
           },
         },
+        ...(this.queue
+          ? [{ type: "merge_queue", parameters: { merge_method: "SQUASH" } }]
+          : []),
       ] as T;
     if (endpoint.endsWith("/protection/required_status_checks"))
       return (this.classic ? { contexts: this.classic } : null) as T;
     throw Error(`Unexpected ${endpoint}`);
   }
-  override list<T>(endpoint: string): T[] {
+  override list<T>(endpoint: string, key?: string): T[] {
+    if (endpoint === `repos/${repo}/actions/workflows` && key === "workflows")
+      return Object.keys(this.workflows).map((path) => ({
+        path,
+        state: this.disabled.has(path) ? "disabled_manually" : "active",
+      })) as T[];
     if (!endpoint.startsWith(`repos/${repo}/collaborators?`))
       throw Error(`Unexpected ${endpoint}`);
     if (this.logins === null) throw Error("HTTP 403");
@@ -193,4 +211,83 @@ test("a task that lands automatically holds a human destination to the full rule
     { tasks: { build: { landing: "auto" } } },
   );
   assert.match(checkPolicy(hub, p, "owner").problems[0], /no one else can/);
+});
+
+// Nupp's compiler.yml names its required job with an expression.
+const nuppStyle = (on: string) => `name: Compiler matrix
+
+on:
+  push:
+    branches:
+      - "**"
+${on}
+jobs:
+  classify:
+    name: Classify the change
+    steps:
+      - name: required-ci step names don't count
+  required-ci:
+    name: \${{ needs.classify.result == 'success' && 'Trunk run covers this commit' || 'required-ci' }}
+    steps:
+      - uses: actions/upload-artifact@v4
+        with:
+          name: required-ci-record
+`;
+const matrix = `on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+`;
+const unqueued = (path: string, checks: string) =>
+  `${repo}'s ${path} reports ${checks}, required on main's merge queue, and has no merge_group trigger. Add merge_group with types [checks_requested] so the queue gets ${checks.includes(",") ? "them" : "it"}.`;
+
+test("MQ1.4: setup names each workflow that reports a required check of a queue base without merge_group, once", () => {
+  const hub = new Repo();
+  hub.queue = true;
+  hub.rules = ["required-ci", "lint"];
+  hub.workflows = {
+    ".github/workflows/compiler.yml": nuppStyle(""),
+    ".github/workflows/ci.yml": matrix,
+    ".github/workflows/lint.yml":
+      "on: [push]\njobs:\n  lint:\n    runs-on: x\n  test:\n    name: test (ubuntu-latest)\n",
+    ".github/workflows/docs.yml":
+      "on:\n  push:\njobs:\n  docs:\n    name: Docs\n",
+    ".github/workflows/old.yml": "on:\n  push:\njobs:\n  lint:\n",
+  };
+  hub.disabled.add(".github/workflows/old.yml");
+  const p = tracker({
+    method: "squash",
+    checks: ["required-ci", "test (ubuntu-latest)"],
+  });
+  const found = checkPolicy(hub, p, "owner");
+  // ci.yml has the trigger; docs.yml reports nothing required; old.yml is off.
+  assert.deepEqual(found.notes, [
+    unqueued(".github/workflows/compiler.yml", "`required-ci`"),
+    unqueued(".github/workflows/lint.yml", "`lint`, `test (ubuntu-latest)`"),
+  ]);
+  assert.ok(!hub.reads.some((r) => r.includes("old.yml")));
+  // The fix clears the note.
+  hub.workflows[".github/workflows/compiler.yml"] = nuppStyle(
+    "  merge_group:\n    types: [checks_requested]\n",
+  );
+  delete hub.workflows[".github/workflows/lint.yml"];
+  assert.deepEqual(checkPolicy(hub, p, "owner").notes, []);
+});
+
+test("MQ1.4: a base without a merge_queue rule reads no workflows", () => {
+  const hub = new Repo();
+  hub.workflows = { ".github/workflows/compiler.yml": nuppStyle("") };
+  hub.rules = ["required-ci"];
+  const found = checkPolicy(
+    hub,
+    tracker({ method: "squash", checks: ["required-ci"] }),
+    "owner",
+  );
+  assert.deepEqual(found.notes, []);
+  assert.deepEqual(hub.reads, []);
 });
