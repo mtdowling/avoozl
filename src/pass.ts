@@ -21,6 +21,7 @@ import {
 } from "./integration.ts";
 import {
   ClaimRefs,
+  moveLive,
   generationOf,
   attemptClaim,
   released as releaseRecord,
@@ -1346,14 +1347,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // IS5.9: a stored claim whose ref is gone, or points at another
       // commit, counts as released. The next claim keeps the branch and PR.
       const stored = storedGeneration(attempt);
-      if (
+      const live =
         stored &&
         !rec.finished &&
-        !(rec.released && rec.released.generation >= stored) &&
-        !refs.holds(t.spec, t.id, stored, attempt!.claimSha)
-      ) {
+        !(rec.released && rec.released.generation >= stored);
+      // IS9.5: a claim comment from before IS5.1 gets its claim ref once,
+      // before the check below, so a moved claim keeps its generation. The
+      // ref records a claim the state already holds, and a retry after a
+      // lost save finds its own commit (IS5.2), so no authorized() read.
+      if (canWrite && moveLive(hub, repo, refs, t.spec, rec))
+        report.actions.push(`Moved the claim on ${t.id} to a claim ref`);
+      if (live && !refs.holds(t.spec, t.id, stored, attempt!.claimSha)) {
         if (!canWrite) {
-          row("claim", driver, "Release the vanished claim on a writing pass.");
+          row(
+            "claim",
+            driver,
+            attempt!.claim
+              ? "Move the claim comment to a claim ref on a writing pass."
+              : "Release the vanished claim on a writing pass.",
+          );
           continue;
         }
         authorized();
