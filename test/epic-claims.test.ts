@@ -477,17 +477,21 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     };
     assert.equal(row(runPass(moved, true), "design").phase.next, reconcile);
   }
-  // An in-flight claim whose own text changed after it pushed work, on its
-  // branch or in an open PR, is reconciled first.
+  // IS5.6: an in-flight claim whose own text changed after it pushed work,
+  // on its branch or in an open PR, keeps its claim while its worker is told
+  // to stop. test/revise-pushed.test.ts covers the rest.
   for (const pushed of ["branch", "pull"] as const) {
     const { c, hub } = setup();
     runPass(c, true);
+    const claim = c.ledger.read().state.tasks.design.attempt!.claim;
     hub.ahead.add("work");
     if (pushed === "branch") hub.branches.set(branch("design"), "work");
     else hub.pulls.set(branch("design"), pull("design", { head: "work" }));
     const later = revise(c, "Review the mapping.", "Review it twice.");
-    assert.equal(row(runPass(later, true), "design").phase.next, reconcile);
-    assert.ok(c.ledger.read().state.tasks.design.attempt);
+    const next = row(runPass(later, true), "design").phase;
+    assert.equal(next.kind, "claim");
+    assert.match(next.next, /^Its task text changed\. Commit your work/);
+    assert.equal(c.ledger.read().state.tasks.design.attempt?.claim, claim);
   }
   // One with no pushed work takes the new text with no person step: a
   // writing pass releases its claim and claims the task again on its branch.

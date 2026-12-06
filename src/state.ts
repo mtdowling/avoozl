@@ -189,6 +189,10 @@ export interface TaskState {
   stopped?: { comment: number; url: string; at: string; sent?: string };
   /** IF1.3, IF4.3: the waiting tasks holding this claimed task, since when, when its worker was told, and when its claim gave way. */
   held?: { tasks: string[]; at: string; sent?: string; ended?: string };
+  /** IS5.6: when a pass told the worker of a claim with pushed work that its task text changed, and when that claim gave way. */
+  revised?: { sent?: string; ended?: string };
+  /** IS5.6: the newest `revised` release. Lens statuses posted before it judged older task text, whatever claim follows. */
+  revisedAt?: string;
   /** RC4.2: when a pass stopped a removed task's worker and turned its auto-merge off. */
   removed?: string;
   /** CS7.1: the comment ID of the last `resume` that undid a stop. */
@@ -202,7 +206,8 @@ export interface Journal {
   tracking: string;
   /**
    * CS3.2: `handled` is the highest spec issue comment ID a pass handled.
-   * IS4.5: `reopened` is the approved spec commit a pass last reopened at.
+   * IS4.5: `reopened` is the newest approved commit of the spec or a spec
+   * it includes, or of an untick of an open task, a pass last reopened at.
    */
   specIssues: Record<
     string,
