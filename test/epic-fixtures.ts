@@ -366,6 +366,8 @@ export class Forge extends GitHub {
       return structuredClone(found) as T;
     }
     if (found) return structuredClone(found) as T;
+    if (comment && method === "GET")
+      throw new GitHubHttpError(404, "Not Found (HTTP 404)");
     const compared = /\/compare\/(.+)$/.exec(endpoint);
     // An unlisted compare reads as cut short, so nothing carries.
     if (compared && method === "GET")

@@ -2,6 +2,7 @@ import { authorize, owns } from "./identity.ts";
 import {
   attemptClaim,
   ClaimRefs,
+  moveLive,
   released,
   storedGeneration,
   type LiveClaim,
@@ -40,6 +41,13 @@ export function handoff(
   // IS5.10: one read of the tracker's claim refs.
   const refs = new ClaimRefs(c.hub, c.repo),
     drop: LiveClaim[] = [];
+  // IS9.5: a paused epic gets no writing pass, so a resume or a release
+  // moves its live claim comments to claim refs before reading claims.
+  let moved = false;
+  if (mode === "resume" || mode === "release")
+    for (const t of c.plan.tasks)
+      if (moveLive(c.hub, c.repo, refs, t.spec, state.tasks[t.id]))
+        moved = true;
   const issues = c.plan.specs.map((spec) => {
     const i = c.hub.trackingIssue(
       c.repo,
@@ -124,7 +132,8 @@ export function handoff(
         foreign: !!active && !ours && !state.tasks[t.id]?.finished,
       };
     });
-  if (drop.length) {
+  // A resume saves its moved claims with the rest of its state below.
+  if (drop.length || (moved && mode === "release")) {
     c.ledger.save(snapshot, state, c.tip, specs);
     for (const l of drop) refs.remove(l);
   }
