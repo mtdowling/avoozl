@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
-import type { RepairSource } from "../src/github.ts";
+import type { GitHub, RepairSource } from "../src/github.ts";
 import type { Assignment } from "../src/state.ts";
 import {
   branch,
@@ -69,8 +69,8 @@ function remote(
   delete c.session;
   for (const [path, text] of Object.entries(texts)) hub.files.set(path, text);
   const reads: string[] = [],
-    file = hub.file.bind(hub);
-  hub.file = (repo, path, ref) => {
+    file = (hub as GitHub).file.bind(hub);
+  (hub as GitHub).file = (repo, path, ref) => {
     reads.push(`${path}@${ref}`);
     return file(repo, path, ref);
   };
@@ -90,7 +90,7 @@ const stored = (hub: ReturnType<typeof setup>["hub"]) =>
 
 test("PH2.1, PH3.2: a dispatch carries the start text read at the tracker commit, and a hook changed on a task branch has no effect", () => {
   const { c, hub, calls, reads } = remote();
-  hub.file = (_repo, path, ref) => {
+  (hub as GitHub).file = (_repo, path, ref) => {
     reads.push(`${path}@${ref}`);
     return ref === c.tip
       ? (texts[path as keyof typeof texts] ?? null)
