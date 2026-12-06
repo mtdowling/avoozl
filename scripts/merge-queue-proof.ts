@@ -10,7 +10,12 @@
 //
 //   node scripts/merge-queue-proof.ts --name avoozl-mq-proof-1
 //
-// With --dry-run it prints what it would do and calls nothing.
+// With --jump it proves MQ17.1 instead on the same setup: it queues three
+// PRs, jumps PRs to the front in each way the spec asks about, including
+// from a workflow's GITHUB_TOKEN, then lets the queue land them.
+//
+// With --dry-run it prints what it would do and calls nothing. It never
+// deletes a repository.
 //
 // The script refuses a name that exists unless an earlier run of it made
 // that repository, which a rerun unarchives and reuses.
@@ -87,6 +92,38 @@ jobs:
     steps:
       - run: "true"
 `;
+// MQ17.1's last step: a jump from the GITHUB_TOKEN of a workflow in the
+// repository, with the most a workflow token may hold. It comments GitHub's
+// answers on the PR, so the script reads them without the run's logs.
+const JUMP = `name: Jump
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        required: true
+      id:
+        required: true
+      head:
+        required: true
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+jobs:
+  jump:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: \${{ github.token }}
+          PR: \${{ inputs.pr }}
+          ID: \${{ inputs.id }}
+          HEAD: \${{ inputs.head }}
+        run: |
+          perm=$(gh api graphql -f owner="\${GITHUB_REPOSITORY%/*}" -f name="\${GITHUB_REPOSITORY#*/}" -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission } }' 2>&1) || true
+          jump=$(gh api graphql -f id="$ID" -f head="$HEAD" -f query='mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head, jump: true }) { mergeQueueEntry { position jump } } }' 2>&1) || true
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="viewerPermission: $perm
+          jump: $jump"
+`;
 
 /**
  * The PR and the commit it was queued on top of, from a
@@ -100,6 +137,28 @@ export function queueRef(ref: string) {
     );
   return m ? { base: m[1], number: Number(m[2]), sha: m[3] } : undefined;
 }
+/**
+ * The PRs whose queued commit changed between two reads of the queue, so
+ * GitHub rebuilt their entry. A PR missing from either read isn't counted.
+ */
+export function rebuilt(
+  before: {
+    pullRequest: { number: number };
+    headCommit: { oid: string } | null;
+  }[],
+  after: typeof before,
+) {
+  const was = new Map(
+    before.map((e) => [e.pullRequest.number, e.headCommit?.oid]),
+  );
+  return after
+    .filter(
+      (e) =>
+        was.has(e.pullRequest.number) &&
+        was.get(e.pullRequest.number) !== e.headCommit?.oid,
+    )
+    .map((e) => e.pullRequest.number);
+}
 /** The fired run's name, event, branch and head from a caller run name. */
 export function callerTitle(title: string) {
   const m = /^caller (\S+) (\S+) (\S+) ([0-9a-f]{40})$/.exec(title);
@@ -108,8 +167,11 @@ export function callerTitle(title: string) {
     : undefined;
 }
 
-/** The proof's ruleset on the base, with or without strict status checks. */
-export const rules = (strict: boolean) => ({
+/**
+ * The proof's ruleset on the base, with or without strict status checks.
+ * `timeout` is how long a queued commit waits for its required checks.
+ */
+export const rules = (strict: boolean, timeout = 10) => ({
   name: RULESET,
   target: "branch",
   enforcement: "active",
@@ -124,7 +186,7 @@ export const rules = (strict: boolean) => ({
         max_entries_to_merge: 5,
         min_entries_to_merge: 1,
         min_entries_to_merge_wait_minutes: 0,
-        check_response_timeout_minutes: 10,
+        check_response_timeout_minutes: timeout,
       },
     },
     {
@@ -152,29 +214,51 @@ export const TAGS = [
   "two",
   "strict",
 ];
+/** The PRs `--jump` opens: three that wait in the queue, then one per jump. */
+export const JUMP_TAGS = ["first", "second", "third", "jump", "wrong", "token"];
+/**
+ * How long a queued commit waits for its checks under `--jump`, which holds
+ * the queue while it jumps.
+ */
+const HOLD = 60;
 /** What a run would do, offline: no GitHub call and no Git command. */
-export function plan(name: string) {
+export function plan(name: string, jump = false) {
   const repo = `${ORG}/${name}`;
+  const steps = jump
+    ? [
+        `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD))}`,
+        `5. enqueuePullRequest #first and #second, auto-merge on #third; hold ${REQUIRED} on their queued commits.`,
+        "6. enqueuePullRequest with jump on #jump; read where it lands and which entries rebuild.",
+        "7. enqueuePullRequest with jump on queued #second.",
+        "8. dequeuePullRequest #third, read its auto-merge, then enqueuePullRequest with jump; time its new position.",
+        "9. enqueuePullRequest with jump on #wrong with an expectedHeadOid that isn't its head.",
+        "10. Dispatch jump.yml: viewerPermission and a jump on #token from the workflow's GITHUB_TOKEN.",
+        `11. Pass ${REQUIRED} on each queued commit until the queue lands.`,
+      ]
+    : [
+        `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false))}`,
+        `5. merge-async on #queue; hold and release ${REQUIRED} on its queued commit.`,
+        "6. enablePullRequestAutoMerge (mergeMethod MERGE) on #auto with its status pending.",
+        "7. merge-async on #fail, whose CI fails.",
+        "8. enqueuePullRequest #push, then push to it; enqueuePullRequest #dequeue, then dequeuePullRequest.",
+        "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
+        "10. Turn on strict status checks; merge-async on behind #strict.",
+        "11. Read merge_group runs and their workflow_run callers.",
+      ];
   return [
     `Dry run for ${repo}, base \`${BASE}\`. Nothing was created.`,
     "",
     `1. POST orgs/${ORG}/repos {"name":"${name}","private":false,"auto_init":true}`,
-    `2. Push .github/workflows/ci.yml, hop.yml and caller.yml to \`${BASE}\`.`,
-    `3. Open one PR per tag from that commit: ${TAGS.join(", ")}; move \`${BASE}\` past them.`,
-    `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false))}`,
-    `5. merge-async on #queue; hold and release ${REQUIRED} on its queued commit.`,
-    "6. enablePullRequestAutoMerge (mergeMethod MERGE) on #auto with its status pending.",
-    "7. merge-async on #fail, whose CI fails.",
-    "8. enqueuePullRequest #push, then push to it; enqueuePullRequest #dequeue, then dequeuePullRequest.",
-    "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
-    "10. Turn on strict status checks; merge-async on behind #strict.",
-    "11. Read merge_group runs and their workflow_run callers.",
+    `2. Push .github/workflows/ci.yml, hop.yml, caller.yml${jump ? " and jump.yml" : ""} to \`${BASE}\`.`,
+    `3. Open one PR per tag from that commit: ${(jump ? JUMP_TAGS : TAGS).join(", ")}; move \`${BASE}\` past them.`,
+    ...steps,
     `12. PATCH repos/${repo} {"archived":true}, only when this script made it.`,
     "",
     "```yaml",
     CI,
     HOP,
     CALLER,
+    ...(jump ? [JUMP] : []),
     "```",
     "",
     `Undo for a run that stopped early: \`gh repo delete ${repo} --yes\``,
@@ -184,6 +268,7 @@ export function plan(name: string) {
 interface Entry {
   position: number;
   state: string;
+  jump: boolean;
   headCommit: { oid: string; parents: { nodes: { oid: string }[] } };
   baseCommit: { oid: string } | null;
   pullRequest: { number: number; headRefOid: string };
@@ -211,6 +296,7 @@ interface State {
   isInMergeQueue: boolean;
   headRefOid: string;
   mergedBy: { login: string } | null;
+  autoMergeRequest: { enabledAt: string } | null;
   mergeCommit: { oid: string; parents: { totalCount: number } } | null;
   mergeQueueEntry: { position: number; state: string } | null;
   timelineItems: { nodes: Event[] };
@@ -221,7 +307,7 @@ const QUEUE = `query($owner: String!, $name: String!) {
     mergeQueue(branch: "${BASE}") {
       entries(first: 20) {
         nodes {
-          position state
+          position state jump
           headCommit { oid parents(first: 2) { nodes { oid } } }
           baseCommit { oid }
           pullRequest { number headRefOid }
@@ -235,6 +321,7 @@ const PULL = `query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       state merged isInMergeQueue headRefOid
       mergedBy { login }
+      autoMergeRequest { enabledAt }
       mergeCommit { oid parents(first: 3) { totalCount } }
       mergeQueueEntry { position state }
       timelineItems(last: 10, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
@@ -249,7 +336,7 @@ const PULL = `query($owner: String!, $name: String!, $number: Int!) {
 }`;
 
 /** Runs MQ9.1 on a new repository `nupp-lang/{name}` and returns the report. */
-export function proof(name: string, log = console.error) {
+export function proof(name: string, log = console.error, jump = false) {
   const repo = `${ORG}/${name}`;
   const hub = new GitHub();
   const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
@@ -305,7 +392,7 @@ export function proof(name: string, log = console.error) {
         ? all
             .map(
               (e) =>
-                `#${e.pullRequest.number} position ${e.position} ${e.state} headCommit ${short(e.headCommit?.oid)} parents ${e.headCommit?.parents.nodes.map((p) => short(p.oid)).join(",") ?? "none"} base ${e.baseCommit?.oid.slice(0, 9)} pr head ${e.pullRequest.headRefOid.slice(0, 9)}`,
+                `#${e.pullRequest.number} position ${e.position} ${e.state} jump ${e.jump} headCommit ${short(e.headCommit?.oid)} parents ${e.headCommit?.parents.nodes.map((p) => short(p.oid)).join(",") ?? "none"} base ${e.baseCommit?.oid.slice(0, 9)} pr head ${e.pullRequest.headRefOid.slice(0, 9)}`,
             )
             .join("\n")
         : "no entries",
@@ -328,7 +415,7 @@ export function proof(name: string, log = console.error) {
       `graphql pullRequest(${n}) ${label}`,
       [
         `state ${s.state} merged ${s.merged} isInMergeQueue ${s.isInMergeQueue} head ${s.headRefOid.slice(0, 9)}`,
-        `mergeQueueEntry ${s.mergeQueueEntry ? `${s.mergeQueueEntry.position} ${s.mergeQueueEntry.state}` : "null"}`,
+        `mergeQueueEntry ${s.mergeQueueEntry ? `${s.mergeQueueEntry.position} ${s.mergeQueueEntry.state}` : "null"} autoMergeRequest ${s.autoMergeRequest?.enabledAt ?? "null"}`,
         `mergeCommit ${s.mergeCommit ? `${s.mergeCommit.oid.slice(0, 9)} (${s.mergeCommit.parents.totalCount} parent)` : "null"} mergedBy ${s.mergedBy?.login ?? "null"}`,
         ...s.timelineItems.nodes.map(
           (e) =>
@@ -417,12 +504,29 @@ export function proof(name: string, log = console.error) {
     );
     return { first, result };
   };
-  const enqueue = (p: Pr, head = p.head) =>
+  const enqueue = (p: Pr, head = p.head, jump = false) =>
     mutate(
-      `graphql enqueuePullRequest #${p.number} expectedHeadOid ${head.slice(0, 9)}`,
-      `mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { position state headCommit { oid } } } }`,
-      { id: p.id, head },
+      `graphql enqueuePullRequest #${p.number} expectedHeadOid ${head.slice(0, 9)}${jump ? " jump true" : ""}`,
+      `mutation($id: ID!, $head: GitObjectID!, $jump: Boolean) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head, jump: $jump }) { mergeQueueEntry { position state jump headCommit { oid } } } }`,
+      { id: p.id, head, jump },
     );
+  const groupRuns = () =>
+    must(
+      call(
+        "GET",
+        `repos/${repo}/actions/runs?event=merge_group&per_page=100`,
+        undefined,
+        false,
+      ),
+      "runs",
+    ).workflow_runs as {
+      name: string;
+      event: string;
+      head_branch: string;
+      head_sha: string;
+      conclusion: string | null;
+      status: string;
+    }[];
   const removal = (n: number) =>
     pr(n)
       .timelineItems.nodes.filter(
@@ -432,6 +536,181 @@ export function proof(name: string, log = console.error) {
   const yes = (ok: boolean, detail: string) =>
     `${ok ? "yes" : "no"}: ${scrub(detail, [dir])}`;
   const short = (sha?: string) => sha?.slice(0, 9) ?? "none";
+
+  const at = (all: Listed[], n: number) =>
+    all.find((e) => e.pullRequest.number === n);
+  const where = (all: Listed[], n: number) => {
+    const e = at(all, n);
+    return e ? `position ${e.position} (jump ${e.jump})` : "not in the queue";
+  };
+  const answer = (a: Answer) => summarize(a.body?.errors ?? a.body?.data);
+
+  /** MQ17.1: three PRs wait in the queue while others jump ahead of them. */
+  const jumps = (
+    p: Record<string, Pr>,
+    settings: { allow_auto_merge: boolean },
+  ) => {
+    const [one, two, three, j] = [p.first, p.second, p.third, p.jump];
+    const viewer = must(
+      graphql(
+        `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission } }`,
+        { owner: ORG, name },
+        "graphql repository.viewerPermission (the script's login)",
+      ),
+      "permission",
+    ).data.repository.viewerPermission as string;
+    enqueue(one);
+    entry(one.number);
+    enqueue(two);
+    entry(two.number);
+    if (!settings.allow_auto_merge)
+      must(
+        call("PATCH", `repos/${repo}`, { allow_auto_merge: true }),
+        "auto-merge setting",
+      );
+    mutate(
+      `graphql enablePullRequestAutoMerge #${three.number} mergeMethod SQUASH`,
+      `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt } } } }`,
+      { id: three.id },
+    );
+    entry(three.number);
+    // No step passes REQUIRED on a queued commit until the end, so the
+    // three entries wait while the jumps run.
+    const before = showQueue("with three PRs waiting");
+
+    // Q: where a jump puts a PR not in the queue, and what rebuilds.
+    const jumped = enqueue(j, j.head, true);
+    const settled =
+      tryUntil(
+        "every entry to rebuild after the jump",
+        () => {
+          const all = entries();
+          return at(all, j.number)?.headCommit &&
+            rebuilt(before, all).length === before.length
+            ? all
+            : undefined;
+        },
+        24,
+      ) ?? entries();
+    const afterJump = showQueue(`after the jump of #${j.number}`);
+    const moved = rebuilt(before, settled);
+    const fresh = settled
+      .filter(
+        (e) =>
+          e.headCommit &&
+          !before.some((b) => b.headCommit?.oid === e.headCommit?.oid),
+      )
+      .map((e) => ({ n: e.pullRequest.number, sha: e.headCommit?.oid ?? "" }));
+    tryUntil(
+      "merge_group runs on the new queued commits",
+      () => {
+        const shas = new Set(groupRuns().map((r) => r.head_sha));
+        return fresh.every((f) => shas.has(f.sha)) ? true : undefined;
+      },
+      24,
+    );
+    const runs = groupRuns();
+    record(
+      `GET repos/${repo}/actions/runs?event=merge_group (after the jump)`,
+      runs
+        .map(
+          (r) =>
+            `${r.name} ${r.status}/${r.conclusion} ${short(r.head_sha)}${fresh.some((f) => f.sha === r.head_sha) ? " (new)" : ""}`,
+        )
+        .join("\n"),
+    );
+    const ran = (sha: string) =>
+      runs
+        .filter((r) => r.head_sha === sha)
+        .map((r) => r.name)
+        .join(" and ") || "no run";
+
+    // Q: a jump for a PR already in the queue.
+    const already = enqueue(two, two.head, true);
+
+    // Q: dequeue, then jump, a queued PR that came in through auto-merge.
+    const dq = dequeue(three);
+    const out = showPr(three.number, "right after the dequeue");
+    const sent = Date.now();
+    const rejump = enqueue(three, three.head, true);
+    let shown: number | undefined;
+    for (let i = 0; i < 90 && shown === undefined; i++) {
+      if (at(entries(), three.number)?.position === 1)
+        shown = Math.round((Date.now() - sent) / 1000);
+      else pause(2000);
+    }
+    const afterRejump = showQueue(
+      `after the dequeue and jump of #${three.number}`,
+    );
+    const back = showPr(three.number, "after its jump");
+
+    // Q: a jump with an expectedHeadOid that isn't the head.
+    const w = p.wrong;
+    const wrong = enqueue(w, start.sha, true);
+    const wState = pr(w.number);
+
+    // Q: a jump from a workflow's GITHUB_TOKEN.
+    const t = p.token;
+    tryUntil(
+      "jump.yml to take a dispatch",
+      () =>
+        call("POST", `repos/${repo}/actions/workflows/jump.yml/dispatches`, {
+          ref: BASE,
+          inputs: { pr: String(t.number), id: t.id, head: t.head },
+        }).status < 300
+          ? true
+          : undefined,
+      6,
+    );
+    const said = tryUntil(
+      `the Jump workflow's comment on #${t.number}`,
+      () =>
+        (
+          must(
+            call(
+              "GET",
+              `repos/${repo}/issues/${t.number}/comments`,
+              undefined,
+              false,
+            ),
+            "comments",
+          ) as { body: string; user: { login: string } }[]
+        ).find((c) => c.body.startsWith("viewerPermission:")),
+      36,
+    );
+    record(
+      `GET repos/${repo}/issues/${t.number}/comments (the Jump workflow's answers)`,
+      said ? `${said.user.login}: ${said.body}` : "no comment",
+    );
+    const afterToken = showQueue("after the GITHUB_TOKEN jump");
+
+    // Let the queue land, so the base's log shows the order.
+    const passed = new Set<string>();
+    tryUntil(
+      "the queue to land",
+      () => {
+        const all = entries();
+        for (const e of all)
+          if (e.headCommit && !passed.has(e.headCommit.oid)) {
+            passed.add(e.headCommit.oid);
+            status(e.headCommit.oid, "success");
+          }
+        return all.length ? undefined : true;
+      },
+      120,
+    );
+    for (const x of [one, two, three, j, t]) showPr(x.number, "at the end");
+
+    const jumpEntry = at(afterJump, j.number);
+    answers.push(
+      `- Where \`enqueuePullRequest\` with \`jump\` puts a PR not in the queue, and which entries get a new \`headCommit\` and \`merge_group\` run: #${j.number} answered ${answer(jumped)} and showed at ${where(afterJump, j.number)} ahead of #${one.number}, #${two.number} and #${three.number}. ${moved.length} of ${before.length} waiting entries got a new \`headCommit\` (${moved.map((n) => `#${n}`).join(", ") || "none"}): ${fresh.map((f) => `#${f.n} ${short(f.sha)} ran ${ran(f.sha)}`).join("; ") || "no new commit"}. ${jumpEntry?.headCommit ? `#${j.number}'s queued commit ${short(jumpEntry.headCommit.oid)} has parent ${short(jumpEntry.headCommit.parents.nodes[0]?.oid)}.` : ""}`,
+      `- GitHub's answer to \`jump\` for a PR already in the queue: ${answer(already)} (HTTP ${already.status}); #${two.number} stayed at ${where(entries(), two.number)}.`,
+      `- Where \`dequeuePullRequest\` and then \`enqueuePullRequest\` with \`jump\` put a queued PR, how long the new position takes to show, and whether auto-merge is still on after the dequeue: the dequeue answered ${answer(dq)}; right after it #${three.number} was ${out.isInMergeQueue ? "still in" : "out of"} the queue with auto-merge ${out.autoMergeRequest ? `still on (enabled ${out.autoMergeRequest.enabledAt})` : "off"}. The jump answered ${answer(rejump)}, and #${three.number} ${shown === undefined ? "never showed at position 1 in 180 seconds" : `showed at position 1 after ${shown} seconds`}; it then read ${where(afterRejump, three.number)}, auto-merge ${back.autoMergeRequest ? "on" : "off"}.`,
+      `- What \`MergeQueueEntry.jump\` reads after each jump: after #${j.number}'s jump, ${afterJump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after #${three.number}'s, ${afterRejump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after the GITHUB_TOKEN's, ${afterToken.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ") || "no entries"}.`,
+      `- GitHub's answer to \`jump\` with an \`expectedHeadOid\` that isn't the head: ${answer(wrong)} (HTTP ${wrong.status}); #${w.number} ${wState.isInMergeQueue ? "entered" : "stayed out of"} the queue.`,
+      `- GitHub's answer to \`jump\` from the \`GITHUB_TOKEN\` of a workflow in that repository, and the \`viewerPermission\` it reads: ${said ? scrub(said.body.replace(/\s+/g, " "), [dir]) : "the workflow left no comment"}; #${t.number} then read ${where(afterToken, t.number)}. The script's own login reads \`viewerPermission\` ${viewer}.`,
+    );
+  };
 
   let created = false;
   let stopped: string | undefined;
@@ -477,6 +756,7 @@ export function proof(name: string, log = console.error) {
     writeFileSync(join(dir, ".github/workflows/ci.yml"), CI);
     writeFileSync(join(dir, ".github/workflows/hop.yml"), HOP);
     writeFileSync(join(dir, ".github/workflows/caller.yml"), CALLER);
+    if (jump) writeFileSync(join(dir, ".github/workflows/jump.yml"), JUMP);
     git("add", ".github");
     if (git("status", "--porcelain")) {
       git("commit", "--quiet", "-m", "Add CI, the hop and its caller");
@@ -492,7 +772,7 @@ export function proof(name: string, log = console.error) {
 
     // Every PR opens from the same base commit, then the base moves, so
     // each is behind.
-    const tags = TAGS;
+    const tags = jump ? JUMP_TAGS : TAGS;
     const p = Object.fromEntries(
       tags.map((t) => [t, open(t, t === "fail")]),
     ) as Record<string, Pr>;
@@ -501,7 +781,7 @@ export function proof(name: string, log = console.error) {
     git("push", "--quiet", "origin", `HEAD:${BASE}`);
     record(`git push origin HEAD:${BASE}`, `${BASE} moved past every PR`);
     const ruleset = must(
-      call("POST", `repos/${repo}/rulesets`, rules(false)),
+      call("POST", `repos/${repo}/rulesets`, rules(false, jump ? HOLD : 10)),
       "ruleset",
     ).id as number;
     const read = call("GET", `repos/${repo}/rules/branches/${BASE}`).body as {
@@ -518,304 +798,289 @@ export function proof(name: string, log = console.error) {
       if (t !== "auto") status(p[t].head, "success");
     }
 
-    // Q: a behind PR with passing checks enters through merge-async, and a
-    // commit status on its queued commit holds and releases the merge.
-    const q = p.queue;
-    const queued = mergeAsync(q.number, q.head);
-    const qEntry = entry(q.number);
-    showQueue(`after merge-async on #${q.number}`);
-    const refs = call(
-      "GET",
-      `repos/${repo}/git/matching-refs/heads/gh-readonly-queue/${BASE}/`,
-    ).body as { ref: string; object: { sha: string } }[];
-    const ref = refs
-      .map((r) => ({ ...r, parsed: queueRef(r.ref) }))
-      .find((r) => r.parsed?.number === q.number);
-    status(qEntry.headCommit.oid, "pending");
-    const queuedCi = ci(qEntry.headCommit.oid);
-    pause(45000);
-    const held = showPr(
-      q.number,
-      "45 seconds after CI passed with the status pending",
-    );
-    status(qEntry.headCommit.oid, "success");
-    merged(q.number);
-    const qDone = showPr(q.number, "after the status passed");
-    answers.push(
-      `- A behind PR with passing checks enters the queue without a strict rule: ${yes(
-        queued.result?.status === "enqueued" && !!qEntry,
-        `#${q.number} was behind \`${BASE}\`; \`merge-async\` answered HTTP ${queued.first.status} and its result was \`${queued.result?.status}\`, and the entry showed at position ${qEntry.position}, ${qEntry.state}`,
-      )}.`,
-      `- \`merge-async\` with \`merge_action\` \`merge_queue\` answers \`enqueued\`: ${yes(
-        queued.result?.status === "enqueued",
-        `first answer HTTP ${queued.first.status} ${summarize(queued.first.body)}, result ${summarize(queued.result)}`,
-      )}.`,
-      `- A commit status on the queued commit holds and releases the merge: ${yes(
-        !held.merged && qDone.merged,
-        `with \`${REQUIRED}\` pending on ${short(qEntry.headCommit.oid)} and CI ${queuedCi} there, #${q.number} was still unmerged 45 seconds later (entry ${held.mergeQueueEntry?.state}); it merged after the status passed`,
-      )}.`,
-      `- \`MergeQueueEntry.headCommit\` is the queued commit, and the \`gh-readonly-queue/${BASE}/\` ref names the PR: ${yes(
-        !!ref &&
-          ref.object.sha === qEntry.headCommit.oid &&
-          ref.parsed?.number === q.number,
-        `the entry's headCommit was ${short(qEntry.headCommit.oid)} on base ${short(qEntry.baseCommit?.oid)}; the queue ref was ${scrub(ref?.ref ?? "missing", [])} at ${short(ref?.object.sha)}, so its name's SHA is the ${ref?.parsed?.sha === qEntry.baseCommit?.oid ? "base commit" : ref?.parsed?.sha === qEntry.headCommit.oid ? "queued commit" : "neither commit"}`,
-      )}.`,
-      `- The PR's merge commit equals the queued commit, for one PR: ${yes(
-        qDone.mergeCommit?.oid === qEntry.headCommit.oid,
-        `#${q.number}'s mergeCommit was ${short(qDone.mergeCommit?.oid)} with ${qDone.mergeCommit?.parents.totalCount} parent, the queued commit ${short(qEntry.headCommit.oid)}`,
-      )}.`,
-    );
-    const enqueuer = qDone.timelineItems.nodes.find(
-      (e) => e.__typename === "AddedToMergeQueueEvent",
-    )?.enqueuer?.login;
-
-    // Q: auto-merge on a PR whose checks are pending, with a merge method
-    // the queue doesn't use and the repository's auto-merge off.
-    const a = p.auto;
-    const arm = () =>
-      mutate(
-        `graphql enablePullRequestAutoMerge #${a.number} mergeMethod MERGE`,
-        `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: MERGE }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt mergeMethod } } } }`,
-        { id: a.id },
+    if (jump) jumps(p, settings);
+    else {
+      // Q: a behind PR with passing checks enters through merge-async, and a
+      // commit status on its queued commit holds and releases the merge.
+      const q = p.queue;
+      const queued = mergeAsync(q.number, q.head);
+      const qEntry = entry(q.number);
+      showQueue(`after merge-async on #${q.number}`);
+      const refs = call(
+        "GET",
+        `repos/${repo}/git/matching-refs/heads/gh-readonly-queue/${BASE}/`,
+      ).body as { ref: string; object: { sha: string } }[];
+      const ref = refs
+        .map((r) => ({ ...r, parsed: queueRef(r.ref) }))
+        .find((r) => r.parsed?.number === q.number);
+      status(qEntry.headCommit.oid, "pending");
+      const queuedCi = ci(qEntry.headCommit.oid);
+      pause(45000);
+      const held = showPr(
+        q.number,
+        "45 seconds after CI passed with the status pending",
       );
-    const refused = settings.allow_auto_merge ? undefined : arm();
-    if (refused)
-      must(
-        call("PATCH", `repos/${repo}`, { allow_auto_merge: true }),
-        "auto-merge setting",
+      status(qEntry.headCommit.oid, "success");
+      merged(q.number);
+      const qDone = showPr(q.number, "after the status passed");
+      answers.push(
+        `- A behind PR with passing checks enters the queue without a strict rule: ${yes(
+          queued.result?.status === "enqueued" && !!qEntry,
+          `#${q.number} was behind \`${BASE}\`; \`merge-async\` answered HTTP ${queued.first.status} and its result was \`${queued.result?.status}\`, and the entry showed at position ${qEntry.position}, ${qEntry.state}`,
+        )}.`,
+        `- \`merge-async\` with \`merge_action\` \`merge_queue\` answers \`enqueued\`: ${yes(
+          queued.result?.status === "enqueued",
+          `first answer HTTP ${queued.first.status} ${summarize(queued.first.body)}, result ${summarize(queued.result)}`,
+        )}.`,
+        `- A commit status on the queued commit holds and releases the merge: ${yes(
+          !held.merged && qDone.merged,
+          `with \`${REQUIRED}\` pending on ${short(qEntry.headCommit.oid)} and CI ${queuedCi} there, #${q.number} was still unmerged 45 seconds later (entry ${held.mergeQueueEntry?.state}); it merged after the status passed`,
+        )}.`,
+        `- \`MergeQueueEntry.headCommit\` is the queued commit, and the \`gh-readonly-queue/${BASE}/\` ref names the PR: ${yes(
+          !!ref &&
+            ref.object.sha === qEntry.headCommit.oid &&
+            ref.parsed?.number === q.number,
+          `the entry's headCommit was ${short(qEntry.headCommit.oid)} on base ${short(qEntry.baseCommit?.oid)}; the queue ref was ${scrub(ref?.ref ?? "missing", [])} at ${short(ref?.object.sha)}, so its name's SHA is the ${ref?.parsed?.sha === qEntry.baseCommit?.oid ? "base commit" : ref?.parsed?.sha === qEntry.headCommit.oid ? "queued commit" : "neither commit"}`,
+        )}.`,
+        `- The PR's merge commit equals the queued commit, for one PR: ${yes(
+          qDone.mergeCommit?.oid === qEntry.headCommit.oid,
+          `#${q.number}'s mergeCommit was ${short(qDone.mergeCommit?.oid)} with ${qDone.mergeCommit?.parents.totalCount} parent, the queued commit ${short(qEntry.headCommit.oid)}`,
+        )}.`,
       );
-    const armed = arm();
-    pause(20000);
-    const waiting = showPr(
-      a.number,
-      "20 seconds after auto-merge, status unset",
-    );
-    status(a.head, "success");
-    let aEntry: Entry | undefined;
-    try {
-      aEntry = entry(a.number);
-    } catch (e) {
-      record(`wait for #${a.number} in the queue`, (e as Error).message);
-    }
-    showQueue(`after #${a.number}'s status passed`);
-    if (aEntry) {
-      status(aEntry.headCommit.oid, "success");
-      merged(a.number);
-    }
-    const aDone = showPr(a.number, "after its queued commit passed");
-    answers.push(
-      `- \`enablePullRequestAutoMerge\` on a PR whose checks are pending adds it once they pass, and ignores \`mergeMethod\`: ${yes(
-        !armed.body?.errors &&
-          !waiting.isInMergeQueue &&
-          aDone.merged &&
-          aDone.mergeCommit?.parents.totalCount === 1,
-        `${refused ? `with the repository's \`allow_auto_merge\` off the call answered ${summarize(refused.body?.errors ?? refused.body?.data)}; with it on, ` : ""}the call answered HTTP ${armed.status} ${summarize(armed.body?.errors ?? armed.body?.data)}; before the status passed #${a.number} was ${waiting.isInMergeQueue ? "in" : "not in"} the queue, then it ${aEntry ? `entered at position ${aEntry.position}` : "never entered"}, and it merged as ${short(aDone.mergeCommit?.oid)} with ${aDone.mergeCommit?.parents.totalCount} parent although the request named \`MERGE\``,
-      )}.`,
-    );
+      const enqueuer = qDone.timelineItems.nodes.find(
+        (e) => e.__typename === "AddedToMergeQueueEvent",
+      )?.enqueuer?.login;
 
-    // Q: merge-async on a PR whose required check failed.
-    const f = p.fail;
-    const failed = mergeAsync(f.number, f.head);
-    const fState = showPr(f.number, "after merge-async with CI failed");
-    answers.push(
-      `- What \`merge-async\` answers for a PR whose required checks fail: HTTP ${failed.first.status} ${summarize(failed.first.body)}, result ${summarize(failed.result)}; #${f.number} ${fState.isInMergeQueue ? "entered" : "stayed out of"} the queue.`,
-    );
-
-    // Q: a push to a queued PR removes it.
-    const pu = p.push;
-    const pushed = enqueue(pu);
-    entry(pu.number);
-    git("checkout", "--quiet", pu.branch);
-    const newHead = commit(`push-${id}.txt`, "more\n", "Push to a queued PR");
-    const push = spawnSync("git", ["push", "--quiet", "origin", pu.branch], {
-      cwd: dir,
-      encoding: "utf8",
-    });
-    const pushRefused = push.status !== 0;
-    record(
-      `git push origin ${pu.branch} (while queued)`,
-      pushRefused ? `refused: ${push.stderr}` : `head ${short(newHead)}`,
-    );
-    const puLeft = pushRefused ? false : left(pu.number);
-    const puGone = puLeft ? removal(pu.number) : undefined;
-    showPr(pu.number, "after the push");
-    // A PR the push left in the queue would hold the entries behind it.
-    let afterDequeue = "";
-    if (!puLeft) {
-      dequeue(pu);
-      left(pu.number);
-      if (pushRefused) {
-        const again = spawnSync(
-          "git",
-          ["push", "--quiet", "origin", pu.branch],
-          {
-            cwd: dir,
-            encoding: "utf8",
-          },
+      // Q: auto-merge on a PR whose checks are pending, with a merge method
+      // the queue doesn't use and the repository's auto-merge off.
+      const a = p.auto;
+      const arm = () =>
+        mutate(
+          `graphql enablePullRequestAutoMerge #${a.number} mergeMethod MERGE`,
+          `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: MERGE }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt mergeMethod } } } }`,
+          { id: a.id },
         );
-        afterDequeue =
-          again.status === 0 ? "accepted" : `refused: ${again.stderr}`;
-        record(
-          `git push origin ${pu.branch} (after the dequeue)`,
-          afterDequeue,
-        );
-      }
-    }
-
-    // Q: dequeuePullRequest removes it.
-    const d = p.dequeue;
-    enqueue(d);
-    entry(d.number);
-    const dq = dequeue(d);
-    left(d.number);
-    const dGone = removal(d.number);
-    showPr(d.number, "after the dequeue");
-    answers.push(
-      `- A push to a queued PR removes it: ${yes(
-        puLeft,
-        pushRefused
-          ? `\`enqueuePullRequest\` answered HTTP ${pushed.status}; GitHub refused the push to #${pu.number}'s branch while it was queued (${clip(push.stderr, 3).replace(/\s+/g, " ")}), and after a dequeue the same push was ${afterDequeue}`
-          : `\`enqueuePullRequest\` answered HTTP ${pushed.status}; two minutes after the push to ${short(newHead)} #${pu.number} ${puLeft ? "had left" : "was still in"} the queue, and its RemovedFromMergeQueueEvent reason was \`${puGone?.reason}\` (actor ${puGone?.actor?.login ?? "null"})`,
-      )}.`,
-      `- \`dequeuePullRequest\` removes it: ${yes(
-        !dq.body?.errors && !!dGone,
-        `the mutation answered HTTP ${dq.status} ${summarize(dq.body?.errors ?? dq.body?.data)}, and #${d.number}'s removal reason was \`${dGone?.reason}\` (actor ${dGone?.actor?.login ?? "null"})`,
-      )}.`,
-    );
-
-    // Q: two PRs in one group.
-    const [one, two] = [p.one, p.two];
-    enqueue(one);
-    entry(one.number);
-    enqueue(two);
-    entry(two.number);
-    const e1 = entry(one.number);
-    const e2 = entry(two.number);
-    showQueue("with two PRs");
-    for (const e of [e2, e1]) if (e) ci(e.headCommit.oid);
-    // The later commit passes first, so both can merge in one push.
-    if (e2) status(e2.headCommit.oid, "success");
-    if (e1) status(e1.headCommit.oid, "success");
-    merged(one.number);
-    merged(two.number);
-    const d1 = showPr(one.number, "after the group merged");
-    const d2 = showPr(two.number, "after the group merged");
-    answers.push(
-      `- The PR's merge commit equals the queued commit, for two PRs in one group: ${yes(
-        d1.mergeCommit?.oid === e1?.headCommit.oid &&
-          d2.mergeCommit?.oid === e2?.headCommit.oid,
-        `#${one.number} queued ${short(e1?.headCommit.oid)} merged ${short(d1.mergeCommit?.oid)}; #${two.number} queued ${short(e2?.headCommit.oid)} on parent ${short(e2?.headCommit.parents.nodes[0]?.oid)}, merged ${short(d2.mergeCommit?.oid)}`,
-      )}.`,
-      `- \`mergedBy\` on a queue merge names the person who added it or a bot: ${scrub(
-        `\`mergedBy\` read ${qDone.mergedBy?.login ?? "null"} for #${q.number} (added through \`merge-async\`, enqueuer ${enqueuer ?? "null"}), ${aDone.mergedBy?.login ?? "null"} for #${a.number} (auto-merge), ${d1.mergedBy?.login ?? "null"} and ${d2.mergedBy?.login ?? "null"} for #${one.number} and #${two.number} (\`enqueuePullRequest\`)`,
-        [dir],
-      )}.`,
-    );
-
-    // Q: a behind PR with passing checks under a strict status check rule.
-    must(
-      call("PUT", `repos/${repo}/rulesets/${ruleset}`, rules(true)),
-      "ruleset",
-    );
-    const s = p.strict;
-    const strict = mergeAsync(s.number, s.head);
-    let sEntry: Entry | undefined;
-    try {
-      sEntry = entry(s.number, 12);
-    } catch {}
-    if (sEntry) {
-      ci(sEntry.headCommit.oid);
-      status(sEntry.headCommit.oid, "success");
-      merged(s.number);
-    }
-    const sDone = showPr(s.number, "under the strict rule");
-    answers.push(
-      `- A behind PR with passing checks enters the queue with a strict status check rule: ${yes(
-        !!sEntry,
-        `\`merge-async\` on behind #${s.number} answered HTTP ${strict.first.status}, result ${summarize(strict.result)}; it ${sEntry ? `entered at position ${sEntry.position} and ${sDone.merged ? "merged" : "did not merge"}` : "never entered"}`,
-      )}.`,
-    );
-
-    // Q: workflow_run for a merge_group run, and the hop on merge_group.
-    const queuedShas = [qEntry, aEntry, e1, e2, sEntry]
-      .filter(Boolean)
-      .map((e) => (e as Entry).headCommit.oid);
-    const groupRuns = () =>
-      must(
-        call(
-          "GET",
-          `repos/${repo}/actions/runs?event=merge_group&per_page=100`,
-          undefined,
-          false,
-        ),
-        "runs",
-      ).workflow_runs as {
-        name: string;
-        event: string;
-        head_branch: string;
-        head_sha: string;
-        conclusion: string | null;
-        status: string;
-      }[];
-    const callers = () =>
-      (
+      const refused = settings.allow_auto_merge ? undefined : arm();
+      if (refused)
         must(
-          call(
-            "GET",
-            `repos/${repo}/actions/runs?event=workflow_run&per_page=100`,
-            undefined,
-            false,
-          ),
-          "runs",
-        ).workflow_runs as { display_title: string; head_branch: string }[]
-      )
-        .map((r) => ({ ...callerTitle(r.display_title), on: r.head_branch }))
-        .filter((r) => r.event === "merge_group");
-    // A missing caller is an answer, so the wait doesn't stop the run.
-    tryUntil(
-      "callers for each merge_group run",
-      () =>
-        groupRuns().every((r) => r.status === "completed") &&
-        callers().length >= groupRuns().length
-          ? true
-          : undefined,
-      36,
-    );
-    const runs = groupRuns();
-    const fired = callers();
-    record(
-      `GET repos/${repo}/actions/runs?event=merge_group`,
-      runs
-        .map(
-          (r) =>
-            `${r.name} ${r.event} ${r.status}/${r.conclusion} ${r.head_branch} ${short(r.head_sha)}`,
-        )
-        .join("\n"),
-    );
-    record(
-      `GET repos/${repo}/actions/runs?event=workflow_run (merge_group callers)`,
-      fired
-        .map(
-          (c) =>
-            `caller on ${c.on} for ${c.workflow} ${c.event} ${c.branch} ${short(c.sha)}`,
-        )
-        .join("\n"),
-    );
-    const named = fired.filter(
-      (c) => queuedShas.includes(c.sha ?? "") && !!queueRef(c.branch ?? ""),
-    );
-    const hops = runs.filter((r) => r.name === "Hop");
-    answers.push(
-      `- A \`workflow_run\` fires for a run started by \`merge_group\`, with \`event\`, \`head_branch\` and \`head_sha\` naming the queued commit: ${yes(
-        named.length > 0 && fired.every((c) => c.on === BASE),
-        `${fired.length} caller runs on \`${BASE}\` for ${runs.length} \`merge_group\` runs; ${named.length} named a queued commit and its \`gh-readonly-queue\` branch, for example ${named[0] ? `\`${named[0].event}\` \`${named[0].branch}\` ${short(named[0].sha)}` : "none"}`,
-      )}.`,
-      `- The hop-style workflow with \`merge_group\` runs with no secret: ${yes(
-        hops.length > 0 && hops.every((r) => r.status === "completed"),
-        `${hops.length} Hop runs on \`merge_group\`, concluded ${[...new Set(hops.map((r) => r.conclusion))].join(", ")}, with \`permissions: {}\` and no secret`,
-      )}.`,
-    );
+          call("PATCH", `repos/${repo}`, { allow_auto_merge: true }),
+          "auto-merge setting",
+        );
+      const armed = arm();
+      pause(20000);
+      const waiting = showPr(
+        a.number,
+        "20 seconds after auto-merge, status unset",
+      );
+      status(a.head, "success");
+      let aEntry: Entry | undefined;
+      try {
+        aEntry = entry(a.number);
+      } catch (e) {
+        record(`wait for #${a.number} in the queue`, (e as Error).message);
+      }
+      showQueue(`after #${a.number}'s status passed`);
+      if (aEntry) {
+        status(aEntry.headCommit.oid, "success");
+        merged(a.number);
+      }
+      const aDone = showPr(a.number, "after its queued commit passed");
+      answers.push(
+        `- \`enablePullRequestAutoMerge\` on a PR whose checks are pending adds it once they pass, and ignores \`mergeMethod\`: ${yes(
+          !armed.body?.errors &&
+            !waiting.isInMergeQueue &&
+            aDone.merged &&
+            aDone.mergeCommit?.parents.totalCount === 1,
+          `${refused ? `with the repository's \`allow_auto_merge\` off the call answered ${summarize(refused.body?.errors ?? refused.body?.data)}; with it on, ` : ""}the call answered HTTP ${armed.status} ${summarize(armed.body?.errors ?? armed.body?.data)}; before the status passed #${a.number} was ${waiting.isInMergeQueue ? "in" : "not in"} the queue, then it ${aEntry ? `entered at position ${aEntry.position}` : "never entered"}, and it merged as ${short(aDone.mergeCommit?.oid)} with ${aDone.mergeCommit?.parents.totalCount} parent although the request named \`MERGE\``,
+        )}.`,
+      );
 
+      // Q: merge-async on a PR whose required check failed.
+      const f = p.fail;
+      const failed = mergeAsync(f.number, f.head);
+      const fState = showPr(f.number, "after merge-async with CI failed");
+      answers.push(
+        `- What \`merge-async\` answers for a PR whose required checks fail: HTTP ${failed.first.status} ${summarize(failed.first.body)}, result ${summarize(failed.result)}; #${f.number} ${fState.isInMergeQueue ? "entered" : "stayed out of"} the queue.`,
+      );
+
+      // Q: a push to a queued PR removes it.
+      const pu = p.push;
+      const pushed = enqueue(pu);
+      entry(pu.number);
+      git("checkout", "--quiet", pu.branch);
+      const newHead = commit(`push-${id}.txt`, "more\n", "Push to a queued PR");
+      const push = spawnSync("git", ["push", "--quiet", "origin", pu.branch], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      const pushRefused = push.status !== 0;
+      record(
+        `git push origin ${pu.branch} (while queued)`,
+        pushRefused ? `refused: ${push.stderr}` : `head ${short(newHead)}`,
+      );
+      const puLeft = pushRefused ? false : left(pu.number);
+      const puGone = puLeft ? removal(pu.number) : undefined;
+      showPr(pu.number, "after the push");
+      // A PR the push left in the queue would hold the entries behind it.
+      let afterDequeue = "";
+      if (!puLeft) {
+        dequeue(pu);
+        left(pu.number);
+        if (pushRefused) {
+          const again = spawnSync(
+            "git",
+            ["push", "--quiet", "origin", pu.branch],
+            {
+              cwd: dir,
+              encoding: "utf8",
+            },
+          );
+          afterDequeue =
+            again.status === 0 ? "accepted" : `refused: ${again.stderr}`;
+          record(
+            `git push origin ${pu.branch} (after the dequeue)`,
+            afterDequeue,
+          );
+        }
+      }
+
+      // Q: dequeuePullRequest removes it.
+      const d = p.dequeue;
+      enqueue(d);
+      entry(d.number);
+      const dq = dequeue(d);
+      left(d.number);
+      const dGone = removal(d.number);
+      showPr(d.number, "after the dequeue");
+      answers.push(
+        `- A push to a queued PR removes it: ${yes(
+          puLeft,
+          pushRefused
+            ? `\`enqueuePullRequest\` answered HTTP ${pushed.status}; GitHub refused the push to #${pu.number}'s branch while it was queued (${clip(push.stderr, 3).replace(/\s+/g, " ")}), and after a dequeue the same push was ${afterDequeue}`
+            : `\`enqueuePullRequest\` answered HTTP ${pushed.status}; two minutes after the push to ${short(newHead)} #${pu.number} ${puLeft ? "had left" : "was still in"} the queue, and its RemovedFromMergeQueueEvent reason was \`${puGone?.reason}\` (actor ${puGone?.actor?.login ?? "null"})`,
+        )}.`,
+        `- \`dequeuePullRequest\` removes it: ${yes(
+          !dq.body?.errors && !!dGone,
+          `the mutation answered HTTP ${dq.status} ${summarize(dq.body?.errors ?? dq.body?.data)}, and #${d.number}'s removal reason was \`${dGone?.reason}\` (actor ${dGone?.actor?.login ?? "null"})`,
+        )}.`,
+      );
+
+      // Q: two PRs in one group.
+      const [one, two] = [p.one, p.two];
+      enqueue(one);
+      entry(one.number);
+      enqueue(two);
+      entry(two.number);
+      const e1 = entry(one.number);
+      const e2 = entry(two.number);
+      showQueue("with two PRs");
+      for (const e of [e2, e1]) if (e) ci(e.headCommit.oid);
+      // The later commit passes first, so both can merge in one push.
+      if (e2) status(e2.headCommit.oid, "success");
+      if (e1) status(e1.headCommit.oid, "success");
+      merged(one.number);
+      merged(two.number);
+      const d1 = showPr(one.number, "after the group merged");
+      const d2 = showPr(two.number, "after the group merged");
+      answers.push(
+        `- The PR's merge commit equals the queued commit, for two PRs in one group: ${yes(
+          d1.mergeCommit?.oid === e1?.headCommit.oid &&
+            d2.mergeCommit?.oid === e2?.headCommit.oid,
+          `#${one.number} queued ${short(e1?.headCommit.oid)} merged ${short(d1.mergeCommit?.oid)}; #${two.number} queued ${short(e2?.headCommit.oid)} on parent ${short(e2?.headCommit.parents.nodes[0]?.oid)}, merged ${short(d2.mergeCommit?.oid)}`,
+        )}.`,
+        `- \`mergedBy\` on a queue merge names the person who added it or a bot: ${scrub(
+          `\`mergedBy\` read ${qDone.mergedBy?.login ?? "null"} for #${q.number} (added through \`merge-async\`, enqueuer ${enqueuer ?? "null"}), ${aDone.mergedBy?.login ?? "null"} for #${a.number} (auto-merge), ${d1.mergedBy?.login ?? "null"} and ${d2.mergedBy?.login ?? "null"} for #${one.number} and #${two.number} (\`enqueuePullRequest\`)`,
+          [dir],
+        )}.`,
+      );
+
+      // Q: a behind PR with passing checks under a strict status check rule.
+      must(
+        call("PUT", `repos/${repo}/rulesets/${ruleset}`, rules(true)),
+        "ruleset",
+      );
+      const s = p.strict;
+      const strict = mergeAsync(s.number, s.head);
+      let sEntry: Entry | undefined;
+      try {
+        sEntry = entry(s.number, 12);
+      } catch {}
+      if (sEntry) {
+        ci(sEntry.headCommit.oid);
+        status(sEntry.headCommit.oid, "success");
+        merged(s.number);
+      }
+      const sDone = showPr(s.number, "under the strict rule");
+      answers.push(
+        `- A behind PR with passing checks enters the queue with a strict status check rule: ${yes(
+          !!sEntry,
+          `\`merge-async\` on behind #${s.number} answered HTTP ${strict.first.status}, result ${summarize(strict.result)}; it ${sEntry ? `entered at position ${sEntry.position} and ${sDone.merged ? "merged" : "did not merge"}` : "never entered"}`,
+        )}.`,
+      );
+
+      // Q: workflow_run for a merge_group run, and the hop on merge_group.
+      const queuedShas = [qEntry, aEntry, e1, e2, sEntry]
+        .filter(Boolean)
+        .map((e) => (e as Entry).headCommit.oid);
+      const callers = () =>
+        (
+          must(
+            call(
+              "GET",
+              `repos/${repo}/actions/runs?event=workflow_run&per_page=100`,
+              undefined,
+              false,
+            ),
+            "runs",
+          ).workflow_runs as { display_title: string; head_branch: string }[]
+        )
+          .map((r) => ({ ...callerTitle(r.display_title), on: r.head_branch }))
+          .filter((r) => r.event === "merge_group");
+      // A missing caller is an answer, so the wait doesn't stop the run.
+      tryUntil(
+        "callers for each merge_group run",
+        () =>
+          groupRuns().every((r) => r.status === "completed") &&
+          callers().length >= groupRuns().length
+            ? true
+            : undefined,
+        36,
+      );
+      const runs = groupRuns();
+      const fired = callers();
+      record(
+        `GET repos/${repo}/actions/runs?event=merge_group`,
+        runs
+          .map(
+            (r) =>
+              `${r.name} ${r.event} ${r.status}/${r.conclusion} ${r.head_branch} ${short(r.head_sha)}`,
+          )
+          .join("\n"),
+      );
+      record(
+        `GET repos/${repo}/actions/runs?event=workflow_run (merge_group callers)`,
+        fired
+          .map(
+            (c) =>
+              `caller on ${c.on} for ${c.workflow} ${c.event} ${c.branch} ${short(c.sha)}`,
+          )
+          .join("\n"),
+      );
+      const named = fired.filter(
+        (c) => queuedShas.includes(c.sha ?? "") && !!queueRef(c.branch ?? ""),
+      );
+      const hops = runs.filter((r) => r.name === "Hop");
+      answers.push(
+        `- A \`workflow_run\` fires for a run started by \`merge_group\`, with \`event\`, \`head_branch\` and \`head_sha\` naming the queued commit: ${yes(
+          named.length > 0 && fired.every((c) => c.on === BASE),
+          `${fired.length} caller runs on \`${BASE}\` for ${runs.length} \`merge_group\` runs; ${named.length} named a queued commit and its \`gh-readonly-queue\` branch, for example ${named[0] ? `\`${named[0].event}\` \`${named[0].branch}\` ${short(named[0].sha)}` : "none"}`,
+        )}.`,
+        `- The hop-style workflow with \`merge_group\` runs with no secret: ${yes(
+          hops.length > 0 && hops.every((r) => r.status === "completed"),
+          `${hops.length} Hop runs on \`merge_group\`, concluded ${[...new Set(hops.map((r) => r.conclusion))].join(", ")}, with \`permissions: {}\` and no secret`,
+        )}.`,
+      );
+    }
     git("fetch", "--quiet", "origin");
     report.push(
       `### \`${BASE}\` at the end`,
@@ -848,7 +1113,7 @@ export function proof(name: string, log = console.error) {
       `Throwaway repository: ${repo}, base \`${BASE}\`, run ${id}.`,
       ...(stopped ? ["", `**Run stopped:** ${stopped}`] : []),
       "",
-      "### MQ9.1 answers",
+      `### ${jump ? "MQ17.1" : "MQ9.1"} answers`,
       "",
       ...answers,
       "",
@@ -879,11 +1144,16 @@ if (
       options: {
         name: { type: "string" },
         "dry-run": { type: "boolean", default: false },
+        jump: { type: "boolean", default: false },
       },
     });
     if (!values.name || !/^[\w.-]+$/.test(values.name))
       throw Error(`Name the new repository with --name NAME (in ${ORG}).`);
-    console.log(values["dry-run"] ? plan(values.name) : proof(values.name));
+    console.log(
+      values["dry-run"]
+        ? plan(values.name, values.jump)
+        : proof(values.name, console.error, values.jump),
+    );
   } catch (e) {
     console.error((e as Error).message);
     process.exitCode = 1;
