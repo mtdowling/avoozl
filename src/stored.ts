@@ -274,6 +274,7 @@ export const epicShape: Shape = {
   incident: "id",
   migrated: "time",
   retired: ["id"],
+  epicBoard: "id",
 };
 export class StoredField extends Error {
   field: string;

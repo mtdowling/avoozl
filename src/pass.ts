@@ -73,6 +73,7 @@ import {
   pullInto,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { epicBoard } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
 import { fromRow } from "./gate.ts";
@@ -3850,6 +3851,26 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ),
       pull.head,
     );
+  }
+  // PJ2.5, PJ4.5: only a writing pass on an open, unpaused epic makes its
+  // board.
+  const epicIssue = specIssues.get(plan.name);
+  if (
+    canWrite &&
+    policy.projects &&
+    epicIssue?.state === "open" &&
+    active(epicIssue)
+  ) {
+    const made = epicBoard(
+      hub,
+      policy.projects,
+      state,
+      !!isPrivate(repo),
+      flush,
+    );
+    report.actions.push(...made.actions);
+    if (made.wait)
+      wait("projects board", "configuration", "board owner", made.wait);
   }
   if (write) {
     // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
