@@ -23,7 +23,8 @@ import { Evaluation, pilotReport, statusFields, type Gate } from "./gate.ts";
 import { readEpics } from "./gate-epics.ts";
 import { plannedSpecIssues } from "./spec-issues.ts";
 import { answer } from "./answer.ts";
-import { gateSetup } from "./gate-setup.ts";
+import { askYes, gateSetup, isTerminal } from "./gate-setup.ts";
+import { projectsSetup, recordedBoards } from "./projects-setup.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -60,6 +61,7 @@ const flags = {
   key: { type: "string" },
   require: { type: "boolean" },
   yes: { type: "boolean" },
+  create: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -475,6 +477,33 @@ const commands = [
     },
   },
   {
+    command: "projects",
+    help: "projects setup --repo OWNER/TRACKER [--create OWNER] [--yes]",
+    run: async (a: Args) => {
+      if (a.positionals.join(" ") !== "setup" || !a.values.repo)
+        throw Error("Give projects setup one --repo OWNER/TRACKER.");
+      const { create, yes } = a.values;
+      if (create !== undefined && !/^[A-Za-z\d-]+$/.test(create))
+        throw Error("Give --create a user or organization login.");
+      const hub = new GitHub(),
+        repo = repository(a.values.repo);
+      process.exitCode = await projectsSetup(
+        { repo, create, yes },
+        {
+          hub,
+          log: console.log,
+          terminal: isTerminal(),
+          ask: askYes,
+          recorded: recordedBoards(
+            path.resolve(a.values.root ?? "."),
+            repo,
+            hub,
+          ),
+        },
+      );
+    },
+  },
+  {
     command: "event",
     help: "event EVENT.json [--repo OWNER/TRACKER] [--plan-updates FILE] [--plan-issues FILE] [--status-only] [--json]",
     run: (a: Args) => {
@@ -601,13 +630,16 @@ async function main(argv = process.argv.slice(2)) {
       throw Error("Use --only with advance SPEC.");
     if (args.values.since !== undefined && entry?.command !== "gate")
       throw Error("Use --since with gate report.");
+    const projects = entry?.command === "projects";
     if (
       (["preview", "key", "require", "yes"] as const).some(
-        (f) => args.values[f] !== undefined,
+        (f) => args.values[f] !== undefined && !(projects && f === "yes"),
       ) &&
       (entry?.command !== "gate" || args.positionals[0] !== "setup")
     )
       throw Error("Use --preview, --key, --require and --yes with gate setup.");
+    if (args.values.create !== undefined && !projects)
+      throw Error("Use --create with projects setup.");
     if (args.values.draft && entry?.command !== "graph")
       throw Error("--draft selects a local spec for graph.");
     if (args.values.harness !== undefined && entry?.command !== "setup")

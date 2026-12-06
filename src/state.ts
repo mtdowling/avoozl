@@ -238,6 +238,8 @@ export interface Journal {
   migrated?: string;
   /** IS9.4: `<repository>:<ref>` for each ref no pass reads again. */
   retired?: string[];
+  /** PJ2.5: the URL of the board a pass created or found for this epic. */
+  epicBoard?: string;
 }
 export interface Snapshot {
   sha: string | null;

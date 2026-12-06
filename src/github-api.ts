@@ -351,6 +351,29 @@ export class GitHubApi {
   list<T>(endpoint: string, key?: string): T[] {
     return [...this.paginate<T>(endpoint, key)];
   }
+  /**
+   * The token's OAuth scopes from one read of `user`, which also learns
+   * the login. Undefined when GitHub names none, as for a fine-grained or
+   * App token, whose access shows only when a call is refused.
+   */
+  scopes(): string[] | undefined {
+    const [r] = this.exchange([{ method: "GET", endpoint: "user" }]);
+    if (r instanceof Error) throw r;
+    if (r.status === 401) throw loginRequired();
+    if (r.status >= 400)
+      throw new GitHubHttpError(
+        r.status,
+        httpMessage(r.status, "user", r.text),
+      );
+    this.viewer ??= (JSON.parse(r.text || "{}") as { login?: string }).login;
+    const header = r.headers.get("x-oauth-scopes");
+    return header === undefined
+      ? undefined
+      : header
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+  }
   login(): string {
     // §D1: an App installation token has no viewer, so the gate's
     // workflow names the App's bot login.
