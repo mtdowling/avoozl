@@ -8,6 +8,7 @@ import {
   GitHubHttpError,
   type MergeAsync,
   type PullFact,
+  type QueueEntry,
   type QueueRule,
 } from "../src/github.ts";
 import { git } from "../src/source.ts";
@@ -412,7 +413,7 @@ export class Forge extends GitHub {
     return !this.queueBypass;
   }
   /** MQ3.6: a PR read here holds its queue entry in `queue`, if any. */
-  override queueEntry() {
+  override queueEntry(): QueueEntry | null {
     return null;
   }
   /** BU9.4: whether any rule on the base requires up-to-date branches. */

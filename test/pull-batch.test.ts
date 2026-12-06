@@ -412,3 +412,19 @@ test("the in-process client answers a batch in order, a few at a time", async ()
     await server.terminate();
   }
 });
+
+test("MQ3.6: the open PR query carries each PR's merge queue entry", () => {
+  const entry = { position: 1, state: "QUEUED" },
+    answers = new Map(
+      restAnswers(
+        repo,
+        [node({}), { ...node({ number: 8 }), mergeQueueEntry: entry }],
+        [],
+      ),
+    );
+  const read = (n: number) =>
+    (answers.get(`repos/${repo}/pulls/${n}`) as Record<string, unknown>)
+      .merge_queue_entry;
+  assert.equal(read(7), null);
+  assert.deepEqual(read(8), entry);
+});

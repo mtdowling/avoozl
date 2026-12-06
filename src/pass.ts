@@ -3537,13 +3537,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
               continue;
             }
             // MQ3.4: `enqueued` is no landing; the merge commit is.
-            keep = true;
             row(
               "landing",
               driver,
               sent.state === "pending"
                 ? `GitHub is adding ${pull.url} to the ${dest.base} merge queue.`
-                : `GitHub added ${pull.url} to the ${dest.base} merge queue; verify the merged commit on the destination.`,
+                : sent.state === "enqueued"
+                  ? `GitHub added ${pull.url} to the ${dest.base} merge queue; verify the merged commit on the destination.`
+                  : "Verify the merged commit on the destination.",
               pull.head,
             );
             continue;
@@ -3628,7 +3629,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 );
                 continue;
               }
-              keep = true;
             } else {
               hub.merge(dest, fresh);
               report.actions.push(`Requested merge of ${pull.url}`);

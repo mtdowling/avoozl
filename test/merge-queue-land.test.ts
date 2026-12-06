@@ -1,0 +1,381 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  GitHub,
+  GitHubHttpError,
+  type MergeAsync,
+  type PullFact,
+} from "../src/github.ts";
+import { runPass } from "../src/pass.ts";
+import { policy } from "../src/policy.ts";
+import { fromRow } from "../src/gate.ts";
+import {
+  behindPull,
+  branch,
+  pull,
+  restPull,
+  settings,
+  setup,
+  slug,
+} from "./epic-fixtures.ts";
+
+// MQ3: main lands by squash through a queue that meets MQ1.3.
+const squash = (landing = "auto") =>
+  policy({
+    ...settings,
+    repositories: {
+      sdk: {
+        ...settings.repositories.sdk,
+        method: "squash",
+        earlyStart: false,
+        landing,
+      },
+    },
+    tasks: {},
+    progress: "pull",
+  });
+const allGreen = { merge_method: "SQUASH", grouping_strategy: "ALLGREEN" };
+const put = (n = 11) => `repos/${slug}/pulls/${n}/merge-async`;
+
+// design's PR #11 into a queue base whose rules have no strict check, so
+// only the queue lets the pass land it. `gate` says whether the rules
+// require the App's avoozl/gate.
+function queueBase(
+  over: Partial<PullFact> = {},
+  { gate = false, landing = "auto" } = {},
+) {
+  const { c, hub } = setup();
+  c.policy = squash(landing);
+  hub.gate = gate;
+  hub.strictBase = () => false;
+  hub.queues.set("main", allGreen);
+  const updates: number[] = [];
+  hub.updateBranch = (_r, n) => void updates.push(n);
+  runPass(c, true);
+  const pr = pull("design", over);
+  hub.pulls.set(branch("design"), pr);
+  const design = () => c.ledger.read().state.tasks.design;
+  return { c, hub, pr, updates, design };
+}
+const row = (r: ReturnType<typeof runPass>) =>
+  r.rows.find((x) => x.task === "design")!;
+const puts = (hub: ReturnType<typeof queueBase>["hub"]) =>
+  hub.mergeAsync.filter((m) => m.method === "PUT");
+const reads = (hub: ReturnType<typeof queueBase>["hub"]) =>
+  hub.mergeAsync.filter((m) => m.method === "GET");
+
+test("MQ3.1, MQ4.1: with the gate required, a behind head waiting on checks gets one auto-merge call and no update", () => {
+  const { c, hub, updates } = queueBase(
+    behindPull("design", { missing: ["test"], pending: ["test"] }),
+    { gate: true },
+  );
+  for (let i = 0; i < 2; i++) {
+    const r = row(runPass(c, true));
+    assert.equal(r.phase.kind, "checks");
+  }
+  assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
+  assert.deepEqual(updates, []);
+  assert.deepEqual(hub.mergeAsync, []);
+});
+
+test("MQ4.1: a queue ruleset with bypass actors covers nothing, so the PR waits on checks unarmed and then gets MQ3.2's request", () => {
+  const { c, hub, pr } = queueBase(
+    { missing: ["test"], pending: ["test"] },
+    { gate: true },
+  );
+  hub.queueBypass = true;
+  assert.equal(row(runPass(c, true)).phase.kind, "checks");
+  assert.deepEqual(hub.autoMerges, []);
+  pr.missing = [];
+  pr.pending = [];
+  assert.equal(row(runPass(c, true)).phase.kind, "landing");
+  assert.equal(puts(hub).length, 1);
+  assert.deepEqual(hub.autoMerges, []);
+});
+
+test("MQ3.2, MQ3.3: with no gate required, a landing row gets one merge-async with merge_queue and its head, and nothing else", () => {
+  const { c, hub, design } = queueBase();
+  hub.asyncResults.set("uuid-1", { status: "pending", details: {} });
+  const first = row(runPass(c, true));
+  assert.equal(first.phase.kind, "landing");
+  assert.deepEqual(puts(hub), [
+    {
+      method: "PUT",
+      endpoint: put(),
+      input: { merge_action: "merge_queue", sha: "head-design" },
+    },
+  ]);
+  assert.deepEqual(design().attempt?.enqueue, {
+    head: "head-design",
+    at: design().attempt!.enqueue!.at,
+    uuid: "uuid-1",
+    state: "pending",
+  });
+  for (let i = 0; i < 2; i++)
+    assert.match(
+      row(runPass(c, true)).phase.next,
+      /GitHub is adding .* to the main merge queue/,
+    );
+  // MQ3.3: one request per head; MQ3.4: one result read a pass.
+  assert.equal(puts(hub).length, 1);
+  assert.deepEqual(
+    reads(hub).map((m) => m.endpoint),
+    [`${put()}/uuid-1`, `${put()}/uuid-1`],
+  );
+  assert.deepEqual(hub.autoMerges, []);
+});
+
+test("MQ3.2: GitHub.enqueue sends only merge_action and sha, keeps a 409's pending UUID, and shows a refusal", () => {
+  const sent: unknown[] = [];
+  const hub = (answer: unknown) => {
+    const h = new GitHub();
+    h.api = <T>(endpoint: string, method?: string, input?: unknown) => {
+      sent.push({ endpoint, method, input });
+      if (answer instanceof Error) throw answer;
+      return answer as T;
+    };
+    return h;
+  };
+  const dest = squash().repositories.sdk,
+    pr = pull("design");
+  assert.deepEqual(
+    hub({ status: "pending", details: { uuid: "u" } }).enqueue(dest, pr),
+    { status: "pending", details: { uuid: "u" } },
+  );
+  assert.deepEqual(sent, [
+    {
+      endpoint: put(),
+      method: "PUT",
+      input: { merge_action: "merge_queue", sha: "head-design" },
+    },
+  ]);
+  const body = JSON.stringify({
+    status: "pending",
+    details: { uuid: "other", message: "pending" },
+  });
+  assert.deepEqual(
+    hub(new GitHubHttpError(409, "Conflict (HTTP 409)", body)).enqueue(
+      dest,
+      pr,
+    ),
+    { status: "pending", details: { uuid: "other" } },
+  );
+  assert.deepEqual(
+    hub(new GitHubHttpError(400, "Pull request is a draft (HTTP 400)")).enqueue(
+      dest,
+      pr,
+    ),
+    {
+      status: "failed",
+      details: { message: "Pull request is a draft (HTTP 400)" },
+    },
+  );
+  // A server error says nothing of the request.
+  assert.throws(
+    () => hub(new GitHubHttpError(502, "Bad Gateway")).enqueue(dest, pr),
+    /Bad Gateway/,
+  );
+});
+
+test("MQ3.4: enqueued doesn't land, and a final result isn't read again", () => {
+  const { c, hub, design } = queueBase();
+  hub.asyncResults.set("uuid-1", {
+    status: "enqueued",
+    details: { message: "Added to the merge queue" },
+  });
+  runPass(c, true);
+  for (let i = 0; i < 2; i++) {
+    const r = row(runPass(c, true));
+    assert.equal(r.phase.kind, "landing");
+    assert.match(r.phase.next, /GitHub added .* to the main merge queue/);
+  }
+  assert.equal(design().finished, undefined);
+  assert.equal(design().attempt?.enqueue?.state, "enqueued");
+  assert.equal(reads(hub).length, 1);
+  assert.equal(puts(hub).length, 1);
+});
+
+test("MQ3.4: failed shows GitHub's message on the row, and the head gets no second request", () => {
+  const { c, hub } = queueBase();
+  const failed: MergeAsync = {
+    status: "failed",
+    details: { message: "Required status check test is failing" },
+  };
+  hub.asyncResults.set("uuid-1", failed);
+  runPass(c, true);
+  const r = row(runPass(c, true));
+  assert.equal(r.phase.kind, "human-merge");
+  assert.match(
+    r.phase.next,
+    /didn't add .* to the main merge queue: Required status check test is failing/,
+  );
+  assert.equal(row(runPass(c, true)).phase.kind, "human-merge");
+  assert.equal(puts(hub).length, 1);
+  assert.equal(reads(hub).length, 1);
+  // A request GitHub refuses at once shows on the same pass.
+  const now = queueBase();
+  now.hub.asyncAnswer = failed;
+  const at = row(runPass(now.c, true));
+  assert.equal(at.phase.kind, "human-merge");
+  assert.match(at.phase.next, /Required status check test is failing/);
+  assert.equal(row(runPass(now.c, true)).phase.kind, "human-merge");
+  assert.equal(puts(now.hub).length, 1);
+});
+
+test("MQ3.4, SK5.3: a result GitHub no longer has reads the PR's own state, once", () => {
+  const { c, hub } = queueBase();
+  runPass(c, true);
+  for (let i = 0; i < 2; i++)
+    assert.equal(row(runPass(c, true)).phase.kind, "landing");
+  assert.equal(reads(hub).length, 1);
+  assert.equal(puts(hub).length, 1);
+});
+
+test("MQ3.6: a PR in the queue shows merge-queue with its position and state, and the gate lands it", () => {
+  for (const landing of ["auto", "human"]) {
+    const { c, hub } = queueBase(
+      { queue: { position: 2, state: "AWAITING_CHECKS" } },
+      { landing },
+    );
+    const r = row(runPass(c, true));
+    assert.equal(r.phase.kind, "merge-queue");
+    assert.match(r.phase.next, /position 2 in the main merge queue/);
+    assert.match(r.phase.next, /AWAITING_CHECKS/);
+    assert.equal(fromRow(r)[0], "success");
+    assert.deepEqual(hub.mergeAsync, []);
+  }
+});
+
+test("MQ3.1, MQ3.6: a PR that entered the queue on auto-merge keeps it", () => {
+  const { c, hub, pr } = queueBase(
+    { missing: ["test"], pending: ["test"] },
+    { gate: true },
+  );
+  runPass(c, true);
+  Object.assign(pr, {
+    missing: [],
+    pending: [],
+    queue: { position: 1, state: "QUEUED" },
+  });
+  assert.equal(row(runPass(c, true)).phase.kind, "merge-queue");
+  assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
+});
+
+test("MQ3.6, §D7: the queue entry is read only on a queue base, for a PR read that didn't hold it", () => {
+  const entries = (queue: boolean, over: Partial<PullFact> = {}) => {
+    const { c, hub } = queueBase(over);
+    if (!queue) hub.queues.clear();
+    hub.strictBase = () => true;
+    let read = 0;
+    hub.queueEntry = () => (read++, { position: 1, state: "QUEUED" });
+    const kind = row(runPass(c, true)).phase.kind;
+    return { read, kind };
+  };
+  assert.deepEqual(entries(true), { read: 1, kind: "merge-queue" });
+  assert.deepEqual(entries(true, { queue: null }), {
+    read: 0,
+    kind: "landing",
+  });
+  assert.deepEqual(entries(false), { read: 0, kind: "landing" });
+});
+
+test("MQ3.6: a PR read keeps the batched queue entry, and a REST read leaves it unread", () => {
+  const observed = (over: Record<string, unknown>) => {
+    const h = new GitHub(),
+      pr = restPull(over);
+    h.api = <T>() => structuredClone(pr) as T;
+    h.list = <T>(e: string) => (e.includes("/pulls?") ? [pr] : []) as T[];
+    h.ref = () => "base";
+    h.writer = () => true;
+    h.compare = () => true;
+    h.commit = (_r, sha) => ({
+      sha,
+      message: "",
+      tree: { sha: "tree" },
+      parents: [{ sha: "base" }],
+    });
+    return h.observe(squash().repositories.sdk, "work", "start")!;
+  };
+  const entry = { position: 3, state: "MERGEABLE" };
+  assert.deepEqual(observed({ merge_queue_entry: entry }).queue, entry);
+  assert.equal(observed({ merge_queue_entry: null }).queue, null);
+  assert.equal("queue" in observed({}), false);
+});
+
+test("MQ3.1: where the repository allows no auto-merge, a green head gets MQ3.2's request once", () => {
+  const { c, hub } = queueBase({}, { gate: true });
+  let arms = 0;
+  hub.armMerge = () => {
+    arms++;
+    throw new GitHubHttpError(
+      422,
+      "Auto merge is not allowed for this repository",
+    );
+  };
+  hub.asyncResults.set("uuid-1", { status: "enqueued", details: {} });
+  for (let i = 0; i < 3; i++)
+    assert.equal(row(runPass(c, true)).phase.kind, "landing");
+  assert.equal(arms, 1);
+  assert.equal(puts(hub).length, 1);
+});
+
+test("MQ3.5: on landing human no pass adds the PR", () => {
+  for (const over of [{}, { missing: ["test"], pending: ["test"] }])
+    for (const gate of [false, true]) {
+      const { c, hub } = queueBase(over, { gate, landing: "human" });
+      for (let i = 0; i < 2; i++) runPass(c, true);
+      assert.deepEqual(hub.mergeAsync, []);
+      assert.deepEqual(hub.autoMerges, []);
+    }
+});
+
+test("MQ5.1: a head whose required checks haven't passed gets no request", () => {
+  const { c, hub } = queueBase({ missing: ["test"], pending: ["test"] });
+  for (let i = 0; i < 2; i++)
+    assert.equal(row(runPass(c, true)).phase.kind, "checks");
+  assert.deepEqual(hub.mergeAsync, []);
+});
+
+test("MQ4.1: the queue's ruleset counts only with no bypass actors, and the gate may come without strict checks", () => {
+  const rule = (strict: boolean) => ({
+    type: "required_status_checks",
+    ruleset_id: 1,
+    parameters: {
+      strict_required_status_checks_policy: strict,
+      required_status_checks: [{ context: "avoozl/gate", integration_id: 9 }],
+    },
+  });
+  const hub = (rules: unknown[], bypass: unknown[] | Error = []) => {
+    const h = new GitHub();
+    h.list = <T>() => structuredClone(rules) as T[];
+    h.optional = <T>(e: string) =>
+      (e.includes("AVOOZL_APP_ID") ? { value: "9" } : null) as T;
+    h.api = <T>(e: string) => {
+      assert.equal(e, `repos/${slug}/rulesets/2?includes_parents=true`);
+      if (bypass instanceof Error) throw bypass;
+      return { bypass_actors: bypass } as T;
+    };
+    return h;
+  };
+  const queue = { type: "merge_queue", ruleset_id: 2, parameters: allGreen };
+  assert.equal(hub([rule(true)]).gateRule(slug, "main"), "strict");
+  assert.equal(hub([rule(false)]).gateRule(slug, "main"), "loose");
+  assert.equal(hub([rule(false)]).gated(slug, "main"), false);
+  assert.equal(hub([]).gateRule(slug, "main"), false);
+  assert.equal(hub([queue]).queueBypassFree(slug, "main"), true);
+  assert.equal(
+    hub([queue], [{ actor_type: "RepositoryRole" }]).queueBypassFree(
+      slug,
+      "main",
+    ),
+    false,
+  );
+  assert.equal(
+    hub([queue], new GitHubHttpError(404, "Not Found")).queueBypassFree(
+      slug,
+      "main",
+    ),
+    false,
+  );
+  assert.equal(hub([rule(false)]).queueBypassFree(slug, "main"), false);
+});
