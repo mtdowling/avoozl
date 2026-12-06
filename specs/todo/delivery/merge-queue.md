@@ -279,11 +279,13 @@ CI runs are waste on a base that has one.
 
 ### Requirement MQ14: Fall back when the login can't jump
 
-1. Before a jump's dequeue under MQ13.2, the pass MUST know that its
-   login may jump in that repository: the repository's `viewerPermission`
-   reads `ADMIN`, from at most one read per repository per pass, or
-   GitHub accepted an earlier jump from that login there. Otherwise the
-   pass MUST NOT jump a queued PR.
+1. Before any jump, the pass MUST read the repository's
+   `viewerPermission`, at most once per repository per pass. When it
+   reads null, as it does for a workflow's `GITHUB_TOKEN`, the pass MUST
+   NOT jump. Before a jump's dequeue under MQ13.2, the pass MUST also know
+   that its login may jump in that repository: `viewerPermission` reads
+   `ADMIN`, or GitHub accepted an earlier jump from that login there.
+   Otherwise the pass MUST NOT jump a queued PR.
 2. When GitHub refuses a jump because the login lacks the permission,
    the pass MUST add the PR as MQ3 says, record the refusal for that
    login and repository, and show one notice owned by the owner that
@@ -497,7 +499,7 @@ without a queue.
 | Enqueuer, on `landing: human` | 1 per merged PR |
 | Base head's checks, for `base-red` | 1 per queue base per pass, only while a PR into it could jump |
 | Whether a head holds the base head | 1 per `base-red` candidate head and base head |
-| `viewerPermission` | At most 1 per repository per pass, only while a PR could jump and no accepted jump is recorded |
+| `viewerPermission` | At most 1 per repository per pass, only while a PR could jump |
 | Jump | 1 `enqueuePullRequest` per head, after at most 1 dequeue, and at most 1 add back |
 | Jump comment | 1 per accepted jump |
 
@@ -554,6 +556,7 @@ GitHub, a fake host and a compiled plan, as the existing tests do.
 | Same head after a jump | no second jump |
 | Queued PR, `viewerPermission` `ADMIN` | one dequeue, one jump enqueue |
 | Queued PR, no `ADMIN` and no accepted jump | no dequeue |
+| `viewerPermission` null | no jump |
 | Jump refused for permission | MQ3 add, one notice, no later try |
 | Jump enqueue fails after the dequeue | one add back without `jump` |
 | `queueJump` `off` | no jump, no permission read |
@@ -603,13 +606,23 @@ with people who order it by hand sets `off`. The default of 3 for
 
 `enqueuePullRequest` takes `jump` and `expectedHeadOid`
 ([pull request mutations](https://docs.github.com/en/graphql/reference/pulls#mutation-enqueuepullrequest)),
-and its entry has a `jump` field. On 2026-12-06 on `nupp-lang/nupp`, an
-admin's `enqueuePullRequest` with `jump` for a PR already in the queue
-answered "Pull request is already in the queue". `dequeuePullRequest`
-and then `enqueuePullRequest` with `jump` worked, and the new position
-showed about 30 seconds later. So MQ13.2 dequeues first, and MQ13.3 adds
-the PR back when the second call fails, so a failed jump costs the PR
-its place and nothing more.
+and its entry has a `jump` field. In the proof, a jump for a PR not in
+the queue answered an entry at the back, `QUEUED` with `jump` `true`,
+and GitHub moved it to the front about 16 seconds later. A PR that jumps lands behind any
+entry that jumped before it. GitHub rebuilt every entry the PR moved
+ahead of, and each new queued commit got its own `merge_group` runs. A
+jumped entry's `jump` stays `true`, and every other entry reads `false`.
+
+A jump for a PR already in the queue answers "Pull request is already in
+the queue". `dequeuePullRequest` and then `enqueuePullRequest` with
+`jump` works, and the PR moved to the front about 15 seconds later. So MQ13.2 dequeues
+first, and MQ13.3 adds the PR back when the second call fails, so a
+failed jump costs the PR its place and nothing more. Auto-merge ends when
+GitHub adds a PR: its `autoMergeRequest` reads null once the PR is in the
+queue, so after the dequeue nothing adds the PR again but the jump or
+MQ13.3's add back. An `expectedHeadOid` that isn't the head answers
+"Failed to add PR #N: expected head oid does not match the current head
+oid" and adds nothing, so a head that moved costs only MQ12.4's one try.
 
 On a gated base, MQ3.1 turns on auto-merge, and GitHub adds the PR at the
 back once the gate is green. A PR that could jump gets no auto-merge, and
@@ -635,7 +648,17 @@ role that adds the permission reads as `WRITE` or `MAINTAIN`. MQ14 jumps
 a queued PR only after `ADMIN` or an earlier accepted jump, since a
 refusal there would cost the PR its place. A PR not in the queue risks
 nothing, so it may jump on any role, and GitHub's answer settles what the
-login may do. One refusal gives one notice and no retry, and the PR
+login may do.
+
+A workflow's `GITHUB_TOKEN`, even with `contents`, `pull-requests` and
+`issues` write, reads `viewerPermission` null, and GitHub accepted its
+jump. Its entry got no `merge_group` run, since an event that token
+causes starts no workflow
+([GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)),
+so it would hold every entry behind it until
+`check_response_timeout_minutes`. MQ14.1 therefore makes no jump when
+`viewerPermission` reads null. The owner's login read `ADMIN` in the
+proof's organization repository. One refusal gives one notice and no retry, and the PR
 lands through MQ3 as if jumps were off.
 
 ## Tasks
@@ -741,6 +764,7 @@ lands through MQ3 as if jumps were off.
         - A queued PR gets one dequeue and one `enqueuePullRequest` with
           `jump` and its head only after `viewerPermission` reads `ADMIN` or a
           jump was accepted, and a failed enqueue gives one add back.
+        - A `viewerPermission` that reads null gives no jump.
         - A refused jump gives one notice owned by the owner, an MQ3 add and
           no later jump in that repository.
         - An accepted jump gives one PR comment and one `actions` line with

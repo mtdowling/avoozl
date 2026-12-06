@@ -90,19 +90,26 @@ export function proofKit(
     }
     throw Error(`${what} didn't happen in ${tries * 5} seconds.`);
   };
-  /** Waits for the `test` check run to finish on `sha` and returns its conclusion. */
-  const ci = (repo: string, sha: string) =>
-    until(`CI on ${sha.slice(0, 9)}`, () => {
-      const runs = must(
-        call(
-          "GET",
-          `repos/${repo}/commits/${sha}/check-runs?check_name=test`,
-          undefined,
-          false,
-        ),
-        "check runs",
-      ).check_runs as { status: string; conclusion: string }[];
-      return runs.find((r) => r.status === "completed")?.conclusion;
-    });
+  /**
+   * Waits up to `tries` times 5 seconds for the `test` check run to finish
+   * on `sha` and returns its conclusion.
+   */
+  const ci = (repo: string, sha: string, tries = 60) =>
+    until(
+      `CI on ${sha.slice(0, 9)}`,
+      () => {
+        const runs = must(
+          call(
+            "GET",
+            `repos/${repo}/commits/${sha}/check-runs?check_name=test`,
+            undefined,
+            false,
+          ),
+          "check runs",
+        ).check_runs as { status: string; conclusion: string }[];
+        return runs.find((r) => r.status === "completed")?.conclusion;
+      },
+      tries,
+    );
   return { steps, clip, record, summarize, call, must, until, ci };
 }
