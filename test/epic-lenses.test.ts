@@ -107,6 +107,8 @@ test("a head verifies only when its checks and every lens status succeed, and a 
   const read = () => hub.observe(dest, "work", "start")!;
   assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
   assert.deepEqual(read().pendingSince, {});
+  // IS5.6: each lens status's time, and no other check's.
+  assert.deepEqual(read().lensAt, { "avoozl/lens/conventions": now });
   lens.correctness = "pending";
   assert.deepEqual(read().missing, ["avoozl/lens/correctness"]);
   assert.deepEqual(read().pendingSince, { "avoozl/lens/correctness": now });

@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { handoff } from "../src/handoff.ts";
 import { removedTasks } from "../src/removed.ts";
@@ -8,7 +7,15 @@ import { claims, releaseClaim } from "../src/claims.ts";
 import { Ledger, parseState, stateBlock } from "../src/state.ts";
 import { Evaluation } from "../src/gate.ts";
 import type { StopReason } from "../src/host.ts";
-import { atMinute, branch, now, pull, setup, slug } from "./epic-fixtures.ts";
+import {
+  branch,
+  mergeLater,
+  now,
+  openFrom,
+  pull,
+  setup,
+  slug,
+} from "./epic-fixtures.ts";
 import { GateForge, gate } from "./gate-fixtures.ts";
 
 // §D6: `fixtures` and `cache` are claimed, then a revision renames
@@ -66,32 +73,9 @@ function revised(work: boolean, remote = false) {
   const pr = pull("cache", { url: `https://github.com/${slug}/pull/34` });
   if (work) {
     hub.branches.set(branch("cache"), pr.head);
-    hub.open = [
-      {
-        number: 34,
-        url: pr.url,
-        repo: slug,
-        branch: branch("cache"),
-        head: pr.head,
-        author: "driver",
-      },
-    ];
+    hub.open = [openFrom(pr, "driver")];
   }
-  const later: Context = {
-    ...c,
-    now: atMinute(6),
-    plan: compile("mapping", [after]),
-    approvals: {
-      mapping: {
-        ...c.approvals.mapping!,
-        sha: "revised",
-        revision: revision(after),
-        at: atMinute(5),
-      },
-    },
-  };
-  assert.deepEqual(later.plan.diagnostics, []);
-  return { c: later, hub, pr, calls };
+  return { c: mergeLater(c, [after]), hub, pr, calls };
 }
 const stored = (c: Context) => c.ledger.read().state.tasks;
 const current = (c: Context, task: string) =>
