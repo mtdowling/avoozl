@@ -47,11 +47,6 @@ export interface Assignment {
   authorities: Record<string, Approval>;
   destination: Destination;
   prerequisites: Evidence[];
-  /**
-   * ES3.2: the unlanded prerequisite whose PR this task started on. Its PR
-   * targets `branch`, the prerequisite's branch, until the prerequisite lands.
-   */
-  early?: { task: string; branch: string; head: string; url: string };
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;
@@ -71,13 +66,6 @@ export interface Assignment {
   /** The task's own issue, only for a task saved before IS1. */
   issue?: number;
   specIssue: number;
-}
-/**
- * ES3.3, ES3.4: where a task's PR targets, which every read of it must
- * use: an early start's prerequisite branch, else the destination base.
- */
-export function pullInto(d: Destination, a?: Pick<Assignment, "early">) {
-  return a?.early ? { ...d, base: a.early.branch } : d;
 }
 // IS3.2: finding and detail are text for the worker and the status row. A
 // state comment leaves them out, so a repair is matched by its key.
@@ -138,26 +126,6 @@ export interface Attempt {
   providerWait?: "running" | "human";
   publishRequests?: Record<string, string>;
   published?: { number: number; repo: string; branch: string; head: string };
-  /**
-   * ES5.1: the landed prerequisite, with its branch and PR URL, whose
-   * branch an early task's PR may still target. It stays until a PR targets
-   * the destination base, and `moved` says when a pass asked GitHub to move
-   * it there (ES8.3).
-   */
-  stacked?: {
-    task: string;
-    branch: string;
-    url: string;
-    moved?: string;
-    /** ES1.3: the last pass saw an open PR of it on that branch. */
-    open?: boolean;
-  };
-  /**
-   * BU8.6, ES5.1: the `<branch>-<n>` rebuild that holds the task's PR once
-   * a landed prerequisite's watch found it, since the claim branch's own PR
-   * stays closed on that prerequisite's branch.
-   */
-  rebuild?: string;
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;

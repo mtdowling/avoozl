@@ -23,7 +23,6 @@ const squash = policy({
     sdk: {
       ...settings.repositories.sdk,
       method: "squash",
-      earlyStart: false,
     },
   },
   tasks: {},

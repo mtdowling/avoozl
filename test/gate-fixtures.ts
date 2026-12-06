@@ -33,8 +33,6 @@ export class GateForge extends Forge {
     }[]
   >();
   posts: string[] = [];
-  /** Each PR's base by number, for a stacked PR; `main` otherwise. */
-  bases = new Map<number, string>();
   private asPull(): Pull[] {
     return [...this.pulls].map(([ref, p]) => ({
       number: p.number,
@@ -42,7 +40,7 @@ export class GateForge extends Forge {
       draft: p.draft,
       html_url: p.url,
       head: { ref, sha: p.head },
-      base: { ref: this.bases.get(p.number) ?? "main" },
+      base: { ref: "main" },
       user: { login: "driver" },
     }));
   }

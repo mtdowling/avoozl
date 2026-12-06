@@ -85,16 +85,6 @@ test("a policy the repository can land and verify has no findings", () => {
   );
 });
 
-test("ES1.1, ES1.2: a destination that doesn't squash gets one note that early start is off", () => {
-  const notes = (over: Record<string, unknown>) =>
-    checkPolicy(new Repo(), tracker(over), "owner").notes;
-  const off = (method: string) =>
-    `Early start is off for ${repo}:main because its task PRs land with ${method}. Set method to squash to let a task start on its prerequisite's PR.`;
-  assert.deepEqual(notes({}), [off("merge")]);
-  assert.deepEqual(notes({ method: "rebase" }), [off("rebase")]);
-  assert.deepEqual(notes({ method: "squash", earlyStart: false }), []);
-});
-
 test("a merge method the repository disallows is a problem naming the allowed ones", () => {
   const hub = new Repo();
   hub.settings.allow_merge_commit = false;

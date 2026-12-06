@@ -75,7 +75,7 @@ interface TrackerSetup {
   detail: string;
   /** Gaps that leave landings unverified until someone acts. */
   warnings?: string[];
-  /** Defaults that don't apply, such as early start off without squash. */
+  /** Notes on a destination that block nothing, such as a queue. */
   notes?: string[];
   next: string;
 }

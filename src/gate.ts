@@ -81,8 +81,6 @@ const waits = new Set([
   "dispatch-unknown",
   "prerequisites",
   "manual",
-  // ES3.5: a stacked PR waits for its prerequisite's landing.
-  "early",
   // RL4.4: a task past its review round cap waits on the driver's ruling.
   "review-cap",
 ]);
@@ -165,19 +163,6 @@ export class Evaluation {
       );
     });
   }
-  /**
-   * A PR's destination by its base. ES3.5: a stacked PR's base is the head
-   * branch of an open PR into a destination, and it takes that destination.
-   * shortcut: once that PR merged and its branch stayed, the stacked PR is
-   * uncovered until a pass moves its base; read the epics if that matters.
-   */
-  destination(p: Pull) {
-    const { policy } = this.g,
-      own = destinationOf(policy, this.dest, p.base.ref);
-    if (own) return own;
-    const under = this.openPulls().find((o) => o.head.ref === p.base.ref);
-    return under && destinationOf(policy, this.dest, under.base.ref);
-  }
   epics() {
     if (!this.loaded)
       try {
@@ -200,9 +185,7 @@ export class Evaluation {
     const { hub, policy } = this.g,
       pull = hub.api<Pull>(`repos/${this.dest}/pulls/${number}`);
     if (pull.state !== "open") return null;
-    const d = this.destination(pull),
-      // ES6.3: a stacked PR stays pending until it targets the base.
-      stacked = !destinationOf(policy, this.dest, pull.base.ref);
+    const d = destinationOf(policy, this.dest, pull.base.ref);
     if (!d) return null;
     const v: Verdict = {
       repo: this.dest,
@@ -215,14 +198,12 @@ export class Evaluation {
       pass: "none",
     };
     const say = (state: GateState, reason: string) =>
-      Object.assign(v, { state: stacked ? "pending" : state, reason });
+      Object.assign(v, { state, reason });
     const epics = this.epics();
     // GP2.5: without every epic the gate can't tell a task PR, so it holds.
     if (epics instanceof Error)
       return say("pending", `Avoozl state unreadable: ${epics.message}`);
     const found = bind(epics, pull, d);
-    // A PR into a task branch that no task holds isn't the gate's.
-    if (stacked && !found) return null;
     if (found) {
       v.kind = found.row ? "task" : "ambiguous";
       v.task = found.task;
