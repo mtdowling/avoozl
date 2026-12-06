@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runPass } from "../src/pass.ts";
 import { policy, promptPaths } from "../src/policy.ts";
-import { claims } from "../src/claims.ts";
 import { settings, setup, slug } from "./epic-fixtures.ts";
 
 // PH1: `sdk` is the only destination, and `design` its first ready task.
@@ -136,7 +135,7 @@ test("PH1.2, PH3.6: a claim on a destination with prompts saves its state commen
   const attempt = c.ledger.read().state.tasks.design!.attempt!;
   assert.equal(attempt.assignment.task, "design");
   assert.ok(!("prompts" in attempt.assignment.destination));
-  assert.ok(claims(hub, slug, { specIssue: 1, task: "design" }).current);
+  assert.deepEqual(hub.liveClaims, ["design/1"]);
   const bodies = hub.comments.map((x) => x.body).join("\n");
   assert.match(bodies, /avoozl:state .*"task":"design"/);
   assert.doesNotMatch(bodies, /prompts\/|"prompts"/);

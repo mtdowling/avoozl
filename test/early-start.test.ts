@@ -8,7 +8,6 @@ import { Ledger, parseState, stateBlock, type Journal } from "../src/state.ts";
 import { handoff } from "../src/handoff.ts";
 import { Evaluation } from "../src/gate.ts";
 import { answer } from "../src/answer.ts";
-import { claims, releaseClaim } from "../src/claims.ts";
 import type { UpdateCandidate } from "../src/branch-updates.ts";
 import {
   branch,
@@ -183,7 +182,7 @@ test("ES2.1, ES2.2, ES2.6: a prerequisite PR that waits only on CI makes its dep
   // A read-only pass claims nothing.
   const tasks = c.ledger.read().state.tasks;
   assert.equal(tasks.generate?.attempt, undefined);
-  assert.ok(!hub.claimComments().some((x) => x.body.includes("`generate`")));
+  assert.ok(!hub.liveClaims.some((x) => x.startsWith("generate/")));
   // ES3.1: the writing pass claims both at design's head.
   const w = runPass(c, true);
   assert.equal(row(w, "design").phase.kind, "checks");
@@ -769,8 +768,7 @@ test("ES3.1, ES3.2, ES3.3: a writing pass claims an eligible task at the prerequ
   started(c, r, "generate", design);
   // The task branch starts at design's head.
   assert.equal(hub.branches.get(branch("generate")), design.head);
-  const site = { specIssue: 1, task: "generate" };
-  assert.equal(claims(hub, slug, site).current?.start, design.head);
+  assert.equal(hub.liveClaim("generate")?.start, design.head);
   // The laptop session's assignment carries `early` and no unlanded
   // prerequisite, and its row says where the PR goes.
   const a = r.assignments.find((x) => x.task === "generate")!;
@@ -1419,7 +1417,7 @@ test("ES7.1, ES7.3: a hold for an added prerequisite goes on while the prerequis
   );
   const claim = () =>
     new Ledger(hub, slug, c.plan.name).read().state.tasks.generate;
-  const first = claim()?.attempt?.claim;
+  const first = claim()?.attempt?.claimSha;
   schemaLands(hub);
   Object.assign(pr, { behind: false, incorporated: true, missing: [] });
   // design gets a review requesting changes, so the hold moves onto it.
@@ -1430,7 +1428,7 @@ test("ES7.1, ES7.3: a hold for an added prerequisite goes on while the prerequis
   assert.equal(x.phase.kind, "prerequisites", x.phase.next);
   assert.match(x.phase.next, /fell back: a review requests changes\./);
   assert.deepEqual(claim()?.held?.tasks, ["design"]);
-  assert.equal(claim()?.attempt?.claim, first);
+  assert.equal(claim()?.attempt?.claimSha, first);
   // The review is dismissed, but design's head lacks its reviews, so it
   // can't carry an early start yet and the hold goes on.
   Object.assign(design, { changes: false, reviewed: false });
@@ -1441,7 +1439,7 @@ test("ES7.1, ES7.3: a hold for an added prerequisite goes on while the prerequis
       row(r, "generate").phase.next,
       "Waits for design to land or be ready again.",
     );
-    assert.equal(claim()?.attempt?.claim, first);
+    assert.equal(claim()?.attempt?.claimSha, first);
   }
   design.reviewed = true;
   const back = runPass(later, true);
@@ -1465,27 +1463,29 @@ test("IF2.2, ES3.1: a remote early run held for an added prerequisite is told it
 });
 
 /** generate's claim by @bob's session, posted just before this pass's own. */
-function race(c: Context, hub: Forge, start?: string) {
-  hub.beforeComment = (body) => {
-    if (!body.includes('"task":"generate"')) return;
-    hub.beforeComment = undefined;
-    const issue = c.ledger.read().state.specIssues.mapping.number!;
-    const mine = parseState<Record<string, unknown>>(body, "claim")!;
-    hub.post(
-      issue,
-      `Claimed \`generate\` by @bob, generation 1.\n${stateBlock(
-        { ...mine, session: "two", attempt: "rival", ...(start && { start }) },
-        "claim",
-      )}`,
-      "bob",
-    );
+function race(_c: Context, hub: Forge, start?: string) {
+  hub.beforeClaimRef = (ref) => {
+    if (!ref.includes("/generate/")) return;
+    hub.beforeClaimRef = undefined;
+    // This pass made its claim commit just before the create.
+    const mine = parseState<Record<string, unknown>>(
+      hub.commits.get(String(hub.serial))!.message,
+      "claim",
+    )!;
+    hub.claimElsewhere("generate", Number(ref.split("/").at(-1)), {
+      ...mine,
+      session: "two",
+      attempt: "rival",
+      login: "bob",
+      ...(start && { start }),
+    });
   };
 }
 /** The live claims that start at `head`, by task. */
 const startingAt = (hub: Forge, head: string) =>
   hub
-    .claimComments()
-    .map((x) => parseState<{ task: string; start: string }>(x.body, "claim")!)
+    .claimRecords()
+    .map((x) => x as { task: string; start: string })
     .filter((x) => x.start === head)
     .map((x) => x.task);
 
@@ -1534,19 +1534,10 @@ test("ES2.5: a lost race for a claim that isn't early frees no early slot", () =
   assert.equal(row(one, "solo").phase.kind, "ready");
   hub.pulls.set(branch("first"), prOf("first", 11));
   // @bob's session claims solo from an older base just before this one.
-  hub.beforeComment = (body) => {
-    if (!body.includes('"task":"solo"')) return;
-    hub.beforeComment = undefined;
-    const issue = c.ledger.read().state.specIssues.mapping.number!;
-    const mine = parseState<Record<string, unknown>>(body, "claim")!;
-    hub.post(
-      issue,
-      `Claimed \`solo\` by @bob, generation 1.\n${stateBlock(
-        { ...mine, session: "two", attempt: "rival", start: "older" },
-        "claim",
-      )}`,
-      "bob",
-    );
+  hub.beforeClaimRef = (ref) => {
+    if (!ref.includes("/solo/")) return;
+    hub.beforeClaimRef = undefined;
+    hub.claimElsewhere("solo", 1, { start: "older", login: "bob" });
   };
   const r = runPass(c, true);
   assert.equal(row(r, "solo").phase.kind, "conflict");
@@ -1576,7 +1567,7 @@ function bound(over = {}, repo = {}) {
   return {
     ...s,
     st,
-    claim: st().attempt!.claim,
+    claim: st().attempt!.claimSha,
     stops: () => s.calls.filter((x) => x.startsWith("stop generate")),
   };
 }
@@ -1611,7 +1602,7 @@ function heldOn(
   assert.equal(x.phase.head, closed ? undefined : s.pr.head);
   // A paused epic or a read-only pass stores no hold.
   if (stored) assert.deepEqual(s.st().held?.tasks, ["design"]);
-  assert.equal(s.st().attempt?.claim, s.claim);
+  assert.equal(s.st().attempt?.claimSha, s.claim);
   assert.equal(s.st().attempt?.published?.number, 12);
   assert.ok(s.hub.branches.has(branch("generate")));
   return x;
@@ -1741,11 +1732,13 @@ test("ES7.1: a hold on the prerequisite holds the early task", () => {
 
 test("ES7.1: a release of the prerequisite's claim holds the early task", () => {
   const s = bound();
-  const site = { specIssue: 1, task: "design" };
-  // A writer releases design's claim on the spec issue.
-  releaseClaim(s.hub, slug, site, claims(s.hub, slug, site).current!);
-  for (const write of [true, false])
-    heldOn(s, runPass(s.c, write), /^its claim was released$/);
+  // IS5.9: a writer deletes design's claim ref. A read-only pass stores
+  // no hold, and the writing pass holds generate.
+  s.hub.dropClaim("design");
+  heldOn(s, runPass(s.c, false), /^its claim was released$/, {
+    stored: false,
+  });
+  heldOn(s, runPass(s.c, true), /^its claim was released$/);
   assert.deepEqual(s.stops(), ["stop generate prerequisite design"]);
 });
 
@@ -1788,7 +1781,7 @@ test("ES7.3: the hold ends on a fresh claim that keeps the branch and PR once th
     busy.phase.next,
     "design is ready again. Waits for its worker to stop.",
   );
-  assert.equal(s.st().attempt?.claim, s.claim);
+  assert.equal(s.st().attempt?.claimSha, s.claim);
   s.ended.add("generate");
   const r = runPass(s.c, true);
   assert.ok(
@@ -1802,7 +1795,7 @@ test("ES7.3: the hold ends on a fresh claim that keeps the branch and PR once th
     r.actions.join(),
   );
   const a = s.st().attempt!.assignment;
-  assert.notEqual(s.st().attempt?.claim, s.claim);
+  assert.notEqual(s.st().attempt?.claimSha, s.claim);
   assert.equal(a.generation, 2);
   assert.equal(a.branch, branch("generate"));
   assert.equal(a.start, s.design.head);
@@ -2031,7 +2024,7 @@ function restack() {
 
 test("ES7.3, ES8.3: a rebuild of the prerequisite that can carry an early start ends the hold, and the stacked PR moves onto it once", () => {
   const { c, hub, design, pr, edits, st } = restack();
-  const first = st().attempt!.claim;
+  const first = st().attempt!.claimSha;
   // design's PR #11 closes with its branch kept, and #21 rebuilds it.
   design.open = false;
   const rebuilt = prOf("design", 21, {
@@ -2044,7 +2037,7 @@ test("ES7.3, ES8.3: a rebuild of the prerequisite that can carry an early start 
     const x = row(runPass(c, true), "generate");
     assert.equal(x.phase.kind, "prerequisites");
     assert.match(x.phase.next, /\/pull\/21 rebuilds it\./);
-    assert.equal(st().attempt?.claim, first);
+    assert.equal(st().attempt?.claimSha, first);
   }
   assert.deepEqual(edits, []);
   // #21 is ready and waits only on CI.

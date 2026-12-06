@@ -459,6 +459,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ...migrate(
         hub,
         repo,
+        refs,
         state,
         plan.tasks
           .filter((t) => !t.linked)
@@ -1346,6 +1347,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const left = attempt!,
         mine = owns(c, left);
       letGo(rec, claim, reason);
+      // IF4.3, IS5.6: a hold or a revised stop ends with its claim, so the
+      // next claim keeps the branch and PR.
+      if (rec.held) rec.held.ended ??= now;
+      if (rec.revised) rec.revised.ended ??= now;
       if (!mine && left.host === "local" && left.session)
         rec.reassigned = {
           session: left.session,
@@ -1961,8 +1966,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           same: posted.current.text === taskText(t),
         };
         // §D6: a `revised` release keeps its branch, whose work was built
-        // for the same task.
-        const kept = !!old && (old.same || !!rec.revised?.ended);
+        // for the same task. IS5.9: so does a vanished claim.
+        const kept =
+          !!old &&
+          (old.same || !!rec.revised?.ended || old.reason === "vanished");
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);

@@ -367,7 +367,7 @@ test("IS1.3: an oversized task state drops old wait history and keeps claims, at
   assert.deepEqual(kept.history!.at(-1), design.history.at(-1));
   assert.notDeepEqual(kept.history![0], design.history[0]);
   // IS11.2: a landed task keeps its claim in the short form.
-  assert.equal(kept.attempt?.claim, design.attempt?.claim);
+  assert.equal(kept.attempt?.claimSha, design.attempt?.claimSha);
   assert.deepEqual(kept.attempt, storable(design, landedShape, slug).attempt);
   assert.deepEqual(kept.finished, design.finished);
   assert.deepEqual(kept.incidents, design.incidents);

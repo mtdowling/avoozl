@@ -86,7 +86,7 @@ function revised() {
         return [
           id,
           a && {
-            claim: a.claim,
+            claim: a.claimSha,
             generation: a.assignment.generation,
             run: a.run,
           },

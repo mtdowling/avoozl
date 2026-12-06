@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
 import { handoff } from "../src/handoff.ts";
 import { removedTasks } from "../src/removed.ts";
-import { claims, releaseClaim } from "../src/claims.ts";
+import { ClaimRefs } from "../src/claims.ts";
 import { Ledger, parseState, stateBlock } from "../src/state.ts";
 import { Evaluation } from "../src/gate.ts";
 import type { StopReason } from "../src/host.ts";
@@ -66,7 +66,7 @@ function revised(work: boolean, remote = false) {
   }
   runPass(c, true);
   const claimed = Object.entries(c.ledger.read().state.tasks)
-    .filter(([, t]) => t.attempt?.claim)
+    .filter(([, t]) => t.attempt?.claimSha)
     .map(([id]) => id)
     .sort();
   assert.deepEqual(claimed, ["cache", "fixtures"]);
@@ -78,8 +78,11 @@ function revised(work: boolean, remote = false) {
   return { c: mergeLater(c, [after]), hub, pr, calls };
 }
 const stored = (c: Context) => c.ledger.read().state.tasks;
-const current = (c: Context, task: string) =>
-  claims(c.hub, slug, { specIssue: 1, task }).current;
+// IS5.3: a released claim has no live claim ref.
+const live = (c: Context, task: string) =>
+  [...(c.hub as GateForge).claimRefs.keys()].some((r) =>
+    r.startsWith(`refs/avoozl/claims/mapping/${task}/`),
+  );
 const stops = (calls: Call[]) => calls.filter((x) => x.operation === "stop");
 
 test("RC2.1-RC2.3: handoff --json lists each removed task's spec, claim, branch, PR and work", () => {
@@ -174,9 +177,7 @@ test("RC2.1: an unreleased claim with no stored state counts, a released one doe
   delete state.tasks.cache;
   delete state.tasks.fixtures;
   c.ledger.save(snap, state, c.tip);
-  const fixtures = claims(hub, slug, { specIssue: 1, task: "fixtures" })
-    .current!;
-  releaseClaim(hub, slug, { specIssue: 1, task: "fixtures" }, fixtures);
+  hub.dropClaim("fixtures");
   assert.deepEqual(handoff(c, "inspect").removed, [
     {
       task: "cache",
@@ -202,7 +203,7 @@ test("RC5.2: finding removed tasks reads no comment and one branch per task", ()
   let pullReads = 0;
   const found = removedTasks(
     hub,
-    slug,
+    new ClaimRefs(hub, slug),
     c.policy,
     c.plan,
     snap.state,
@@ -227,18 +228,14 @@ test("RC3.1: a writing pass releases a removed task with no work and drops its s
   assert.ok(
     report.actions.includes("Released fixtures, which a revision removed"),
   );
-  const [release] = hub.comments.filter((x) =>
-    x.body.includes("<!-- avoozl:release "),
+  assert.equal(
+    hub.comments.filter((x) => x.body.includes("<!-- avoozl:release ")).length,
+    0,
   );
-  assert.deepEqual(parseState(release.body, "release"), {
-    task: "fixtures",
-    generation: 1,
-    reason: "removed",
-  });
-  assert.equal(current(c, "fixtures")?.released, true);
+  assert.equal(live(c, "fixtures"), false);
   assert.equal(stored(c).fixtures, undefined);
   // RC4.1: the task with work keeps its claim and state.
-  assert.equal(current(c, "cache")?.released, false);
+  assert.equal(live(c, "cache"), true);
   assert.ok(stored(c).cache.attempt);
   // A second pass finds nothing to release.
   const comments = hub.comments.length;
@@ -268,7 +265,7 @@ test("RC3.3, RC4.2: a removed task's running remote run gets one stop with reaso
   assert.deepEqual(hub.autoMerges, ["disarm PR_34"]);
   assert.ok(report.actions.includes("Turned off auto-merge for cache"));
   // RC4.1-RC4.2: the PR keeps its claim, branch and PR, and isn't drafted or closed.
-  assert.equal(current(c, "cache")?.released, false);
+  assert.equal(live(c, "cache"), true);
   assert.equal(hub.branches.get(branch("cache")), "head-cache");
   assert.equal(hub.open.length, 1);
   assert.equal(stored(c).cache.removed, c.now);
@@ -294,7 +291,7 @@ test("RC3.4: handoff --prune releases removed tasks with no work and leaves the 
   handoff(c, "pause");
   // A paused pass releases nothing.
   runPass(c, true);
-  assert.equal(current(c, "fixtures")?.released, false);
+  assert.equal(live(c, "fixtures"), true);
   const out = handoff(c, "prune");
   assert.equal(out.paused, true);
   assert.deepEqual(out.pruned, ["fixtures"]);
@@ -303,9 +300,9 @@ test("RC3.4: handoff --prune releases removed tasks with no work and leaves the 
     ["cache"],
   );
   assert.equal(c.ledger.read().state.paused, true);
-  assert.equal(current(c, "fixtures")?.released, true);
+  assert.equal(live(c, "fixtures"), false);
   assert.equal(stored(c).fixtures, undefined);
-  assert.equal(current(c, "cache")?.released, false);
+  assert.equal(live(c, "cache"), true);
 });
 
 test("RC4.3, RC4.5: --prune TASK releases work and leaves its branch and PR", () => {
@@ -316,7 +313,7 @@ test("RC4.3, RC4.5: --prune TASK releases work and leaves its branch and PR", ()
     merges = [...hub.autoMerges];
   const out = handoff(person, "prune", ["cache"]);
   assert.deepEqual(out.pruned, ["cache"]);
-  assert.equal(current(c, "cache")?.released, true);
+  assert.equal(live(c, "cache"), false);
   assert.equal(stored(c).cache, undefined);
   assert.equal(hub.branches.get(branch("cache")), pr.head);
   assert.equal(JSON.stringify(hub.open), open);
@@ -345,22 +342,14 @@ test("RC4.3-RC4.4: --prune TASK refuses the runner, a plan task and a task not r
     /still in the plan/,
   );
   assert.throws(() => handoff(person, "prune", ["nope"]), /isn't a removed/);
-  assert.equal(current(c, "cache")?.released, false);
+  assert.equal(live(c, "cache"), true);
 });
 
-test("RC3.2: a removed release posted by another writer counts", () => {
+test("RC3.2, IS5.3: a removed task's claim ref another writer deleted counts as released", () => {
   const { c, hub } = revised(false);
-  const post = (reason?: string) =>
-    hub.post(
-      1,
-      stateBlock(
-        { task: "fixtures", generation: 1, ...(reason && { reason }) },
-        "release",
-      ),
-      "bob",
-    );
-  post();
-  assert.equal(current(c, "fixtures")?.released, false);
-  post("removed");
-  assert.equal(current(c, "fixtures")?.released, true);
+  hub.dropClaim("fixtures");
+  assert.deepEqual(
+    handoff(c, "inspect").removed.find((r) => r.task === "fixtures")?.claim,
+    { generation: 1, login: "driver", released: true },
+  );
 });

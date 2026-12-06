@@ -4,7 +4,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runPass } from "../src/pass.ts";
-import { releaseClaim } from "../src/claims.ts";
 import {
   parseState,
   stateBlock,
@@ -104,25 +103,6 @@ function landed(base: TaskState, id: string, n: number): TaskState {
   };
 }
 
-test("IS11.1: claim and release comments name logins without an @-mention", () => {
-  const { c, hub } = setup();
-  runPass(c, true);
-  const spec = hub.tickets[0].number;
-  releaseClaim(
-    hub,
-    slug,
-    { specIssue: spec, task: "design" },
-    { generation: 1, login: "bob" },
-    "reassigned",
-  );
-  const text = hub.comments
-    .filter((n) => /<!-- avoozl:(claim|release) /.test(n.body))
-    .map((n) => n.body.slice(0, n.body.indexOf("<!--")));
-  assert.ok(text.some((t) => t.startsWith("Claimed `design` by `driver`")));
-  assert.ok(text.some((t) => t.includes("from `bob`, who left")));
-  for (const t of text) assert.doesNotMatch(t, /@/);
-});
-
 // A spec of `count` landed tasks stored in the full form, `per` to a
 // state comment, as a pass stored them before IS11.2.
 function fullForm(count: number, per: number) {
@@ -206,7 +186,7 @@ test("IS11.2: a landed task keeps its claim, landing commit, PR head and check r
       "finished.head",
       "finished.url",
       "finished.checks",
-      "attempt.claim",
+      "attempt.claimSha",
       "attempt.assignment.branch",
       "attempt.assignment.generation",
       "attempt.assignment.authorities.mapping.revision",

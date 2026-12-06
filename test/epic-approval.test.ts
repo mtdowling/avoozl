@@ -159,7 +159,7 @@ test("a direct push names its commit on the approval row, and a revert approves 
     pass().report.assignments.map((a) => a.task),
     ["design"],
   );
-  const claims = hub.claimComments().map((c) => c.body);
+  const claims = [...hub.claimRefs];
   const pushed = commit(
     markdown.replace("Review the mapping.", "Review the altered mapping."),
   );
@@ -177,10 +177,7 @@ test("a direct push names its commit on the approval row, and a revert approves 
   assert.equal(reverted.facts.approvals.mapping?.sha, approved);
   assert.ok(reverted.report.rows.every((r) => r.phase.kind !== "approval"));
   assert.ok(reverted.report.rows.some((r) => r.task === "design" && r.claim));
-  assert.deepEqual(
-    hub.claimComments().map((c) => c.body),
-    claims,
-  );
+  assert.deepEqual([...hub.claimRefs], claims);
 });
 
 test("a move keeps approval, landed tasks, claims and completion; an edited move is a revision", (t) => {
@@ -237,7 +234,7 @@ test("a move keeps approval, landed tasks, claims and completion; an edited move
     pass().assignments.map((a) => a.task),
     ["design"],
   );
-  const claims = hub.claimComments().map((c) => c.body);
+  const claims = [...hub.claimRefs];
   assert.equal(claims.length, 1);
 
   // A move that keeps every byte is no revision (SF3.1).
@@ -249,10 +246,7 @@ test("a move keeps approval, landed tasks, claims and completion; an edited move
     ["generate"],
   );
   const rows = pass().rows;
-  assert.deepEqual(
-    hub.claimComments().map((c) => c.body),
-    claims,
-  );
+  assert.deepEqual([...hub.claimRefs], claims);
   assert.ok(rows.some((r) => r.task === "design" && r.claim));
 
   // A completed epic stays completed across a pure move (SF3.2).

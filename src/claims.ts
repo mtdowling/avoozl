@@ -315,7 +315,7 @@ export function spent(refs: LiveClaim[], rec: TaskState | undefined) {
 }
 
 // IS9.1-IS9.3: the claim comments of epics moved onto spec issues. Only
-// the migration reads or posts them.
+// the migration reads them.
 
 interface CommentClaim extends ClaimRecord {
   id: number;
@@ -384,45 +384,6 @@ export function commentClaims(h: GitHub, repo: string, site: ClaimSite) {
   return { current, next: top + 1, posted };
 }
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-function block(record: ClaimRecord, kind: string, repo: string) {
-  return stateBlock(storable(record, claimShape, repo), kind);
-}
-/**
- * IS9.2-IS9.3: posts a claim moved from a lease ref or a task issue at its
- * own generation, and its release when it was released. Returns the claim
- * comment's ID.
- */
-export function postClaim(
-  h: GitHub,
-  repo: string,
-  specIssue: number,
-  record: ClaimRecord,
-  released: boolean,
-) {
-  const path = `repos/${repo}/issues/${specIssue}/comments`;
-  const made = h.api<{ id: number }>(path, "POST", {
-    body: [
-      `Moved the claim on \`${record.task}\` here, generation ${record.generation}.`,
-      block(record, "claim", repo),
-    ].join("\n"),
-  });
-  if (released)
-    h.api(path, "POST", {
-      body: [
-        `Released \`${record.task}\` generation ${record.generation}.`,
-        block(
-          {
-            task: record.task,
-            generation: record.generation,
-            ...(record.reason && { reason: record.reason }),
-          },
-          "release",
-          repo,
-        ),
-      ].join("\n"),
-    });
-  return made.id;
-}
 /** A task's `avoozl-lease/` refs from before IS5, newest first. */
 export function leaseRefs(h: GitHub, repo: string, prefix: string) {
   // GitHub returns all matching refs in a single, unpaginated response.

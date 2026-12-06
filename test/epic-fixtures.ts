@@ -9,7 +9,8 @@ import { compile, revision } from "../src/plan.ts";
 import { type SpecFolder } from "../src/spec/folders.ts";
 import { policy } from "../src/policy.ts";
 import { runPass, type Context } from "../src/pass.ts";
-import { Ledger } from "../src/state.ts";
+import { Ledger, parseState } from "../src/state.ts";
+import type { ClaimRecord } from "../src/claims.ts";
 import { acceptedMark } from "../src/commands.ts";
 import type { Destination } from "../src/policy.ts";
 import type { Journal } from "../src/state.ts";
@@ -219,6 +220,39 @@ export class Forge extends GitHub {
     );
     this.claimRefs.set(`refs/avoozl/claims/mapping/${task}/${generation}`, sha);
     return sha;
+  }
+  /** The records the live claim refs' commits hold, by ref name order. */
+  claimRecords() {
+    return [...this.claimRefs]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(
+        ([, sha]) =>
+          parseState<Record<string, unknown>>(
+            this.commits.get(sha)!.message,
+            "claim",
+          )!,
+      );
+  }
+  /** Deletes `task`'s live claim refs, as another writer may. */
+  dropClaim(task: string) {
+    for (const r of [...this.claimRefs.keys()])
+      if (r.startsWith(`refs/avoozl/claims/mapping/${task}/`))
+        this.claimRefs.delete(r);
+  }
+  /** The newest live claim of `task`: its generation, claim commit and record. */
+  liveClaim(task: string) {
+    const [top] = [...this.claimRefs]
+      .flatMap(([ref, sha]) => {
+        const m = /^refs\/avoozl\/claims\/.+\/([^/]+)\/(\d+)$/.exec(ref);
+        return m && m[1] === task ? [{ generation: +m[2], sha }] : [];
+      })
+      .sort((a, b) => b.generation - a.generation);
+    if (!top) return undefined;
+    const record = parseState<ClaimRecord>(
+      this.commits.get(top.sha)!.message,
+      "claim",
+    )!;
+    return { ...record, ...top };
   }
   /** The live claim refs, as `<task>/<generation>`. */
   get liveClaims() {

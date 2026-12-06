@@ -87,13 +87,13 @@ test("DR1.2: a selection claims and dispatches only its leaf, and a pass with no
   assert.deepEqual(tasks(r), ["generate"]);
   assert.equal(row(r, "fixtures").phase.kind, "ready");
   assert.equal(row(r, "fixtures").phase.next, skip("fixtures"));
-  assert.equal(hub.claimComments().length, 1);
+  assert.equal(hub.claimRefs.size, 1);
   assert.equal(hub.ref(slug, branch("fixtures")), null);
   assert.equal(c.ledger.read().state.tasks.fixtures?.attempt, undefined);
   delete c.only;
   r = runPass(c, true);
   assert.deepEqual(tasks(r), ["fixtures", "generate"]);
-  assert.equal(hub.claimComments().length, 2);
+  assert.equal(hub.claimRefs.size, 2);
   // A claimed leaf's assignment goes out only on a pass that selects it.
   c.only = ["fixtures"];
   assert.deepEqual(tasks(runPass(c, true)), ["fixtures"]);
@@ -289,7 +289,7 @@ test("DR1.2: a blocked selection names its prerequisite and claims nothing", () 
   assert.equal(row(r, "generate").phase.next, "Verify design.");
   assert.equal(row(r, "design").phase.next, skip("design"));
   assert.deepEqual(r.assignments, []);
-  assert.deepEqual(hub.claimComments(), []);
+  assert.deepEqual(hub.liveClaims, []);
 });
 
 test("DR1.2: only a selected leaf gets a repair round", () => {

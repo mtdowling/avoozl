@@ -345,7 +345,7 @@ test("a task whose run is gone gets the conflict round as a new assignment on th
   assert.equal(after.run, "replacement");
   // The claim and its assignment stay; only the run is new.
   assert.equal(after.assignment.attempt, first.assignment.attempt);
-  assert.equal(after.claim, first.claim);
+  assert.equal(after.claimSha, first.claimSha);
   // A second pass on the same heads sends nothing more.
   runPass(c, true);
   assert.equal(dispatched.length, 2);
