@@ -283,8 +283,10 @@ remove a PR from a queue, so Avoozl uses the mutation. Turning auto-merge
 off stops only a PR that hasn't entered yet. The PR's `isInMergeQueue`
 and `mergeQueueEntry` fields, with the entry's `position` and `state`
 (`QUEUED`, `AWAITING_CHECKS`, `MERGEABLE`, `UNMERGEABLE`, `LOCKED`), come
-in the PR reads the pass and gate already batch, and the timeline's
-`RemovedFromMergeQueueEvent.reason` says why GitHub removed one.
+from one batched GraphQL read per queue base per pass, shared by every
+landing-ready PR on that base. A base with no queue gets no such read.
+The timeline's `RemovedFromMergeQueueEvent.reason` says why GitHub
+removed one.
 
 ### D3 The gate on a queued commit
 
@@ -353,7 +355,7 @@ and GitHub removes every PR above one that is removed
 ([stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merging-through-a-merge-queue)).
 SK5.2 of the stacks spec sets `merge_action` from MQ1, and SK5.3 already
 treats `enqueued` as no landing, so a stack needs nothing new here. A
-stacked PR above the bottom gets no update under SK4.4 either way.
+stacked PR gets no update under SK4.5 either way.
 
 On a queue base, BU1, BU5.3 and BU8 go quiet, BU2 to BU4 keep resolving
 conflicts, BU6 and BU7 become MQ3 and MQ6, and BU9 matters only on bases
@@ -364,7 +366,7 @@ without a queue.
 | Read or write | Calls |
 | --- | --- |
 | Queue rule | At most 1 shared rules read per base per pass |
-| Queue state of a PR | 0, from the batched PR reads |
+| Queue state of a PR | 1 batched `mergeQueueEntry` read per queue base per pass, shared by every landing-ready PR on that base; 0 on a base with no queue |
 | Queue entries, in the gate | 1 per queue base per run |
 | Gate status on a queued commit | 1 per entry per state |
 | Add to the queue | 1 per head |
