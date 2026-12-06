@@ -1322,30 +1322,50 @@ export class GitHub extends GitHubApi {
     to: string,
     resolved: Set<string>,
   ) {
-    const read = (head: string) =>
-      this.api<{
-        total_commits: number;
-        commits: { sha: string; parents: { sha: string }[] }[];
-        files?: {
-          filename: string;
-          previous_filename?: string;
-          status: string;
-          changes: number;
-          patch?: string;
-        }[];
-      }>(`repos/${repo}/compare/${base}...${head}`);
-    const a = read(from),
-      b = read(to),
+    const a = this.change(repo, base, from),
+      b = this.change(repo, base, to),
       kept = new Set(a.commits.map((c) => c.sha)),
       now = new Set(b.commits.map((c) => c.sha)),
       added = b.commits.filter((c) => !kept.has(c.sha));
-    const whole = (c: typeof a) =>
-      c.commits.length === c.total_commits &&
-      (c.files ?? []).length < 300 &&
-      (c.files ?? []).every((f) => f.patch !== undefined || !f.changes);
-    const patch = (c: typeof a) =>
-      JSON.stringify(
-        (c.files ?? [])
+    return (
+      [...kept].every((sha) => now.has(sha)) &&
+      added.every((c) => c.parents.length > 1 && !resolved.has(c.sha)) &&
+      !resolved.has(from) &&
+      a.same(b)
+    );
+  }
+  /**
+   * BU10.6: whether the squash commit `landed`, whose parent is `base`,
+   * holds exactly the change the PR head `head` held against `base`, by
+   * BU10.2's file and patch match.
+   */
+  landedChange(repo: string, base: string, head: string, landed: string) {
+    const a = this.change(repo, base, head),
+      b = this.change(repo, base, landed);
+    return (
+      b.commits.length === 1 && b.commits[0].parents.length === 1 && a.same(b)
+    );
+  }
+  /** BU10.2: a head's change against `base`, and whether it matches another's. */
+  private change(repo: string, base: string, head: string) {
+    const c = this.api<{
+      total_commits: number;
+      commits: { sha: string; parents: { sha: string }[] }[];
+      files?: {
+        filename: string;
+        previous_filename?: string;
+        status: string;
+        changes: number;
+        patch?: string;
+      }[];
+    }>(`repos/${repo}/compare/${base}...${head}`);
+    const files = c.files ?? [],
+      whole =
+        c.commits.length === c.total_commits &&
+        files.length < 300 &&
+        files.every((f) => f.patch !== undefined || !f.changes),
+      patch = JSON.stringify(
+        files
           .map((f) => [
             f.filename,
             f.previous_filename ?? "",
@@ -1354,14 +1374,13 @@ export class GitHub extends GitHubApi {
           ])
           .sort(),
       );
-    return (
-      whole(a) &&
-      whole(b) &&
-      [...kept].every((sha) => now.has(sha)) &&
-      added.every((c) => c.parents.length > 1 && !resolved.has(c.sha)) &&
-      !resolved.has(from) &&
-      patch(a) === patch(b)
-    );
+    return {
+      commits: c.commits,
+      same: (o: { whole: boolean; patch: string }) =>
+        whole && o.whole && patch === o.patch,
+      whole,
+      patch,
+    };
   }
   /** GP7.4: the state of the newest `avoozl/gate` status on `head`, or null. */
   gateStatus(repo: string, head: string) {
