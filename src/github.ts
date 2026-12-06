@@ -1166,24 +1166,35 @@ export class GitHub extends GitHubApi {
     );
   }
   /**
-   * MQ3.6: the PR's merge queue entry, for a PR read that didn't hold it.
-   * shortcut: one read per PR a writing pass would land on a queue base,
-   * since its PR reads aren't batched; drop it once they are.
+   * MQ3.6, §D7: every entry of the base's merge queue, by PR number, in one
+   * read, for a pass whose PR reads don't hold them.
+   * shortcut: reads the first 100 entries, past GitHub's largest default
+   * queue; page it if a queue grows beyond that.
    */
-  queueEntry(repo: string, number: number): QueueEntry | null {
+  queueEntries(repo: string, base: string): Map<number, QueueEntry> {
     const [owner, name] = repo.split("/");
-    return (
+    const nodes =
       this.api<{
         data: {
           repository: {
-            pullRequest: { mergeQueueEntry: QueueEntry | null } | null;
+            mergeQueue: {
+              entries: {
+                nodes: (QueueEntry & {
+                  pullRequest: { number: number } | null;
+                })[];
+              };
+            } | null;
           } | null;
         };
       }>("graphql", "POST", {
         query:
-          "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { mergeQueueEntry { position state } } } }",
-        variables: { owner, name, number },
-      }).data.repository?.pullRequest?.mergeQueueEntry ?? null
+          "query($owner: String!, $name: String!, $base: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $base) { entries(first: 100) { nodes { position state pullRequest { number } } } } } }",
+        variables: { owner, name, base },
+      }).data.repository?.mergeQueue?.entries.nodes ?? [];
+    return new Map(
+      nodes.flatMap(({ pullRequest, position, state }) =>
+        pullRequest ? [[pullRequest.number, { position, state }]] : [],
+      ),
     );
   }
   /**

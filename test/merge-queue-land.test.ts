@@ -19,6 +19,26 @@ import {
   slug,
 } from "./epic-fixtures.ts";
 
+// Two tasks that run side by side after design, which has landed.
+const parallel = {
+  name: "mapping",
+  exists: true,
+  flat: true,
+  files: {
+    "mapping.md": [
+      "---",
+      "repo: sdk",
+      "---",
+      "# Mapping",
+      "## Tasks",
+      "- [ ] `build` Build the mapping (**PARALLEL**)",
+      "  - [ ] `generate` Generate unions",
+      "    - The generator emits a union.",
+      "  - [ ] `fixtures` Write fixtures",
+      "    - Fixtures compile.",
+    ].join("\n"),
+  },
+};
 // MQ3: main lands by squash through a queue that meets MQ1.3.
 const squash = (landing = "auto") =>
   policy({
@@ -261,22 +281,79 @@ test("MQ3.1, MQ3.6: a PR that entered the queue on auto-merge keeps it", () => {
   assert.deepEqual(hub.autoMerges, ["arm PR_design head-design"]);
 });
 
-test("MQ3.6, §D7: the queue entry is read only on a queue base, for a PR read that didn't hold it", () => {
-  const entries = (queue: boolean, over: Partial<PullFact> = {}) => {
-    const { c, hub } = queueBase(over);
-    if (!queue) hub.queues.clear();
+test("MQ3.6, §D7: a pass reads each queue base's entries once, for every PR on it, and none on a base with no queue", () => {
+  const run = (queue: boolean, over: Partial<PullFact> = {}) => {
+    const { c, hub } = setup(parallel);
+    c.policy = squash();
     hub.strictBase = () => true;
-    let read = 0;
-    hub.queueEntry = () => (read++, { position: 1, state: "QUEUED" });
-    const kind = row(runPass(c, true)).phase.kind;
-    return { read, kind };
+    if (queue) hub.queues.set("main", allGreen);
+    runPass(c, true);
+    for (const [id, n] of [
+      ["generate", 21],
+      ["fixtures", 22],
+    ] as const)
+      hub.pulls.set(branch(id), pull(id, { number: n, ...over }));
+    const reads: string[] = [];
+    hub.queueEntries = (repo, base) => (
+      reads.push(`${repo}:${base}`),
+      new Map([[22, { position: 1, state: "QUEUED" }]])
+    );
+    const kinds = () =>
+      runPass(c, true)
+        .rows.filter((r) => r.task !== "design")
+        .map((r) => r.phase.kind);
+    return { kinds: [kinds(), kinds()], reads };
   };
-  assert.deepEqual(entries(true), { read: 1, kind: "merge-queue" });
-  assert.deepEqual(entries(true, { queue: null }), {
-    read: 0,
-    kind: "landing",
+  // One read a pass covers both PRs, and the next pass reads again.
+  assert.deepEqual(run(true), {
+    kinds: [
+      ["landing", "merge-queue"],
+      ["landing", "merge-queue"],
+    ],
+    reads: [`${slug}:main`, `${slug}:main`],
   });
-  assert.deepEqual(entries(false), { read: 0, kind: "landing" });
+  // A PR read that holds its entry needs no read.
+  assert.deepEqual(run(true, { queue: null }).reads, []);
+  assert.deepEqual(run(false).reads, []);
+});
+
+test("MQ3.6: GitHub.queueEntries maps the base's queue by PR number in one read", () => {
+  const sent: unknown[] = [];
+  const h = new GitHub();
+  h.api = <T>(endpoint: string, method?: string, input?: unknown) => {
+    sent.push({ endpoint, method, input });
+    return {
+      data: {
+        repository: {
+          mergeQueue: {
+            entries: {
+              nodes: [
+                { position: 1, state: "MERGEABLE", pullRequest: { number: 4 } },
+                { position: 2, state: "QUEUED", pullRequest: { number: 9 } },
+                { position: 3, state: "QUEUED", pullRequest: null },
+              ],
+            },
+          },
+        },
+      },
+    } as T;
+  };
+  assert.deepEqual(
+    [...h.queueEntries(slug, "core/dev")],
+    [
+      [4, { position: 1, state: "MERGEABLE" }],
+      [9, { position: 2, state: "QUEUED" }],
+    ],
+  );
+  assert.equal(sent.length, 1);
+  assert.deepEqual(
+    (sent[0] as { input: { variables: unknown } }).input.variables,
+    {
+      owner: "test",
+      name: "sdk",
+      base: "core/dev",
+    },
+  );
 });
 
 test("MQ3.6: a PR read keeps the batched queue entry, and a REST read leaves it unread", () => {

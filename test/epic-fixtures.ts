@@ -413,8 +413,8 @@ export class Forge extends GitHub {
     return !this.queueBypass;
   }
   /** MQ3.6: a PR read here holds its queue entry in `queue`, if any. */
-  override queueEntry(): QueueEntry | null {
-    return null;
+  override queueEntries(_repo: string, _base: string) {
+    return new Map<number, QueueEntry>();
   }
   /** BU9.4: whether any rule on the base requires up-to-date branches. */
   strict = true;

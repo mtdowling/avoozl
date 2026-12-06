@@ -37,6 +37,7 @@ import {
   type GitHub,
   type Issue,
   type PullFact,
+  type QueueEntry,
   type QueueRule,
   type RepairSource,
 } from "./github.ts";
@@ -360,6 +361,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (!queues.has(key))
         queues.set(key, hub.queueRule(d.repository, d.base));
       return queues.get(key);
+    },
+    // MQ3.6, §D7: each queue base's entries, read once a pass.
+    entries = new Map<string, Map<number, QueueEntry>>(),
+    entryOf = (d: Pick<Destination, "repository" | "base">, n: number) => {
+      const key = `${d.repository}:${d.base}`.toLowerCase();
+      if (!entries.has(key))
+        entries.set(key, hub.queueEntries(d.repository, d.base));
+      return entries.get(key)!.get(n) ?? null;
     },
     // MQ1.3: the setting a queue rule Avoozl can't land through differs on.
     refusedBy = (d: Destination) => {
@@ -3472,7 +3481,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           inQueue = queueBase
             ? pull.queue !== undefined
               ? pull.queue
-              : hub.queueEntry(repository, pull.number)
+              : entryOf(dest, pull.number)
             : null;
         if (inQueue) {
           keep = true;
