@@ -7,10 +7,11 @@ import type { UpdateCandidate } from "../src/branch-updates.ts";
 import { Evaluation } from "../src/gate.ts";
 import {
   acceptsBehindMerge,
+  behindSpecAndProgress,
   branch,
   folder,
   now,
-  openProgress,
+  oneConflictRound,
   pull,
   settings,
   setup,
@@ -212,35 +213,7 @@ test("BU9.6, §D7: a merge destination, a spec PR and the progress PR still get 
   assert.deepEqual(rebase.updates, []);
 
   const { c, hub, updates } = leftAlone(human({}, { progress: "pull" }));
-  hub.specs = [
-    {
-      number: 36,
-      branch: "spec/mapping-limits",
-      head: "spec-head",
-      paths: ["specs/mapping.md"],
-      added: false,
-    },
-  ];
-  hub.pulls.set(
-    "spec/mapping-limits",
-    behind("spec", {
-      number: 36,
-      url: `https://github.com/${slug}/pull/36`,
-      head: "spec-head",
-    }),
-  );
-  const tracked = "avoozl-progress/mapping/0123456789abcdef",
-    progress = behind("progress", {
-      number: 7,
-      id: "PR_7",
-      url: `https://github.com/${slug}/pull/7`,
-      head: "progress-head",
-    });
-  hub.pulls.set(tracked, progress);
-  openProgress(c, hub, tracked, progress);
-  c.edits = () => [
-    { path: "specs/mapping.md", mode: "100644", content: "ticked" },
-  ];
+  behindSpecAndProgress(c, hub);
   const report = runPass(c, true);
   assert.equal(report.rows[0].phase.kind, "human-merge");
   // design holds no line, so the progress PR isn't queued behind it.
@@ -249,16 +222,7 @@ test("BU9.6, §D7: a merge destination, a spec PR and the progress PR still get 
 
 test("BU9.5: a conflicting PR still gets one conflict round, and a pending or failed check gets no human-merge row", () => {
   const { c, pr, updates } = leftAlone();
-  pr.mergeable = false;
-  const conflict = runPass(c, true);
-  assert.equal(conflict.rows[0].phase.kind, "repair");
-  assert.ok(conflict.actions.includes("Requested a conflict round for design"));
-  runPass(c, true);
-  const rounds = Object.values(
-    c.ledger.read().state.tasks.design.attempt?.repairs ?? {},
-  ).filter((r) => r.sources?.[0]?.kind === "conflict");
-  assert.equal(rounds.length, 1);
-  assert.deepEqual(updates, []);
+  oneConflictRound(c, pr, updates);
 });
 
 test("BU9.1, BU9.2: while GitHub computes mergeability the pass waits with no update, no updater candidate and no hold, then decides", () => {

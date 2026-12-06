@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GitHub, type PullFact } from "../src/github.ts";
+import { GitHub, type PullFact, type QueueRule } from "../src/github.ts";
 import { git } from "../src/source.ts";
 import { compile, revision } from "../src/plan.ts";
 import { type SpecFolder } from "../src/spec/folders.ts";
@@ -381,6 +381,11 @@ export class Forge extends GitHub {
   }
   override strictBase() {
     return true;
+  }
+  /** MQ1.1: the base's `merge_queue` rule, by base. */
+  queues = new Map<string, QueueRule>();
+  override queueRule(_repo: string, base: string) {
+    return this.queues.get(base);
   }
   /** BU9.4: whether any rule on the base requires up-to-date branches. */
   strict = true;
@@ -769,4 +774,62 @@ export function openProgress(
     state = structuredClone(snap.state);
   state.progress = { branch: tracked, head: "progress-head", requested: true };
   c.ledger.save(snap, state, "base");
+}
+
+/** A PR behind main that merges cleanly, with no pending check. */
+export const behindPull = (id: string, over: Partial<PullFact> = {}) =>
+  pull(id, {
+    incorporated: false,
+    behind: true,
+    baseHead: "moved",
+    mergeable: true,
+    pending: [],
+    ...over,
+  });
+
+/** BU5, BU8: spec PR #36 and progress PR #7, both behind main. */
+export function behindSpecAndProgress(c: Context, hub: Forge) {
+  hub.specs = [
+    {
+      number: 36,
+      branch: "spec/mapping-limits",
+      head: "spec-head",
+      paths: ["specs/mapping.md"],
+      added: false,
+    },
+  ];
+  hub.pulls.set(
+    "spec/mapping-limits",
+    behindPull("spec", {
+      number: 36,
+      url: `https://github.com/${slug}/pull/36`,
+      head: "spec-head",
+    }),
+  );
+  const tracked = "avoozl-progress/mapping/0123456789abcdef",
+    progress = behindPull("progress", {
+      number: 7,
+      id: "PR_7",
+      url: `https://github.com/${slug}/pull/7`,
+      head: "progress-head",
+    });
+  hub.pulls.set(tracked, progress);
+  openProgress(c, hub, tracked, progress);
+  c.edits = () => [
+    { path: "specs/mapping.md", mode: "100644", content: "ticked" },
+  ];
+}
+
+/** BU2.7: a conflicting design PR gets one conflict round over two passes, and no update. */
+export function oneConflictRound(c: Context, pr: PullFact, updates: number[]) {
+  pr.mergeable = false;
+  const conflict = runPass(c, true);
+  assert.equal(conflict.rows[0].phase.kind, "repair");
+  assert.ok(conflict.actions.includes("Requested a conflict round for design"));
+  runPass(c, true);
+  const rounds = Object.values(
+    c.ledger.read().state.tasks.design.attempt?.repairs ?? {},
+  ).filter((r) => r.sources?.[0]?.kind === "conflict");
+  assert.equal(rounds.length, 1);
+  assert.deepEqual(updates, []);
 }

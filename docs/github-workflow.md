@@ -48,6 +48,10 @@ its prerequisite's PR. The SDK example requires a human merge for the
 design and permits automatic implementation merges. See the
 [example policy](../pilot/.github/avoozl-toolkit.json).
 
+`projects` shows the tracker's spec issues and task PRs on GitHub
+Projects boards, described in
+[Show work on GitHub Projects](#show-work-on-github-projects).
+
 For a private tracker with a public destination, set `shareTaskText` on
 that destination only if the team intends to share its task text there.
 
@@ -89,7 +93,7 @@ then, so the label means only one thing.
    part of it. A verified landing stays done after a later revision that
    keeps its own text, and reopens after one that changes it, as described
    in [Verify a landing](#verify-a-landing). An active claim keeps working
-   when its claim comment records the same task text. A claim with changed
+   when its claim records the same task text. A claim with changed
    text and no pushed work, meaning no commit past its start on its
    branch or in an open PR, is released on the next writing pass, and the
    task is claimed again for the new text on the same branch. A claim with
@@ -235,24 +239,56 @@ reaches GitHub, and the pass reports a `configuration` row naming the
 field. Anyone who can read the issue can read these comments and their
 edit history.
 
-To claim a task, a pass posts a claim comment naming the task and the next
-generation, then rereads the issue's comments.
+## Claim a task by ref
 
-```markdown
-Claimed `union-fixtures` by `alice`, generation 3.
+A claim is a Git ref in the tracker named
+`refs/avoozl/claims/<spec>/<task>/<generation>`. To claim a task, a pass
+creates a parentless commit on Git's empty tree whose message holds the
+claim record in an `avoozl:claim` block: the task, generation, session,
+attempt, start, task text digest, branch and holder login. It then creates
+the ref for the task's next generation at that commit.
+
+```sh
+gh api repos/example/widget-plans/git/matching-refs/avoozl/claims/ --jq '.[].ref'
 ```
 
-Claim and release comments write the login in code, so they notify no one.
+```text
+refs/avoozl/claims/union-mapping/union-fixtures/3
+```
 
-The claim comment with the lowest comment ID for that task and generation
-holds the claim. Every other session that posted for the same generation
-deletes its comment and treats the task as taken. A release posts a release
-comment for the current generation, and the next claim takes the next one.
-Before landing a PR, a pass checks that its claim is still the current
-generation. The recorded attempt, login and session or run ID let the next
-pass recognize work already in flight. An idle or disconnected holder keeps
-its claim. Allow participating writers to manage tracker issues and
-comments, push task branches and manage PRs.
+GitHub refuses to create a ref that already exists, so the session whose
+create succeeds holds the claim. A session whose create fails reads the
+ref. A ref at a commit that records its own attempt means it holds the
+claim, a ref at any other commit means the task is taken, and a missing
+ref means it retries. The next generation is one more than the highest
+generation among the task's claim refs and its stored claims. The recorded
+attempt, login and session or run ID let the next pass recognize work
+already in flight. An idle or disconnected holder keeps its claim.
+
+A pass reads every claim with one matching-refs call on
+`refs/avoozl/claims/` per tracker. A default clone fetches only branches
+and tags, and GitHub's branch and tag lists don't show `refs/avoozl/`, so
+clones and branch lists carry no claims. A private tracker keeps its
+claim refs private.
+
+A release records the release and its reason on the task's state, then
+deletes the claim ref. When a task's landing is verified, a pass records
+the landing on the task's state, then deletes its claim ref. A pass also
+deletes any leftover claim ref whose generation the state records as
+released or landed. A finished task leaves no ref. Before landing a PR, a
+pass checks that its claim ref exists and points at the claim commit its
+attempt recorded.
+
+Branch and tag rulesets don't match `refs/avoozl/`, so any login with
+write access to the tracker can create or delete a claim ref. A pass
+trusts every claim ref, because only a writer can make one. A deleted
+claim ref counts as released, whoever deleted it. A stored claim with no
+release whose ref is missing, or points at another commit, is released
+with reason `vanished`. Its PR doesn't land. The holder's next pass
+reports the release and that its worker should stop, and the next claim
+keeps the task's branch and open PR. Allow participating writers to
+manage tracker issues and comments, create and delete tracker refs, push
+task branches and manage PRs.
 
 When a login leaves the spec issue's assignees, the next pass releases
 every claim that login holds on the spec. Each released task's next claim
@@ -284,6 +320,153 @@ isn't a task PR. When Bob opens #34 from `bob/union-fixtures` under
 A task PR body says `Part of` the spec issue, for example
 `Part of example/widget-plans#12`. It never says `Closes`, so merging the
 PR leaves the spec issue open.
+
+## Show work on GitHub Projects
+
+`projects` in the tracker policy names a shared
+[GitHub Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects/about-projects)
+board. Each writing pass then keeps the spec issues and task PRs on it
+current, and gives each root epic a board of its own.
+
+```json
+{
+  "projects": {
+    "board": "https://github.com/users/alice/projects/4",
+    "epics": {
+      "union-mapping": "https://github.com/users/alice/projects/7"
+    },
+    "epicBoards": true
+  }
+}
+```
+
+`board` is the URL of one user or organization project. `epics` maps a
+root epic's name to its own board, and `epicBoards`, which defaults to
+`true`, lets a pass create a board for each root epic `epics` doesn't
+name. A policy with any other key, a URL that doesn't name a project or
+an `epics` key that isn't a root epic fails to load. Two trackers can
+name the same `board`. Without `projects`, no pass, `status` or `setup`
+makes a Projects call.
+
+A board's visibility follows the tracker repository, the one that holds
+the specs and spec issues, and no setting changes that. A public tracker
+gets public boards, and a private tracker gets private ones, shared and
+per-epic. When a board in the policy, or one recorded for an epic, is
+public while the tracker is private, the pass writes nothing to it and
+`status` shows one row that names the board for a person to fix, since
+the board would show private specs.
+
+### What each board holds
+
+The shared board holds the spec issue of each spec a writing pass drives,
+and each task PR bound to one of its tasks. A spec that no pass drives
+after sync is turned on isn't added. An epic's board holds the epic's
+spec issues, its included child specs' issues among them, and the task
+PRs of all those specs. An item on several boards gets the same values on
+each. Avoozl adds no other issue or PR and removes no item.
+
+When a writing pass first drives a root epic with no board in `epics` and
+none recorded, it looks for a board titled exactly after the epic and
+owned by the shared board's owner. It uses that board when it finds one.
+Otherwise it
+[copies](https://docs.github.com/en/issues/planning-and-tracking-with-projects/creating-projects/copying-an-existing-project)
+the shared board under that owner and title and sets the copy to the
+tracker's visibility. The pass records the board's URL in the state
+comment of the epic's spec issue in the same pass, so an epic gets at
+most one created board. A copy keeps the shared board's fields, views and
+workflow settings, so an epic's board needs no setup. With `epicBoards`
+set to `false`, items go on the shared board only. A read-only or paused
+pass creates no board and writes no item.
+
+### Field values
+
+Avoozl writes three fields on each item. A
+[single select](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-single-select-fields)
+option matches a board's option by name, ignoring case.
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `Status` | built-in single select | from the table below |
+| `Progress` | [text](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-text-and-number-fields) | spec issue only: verified landed tasks of all, such as `2/5` |
+| `Epic` | text | the item's root epic name |
+
+| Item | `Status` | When |
+| --- | --- | --- |
+| Task PR | `In progress` | row `running`, `dispatch`, `repair` or `stacked` |
+| Task PR | `In review` | row `checks`, `base-update`, `queued`, `landing`, `review`, `human-review` or `human-merge` |
+| Task PR | `Blocked` | row `conflict`, `configuration` or `held`, or the task is stopped |
+| Task PR | `Done` | the pass verified its landing |
+| Spec issue | `Todo` | no task claimed or landed yet |
+| Spec issue | `In progress` | a task was claimed or landed |
+| Spec issue | `Done` | the pass closed the issue as completed |
+
+A pass writes a value only when it differs from the one it last wrote,
+which it keeps in the spec issue's state comments. A value a person sets
+by hand stays until the item's next change. Once a PR stops being its
+task's PR, its item gets no more writes. When a board lacks a field or a
+`Status` option, the pass skips that value and `status` shows a
+`projects` warning naming it. A Projects error never stops a claim,
+dispatch or landing: `status` shows a `projects` warning and the pass
+retries that board no sooner than an hour later.
+
+### Turn off the built-in workflows
+
+GitHub's
+[built-in workflows](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-built-in-automations)
+also write `Status`. `Pull request merged` would mark a task PR `Done`
+before the pass verifies its landing, and `Auto-close issue` would close
+a spec issue when its `Status` changes. Turn off each of these that is
+on.
+
+- `Item added to project`
+- `Item reopened`
+- `Item closed`
+- `Pull request merged`
+- `Pull request linked to issue`
+- `Code changes requested`
+- `Code review approved`
+- `Auto-close issue`
+
+Open the board, click the menu in the top right and click **Workflows**.
+Open each workflow above and switch it off. Under "Statuses", click
+**Sync with issue status** and switch it off too, so `Status` stays
+separate from issue statuses. GitHub's API reads whether a workflow is
+on but can't turn one off, so these clicks are a person's step.
+
+### Set up a board
+
+A person runs `projects setup` in a terminal before turning sync on.
+
+```sh
+avoozl projects setup --repo alice/widget-plans
+```
+
+Setup reports each board in the policy and each recorded epic board: its
+owner, visibility, item count, missing fields and options, whether
+`Status` syncs with issue statuses, and each built-in workflow above that
+is on. It needs the `project` scope, and without it setup names the scope
+and `gh auth refresh -s project` and makes no other call.
+
+Setup offers to add each missing field and option, and two views:
+`Specs`, a table of issues, and `Task PRs`, a board of PRs with `Status`
+columns grouped by `Epic`. It offers to set a board to the tracker's
+visibility when they differ. With `--create OWNER`, it offers to create a
+shared board titled after the tracker under that owner, sets its
+visibility, and prints the policy line that names it. Setup never edits
+the policy.
+
+Each create, add or visibility change names the owner, board and change
+and asks in the terminal. `--yes` skips only that question. Without a
+terminal, setup changes nothing and prints the command to run. For each
+workflow that is on, and for issue status sync, setup prints the clicks
+that turn it off and exits 1 until none is on. It also warns when a
+public board would hold items from a private repository, and when a
+board holds more than 45,000 of GitHub's 50,000 item limit. Leave setup
+to a person: the epic skill tells agents not to run it.
+
+See [Managing visibility of your projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-visibility-of-your-projects)
+and [Using the API to manage Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
+for GitHub's side of these steps.
 
 ## Steer a task by comment
 
@@ -448,7 +631,7 @@ task's prerequisite is eligible again, and the held attempt no longer
 works: `lookup` reports that its run ended its turn or is gone, or the
 laptop session that owns it dropped the attempt. Until then the row stays
 `prerequisites` and says it waits for the worker to stop. The next writing
-pass then posts a release comment with reason `held` and claims the next
+pass then releases the claim with reason `held` and claims the next
 generation. A `held` release counts from any writer.
 
 The new assignment keeps the task's branch, its open PR and the old
@@ -480,13 +663,13 @@ has the worker revise them for the new text.
   that owns it passes again. Until then the task's row is `claim`, carries
   the open PR's head and URL, and says the task text changed. The task
   gets no dispatch, repair, branch update, lens review or landing.
-- The next writing pass then posts a release comment with reason `revised`
+- The next writing pass then releases the claim with reason `revised`
   and claims the next generation for the new text. The new claim keeps the
   task's branch, its open PR and the old `start`, and the new assignment
   sets `existingHead` to the branch head. A pass or worker never force
   pushes or rebases the branch, so every commit pushed under the old claim
   stays in the PR. Lens reviews run again for the new text: the task's
-  state records when the `revised` release was posted, and a lens status
+  state records when the `revised` release was recorded, and a lens status
   posted before then counts as missing, even on an unchanged head and
   under any later claim. The PR doesn't land, and the lens's findings
   aren't sent, until a fresh verdict arrives.
@@ -526,8 +709,8 @@ and its branch as they are.
   lists each removed task with its spec, claim generation and holder,
   branch, PR URL and whether it has work.
 - A writing pass on a running epic releases the claim of a removed task
-  with no work, posting a release comment with reason `removed`, and drops
-  its stored state. A `removed` release counts from any writer. A running
+  with no work, with reason `removed`, which deletes its claim ref, and
+  drops its stored state. A `removed` release counts from any writer. A running
   remote run gets one `stop` with `reason` set to `removed`, and a laptop
   session gets an action telling it to stop its worker. The pass lists the
   release in `actions`. `handoff --prune` does the same on a paused or
@@ -583,16 +766,18 @@ check or approval was missing at merge time. The receipt keeps the checks
 and reviews the PR did get, names the merger in `acceptedBy` and lists
 what was missing in `unmet`, as check names or `reviews`, `changes` and
 `base`. The row reads, for example, "Accepted owner's merge without
-`required-ci`, `reviews`." A bot's merge, such as a merge queue's, is
-held to the full rules. With
+`required-ci`, `reviews`." A bot's merge is held to the full rules. A
+merge queue's merge counts as the merge of the person who added the PR,
+as [Verify a queue landing](#verify-a-queue-landing) describes. With
 `auto`, the owning laptop session can pass `--land TASK` or `--land '*'`.
 An external runner follows the destination policy. Avoozl rechecks the head
 and claim generation and requests an immediate GitHub PR merge pinned to
 the head SHA. The destination must enforce up-to-date required checks for
 automatic landing. Configure classic strict checks enforced for admins, or
-a strict required-check ruleset without bypass actors. A later pass
-verifies the landed commit. When the base moves, a pass brings the PR up
-to date as described in
+a strict required-check ruleset without bypass actors, or a merge queue as
+[Land through a merge queue](#land-through-a-merge-queue) describes. A
+later pass verifies the landed commit. When the base moves, a pass brings
+the PR up to date as described in
 [Update a PR behind its base](#update-a-pr-behind-its-base).
 
 When the base's strict rules require `avoozl/gate` from the App that the
@@ -631,7 +816,7 @@ landing and then unticked on purpose. The next writing pass drops the
 landing record, releases the spent claim, reopens the task issue and makes
 the task ready for a fresh claim. A claim whose PR merged before the
 untick is spent even when no release reached GitHub, such as a lease from
-before claim comments, so the next claim takes a new generation. A claim
+before claim refs, so the next claim takes a new generation. A claim
 with no merged PR stays live and is never taken. An open box with no
 untick after the landing means the tick is still to come, as with
 `progress` set to `pull`, so the task stays done. Each untick reopens the
@@ -725,7 +910,8 @@ A pass updates one behind PR for each base at a time, the first in landing
 order. The others show `queued`, naming the PR ahead, until that PR lands
 or drops out. A PR holds its base while its update is under way and while
 it waits only on checks or its merge, so CI reruns only on the PR that
-lands next.
+lands next. A base with a merge queue gets none of these updates, as
+[Land through a merge queue](#land-through-a-merge-queue) describes.
 
 A person's merge accepts a head that misses the base, so a pass leaves some
 behind PRs as they are. On a `landing: human` destination with
@@ -784,6 +970,132 @@ A pass shows a `conflict` row and sends a notice in these cases.
 The row names the PR, its head, the base head and the paths, and asks the
 owner to choose a resolution or push a new head. No pass sends another
 round for that PR until its head or the base head changes.
+
+## Land through a merge queue
+
+When the destination base requires GitHub's merge queue, no pass updates a
+behind PR. GitHub tests each queued PR on top of the base and the PRs ahead
+of it, and the gate checks each queued commit, so the commit GitHub tests
+is the commit that lands.
+
+```text
+main requires a merge queue (squash, all green)
+  PR #41 green on its head -> enters the queue -> queued commit G1 = main + #41
+  PR #42 green on its head -> enters the queue -> queued commit G2 = G1 + #42
+  CI and avoozl/gate pass on G1 and G2 -> GitHub moves main to G2
+  -> #41 and #42 verify from their merge commits, in one round
+```
+
+### When a base is a queue base
+
+A base is a queue base when the rules a pass already reads from `GET
+repos/{repo}/rules/branches/{base}` include a `merge_queue` rule. No
+setting turns this on, and it costs no extra read. Avoozl lands through
+the queue only when the rule's `grouping_strategy` is `ALLGREEN` and its
+`merge_method` matches the destination's `method`. Otherwise the task's
+row is `policy`, naming the rule and the setting that differs, and the
+pass doesn't update, merge or queue the PR.
+[Use a merge queue](gate-setup.md#use-a-merge-queue) lists the rules to
+set.
+
+GitHub offers merge queues only in public repositories owned by an
+organization and in private ones under GitHub Enterprise Cloud. A
+repository owned by a user, such as `mtdowling/avoozl`, has no queue base,
+and GitHub refuses a `merge_queue` rule there with HTTP 422. Its PRs land
+as [Update a PR behind its base](#update-a-pr-behind-its-base) describes.
+
+On a queue base, no pass updates a task, progress or spec PR because it is
+behind, and no PR into it shows `queued`. The gate's planned branch
+updates name none of them either. A PR whose branch doesn't merge cleanly
+with the base still gets a conflict round.
+
+### Add a PR to the queue
+
+A PR enters the queue only from a head whose required checks, lenses and
+reviews pass, as for any landing. On an `auto` destination, a pass adds
+it in one of two ways.
+
+- When the base's rules require `avoozl/gate` from the App, the
+  `merge_queue` rule meets the rules above, and the ruleset that holds it
+  has no bypass actors, the pass turns on auto-merge pinned to the head,
+  whether or not the head holds its base. GitHub adds the PR once its
+  required checks, including `avoozl/gate`, pass on that head. Auto-merge
+  needs the repository's **Allow auto-merge** setting. Without it, GitHub
+  answers "Auto merge is not allowed for this repository", and the pass
+  adds the PR the second way.
+- Otherwise the pass adds the PR once its row is `landing`, with `PUT
+  repos/{repo}/pulls/{number}/merge-async`, `merge_action` `merge_queue`
+  and `sha` set to the head it checked. GitHub answers with a request ID,
+  and the next pass reads the request's result. `enqueued` means the PR is
+  in the queue, not that it landed. `failed` puts GitHub's message on the
+  row, for example `Required status check "test" is failing.`
+
+A pass never asks to jump the queue and makes at most one queue request
+for each head. With `landing: human`, no pass adds a PR. A person's
+**Merge when ready** adds it.
+
+While a PR is in the queue, its row is `merge-queue`, naming its position
+and the entry's state: `QUEUED`, `AWAITING_CHECKS`, `MERGEABLE`,
+`UNMERGEABLE` or `LOCKED`. The gate treats that row as one that lands, so
+`avoozl/gate` stays green on the head.
+
+GitHub builds each entry on the branch
+`gh-readonly-queue/{base}/pr-{number}-{sha}`, which holds the latest base,
+the PRs ahead of it and this PR. The SHA in its name is the commit the
+entry was built on, and the branch points at the queued commit. CI runs
+there on `merge_group`. The gate posts `avoozl/gate` on each queued commit:
+`success` when the entry's PR still lands on the head it entered with, and
+`failure` when it doesn't. An entry GitHub hasn't built yet is `QUEUED`
+with no queued commit, and it gets a status on a later gate run.
+
+Lenses and reviews stay on the PR head. A lens reviews the PR's own diff,
+and a queued commit holds other PRs' changes too, so no lens runs there.
+The gate carries the head's lenses and reviews to the queued commit.
+
+A stacked PR enters the queue with every PR below it, in order, and
+GitHub removes every PR above one it removes.
+
+### Take a PR out of the queue
+
+GitHub refuses a push to a queued PR's branch with `GH006`, "Branches that
+are queued for merging cannot be updated." So a writing pass that controls
+the attempt removes a queued PR with the GraphQL `dequeuePullRequest`
+mutation before it starts any round that pushes. It does so wherever it
+would turn auto-merge off on another base: a stop, a paused spec, a
+review-cap hold, a held prerequisite, a steering round, a repair round, a
+conflict, or a policy or rules change. GitHub records the removal's reason
+as `manual`. A PR still waiting to enter gets its auto-merge turned off
+instead.
+
+A pass makes no call for a PR that already left the queue, merged or
+closed, and dequeues each head at most once. The new head the round
+pushes needs its own lenses and reviews before it enters again.
+
+When GitHub removes a PR itself, for example after a failed check or a
+timeout, the next pass shows the reason from the PR's newest
+`RemovedFromMergeQueueEvent` on the row. No pass adds that PR again for
+the same head and base head.
+
+### Verify a queue landing
+
+GitHub merges a passing entry into the base, so the PR's merge commit is
+the queued commit CI and the gate tested. When two PRs merge in one group,
+each merge commit is that PR's own queued commit, the second on top of the
+first, and each PR gets its own landing.
+
+A PR the queue merged has a verified landing when all of these hold.
+
+- Its merge commit is on the base.
+- Its head at merge is the head the pass recorded when it added the PR.
+- Every required check of the destination, and `avoozl/gate` where the
+  base requires it, passed on the merge commit or on the queued commit it
+  came from.
+
+The head doesn't need to hold its base, for any `method`, since the queue
+tested it on top of the base. The landing receipt names the merge commit
+and the queued commit. On `landing: human`, the person who added the PR to
+the queue, read from its newest `AddedToMergeQueueEvent`, counts as the
+person who merged it.
 
 ## Start a task early
 
@@ -1293,12 +1605,13 @@ and progress PRs. An active pass updates one attention comment on the epic
 issue as blockers appear or clear.
 
 - `ready` or `dispatch-unknown` waits trigger a notice at 20 minutes.
-  Inspect the spec issue's claim comments and the existing run.
+  Inspect the tracker's claim refs and the existing run.
 - `running` means the worker has the task. Reconnect to that worker after
   30 minutes or three sweeps, whichever is longer.
 - For `checks`, inspect CI on the named head. For `base-update`, check
   that GitHub accepted the update the row names. `queued` names the PR
-  ahead in line and needs nothing. A pass alerts after 30
+  ahead in line and needs nothing. `merge-queue` names the PR's position
+  and entry state in GitHub's merge queue. A pass alerts after 30
   minutes plus one sweep in the same phase or continuously observed across
   checks, base updates, repairs and landing on a PR. A new head keeps that elapsed time. An
   observed human gate or explicit pause ends the continuous wait.

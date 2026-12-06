@@ -1,5 +1,6 @@
 import { RateLimited } from "./poll-cache.ts";
 import {
+  queueMismatch,
   updateCandidate,
   workflowUpdates,
   type UpdateCandidate,
@@ -36,6 +37,7 @@ import {
   type GitHub,
   type Issue,
   type PullFact,
+  type QueueRule,
   type RepairSource,
 } from "./github.ts";
 import { hash, type Leaf, type Plan } from "./plan.ts";
@@ -77,6 +79,14 @@ import {
 import { updateNotices } from "./notice.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
+import {
+  boardsFor,
+  keepItems,
+  specStatus,
+  taskStatus,
+  type Wanted,
+  type Warning,
+} from "./projects-sync.ts";
 import { fromRow } from "./gate.ts";
 import type { HostResult, Worker } from "./host.ts";
 import {
@@ -164,6 +174,8 @@ export interface Report {
   diagnostics: Plan["diagnostics"];
   /** IS9.4: refs no pass reads since the epic moved onto its spec issues. */
   retired: string[];
+  /** PJ4.6, PJ5.2: what Projects sync couldn't write. */
+  warnings?: Warning[];
 }
 const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
 function trackingIssues(state: Journal): Report["trackingIssues"] {
@@ -309,7 +321,7 @@ export function runPass(c: Context, write: boolean): Report {
       `--only names no leaf task of ${c.plan.name}: ${unknown.join(", ")}.`,
     );
   try {
-    return advance(c, write, report);
+    return c.hub.oneRulesRead(() => advance(c, write, report));
   } catch (e) {
     if (!(e instanceof StoredField)) throw e;
     // IS3.3: a refused write stops the pass and names the field.
@@ -333,6 +345,28 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (write) authorize(c);
   const { hub, policy, plan, repo, now } = c;
   const driver = policy.runner || "repository writer";
+  // MQ1.1: each base's merge queue rule, read once a pass.
+  const queues = new Map<string, QueueRule | undefined>(),
+    queueOf = (d: Pick<Destination, "repository" | "base">) => {
+      const key = `${d.repository}:${d.base}`.toLowerCase();
+      if (!queues.has(key))
+        queues.set(key, hub.queueRule(d.repository, d.base));
+      return queues.get(key);
+    },
+    // MQ1.3: the setting a queue rule Avoozl can't land through differs on.
+    refusedBy = (d: Destination) => {
+      const q = queueOf(d);
+      return q && queueMismatch(q, d);
+    };
+  // MQ2.3: the gate's planned branch updates name no PR into a queue base.
+  const heard = c.onUpdateCandidate;
+  if (heard)
+    c = {
+      ...c,
+      onUpdateCandidate: (u) => {
+        if (!queueOf(u)) heard(u);
+      },
+    };
   // DR1.4: a selection authorizes no final integration or progress merge.
   const finals = (!c.session || c.land === "*") && !c.only;
   let snap: Snapshot = c.ledger.read(),
@@ -1197,7 +1231,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         p.behind &&
         p.mergeable !== false &&
         p.baseHead &&
-        !p.failed.some((n) => n !== "avoozl/gate")
+        !p.failed.some((n) => n !== "avoozl/gate") &&
+        // MQ2.1: a queue base takes no update.
+        !queueOf(pullInto(dest, at.assignment))
       ) {
         // ES3.4, ES6.1: a stacked PR takes its prerequisite's branch, and
         // holds no line on the destination base.
@@ -3054,7 +3090,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // taken, only the update waits. Every stacked head gets its lens
         // reviews below, and its worker keeps building.
         const waiting = early && follow(early, pull);
-        if (!pull.incorporated && !waiting) {
+        // MQ1.1: only a behind PR needs the rule here, to decide its update.
+        // MQ1.3 holds a refused rule where the pass would write to land.
+        const queue = pull.behind ? queueOf(into) : undefined;
+        // MQ2.1: the queue tests a clean head on the base, so it needs no
+        // update. A conflict still goes through BU2 to BU4.
+        const queueTests = !!queue && pull.behind && pull.mergeable === true;
+        if (!pull.incorporated && !waiting && !queueTests) {
           if (!chosen) {
             row(
               "base-update",
@@ -3199,6 +3241,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
             continue;
           }
+          // MQ2.1: a queue base takes no update, so only GitHub's answer on
+          // whether the base merges cleanly is awaited.
+          if (queue && pull.behind && pull.mergeable === null) {
+            row(
+              "base-update",
+              driver,
+              `Waiting for GitHub to say whether ${into.base} at ${base} merges cleanly into ${pull.url}.`,
+              pull.head,
+            );
+            continue;
+          }
           // BU1: GitHub merges the base into a clean branch, once per pair of
           // heads, after pending required checks finish.
           if (
@@ -3337,6 +3390,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !unresolvedConflict(pull) &&
             !closesSpec(pull).length
           ) {
+            // MQ1.3: auto-merge's rules read also gives the queue rule.
+            const why = armable() && refusedBy(dest);
+            if (why) {
+              row("policy", driver, why, pull.head);
+              continue;
+            }
             hold(line, pull.url);
             armed = arm(pull);
             keep = armed !== false;
@@ -3414,6 +3473,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
               "Enable strict, enforced destination checks before automatic merge.",
               pull.head,
             );
+            continue;
+          }
+          // MQ1.3: the strict-check read also gives the queue rule.
+          const why = refusedBy(dest);
+          if (why) {
+            row("policy", driver, why, pull.head);
             continue;
           }
           hold(line, pull.url);
@@ -3774,6 +3839,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // BU8: the progress PR comes last in its line.
         ahead: lines.get(`${repo}:${policy.specsBranch}`.toLowerCase()),
         cover: () => covered(hub, tracker, rules),
+        queue: () => queueOf(tracker),
         workflow: workflowUpdates(policy, tracker),
         onUpdateCandidate:
           !state.paused && owner && active(owner)
@@ -3888,6 +3954,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       base = pull?.baseHead;
     if (!pull?.open || !pull.behind || !base) continue;
     const task = `spec PR #${s.number}`;
+    if (pull.mergeable !== false && queueOf(specDest!)) continue;
     if (pull.mergeable === false) {
       const paths = hub.conflictPaths(repo, base, pull.head);
       report.specPulls.push({
@@ -3917,6 +3984,78 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ),
       pull.head,
     );
+  }
+  // PJ2-PJ5: the spec issues this pass drives and their task PRs, with the
+  // values every board shows. A paused spec's items wait with it.
+  function syncProjects(write: boolean) {
+    const p = policy.projects;
+    if (!p) return;
+    const live = (spec: string) =>
+      authority(spec).every((n) => {
+        const i = specIssues.get(n);
+        return !!i && active(i);
+      });
+    const wanted: Wanted[] = [];
+    for (const [n, i] of specIssues) {
+      const members = ordered.filter((t) => authority(t.spec).includes(n)),
+        slot = state.specIssues[n];
+      if (!live(n)) continue;
+      // PJ3.2: `In progress` from the first claim on, even once it's released.
+      const started =
+        slot.started ||
+        members.some((t) => !!state.tasks[t.id]?.attempt || done.has(t.id));
+      if (started) slot.started = true;
+      wanted.push({
+        url: i.html_url,
+        values: {
+          Status: specStatus(
+            started,
+            i.state === "closed" && i.state_reason === "completed",
+          ),
+          Progress: `${members.filter((t) => done.has(t.id)).length}/${members.length}`,
+          Epic: plan.name,
+        },
+        items: slot.projects,
+        keep: (items) => (slot.projects = items),
+      });
+    }
+    for (const r of new Map(report.rows.map((r) => [r.task, r])).values()) {
+      const url = r.pullUrl,
+        rec = state.tasks[r.task];
+      if (!url || !live(r.spec)) continue;
+      const read = rowReads.get(r.task)?.pull,
+        status = taskStatus(
+          r.phase.kind,
+          !!rec.stopped,
+          done.has(r.task),
+          !!read?.draft,
+        );
+      // PJ3.6: a PR that stopped being its task's PR keeps its item, which
+      // no pass writes again, even when it comes back as the row's PR.
+      const prior = rec.projects;
+      if (prior?.replaced?.includes(url)) continue;
+      const replaced =
+        prior && prior.pull !== url
+          ? [...(prior.replaced ?? []), prior.pull]
+          : prior?.replaced;
+      wanted.push({
+        url,
+        values: { ...(status && { Status: status }), Epic: plan.name },
+        items: prior?.pull === url ? prior.boards : undefined,
+        keep: (boards) =>
+          (rec.projects = { pull: url, boards, ...(replaced && { replaced }) }),
+      });
+    }
+    const records = { ...state.boards };
+    report.warnings = keepItems(
+      hub,
+      boardsFor(p, plan.name),
+      wanted,
+      records,
+      now,
+      write,
+    );
+    state.boards = records;
   }
   if (write) {
     // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
@@ -3973,6 +4112,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           state: "closed",
           state_reason: "completed",
         });
+        Object.assign(i, { state: "closed", state_reason: "completed" });
         report.actions.push(`Closed spec issue #${i.number}`);
       } else if (
         // IS4.5: a closed issue whose spec gained or reopened a task opens
@@ -3984,6 +4124,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         members.some((t) => !state.tasks[t.id]?.finished)
       ) {
         hub.updateIssue(repo, i.number, { state: "open" });
+        i.state = "open";
         slot.reopened = sha;
         report.actions.push(`Reopened spec issue #${i.number}`);
       }
@@ -3997,6 +4138,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         });
         t.issueClosed = true;
       }
+    syncProjects(true);
     state.completed = report.done;
     state.completedTip = report.done ? c.tip : undefined;
     updateNotices(hub, state, report, now, flush);
@@ -4006,7 +4148,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     )
       state.heartbeat = now;
     flush();
-  }
+  } else syncProjects(false);
   report.trackingIssues = trackingIssues(state);
   return report;
 }
