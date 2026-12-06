@@ -2,6 +2,8 @@
 # pull_request_target in public repositories by default. So this workflow
 # holds no secret and no permission; its completion fires `workflow_run` in
 # avoozl.yml, which runs from the default branch and evaluates open PRs.
+# A merge_group run also uses the queued commit's copy, so it hops the same
+# way, and the gate evaluates each queued commit.
 name: Avoozl hop
 on:
   pull_request:
@@ -17,6 +19,8 @@ on:
       - unlabeled
   pull_request_review:
     types: [submitted, edited, dismissed]
+  merge_group:
+    types: [checks_requested]
 permissions: {}
 jobs:
   hop:
