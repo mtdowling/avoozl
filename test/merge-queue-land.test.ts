@@ -47,7 +47,6 @@ const squash = (landing = "auto") =>
       sdk: {
         ...settings.repositories.sdk,
         method: "squash",
-        earlyStart: false,
         landing,
       },
     },

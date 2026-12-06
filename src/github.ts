@@ -70,20 +70,6 @@ interface Pull {
   /** MQ3.6: the PR's merge queue entry, which only the batched read holds. */
   merge_queue_entry?: QueueEntry | null;
 }
-/** ES7.4: a PR's last closes, merges, reopens and base branch deletions, in order. */
-const BASE_CLOSE = `query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      timelineItems(last: 100, itemTypes: [CLOSED_EVENT, MERGED_EVENT, REOPENED_EVENT, BASE_REF_DELETED_EVENT]) {
-        nodes {
-          __typename
-          ... on ClosedEvent { createdAt }
-          ... on BaseRefDeletedEvent { createdAt baseRefName }
-        }
-      }
-    }
-  }
-}`;
 /** MQ6.4, MQ7.4: the `fields` of a PR's newest timeline event of `type`. */
 const lastEvent = (type: string, item: string, fields: string) =>
   `query($owner: String!, $name: String!, $number: Int!) {
@@ -105,19 +91,6 @@ const REMOVAL = lastEvent(
   "RemovedFromMergeQueueEvent",
   "createdAt reason",
 );
-interface BaseClosePage {
-  repository: {
-    pullRequest: {
-      timelineItems: {
-        nodes: {
-          __typename: string;
-          createdAt?: string;
-          baseRefName?: string;
-        }[];
-      };
-    } | null;
-  } | null;
-}
 interface Review {
   user: { login: string };
   state: string;
@@ -194,7 +167,7 @@ export interface PullFact {
    */
   queue?: QueueEntry | null;
   url: string;
-  /** ES3.2: the PR's head branch, which a stacked PR takes as its base. */
+  /** The PR's head branch. */
   branch: string;
   head: string;
   baseHead?: string;
@@ -869,37 +842,6 @@ export class GitHub extends GitHubApi {
     return { runs, statuses, sources, checkEvidence, missing, failed };
   }
   /**
-   * ES7.4: whether GitHub closed PR `number` when its base branch `base` was
-   * deleted, from one read of its timeline. GitHub records the deletion as
-   * a `base_ref_deleted` event. The PR must have been open, not closed or
-   * merged, just before the last one, and nobody may have reopened it
-   * since. A close in the same second as the deletion is GitHub's, in
-   * either order. shortcut: a person's close in that same second counts as
-   * GitHub's too; read the close event's actor if that ever matters.
-   */
-  baseClosed(repo: string, number: number, base: string) {
-    const [owner, name] = repo.split("/"),
-      items =
-        this.api<{ data: BaseClosePage }>("graphql", "POST", {
-          query: BASE_CLOSE,
-          variables: { owner, name, number },
-        }).data.repository?.pullRequest?.timelineItems.nodes ?? [],
-      gone = items.findLastIndex(
-        (n) => n.__typename === "BaseRefDeletedEvent" && n.baseRefName === base,
-      );
-    if (gone < 0) return false;
-    const at = items[gone].createdAt;
-    let open = true;
-    for (const n of items.slice(0, gone))
-      if (n.__typename === "ReopenedEvent") open = true;
-      else if (n.__typename === "MergedEvent") open = false;
-      else if (n.__typename === "ClosedEvent" && n.createdAt !== at)
-        open = false;
-    return (
-      open && !items.slice(gone).some((n) => n.__typename === "ReopenedEvent")
-    );
-  }
-  /**
    * MQ7.4: who last added PR `number` to the merge queue, with GitHub's
    * actor type (`User`, `Bot`, ...), or null. A bot's or App's enqueue
    * keeps its own type, so it never counts as a person's.
@@ -1232,35 +1174,6 @@ export class GitHub extends GitHubApi {
     this.api(`repos/${repo}/pulls/${number}/update-branch`, "PUT", {
       expected_head_sha: head,
     });
-  }
-  /**
-   * ES5.1: the open PR from `from`'s `branch` into `repo`, with its base,
-   * whichever base GitHub has moved it to.
-   */
-  openPull(repo: string, branch: string, from = repo) {
-    const owner = from.split("/")[0],
-      rows = this.list<Pull>(
-        `repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`,
-      ).filter(
-        (p) =>
-          p.head.ref === branch &&
-          p.head.repo?.full_name.toLowerCase() === from.toLowerCase() &&
-          p.base.repo.full_name.toLowerCase() === repo.toLowerCase(),
-      );
-    if (rows.length > 1) throw Error(`Multiple PRs claim ${repo}:${branch}.`);
-    const p = rows[0];
-    return p
-      ? {
-          number: p.number,
-          url: p.html_url,
-          head: p.head.sha,
-          base: p.base.ref,
-        }
-      : null;
-  }
-  /** ES5.1, §D3: GitHub changes the PR's base branch. */
-  retarget(repo: string, number: number, base: string) {
-    this.api(`repos/${repo}/pulls/${number}`, "PATCH", { base });
   }
   merge(d: Destination, p: PullFact) {
     const result = this.api<{ merged: boolean; message: string }>(

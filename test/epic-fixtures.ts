@@ -858,6 +858,17 @@ export function mergeDesign(c: Context, hub: Forge) {
     }),
   );
 }
+/** Design landed, and generate and fixtures are claimed at generation 1. */
+export function started() {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: { design: { landing: "auto" } } };
+  mergeDesign(c, hub);
+  assert.deepEqual(
+    runPass(c, true).assignments.map((a) => a.task),
+    ["generate", "fixtures"],
+  );
+  return { c, hub, spec: hub.tickets[0].number };
+}
 
 /** Progress PR #7 on o/r, whose GitHub calls land in `calls`. */
 export function progressHub(

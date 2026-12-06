@@ -21,9 +21,8 @@ export interface LensResult {
   reviewUrl?: string;
 }
 /** A claim branch is avoozl/<spec>/<key>, and a task ID is <key> or <spec>.<key>. */
-const claimBranch = /^avoozl\/([^/]+)\/([^/]+)$/;
 function claims(ref: string, task: string) {
-  const m = claimBranch.exec(ref);
+  const m = /^avoozl\/([^/]+)\/([^/]+)$/.exec(ref);
   return !!m && (m[2] === task || `${m[1]}.${m[2]}` === task);
 }
 /** Find the open task PR at `head` whose destination runs `lens`. */
@@ -41,28 +40,17 @@ function taskPull(
     const d = target(p, task, key);
     if (!d.lenses?.includes(lens)) continue;
     configured = true;
-    const open = hub.openPulls<OpenPull>(d.repository),
-      ours = (r: { full_name: string } | null) =>
-        same(r?.full_name, d.repository),
-      // ES3.5: like the gate, an early task's stacked PR targets the claim
-      // branch of an open task PR into the destination base.
-      into = (ref: string) =>
-        ref === d.base ||
-        open.some(
-          (u) =>
-            u.head.ref === ref &&
-            claimBranch.test(ref) &&
-            ours(u.head.repo) &&
-            u.base.ref === d.base &&
-            ours(u.base.repo),
-        ),
-      pull = open.find(
+    const pull = hub
+      .list<OpenPull>(
+        `repos/${d.repository}/pulls?state=open&base=${encodeURIComponent(d.base)}`,
+      )
+      .find(
         (pr) =>
           pr.head.sha === head &&
           claims(pr.head.ref, task) &&
-          ours(pr.head.repo) &&
-          ours(pr.base.repo) &&
-          into(pr.base.ref),
+          same(pr.head.repo?.full_name, d.repository) &&
+          pr.base.ref === d.base &&
+          same(pr.base.repo.full_name, d.repository),
       );
     if (pull) return { d, pull };
   }

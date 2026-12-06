@@ -24,12 +24,6 @@ export interface Destination {
    */
   checkSources?: Record<string, CheckSource>;
   /**
-   * ES1.1: a dependent task may start on its one unlanded prerequisite's
-   * PR. On by default for a squash destination, and omitted for any other
-   * method, where early start doesn't apply.
-   */
-  earlyStart?: boolean;
-  /**
    * RL4.1: the most review rounds a task's worker gets. Omitted means
    * `defaultReviewRounds`, and 0 turns the cap off.
    */
@@ -199,8 +193,6 @@ export interface Policy {
   publicationTask?: string;
   sweepMinutes: number;
   maxClaims: number;
-  /** ES1.3: the most claims at once whose PR targets a prerequisite's branch. */
-  earlyClaims: number;
   reminderMinutes: number;
   baselineMinutes?: number;
   unattended: boolean;
@@ -249,7 +241,56 @@ function branch(v: unknown) {
   if (!isBranch(v)) throw Error("Invalid branch in toolkit policy.");
   return v;
 }
+// SK10.1: a key outside these fails to load.
+const destinationKeys = [
+  "repository",
+  "base",
+  "checks",
+  "checkSources",
+  "lenses",
+  "reviewers",
+  "reviews",
+  "reviewRoles",
+  "landing",
+  "method",
+  "branch",
+  "shareTaskText",
+  "publication",
+  "publishedHeads",
+  "reviewRounds",
+  "prompts",
+];
+const policyKeys = [
+  "specsPath",
+  "progress",
+  "specsBranch",
+  "approvers",
+  "labels",
+  "projects",
+  "lenses",
+  "prompts",
+  "runner",
+  "repositories",
+  "workflowBranchUpdates",
+  "gateApp",
+  "workflowSpecIssues",
+  "integrations",
+  "publicationTask",
+  "tasks",
+  "maxClaims",
+  "sweepMinutes",
+  "reminderMinutes",
+  "baselineMinutes",
+  "unattended",
+  // A loaded policy loads again, though this is rebuilt from repositories.
+  "repositoryPrompts",
+];
+function known(v: Record<string, unknown>, keys: string[], at: string) {
+  for (const key of Object.keys(v))
+    if (!keys.includes(key)) throw Error(`Unknown ${at} key ${key}.`);
+}
 function destination(v: Record<string, unknown>): Destination {
+  known(v, destinationKeys, "destination");
   if (v.shareTaskText !== undefined && typeof v.shareTaskText !== "boolean")
     throw Error("shareTaskText must be a boolean.");
   const landing = v.landing ?? "human",
@@ -258,13 +299,6 @@ function destination(v: Record<string, unknown>): Destination {
     throw Error("Expected human or auto landing.");
   if (method !== "merge" && method !== "squash" && method !== "rebase")
     throw Error("Set method to merge, squash or rebase.");
-  if (v.earlyStart !== undefined && typeof v.earlyStart !== "boolean")
-    throw Error("earlyStart must be a boolean.");
-  // ES1.2, §D2: only a squash keeps the prerequisite's commits off the base,
-  // so another method refuses an explicit `true` and leaves the default off.
-  if (v.earlyStart && method !== "squash")
-    throw Error("Set method to squash before turning on earlyStart.");
-  const earlyStart = method === "squash" && v.earlyStart !== false;
   const reviewRounds = integer(v.reviewRounds ?? defaultReviewRounds, 0);
   const publication = v.publication ?? "human";
   if (publication !== "human" && publication !== "auto")
@@ -320,15 +354,13 @@ function destination(v: Record<string, unknown>): Destination {
     method,
     ...(typeof v.branch === "string" ? { branch: v.branch } : {}),
     ...(Object.keys(checkSources).length ? { checkSources } : {}),
-    // ES1.1: a squash destination keeps an explicit `false`, so a task
-    // override or integration built from it stays off.
-    ...(method === "squash" ? { earlyStart } : {}),
     ...(reviewRounds !== defaultReviewRounds ? { reviewRounds } : {}),
   };
 }
 export function policy(input: unknown): Policy {
-  const p = record(input),
-    specsPath = String(p.specsPath ?? ".kiro/specs"),
+  const p = record(input);
+  known(p, policyKeys, "policy");
+  const specsPath = String(p.specsPath ?? ".kiro/specs"),
     problem = specsPathProblem(specsPath);
   if (problem) throw Error(problem);
   const progress = p.progress ?? "worker";
@@ -373,7 +405,6 @@ export function policy(input: unknown): Policy {
             "checks",
             "lenses",
             "landing",
-            "earlyStart",
             "reviewRounds",
             "prompts",
           ].includes(key)
@@ -401,8 +432,6 @@ export function policy(input: unknown): Policy {
         throw Error(
           `Set prompts on repositories.${k}, not on its integration.`,
         );
-      // From the raw destination, so its default `earlyStart` doesn't
-      // become an explicit one when the integration sets another method.
       const final = destination({
         ...record(record(p.repositories)[k]),
         ...record(value),
@@ -456,7 +485,6 @@ export function policy(input: unknown): Policy {
     publicationTask: p.publicationTask as string | undefined,
     tasks,
     maxClaims: integer(p.maxClaims ?? 4, 1),
-    earlyClaims: integer(p.earlyClaims ?? 2, 0),
     sweepMinutes: integer(p.sweepMinutes ?? 5, 1),
     reminderMinutes: integer(p.reminderMinutes ?? 1440, 1),
     baselineMinutes:

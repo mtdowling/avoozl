@@ -17,7 +17,6 @@
       "reviews": 0,
       "method": "squash",
       "landing": "auto",
-      "earlyStart": false,
       "checkSources": {
         "test (ubuntu-latest)": {
           "app": 15368

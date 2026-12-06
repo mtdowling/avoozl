@@ -36,7 +36,6 @@ function queued(
       sdk: {
         ...settings.repositories.sdk,
         method: "squash",
-        earlyStart: false,
         ...sdk,
       },
     },

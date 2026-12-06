@@ -14,7 +14,7 @@ export interface PolicyFindings {
   problems: string[];
   /** Gaps that let a landing go unverified until someone acts. */
   warnings: string[];
-  /** Defaults that don't apply to a destination, such as early start. */
+  /** Notes on a destination that block nothing, such as a queue. */
   notes: string[];
 }
 
@@ -150,12 +150,6 @@ export function checkPolicy(
         blocking.push(
           `${d.repository} doesn't allow ${m} merges, which the policy's method names for ${where}. Set method to ${allowed.join(" or ") || "a method the repository allows"}.`,
         );
-    // ES1.1-ES1.2: early start is on by default only where PRs squash.
-    const unsquashed = [...d.methods].filter((m) => m !== "squash");
-    if (unsquashed.length)
-      notes.push(
-        `Early start is off for ${where} because its task PRs land with ${unsquashed.join(" or ")}. Set method to squash to let a task start on its prerequisite's PR.`,
-      );
     if (d.reviews > 0) {
       const named = d.reviewers.map((r) => r.toLowerCase());
       const all = writers(hub, d.repository);

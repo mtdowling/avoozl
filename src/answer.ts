@@ -1,5 +1,5 @@
 import { answerThread, type ThreadComment } from "./commands.ts";
-import { bind, type Epic, type Evaluation } from "./gate.ts";
+import { bind, destinationOf, type Epic, type Evaluation } from "./gate.ts";
 import type { Issue } from "./github.ts";
 
 /** The parts of a workflow event payload the answers read. */
@@ -74,8 +74,7 @@ function commands(e: Evaluation, epics: Epic[]) {
             epic,
           );
   for (const p of e.openPulls()) {
-    // ES3.4: a stacked PR's commands count as for any task PR.
-    const d = e.destination(p),
+    const d = destinationOf(policy, e.dest, p.base.ref),
       found = d && bind(epics, p, d);
     if (found?.row)
       thread(e.dest, p.number, p.html_url, found.row.spec, found.epic);
