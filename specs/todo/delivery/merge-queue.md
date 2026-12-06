@@ -512,10 +512,11 @@ its runner, so no Nupp PR waits on a queue nothing feeds. The longest
 chain, `mq-proof`, `mq-read`, `mq-land`, `mq-hold`, `mq-release`,
 `mq-nupp-on`, is six long for that reason.
 
-Jumps come after Nupp's queue is on. Their proof runs first, on a
-throwaway repository, since GitHub's answers on permission and timing set
-details of §D11 and §D12. The jump code and its docs then run side by
-side, so jumps add three tasks and a chain of two. The next Avoozl
+Jumps run beside Nupp's queue, after the release, since their proof uses
+its own throwaway repository and needs nothing from Nupp. Their proof
+runs first, since GitHub's answers on permission and timing set details
+of §D11 and §D12. The jump code and its docs then run side by side, so
+jumps add three tasks and a chain of two. The next Avoozl
 release carries jumps to Nupp's runner with no task of its own, since
 nothing waits on it.
 
@@ -710,43 +711,45 @@ lands through MQ3 as if jumps were off.
   - A published Avoozl release holds `mq-read` through `mq-verify`.
   - Nupp's runner reports that release's version, and the PR body quotes
     it.
-- [ ] `mq-nupp-on` Turn on the merge queue for Nupp's `core-dev` [MQ10.3, MQ10.4] (§D8)
-  - The saved ruleset JSON exists outside Git before the change, and the
-    PR body names its path.
-  - `GET repos/nupp-lang/nupp/rules/branches/core-dev` lists a
-    `merge_queue` rule with Nupp's method and `ALLGREEN`, and a required
-    check for each of Nupp's `checks`.
-  - The next Nupp task PR lands through the queue with no branch update,
-    and the PR body links it.
-  - The PR body gives the undo:
-    `gh api -X DELETE repos/nupp-lang/nupp/rulesets/<id>`, then restore
-    any changed ruleset from the saved JSON.
-- [ ] `mq-jump-proof` Prove queue jumps live on a throwaway repository [MQ17.1, MQ17.2] (§D10, §D11, §D12)
-  - `scripts/merge-queue-proof.ts --jump` sets up a throwaway public
-    repository in `nupp-lang` as MQ9.1 says, queues at least three PRs,
-    runs each step in MQ17.1, and archives the repository at the end, also
-    after a failure. It never deletes a repository.
-  - The PR body lists each command, GitHub's answer and the scratch
-    `main` log, and answers each question in MQ17.1.
-  - Any answer that contradicts this spec changes the requirement and its
-    design section in the same PR.
-- [ ] `mq-jump-build` Build queue jumps (**PARALLEL**)
-  - [ ] `mq-jump-land` Jump a PR to the front of the queue [MQ3.3, MQ6.3, MQ8.2, MQ11.1, MQ11.2, MQ11.3, MQ11.4, MQ12.1, MQ12.2, MQ12.3, MQ12.4, MQ13.1, MQ13.2, MQ13.3, MQ13.4, MQ14.1, MQ14.2, MQ14.3, MQ15.1, MQ15.2, MQ16.1, MQ16.2] (§D7, §D9, §D10, §D11, §D12)
-    - Each jump case in §D9 passes over a fake GitHub: a red base, enough
-      waiting tasks and a `(**CI-SPEED**)` task each give one jump with
-      its reason, and every limit case gives none.
-    - A queued PR gets one dequeue and one `enqueuePullRequest` with
-      `jump` and its head only after `viewerPermission` reads `ADMIN` or a
-      jump was accepted, and a failed enqueue gives one add back.
-    - A refused jump gives one notice owned by the owner, an MQ3 add and
-      no later jump in that repository.
-    - An accepted jump gives one PR comment and one `actions` line with
-      the reason and counts.
-    - `queueJump` defaults to `auto` and `queueJumpUnblocks` to 3, and
-      `off` makes no jump and no permission read.
-    - `avoozl validate` refuses `(**CI-SPEED**)` on a group.
-  - [ ] `mq-jump-docs` Document queue jumps [MQ11.1, MQ11.4, MQ12.1, MQ14.2, MQ15.1, MQ16.1, MQ16.2] (§D10, §D12)
-    - `docs/github-workflow.md` gives each jump reason, the limits, the
-      fallback and its notice, the PR comment, and `queueJump` and
-      `queueJumpUnblocks` with their defaults.
-    - `docs/task-format.md` describes the `(**CI-SPEED**)` tag.
+- [ ] `mq-after` Turn on Nupp's queue and build queue jumps (**PARALLEL**)
+  - [ ] `mq-nupp-on` Turn on the merge queue for Nupp's `core-dev` [MQ10.3, MQ10.4] (§D8)
+    - The saved ruleset JSON exists outside Git before the change, and the
+      PR body names its path.
+    - `GET repos/nupp-lang/nupp/rules/branches/core-dev` lists a
+      `merge_queue` rule with Nupp's method and `ALLGREEN`, and a required
+      check for each of Nupp's `checks`.
+    - The next Nupp task PR lands through the queue with no branch update,
+      and the PR body links it.
+    - The PR body gives the undo:
+      `gh api -X DELETE repos/nupp-lang/nupp/rulesets/<id>`, then restore
+      any changed ruleset from the saved JSON.
+  - [ ] `mq-jump` Prove and build queue jumps
+    - [ ] `mq-jump-proof` Prove queue jumps live on a throwaway repository [MQ17.1, MQ17.2] (§D10, §D11, §D12)
+      - `scripts/merge-queue-proof.ts --jump` sets up a throwaway public
+        repository in `nupp-lang` as MQ9.1 says, queues at least three PRs,
+        runs each step in MQ17.1, and archives the repository at the end, also
+        after a failure. It never deletes a repository.
+      - The PR body lists each command, GitHub's answer and the scratch
+        `main` log, and answers each question in MQ17.1.
+      - Any answer that contradicts this spec changes the requirement and its
+        design section in the same PR.
+    - [ ] `mq-jump-build` Build queue jumps (**PARALLEL**)
+      - [ ] `mq-jump-land` Jump a PR to the front of the queue [MQ3.3, MQ6.3, MQ8.2, MQ11.1, MQ11.2, MQ11.3, MQ11.4, MQ12.1, MQ12.2, MQ12.3, MQ12.4, MQ13.1, MQ13.2, MQ13.3, MQ13.4, MQ14.1, MQ14.2, MQ14.3, MQ15.1, MQ15.2, MQ16.1, MQ16.2] (§D7, §D9, §D10, §D11, §D12)
+        - Each jump case in §D9 passes over a fake GitHub: a red base, enough
+          waiting tasks and a `(**CI-SPEED**)` task each give one jump with
+          its reason, and every limit case gives none.
+        - A queued PR gets one dequeue and one `enqueuePullRequest` with
+          `jump` and its head only after `viewerPermission` reads `ADMIN` or a
+          jump was accepted, and a failed enqueue gives one add back.
+        - A refused jump gives one notice owned by the owner, an MQ3 add and
+          no later jump in that repository.
+        - An accepted jump gives one PR comment and one `actions` line with
+          the reason and counts.
+        - `queueJump` defaults to `auto` and `queueJumpUnblocks` to 3, and
+          `off` makes no jump and no permission read.
+        - `avoozl validate` refuses `(**CI-SPEED**)` on a group.
+      - [ ] `mq-jump-docs` Document queue jumps [MQ11.1, MQ11.4, MQ12.1, MQ14.2, MQ15.1, MQ16.1, MQ16.2] (§D10, §D12)
+        - `docs/github-workflow.md` gives each jump reason, the limits, the
+          fallback and its notice, the PR comment, and `queueJump` and
+          `queueJumpUnblocks` with their defaults.
+        - `docs/task-format.md` describes the `(**CI-SPEED**)` tag.
