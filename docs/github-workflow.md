@@ -684,6 +684,22 @@ or drops out. A PR holds its base while its update is under way and while
 it waits only on checks or its merge, so CI reruns only on the PR that
 lands next.
 
+A person's merge accepts a head that misses the base, so a pass leaves some
+behind PRs as they are. On a `landing: human` destination with
+`method: squash` or `rebase`, a pass doesn't update a task PR that merges
+cleanly, passes its required checks and lenses, has its reviews and
+sign-off, and has no change request, unresolved conflict round or closing
+keyword. Its row shows `human-merge`, naming its head and the base head it
+misses, and the gate posts `success` on that head. While GitHub still
+computes whether the PR merges cleanly, the row shows `base-update` and the
+pass makes no update until GitHub answers. The PR holds no line and isn't
+offered to the branch updater, so the next behind PR gets the update. The
+person's merge verifies with `base` listed as unmet. A pass still updates
+the PR when classic protection or an active ruleset on the base requires
+strict status checks, whoever may bypass them, or when it can't read
+either. A `method: merge` destination, the progress PR and spec PRs always
+get updates.
+
 When GitHub reports that `main` doesn't merge cleanly, a pass sends the
 task's worker one `repair` with a `conflict` source. The source names the
 PR head, the base head and each path both sides changed. GitHub doesn't
