@@ -162,7 +162,7 @@ export const taskShape: Shape = {
   revisedAt: "time",
   removed: "time",
   resumed: "number",
-  projects: { pull: "id", boards: items },
+  projects: { pull: "id", boards: items, replaced: ["id"] },
 };
 type Drops = { [field: string]: true | Drops };
 // `shape` with each field named in `drops` left out of the comment.
@@ -261,6 +261,7 @@ export const epicShape: Shape = {
     handled: "number",
     reopened: "id",
     projects: items,
+    started: "boolean",
   }),
   tasks: any(taskShape),
   progress: { branch: "id", head: "id", requested: "boolean", armed: "id" },
@@ -278,7 +279,12 @@ export const epicShape: Shape = {
   incident: "id",
   migrated: "time",
   retired: ["id"],
-  boards: any({ retry: "time", missing: ["id"] }),
+  boards: any({
+    retry: "time",
+    missing: ["id"],
+    unresolved: ["id"],
+    checked: "time",
+  }),
 };
 export class StoredField extends Error {
   field: string;

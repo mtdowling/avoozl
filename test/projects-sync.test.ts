@@ -311,12 +311,35 @@ test("a rebuilt task PR's old item gets no write", () => {
   const rebuilt = hub.pass(c);
   assert.equal(rebuilt.report.rows[0].pullUrl, pr12);
   assert.deepEqual(rebuilt.calls, ["read 4 1", "add 4 1", "set 4 2"]);
+  // The rebuild closes unmerged, so the row falls back to #11. Neither
+  // PR's item gets a write, and #12 stays the task's stored PR.
   hub.pulls.set(
     `${branch("design")}-2`,
-    open({
-      number: 12,
-      url: pr12,
-      head: "rebuilt",
+    open({ number: 12, url: pr12, head: "rebuilt", open: false }),
+  );
+  const closed = hub.pass(c);
+  assert.equal(closed.report.rows[0].phase.kind, "conflict");
+  assert.equal(closed.report.rows[0].pullUrl, pr11);
+  assert.deepEqual(closed.calls, []);
+  assert.equal(hub.shown(SHARED, pr11)?.Status, "In review");
+  assert.equal(c.ledger.read().state.tasks.design.projects?.pull, pr12);
+  // A second rebuild opens and closes. #11 still gets no write.
+  const pr13 = `https://github.com/${slug}/pull/13`,
+    third = (over = {}) =>
+      open({ number: 13, url: pr13, head: "rebuilt-3", ...over });
+  hub.pulls.set(`${branch("design")}-3`, third());
+  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 2"]);
+  hub.pulls.set(`${branch("design")}-3`, third({ open: false }));
+  assert.equal(hub.pass(c).calls.length, 0);
+  assert.ok(hub.calls.every((x) => !x.items.includes(old)));
+  assert.deepEqual(c.ledger.read().state.tasks.design.projects?.replaced, [
+    pr11,
+    pr12,
+  ]);
+  // The last rebuild merges, and only its item shows Done.
+  hub.pulls.set(
+    `${branch("design")}-3`,
+    third({
       merged: atMinute(0),
       contained: true,
       commit: "m",
@@ -325,10 +348,37 @@ test("a rebuilt task PR's old item gets no write", () => {
     }),
   );
   assert.deepEqual(hub.pass(c).calls, ["read 4 0", "set 4 2"]);
-  assert.equal(hub.shown(SHARED, pr12)?.Status, "Done");
+  assert.equal(hub.shown(SHARED, pr13)?.Status, "Done");
+  assert.equal(hub.shown(SHARED, pr12)?.Status, "In review");
   assert.equal(hub.shown(SHARED, pr11)?.Status, "In review");
   assert.ok(hub.calls.every((x) => !x.items.includes(old)));
-  assert.equal(c.ledger.read().state.tasks.design.projects?.pull, pr12);
+  assert.equal(c.ledger.read().state.tasks.design.projects?.pull, pr13);
+});
+
+test("a released claim leaves its spec issue In progress", () => {
+  const { c, hub } = fixture();
+  hub.pass(c);
+  assert.equal(hub.shown(SHARED, spec)?.Status, "In Progress");
+  // A person unassigns the driver, which releases design's claim.
+  hub.events.push({
+    issue: 1,
+    event: "unassigned",
+    assignee: { login: "driver" },
+    actor: { login: "owner" },
+    created_at: atMinute(5),
+  });
+  hub.tickets[0].assignees = [];
+  hub.clock = atMinute(6);
+  c.now = atMinute(6);
+  const released = hub.pass(c);
+  assert.ok(
+    released.report.actions.some((a) => a.startsWith("Released design")),
+    released.report.actions.join("; "),
+  );
+  assert.equal(c.ledger.read().state.tasks.design.attempt, undefined);
+  assert.deepEqual(released.calls, []);
+  assert.equal(hub.shown(SHARED, spec)?.Status, "In Progress");
+  assert.equal(c.ledger.read().state.specIssues.mapping.started, true);
 });
 
 test("an item on the board and its epic's board gets the same values on both", () => {
@@ -382,9 +432,33 @@ test("a board that lacks a field or option gets the other values and a warning",
   // A person adds the fields. The next read writes what was skipped and
   // ends the warning.
   hub.boards.get("alice/4")!.fields = fields();
+  // Within an hour of the last read, the board isn't read again.
+  c.now = atMinute(59);
+  assert.deepEqual(hub.pass(c).calls, []);
+  c.now = atMinute(60);
+  const fixed = hub.pass(c);
+  assert.deepEqual(fixed.calls, ["read 4 0", "set 4 2"]);
+  assert.deepEqual(fixed.report.warnings, []);
+  assert.deepEqual(hub.pass(c).calls, []);
+  assert.deepEqual(hub.shown(SHARED, spec), {
+    Status: "In Progress",
+    progress: "0/4",
+    Epic: "mapping",
+  });
+});
+
+test("a read for another change writes the values a fixed board gained", () => {
+  const { c, hub } = fixture();
+  hub.board(
+    SHARED,
+    fields().filter((f) => f.name !== "Epic"),
+  );
+  hub.pass(c);
+  hub.boards.get("alice/4")!.fields = fields();
+  // A new PR, within the hour, reads the board and writes the spec's Epic.
   hub.pulls.set(branch("design"), open());
   const fixed = hub.pass(c);
-  assert.deepEqual(fixed.calls, ["read 4 1", "add 4 1", "set 4 4"]);
+  assert.deepEqual(fixed.calls, ["read 4 1", "add 4 1", "set 4 3"]);
   assert.deepEqual(fixed.report.warnings, []);
   assert.deepEqual(hub.shown(SHARED, spec), {
     Status: "In Progress",
@@ -423,14 +497,15 @@ test("a board GitHub can't find, or a URL it can't resolve, writes nothing there
     }),
     wanted = [item(pr11), item(`https://github.com/${slug}/pull/gone`)],
     missing = "https://github.com/users/alice/projects/9";
-  const warnings = keepItems(
-    hub,
-    [missing, SHARED],
-    wanted,
-    {},
-    atMinute(0),
-    true,
-  );
+  const records = {},
+    warnings = keepItems(
+      hub,
+      [missing, SHARED],
+      wanted,
+      records,
+      atMinute(0),
+      true,
+    );
   assert.deepEqual(
     hub.calls.map((x) => `${x.kind} ${x.size}`),
     ["read 2", "read 2", "add 1", "set 1"],
@@ -442,6 +517,19 @@ test("a board GitHub can't find, or a URL it can't resolve, writes nothing there
     },
   ]);
   assert.deepEqual(hub.shown(SHARED, pr11), { Epic: "mapping" });
+  // PJ4.4: the URL it couldn't resolve causes no read for an hour.
+  const later = (minute: number) => {
+    hub.calls = [];
+    keepItems(hub, [SHARED], wanted, records, atMinute(minute), true);
+    return hub.calls.map((x) => `${x.kind} ${x.size}`);
+  };
+  assert.deepEqual(later(30), []);
+  // A read for another change keeps the URL skipped.
+  wanted[0].values = { Epic: "union" };
+  assert.deepEqual(later(40), ["read 0", "set 1"]);
+  assert.deepEqual(later(50), []);
+  assert.deepEqual(later(60), []);
+  assert.deepEqual(later(100), ["read 1"]);
 });
 
 test("a bug in Avoozl stops the pass instead of resting the board", () => {
@@ -495,7 +583,9 @@ test("a Projects error lets the landing go on, warns, and rests the board an hou
   const retried = hub.pass(c);
   assert.deepEqual(retried.calls, ["read 4 0", "set 4 2"]);
   assert.deepEqual(retried.report.warnings, []);
-  assert.deepEqual(c.ledger.read().state.boards, { [SHARED]: {} });
+  assert.deepEqual(c.ledger.read().state.boards, {
+    [SHARED]: { checked: atMinute(60) },
+  });
   assert.equal(hub.shown(SHARED, pr11)?.Status, "Done");
 });
 

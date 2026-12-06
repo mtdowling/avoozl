@@ -12,6 +12,10 @@ export interface BoardRecord {
   retry?: string;
   /** The fields and `Status` options the board lacked at its last read. */
   missing?: string[];
+  /** The URLs the board's last read couldn't resolve to an issue or PR. */
+  unresolved?: string[];
+  /** When a pass last read the board. */
+  checked?: string;
 }
 /** One spec issue or task PR and the values each board should show. */
 export interface Wanted {
@@ -184,18 +188,20 @@ export function keepItems(
     const b = parseBoard(url)!,
       rec = records[url] ?? {};
     if (rec.retry && Date.parse(now) < Date.parse(rec.retry)) continue;
-    const missing = new Set(rec.missing ?? []),
-      // PJ5.2: a value the board lacked at its last read is no change.
+    // PJ5.2, PJ4.4: what the last read lacked is no change until an hour
+    // after that read, when a person may have fixed the board.
+    const stale =
+        !rec.checked || Date.parse(now) >= Date.parse(rec.checked) + HOUR,
+      missing = new Set(stale ? [] : (rec.missing ?? [])),
+      unresolved = new Set(stale ? [] : (rec.unresolved ?? [])),
       skipped = (name: string, value: string) =>
         missing.has(name) ||
         (name === "Status" && missing.has(`Status option ${value}`)),
       changed = (w: Wanted) => {
         const item = kept.get(w)![url];
-        return (
-          !item ||
-          Object.entries(w.values).some(
-            ([k, v]) => item.values[k] !== v && !skipped(k, v),
-          )
+        if (!item) return !unresolved.has(w.url);
+        return Object.entries(w.values).some(
+          ([k, v]) => item.values[k] !== v && !skipped(k, v),
         );
       };
     const changes = wanted.filter(changed);
@@ -211,6 +217,16 @@ export function keepItems(
         gaps = lacking(board.fields);
       if (gaps.length) rec.missing = gaps;
       else delete rec.missing;
+      // A URL this read skipped keeps its place until the next full read.
+      const lost = [
+        ...fresh.filter((_, i) => !board.contents[i]).map((w) => w.url),
+        ...[...unresolved].filter((u) =>
+          wanted.some((w) => w.url === u && !kept.get(w)![url]),
+        ),
+      ];
+      if (lost.length) rec.unresolved = [...new Set(lost)];
+      else delete rec.unresolved;
+      rec.checked = now;
       records[url] = rec;
       const adds = fresh.flatMap((w, i) =>
         board.contents[i] ? [{ w, content: board.contents[i]! }] : [],

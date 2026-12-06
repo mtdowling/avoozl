@@ -3943,10 +3943,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const members = ordered.filter((t) => authority(t.spec).includes(n)),
         slot = state.specIssues[n];
       if (!live(n)) continue;
-      const started = members.some((t) => {
-        const r = state.tasks[t.id];
-        return !!r?.attempt || done.has(t.id);
-      });
+      // PJ3.2: `In progress` from the first claim on, even once it's released.
+      const started =
+        slot.started ||
+        members.some((t) => !!state.tasks[t.id]?.attempt || done.has(t.id));
+      if (started) slot.started = true;
       wanted.push({
         url: i.html_url,
         values: {
@@ -3972,13 +3973,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
           done.has(r.task),
           !!read?.draft,
         );
+      // PJ3.6: a PR that stopped being its task's PR keeps its item, which
+      // no pass writes again, even when it comes back as the row's PR.
+      const prior = rec.projects;
+      if (prior?.replaced?.includes(url)) continue;
+      const replaced =
+        prior && prior.pull !== url
+          ? [...(prior.replaced ?? []), prior.pull]
+          : prior?.replaced;
       wanted.push({
         url,
         values: { ...(status && { Status: status }), Epic: plan.name },
-        // PJ3.6: a PR that stopped being its task's PR keeps its item, which
-        // no pass writes again.
-        items: rec.projects?.pull === url ? rec.projects.boards : undefined,
-        keep: (boards) => (rec.projects = { pull: url, boards }),
+        items: prior?.pull === url ? prior.boards : undefined,
+        keep: (boards) =>
+          (rec.projects = { pull: url, boards, ...(replaced && { replaced }) }),
       });
     }
     const records = { ...state.boards };
