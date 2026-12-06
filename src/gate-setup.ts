@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { GATE } from "./gate.ts";
 import { policy } from "./policy.ts";
+import { triggers, type Triggers } from "./workflows.ts";
 
 const ENVIRONMENT = "avoozl-gate";
 const BRANCH = "avoozl/gate-setup";
@@ -215,38 +216,6 @@ function defaults(log: (line: string) => void): Deps {
         browse(url);
       }),
   };
-}
-
-type Triggers = Record<string, string[]>;
-/** The `on:` events of a workflow with their activity types; [] means all. */
-function triggers(yaml: string): Triggers {
-  const out: Triggers = {},
-    lines = yaml.split("\n");
-  let i = lines.findIndex((l) => /^on:\s*$/.test(l)) + 1;
-  let event = "",
-    inTypes = false;
-  for (; i > 0 && i < lines.length; i++) {
-    const l = lines[i].replace(/\s+#.*$/, "");
-    if (!l.trim() || l.trimStart().startsWith("#")) continue;
-    if (!l.startsWith(" ")) break;
-    const m = /^( +)([\w-]+):\s*(.*)$/.exec(l),
-      item = /^ +- +(.+)$/.exec(l);
-    if (m && m[1].length === 2) {
-      event = m[2];
-      out[event] = [];
-      inTypes = false;
-    } else if (m && m[2] === "types") {
-      inTypes = !m[3];
-      if (m[3])
-        out[event] = m[3]
-          .replace(/^\[|]$/g, "")
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-    } else if (m) inTypes = false;
-    else if (item && inTypes) out[event].push(item[1].trim());
-  }
-  return out;
 }
 
 /** GP8.2: each trigger or activity type `have` lacks from `want`. */
