@@ -34,6 +34,12 @@ const REQUIRED = "mq-proof/required";
 /** GitHub Actions' App ID, which posts the `test` check. */
 const ACTIONS = 15368;
 const BASE = "main";
+const RULESET = "Merge queue proof";
+/** Opens the description of each repository this script creates. */
+export const MARK = "Throwaway merge queue proof";
+/** Whether an existing repository is one this script created. */
+export const ours = (r: { description?: string | null; private?: boolean }) =>
+  r.private === false && !!r.description?.startsWith(`${MARK} `);
 const CI = `name: CI
 on:
   pull_request:
@@ -86,7 +92,11 @@ export const scrub = (text: string, dirs: string[]) =>
     .reduce((t, d) => t.split(d).join("<local>"), text)
     .replace(/([?&]token=)[^"&\s]+/g, "$1<redacted>")
     .replace(/\bgh[opsu]_[A-Za-z0-9]+/g, "<redacted>");
-/** The PR and commit a `gh-readonly-queue/{base}/pr-{n}-{sha}` ref names. */
+/**
+ * The PR and the commit it was queued on top of, from a
+ * `gh-readonly-queue/{base}/pr-{n}-{sha}` ref; the ref points at the queued
+ * commit.
+ */
 export function queueRef(ref: string) {
   const m =
     /^(?:refs\/heads\/)?gh-readonly-queue\/(.+)\/pr-(\d+)-([0-9a-f]{40})$/.exec(
@@ -104,7 +114,7 @@ export function callerTitle(title: string) {
 
 /** The proof's ruleset on the base, with or without strict status checks. */
 export const rules = (strict: boolean) => ({
-  name: "Merge queue proof",
+  name: RULESET,
   target: "branch",
   enforcement: "active",
   conditions: { ref_name: { include: ["~DEFAULT_BRANCH"], exclude: [] } },
@@ -252,11 +262,12 @@ export function proof(name: string, log = console.error) {
   const hub = new GitHub();
   const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
   const dir = mkdtempSync(join(tmpdir(), "avoozl-mq-proof-"));
+  const real = realpathSync(dir);
   const report: string[] = [];
   const steps: string[] = [];
   const answers: string[] = [];
   const clip = (text: string, lines = 14) => {
-    const all = scrub(text.trim(), [dir, realpathSync(dir)]).split("\n");
+    const all = scrub(text.trim(), [dir, real]).split("\n");
     return all.length > lines
       ? [...all.slice(0, lines), `... (${all.length - lines} more lines)`].join(
           "\n",
@@ -415,6 +426,10 @@ export function proof(name: string, log = console.error) {
       () => (pr(n).isInMergeQueue ? undefined : true),
       24,
     ) ?? false;
+  const dequeueId = (n: number) => dequeue({ number: n, id: pullId(n) } as Pr);
+  const pullId = (n: number) =>
+    must(call("GET", `repos/${repo}/pulls/${n}`, undefined, false), "PR")
+      .node_id as string;
   const dequeue = (p: Pr) =>
     mutate(
       `graphql dequeuePullRequest #${p.number}`,
@@ -430,7 +445,7 @@ export function proof(name: string, log = console.error) {
   const start = { sha: "" };
   /** Opens a PR from the first commit of the base, with one file. */
   const open = (tag: string, fail = false): Pr => {
-    const branch = `mq-proof/${tag}`;
+    const branch = `mq-proof/${id}/${tag}`;
     git("checkout", "--quiet", "-b", branch, start.sha);
     const head = commit(fail ? "FAIL" : `${tag}.txt`, `${tag}\n`, `Add ${tag}`);
     git("push", "--quiet", "origin", branch);
@@ -486,18 +501,33 @@ export function proof(name: string, log = console.error) {
   let created = false;
   let stopped: string | undefined;
   try {
-    must(
-      call("POST", `orgs/${ORG}/repos`, {
-        name,
-        private: false,
-        auto_init: true,
-        description: `Throwaway merge queue proof ${id}; deleted when the run ends.`,
-        has_issues: false,
-        has_projects: false,
-        has_wiki: false,
-      }),
-      "create",
-    );
+    const made = call("POST", `orgs/${ORG}/repos`, {
+      name,
+      private: false,
+      auto_init: true,
+      description: `${MARK} ${id}; deleted when the run ends.`,
+      has_issues: false,
+      has_projects: false,
+      has_wiki: false,
+    });
+    if (made.status === 422) {
+      // A run that stopped before its delete leaves its repository; a
+      // rerun reuses it only when this script made it.
+      const old = call("GET", `repos/${repo}`).body;
+      if (!ours(old))
+        throw Error(`${repo} exists and this script didn't create it.`);
+      created = true;
+      if (old.archived)
+        must(call("PATCH", `repos/${repo}`, { archived: false }), "unarchive");
+      for (const e of entries())
+        if (e.pullRequest.number) dequeueId(e.pullRequest.number);
+      const sets = must(call("GET", `repos/${repo}/rulesets`), "rulesets") as {
+        id: number;
+        name: string;
+      }[];
+      for (const r of sets.filter((r) => r.name === RULESET))
+        call("DELETE", `repos/${repo}/rulesets/${r.id}`);
+    } else must(made, "create");
     created = true;
     git("clone", "--quiet", `https://github.com/${repo}.git`, ".");
     git("config", "--local", "credential.helper", "");
@@ -513,8 +543,10 @@ export function proof(name: string, log = console.error) {
     writeFileSync(join(dir, ".github/workflows/hop.yml"), HOP);
     writeFileSync(join(dir, ".github/workflows/caller.yml"), CALLER);
     git("add", ".github");
-    git("commit", "--quiet", "-m", "Add CI, the hop and its caller");
-    git("push", "--quiet", "origin", `HEAD:${BASE}`);
+    if (git("status", "--porcelain")) {
+      git("commit", "--quiet", "-m", "Add CI, the hop and its caller");
+      git("push", "--quiet", "origin", `HEAD:${BASE}`);
+    }
     start.sha = git("rev-parse", "HEAD");
     record(`git push origin HEAD:${BASE}`, `${BASE} at ${short(start.sha)}`);
     const settings = call("GET", `repos/${repo}`, undefined, false).body;
@@ -530,7 +562,7 @@ export function proof(name: string, log = console.error) {
       tags.map((t) => [t, open(t, t === "fail")]),
     ) as Record<string, Pr>;
     git("checkout", "--quiet", "-b", "move", start.sha);
-    commit("moved.txt", "moved\n", `Move ${BASE}`);
+    commit(`moved-${id}.txt`, "moved\n", `Move ${BASE}`);
     git("push", "--quiet", "origin", `HEAD:${BASE}`);
     record(`git push origin HEAD:${BASE}`, `${BASE} moved past every PR`);
     const ruleset = must(
@@ -591,7 +623,7 @@ export function proof(name: string, log = console.error) {
         !!ref &&
           ref.object.sha === qEntry.headCommit.oid &&
           ref.parsed?.number === q.number,
-        `the entry's headCommit was ${short(qEntry.headCommit.oid)}; the queue ref was ${ref?.ref ?? "missing"} at ${short(ref?.object.sha)}`,
+        `the entry's headCommit was ${short(qEntry.headCommit.oid)} on base ${short(qEntry.baseCommit?.oid)}; the queue ref was ${scrub(ref?.ref ?? "missing", [])} at ${short(ref?.object.sha)}, so its name's SHA is the ${ref?.parsed?.sha === qEntry.baseCommit?.oid ? "base commit" : ref?.parsed?.sha === qEntry.headCommit.oid ? "queued commit" : "neither commit"}`,
       )}.`,
       `- The PR's merge commit equals the queued commit, for one PR: ${yes(
         qDone.mergeCommit?.oid === qEntry.headCommit.oid,
@@ -605,11 +637,19 @@ export function proof(name: string, log = console.error) {
     // Q: auto-merge on a PR whose checks are pending, with a merge method
     // the queue doesn't use and the repository's auto-merge off.
     const a = p.auto;
-    const armed = mutate(
-      `graphql enablePullRequestAutoMerge #${a.number} mergeMethod MERGE`,
-      `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: MERGE }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt mergeMethod } } } }`,
-      { id: a.id },
-    );
+    const arm = () =>
+      mutate(
+        `graphql enablePullRequestAutoMerge #${a.number} mergeMethod MERGE`,
+        `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: MERGE }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt mergeMethod } } } }`,
+        { id: a.id },
+      );
+    const refused = settings.allow_auto_merge ? undefined : arm();
+    if (refused)
+      must(
+        call("PATCH", `repos/${repo}`, { allow_auto_merge: true }),
+        "auto-merge setting",
+      );
+    const armed = arm();
     pause(20000);
     const waiting = showPr(
       a.number,
@@ -631,7 +671,7 @@ export function proof(name: string, log = console.error) {
           !waiting.isInMergeQueue &&
           aDone.merged &&
           aDone.mergeCommit?.parents.totalCount === 1,
-        `with the repository's \`allow_auto_merge\` ${settings.allow_auto_merge}, the call answered HTTP ${armed.status} ${summarize(armed.body?.errors ?? armed.body?.data)}; before the status passed #${a.number} was ${waiting.isInMergeQueue ? "in" : "not in"} the queue, then it ${aEntry ? `entered at position ${aEntry.position}` : "never entered"}, and it merged as ${short(aDone.mergeCommit?.oid)} with ${aDone.mergeCommit?.parents.totalCount} parent although the request named \`MERGE\``,
+        `${refused ? `with the repository's \`allow_auto_merge\` off the call answered ${summarize(refused.body?.errors ?? refused.body?.data)}; with it on, ` : ""}the call answered HTTP ${armed.status} ${summarize(armed.body?.errors ?? armed.body?.data)}; before the status passed #${a.number} was ${waiting.isInMergeQueue ? "in" : "not in"} the queue, then it ${aEntry ? `entered at position ${aEntry.position}` : "never entered"}, and it merged as ${short(aDone.mergeCommit?.oid)} with ${aDone.mergeCommit?.parents.totalCount} parent although the request named \`MERGE\``,
       )}.`,
     );
 
@@ -649,15 +689,39 @@ export function proof(name: string, log = console.error) {
     entry(pu.number);
     git("checkout", "--quiet", pu.branch);
     const newHead = commit("push-more.txt", "more\n", "Push to a queued PR");
-    git("push", "--quiet", "origin", pu.branch);
-    record(`git push origin ${pu.branch}`, `head ${short(newHead)}`);
-    const puLeft = left(pu.number);
+    const push = spawnSync("git", ["push", "--quiet", "origin", pu.branch], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    const pushRefused = push.status !== 0;
+    record(
+      `git push origin ${pu.branch} (while queued)`,
+      pushRefused ? `refused: ${push.stderr}` : `head ${short(newHead)}`,
+    );
+    const puLeft = pushRefused ? false : left(pu.number);
     const puGone = puLeft ? removal(pu.number) : undefined;
     showPr(pu.number, "after the push");
     // A PR the push left in the queue would hold the entries behind it.
+    let afterDequeue = "";
     if (!puLeft) {
       dequeue(pu);
       left(pu.number);
+      if (pushRefused) {
+        const again = spawnSync(
+          "git",
+          ["push", "--quiet", "origin", pu.branch],
+          {
+            cwd: dir,
+            encoding: "utf8",
+          },
+        );
+        afterDequeue =
+          again.status === 0 ? "accepted" : `refused: ${again.stderr}`;
+        record(
+          `git push origin ${pu.branch} (after the dequeue)`,
+          afterDequeue,
+        );
+      }
     }
 
     // Q: dequeuePullRequest removes it.
@@ -671,7 +735,9 @@ export function proof(name: string, log = console.error) {
     answers.push(
       `- A push to a queued PR removes it: ${yes(
         puLeft,
-        `\`enqueuePullRequest\` answered HTTP ${pushed.status}; two minutes after the push to ${short(newHead)} #${pu.number} ${puLeft ? "had left" : "was still in"} the queue, and its RemovedFromMergeQueueEvent reason was \`${puGone?.reason}\` (actor ${puGone?.actor?.login ?? "null"})`,
+        pushRefused
+          ? `\`enqueuePullRequest\` answered HTTP ${pushed.status}; GitHub refused the push to #${pu.number}'s branch while it was queued (${clip(push.stderr, 3).replace(/\s+/g, " ")}), and after a dequeue the same push was ${afterDequeue}`
+          : `\`enqueuePullRequest\` answered HTTP ${pushed.status}; two minutes after the push to ${short(newHead)} #${pu.number} ${puLeft ? "had left" : "was still in"} the queue, and its RemovedFromMergeQueueEvent reason was \`${puGone?.reason}\` (actor ${puGone?.actor?.login ?? "null"})`,
       )}.`,
       `- \`dequeuePullRequest\` removes it: ${yes(
         !dq.body?.errors && !!dGone,
@@ -798,9 +864,7 @@ export function proof(name: string, log = console.error) {
         .join("\n"),
     );
     const named = fired.filter(
-      (c) =>
-        queuedShas.includes(c.sha ?? "") &&
-        queueRef(c.branch ?? "")?.sha === c.sha,
+      (c) => queuedShas.includes(c.sha ?? "") && !!queueRef(c.branch ?? ""),
     );
     const hops = runs.filter((r) => r.name === "Hop");
     answers.push(

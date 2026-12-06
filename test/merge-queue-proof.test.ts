@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import {
   callerTitle,
+  MARK,
+  ours,
   plan,
   queueRef,
   rules,
@@ -60,6 +62,13 @@ test("a dry run names the repository, the queue rule and the undo", () => {
     rules(false).rules[1].parameters.strict_required_status_checks_policy,
     false,
   );
+});
+
+test("a rerun reuses only a public repository this script made", () => {
+  assert.equal(ours({ private: false, description: `${MARK} 2026; x` }), true);
+  assert.equal(ours({ private: true, description: `${MARK} 2026; x` }), false);
+  assert.equal(ours({ private: false, description: "Nupp's compiler" }), false);
+  assert.equal(ours({ private: false, description: null }), false);
 });
 
 test("the report drops local paths and tokens", () => {
