@@ -1,6 +1,6 @@
 {
   "name": "avoozl",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Land approved Markdown epics with GitHub checks and coding agents.",
   "license": "MIT",
   "type": "module",
