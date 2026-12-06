@@ -49,7 +49,7 @@ about as long for runners as they ran -> measured cap 1
   #51 in the queue; #52 and #53 pass every check on their heads
   -> #52 and #53 show queue-full, 1 of 1 entries, 1st and 2nd in line
   -> a review on #53 goes to its worker, who pushes a fix; no dequeue
-  -> #51 lands -> the next pass adds #52
+  -> #51 lands -> #52 is let in next
 ```
 
 ## Requirements
@@ -351,7 +351,9 @@ CI runs are waste on a base that has one.
    or merges.
 2. A pass MUST count a queue base's entries as every PR in that base's
    merge queue, whoever added it, plus each PR into that base whose
-   `merge-async` request from a pass is still `pending`.
+   `merge-async` request from a pass is still `pending`, plus each open
+   PR into that base not in the queue with auto-merge on whose head has
+   `avoozl/gate` `success` from the App.
 3. The count MUST come from reads a pass already makes: the open PR
    read's `mergeQueueEntry`, or §D7's one entries read per queue base per
    pass when the pass has no batched PR read.
@@ -364,20 +366,26 @@ CI runs are waste on a base that has one.
    §D15 says and the diagnosis has `minutes`, the pass MUST record a
    build sample for the destination base on the epic's state: the time,
    the queued commit, the number of the base's entries that had a queued
-   commit in that diagnosis's queue read, and the runner wait and
-   execution minutes of its path. A later diagnosis of the same queued
-   commit MUST replace its sample, and the state MUST keep only the
-   newest 10 samples per base.
+   commit in that diagnosis's queue read, the cap in force, and the
+   runner wait and execution minutes of the diagnosis with the largest
+   `minutes.elapsed`. A queued commit MUST get one sample, at its first
+   diagnosis with `minutes`; a later diagnosis MUST NOT change it. The
+   state MUST keep only the newest 10 samples per base.
 2. A sample's capacity MUST be its building entries times its execution
    minutes divided by its execution plus runner wait minutes. When its
    runner wait is less than a tenth of its execution plus runner wait,
-   its capacity MUST be the rule's `max_entries_to_build`.
+   its capacity MUST be the larger of its building entries and the cap
+   in force when it was recorded, plus 1, and no more than the rule's
+   `max_entries_to_build`.
 3. With at least 3 samples from the last 24 hours, the `auto` cap MUST be
    the median of their capacities rounded up, no lower than the rule's
    `min_entries_to_merge` or 1, and no higher than its
-   `max_entries_to_build`.
-4. With fewer such samples, the `auto` cap MUST be the rule's
-   `max_entries_to_build`.
+   `max_entries_to_build`; when the floor exceeds the ceiling, the
+   ceiling wins.
+4. With fewer such samples on its own state, the `auto` cap MUST be the
+   lowest cap measured from 3 or more samples on any epic state the
+   reader holds in that run, or the rule's `max_entries_to_build` when
+   none has 3.
 5. Measuring MUST add no GitHub read beyond those §D15 names.
 
 ### Requirement MQ20: Hold a PR out of a full queue
@@ -389,35 +397,47 @@ CI runs are waste on a base that has one.
    changes.
 2. No pass MUST send a `merge-async` request or an `enqueuePullRequest`
    for a held PR. Where the base's rules cover the destination under
-   MQ4.1, the pass MUST still turn on auto-merge as MQ3.1 says, and the
+   MQ4.1, the pass MUST still turn on auto-merge as MQ3.1 says, except
+   for a PR MQ13.1 keeps it off for, and the
    gate MUST post `pending` on the head of a PR whose row is
    `queue-full`.
 3. A held PR MUST get no PR comment, notice or other write beyond MQ3.1's
    auto-merge call.
 4. The cap MUST NOT take a PR out of the queue. A PR in the queue MUST
-   keep its `merge-queue` row while the count is above the cap.
+   keep its `merge-queue` row while the count is above the cap. The gate
+   MUST treat a queued entry whose PR's verdict is `queue-full` on the
+   head it entered with as landing under MQ4.2.
 5. A held PR MUST take review, steering, repair and conflict rounds as a
    PR outside the queue does, with no dequeue. Its attempt MUST keep its
    place in line across new heads.
-6. With `landing: human`, no PR MUST be held.
+6. With `landing: human`, a PR that MQ21 leaves no room MUST show
+   `queue-full` in place of `human-merge`, owned by the owner, naming the
+   same facts as MQ20.1, and no list of PRs ready for the owner to merge
+   MUST name it. The pass MUST make no call to stop a person's **Merge
+   when ready**.
 
 ### Requirement MQ21: Let held PRs in by order
 
 1. Each pass MUST rank its epic's PRs into a queue base that aren't in
-   the queue and whose rows would be `landing`, and let in the first of
-   them, as many as the cap minus the count. A PR let in MUST get the
-   `landing` row and enter as MQ3 says, or by a jump where MQ11 to MQ14
-   allow one.
-2. The order MUST be `base-red` under MQ11.1 first, then `ci-speed`, then
+   the queue and whose rows would be `landing` or `human-merge`, and let
+   in the first of them, as many as the cap minus the count. A PR let in
+   MUST get the row it would have had and enter as MQ3 says, or by a
+   jump where MQ11 to MQ14 allow one. On a base that requires the gate,
+   the gate MUST rank the held PRs of every epic it reads as one line
+   and post `success` on at most the cap minus the count of them.
+2. The order MUST be a PR that meets MQ11.1's `base-red` test, whatever
+   its `queueJump`, first, then `ci-speed`, then
    more waiting tasks as MQ11.1 counts them, then the earliest time the
    attempt's PR first had a row that would land, then the lowest PR
    number.
 3. A PR with `base-red` MUST be let in when the queue is full, as one
    entry over the cap, while no other PR let in over the cap is in that
-   queue.
-4. A stack MUST be let in when the free room holds each of its PRs not in
-   the queue, or when the queue is empty. It MUST take its place in line
-   from its first PR in order.
+   queue. The pass MUST record the over-cap entry on the attempt and
+   clear it when the PR leaves the queue.
+4. A stack MUST take one place in line, from its first PR, and MUST be
+   let in whole: every PR in it gets `landing` together, or none does.
+   While a stack is first in line and doesn't fit, no PR behind it MUST
+   be let in, so the queue drains until it fits or is empty.
 
 ### Requirement MQ22: Keep workers working
 
@@ -425,13 +445,16 @@ CI runs are waste on a base that has one.
    for any task, its own included. The cap MUST NOT slow task starts.
 2. The driver skill MUST say that a `queue-full` row needs no action,
    and that workers keep building, testing locally, answering reviews and
-   claiming the next task while their PRs wait.
+   claiming the next task while their PRs wait. A `queue-full` row alone
+   never triggers the driver skill's deep-queue rule, which still applies
+   to the Actions queue.
 
 ### Requirement MQ23: Prove the cap live
 
 1. A live check MUST use a throwaway public repository in the
    `nupp-lang` organization set up as MQ9.1 says, with
-   `max_entries_to_build` 1, a required commit status from the check, and
+   `max_entries_to_build` 1 for the first three questions and 2 for the
+   last, a required commit status from the check, and
    at least three PRs, and archive the repository at the end, never
    delete it. It MUST record each command, each answer from GitHub, and:
    - whether a PR with auto-merge on, its CI passed and the required
@@ -617,8 +640,9 @@ without a queue.
 | Jump | 1 `enqueuePullRequest` per head, after at most 1 dequeue, and at most 1 add back |
 | Jump comment | 1 per accepted jump |
 | Entry count for the cap | 0 new: the open PR read, or the queue state read above |
-| Build samples for the cap | 0 new: the slow-check diagnosis reads that already run |
-| Held PR | 0 writes beyond MQ3.1's auto-merge call |
+| Base head's checks and whether a head holds it, for the cap's order | The `base-red` reads above, also while a PR into the base is held under MQ20, shared with a jump's reads in the same pass |
+| Build samples for the cap | 0 new reads; 1 state change per slow queued commit, saved with the pass's state |
+| Held PR | 0 writes beyond MQ3.1's auto-merge call; 1 state change per attempt for its first ready time |
 
 ### D8 Order
 
@@ -693,13 +717,21 @@ GitHub, a fake host and a compiled plan, as the existing tests do.
 | Count above a lowered cap | no dequeue, `merge-queue` rows stay |
 | Review on a held PR | round to the worker, no dequeue, place kept |
 | Stack larger than the free room | held until the room or an empty queue |
+| Stack of 3 first in line, room 1, single PR behind | both held until room 3 or an empty queue |
+| `landing: human`, queue full | `queue-full` owned by the owner, not listed as ready to merge, no call |
+| Entry added between the gate's PR read and queue read | `success` on its queued commit |
+| Gated base, PR at gate `success` with auto-merge on, not yet queued | counted |
+| Two epics' held PRs, gated base, one slot | gate `success` on one PR |
+| Epic with no samples, another epic measured cap 1 | `auto` cap 1 |
+| Jumps `off`, base red, two held PRs | `base-red` PR first |
 | Full queue, next task ready | assignment as usual |
 | `queueCap` `off` or no queue rule | no hold |
 | `queueCap` 2 | cap 2 whatever the samples |
 | 3 samples, 2 building, wait equals execution | `auto` cap 1 |
-| 3 samples, runner wait under a tenth | `auto` cap `max_entries_to_build` |
-| 2 samples in 24 hours | `auto` cap `max_entries_to_build` |
-| Same queued commit diagnosed twice | one sample, the later one |
+| 3 samples, runner wait under a tenth, cap 1, limit 5 | `auto` cap 2 |
+| 2 samples in 24 hours, no other epic measured | `auto` cap `max_entries_to_build` |
+| Same queued commit diagnosed twice | one sample, the first one |
+| `min_entries_to_merge` 3, `max_entries_to_build` 2 | cap 2 |
 
 ### D10 When a jump pays off
 
@@ -819,14 +851,19 @@ The open PR read already holds each PR's `mergeQueueEntry` and
 `autoMergeRequest`, for every open PR of the repository, so the count
 needs no read. It includes a person's PR, since that entry takes the
 same runners. A `merge-async` request that is still `pending` counts too,
-since GitHub may add the PR before the next read shows it.
+since GitHub may add the PR before the next read shows it. So does a PR
+on a gated base with auto-merge on and `avoozl/gate` `success` on its
+head: GitHub is about to add it, and the same open PR read holds its
+statuses.
 
 Each pass ranks the PRs that would land and gives `landing` to the first
-ones that fit. Ranking again on the next pass gives the same PRs the
-room until they enter, so a PR let in on a gated base keeps `landing`
-while GitHub adds it, and no second PR takes its slot.
+ones that fit. A PR let in on a gated base counts from the moment the
+gate posts `success`, so a PR that later ranks higher doesn't take its
+slot. If reranking still turns its row to `queue-full` after GitHub
+added it, the gate passes its queued commit under MQ20.4, since failing
+it would rebuild every group behind it.
 
-On a base with no gate, as on Nupp, MQ3.2 adds a PR only from a
+On a base with no gate, MQ3.2 adds a PR only from a
 `landing` row, so a `queue-full` row is enough to hold it. On a gated
 base, MQ3.1 turns on auto-merge while checks run, and GitHub adds the PR
 once every required check passes, `avoozl/gate` included. `queue-full`
@@ -838,10 +875,19 @@ PRs. A person's **Merge when ready** on a held PR also waits for the
 gate; a person who wants it in sets `queueCap` to `off` or a larger
 number.
 
+On `landing: human`, as on Nupp, a person's **Merge when ready** adds
+the PR, and on a base with no gate nothing stops that click. There the
+hold is advice to the person: the row is `queue-full` in place of
+`human-merge`, owned by the owner, and the PR drops off the list of PRs
+ready for the owner to merge. The row turns back to `human-merge` when
+room frees.
+
 The row's text names the count, the cap, the cap's source and the PR's
 place, for example "Waiting for room in the core-dev merge queue: 1 of 1
 entries, cap measured from 4 builds, 2nd in line." It changes only when
-one of those changes, so a held PR causes no state write per pass. There
+one of those changes, so a held PR causes no state write per pass. Its
+attempt stores the time it first had a row that would land, once, so it
+keeps its place in line. There
 is no PR comment: the row, `avoozl status` and the gate's description
 show it. A held PR isn't stalled, so it raises no notice, and its
 project status is `In review`, like `landing`.
@@ -850,10 +896,14 @@ The cap only gates entry. A PR already in the queue stays when the cap
 falls, since dequeuing it would rebuild every group behind it and throw
 away the runs it already used.
 
-Each pass ranks only its own epic's PRs. Passes of two epics that run at
-the same time can each fill the same free slot, so the queue can pass
-the cap by one entry per such pass. The next passes then hold every PR
-until the count falls below the cap again.
+A pass ranks only its own epic's PRs, but the gate reads every epic, in
+parallel, from one snapshot. If each epic's verdict let in its own first
+PR, a freed slot would let in one PR per epic. So the gate ranks the
+held PRs of all the epics it read as one line and posts `success` on
+only as many as there is room. What is left is writing passes of two
+epics into one base: each can fill a slot once before GitHub shows the
+entry, and the next passes then hold every PR until the count falls
+below the cap again.
 
 ### D15 Measuring the cap
 
@@ -863,30 +913,41 @@ one sweep, the pass reads the queued commit's check runs, workflow runs
 and the jobs behind each slow check, and splits the path's minutes into
 runner wait and execution. Its queue read names the entries that have a
 queued commit, which are the ones GitHub is building. A sample keeps
-those numbers, so measuring costs no read.
+those numbers, so measuring costs no read. A queued commit gets one
+sample, at its first diagnosis, so a diagnosis that runs again each
+pass doesn't change the state each pass. Where a commit has several slow
+checks, the sample takes the slowest one.
 
 If `k` builds share the runners and each spent `execution / (execution
 + runner wait)` of its time running, the runners gave about
 `k * execution / (execution + runner wait)` builds' worth of full-speed
 work. That is the sample's capacity. On Nupp's numbers, 2 building
-entries that waited as long as they ran give a capacity of 1. A build
-whose runner wait was under a tenth of its time wasn't held back by
-runners, so its sample allows the full `max_entries_to_build`, and the
-cap can rise again.
+entries that waited as long as they ran give a capacity of 1. While the
+cap is `c`, at most `c` entries build, so the formula alone never gives
+more than `c`. A build whose runner wait was under a tenth of its time
+wasn't held back by runners, so its sample allows one entry more than it
+had, and the cap climbs one step at a time.
 
 The cap is the median of the samples from the last 24 hours, rounded up.
 It never exceeds `max_entries_to_build`, since an entry past it isn't
 built, and never goes below `min_entries_to_merge`, since a smaller cap
-would make the queue wait out its merge timer. With fewer than 3
-samples there is too little data, so the cap is `max_entries_to_build`
-and the row says so. A queue whose builds finish within 30 minutes plus
+would make the queue wait out its merge timer. When the rule's
+`min_entries_to_merge` is above its `max_entries_to_build`, the ceiling
+wins, since entries past it aren't built. With fewer than 3 samples
+there is too little data, so the cap falls back as below and the row
+says so. A queue whose builds finish within 30 minutes plus
 a sweep gets no diagnosis and no sample, which is the case where the
 runners keep up.
 
 Samples live on each epic's state, newest 10 per base. Each epic
 measures base-wide quantities, the building entries and the runner wait,
-so epics that share a base reach about the same cap. An epic with no
-samples uses `max_entries_to_build`, which bounds every epic's cap.
+so epics that share a base reach about the same cap. An epic with too
+few samples uses the lowest cap another epic state in the same run
+measured, since the gate holds every epic's state and a runner run reads
+each in turn, and `max_entries_to_build` only when none has measured.
+Nupp's toolkit is not `unattended`, so only session passes take
+samples there, and fewer than 3 in a day is common; the fallback then
+applies.
 The 24-hour window lets a cap that fell recover within a day once the
 queue stops waiting on runners.
 
@@ -904,22 +965,33 @@ A PR keeps its place across new heads of its attempt, so answering a
 review doesn't cost it the line.
 
 A PR let in with a jump reason enters with `jump` when MQ11 to MQ14 allow
-it, and otherwise as MQ3 says. While the base is red, every group holds
+it, and otherwise as MQ3 says. MQ13.1 keeps auto-merge off for such a PR
+while it is held, so GitHub doesn't add it at the back before a pass can
+jump it. While the base is red, every group holds
 the failing check and fails anyway, so a `base-red` PR enters even when
 the queue is full. One such entry at a time keeps a second fix from
-rebuilding the first.
+rebuilding the first, and the attempt records it so the pass knows which
+entry is over the cap. The order uses MQ11.1's `base-red` test even with
+`queueJump` `off`, so the base head's checks and the holds-the-base
+compare run while a PR into the base is held, as §D7 lists.
 
 A stack enters whole, and GitHub removes every PR above one it removes
 ([stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merging-through-a-merge-queue)),
-so it needs room for each of its PRs. A stack larger than the cap
-enters when the queue is empty, so it still lands.
+so it needs room for each of its PRs. SK5.1 of the stacks spec sends one
+request for the highest PR whose row and every row below it is
+`landing`, so a stack gets `landing` whole or not at all, else part of
+it would enter. While a stack is first in line and doesn't fit, no PR
+behind it enters, so single PRs can't keep taking the room. A stack
+larger than the cap enters when the queue is empty, so it still lands.
 
 A held PR isn't in the queue, so a stop, a paused spec, a review-cap
 hold or a steer needs no dequeue under MQ6.1, and MQ6.2 turns its
 auto-merge off as it does for any PR waiting to enter. A PR at
 `review-cap` has no row that would land, so it neither counts nor
 waits for room. The gate on a queued commit still checks only the
-entry's own PR under MQ4.2, so the cap changes nothing there.
+entry's own PR under MQ4.2, and MQ20.4 counts a `queue-full` verdict on
+the head it entered with as landing, so the cap never fails a queued
+commit.
 
 ### D17 What the cap leaves alone
 
@@ -1060,7 +1132,8 @@ time and only delay landings. `mtdowling/avoozl` lands this way.
       deletes a repository.
     - The PR body lists each command, GitHub's answer and the scratch
       `main` log, and answers each question in MQ23.1 with the seconds
-      and counts it measured.
+      and counts it measured. The last question runs with
+      `max_entries_to_build` 2 and a failing check on the first entry.
     - Any answer that contradicts this spec changes the requirement and
       its design section in the same PR.
   - [ ] `mq-cap-build` Build the queue cap (**PARALLEL**)
@@ -1081,21 +1154,24 @@ time and only delay landings. `mtdowling/avoozl` lands this way.
         - A lowered cap dequeues nothing, a review on a held PR goes to
           its worker with no dequeue and keeps its place, and the next
           ready task gets its assignment while the queue is full.
-        - `queueCap` `off`, a base with no `merge_queue` rule and
-          `landing: human` hold nothing; `queueCap` 2 caps at 2; `auto`
-          with no samples caps at `max_entries_to_build`.
+        - `queueCap` `off` and a base with no `merge_queue` rule hold
+          nothing; `landing: human` at a full queue shows `queue-full`
+          owned by the owner and makes no call; `queueCap` 2 caps at 2;
+          `auto` with no samples caps at `max_entries_to_build`.
         - A `queue-full` row shows `In review` on the project board.
       - [ ] `mq-cap-measure` Measure the cap from slow queue builds [MQ8.2, MQ19.1, MQ19.2, MQ19.3, MQ19.4, MQ19.5] (§D7, §D9, §D15)
         - A diagnosed `merge-queue` row with `minutes` records one sample
           with its time, queued commit, building entries, runner wait and
-          execution; a second diagnosis of that commit replaces it, and
+          execution; a second diagnosis of that commit leaves it, and
           the state keeps the newest 10 per base.
         - Three samples with 2 building entries and runner wait equal to
           execution give an `auto` cap of 1, and three with runner wait
-          under a tenth give `max_entries_to_build`.
+          under a tenth at cap 1 and limit 5 give 2.
         - Two samples from the last 24 hours, or older samples only, give
-          `max_entries_to_build`, and the cap never falls below
-          `min_entries_to_merge`.
+          `max_entries_to_build` when no other epic state measured a cap,
+          and the lowest measured cap when one did; the cap never falls
+          below `min_entries_to_merge` unless that exceeds
+          `max_entries_to_build`.
         - The fake GitHub's call log shows no read beyond the existing
           diagnosis reads.
     - [ ] `mq-cap-docs` Document the queue cap [MQ18.1, MQ19.3, MQ19.4, MQ20.1, MQ20.4, MQ21.2, MQ22.2] (§D14, §D15, §D16, §D17)
