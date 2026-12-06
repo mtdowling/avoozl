@@ -133,6 +133,14 @@ export interface Attempt {
   published?: { number: number; repo: string; branch: string; head: string };
   /** SK3.4: the stacked PR a pass linked into the stack, once per PR. */
   linked?: { number: number; at: string };
+  /** SK6.3: the generation of the claim below when this attempt stacked on it. */
+  under?: number;
+  /** SK7.7: the head a pass last asked dismissed reviewers to review again. */
+  rerequested?: string;
+  /** SK6.5: the new base a PR moved onto after a hold, until its rebase. */
+  moved?: string;
+  /** SK7.4, SK7.7: the head this attempt's last stack rebase replaced, and the start it was built on. */
+  rebasedFrom?: { head: string; start: string };
   /** SK4.1: the set of stack heads and base head a pass last rebased. */
   rebase?: string;
   /**
@@ -234,7 +242,16 @@ export interface TaskState {
   /** CS7: the `stop` comment holding this task, and when its worker was told. */
   stopped?: { comment: number; url: string; at: string; sent?: string };
   /** IF1.3, IF4.3: the waiting tasks holding this claimed task, since when, when its worker was told, and when its claim gave way. */
-  held?: { tasks: string[]; at: string; sent?: string; ended?: string };
+  held?: {
+    tasks: string[];
+    at: string;
+    sent?: string;
+    ended?: string;
+    /** SK6.5: a held stacked task's PR and the base it had, for the base change after the hold. */
+    pull?: { number: number; base: string };
+    /** SK6.4: the stack a pass unstacked for this hold. */
+    unstack?: number;
+  };
   /** IS5.6: when a pass told the worker of a claim with pushed work that its task text changed, and when that claim gave way. */
   revised?: { sent?: string; ended?: string };
   /** IS5.6: the newest `revised` release. Lens statuses posted before it judged older task text, whatever claim follows. */
