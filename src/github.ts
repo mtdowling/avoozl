@@ -1297,11 +1297,32 @@ export class GitHub extends GitHubApi {
    * `bypass_rules`. A 409 answers the pending request's UUID (SK5.3).
    */
   enqueue(d: Destination, p: PullFact): MergeAsync {
+    return this.requestMerge(d, p, { merge_action: "merge_queue" });
+  }
+  /**
+   * SK5.1, SK5.2: GitHub merges the stack up to PR `p`, all or nothing, as
+   * `gh stack merge` asks, pinned to the head the pass tested. A queue base
+   * takes the run into its queue with no method. Never `bypass_rules`.
+   */
+  mergeStack(d: Destination, p: PullFact, queue: boolean): MergeAsync {
+    return this.requestMerge(
+      d,
+      p,
+      queue
+        ? { merge_action: "merge_queue" }
+        : { merge_method: "squash", merge_action: "direct_merge" },
+    );
+  }
+  private requestMerge(
+    d: Destination,
+    p: PullFact,
+    body: Record<string, string>,
+  ): MergeAsync {
     try {
       return this.api<MergeAsync>(
         `repos/${d.repository}/pulls/${p.number}/merge-async`,
         "PUT",
-        { merge_action: "merge_queue", sha: p.head },
+        { ...body, sha: p.head },
       );
     } catch (e) {
       // A server error says nothing of the request, so the next pass asks again.
