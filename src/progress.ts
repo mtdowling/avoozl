@@ -279,10 +279,6 @@ function landProgress(
       wait,
       ...(next ? { next } : {}),
     });
-  // MQ1.3: a queue rule Avoozl can't land through holds the PR, with no
-  // update, auto-merge or merge.
-  const mismatch = queue && queueMismatch(queue, dest);
-  if (mismatch) return at("policy", mismatch);
   const lands = dest.landing !== "human" && auto;
   // BU7: a progress PR Avoozl no longer lands loses auto-merge.
   const disarm = () => {
@@ -297,6 +293,13 @@ function landProgress(
     delete progress.armed;
     save();
   };
+  // MQ1.3, BU7: a queue rule Avoozl can't land through holds the PR. It
+  // gets no update or merge, and loses auto-merge so GitHub won't queue it.
+  const mismatch = queue && queueMismatch(queue, dest);
+  if (mismatch) {
+    disarm();
+    return at("policy", mismatch);
+  }
   // BU6, GP7.2: auto-merge pinned to the head, which stays on through
   // GitHub's update of the branch.
   const arm = (wait: string, on: string) => {
@@ -355,6 +358,12 @@ function landProgress(
     }
     return at("base-update");
   }
+  // MQ2.1: with no update, only GitHub's answer on a clean merge is awaited.
+  if (pull.behind && pull.mergeable === null)
+    return at(
+      "base-update",
+      `Waiting for GitHub to say whether ${dest.base} merges cleanly into ${pull.url}.`,
+    );
   if (pull.missing.length) {
     // BU6: GitHub merges the up-to-date head once its checks pass.
     if (!lands || pull.draft || !pull.reviewed || !cover?.()) {

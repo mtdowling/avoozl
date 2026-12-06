@@ -149,6 +149,46 @@ test("MQ1.3: HEADGREEN or a different merge method gives a policy row naming the
   }
 });
 
+test("MQ1.3, BU7: task and progress PRs armed before a refused queue rule lose auto-merge", () => {
+  const { c, hub, pr } = queued(null);
+  behindSpecAndProgress(c, hub);
+  const progress = hub.pulls.get(progressBranch)!;
+  for (const p of [pr, progress])
+    Object.assign(p, { behind: false, incorporated: true, missing: ["test"] });
+  runPass(c, true);
+  assert.deepEqual(hub.autoMerges, [
+    "arm PR_design head-design",
+    "arm PR_7 progress-head",
+  ]);
+  hub.queues.set("main", { ...allGreen, grouping_strategy: "HEADGREEN" });
+  const report = runPass(c, true);
+  assert.equal((report.progress as { wait?: string }).wait, "policy");
+  assert.deepEqual(hub.autoMerges.slice(2).sort(), [
+    "disarm PR_7",
+    "disarm PR_design",
+  ]);
+  assert.equal(c.ledger.read().state.progress?.armed, undefined);
+});
+
+test("MQ2.1: a behind progress PR into a queue base waits for GitHub's mergeability answer with no auto-merge or merge", () => {
+  const { c, hub } = queued();
+  let merges = 0;
+  hub.merge = () => void merges++;
+  behindSpecAndProgress(c, hub);
+  hub.pulls.get(progressBranch)!.mergeable = null;
+  const progress = runPass(c, true).progress as {
+    wait?: string;
+    next?: string;
+  };
+  assert.equal(progress.wait, "base-update");
+  assert.match(progress.next ?? "", /Waiting for GitHub to say whether main/);
+  assert.ok(
+    !hub.autoMerges.some((a) => a.includes("PR_7")),
+    hub.autoMerges.join(),
+  );
+  assert.equal(merges, 0);
+});
+
 test("MQ2.3: the gate's planned branch updates name no PR into a queue base", () => {
   const plan = (queue: boolean) => {
     const { c, hub } = green(
