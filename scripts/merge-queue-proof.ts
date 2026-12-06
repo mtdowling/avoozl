@@ -5,15 +5,15 @@
 // queue that requires CI's `test` and a commit status, and opens PRs that
 // enter and leave the queue in each way the spec uses. It prints a Markdown
 // report of each command, GitHub's answer, the base's log and the MQ9.1
-// answers, then deletes the repository, also after a failure.
+// answers, then archives the repository, also after a failure. The owner
+// deletes it.
 //
 //   node scripts/merge-queue-proof.ts --name avoozl-mq-proof-1
 //
 // With --dry-run it prints what it would do and calls nothing.
 //
-// The name must be new: the script refuses to run on, or delete, a
-// repository it didn't create. Deleting needs the token's delete_repo
-// scope; when the delete fails, the report gives the undo.
+// The script refuses a name that exists unless an earlier run of it made
+// that repository, which a rerun unarchives and reuses.
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -173,7 +173,7 @@ export function plan(name: string) {
     "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
     "10. Turn on strict status checks; merge-async on behind #strict.",
     "11. Read merge_group runs and their workflow_run callers.",
-    `12. DELETE repos/${repo}, only when step 1 created it.`,
+    `12. PATCH repos/${repo} {"archived":true}, only when this script made it.`,
     "",
     "```yaml",
     CI,
@@ -200,6 +200,10 @@ interface Entry {
   baseCommit: { oid: string } | null;
   pullRequest: { number: number; headRefOid: string };
 }
+/** A queue entry as listed: a QUEUED one has no commit yet. */
+type Listed = Omit<Entry, "headCommit"> & {
+  headCommit: Entry["headCommit"] | null;
+};
 interface Pr {
   number: number;
   id: string;
@@ -356,7 +360,7 @@ export function proof(name: string, log = console.error) {
       .repository.pullRequest as State;
   const entries = () =>
     (must(graphql(QUEUE, { owner: ORG, name }), "queue").data.repository
-      .mergeQueue?.entries.nodes ?? []) as Entry[];
+      .mergeQueue?.entries.nodes ?? []) as Listed[];
   const showQueue = (label: string) => {
     const all = entries();
     record(
@@ -365,7 +369,7 @@ export function proof(name: string, log = console.error) {
         ? all
             .map(
               (e) =>
-                `#${e.pullRequest.number} position ${e.position} ${e.state} headCommit ${e.headCommit.oid.slice(0, 9)} parents ${e.headCommit.parents.nodes.map((p) => p.oid.slice(0, 9)).join(",")} base ${e.baseCommit?.oid.slice(0, 9)} pr head ${e.pullRequest.headRefOid.slice(0, 9)}`,
+                `#${e.pullRequest.number} position ${e.position} ${e.state} headCommit ${short(e.headCommit?.oid)} parents ${e.headCommit?.parents.nodes.map((p) => short(p.oid)).join(",") ?? "none"} base ${e.baseCommit?.oid.slice(0, 9)} pr head ${e.pullRequest.headRefOid.slice(0, 9)}`,
             )
             .join("\n")
         : "no entries",
@@ -375,7 +379,11 @@ export function proof(name: string, log = console.error) {
   const entry = (n: number, tries = 60) =>
     until(
       `#${n} in the queue`,
-      () => entries().find((e) => e.pullRequest.number === n),
+      // A QUEUED entry has no headCommit until GitHub builds it.
+      () =>
+        entries().find((e) => e.pullRequest.number === n && e.headCommit) as
+          | Entry
+          | undefined,
       tries,
     );
   const showPr = (n: number, label: string) => {
@@ -660,9 +668,12 @@ export function proof(name: string, log = console.error) {
       "20 seconds after auto-merge, status unset",
     );
     status(a.head, "success");
-    const aEntry = tryUntil(`#${a.number} in the queue`, () =>
-      entries().find((e) => e.pullRequest.number === a.number),
-    );
+    let aEntry: Entry | undefined;
+    try {
+      aEntry = entry(a.number);
+    } catch (e) {
+      record(`wait for #${a.number} in the queue`, (e as Error).message);
+    }
     showQueue(`after #${a.number}'s status passed`);
     if (aEntry) {
       status(aEntry.headCommit.oid, "success");
@@ -755,9 +766,9 @@ export function proof(name: string, log = console.error) {
     entry(one.number);
     enqueue(two);
     entry(two.number);
-    const group = showQueue("with two PRs");
-    const e1 = group.find((e) => e.pullRequest.number === one.number);
-    const e2 = group.find((e) => e.pullRequest.number === two.number);
+    const e1 = entry(one.number);
+    const e2 = entry(two.number);
+    showQueue("with two PRs");
     for (const e of [e2, e1]) if (e) ci(e.headCommit.oid);
     // The later commit passes first, so both can merge in one push.
     if (e2) status(e2.headCommit.oid, "success");
@@ -902,20 +913,12 @@ export function proof(name: string, log = console.error) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  // Delete only what this run created.
+  // The owner deletes the repository; the run archives it, so nothing
+  // more runs there.
   let deleted = "";
   if (created) {
-    const r = call("DELETE", `repos/${repo}`);
-    // A token without delete_repo answers 403; the run then archives the
-    // repository so nothing more runs there, and the undo deletes it.
-    const archived =
-      r.status === 204
-        ? undefined
-        : call("PATCH", `repos/${repo}`, { archived: true }).status;
-    deleted =
-      r.status === 204
-        ? `Deleted ${repo} (HTTP 204).`
-        : `${repo} was NOT deleted (HTTP ${r.status}); archiving it answered HTTP ${archived}. Undo: \`gh repo delete ${repo} --yes\``;
+    const r = call("PATCH", `repos/${repo}`, { archived: true });
+    deleted = `Archived ${repo} (HTTP ${r.status}). The owner deletes it: \`gh repo delete ${repo} --yes\``;
   }
   const text = scrub(
     [
