@@ -172,6 +172,21 @@ export interface Attempt {
     detail?: string;
   };
   /**
+   * SK5.1, SK5.3: the stack merge a pass asked GitHub for, on the attempt of
+   * the PR it named: the heads from the bottom up to that PR, the request's
+   * UUID, and its last result, with GitHub's message on a failure.
+   */
+  stackMerge?: {
+    heads: string[];
+    head: string;
+    at: string;
+    number: number;
+    url: string;
+    uuid?: string;
+    state: string;
+    detail?: string;
+  };
+  /**
    * MQ6: the head a pass saw in the merge queue and when, when a pass took
    * it out, and GitHub's reason when GitHub removed it.
    */

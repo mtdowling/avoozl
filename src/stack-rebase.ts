@@ -76,7 +76,15 @@ export function stacksToRebase(members: StackMember[]): StackPlan[] {
         ...ms.map((m) => `${m.pull.branch}@${m.pull.head}`),
       ].join(" "),
     );
-    if (!green || open || ms.some((m) => m.attempt.rebase === key)) return [];
+    // SK4.7: GitHub rebases the rest of a stack it is merging.
+    const merging = ms.some(
+      ({ attempt: { stackMerge: m }, pull }) =>
+        !!m &&
+        ["pending", "enqueued"].includes(m.state) &&
+        m.heads.includes(pull.head),
+    );
+    if (!green || open || merging || ms.some((m) => m.attempt.rebase === key))
+      return [];
     return [
       {
         key,

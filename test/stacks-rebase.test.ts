@@ -3,7 +3,12 @@ import test from "node:test";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { verifyLanding } from "../src/integration.ts";
-import type { StackPlan, StackRebaseResult } from "../src/stack-rebase.ts";
+import {
+  stacksToRebase,
+  type StackMember,
+  type StackPlan,
+  type StackRebaseResult,
+} from "../src/stack-rebase.ts";
 import { Ledger } from "../src/state.ts";
 import { branch, now, setup, slug } from "./epic-fixtures.ts";
 import {
@@ -552,4 +557,37 @@ test("SK4.7, SK4.8: after the bottom lands, the stack waits for GitHub's rebase,
   r = runPass(c, true);
   assert.equal(attemptOf(c, "generate").assignment.start, "merged-design");
   assert.deepEqual(calls, []);
+});
+
+test("SK4.7: a stack GitHub is merging gives no rebase until the request ends", () => {
+  const member = (task: string, position: number, over = {}) =>
+    ({
+      task,
+      repository: slug,
+      attempt: { assignment: {} },
+      pull: prOf(task, 10 + position, {
+        stack: stackOf(position, 2),
+        base: position === 1 ? "main" : branch("design"),
+        baseHead: position === 1 ? "base" : "head-design",
+        missing: [],
+        ...over,
+      }),
+    }) as unknown as StackMember;
+  const members = () => [
+    member("design", 1),
+    member("generate", 2, { behind: true }),
+  ];
+  assert.equal(stacksToRebase(members()).length, 1);
+  for (const state of ["pending", "enqueued", "failed"]) {
+    const ms = members();
+    ms[1].attempt.stackMerge = {
+      heads: ["head-design", "head-generate"],
+      head: "head-generate",
+      at: now,
+      number: 12,
+      url: url(12),
+      state,
+    };
+    assert.equal(stacksToRebase(ms).length, state === "failed" ? 1 : 0, state);
+  }
 });
