@@ -156,6 +156,8 @@ else process.exit(1);
     },
     "repos/example/sdk-pilot/git/commits": { sha: "journal" },
     "repos/example/sdk-pilot/git/refs": {},
+    // IS5.10: a pass reads the tracker's claim refs once.
+    "repos/example/sdk-pilot/git/matching-refs/avoozl/claims/": [],
     "repos/example/sdk-pilot": { default_branch: "main" },
     "repos/example/sdk-pilot/contents/.github/avoozl-toolkit.json?ref=main": {
       encoding: "base64",
