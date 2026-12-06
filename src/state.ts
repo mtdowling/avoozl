@@ -51,6 +51,11 @@ export interface Assignment {
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;
+  /**
+   * PH3.1, §D5: the hook text an entry's events select, set only on the
+   * copy a pass sends or returns, never on `attempt.assignment`.
+   */
+  prompt?: string;
   existingHead?: string;
   branch: string;
   /** A claim made before IS4 holds an `avoozl-lease/` ref of this name. */

@@ -116,6 +116,8 @@ test("PH1.2: prompts under integrations fail to load", () => {
 
 test("PH1.2, PH3.6: a claim on a destination with prompts saves its state comment, which holds no hook path", () => {
   const { c, hub } = setup();
+  // The local claim's entry reads its `start` hook (PH3.2).
+  hub.files.set("prompts/start.md", "Start.\n");
   c.policy = hooked(
     {
       prompts: { "repair.steer": "prompts/steer.md" },
