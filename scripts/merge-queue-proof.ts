@@ -425,7 +425,8 @@ export function proof(name: string, log = console.error, jump = false) {
     );
     return s;
   };
-  const ci = (sha: string) => kit.ci(repo, sha);
+  // Hosted runners in the organization can queue for many minutes.
+  const ci = (sha: string) => kit.ci(repo, sha, 240);
   const status = (sha: string, s: "pending" | "success" | "failure") =>
     must(
       call(
@@ -656,6 +657,7 @@ export function proof(name: string, log = console.error, jump = false) {
 
     // Q: a jump for a PR already in the queue.
     const already = enqueue(two, two.head, true);
+    const twoAt = where(entries(), two.number);
 
     // Q: dequeue, then jump, a queued PR that came in through auto-merge.
     const dq = dequeue(three);
@@ -700,7 +702,8 @@ export function proof(name: string, log = console.error, jump = false) {
             "comments",
           ) as { body: string; user: { login: string } }[]
         ).find((c) => c.body.startsWith("viewerPermission:")),
-      36,
+      // Hosted runners in the organization can queue for many minutes.
+      180,
     );
     record(
       `GET repos/${repo}/issues/${t.number}/comments (the Jump workflow's answers)`,
@@ -756,7 +759,7 @@ export function proof(name: string, log = console.error, jump = false) {
     const jumpEntry = at(afterJump, j.number);
     answers.push(
       `- Where \`enqueuePullRequest\` with \`jump\` puts a PR not in the queue, and which entries get a new \`headCommit\` and \`merge_group\` run: #${j.number} answered ${answer(jumped)}, ${took(jMoved)}, and showed at ${where(afterJump, j.number)} ahead of #${one.number}, #${two.number} and #${three.number}. ${moved.length} of ${before.length} waiting entries got a new \`headCommit\` (${moved.map((n) => `#${n}`).join(", ") || "none"}): ${fresh.map((f) => `#${f.n} ${short(f.sha)} ran ${ran(f.sha)}`).join("; ") || "no new commit"}. ${jumpEntry?.headCommit ? `#${j.number}'s queued commit ${short(jumpEntry.headCommit.oid)} has parent ${short(jumpEntry.headCommit.parents.nodes[0]?.oid)}.` : ""}`,
-      `- GitHub's answer to \`jump\` for a PR already in the queue: ${answer(already)} (HTTP ${already.status}); #${two.number} stayed at ${where(entries(), two.number)}.`,
+      `- GitHub's answer to \`jump\` for a PR already in the queue: ${answer(already)} (HTTP ${already.status}); #${two.number} then read ${twoAt}.`,
       `- Where \`dequeuePullRequest\` and then \`enqueuePullRequest\` with \`jump\` put a queued PR, how long the new position takes to show, and whether auto-merge is still on after the dequeue: before the dequeue, auto-merge with the status pending left #${three.number} ${armed.isInMergeQueue ? "in" : "out of"} the queue with auto-merge ${armed.autoMergeRequest ? "on" : "off"}, and once it entered auto-merge read ${entered.autoMergeRequest ? "on" : "off"}. The dequeue answered ${answer(dq)}; right after it #${three.number} was ${out.isInMergeQueue ? "still in" : "out of"} the queue with auto-merge ${out.autoMergeRequest ? `still on (enabled ${out.autoMergeRequest.enabledAt})` : "off"}. The jump answered ${answer(rejump)}, and #${three.number} ${took(shown)}; it then read ${where(afterRejump, three.number)}, auto-merge ${back.autoMergeRequest ? "on" : "off"}.`,
       `- What \`MergeQueueEntry.jump\` reads after each jump: after #${j.number}'s jump, ${afterJump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after #${three.number}'s, ${afterRejump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after the GITHUB_TOKEN's, ${afterToken.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ") || "no entries"}.`,
       `- GitHub's answer to \`jump\` with an \`expectedHeadOid\` that isn't the head: ${answer(wrong)} (HTTP ${wrong.status}); #${w.number} ${wState.isInMergeQueue ? "entered" : "stayed out of"} the queue.`,
