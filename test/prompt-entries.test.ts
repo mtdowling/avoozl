@@ -129,6 +129,7 @@ test("PH3.1, PH3.3: a repair round with a failed check and a steer carries the r
     pull("design", { failed: ["test"], sources: [check] }),
   );
   hub.command(1, "/avoozl steer design\nAdd a fixture.", "alice");
+  reads.length = 0;
   assert.equal(runPass(c, true).rows[0].phase.kind, "repair");
   const [repair] = ofTask(calls, "repair");
   assert.equal(
@@ -409,4 +410,121 @@ test("PH2.3: a bad repair hook stores no round, and the round goes out once the 
       texts[path as keyof typeof texts].trimEnd(),
     );
   }
+});
+
+test("PH2.3: a bad start hook spends no resume and strands no round a gone run would get as a dispatch", () => {
+  const start = "Start from the fixtures.",
+    steerText = "Reply on the steering comment.",
+    conflictText = "Keep both sides' tests.";
+  type Hub = ReturnType<typeof setup>["hub"];
+  const prPending = (hub: Hub) =>
+    hub.pulls.set(branch("design"), pull("design", { missing: ["test"] }));
+  const stopped = (c: ReturnType<typeof setup>["c"], hub: Hub) => {
+    prPending(hub);
+    runPass(c, true);
+    hub.command(1, "/avoozl stop design", "alice");
+    runPass(c, true);
+    hub.command(1, "/avoozl resume design", "alice");
+  };
+  // Each case breaks `start`, runs a bad pass, then a pass with it back.
+  const cases: Record<
+    string,
+    () => {
+      c: ReturnType<typeof setup>["c"];
+      hub: Hub;
+      calls: Call[];
+      want: string;
+      local?: boolean;
+    }
+  > = {
+    "remote resume": () => {
+      const r = remote();
+      runPass(r.c, true);
+      stopped(r.c, r.hub);
+      return { ...r, want: start };
+    },
+    "local resume": () => {
+      const r = local();
+      stopped(r.c, r.hub);
+      return { ...r, calls: [], want: start, local: true };
+    },
+    "local steer with no PR": () => {
+      const r = local();
+      r.hub.command(1, "/avoozl steer design\nOne decoder.", "alice");
+      return { ...r, calls: [], want: `${start}\n\n${steerText}`, local: true };
+    },
+  };
+  let gone = false;
+  const goneRun = () => {
+    gone = false;
+    const r = remote(all, folder, (operation) =>
+      gone && operation === "repair" ? "not-started" : "accepted",
+    );
+    runPass(r.c, true);
+    gone = true;
+    return r;
+  };
+  cases["replaced steer on a PR"] = () => {
+    const r = goneRun();
+    prPending(r.hub);
+    runPass(r.c, true);
+    r.hub.command(11, "/avoozl steer design\nKeep one decoder.", "alice");
+    return { ...r, want: `${start}\n\n${steerText}` };
+  };
+  cases["replaced steer with no PR"] = () => {
+    const r = goneRun();
+    r.hub.branches.set(branch("design"), "pushed");
+    r.hub.command(1, "/avoozl steer design\nSplit it.", "alice");
+    return { ...r, want: `${start}\n\n${steerText}` };
+  };
+  cases["replaced conflict"] = () => {
+    const r = goneRun();
+    r.hub.conflictPaths = () => ["docs/guide.md"];
+    r.hub.pulls.set(
+      branch("design"),
+      pull("design", {
+        incorporated: false,
+        behind: true,
+        baseHead: "moved-base",
+        mergeable: false,
+        pending: [],
+      }),
+    );
+    return { ...r, want: `${start}\n\n${conflictText}` };
+  };
+  for (const [name, make] of Object.entries(cases)) {
+    const { c, hub, calls, want, local: here } = make();
+    hub.files.delete("prompts/start.md");
+    calls.length = 0;
+    const bad = runPass(c, true),
+      [row] = bad.rows;
+    assert.equal(row.phase.kind, "configuration", name);
+    assert.equal(
+      row.phase.next,
+      "Add the file prompts/start.md for prompt hook start.",
+      name,
+    );
+    assert.deepEqual(
+      calls.filter((x) => x.operation !== "lookup"),
+      [],
+      name,
+    );
+    hub.files.set("prompts/start.md", texts["prompts/start.md"]);
+    const good = runPass(c, true);
+    const sent = here
+      ? good.assignments.filter((a) => a.task === "design")
+      : ofTask(calls, "dispatch").map((x) => x.assignment);
+    assert.deepEqual(
+      sent.map((a) => a.prompt),
+      [want],
+      name,
+    );
+  }
+});
+
+test("PH3.1: a hook file of only whitespace adds no blank paragraph", () => {
+  const { c, hub, calls } = remote();
+  hub.files.set("prompts/start.md", " \n\n");
+  runPass(c, true);
+  assert.ok(!("prompt" in ofTask(calls, "dispatch")[0].assignment));
 });

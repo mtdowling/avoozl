@@ -612,7 +612,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
             `Shorten ${path} for prompt hook ${event} to 16 KiB or less.`,
           );
         return text.trimEnd();
-      });
+      })
+      // A file of only whitespace adds no blank paragraph.
+      .filter(Boolean);
     return parts.length ? parts.join("\n\n") : undefined;
   }
   let claims = 0,
@@ -2356,6 +2358,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         authorized();
+        // PH2.3: a bad hook fails before the restart is spent.
+        prompt(t, true, steering(a.start));
         Object.assign(a, {
           attempt: attemptId(),
           existingHead: hub.ref(repository, a.branch) ?? a.existingHead,
@@ -2830,7 +2834,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           let current = old ?? attempt.repair;
           if (canWrite && (!old || steers.length) && controlsAttempt) {
             // PH2.3: a bad hook fails before the round is stored.
-            prompt(t, false, feedback);
+            // A run the host proves gone gets the round as a dispatch.
+            prompt(t, attempt.host === "remote" && steers.length > 0, feedback);
             const repair: Repair = {
               key,
               finding,
@@ -2994,7 +2999,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 paths: hub.conflictPaths(repository, base, pull.head),
                 url: pull.url,
               };
-              prompt(t, false, [source]);
+              // PH2.3: a bad hook fails before the round is stored, with
+              // `start` for the dispatch a gone remote run gets instead.
+              prompt(t, attempt.host === "remote", [source]);
               round = {
                 key,
                 finding: conflictBrief(source, prBranch),
@@ -3339,6 +3346,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let round: Repair | undefined;
         if (canWrite && chosen && owns(c, attempt)) {
           authorized();
+          // PH2.3: a bad hook fails before the steers become a round.
+          prompt(t, true, steering(a.start));
           if (rec.steers?.length) round = steerRound(branchHead());
           if (!attempt.ack) {
             rec.firstDispatch ??= now;
@@ -3429,7 +3438,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ) {
         const head = branchHead();
         // PH2.3: a bad hook fails before the steers become a round.
-        prompt(t, false, steering(head));
+        prompt(t, true, steering(head));
         const round = steerRound(head);
         round.sent = false;
         flush();
