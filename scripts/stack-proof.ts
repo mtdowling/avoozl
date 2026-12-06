@@ -16,11 +16,14 @@
 // restores the settings and deletes the ruleset when it ends.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { GitHub } from "../src/github.ts";
+import { pause, proofKit, scrub } from "./proof-kit.ts";
+
+export { scrub };
 
 export const INSTALL = "gh extension install github/gh-stack";
 /** The commit status the proof's ruleset requires besides CI. */
@@ -76,17 +79,6 @@ export function squashedInOrder(log: LogLine[], numbers: number[]) {
       .length === numbers.length
   );
 }
-/** Removes local paths and the home folder from text bound for a public PR. */
-export const scrub = (text: string, dirs: string[]) =>
-  [...dirs, homedir()]
-    .filter(Boolean)
-    .reduce((t, d) => t.split(d).join("<local>"), text)
-    .replace(/([?&]token=)[^"&\s]+/g, "$1<redacted>")
-    .replace(/\bgh[opsu]_[A-Za-z0-9]+/g, "<redacted>");
-
-const pause = (ms: number) =>
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
 interface Pull {
   number: number;
   html_url: string;
@@ -99,12 +91,6 @@ interface Pull {
   base: { ref: string; sha: string };
   [key: string]: unknown;
 }
-interface Answer {
-  status: number;
-  // biome-ignore lint/suspicious/noExplicitAny: GitHub's JSON as read.
-  body: any;
-}
-
 /** Runs SK9.1 on `repo` and returns the report as Markdown. */
 export function proof(repo: string, base: string, log = console.error) {
   const hub = new GitHub();
@@ -114,20 +100,12 @@ export function proof(repo: string, base: string, log = console.error) {
     process.env.GH_TOKEN ||
     execFileSync("gh", ["auth", "token"], { encoding: "utf8" }).trim();
   const report: string[] = [];
-  const steps: string[] = [];
   const answers: string[] = [];
-  const clip = (text: string, lines = 12) => {
-    const all = scrub(text.trim(), [dir, realpathSync(dir)]).split("\n");
-    return all.length > lines
-      ? [...all.slice(0, lines), `... (${all.length - lines} more lines)`].join(
-          "\n",
-        )
-      : all.join("\n");
-  };
-  const record = (command: string, answer: string) => {
-    steps.push(`$ ${command}`, clip(answer) || "(no output)", "");
-    log(`$ ${command}\n${clip(answer, 4)}`);
-  };
+  const { steps, clip, record, call, must, until, ...kit } = proofKit(
+    hub,
+    [dir, realpathSync(dir)],
+    log,
+  );
   /** A command in the clone, recorded with its output. */
   const sh = (cmd: string, args: string[], quiet = false, gitTrace = false) => {
     const r = spawnSync(cmd, args, {
@@ -168,54 +146,11 @@ export function proof(repo: string, base: string, log = console.error) {
     return (r.stdout ?? "").trim();
   };
   const git = (...args: string[]) => sh("git", args, true);
-  /** A REST or GraphQL call through Avoozl's GitHub layer, with its status. */
-  const call = (
-    method: string,
-    endpoint: string,
-    body?: unknown,
-    note = true,
-  ): Answer => {
-    const [r] = hub.exchange([{ method, endpoint, body }]);
-    if (r instanceof Error) throw r;
-    let parsed: unknown = null;
-    try {
-      parsed = r.text ? JSON.parse(r.text) : null;
-    } catch {
-      parsed = r.text;
-    }
-    if (note) {
-      const shown =
-        parsed && typeof parsed === "object" && "message" in parsed
-          ? JSON.stringify(parsed)
-          : summarize(parsed);
-      record(
-        `${method} ${endpoint}${body === undefined ? "" : ` ${JSON.stringify(body)}`}`,
-        `HTTP ${r.status} ${shown}`,
-      );
-    }
-    return { status: r.status, body: parsed };
-  };
-  const summarize = (v: unknown): string => {
-    const text = JSON.stringify(v) ?? "";
-    return text.length > 600 ? `${text.slice(0, 600)}...` : text;
-  };
-  const must = (a: Answer, what: string) => {
-    if (a.status >= 300) throw Error(`${what}: HTTP ${a.status}`);
-    return a.body;
-  };
   const pull = (n: number) =>
     must(
       call("GET", `repos/${repo}/pulls/${n}`, undefined, false),
       "PR",
     ) as Pull;
-  const until = <T>(what: string, read: () => T | undefined, tries = 60) => {
-    for (let i = 0; i < tries; i++) {
-      const v = read();
-      if (v !== undefined) return v;
-      pause(5000);
-    }
-    throw Error(`${what} didn't happen in ${tries * 5} seconds.`);
-  };
   const MERGE_STATE = `query($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) {
       pullRequest(number: $number) {
@@ -253,20 +188,7 @@ export function proof(repo: string, base: string, log = console.error) {
     );
     return all as { number: number; mergeStateStatus: string }[];
   };
-  /** Waits for the `test` check run to finish on `sha` and returns its conclusion. */
-  const ci = (sha: string) =>
-    until(`CI on ${sha.slice(0, 9)}`, () => {
-      const runs = must(
-        call(
-          "GET",
-          `repos/${repo}/commits/${sha}/check-runs?check_name=test`,
-          undefined,
-          false,
-        ),
-        "check runs",
-      ).check_runs as { status: string; conclusion: string }[];
-      return runs.find((r) => r.status === "completed")?.conclusion;
-    });
+  const ci = (sha: string) => kit.ci(repo, sha);
   const status = (sha: string, s: "pending" | "success") => {
     const r = call(
       "POST",

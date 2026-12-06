@@ -22,11 +22,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { GitHub } from "../src/github.ts";
+import { type Answer, pause, proofKit, scrub } from "./proof-kit.ts";
+
+export { scrub };
 
 export const ORG = "nupp-lang";
 /** The commit status the ruleset requires besides CI, as `avoozl/gate` is. */
@@ -85,13 +88,6 @@ jobs:
       - run: "true"
 `;
 
-/** Removes local paths and the home folder from text bound for a public PR. */
-export const scrub = (text: string, dirs: string[]) =>
-  [...dirs, homedir()]
-    .filter(Boolean)
-    .reduce((t, d) => t.split(d).join("<local>"), text)
-    .replace(/([?&]token=)[^"&\s]+/g, "$1<redacted>")
-    .replace(/\bgh[opsu]_[A-Za-z0-9]+/g, "<redacted>");
 /**
  * The PR and the commit it was queued on top of, from a
  * `gh-readonly-queue/{base}/pr-{n}-{sha}` ref; the ref points at the queued
@@ -185,14 +181,6 @@ export function plan(name: string) {
   ].join("\n");
 }
 
-const pause = (ms: number) =>
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-interface Answer {
-  status: number;
-  // biome-ignore lint/suspicious/noExplicitAny: GitHub's JSON as read.
-  body: any;
-}
 interface Entry {
   position: number;
   state: string;
@@ -268,20 +256,9 @@ export function proof(name: string, log = console.error) {
   const dir = mkdtempSync(join(tmpdir(), "avoozl-mq-proof-"));
   const real = realpathSync(dir);
   const report: string[] = [];
-  const steps: string[] = [];
   const answers: string[] = [];
-  const clip = (text: string, lines = 14) => {
-    const all = scrub(text.trim(), [dir, real]).split("\n");
-    return all.length > lines
-      ? [...all.slice(0, lines), `... (${all.length - lines} more lines)`].join(
-          "\n",
-        )
-      : all.join("\n");
-  };
-  const record = (command: string, answer: string) => {
-    steps.push(`$ ${command}`, clip(answer) || "(no output)", "");
-    log(`$ ${command}\n${clip(answer, 4)}`);
-  };
+  const { steps, clip, record, summarize, call, must, until, ...kit } =
+    proofKit(hub, [dir, real], log, 14);
   const git = (...args: string[]) => {
     const r = spawnSync("git", args, {
       cwd: dir,
@@ -296,47 +273,6 @@ export function proof(name: string, log = console.error) {
       throw Error(`git ${args.join(" ")} failed: ${clip(why, 6)}`);
     }
     return (r.stdout ?? "").trim();
-  };
-  const summarize = (v: unknown): string => {
-    const text = JSON.stringify(v) ?? "";
-    return text.length > 700 ? `${text.slice(0, 700)}...` : text;
-  };
-  /** A REST or GraphQL call through Avoozl's GitHub layer, with its status. */
-  const call = (
-    method: string,
-    endpoint: string,
-    body?: unknown,
-    note: boolean | string = true,
-  ): Answer => {
-    const [r] = hub.exchange([{ method, endpoint, body }]);
-    if (r instanceof Error) throw r;
-    let parsed: unknown = null;
-    try {
-      parsed = r.text ? JSON.parse(r.text) : null;
-    } catch {
-      parsed = r.text;
-    }
-    if (note)
-      record(
-        typeof note === "string"
-          ? note
-          : `${method} ${endpoint}${body === undefined ? "" : ` ${JSON.stringify(body)}`}`,
-        `HTTP ${r.status} ${summarize(parsed)}`,
-      );
-    return { status: r.status, body: parsed };
-  };
-  const must = (a: Answer, what: string) => {
-    if (a.status >= 300 || a.body?.errors)
-      throw Error(`${what}: HTTP ${a.status} ${summarize(a.body)}`);
-    return a.body;
-  };
-  const until = <T>(what: string, read: () => T | undefined, tries = 60) => {
-    for (let i = 0; i < tries; i++) {
-      const v = read();
-      if (v !== undefined) return v;
-      pause(5000);
-    }
-    throw Error(`${what} didn't happen in ${tries * 5} seconds.`);
   };
   const tryUntil = <T>(what: string, read: () => T | undefined, tries = 60) => {
     try {
@@ -402,20 +338,7 @@ export function proof(name: string, log = console.error) {
     );
     return s;
   };
-  /** Waits for the `test` check run to finish on `sha`. */
-  const ci = (sha: string) =>
-    until(`CI on ${sha.slice(0, 9)}`, () => {
-      const runs = must(
-        call(
-          "GET",
-          `repos/${repo}/commits/${sha}/check-runs?check_name=test`,
-          undefined,
-          false,
-        ),
-        "check runs",
-      ).check_runs as { status: string; conclusion: string }[];
-      return runs.find((r) => r.status === "completed")?.conclusion;
-    });
+  const ci = (sha: string) => kit.ci(repo, sha);
   const status = (sha: string, s: "pending" | "success" | "failure") =>
     must(
       call(
