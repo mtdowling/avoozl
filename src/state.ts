@@ -10,6 +10,7 @@ import {
   taskShape,
 } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
+import type { BoardRecord, ProjectItem } from "./projects-sync.ts";
 export interface Evidence {
   task: string;
   repository: string;
@@ -204,6 +205,13 @@ export interface TaskState {
   resumed?: number;
   /** IS7.3: the session whose claim a reassignment released, until it hears. */
   reassigned?: { session: string; actor: string; at: string };
+  /** PJ3.6, PJ4.2: the task PR's items by board URL, for that PR only. */
+  projects?: {
+    pull: string;
+    boards: Record<string, ProjectItem>;
+    /** Earlier PRs of the task, whose items no pass writes again. */
+    replaced?: string[];
+  };
 }
 export interface Journal {
   version: 1;
@@ -216,7 +224,16 @@ export interface Journal {
    */
   specIssues: Record<
     string,
-    { number?: number; intent?: string; handled?: number; reopened?: string }
+    {
+      number?: number;
+      intent?: string;
+      handled?: number;
+      reopened?: string;
+      /** PJ4.2: the spec issue's items by board URL. */
+      projects?: Record<string, ProjectItem>;
+      /** PJ3.2: a task of the spec was claimed or landed. */
+      started?: boolean;
+    }
   >;
   tasks: Record<string, TaskState>;
   /** BU6: `armed` is the progress PR head GitHub may auto-merge. */
@@ -243,6 +260,14 @@ export interface Journal {
   migrated?: string;
   /** IS9.4: `<repository>:<ref>` for each ref no pass reads again. */
   retired?: string[];
+  /** PJ2.5: the URL of the board a pass created or found for the epic. */
+  epicBoard?: string;
+  /** PJ2.5: set while the created board's visibility write hasn't taken. */
+  epicBoardUnset?: boolean;
+  /** PJ1.5: in a private tracker, whether each board URL read as public. */
+  boardChecks?: Record<string, boolean>;
+  /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
+  boards?: Record<string, BoardRecord>;
 }
 export interface Snapshot {
   sha: string | null;
@@ -619,12 +644,16 @@ export class Ledger {
             g.tasks.pop()!,
           );
         // IS11.4: a comment with room takes back the next one's first
-        // tasks, so a spec that fits again goes back to fewer comments.
-        for (let next = gs[k + 1]; next?.tasks.length; ) {
-          const id = next.tasks[0];
-          if (body(spec, [...g.tasks, id]).length > stateLimit) break;
-          g.tasks.push(id);
-          next.tasks.shift();
+        // tasks, so a spec that fits again goes back to fewer comments. A
+        // comment it empties passes the turn to the one after it.
+        for (let j = k + 1; j < gs.length; j++) {
+          const next = gs[j];
+          while (
+            next.tasks.length &&
+            body(spec, [...g.tasks, next.tasks[0]]).length <= stateLimit
+          )
+            g.tasks.push(next.tasks.shift()!);
+          if (next.tasks.length) break;
         }
       }
     const path = `repos/${this.repo}/issues`,
