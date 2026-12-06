@@ -61,7 +61,7 @@ export interface Assignment {
   branch: string;
   /** A claim made before IS4 holds an `avoozl-lease/` ref of this name. */
   lease?: string;
-  /** IS4.1: the claim comment's generation on the task issue. */
+  /** IS5.1: the claim's generation. */
   generation?: number;
   start: string;
   attempt: string;

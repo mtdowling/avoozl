@@ -64,7 +64,7 @@ const phase: Shape = {
   owner: "drop",
   next: "drop",
 };
-// IS3.1: a claim commit, or a moved claim or release comment, holds a
+// IS3.1: a claim commit, or a release on a task's state, holds a
 // generation, IDs, a commit and a time.
 export const claimShape: Shape = {
   task: "id",
@@ -195,7 +195,7 @@ function without(shape: Shape, drops: Drops): Shape {
 }
 // IS11.2: a landed task keeps what a later pass, the gate, handoff, health
 // and the status report still read: its phase, wait history, issue, landing
-// receipt, claim comment ID, branch, generation, the revisions its claim was
+// receipt, claim commit, branch, generation, the revisions its claim was
 // approved under (§D6), the destination fields health groups by and
 // integration matches on, and whether it needed a repair. The rest served
 // the attempt while it ran.

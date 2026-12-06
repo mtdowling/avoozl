@@ -1437,7 +1437,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         authorized();
         report.actions.push(`Released ${t.id}, whose claim ref vanished`);
-        if (giveUp(attemptClaim(attempt!), "vanished")) continue;
+        // IS5.4: its PR doesn't land on this pass, and its worker stops
+        // before the next claim.
+        if (!giveUp(attemptClaim(attempt!), "vanished"))
+          row(
+            "ready",
+            driver,
+            "Its claim ref vanished. Claim it again on the next pass, on its branch and PR.",
+          );
+        continue;
       }
       const assigned = attempt?.assignment;
       // A later spec revision keeps a claim whose own task text, as its claim
@@ -1470,7 +1478,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const textKept = () => unrevised() || sameText();
       let compatible =
         !assigned || !!rec.finished || (textKept() && sameDest());
-      // A claim comment whose task text changed before any work was pushed
+      // A claim whose task text changed before any work was pushed
       // (no commit on its branch past its start and no open PR with one) has
       // nothing built for the old text. A writing pass releases it, and the
       // task is claimed again below for the new text, on the same branch.
@@ -1654,7 +1662,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // releases its spent claim and reopens the task's issue. The next claim
       // starts afresh for the current text, so a later pass finds no change.
       // shortcut: a landing recovered with no stored attempt has no recorded
-      // text here and stays done; read its claim comment if that matters.
+      // text here and stays done; record one if that matters.
       const unticked =
         !!rec.finished &&
         !!untick &&
@@ -1789,8 +1797,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const taken = refs.current(t.spec, t.id, rec).current;
         if (
           taken?.sha === attempt.claimSha &&
-          !issue.assignees.some((u) => same(u.login, taken.login)) &&
-          hub.unassigned(repo, issue, taken.login, refs.record(taken.sha)?.at)
+          hub.unassigned(
+            repo,
+            issue,
+            taken.login,
+            () => refs.record(taken.sha!)?.at,
+          )
         ) {
           if (!canWrite) {
             row(
@@ -1826,7 +1838,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // IF4.7: a held task stopped by command stays paused until a resume.
       if (halt(open?.head)) continue;
-      // shortcut: only a claim comment gives way here, so a held pre-IS5
+      // shortcut: only a claim ref gives way here, so a held pre-IS5
       // lease goes on under its old attempt; release it by hand if one occurs.
       if (parked && unpark(dest, open)) continue;
       if (t.manual) {

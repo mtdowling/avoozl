@@ -193,8 +193,8 @@ export class Forge extends GitHub {
   beforeClaimRef?: (ref: string) => void;
   /** Answers each claim ref create with this error once the ref is made. */
   lostRef?: Error;
-  /** Answers the next claim ref create with a 422 and makes no ref. */
-  refused = 0;
+  /** Errors the next claim ref creates throw, in order, making no ref. */
+  refusals: Error[] = [];
   /** Claims `task` in another session at `generation`, as its pass would. */
   claimElsewhere(
     task: string,
@@ -290,10 +290,8 @@ export class Forge extends GitHub {
     ) {
       this.refCalls.push(`create ${made.ref}`);
       this.beforeClaimRef?.(made.ref);
-      if (this.refused > 0) {
-        this.refused--;
-        throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
-      }
+      const refusal = this.refusals.shift();
+      if (refusal) throw refusal;
       if (this.claimRefs.has(made.ref))
         throw new GitHubHttpError(422, "Reference already exists (HTTP 422)");
       this.claimRefs.set(made.ref, made.sha);
