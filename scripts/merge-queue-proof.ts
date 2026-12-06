@@ -159,6 +159,9 @@ export function rebuilt(
     )
     .map((e) => e.pullRequest.number);
 }
+/** The position the Jump workflow's comment says its jump answered, or 0. */
+export const tokenPosition = (body: string) =>
+  Number(/"position":(\d+)/.exec(body)?.[1] ?? 0);
 /** The fired run's name, event, branch and head from a caller run name. */
 export function callerTitle(title: string) {
   const m = /^caller (\S+) (\S+) (\S+) ([0-9a-f]{40})$/.exec(title);
@@ -709,11 +712,7 @@ export function proof(name: string, log = console.error, jump = false) {
       `GET repos/${repo}/issues/${t.number}/comments (the Jump workflow's answers)`,
       said ? `${said.user.login}: ${said.body}` : "no comment",
     );
-    const tMoved = moves(
-      t.number,
-      Number(/"position":(d+)/.exec(said?.body ?? "")?.[1] ?? 0),
-      Date.now(),
-    );
+    const tMoved = moves(t.number, tokenPosition(said?.body ?? ""), Date.now());
     const afterToken = showQueue("after the GITHUB_TOKEN jump");
     // An event a GITHUB_TOKEN causes starts no workflow, so its entry may
     // get no CI and hold every entry behind it until the timeout.
@@ -769,6 +768,7 @@ export function proof(name: string, log = console.error, jump = false) {
 
   let created = false;
   let stopped: string | undefined;
+  let deleted = "";
   try {
     const made = call("POST", `orgs/${ORG}/repos`, {
       name,
@@ -1155,13 +1155,15 @@ export function proof(name: string, log = console.error, jump = false) {
     stopped = (e as Error).message;
   } finally {
     rmSync(dir, { recursive: true, force: true });
-  }
-  // The owner deletes the repository; the run archives it, so nothing
-  // more runs there.
-  let deleted = "";
-  if (created) {
-    const r = call("PATCH", `repos/${repo}`, { archived: true });
-    deleted = `Archived ${repo} (HTTP ${r.status}). The owner deletes it: \`gh repo delete ${repo} --yes\``;
+    // The owner deletes the repository; the run archives it, so nothing
+    // more runs there. A failed archive still returns the report.
+    if (created)
+      try {
+        const r = call("PATCH", `repos/${repo}`, { archived: true });
+        deleted = `Archived ${repo} (HTTP ${r.status}). The owner deletes it: \`gh repo delete ${repo} --yes\``;
+      } catch (e) {
+        deleted = `Archiving ${repo} failed: ${(e as Error).message}. Archive it: \`gh api -X PATCH repos/${repo} -F archived=true\``;
+      }
   }
   const text = scrub(
     [

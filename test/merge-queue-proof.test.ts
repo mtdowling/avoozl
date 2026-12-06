@@ -10,6 +10,7 @@ import {
   rebuilt,
   rules,
   scrub,
+  tokenPosition,
 } from "../scripts/merge-queue-proof.ts";
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
@@ -82,6 +83,13 @@ test("a jump dry run holds the queue and adds the token workflow", () => {
     rules(false, 60).rules[0].parameters.check_response_timeout_minutes,
     60,
   );
+});
+
+test("the Jump workflow's comment gives the position its jump answered", () => {
+  const body = `viewerPermission: {"data":{"repository":{"viewerPermission":null}}}
+jump: {"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":15,"jump":true}}}}`;
+  assert.equal(tokenPosition(body), 15);
+  assert.equal(tokenPosition('jump: {"errors":[{"message":"no"}]}'), 0);
 });
 
 test("a rebuilt entry is one whose queued commit changed", () => {
