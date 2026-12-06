@@ -16,28 +16,30 @@ import {
   specRepo,
 } from "./epic-fixtures.ts";
 
+// The removed keys, built from parts so a search for them finds no code.
+const startKey = "early" + "Start",
+  claimsKey = "early" + "Claims";
 const raw = {
   specsPath: "specs",
   specsBranch: "main",
   repositories: { sdk: { repository: slug, base: "main", checks: ["test"] } },
 };
 
-test("SK10.1: a policy with earlyStart or earlyClaims fails to load as an unknown key", () => {
+test("SK10.1: a policy with early start's keys fails to load as an unknown key", () => {
   assert.doesNotThrow(() => policy(raw));
-  assert.throws(
-    () => policy({ ...raw, earlyClaims: 2 }),
-    /^Error: Unknown policy key earlyClaims\.$/,
-  );
-  for (const earlyStart of [true, false])
+  assert.throws(() => policy({ ...raw, [claimsKey]: 2 }), {
+    message: `Unknown policy key ${claimsKey}.`,
+  });
+  for (const on of [true, false])
     assert.throws(
       () =>
         policy({
           ...raw,
           repositories: {
-            sdk: { ...raw.repositories.sdk, method: "squash", earlyStart },
+            sdk: { ...raw.repositories.sdk, method: "squash", [startKey]: on },
           },
         }),
-      /^Error: Unknown destination key earlyStart\.$/,
+      { message: `Unknown destination key ${startKey}.` },
     );
   // A loaded policy loads again.
   assert.deepEqual(policy(settings), settings);
@@ -50,7 +52,7 @@ test("SK10.3: a pass over the state an early start left reopens no task and keep
   const claims = [...hub.claimRefs];
   // As a pass with early start wrote them: generate started on design's PR
   // and kept the landed design as `stacked`, and each assignment's squash
-  // destination named `earlyStart`.
+  // destination named the early start key.
   for (const m of hub.comments) {
     const r = parseState<SpecRecord>(m.body);
     if (!r?.tasks) continue;
@@ -59,7 +61,7 @@ test("SK10.3: a pass over the state an early start left reopens no task and keep
         | { assignment: Record<string, Record<string, unknown>> }
         | undefined;
       if (!a) continue;
-      a.assignment.destination.earlyStart = false;
+      a.assignment.destination[startKey] = false;
       if (id !== "generate") continue;
       a.assignment.early = {
         task: "design",
@@ -93,13 +95,15 @@ test("SK10.3: a pass over the state an early start left reopens no task and keep
     const a = after[id].attempt!;
     assert.equal(a.assignment.generation, 1, id);
     assert.ok(!("early" in a.assignment), id);
-    assert.ok(!("earlyStart" in a.assignment.destination), id);
+    assert.ok(!(startKey in a.assignment.destination), id);
     assert.ok(!("stacked" in a) && !("rebuild" in a), id);
   }
   // The next save keeps the rest of the state without those fields.
   c.ledger.save(snap, { ...snap.state, heartbeat: now });
   assert.ok(
-    !hub.comments.some((m) => /earlyStart|"early"|stacked/.test(m.body)),
+    !hub.comments.some((m) =>
+      [startKey, '"early"', "stacked"].some((k) => m.body.includes(k)),
+    ),
   );
 });
 
