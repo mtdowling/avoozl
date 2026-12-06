@@ -51,6 +51,11 @@ export interface Assignment {
   feedback?: string[];
   /** CS2.5: text for the worker, rebuilt each pass. */
   commentRule?: string;
+  /**
+   * PH3.1, §D5: the hook text an entry's events select, set only on the
+   * copy a pass sends or returns, never on `attempt.assignment`.
+   */
+  prompt?: string;
   existingHead?: string;
   branch: string;
   /** A claim made before IS4 holds an `avoozl-lease/` ref of this name. */
@@ -206,7 +211,8 @@ export interface Journal {
   tracking: string;
   /**
    * CS3.2: `handled` is the highest spec issue comment ID a pass handled.
-   * IS4.5: `reopened` is the approved spec commit a pass last reopened at.
+   * IS4.5: `reopened` is the newest approved commit of the spec or a spec
+   * it includes, or of an untick of an open task, a pass last reopened at.
    */
   specIssues: Record<
     string,
