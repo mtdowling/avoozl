@@ -2628,54 +2628,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         }
       }
-      // SK7.4, SK7.7: the PR's newest force push, read once a row. Only a
-      // stack rebase or its conflict round force pushes.
-      let forced: ReturnType<GitHub["forcePushed"]> | undefined;
-      // SK7.7: a writing pass asks each reviewer whose approval of the head
-      // the push replaced was dismissed to review again, once per head.
-      // A PR moved onto the base after a hold was rebased in no stack.
-      const stale =
-        pull?.open && (stacked || pull.stack || attempt.rebasedFrom)
-          ? pull.stale
-          : [];
-      if (
-        canWrite &&
-        chosen &&
-        stale?.length &&
-        attempt.rerequested !== pull!.head
-      ) {
-        const p = pull!;
-        attempt.rerequested = p.head;
-        flush();
-        forced = hub.forcePushed(repository, p.number);
-        const again = [
-          ...new Set(
-            stale.flatMap((r) =>
-              forced?.after === p.head &&
-              r.head === forced.before &&
-              !p.reviewers.includes(r.login)
-                ? [r.login]
-                : [],
-            ),
-          ),
-        ];
-        if (again.length)
-          try {
-            hub.api(
-              `repos/${repository}/pulls/${p.number}/requested_reviewers`,
-              "POST",
-              { reviewers: again },
-            );
-            report.actions.push(
-              `Requested review again from ${again.join(", ")} on ${p.url}`,
-            );
-          } catch (e) {
-            if (!(e instanceof GitHubHttpError)) throw e;
-            report.actions.push(
-              `GitHub refused to request review on ${p.url}: ${e.message}`,
-            );
-          }
-      }
       // SK4.5: a PR in a stack, the bottom included, moves only by rebase.
       // SK6.5: so does a PR whose base changed after a hold.
       const inStack = stacked || !!pull?.stack || !!attempt.moved;
@@ -2749,6 +2701,67 @@ function advance(c: Context, write: boolean, report: Report): Report {
             `Recorded ${onto} as the start of ${t.id}'s rebased ${pull.url}`,
           );
         }
+      }
+      // SK7.4, SK7.7: the head before this one and the start it was built
+      // on, whoever replaced it: Avoozl's stack rebase (SK4.3), a conflict
+      // round (SK4.4) or GitHub after the PR below landed (SK4.7). A
+      // rewritten head's own change is measured against that start.
+      if (
+        (inStack || !!a.stack) &&
+        pull?.open &&
+        canWrite &&
+        attempt.seen?.head !== pull.head
+      ) {
+        if (attempt.seen) attempt.prior = attempt.seen;
+        attempt.seen = { head: pull.head, start: a.start };
+        flush();
+      }
+      // SK7.4, SK7.7: the PR's newest force push, read once a row. Only a
+      // stack rebase, its conflict round or GitHub's rebase after a landing
+      // force pushes.
+      let forced: ReturnType<GitHub["forcePushed"]> | undefined;
+      // SK7.7: a writing pass asks each reviewer whose approval of the head
+      // the push replaced was dismissed to review again, once per head.
+      // Only a PR in a stack, once stacked, or moved after a hold has a
+      // prior head.
+      const stale = pull?.open && attempt.prior ? pull.stale : [];
+      if (
+        canWrite &&
+        chosen &&
+        stale?.length &&
+        attempt.rerequested !== pull!.head
+      ) {
+        const p = pull!;
+        attempt.rerequested = p.head;
+        flush();
+        forced = hub.forcePushed(repository, p.number);
+        const again = [
+          ...new Set(
+            stale.flatMap((r) =>
+              forced?.after === p.head &&
+              r.head === forced.before &&
+              !p.reviewers.includes(r.login)
+                ? [r.login]
+                : [],
+            ),
+          ),
+        ];
+        if (again.length)
+          try {
+            hub.api(
+              `repos/${repository}/pulls/${p.number}/requested_reviewers`,
+              "POST",
+              { reviewers: again },
+            );
+            report.actions.push(
+              `Requested review again from ${again.join(", ")} on ${p.url}`,
+            );
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            report.actions.push(
+              `GitHub refused to request review on ${p.url}: ${e.message}`,
+            );
+          }
       }
       // SK4.1: the stack step after every PR read sees this PR.
       if (
@@ -3492,7 +3505,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               // no longer hold the head it replaced. Its approval carries when
               // that head's change against the start it was built on is the
               // new head's change against the branch below.
-              const from = attempt.rebasedFrom;
+              const from = attempt.prior;
               if (!carry && from) {
                 forced ??= c.hub.forcePushed(repository, pull.number);
                 const before =
@@ -4304,12 +4317,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
         s.members.forEach((m, i) => {
           const pushed = r.pushed.find((p) => p.branch === m.pull.branch);
           if (!pushed) return;
-          // SK7.4: the head the push replaced and the start it was built on,
-          // so its own change is measured against its own base.
-          m.attempt.rebasedFrom = {
-            head: m.pull.head,
-            start: m.attempt.assignment.start,
-          };
           // SK4.8: the head GitHub took for the branch below, which the
           // atomic push set or left as read.
           m.attempt.assignment.start = i

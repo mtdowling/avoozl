@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ledger } from "../src/state.ts";
+import { landedShape, storable, taskShape } from "../src/stored.ts";
 import { branch, setup, slug } from "./epic-fixtures.ts";
 import { gate } from "./gate-fixtures.ts";
 import {
@@ -402,35 +403,27 @@ function rebaser(c: Context) {
   return calls;
 }
 
+/** cache lands, then design on another PR GitHub merged from its rebuild branch. */
+function landBelow({ hub }: ReturnType<typeof fallen>) {
+  const rebuilt = `${branch("design")}-2`,
+    landed = (id: string, number: number, over: Partial<PullFact>) =>
+      prOf(id, number, {
+        base: "main",
+        merged: "2026-01-01T12:00:00.000Z",
+        contained: true,
+        commit: `merged-${id}`,
+        open: false,
+        missing: [],
+        ...over,
+      });
+  hub.pulls.set(rebuilt, landed("design", 14, { branch: rebuilt }));
+  hub.pulls.set(branch("cache"), landed("cache", 11, {}));
+}
+
 test("SK6.5: after the hold, a landed prerequisite moves the PR onto the destination base once, and its rebased head gets its review request and lens carry", () => {
   const s = fallen(true),
-    { c, hub, design } = s;
-  // design lands on another PR GitHub merged from its rebuild branch.
-  const rebuilt = `${branch("design")}-2`;
-  hub.pulls.set(
-    rebuilt,
-    prOf("design", 14, {
-      branch: rebuilt,
-      base: "main",
-      merged: "2026-01-01T12:00:00.000Z",
-      contained: true,
-      commit: "merged-design",
-      open: false,
-      missing: [],
-    }),
-  );
-  void design;
-  // cache lands first.
-  hub.pulls.set(
-    branch("cache"),
-    prOf("cache", 11, {
-      merged: "2026-01-01T12:00:00.000Z",
-      contained: true,
-      commit: "merged-cache",
-      open: false,
-      missing: [],
-    }),
-  );
+    { c, hub } = s;
+  landBelow(s);
   const r = runPass(c, true);
   assert.equal(row(r, "design").phase.kind, "done");
   assert.deepEqual(hub.pullEdits, [
@@ -488,34 +481,43 @@ test("SK6.5: after the hold, a landed prerequisite moves the PR onto the destina
   assert.equal(hub.pullEdits.length, 1);
   // SK7.4, SK7.7: the rebased head, in no stack, gets alice's review
   // request and carries the lens approval of the head it replaced.
-  const h2 = "head-generate-rebased";
-  approved(s, "head-generate");
-  hub.compares.set(
-    "head-design...head-generate",
-    diff("h1", "@@ -1 +1 @@\n-a\n+b"),
-  );
-  hub.compares.set(`merged-design...${h2}`, diff("h2", "@@ -4 +4 @@\n-a\n+b"));
-  hub.pullCommits.set(13, [h2]);
-  hub.forcePushes.set(13, { before: "head-generate", after: h2 });
-  Object.assign(generate, {
-    head: h2,
-    behind: false,
-    incorporated: true,
-    missing: [lens],
-    stale: [{ login: "alice", head: "head-generate" }],
+  rewrite(s, "generate", 13, {
+    start: "head-design",
+    h1: "head-generate",
+    base: "merged-design",
+    h2: "head-generate-rebased",
   });
-  const r2 = runPass(c, true);
-  assert.deepEqual(hub.pullEdits.slice(1), [
-    `POST repos/${slug}/pulls/13/requested_reviewers {"reviewers":["alice"]}`,
-  ]);
-  assert.equal(
-    hub.statuses.get(h2)?.find((x) => x.context === lens)?.state,
-    "success",
-  );
-  assert.deepEqual(
-    r2.reviews.filter((x) => x.task === "generate"),
-    [],
-  );
+  carriedAndAsked(s, runPass(c, true), "generate", 13, "head-generate-rebased");
+});
+
+test("SK6.5, SK7.4, SK7.7: a PR moved onto the base whose rebase conflicts carries the lens and asks again after its conflict round's push", () => {
+  const s = fallen(true),
+    { c, hub, calls } = s;
+  landBelow(s);
+  runPass(c, true);
+  // The one-PR stack rebase stops on generate's own commits.
+  Object.assign(hub.pulls.get(branch("generate"))!, {
+    base: "main",
+    stack: null,
+    behind: true,
+    incorporated: false,
+    baseHead: "merged-design",
+  });
+  c.stackRebase = () => ({
+    conflict: { branch: branch("generate"), paths: ["f.txt"] },
+  });
+  runPass(c, true);
+  calls.length = 0;
+  runPass(c, true);
+  assert.ok(calls.includes("repair generate"), calls.join());
+  // SK4.4: the worker rebases its own commits onto main and pushes h3.
+  rewrite(s, "generate", 13, {
+    start: "head-design",
+    h1: "head-generate",
+    base: "merged-design",
+    h2: "h3",
+  });
+  carriedAndAsked(s, runPass(c, true), "generate", 13, "h3");
 });
 
 test("SK7.1: stop and steer on the stacked task act on its own PR, and a stop on a task below doesn't stop it", () => {
@@ -634,10 +636,6 @@ function rebaseOnce(
     ),
   });
   runPass(s.c, true);
-  assert.deepEqual(
-    s.c.ledger.read().state.tasks.generate!.attempt!.rebasedFrom,
-    { head: h1, start },
-  );
   s.hub.pullCommits.set(13, [h2]);
   s.hub.forcePushes.set(13, { before: h1, after: h2 });
   Object.assign(s.generate, {
@@ -683,6 +681,130 @@ test("SK7.4: a rebase that leaves the PR's own diff unchanged carries its lens s
   const quiet = rebased("@@ -3 +3 @@\n-a\n+b");
   runPass(quiet.c, false);
   assert.equal(quiet.hub.statuses.get("h2"), undefined);
+});
+
+/**
+ * SK7.4, SK7.7: someone force pushed `task`'s PR `number` from `h1`, built
+ * on `start`, to `h2` on `base`, with the same own change. The lens and
+ * alice approved `h1`.
+ */
+function rewrite(
+  s: ReturnType<typeof stack>,
+  task: string,
+  number: number,
+  { start, h1, base, h2 }: Record<"start" | "h1" | "base" | "h2", string>,
+) {
+  approved(s, h1);
+  s.hub.compares.set(`${start}...${h1}`, diff(h1, "@@ -1 +1 @@\n-a\n+b"));
+  s.hub.compares.set(`${base}...${h2}`, diff(h2, "@@ -4 +4 @@\n-a\n+b"));
+  s.hub.pullCommits.set(number, [h2]);
+  s.hub.forcePushes.set(number, { before: h1, after: h2 });
+  Object.assign(s.hub.pulls.get(branch(task))!, {
+    head: h2,
+    baseHead: base,
+    behind: false,
+    incorporated: true,
+    missing: [lens],
+    stale: [{ login: "alice", head: h1 }],
+  });
+}
+/** Asserts `task`'s rewritten head `h2` carried its lens and asked alice again. */
+function carriedAndAsked(
+  s: ReturnType<typeof stack>,
+  r: ReturnType<typeof runPass>,
+  task: string,
+  number: number,
+  h2: string,
+) {
+  assert.deepEqual(
+    r.reviews.filter((x) => x.task === task),
+    [],
+  );
+  assert.equal(
+    s.hub.statuses.get(h2)?.find((x) => x.context === lens)?.state,
+    "success",
+  );
+  assert.deepEqual(
+    s.hub.pullEdits.filter((x) => x.includes("requested_reviewers")),
+    [
+      `POST repos/${slug}/pulls/${number}/requested_reviewers {"reviewers":["alice"]}`,
+    ],
+  );
+}
+
+test("SK7.4, SK7.7: Avoozl's stack rebase (SK4.3) carries the lens and asks the dismissed reviewer again", () => {
+  const s = stack({}, true);
+  rebaseOnce(s, { start: "b1", h1: "h1", b2: "b2", h2: "h2" });
+  rewrite(s, "generate", 13, { start: "b1", h1: "h1", base: "b2", h2: "h2" });
+  // A read-only pass records no head.
+  const before = s.c.ledger.read().sha;
+  runPass(s.c, false);
+  assert.equal(s.c.ledger.read().sha, before);
+  carriedAndAsked(s, runPass(s.c, true), "generate", 13, "h2");
+});
+
+for (const [why, left] of [
+  ["left in a stack", stackOf(1, 2)],
+  ["left in no stack", null],
+] as const)
+  test(`SK7.4, SK7.7: GitHub's rebase after the PR below lands (SK4.7), ${why}, carries the lens and asks the dismissed reviewer again`, () => {
+    const s = stack({}, true);
+    // cache lands, and GitHub rebases design onto main as d2.
+    Object.assign(s.cache, {
+      merged: "2026-01-01T12:00:00.000Z",
+      contained: true,
+      commit: "merged-cache",
+      open: false,
+      missing: [],
+    });
+    Object.assign(s.design, { base: "main", stack: left });
+    s.generate.stack = stackOf(2, 2);
+    rewrite(s, "design", 12, {
+      start: "head-cache",
+      h1: "head-design",
+      base: "merged-cache",
+      h2: "d2",
+    });
+    const r = runPass(s.c, true);
+    assert.equal(row(r, "cache").phase.kind, "done");
+    carriedAndAsked(s, r, "design", 12, "d2");
+  });
+
+test("SK7.4, SK7.7: a stacked PR's conflict round push (SK4.4) carries the lens and asks the dismissed reviewer again", () => {
+  const s = stack({}, true);
+  const snap = s.c.ledger.read(),
+    state = structuredClone(snap.state),
+    at = state.tasks.generate!.attempt!;
+  // SK4.4: the stack rebase stopped on generate, whose worker rebased it
+  // onto design's new head d2 and pushed h3.
+  at.repairs = {
+    k: {
+      key: "k",
+      finding: "Conflict",
+      head: "head-generate",
+      at: s.c.now,
+      attempt: at.assignment.attempt,
+      sources: [
+        {
+          kind: "conflict",
+          name: branch("design"),
+          head: "head-generate",
+          url: s.generate.url,
+          base: "d2",
+        },
+      ],
+    },
+  };
+  at.repair = at.repairs.k;
+  s.c.ledger.save(snap, state, s.c.tip);
+  s.design.head = "d2";
+  rewrite(s, "generate", 13, {
+    start: "head-design",
+    h1: "head-generate",
+    base: "d2",
+    h2: "h3",
+  });
+  carriedAndAsked(s, runPass(s.c, true), "generate", 13, "h3");
 });
 
 /**
@@ -950,4 +1072,29 @@ test("SK7.7: a PR read lists each approval or dismissal on another head, and the
     JSON.stringify(graph[0]),
     /HEAD_REF_FORCE_PUSHED_EVENT.*"number":13/,
   );
+});
+
+test("SK6, SK7: a running task stores its stack hold fields, and a landed one drops the attempt's", () => {
+  const attempt = {
+      under: 2,
+      rerequested: "h2",
+      moved: "main",
+      seen: { head: "h2", start: "b2" },
+      prior: { head: "h1", start: "b1" },
+    },
+    held = {
+      tasks: ["design"],
+      at: "2026-01-01T12:00:00.000Z",
+      pull: { number: 13, base: branch("design") },
+      unstack: 7,
+    },
+    task = { attempt, held };
+  const running = storable(task, taskShape, slug) as typeof task;
+  assert.deepEqual(running.attempt, attempt);
+  assert.deepEqual(running.held, held);
+  const landed = storable(task, landedShape, slug).attempt as Record<
+    string,
+    unknown
+  >;
+  for (const k of Object.keys(attempt)) assert.equal(landed?.[k], undefined, k);
 });

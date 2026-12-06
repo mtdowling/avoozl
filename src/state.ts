@@ -139,8 +139,10 @@ export interface Attempt {
   rerequested?: string;
   /** SK6.5: the new base a PR moved onto after a hold, until its rebase. */
   moved?: string;
-  /** SK7.4, SK7.7: the head this attempt's last stack rebase replaced, and the start it was built on. */
-  rebasedFrom?: { head: string; start: string };
+  /** SK7.4, SK7.7: the PR head a pass last read in a stack, and the start it was built on. */
+  seen?: { head: string; start: string };
+  /** SK7.4, SK7.7: the head before `seen`, and the start it was built on. */
+  prior?: { head: string; start: string };
   /** SK4.1: the set of stack heads and base head a pass last rebased. */
   rebase?: string;
   /**
