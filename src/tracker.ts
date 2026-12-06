@@ -11,6 +11,15 @@ export function checkoutRepo(root: string, requireHost = false) {
   if (requireHost && name === origin) throw Error("No GitHub origin.");
   return repository(name.replace(/\/$/, "").replace(/\.git$/, ""));
 }
+/**
+ * PJ1.4: every board of `tracker` is as visible as the tracker repository
+ * that holds its specs and spec issues, whatever its policy holds.
+ */
+export function boardVisibility(hub: GitHub, tracker: string) {
+  return hub.api<{ private: boolean }>(`repos/${tracker}`).private
+    ? "private"
+    : "public";
+}
 export function trackerPolicy(hub: GitHub, repo: string) {
   const settings = hub.api<{ default_branch: string }>(`repos/${repo}`),
     file = hub.file(

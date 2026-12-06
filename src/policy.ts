@@ -1,4 +1,4 @@
-import { specsPathProblem } from "./spec/specs-path.ts";
+import { SPEC_NAME, specsPathProblem } from "./spec/specs-path.ts";
 export interface Destination {
   repository: string;
   base: string;
@@ -107,9 +107,73 @@ function prompts(v: unknown, at: string): Prompts {
     }),
   );
 }
+/** PJ1.1: the GitHub Projects boards a tracker keeps current. */
+export interface Projects {
+  /** The shared board's URL. */
+  board: string;
+  /** A root epic's name to its own board's URL. */
+  epics: Record<string, string>;
+  /** Whether a pass creates a board for an epic `epics` doesn't name. */
+  epicBoards: boolean;
+}
+/** A user or organization project, as its URL names it. */
+export interface Board {
+  scope: "users" | "orgs";
+  owner: string;
+  number: number;
+}
+const boardUrl =
+  /^https:\/\/github\.com\/(users|orgs)\/([a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38})\/projects\/([1-9]\d{0,8})$/i;
+/** The project `url` names, or undefined when it names none. */
+export function parseBoard(url: unknown): Board | undefined {
+  const m = typeof url === "string" ? boardUrl.exec(url) : null;
+  return m
+    ? { scope: m[1] as Board["scope"], owner: m[2], number: Number(m[3]) }
+    : undefined;
+}
+function board(url: unknown, where: string) {
+  if (!parseBoard(url))
+    throw Error(
+      `Give ${where} a project URL, such as https://github.com/users/LOGIN/projects/1.`,
+    );
+  return url as string;
+}
+function projects(v: unknown): Projects {
+  const o = record(v);
+  for (const key of Object.keys(o))
+    if (!["board", "epics", "epicBoards"].includes(key))
+      throw Error(`Unknown policy projects.${key}.`);
+  if (o.epicBoards !== undefined && typeof o.epicBoards !== "boolean")
+    throw Error("projects.epicBoards must be a boolean.");
+  const epics = Object.fromEntries(
+    Object.entries(record(o.epics ?? {})).map(([name, url]) => {
+      if (!SPEC_NAME.test(name))
+        throw Error(`projects.epics names ${name}, which isn't an epic name.`);
+      return [name, board(url, `projects.epics.${name}`)];
+    }),
+  );
+  return {
+    board: board(o.board, "projects.board"),
+    epics,
+    epicBoards: o.epicBoards !== false,
+  };
+}
+/**
+ * PJ1.1: refuses a `projects.epics` key that isn't one of `roots`, the
+ * tracker's root epics.
+ */
+export function checkProjectEpics(p: Policy, roots: string[]) {
+  for (const name of Object.keys(p.projects?.epics ?? {}))
+    if (!roots.includes(name))
+      throw Error(
+        `projects.epics names ${name}, which isn't a root epic in the tracker.`,
+      );
+}
 export interface Policy {
   /** The spec issue and pause labels, defaulting to `defaultLabels`. */
   labels: Labels;
+  /** PJ1.2: omitted turns Projects sync off. */
+  projects?: Projects;
   progress: "worker" | "pull";
   specsPath: string;
   specsBranch: string;
@@ -375,6 +439,7 @@ export function policy(input: unknown): Policy {
     throw Error("Expected boolean unattended.");
   return {
     labels: labels(p.labels),
+    ...(p.projects === undefined ? {} : { projects: projects(p.projects) }),
     specsPath,
     progress,
     specsBranch: branch(p.specsBranch),
