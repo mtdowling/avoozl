@@ -133,6 +133,13 @@ export interface Attempt {
   published?: { number: number; repo: string; branch: string; head: string };
   /** SK3.4: the stacked PR a pass linked into the stack, once per PR. */
   linked?: { number: number; at: string };
+  /** SK4.1: the set of stack heads and base head a pass last rebased. */
+  rebase?: string;
+  /**
+   * SK4.4: `<PR head>..<head it must hold>` where a stack rebase stopped on
+   * this attempt's branch, and the paths both sides changed.
+   */
+  rebaseConflict?: { pair: string; paths: string[] };
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;

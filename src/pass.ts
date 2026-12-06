@@ -1,6 +1,11 @@
 import { RateLimited } from "./poll-cache.ts";
 import { ghStack } from "./stacks.ts";
 import {
+  githubStackRebase,
+  stacksToRebase,
+  type StackMember,
+} from "./stack-rebase.ts";
+import {
   queueMismatch,
   updateCandidate,
   workflowUpdates,
@@ -125,6 +130,8 @@ export interface Context {
   onUpdateCandidate?: (candidate: UpdateCandidate) => void;
   /** SK1.1: whether `gh stack --version` succeeds on this machine. */
   stackTool?: () => boolean;
+  /** SK4.2, SK4.3: rebases and pushes one stack of `repository`. */
+  stackRebase?: typeof githubStackRebase;
 }
 export interface Row {
   task: string;
@@ -196,7 +203,17 @@ function trackingIssues(state: Journal): Report["trackingIssues"] {
 // IS7.3, IS5.9: what the holder's session hears once its claim was let go.
 const releasedBy = (reason: "reassigned" | "vanished") =>
   `Released ${reason === "vanished" ? "because its claim ref vanished" : "by reassignment of the spec issue"}. Stop working on this task; its branch and PR stay with the next holder.`;
-function conflictBrief(s: RepairSource, branch: string) {
+function conflictBrief(s: RepairSource, branch: string, stack = false) {
+  // SK4.4: a stacked branch rebases its own commits and pushes alone, leased.
+  if (stack)
+    return [
+      `${branch} at ${s.head} doesn't rebase onto ${s.name} at ${s.base} cleanly (${s.url}).`,
+      `Both sides changed: ${s.paths?.length ? s.paths.join(", ") : "no listed path"}.`,
+      `Start from ${s.head}, rebase only your own commits onto ${s.base} and resolve each conflict that is clear-cut, keeping the intent of both sides: keep both changes, reapply one side's change to code the other side moved or renamed, or drop a change the other side already made in another way.`,
+      `Run the destination's checks and push your branch alone with \`git push origin --atomic --force-with-lease=${branch}:${s.head} ${branch}\`.`,
+      "Then post one PR comment that names each resolved path and says how you resolved it, including any base line you dropped and why.",
+      "If any path needs a choice between outcomes the two sides want, push nothing and report blocked, naming those paths.",
+    ].join(" ");
   return [
     `${s.name} at ${s.base} doesn't merge cleanly into ${branch} at ${s.head} (${s.url}).`,
     `Both sides changed: ${s.paths?.length ? s.paths.join(", ") : "no path GitHub listed"}.`,
@@ -693,7 +710,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
   const stacking = new Map<string, boolean>(),
     // §D3: the top PRs a task stacks on in this pass.
     tops = new Set<string>(),
-    stackTool = c.stackTool ?? ghStack;
+    stackTool = c.stackTool ?? ghStack,
+    // SK4.1: the open stacked PRs this pass read and controls.
+    stackMembers: StackMember[] = [];
   function stacks(d: Destination) {
     if (d.method !== "squash" || d.landing === "human") return false;
     const key = `${d.repository}:${d.base}`.toLowerCase();
@@ -2470,10 +2489,49 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         }
       }
-      // SK4.5: a stacked PR takes no base update.
+      // SK4.5: a PR in a stack, the bottom included, moves only by rebase.
+      const inStack = stacked || !!pull?.stack;
+      // SK4.8: a branch GitHub rebased after the PR below landed, or a stack
+      // conflict round rebased, starts at the head it was rebased onto, read
+      // from GitHub.
+      if (inStack && pull?.open && !pull.incorporated && canWrite) {
+        const landed = a.stack && done.get(a.stack.task)?.commit,
+          round = attempt.repair,
+          sent = round?.sources?.[0],
+          onto =
+            landed && hub.compare(repository, landed, pull.head)
+              ? landed
+              : sent?.kind === "conflict" &&
+                  sent.url === pull.url &&
+                  round!.head !== pull.head &&
+                  sent.base &&
+                  hub.compare(repository, sent.base, pull.head)
+                ? sent.base
+                : undefined;
+        if (
+          onto &&
+          onto !== a.start &&
+          !hub.compare(repository, a.start, pull.head)
+        ) {
+          a.start = onto;
+          pull.incorporated = !pull.behind && pull.head !== onto;
+          flush();
+          report.actions.push(
+            `Recorded ${onto} as the start of ${t.id}'s rebased ${pull.url}`,
+          );
+        }
+      }
+      // SK4.1: the stack step after every PR read sees this PR.
+      if (inStack && pull?.open && pull.stack && chosen && controlsAttempt)
+        stackMembers.push({
+          task: t.id,
+          repository,
+          attempt,
+          pull: { ...pull, stack: pull.stack },
+        });
       const workflow =
         !adopted &&
-        !stacked &&
+        !inStack &&
         workflowUpdates(policy, dest, attempt.published?.repo);
       const considerUpdate = (p: PullFact) => {
         if (!workflow || !c.onUpdateCandidate || !chosen) return;
@@ -2904,11 +2962,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // SK3.6, SK5.5: a stacked head holds its base when it contains the
         // head of the PR below. Until it does, it waits for a stack rebase,
         // and no update-branch or merge round goes to it (SK4.5).
-        if (stacked && pull.behind) {
+        // SK4.4: a stack rebase that stopped on this branch sends its conflict
+        // round through BU2 to BU4.
+        const rebaseStopped =
+          inStack &&
+          attempt.rebaseConflict?.pair === `${pull.head}..${pull.baseHead}`;
+        if (inStack && pull.behind && !rebaseStopped) {
           row(
             "base-update",
             driver,
-            `${pull.url} at ${pull.head} doesn't contain ${a.stack!.branch} at ${pull.baseHead}, the head of ${a.stack!.task}'s PR below it. It waits for a stack rebase.`,
+            stacked
+              ? `${pull.url} at ${pull.head} doesn't contain ${a.stack!.branch} at ${pull.baseHead}, the head of ${a.stack!.task}'s PR below it. It waits for a stack rebase.`
+              : `${pull.url} at ${pull.head} doesn't contain ${dest.base} at ${pull.baseHead}. It waits for a stack rebase.`,
             pull.head,
           );
           continue;
@@ -2918,7 +2983,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const queue = pull.behind ? queueOf(dest) : undefined;
         // MQ2.1: the queue tests a clean head on the base, so it needs no
         // update. A conflict still goes through BU2 to BU4.
-        const queueTests = !!queue && pull.behind && pull.mergeable === true;
+        const queueTests =
+          !inStack && !!queue && pull.behind && pull.mergeable === true;
         if (!pull.incorporated && !queueTests) {
           if (!chosen) {
             row(
@@ -2934,10 +3000,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // at once, as one conflict repair per pair of PR head and base head.
           if (
             pull.behind &&
-            pull.mergeable === false &&
+            (inStack ? rebaseStopped : pull.mergeable === false) &&
             base &&
             controlsAttempt
           ) {
+            const conflictPaths = () =>
+              rebaseStopped
+                ? at.rebaseConflict!.paths
+                : hub.conflictPaths(repository, base, pull.head);
             const pair = `${pull.head}..${base}`,
               key = hash(`conflict ${pair}`);
             let round = attempt.repairs?.[key];
@@ -2968,14 +3038,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 (attempt.conflicts ??= {})[pair] = now;
                 flush();
               }
-              const paths =
-                round?.sources![0].paths ??
-                hub.conflictPaths(repository, base, pull.head);
+              const paths = round?.sources![0].paths ?? conflictPaths();
               const said = why === blocked ? runnerDetail() : undefined;
               row(
                 "conflict",
                 driver,
-                `${pull.url} at ${pull.head} doesn't merge ${dest.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
+                `${pull.url} at ${pull.head} doesn't ${inStack ? "rebase onto" : "merge"} ${into.base} at ${base} cleanly. ${why}${said ? `: ${said}` : ""}. Choose how to resolve ${paths.join(", ") || "the listed conflict"}, or push a new head.`,
                 pull.head,
               );
               continue;
@@ -2983,10 +3051,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
             if (!round && canWrite) {
               const source: RepairSource = {
                 kind: "conflict",
-                name: dest.base,
+                name: into.base,
                 head: pull.head,
                 base,
-                paths: hub.conflictPaths(repository, base, pull.head),
+                paths: conflictPaths(),
                 url: pull.url,
               };
               // PH2.3: a bad hook fails before the round is stored, with
@@ -2994,7 +3062,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               prompt(t, attempt.host === "remote", [source]);
               round = {
                 key,
-                finding: conflictBrief(source, prBranch),
+                finding: conflictBrief(source, prBranch, inStack),
                 sources: [source],
                 head: pull.head,
                 at: now,
@@ -3037,7 +3105,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             row(
               "repair",
               owner,
-              conflictBrief(round.sources![0], prBranch),
+              conflictBrief(round.sources![0], prBranch, inStack),
               pull.head,
             );
             continue;
@@ -3200,7 +3268,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // SK5.6: GitHub refuses auto-merge in a stack, and a stacked PR
           // holds no line on the destination base.
           if (
-            !stacked &&
+            !inStack &&
             !pull.changes &&
             pull.reviewed &&
             !pull.draft &&
@@ -3761,6 +3829,62 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
     }
   }
+  // SK4.1-SK4.4, SK4.8: once every PR is read, a stack that misses a head
+  // it must hold rebases once per set of heads.
+  if (canWrite)
+    for (const s of stacksToRebase(stackMembers)) {
+      const tasks = s.members.map((m) => m.task).join(", ");
+      for (const m of s.members) m.attempt.rebase = s.key;
+      flush();
+      let r: ReturnType<typeof githubStackRebase>;
+      try {
+        r = (c.stackRebase ?? githubStackRebase)(s.repository, s.rebase);
+      } catch (e) {
+        // A failed fetch or tool retries on the next pass.
+        for (const m of s.members) delete m.attempt.rebase;
+        flush();
+        report.actions.push(
+          `The stack rebase of ${tasks} failed: ${(e as Error).message}`,
+        );
+        continue;
+      }
+      if ("refused" in r)
+        report.actions.push(
+          `The stack rebase of ${tasks} pushed nothing: ${r.refused}`,
+        );
+      else if ("conflict" in r) {
+        const { branch, paths } = r.conflict,
+          m = s.members.find((x) => x.pull.branch === branch);
+        // SK4.4: that task's pass sends its conflict round through BU2.
+        if (m)
+          m.attempt.rebaseConflict = {
+            pair: `${m.pull.head}..${m.pull.baseHead}`,
+            paths,
+          };
+        flush();
+        report.actions.push(
+          `The stack rebase of ${tasks} stopped on a conflict in ${branch}`,
+        );
+      } else {
+        const heads = new Map(s.rebase.branches.map((b) => [b.branch, b.head]));
+        for (const p of r.pushed) heads.set(p.branch, p.head);
+        s.members.forEach((m, i) => {
+          const pushed = r.pushed.find((p) => p.branch === m.pull.branch);
+          if (!pushed) return;
+          // SK4.8: the head GitHub took for the branch below, which the
+          // atomic push set or left as read.
+          m.attempt.assignment.start = i
+            ? heads.get(s.members[i - 1].pull.branch)!
+            : s.rebase.baseHead;
+          if (m.attempt.published) m.attempt.published.head = pushed.head;
+        });
+        flush();
+        if (r.pushed.length)
+          report.actions.push(
+            `Rebased the stack of ${tasks} and pushed ${r.pushed.map((p) => p.branch).join(", ")}`,
+          );
+      }
+    }
   // BU8: in each line, the first queued PR in landing order is updated
   // once no PR ahead of it is about to land; the rest wait their turn. Each
   // row goes back in its task's place.

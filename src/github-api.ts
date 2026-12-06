@@ -111,6 +111,8 @@ function httpMessage(status: number, endpoint: string, text: string) {
   } catch {}
   return `GitHub returned HTTP ${status} for ${endpoint}.`;
 }
+/** SK4.2: the token Avoozl's own GitHub calls use, for `gh stack`. */
+export const ghToken = () => connection().token;
 let reached: { api: string; graphql: string; token: string } | undefined;
 /** GitHub's API addresses and the token: GH_TOKEN, GITHUB_TOKEN or gh's login. */
 function connection() {
