@@ -3443,7 +3443,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
               continue;
             }
           }
-          if (!stacked) hold(line, pull.url);
           const p = pull,
             heads = [...(under?.heads ?? []), p.head];
           let sent = at.stackMerge;
