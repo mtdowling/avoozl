@@ -283,8 +283,10 @@ remove a PR from a queue, so Avoozl uses the mutation. Turning auto-merge
 off stops only a PR that hasn't entered yet. The PR's `isInMergeQueue`
 and `mergeQueueEntry` fields, with the entry's `position` and `state`
 (`QUEUED`, `AWAITING_CHECKS`, `MERGEABLE`, `UNMERGEABLE`, `LOCKED`), come
-in the PR reads the pass and gate already batch, and the timeline's
-`RemovedFromMergeQueueEvent.reason` says why GitHub removed one.
+from one batched GraphQL read per queue base per pass, shared by every
+landing-ready PR on that base. A base with no queue gets no such read.
+The timeline's `RemovedFromMergeQueueEvent.reason` says why GitHub
+removed one.
 
 ### D3 The gate on a queued commit
 
@@ -364,7 +366,7 @@ without a queue.
 | Read or write | Calls |
 | --- | --- |
 | Queue rule | At most 1 shared rules read per base per pass |
-| Queue state of a PR | 0, from the batched PR reads |
+| Queue state of a PR | 1 batched `mergeQueueEntry` read per queue base per pass, shared by every landing-ready PR on that base; 0 on a base with no queue |
 | Queue entries, in the gate | 1 per queue base per run |
 | Gate status on a queued commit | 1 per entry per state |
 | Add to the queue | 1 per head |

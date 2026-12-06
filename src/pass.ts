@@ -78,10 +78,10 @@ import {
   pullInto,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { epicBoard, syncBoards } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
 import {
-  boardsFor,
   keepItems,
   specStatus,
   taskStatus,
@@ -4094,6 +4094,26 @@ function advance(c: Context, write: boolean, report: Report): Report {
       pull.head,
     );
   }
+  // PJ2.5, PJ4.5: only a writing pass on an open, unpaused epic makes its
+  // board.
+  const epicIssue = specIssues.get(plan.name);
+  if (
+    canWrite &&
+    policy.projects &&
+    epicIssue?.state === "open" &&
+    active(epicIssue)
+  ) {
+    const made = epicBoard(
+      hub,
+      policy.projects,
+      state,
+      !!isPrivate(repo),
+      flush,
+    );
+    report.actions.push(...made.actions);
+    if (made.wait)
+      wait("projects board", "configuration", "board owner", made.wait);
+  }
   // PJ2-PJ5: the spec issues this pass drives and their task PRs, with the
   // values every board shows. A paused spec's items wait with it.
   function syncProjects(write: boolean) {
@@ -4158,7 +4178,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     const records = { ...state.boards };
     report.warnings = keepItems(
       hub,
-      boardsFor(p, plan.name),
+      syncBoards(p, state, !!isPrivate(repo)),
       wanted,
       records,
       now,

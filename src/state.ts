@@ -272,6 +272,12 @@ export interface Journal {
   migrated?: string;
   /** IS9.4: `<repository>:<ref>` for each ref no pass reads again. */
   retired?: string[];
+  /** PJ2.5: the URL of the board a pass created or found for the epic. */
+  epicBoard?: string;
+  /** PJ2.5: set while the created board's visibility write hasn't taken. */
+  epicBoardUnset?: boolean;
+  /** PJ1.5: in a private tracker, whether each board URL read as public. */
+  boardChecks?: Record<string, boolean>;
   /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
   boards?: Record<string, BoardRecord>;
 }
