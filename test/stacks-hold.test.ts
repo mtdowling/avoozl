@@ -6,6 +6,7 @@ import { policy } from "../src/policy.ts";
 import { Evaluation } from "../src/gate.ts";
 import { GitHub, type PullFact } from "../src/github.ts";
 import type { StopReason } from "../src/host.ts";
+import type { StackPlan } from "../src/stack-rebase.ts";
 import { Ledger } from "../src/state.ts";
 import { branch, setup, slug } from "./epic-fixtures.ts";
 import { gate } from "./gate-fixtures.ts";
@@ -335,17 +336,68 @@ test("SK6.5: after the hold, one base change moves the PR onto the new top, and 
   ]);
   assert.ok(calls.includes("dispatch generate"), calls.join());
   assert.equal(row(r, "generate").phase.kind, "running");
-  // SK3.4: the next pass links the PR above design's again, and the PR
-  // waits for a stack rebase, with no merge update (SK6.5, IF4.5).
-  const x = row(runPass(c, true), "generate");
+  // SK3.4: the next pass links the PR above design's again. One rebase
+  // moves its own commits, after the old start, onto design's new head,
+  // with no merge update (SK6.5, IF4.5).
+  generate.base = rebuilt;
+  const rebases = rebaser(c),
+    x = row(runPass(c, true), "generate");
   assert.deepEqual(
     hub.stackCalls.filter((s) => s.startsWith("POST")),
     [`POST repos/${slug}/stacks/7/add {"pull_requests":[13]}`],
   );
+  assert.deepEqual(rebases, [
+    {
+      base: rebuilt,
+      baseHead: design.head,
+      bottom: true,
+      from: "head-design",
+      branches: [{ branch: branch("generate"), head: "head-generate" }],
+    },
+  ]);
   assert.equal(x.phase.kind, "base-update");
   assert.match(x.phase.next, /It waits for a stack rebase\.$/);
+  assert.equal(a.start, "head-design");
+  const after = c.ledger.read().state.tasks.generate!.attempt!;
+  assert.equal(after.assignment.start, design.head);
+  // Before GitHub shows the pushed head, the whole stack shows, and the
+  // moved PR keeps it out of a whole-stack rebase.
+  generate.stack = stackOf(3, 3);
+  design.stack = stackOf(2, 3);
+  cache.stack = stackOf(1, 3);
+  Object.assign(design, { baseHead: cache.head });
+  cache.baseHead = "base";
+  runPass(c, true);
+  assert.equal(rebases.length, 1);
+  // GitHub shows the rebased head on design's new head.
+  Object.assign(generate, {
+    head: "head-generate-rebased",
+    behind: false,
+    incorporated: true,
+    stack: stackOf(3, 3),
+  });
+  design.stack = stackOf(2, 3);
+  cache.stack = stackOf(1, 3);
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "stacked");
+  assert.equal(rebases.length, 1);
   assert.equal(hub.pullEdits.length, 1);
+  assert.equal(c.ledger.read().state.tasks.generate!.attempt!.moved, undefined);
 });
+
+/** Records each stack rebase, which pushes every branch it names. */
+function rebaser(c: Context) {
+  const calls: StackPlan["rebase"][] = [];
+  c.stackRebase = (_repo, s) => {
+    calls.push(s);
+    return {
+      pushed: s.branches.map((b) => ({
+        branch: b.branch,
+        head: `${b.head}-rebased`,
+      })),
+    };
+  };
+  return calls;
+}
 
 test("SK6.5: after the hold, a landed prerequisite moves the PR onto the destination base once", () => {
   const { c, hub, design } = fallen();
@@ -382,7 +434,53 @@ test("SK6.5: after the hold, a landed prerequisite moves the PR onto the destina
   ]);
   const a = c.ledger.read().state.tasks.generate!.attempt!;
   assert.equal(a.assignment.stack, undefined);
+  // The PR, in no stack on main, rebases its own commits onto main as a
+  // one-PR stack, once.
+  const generate = hub.pulls.get(branch("generate"))!;
+  Object.assign(generate, {
+    base: "main",
+    stack: null,
+    behind: true,
+    incorporated: false,
+    baseHead: "merged-design",
+  });
+  const rebases = rebaser(c);
+  // A round open on the head holds the rebase until it closes.
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state),
+    at = state.tasks.generate!.attempt!;
+  at.repair = {
+    key: "k",
+    finding: "Steering",
+    head: "head-generate",
+    at: c.now,
+    attempt: at.assignment.attempt,
+  };
+  c.ledger.save(snap, state, c.tip);
   runPass(c, true);
+  assert.deepEqual(rebases, []);
+  const again = c.ledger.read(),
+    reopened = structuredClone(again.state);
+  reopened.tasks.generate!.attempt!.repair!.closed = c.now;
+  c.ledger.save(again, reopened, c.tip);
+  for (let i = 0; i < 2; i++) {
+    const x = row(runPass(c, true), "generate");
+    assert.equal(x.phase.kind, "base-update");
+    assert.match(x.phase.next, /It waits for a stack rebase\.$/);
+  }
+  assert.deepEqual(rebases, [
+    {
+      base: "main",
+      baseHead: "merged-design",
+      bottom: true,
+      from: "head-design",
+      branches: [{ branch: branch("generate"), head: "head-generate" }],
+    },
+  ]);
+  assert.equal(
+    c.ledger.read().state.tasks.generate!.attempt!.assignment.start,
+    "merged-design",
+  );
   assert.equal(hub.pullEdits.length, 1);
 });
 

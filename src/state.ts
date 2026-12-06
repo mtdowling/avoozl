@@ -137,6 +137,15 @@ export interface Attempt {
   under?: number;
   /** SK7.7: the head a pass last asked dismissed reviewers to review again. */
   rerequested?: string;
+  /** SK6.5: the new base a PR moved onto after a hold, until its rebase. */
+  moved?: string;
+  /** SK4.1: the set of stack heads and base head a pass last rebased. */
+  rebase?: string;
+  /**
+   * SK4.4: `<PR head>..<head it must hold>` where a stack rebase stopped on
+   * this attempt's branch, and the paths both sides changed.
+   */
+  rebaseConflict?: { pair: string; paths: string[] };
   retries?: number;
   repairs?: Record<string, Repair>;
   repair?: Repair;
