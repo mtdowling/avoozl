@@ -591,13 +591,37 @@ export class Forge extends GitHub {
   override queueBypassFree() {
     return !this.queueBypass;
   }
+  /** MQ11.3: entries of PRs no task owns, by number. */
+  outsiders = new Map<number, QueueEntry>();
   /** MQ3.6: a PR read here holds its queue entry in `queue`, if any. */
   override queueEntries(_repo: string, _base: string) {
-    return new Map<number, QueueEntry>(
-      [...this.pulls.values()].flatMap((p) =>
+    return new Map<number, QueueEntry>([
+      ...this.outsiders,
+      ...[...this.pulls.values()].flatMap((p): [number, QueueEntry][] =>
         p.queue ? [[p.number, p.queue]] : [],
       ),
-    );
+    ]);
+  }
+  /** MQ14.1: what `viewerPermission` reads, and each repository it was read for. */
+  permission: string | null = "ADMIN";
+  permissionReads: string[] = [];
+  override viewerPermission(repo: string) {
+    this.permissionReads.push(repo);
+    return this.permission;
+  }
+  /** MQ13: each `enqueuePullRequest`, as `<id> <head> jump|add`. */
+  queueAdds: string[] = [];
+  /** GitHub's refusal of each next `enqueuePullRequest`, in order; null takes it. */
+  queueAnswers: (Error | null)[] = [];
+  override queueAdd(id: string, head: string, jump: boolean) {
+    this.queueAdds.push(`${id} ${head} ${jump ? "jump" : "add"}`);
+    const refusal = this.queueAnswers.shift();
+    if (refusal) throw refusal;
+    for (const p of this.pulls.values())
+      if (p.id === id)
+        p.queue = jump
+          ? { position: 1, state: "QUEUED", jump }
+          : { position: this.outsiders.size + 1, state: "QUEUED" };
   }
   /** BU9.4: whether any rule on the base requires up-to-date branches. */
   strict = true;

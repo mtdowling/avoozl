@@ -210,6 +210,24 @@ export interface Attempt {
     dequeued?: string;
     removed?: { reason: string; at: string };
   };
+  /**
+   * MQ12.4, MQ13: the head a pass jumped to the front of the merge queue,
+   * when, its reason, and GitHub's answer: `pending` until it answers, then
+   * `accepted`, `refused` for a login without the permission, or `failed`.
+   * `dequeued` is when a queued PR left the queue for the jump, `detail` is
+   * GitHub's refusal, `back` its answer to the add back, and `commented`
+   * when the PR got its comment.
+   */
+  jump?: {
+    head: string;
+    at: string;
+    reason: string;
+    state: string;
+    dequeued?: string;
+    detail?: string;
+    back?: string;
+    commented?: string;
+  };
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;
@@ -335,6 +353,14 @@ export interface Journal {
   epicBoardUnset?: boolean;
   /** PJ1.5: in a private tracker, whether each board URL read as public. */
   boardChecks?: Record<string, boolean>;
+  /**
+   * MQ14.1-MQ14.3: by lowercase repository, the login that last jumped a PR
+   * there, and when GitHub accepted or refused that login's jump.
+   */
+  jumps?: Record<
+    string,
+    { login: string; accepted?: string; refused?: string }
+  >;
   /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
   boards?: Record<string, BoardRecord>;
 }

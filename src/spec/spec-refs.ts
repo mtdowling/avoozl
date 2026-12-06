@@ -50,8 +50,9 @@ function trailing(text: string, open: string, close: string) {
   return { before: text.slice(0, at).trimEnd(), entries };
 }
 
-// The manual or parallel tag follows any requirement and design references.
-const END_TAG = /\s*(\(\*\*(?:MANUAL|PARALLEL)\*\*\))$/;
+// The manual, parallel or CI-speed tag follows any requirement and design
+// references.
+const END_TAG = /\s*(\(\*\*(?:MANUAL|PARALLEL|CI-SPEED)\*\*\))$/;
 
 // An item's title without its refs, and the refs as written. A tag after the
 // refs stays at the end of the title. `tagBeforeRefs` is set when a tag

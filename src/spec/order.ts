@@ -63,6 +63,13 @@ const withoutManual = (title: unknown) =>
   String(title ?? "")
     .trim()
     .replace(MANUAL, "");
+// MQ11.4: a leaf task that makes CI faster ends with this tag, after any
+// references, and a merge queue may jump its PR.
+const CI_SPEED_TAG = "(**CI-SPEED**)";
+export const isCiSpeed = (title: unknown) =>
+  String(title ?? "")
+    .trim()
+    .endsWith(CI_SPEED_TAG);
 
 // Task titles can link another spec inline or through a `[label]: target`
 // definition in the task file.
@@ -416,6 +423,13 @@ export function orderProblems(items: OrderItem[]) {
         "manual.group",
         item,
         `Group "${item.key}" cannot be a person's task: put ${MANUAL_TAG} on the tasks under it that a person does.`,
+      );
+    // MQ11.4: only a leaf's PR can jump a merge queue.
+    if (isCiSpeed(title) && (kids.length || item.spec))
+      add(
+        "ci-speed.group",
+        item,
+        `Group "${item.key}" has no PR of its own: put ${CI_SPEED_TAG} on the tasks under it that make CI faster.`,
       );
   }
   return problems;
