@@ -147,6 +147,8 @@ export const taskShape: Shape = {
     publishRequests: any("time"),
     published: { number: "number", repo: "id", branch: "id", head: "id" },
     linked: { number: "number", at: "time" },
+    rebase: "id",
+    rebaseConflict: { pair: "id", paths: ["id"] },
     retries: "number",
     repairs: any(repair),
     repair,
@@ -258,6 +260,8 @@ export const landedShape = without(taskShape, {
     publishRequests: true,
     published: true,
     linked: true,
+    rebase: true,
+    rebaseConflict: true,
     retries: true,
     repairs: true,
     repair: {

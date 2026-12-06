@@ -1,60 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compile, revision } from "../src/plan.ts";
-import { runPass, type Context } from "../src/pass.ts";
+import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
-import { GitHub, type PullFact, type PullStack } from "../src/github.ts";
+import { GitHub, type PullFact } from "../src/github.ts";
 import { restAnswers } from "../src/pull-batch.ts";
 import { reportLens } from "../src/review.ts";
 import { Ledger } from "../src/state.ts";
-import { Evaluation, type Pull } from "../src/gate.ts";
+import { Evaluation } from "../src/gate.ts";
 import {
   branch,
-  pull,
   revise,
   settings,
   setup,
   slug,
   type Forge,
 } from "./epic-fixtures.ts";
-import { GateForge, gate } from "./gate-fixtures.ts";
-
-// SK1-SK3, §D8: `design` has PR #11 open, and `generate` and `fixtures`
-// wait on it alone. The squash destination blocks force pushes, GitHub
-// answers the stacks list, and gh stack is installed.
-const sdk = { ...settings.repositories.sdk, method: "squash" },
-  squash = (repo = {}) =>
-    policy({
-      ...settings,
-      tasks: {},
-      repositories: { sdk: { ...sdk, ...repo } },
-    });
-const url = (n: number) => `https://github.com/${slug}/pull/${n}`;
-const prOf = (id: string, number: number, over: Partial<PullFact> = {}) =>
-  pull(id, {
-    number,
-    url: url(number),
-    base: "main",
-    stack: null,
-    missing: ["test"],
-    ...over,
-  });
-const row = (r: ReturnType<typeof runPass>, task: string) =>
-  r.rows.find((x) => x.task === task)!;
-const stackOf = (position: number, size: number): PullStack => ({
-  number: 7,
-  position,
-  size,
-  base: "main",
-});
-
-/** Turns stacking on for `hub`, and counts each gh stack check. */
-function stackable(c: Context, hub: Forge) {
-  hub.rules = [{ type: "non_fast_forward" }];
-  const tool = { installed: true, asked: 0 };
-  c.stackTool = () => (tool.asked++, tool.installed);
-  return tool;
-}
+import { gate } from "./gate-fixtures.ts";
+import {
+  StackForge,
+  linked,
+  prOf,
+  sdk,
+  row,
+  squash,
+  stackOf,
+  stackable,
+  url,
+} from "./stack-fixtures.ts";
 
 /** design's PR #11 is open with `fact`, after a pass claimed design. */
 function waiting(fact: Partial<PullFact> = {}, repo = {}) {
@@ -462,66 +435,6 @@ test("SK2.6: a stacked claim counts toward maxClaims", () => {
     "Claim on the next bounded pass.",
   );
 });
-
-/**
- * SK3: generate is claimed on design's PR #11, and its PR #12 targets
- * design's branch. Every PR read records the base it reads into.
- */
-function linked(fact: Partial<PullFact> = {}, top: Partial<PullFact> = {}) {
-  const { c } = setup(),
-    hub = new StackForge();
-  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
-  c.policy = squash();
-  stackable(c, hub);
-  runPass(c, true);
-  const design = prOf("design", 11);
-  hub.pulls.set(branch("design"), design);
-  runPass(c, true);
-  // The top PR as GitHub shows it once the stacked PR opens.
-  Object.assign(design, top);
-  const pr = prOf("generate", 12, {
-    base: branch("design"),
-    missing: [],
-    ...fact,
-  });
-  hub.pulls.set(branch("generate"), pr);
-  hub.stackCalls.length = 0;
-  return { c, hub, design, pr };
-}
-
-/** A gate forge whose PRs carry their base and stack. */
-class StackForge extends GateForge {
-  reads: string[] = [];
-  /** A remote host's PR counts only once the host names it. */
-  boundOnly = false;
-  override observe(...args: Parameters<GateForge["observe"]>) {
-    this.reads.push(`${args[1]} into ${args[0].base}`);
-    return this.boundOnly && !args[3] ? null : super.observe(...args);
-  }
-  private shape(p: Pull) {
-    const fact = [...this.pulls.values()].find((x) => x.number === p.number);
-    return fact
-      ? {
-          ...p,
-          head: { ...p.head, repo: { full_name: slug } },
-          base: { ref: fact.base ?? "main", repo: { full_name: slug } },
-          stack: fact.stack && { base: { ref: fact.stack.base } },
-        }
-      : p;
-  }
-  override api<T>(endpoint: string, method = "GET", input?: unknown): T {
-    const got = super.api<T>(endpoint, method, input);
-    return /\/pulls\/\d+$/.test(endpoint) && method === "GET" && got
-      ? (this.shape(got as unknown as Pull) as T)
-      : got;
-  }
-  override list<T>(endpoint: string): T[] {
-    const got = super.list<T>(endpoint);
-    return endpoint.endsWith("/pulls?state=open")
-      ? (got as unknown as Pull[]).map((p) => this.shape(p) as T)
-      : got;
-  }
-}
 
 test("SK3.3, SK3.5: a remote worker's report of its stacked PR binds the PR into the top's branch", () => {
   const { c } = setup(),
