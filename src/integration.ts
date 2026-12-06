@@ -1,7 +1,7 @@
 import { type GitHub, GitHubHttpError, type PullFact } from "./github.ts";
 import { fetched, ghAuth, git } from "./github-api.ts";
 import type { Evidence, Journal } from "./state.ts";
-import type { Destination, Policy } from "./policy.ts";
+import { lensCheck, type Destination, type Policy } from "./policy.ts";
 export function eligible(p: PullFact) {
   return (
     p.incorporated &&
@@ -29,8 +29,9 @@ const list = (names: string[]) => names.map((n) => `\`${n}\``).join(", ");
  * missed the latest base, or any landing whose head held its base but
  * hadn't passed every required check by merge time, also verifies when
  * the landed commit on the base passes every required check. Those checks join the evidence, since they ran on the
- * code that landed. A failed check or a missing review is never made up
- * this way.
+ * code that landed. A lens that passed on the head stands in for the
+ * landed commit when that commit is a squash of the same change (BU10.6).
+ * A failed check or a missing review is never made up this way.
  */
 export function verifyLanding(
   hub: GitHub,
@@ -76,6 +77,20 @@ export function verifyLanding(
     return {
       reason: `Required checks failed on the landed commit ${short(p.commit)}: ${list(pushed.failed)}.`,
     };
+  // BU10.6: a lens that passed on the head counts for a squash commit that
+  // holds the same change; its evidence stays on the head it ran on.
+  const lenses = (d.lenses ?? []).map(lensCheck),
+    carried = pushed.missing.filter(
+      (n) =>
+        lenses.includes(n) &&
+        p.checkEvidence?.some((e) => e.name === n && e.head === p.head),
+    );
+  if (
+    carried.length &&
+    p.baseHead &&
+    hub.landedChange(d.repository, p.baseHead, p.head, p.commit)
+  )
+    pushed.missing = pushed.missing.filter((n) => !carried.includes(n));
   if (pushed.missing.length) {
     const late = p.incorporated
       ? `hadn't passed on head ${short(p.head)} when it merged`
