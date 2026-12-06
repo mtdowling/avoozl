@@ -178,9 +178,17 @@ function queueLanding(
   // A person's acceptance names what was unmet: lenses on the head, and the
   // other checks on the merge commit once they were read there.
   const lenses = (d.lenses ?? []).map(lensCheck),
-    on = (names: string[], landed?: string[]) => [
+    landed =
+      verdict.landed ??
+      hub.checks(
+        queueDestination(hub, d),
+        p.queued,
+        `https://github.com/${d.repository}/commit/${p.queued}`,
+        null,
+      ),
+    on = (names: string[], commit: string[]) => [
       ...names.filter((n) => lenses.includes(n)),
-      ...(landed ?? names.filter((n) => !lenses.includes(n))),
+      ...commit,
     ];
   const accepted = acceptedMerge(
     hub,
@@ -189,12 +197,20 @@ function queueLanding(
     {
       ...p,
       incorporated: true,
-      failed: on(p.failed, verdict.landed?.failed),
-      missing: on(p.missing, verdict.landed?.missing),
+      failed: on(p.failed, landed.failed),
+      missing: on(p.missing, landed.missing),
     },
     runner,
   );
   return accepted ? { proof: accepted } : verdict;
+}
+
+/** The checks a queue merge counts on its merge commit: CI and the gate. */
+function queueDestination(hub: GitHub, d: Destination): Destination {
+  const checks = hub.gateRule(d.repository, d.base)
+    ? [...d.checks, GATE]
+    : d.checks;
+  return { ...d, checks, lenses: [] };
 }
 
 function queueChecks(
@@ -224,12 +240,9 @@ function queueChecks(
     return {
       reason: `${list(late)} hadn't passed on head ${short(p.head)} when it merged.`,
     };
-  const checks = hub.gateRule(d.repository, d.base)
-    ? [...d.checks, GATE]
-    : d.checks;
   return landedChecks(
     hub,
-    { ...d, checks, lenses: [] },
+    queueDestination(hub, d),
     {
       ...p,
       // The head's own CI results don't count; its lenses passed above.

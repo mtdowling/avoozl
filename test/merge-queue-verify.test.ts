@@ -214,8 +214,46 @@ test("MQ7.4: on landing: human with a bot merger, the enqueuer counts", () => {
   assert.deepEqual(v.proof?.unmet, ["test"]);
   // A failed check on the merge commit is named, not the head's results;
   // a lens missing on the head is named too.
-  const failed = queue({ G1: ["avoozl/gate"] }, { G1: ["test"] });
+  const failed = queue({ G1: ["avoozl/gate"] }, { G1: ["test"] }),
+    reads: string[] = [],
+    checks = failed.checks.bind(failed);
   failed.enqueuer = () => enqueuer;
+  failed.checks = ((d: Destination, head: string) => (
+    reads.push(head), checks(d, head)
+  )) as Forge["checks"];
+  // §D7: the merge commit's checks are read once, also for the receipt.
+  const cases: [Partial<PullFact>, string[]][] = [
+    [{}, ["test"]],
+    [{ missing: ["test"] }, ["test"]],
+  ];
+  for (const [head, unmet] of cases) {
+    reads.length = 0;
+    assert.deepEqual(
+      verifyLanding(
+        failed,
+        dest({ landing: "human" }),
+        "start",
+        merged({ merger: bot, ...head }),
+      ).proof?.unmet,
+      unmet,
+    );
+    assert.deepEqual(reads, ["G1"]);
+  }
+  // With the gate met and `test` missing on G1, still one read.
+  reads.length = 0;
+  const late = queue({ G1: ["avoozl/gate"] }),
+    lateChecks = late.checks.bind(late);
+  late.enqueuer = () => enqueuer;
+  late.checks = ((d: Destination, h: string) => (
+    reads.push(h), lateChecks(d, h)
+  )) as Forge["checks"];
+  verifyLanding(
+    late,
+    dest({ landing: "human" }),
+    "start",
+    merged({ merger: bot }),
+  );
+  assert.deepEqual(reads, ["G1"]);
   assert.deepEqual(
     verifyLanding(
       failed,
