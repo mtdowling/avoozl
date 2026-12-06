@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { rebaseStack, run, type Run } from "../src/stack-rebase.ts";
+import {
+  rebaseBelowConflicts,
+  rebaseStack,
+  run,
+  type Run,
+} from "../src/stack-rebase.ts";
 import { ghStack } from "../src/stacks.ts";
 
 // SK4.2-SK4.4, §D8: stack rebases against a local bare repository. Nothing
@@ -208,6 +213,34 @@ test("SK4.4: a conflict above aborts the rebase, pushes nothing and names the br
   assert.ok(calls.includes("gh stack rebase --abort"));
   assert.ok(!calls.some((x) => / push /.test(x)));
   assert.equal(r.head("two"), s.branches[1].head);
+});
+
+test("SK4.4: a branch above that stops on the rebased bottom leaves the bottom to push alone", (t) => {
+  const r = repository(t);
+  // main changes a file only the branch above touches.
+  const main = r.commit("main", "two.txt", "main's two\n"),
+    s = r.read(),
+    calls: string[] = [];
+  const got = rebaseBelowConflicts(
+    { ...s, bottom: true },
+    [true, false],
+    (plan) => rebaseStack({ ...plan, remote: s.remote, env }, fakeStack(calls)),
+  );
+  assert.ok("pushed" in got.r, JSON.stringify(got.r));
+  assert.deepEqual(
+    got.r.pushed.map((p) => p.branch),
+    ["one"],
+  );
+  assert.ok(r.contains(main, r.head("one")));
+  assert.equal(r.head("two"), s.branches[1].head);
+  // The next run, with two behind the pushed one, stops on two first.
+  const next = r.read();
+  assert.deepEqual(
+    rebaseBelowConflicts({ ...next, bottom: false }, [false, true], (plan) =>
+      rebaseStack({ ...plan, remote: next.remote, env }, fakeStack([])),
+    ).r,
+    { conflict: { branch: "two", paths: ["two.txt"] } },
+  );
 });
 
 test("SK4.4: a conflict in the bottom's rebase onto the base stops before gh stack", (t) => {

@@ -4,6 +4,7 @@ import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { verifyLanding } from "../src/integration.ts";
 import {
+  rebaseBelowConflicts,
   stacksToRebase,
   type StackMember,
   type StackPlan,
@@ -559,35 +560,165 @@ test("SK4.7, SK4.8: after the bottom lands, the stack waits for GitHub's rebase,
   assert.deepEqual(calls, []);
 });
 
+/** design's and generate's PRs as stack members, generate behind. */
+const member = (task: string, position: number, over = {}) =>
+  ({
+    task,
+    repository: slug,
+    attempt: { assignment: {} },
+    pull: prOf(task, 10 + position, {
+      stack: stackOf(position, 2),
+      base: position === 1 ? "main" : branch("design"),
+      baseHead: position === 1 ? "base" : "head-design",
+      missing: [],
+      ...over,
+    }),
+  }) as unknown as StackMember;
+const members = () => [
+  member("design", 1),
+  member("generate", 2, { behind: true }),
+];
+
 test("SK4.7: a stack GitHub is merging gives no rebase until the request ends", () => {
-  const member = (task: string, position: number, over = {}) =>
-    ({
-      task,
-      repository: slug,
-      attempt: { assignment: {} },
-      pull: prOf(task, 10 + position, {
-        stack: stackOf(position, 2),
-        base: position === 1 ? "main" : branch("design"),
-        baseHead: position === 1 ? "base" : "head-design",
-        missing: [],
-        ...over,
-      }),
-    }) as unknown as StackMember;
-  const members = () => [
-    member("design", 1),
-    member("generate", 2, { behind: true }),
-  ];
   assert.equal(stacksToRebase(members()).length, 1);
-  for (const state of ["pending", "enqueued", "failed"]) {
+  for (const [state, heads, plans] of [
+    ["pending", ["head-design", "head-generate"], 0],
+    ["enqueued", ["head-design", "head-generate"], 0],
+    ["failed", ["head-design", "head-generate"], 1],
+    // A request on heads the stack no longer has can't merge these.
+    ["pending", ["old-design", "old-generate"], 1],
+  ] as const) {
     const ms = members();
     ms[1].attempt.stackMerge = {
-      heads: ["head-design", "head-generate"],
-      head: "head-generate",
+      heads: [...heads],
+      head: heads[1],
       at: now,
       number: 12,
       url: url(12),
       state,
     };
-    assert.equal(stacksToRebase(ms).length, state === "failed" ? 1 : 0, state);
+    assert.equal(stacksToRebase(ms).length, plans, `${state} ${heads}`);
   }
+});
+
+test("SK4.1: a bottom read with no base head gives no rebase", () => {
+  const ms = members();
+  ms[0].pull.baseHead = undefined;
+  assert.deepEqual(stacksToRebase(ms), []);
+});
+
+test("SK4.4: a branch that stops on a head the run rewrote leaves the branches below it to rebase alone", () => {
+  const three = [
+    { branch: "one", head: "1" },
+    { branch: "two", head: "2" },
+    { branch: "three", head: "3" },
+  ];
+  const plan = {
+      base: "main",
+      baseHead: "base",
+      bottom: false,
+      branches: three,
+    },
+    stops = (at: string) => (s: typeof plan) =>
+      s.branches.some((b) => b.branch === at)
+        ? { conflict: { branch: at, paths: ["x"] } }
+        : { pushed: s.branches.map((b) => ({ ...b, head: `${b.head}'` })) };
+  // two is behind one, so three stopped on two's rebased head.
+  const seen: string[][] = [];
+  const got = rebaseBelowConflicts(plan, [false, true, false], (s) => {
+    seen.push(s.branches.map((b) => b.branch));
+    return stops("three")(s);
+  });
+  assert.deepEqual(seen, [
+    ["one", "two", "three"],
+    ["one", "two"],
+  ]);
+  assert.ok("pushed" in got.r);
+  assert.equal(got.s.branches.length, 2);
+  // The first branch the run rewrites stops on a head GitHub has.
+  for (const behind of [
+    [false, true, false],
+    [true, false, false],
+  ]) {
+    const first = behind.indexOf(true),
+      at = three[first].branch;
+    const r = rebaseBelowConflicts(plan, behind, stops(at));
+    assert.deepEqual(r.r, { conflict: { branch: at, paths: ["x"] } });
+    assert.equal(r.s.branches.length, 3);
+  }
+});
+
+test("SK4.4: when only the bottom misses main and the branch above stops on the rebased bottom, the bottom goes alone, and the branch above gets its round once it misses the pushed bottom", () => {
+  const { c, hub, design, pr } = stack(
+    {},
+    { behind: true, incorporated: false, baseHead: "main-next" },
+  );
+  const calls = rebaser(c, (s) =>
+    s.branches.length === 2
+      ? { conflict: { branch: branch("generate"), paths: ["src/a.ts"] } }
+      : { pushed: [{ branch: branch("design"), head: "design-rebased" }] },
+  );
+  const r = runPass(c, true);
+  assert.deepEqual(
+    calls.map((x) => x.branches.map((b) => b.branch)),
+    [[branch("design"), branch("generate")], [branch("design")]],
+  );
+  assert.ok(
+    r.actions.includes(
+      `${branch("generate")} stopped on a head the stack rebase of design, generate made, so the branches below it rebased alone`,
+    ),
+  );
+  assert.equal(attemptOf(c, "design").assignment.start, "main-next");
+  // GitHub shows the pushed bottom, and generate misses it.
+  Object.assign(design, {
+    head: "design-rebased",
+    behind: false,
+    incorporated: true,
+    baseHead: "main-next",
+  });
+  Object.assign(pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: "design-rebased",
+  });
+  runPass(c, true);
+  assert.equal(calls.length, 3);
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "repair");
+  assert.equal(x.feedback?.[0].base, "design-rebased");
+  // Once the worker's rebased push lands, the stack rebases again when the
+  // bottom moves.
+  hub.ahead.add("head-design");
+  Object.assign(pr, { head: "generate-fixed", behind: false });
+  runPass(c, true);
+  Object.assign(design, { head: "design-later" });
+  Object.assign(pr, { behind: true, baseHead: "design-later" });
+  runPass(c, true);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].branches[1].head, "generate-fixed");
+});
+
+test("SK4.8: a conflict round's head that hasn't moved keeps the old start", () => {
+  const { c } = conflictRound();
+  runPass(c, true);
+  assert.equal(attemptOf(c, "generate").assignment.start, "head-design");
+});
+
+test("SK4.8, BU8.6: a conflict round sent for a closed PR sets no start on its rebuild", () => {
+  const { c, hub, pr } = conflictRound();
+  hub.ahead.delete("head-design");
+  pr.open = false;
+  hub.pulls.set(
+    `${branch("generate")}-2`,
+    prOf("generate", 13, {
+      head: "generate-rebuild",
+      branch: `${branch("generate")}-2`,
+      base: branch("design"),
+      stack: stackOf(2, 2),
+      incorporated: false,
+    }),
+  );
+  const r = runPass(c, true);
+  assert.equal(row(r, "generate").pullUrl, url(13));
+  assert.equal(attemptOf(c, "generate").assignment.start, "head-design");
 });

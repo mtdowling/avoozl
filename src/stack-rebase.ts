@@ -104,6 +104,30 @@ export function stacksToRebase(members: StackMember[]): StackPlan[] {
   });
 }
 
+/**
+ * SK4.4: a branch can stop on a branch below it that this run rewrote, a
+ * head GitHub doesn't have, so no worker could resolve it. The branches
+ * below it then rebase and push alone, and the stopped branch, now behind
+ * the pushed head below, gets its conflict round on a later pass. Returns
+ * the last rebase's answer and the branches it covered.
+ */
+export function rebaseBelowConflicts(
+  s: StackPlan["rebase"],
+  behind: boolean[],
+  rebase: (s: StackPlan["rebase"]) => StackRebaseResult,
+) {
+  // The first branch the run rewrites stops only on a head GitHub has.
+  const first = behind.indexOf(true);
+  for (;;) {
+    const r = rebase(s);
+    if (!("conflict" in r)) return { r, s };
+    const { branch } = r.conflict,
+      at = s.branches.findIndex((b) => b.branch === branch);
+    if (at <= first) return { r, s };
+    s = { ...s, branches: s.branches.slice(0, at) };
+  }
+}
+
 /** SK4.2: rebases on GitHub with the login the pass's own calls use. */
 export function githubStackRebase(
   repository: string,

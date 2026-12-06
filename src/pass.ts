@@ -2,6 +2,7 @@ import { RateLimited } from "./poll-cache.ts";
 import { ghStack } from "./stacks.ts";
 import {
   githubStackRebase,
+  rebaseBelowConflicts,
   stacksToRebase,
   type StackMember,
 } from "./stack-rebase.ts";
@@ -2368,8 +2369,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         onto =
           (a.stack && done.get(a.stack.task)?.commit) ||
           (attempt.rebaseConflict && sent?.kind === "conflict" && sent.base);
-      if (!pull && !attempt.published && onto)
-        pull = hub.observe(into, prBranch, onto);
+      if (!pull && onto) pull = hub.observe(into, prBranch, onto);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
       // is the task's PR. observe keeps only PRs that extend this claim's start.
@@ -4035,7 +4035,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
       flush();
       let r: ReturnType<typeof githubStackRebase>;
       try {
-        r = (c.stackRebase ?? githubStackRebase)(s.repository, s.rebase);
+        const run = rebaseBelowConflicts(
+          s.rebase,
+          s.members.map((m) => !!m.pull.behind),
+          (plan) => (c.stackRebase ?? githubStackRebase)(s.repository, plan),
+        );
+        r = run.r;
+        const left = s.rebase.branches.slice(run.s.branches.length);
+        if (left.length)
+          report.actions.push(
+            `${left[0].branch} stopped on a head the stack rebase of ${tasks} made, so the branches below it rebased alone`,
+          );
       } catch (e) {
         // A failed fetch or tool retries on the next pass.
         for (const m of s.members) delete m.attempt.rebase;
