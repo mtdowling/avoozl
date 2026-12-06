@@ -89,7 +89,7 @@ const ENQUEUER = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT]) {
-        nodes { ... on AddedToMergeQueueEvent { enqueuer { login } } }
+        nodes { ... on AddedToMergeQueueEvent { actor { __typename login } } }
       }
     }
   }
@@ -800,22 +800,28 @@ export class GitHub extends GitHubApi {
       open && !items.slice(gone).some((n) => n.__typename === "ReopenedEvent")
     );
   }
-  /** MQ7.4: the person who last added PR `number` to the merge queue, or null. */
+  /**
+   * MQ7.4: who last added PR `number` to the merge queue, with GitHub's
+   * actor type (`User`, `Bot`, ...), or null. A bot's or App's enqueue
+   * keeps its own type, so it never counts as a person's.
+   */
   enqueuer(repo: string, number: number) {
     const [owner, name] = repo.split("/"),
-      login = this.api<{
+      actor = this.api<{
         data: {
           repository: {
             pullRequest: {
-              timelineItems: { nodes: { enqueuer?: { login: string } }[] };
+              timelineItems: {
+                nodes: { actor?: { __typename: string; login: string } }[];
+              };
             } | null;
           } | null;
         };
       }>("graphql", "POST", {
         query: ENQUEUER,
         variables: { owner, name, number },
-      }).data.repository?.pullRequest?.timelineItems.nodes[0]?.enqueuer?.login;
-    return login ? { login, type: "User" } : null;
+      }).data.repository?.pullRequest?.timelineItems.nodes[0]?.actor;
+    return actor ? { login: actor.login, type: actor.__typename } : null;
   }
   /**
    * BU8.6: branches `<branch>-2`, `<branch>-3` and on whose PR into the

@@ -19,6 +19,8 @@ export interface LandingVerdict {
   reason?: string;
   /** Whether required checks on the landed commit are still running. */
   wait?: boolean;
+  /** The required checks that failed or are missing on the landed commit. */
+  landed?: { failed: string[]; missing: string[] };
 }
 
 const short = (sha: string) => sha.slice(0, 9);
@@ -105,6 +107,7 @@ function landedChecks(
   if (pushed.failed.length)
     return {
       reason: `Required checks failed on the landed commit ${short(commit)}: ${list(pushed.failed)}.`,
+      landed: { failed: pushed.failed, missing: pushed.missing },
     };
   // BU10.6: a lens that passed on the head counts for a squash commit that
   // holds the same change; its evidence stays on the head it ran on.
@@ -131,6 +134,7 @@ function landedChecks(
     return {
       wait: running,
       reason: `${list(missed.length ? missed : pushed.missing)} ${late}. ${running ? "Waiting for" : "Run"} ${list(pushed.missing)} on the landed commit ${short(commit)}.`,
+      landed: { failed: [], missing: pushed.missing },
     };
   }
   return {
@@ -171,11 +175,23 @@ function queueLanding(
     };
   const verdict = queueChecks(hub, d, start, p, human ? p.head : recorded);
   if (verdict.proof) return verdict;
+  // A person's acceptance names what was unmet: lenses on the head, and the
+  // other checks on the merge commit once they were read there.
+  const lenses = (d.lenses ?? []).map(lensCheck),
+    on = (names: string[], landed?: string[]) => [
+      ...names.filter((n) => lenses.includes(n)),
+      ...(landed ?? names.filter((n) => !lenses.includes(n))),
+    ];
   const accepted = acceptedMerge(
     hub,
     d,
     start,
-    { ...p, incorporated: true },
+    {
+      ...p,
+      incorporated: true,
+      failed: on(p.failed, verdict.landed?.failed),
+      missing: on(p.missing, verdict.landed?.missing),
+    },
     runner,
   );
   return accepted ? { proof: accepted } : verdict;

@@ -209,8 +209,42 @@ test("MQ7.4: on landing: human with a bot merger, the enqueuer counts", () => {
     "driver",
   );
   assert.equal(v.proof?.acceptedBy, "owner");
-  // MQ7.3: the queue built the head on its base, so `base` isn't unmet.
-  assert.equal(v.proof?.unmet, undefined);
+  // `test` never ran on the merge commit. MQ7.3: the queue built the head
+  // on its base, so `base` isn't unmet.
+  assert.deepEqual(v.proof?.unmet, ["test"]);
+  // A failed check on the merge commit is named, not the head's results;
+  // a lens missing on the head is named too.
+  const failed = queue({ G1: ["avoozl/gate"] }, { G1: ["test"] });
+  failed.enqueuer = () => enqueuer;
+  assert.deepEqual(
+    verifyLanding(
+      failed,
+      dest({ landing: "human" }),
+      "start",
+      merged({ merger: bot, missing: [lens] }),
+    ).proof?.unmet,
+    ["test", lens],
+  );
+  assert.deepEqual(
+    verifyLanding(
+      failed,
+      dest({ landing: "human" }),
+      "start",
+      merged({ merger: bot, missing: ["test"] }),
+    ).proof?.unmet,
+    ["test"],
+  );
+  // A bot or App that added the PR to the queue is no person's acceptance.
+  failed.enqueuer = () => ({ login: "github-actions", type: "Bot" });
+  assert.equal(
+    verifyLanding(
+      failed,
+      dest({ landing: "human" }),
+      "start",
+      merged({ merger: bot }),
+    ).proof,
+    undefined,
+  );
 
   assert.equal(v.proof?.queued, "G1");
   assert.deepEqual(asked, [11]);
@@ -243,6 +277,13 @@ test("MQ7.4: the GitHub layer reads the newest enqueuer with one GraphQL call", 
   const hub = (nodes: unknown[]) => {
     const h = new GitHub();
     h.api = <T>(endpoint: string, method?: string, input?: unknown) => {
+      // The newest event, with the actor's real type.
+      const { query } = input as { query: string };
+      assert.match(
+        query,
+        /timelineItems\(last: 1, itemTypes: \[ADDED_TO_MERGE_QUEUE_EVENT\]\)/,
+      );
+      assert.match(query, /actor \{ __typename login \}/);
       calls.push([
         endpoint,
         method,
@@ -254,10 +295,17 @@ test("MQ7.4: the GitHub layer reads the newest enqueuer with one GraphQL call", 
     };
     return h;
   };
-  assert.deepEqual(hub([{ enqueuer: { login: "owner" } }]).enqueuer(slug, 41), {
-    login: "owner",
-    type: "User",
-  });
+  assert.deepEqual(
+    hub([{ actor: { __typename: "User", login: "owner" } }]).enqueuer(slug, 41),
+    { login: "owner", type: "User" },
+  );
+  assert.deepEqual(
+    hub([{ actor: { __typename: "Bot", login: "github-actions" } }]).enqueuer(
+      slug,
+      41,
+    ),
+    { login: "github-actions", type: "Bot" },
+  );
   assert.equal(hub([]).enqueuer(slug, 41), null);
   assert.deepEqual(calls[0], [
     "graphql",
