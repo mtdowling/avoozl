@@ -75,11 +75,10 @@ import {
   pullInto,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
-import { epicBoard } from "./epic-boards.ts";
+import { epicBoard, syncBoards } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
 import {
-  boardsFor,
   keepItems,
   specStatus,
   taskStatus,
@@ -4013,7 +4012,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     const records = { ...state.boards };
     report.warnings = keepItems(
       hub,
-      boardsFor(p, plan.name),
+      syncBoards(p, state, !!isPrivate(repo)),
       wanted,
       records,
       now,

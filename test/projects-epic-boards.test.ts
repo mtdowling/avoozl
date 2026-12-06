@@ -468,6 +468,15 @@ test("PJ2.5: a failed visibility write is retried until GitHub reports the board
   assert.equal(c.ledger.read().state.epicBoardUnset, undefined);
 });
 
+test("PJ2.6: a copy is saved before its visibility write, so a crash there keeps it", () => {
+  const { c, hub } = boards();
+  hub.failing = ["updateProjectV2", Error("socket hang up")];
+  assert.throws(() => runPass(c, true), /socket hang up/);
+  const saved = c.ledger.read().state;
+  assert.equal(saved.epicBoard, copy);
+  assert.equal(saved.epicBoardUnset, true);
+});
+
 test("PJ2.5: a shared board GitHub doesn't have gets no copy", () => {
   const { c, hub } = boards({
     board: "https://github.com/users/alice/projects/7",

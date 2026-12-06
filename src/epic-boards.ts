@@ -51,6 +51,14 @@ function readBoard(hub: GitHub, url: string) {
 /** The board an epic's items go on besides the shared board, if any. */
 export const epicBoardUrl = (p: Projects, state: Journal) =>
   p.epics[state.epic] ?? state.epicBoard;
+/**
+ * PJ2.2, PJ1.5: the boards item sync writes, the shared board and the
+ * epic's board. A private tracker writes only to a board that read private.
+ */
+export const syncBoards = (p: Projects, state: Journal, secret: boolean) =>
+  [...new Set([p.board, epicBoardUrl(p, state)])].filter(
+    (u): u is string => !!u && (!secret || state.boardChecks?.[u] === false),
+  );
 const projectsError = (e: unknown) =>
   e instanceof GitHubHttpError ||
   (e instanceof Error && e.message.startsWith("GraphQL: "));
