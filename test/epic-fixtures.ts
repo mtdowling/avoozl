@@ -384,8 +384,11 @@ export class Forge extends GitHub {
       this.stackCalls.push(
         `${method} ${endpoint}${input ? ` ${JSON.stringify(input)}` : ""}`,
       );
-      if (method === "GET" && this.stacksMissing)
-        throw new GitHubHttpError(404, "Not Found (HTTP 404)");
+      if (method === "GET" && this.stacksError)
+        throw new GitHubHttpError(
+          this.stacksError,
+          `Refused (HTTP ${this.stacksError})`,
+        );
       return (method === "GET" ? [] : {}) as T;
     }
     // MQ3.2, MQ3.4: each merge-async request and result read, with GitHub's
@@ -428,8 +431,8 @@ export class Forge extends GitHub {
   >();
   /** SK1.1: the base's branch rules, by type. */
   rules: { type: string }[] = [];
-  /** SK1.1: whether GitHub answers the stacks list with 404. */
-  stacksMissing = false;
+  /** SK1.1: the HTTP status GitHub answers the stacks list with, if not 200. */
+  stacksError = 0;
   /** SK1.2, SK3.4: each stacks list read and stack write, as `<method> <endpoint> <body>`. */
   stackCalls: string[] = [];
   override list<T>(endpoint: string): T[] {

@@ -136,8 +136,12 @@ test("SK2.1: a top in a stack of two on the base stacks a third", () => {
 });
 
 for (const [why, off] of [
-  ["a stacks 404", (hub: Forge) => (hub.stacksMissing = true)],
-  ["a base without non_fast_forward", (hub: Forge) => (hub.rules = [])],
+  ["a stacks 404", (hub: Forge) => (hub.stacksError = 404)],
+  ["a stacks 403", (hub: Forge) => (hub.stacksError = 403)],
+  [
+    "a base without non_fast_forward",
+    (hub: Forge) => (hub.rules = [{ type: "required_status_checks" }]),
+  ],
   [
     "a machine without gh stack",
     (_hub: Forge, tool: { installed: boolean }) => (tool.installed = false),
@@ -153,6 +157,8 @@ for (const [why, off] of [
         assert.equal(row(r, id).phase.next, "Verify design.");
       }
     }
+    // SK1.2: one read a run, whatever GitHub answers.
+    assert.ok(stacksReads(hub) <= 2, String(stacksReads(hub)));
     assert.equal(c.ledger.read().state.tasks.generate?.attempt, undefined);
   });
 
@@ -486,16 +492,19 @@ function linked(fact: Partial<PullFact> = {}, top: Partial<PullFact> = {}) {
 /** A gate forge whose PRs carry their base and stack. */
 class StackForge extends GateForge {
   reads: string[] = [];
+  /** A remote host's PR counts only once the host names it. */
+  boundOnly = false;
   override observe(...args: Parameters<GateForge["observe"]>) {
     this.reads.push(`${args[1]} into ${args[0].base}`);
-    return super.observe(...args);
+    return this.boundOnly && !args[3] ? null : super.observe(...args);
   }
   private shape(p: Pull) {
     const fact = [...this.pulls.values()].find((x) => x.number === p.number);
     return fact
       ? {
           ...p,
-          base: { ref: fact.base ?? "main" },
+          head: { ...p.head, repo: { full_name: slug } },
+          base: { ref: fact.base ?? "main", repo: { full_name: slug } },
           stack: fact.stack && { base: { ref: fact.stack.base } },
         }
       : p;
@@ -513,6 +522,63 @@ class StackForge extends GateForge {
       : got;
   }
 }
+
+test("SK3.3, SK3.5: a remote worker's report of its stacked PR binds the PR into the top's branch", () => {
+  const { c } = setup(),
+    hub = new StackForge();
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  c.policy = squash();
+  stackable(c, hub);
+  delete c.session;
+  // Each run names its PR on lookup once it opened one.
+  const reported: Record<string, string> = {};
+  c.worker = {
+    call: (operation, a) => ({
+      state: "accepted",
+      id: `run-${a.task}`,
+      ...(operation === "lookup" && reported[a.task]
+        ? { pullUrl: reported[a.task] }
+        : {}),
+    }),
+  };
+  hub.boundOnly = true;
+  runPass(c, true);
+  hub.pulls.set(branch("design"), prOf("design", 11));
+  hub.branches.set(branch("design"), "head-design");
+  reported.design = url(11);
+  runPass(c, true);
+  assert.ok(c.ledger.read().state.tasks.generate?.attempt);
+  const pr = prOf("generate", 12, { base: branch("design"), missing: [] });
+  hub.pulls.set(branch("generate"), pr);
+  hub.branches.set(branch("generate"), pr.head);
+  reported.generate = pr.url;
+  const x = row(runPass(c, true), "generate");
+  assert.deepEqual(c.ledger.read().state.tasks.generate!.attempt!.published, {
+    number: 12,
+    repo: slug,
+    branch: branch("generate"),
+    head: pr.head,
+  });
+  assert.equal(x.phase.kind, "stacked");
+  assert.equal(x.pullUrl, pr.url);
+});
+
+test("SK3.5, DR1.3: a resumed stacked task waiting for its restart reads its PR into the top's branch", () => {
+  const { c, hub } = linked();
+  runPass(c, true);
+  hub.command(1, "/avoozl stop generate", "alice");
+  runPass(c, true);
+  hub.command(1, "/avoozl resume generate", "alice");
+  c.only = ["fixtures"];
+  runPass(c, true);
+  assert.ok(c.ledger.read().state.tasks.generate!.attempt!.restart);
+  hub.reads.length = 0;
+  runPass(c, true);
+  assert.deepEqual(
+    hub.reads.filter((r) => r.startsWith(branch("generate"))),
+    [`${branch("generate")} into ${branch("design")}`],
+  );
+});
 
 test("SK3.3-SK3.6: a new stacked PR gets one stacks call and row stacked, and the gate passes it", () => {
   const { c, hub, design, pr } = linked();

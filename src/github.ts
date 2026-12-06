@@ -636,9 +636,18 @@ export class GitHub extends GitHubApi {
       throw e;
     }
   }
-  /** SK1.1: whether GitHub answers the stacks list with 200; a 404 is off. */
+  /**
+   * SK1.1: whether GitHub answers the stacks list with 200. A 404, or any
+   * other refusal, turns stacking off for the run.
+   */
   stacksOn(repo: string) {
-    return this.optional<unknown[]>(`repos/${repo}/stacks`) !== null;
+    try {
+      this.api<unknown[]>(`repos/${repo}/stacks`);
+      return true;
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return false;
+      throw e;
+    }
   }
   /**
    * SK3.4: links PR `number` above PR `below`: a new stack of both when
