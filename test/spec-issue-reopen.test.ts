@@ -74,6 +74,41 @@ test("a spec issue closed with every task done reopens once a new task arrives",
   assert.deepEqual(reopens(runPass(c, true)), ["Reopened spec issue #1"]);
 });
 
+// The pass after a revision adds a task, on an issue closed for `reason`:
+// its reopen actions, its reads of issue #1 and its state edits of it.
+function revisedPass(reason: string) {
+  const { c, hub } = closed();
+  (hub as Forge).tickets[0].state_reason = reason;
+  addTask(c, "approved-2");
+  let reads = 0;
+  const tracking = hub.trackingIssue.bind(hub),
+    api = hub.api.bind(hub);
+  hub.trackingIssue = (repo, marker, known) => (
+    reads++, tracking(repo, marker, known)
+  );
+  hub.api = <T>(endpoint: string, method = "GET", input?: unknown): T => {
+    if (method === "GET" && endpoint.endsWith("/issues/1")) reads++;
+    return api<T>(endpoint, method, input);
+  };
+  hub.issueWrites = [];
+  const r = runPass(c, true);
+  return {
+    reopens: reopens(r),
+    reads,
+    edits: hub.issueWrites.filter((w) => w === "edit #1").length,
+  };
+}
+
+test("the reopen edits the issue the pass already read, with no extra read", () => {
+  const reopened = revisedPass("completed"),
+    kept = revisedPass("not_planned");
+  assert.deepEqual(reopened.reopens, ["Reopened spec issue #1"]);
+  assert.deepEqual(kept.reopens, []);
+  // The reopen is one more state edit and no more reads of the issue.
+  assert.equal(reopened.edits, kept.edits + 1);
+  assert.equal(reopened.reads, kept.reads);
+});
+
 test("a spec issue with every task done stays closed", () => {
   const { c, hub } = closed();
   for (const n of [1, 2]) {
