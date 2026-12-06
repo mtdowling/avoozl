@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
-import { callerTitle, queueRef, scrub } from "../scripts/merge-queue-proof.ts";
+import {
+  callerTitle,
+  plan,
+  queueRef,
+  rules,
+  scrub,
+} from "../scripts/merge-queue-proof.ts";
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
 
@@ -34,6 +40,26 @@ test("a caller's run name gives the run that fired it", () => {
   );
   assert.equal(callerTitle("caller CI pull_request mq-proof/queue"), undefined);
   assert.equal(callerTitle("Add CI"), undefined);
+});
+
+test("a dry run names the repository, the queue rule and the undo", () => {
+  const text = plan("mq-x");
+  assert.match(
+    text,
+    /POST orgs\/nupp-lang\/repos \{"name":"mq-x","private":false/,
+  );
+  assert.match(text, /"grouping_strategy":"ALLGREEN"/);
+  assert.match(text, /"merge_method":"SQUASH"/);
+  assert.match(text, /merge_group:/);
+  assert.ok(text.endsWith("`gh repo delete nupp-lang/mq-x --yes`"));
+  assert.equal(
+    rules(true).rules[1].parameters.strict_required_status_checks_policy,
+    true,
+  );
+  assert.equal(
+    rules(false).rules[1].parameters.strict_required_status_checks_policy,
+    false,
+  );
 });
 
 test("the report drops local paths and tokens", () => {

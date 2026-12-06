@@ -9,6 +9,8 @@
 //
 //   node scripts/merge-queue-proof.ts --name avoozl-mq-proof-1
 //
+// With --dry-run it prints what it would do and calls nothing.
+//
 // The name must be new: the script refuses to run on, or delete, a
 // repository it didn't create. Deleting needs the token's delete_repo
 // scope; when the delete fails, the report gives the undo.
@@ -98,6 +100,79 @@ export function callerTitle(title: string) {
   return m
     ? { workflow: m[1], event: m[2], branch: m[3], sha: m[4] }
     : undefined;
+}
+
+/** The proof's ruleset on the base, with or without strict status checks. */
+export const rules = (strict: boolean) => ({
+  name: "Merge queue proof",
+  target: "branch",
+  enforcement: "active",
+  conditions: { ref_name: { include: ["~DEFAULT_BRANCH"], exclude: [] } },
+  rules: [
+    {
+      type: "merge_queue",
+      parameters: {
+        merge_method: "SQUASH",
+        grouping_strategy: "ALLGREEN",
+        max_entries_to_build: 5,
+        max_entries_to_merge: 5,
+        min_entries_to_merge: 1,
+        min_entries_to_merge_wait_minutes: 0,
+        check_response_timeout_minutes: 10,
+      },
+    },
+    {
+      type: "required_status_checks",
+      parameters: {
+        strict_required_status_checks_policy: strict,
+        do_not_enforce_on_create: false,
+        required_status_checks: [
+          { context: "test", integration_id: ACTIONS },
+          { context: REQUIRED },
+        ],
+      },
+    },
+  ],
+});
+
+/** Every PR the proof opens, by tag; `fail` adds a file that fails CI. */
+export const TAGS = [
+  "queue",
+  "auto",
+  "fail",
+  "push",
+  "dequeue",
+  "one",
+  "two",
+  "strict",
+];
+/** What a run would do, offline: no GitHub call and no Git command. */
+export function plan(name: string) {
+  const repo = `${ORG}/${name}`;
+  return [
+    `Dry run for ${repo}, base \`${BASE}\`. Nothing was created.`,
+    "",
+    `1. POST orgs/${ORG}/repos {"name":"${name}","private":false,"auto_init":true}`,
+    `2. Push .github/workflows/ci.yml, hop.yml and caller.yml to \`${BASE}\`.`,
+    `3. Open one PR per tag from that commit: ${TAGS.join(", ")}; move \`${BASE}\` past them.`,
+    `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false))}`,
+    `5. merge-async on #queue; hold and release ${REQUIRED} on its queued commit.`,
+    "6. enablePullRequestAutoMerge (mergeMethod MERGE) on #auto with its status pending.",
+    "7. merge-async on #fail, whose CI fails.",
+    "8. enqueuePullRequest #push, then push to it; enqueuePullRequest #dequeue, then dequeuePullRequest.",
+    "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
+    "10. Turn on strict status checks; merge-async on behind #strict.",
+    "11. Read merge_group runs and their workflow_run callers.",
+    `12. DELETE repos/${repo}, only when step 1 created it.`,
+    "",
+    "```yaml",
+    CI,
+    HOP,
+    CALLER,
+    "```",
+    "",
+    `Undo for a run that stopped early: \`gh repo delete ${repo} --yes\``,
+  ].join("\n");
 }
 
 const pause = (ms: number) =>
@@ -248,6 +323,13 @@ export function proof(name: string, log = console.error) {
     }
     throw Error(`${what} didn't happen in ${tries * 5} seconds.`);
   };
+  const tryUntil = <T>(what: string, read: () => T | undefined, tries = 60) => {
+    try {
+      return until(what, read, tries);
+    } catch (e) {
+      record(`wait for ${what}`, (e as Error).message);
+    }
+  };
   const graphql = (
     query: string,
     variables: Record<string, unknown>,
@@ -328,8 +410,16 @@ export function proof(name: string, log = console.error) {
   const merged = (n: number, tries = 60) =>
     until(`#${n} to merge`, () => (pr(n).merged ? true : undefined), tries);
   const left = (n: number) =>
-    until(`#${n} to leave the queue`, () =>
-      pr(n).isInMergeQueue ? undefined : true,
+    tryUntil(
+      `#${n} to leave the queue`,
+      () => (pr(n).isInMergeQueue ? undefined : true),
+      24,
+    ) ?? false;
+  const dequeue = (p: Pr) =>
+    mutate(
+      `graphql dequeuePullRequest #${p.number}`,
+      `mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { mergeQueueEntry { position state } } }`,
+      { id: p.id },
     );
   const commit = (path: string, text: string, message: string) => {
     writeFileSync(join(dir, path), text);
@@ -389,37 +479,6 @@ export function proof(name: string, log = console.error) {
         (e) => e.__typename === "RemovedFromMergeQueueEvent",
       )
       .at(-1);
-  const rules = (strict: boolean) => ({
-    name: "Merge queue proof",
-    target: "branch",
-    enforcement: "active",
-    conditions: { ref_name: { include: ["~DEFAULT_BRANCH"], exclude: [] } },
-    rules: [
-      {
-        type: "merge_queue",
-        parameters: {
-          merge_method: "SQUASH",
-          grouping_strategy: "ALLGREEN",
-          max_entries_to_build: 5,
-          max_entries_to_merge: 5,
-          min_entries_to_merge: 1,
-          min_entries_to_merge_wait_minutes: 0,
-          check_response_timeout_minutes: 10,
-        },
-      },
-      {
-        type: "required_status_checks",
-        parameters: {
-          strict_required_status_checks_policy: strict,
-          do_not_enforce_on_create: false,
-          required_status_checks: [
-            { context: "test", integration_id: ACTIONS },
-            { context: REQUIRED },
-          ],
-        },
-      },
-    ],
-  });
   const yes = (ok: boolean, detail: string) =>
     `${ok ? "yes" : "no"}: ${scrub(detail, [dir])}`;
   const short = (sha?: string) => sha?.slice(0, 9) ?? "none";
@@ -466,16 +525,7 @@ export function proof(name: string, log = console.error) {
 
     // Every PR opens from the same base commit, then the base moves, so
     // each is behind.
-    const tags = [
-      "queue",
-      "auto",
-      "fail",
-      "push",
-      "dequeue",
-      "one",
-      "two",
-      "strict",
-    ];
+    const tags = TAGS;
     const p = Object.fromEntries(
       tags.map((t) => [t, open(t, t === "fail")]),
     ) as Record<string, Pr>;
@@ -566,10 +616,14 @@ export function proof(name: string, log = console.error) {
       "20 seconds after auto-merge, status unset",
     );
     status(a.head, "success");
-    const aEntry = entry(a.number);
+    const aEntry = tryUntil(`#${a.number} in the queue`, () =>
+      entries().find((e) => e.pullRequest.number === a.number),
+    );
     showQueue(`after #${a.number}'s status passed`);
-    status(aEntry.headCommit.oid, "success");
-    merged(a.number);
+    if (aEntry) {
+      status(aEntry.headCommit.oid, "success");
+      merged(a.number);
+    }
     const aDone = showPr(a.number, "after its queued commit passed");
     answers.push(
       `- \`enablePullRequestAutoMerge\` on a PR whose checks are pending adds it once they pass, and ignores \`mergeMethod\`: ${yes(
@@ -577,7 +631,7 @@ export function proof(name: string, log = console.error) {
           !waiting.isInMergeQueue &&
           aDone.merged &&
           aDone.mergeCommit?.parents.totalCount === 1,
-        `with the repository's \`allow_auto_merge\` ${settings.allow_auto_merge}, the call answered HTTP ${armed.status} ${summarize(armed.body?.errors ?? armed.body?.data)}; before the status passed #${a.number} was ${waiting.isInMergeQueue ? "in" : "not in"} the queue, then it entered at position ${aEntry.position}, and it merged as ${short(aDone.mergeCommit?.oid)} with ${aDone.mergeCommit?.parents.totalCount} parent although the request named \`MERGE\``,
+        `with the repository's \`allow_auto_merge\` ${settings.allow_auto_merge}, the call answered HTTP ${armed.status} ${summarize(armed.body?.errors ?? armed.body?.data)}; before the status passed #${a.number} was ${waiting.isInMergeQueue ? "in" : "not in"} the queue, then it ${aEntry ? `entered at position ${aEntry.position}` : "never entered"}, and it merged as ${short(aDone.mergeCommit?.oid)} with ${aDone.mergeCommit?.parents.totalCount} parent although the request named \`MERGE\``,
       )}.`,
     );
 
@@ -597,26 +651,27 @@ export function proof(name: string, log = console.error) {
     const newHead = commit("push-more.txt", "more\n", "Push to a queued PR");
     git("push", "--quiet", "origin", pu.branch);
     record(`git push origin ${pu.branch}`, `head ${short(newHead)}`);
-    left(pu.number);
-    const puGone = removal(pu.number);
+    const puLeft = left(pu.number);
+    const puGone = puLeft ? removal(pu.number) : undefined;
     showPr(pu.number, "after the push");
+    // A PR the push left in the queue would hold the entries behind it.
+    if (!puLeft) {
+      dequeue(pu);
+      left(pu.number);
+    }
 
     // Q: dequeuePullRequest removes it.
     const d = p.dequeue;
     enqueue(d);
     entry(d.number);
-    const dq = mutate(
-      `graphql dequeuePullRequest #${d.number}`,
-      `mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { mergeQueueEntry { position state } } }`,
-      { id: d.id },
-    );
+    const dq = dequeue(d);
     left(d.number);
     const dGone = removal(d.number);
     showPr(d.number, "after the dequeue");
     answers.push(
       `- A push to a queued PR removes it: ${yes(
-        !!puGone,
-        `\`enqueuePullRequest\` answered HTTP ${pushed.status}; after the push to ${short(newHead)} #${pu.number} left the queue, and its RemovedFromMergeQueueEvent reason was \`${puGone?.reason}\` (actor ${puGone?.actor?.login ?? "null"})`,
+        puLeft,
+        `\`enqueuePullRequest\` answered HTTP ${pushed.status}; two minutes after the push to ${short(newHead)} #${pu.number} ${puLeft ? "had left" : "was still in"} the queue, and its RemovedFromMergeQueueEvent reason was \`${puGone?.reason}\` (actor ${puGone?.actor?.login ?? "null"})`,
       )}.`,
       `- \`dequeuePullRequest\` removes it: ${yes(
         !dq.body?.errors && !!dGone,
@@ -712,7 +767,8 @@ export function proof(name: string, log = console.error) {
       )
         .map((r) => ({ ...callerTitle(r.display_title), on: r.head_branch }))
         .filter((r) => r.event === "merge_group");
-    until(
+    // A missing caller is an answer, so the wait doesn't stop the run.
+    tryUntil(
       "callers for each merge_group run",
       () =>
         groupRuns().every((r) => r.status === "completed") &&
@@ -782,10 +838,16 @@ export function proof(name: string, log = console.error) {
   let deleted = "";
   if (created) {
     const r = call("DELETE", `repos/${repo}`);
+    // A token without delete_repo answers 403; the run then archives the
+    // repository so nothing more runs there, and the undo deletes it.
+    const archived =
+      r.status === 204
+        ? undefined
+        : call("PATCH", `repos/${repo}`, { archived: true }).status;
     deleted =
       r.status === 204
         ? `Deleted ${repo} (HTTP 204).`
-        : `${repo} was NOT deleted (HTTP ${r.status}). Undo: \`gh repo delete ${repo} --yes\``;
+        : `${repo} was NOT deleted (HTTP ${r.status}); archiving it answered HTTP ${archived}. Undo: \`gh repo delete ${repo} --yes\``;
   }
   const text = scrub(
     [
@@ -819,10 +881,15 @@ if (
   realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
 )
   try {
-    const { values } = parseArgs({ options: { name: { type: "string" } } });
+    const { values } = parseArgs({
+      options: {
+        name: { type: "string" },
+        "dry-run": { type: "boolean", default: false },
+      },
+    });
     if (!values.name || !/^[\w.-]+$/.test(values.name))
       throw Error(`Name the new repository with --name NAME (in ${ORG}).`);
-    console.log(proof(values.name));
+    console.log(values["dry-run"] ? plan(values.name) : proof(values.name));
   } catch (e) {
     console.error((e as Error).message);
     process.exitCode = 1;
