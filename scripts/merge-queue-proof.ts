@@ -447,7 +447,11 @@ export function proof(name: string, log = console.error) {
   const open = (tag: string, fail = false): Pr => {
     const branch = `mq-proof/${id}/${tag}`;
     git("checkout", "--quiet", "-b", branch, start.sha);
-    const head = commit(fail ? "FAIL" : `${tag}.txt`, `${tag}\n`, `Add ${tag}`);
+    const head = commit(
+      fail ? "FAIL" : `${tag}-${id}.txt`,
+      `${tag}\n`,
+      `Add ${tag}`,
+    );
     git("push", "--quiet", "origin", branch);
     const body = must(
       call("POST", `repos/${repo}/pulls`, {
