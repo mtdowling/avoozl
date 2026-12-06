@@ -86,8 +86,8 @@ offers to handle it and return to your question. See the
    author. Have the worker open the PR under its own login if you will
    personally review it.
 4. **Resume where you left off.** The harness runs another pass after a
-   merge or at the reported next check. While the laptop sleeps, claims
-   and PRs stay on GitHub. Reopen the chat with the same GitHub login and
+   merge or at the reported next check. While the laptop sleeps, claim
+   refs in the tracker and PRs stay on GitHub. Reopen the chat with the same GitHub login and
    session ID. It can reconnect to the existing work and report what
    needs attention.
 

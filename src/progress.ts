@@ -1,5 +1,9 @@
-import { type GitHub, GitHubHttpError } from "./github.ts";
-import { updateCandidate, type UpdateCandidate } from "./branch-updates.ts";
+import { type GitHub, GitHubHttpError, type QueueRule } from "./github.ts";
+import {
+  queueMismatch,
+  updateCandidate,
+  type UpdateCandidate,
+} from "./branch-updates.ts";
 import { eligible } from "./integration.ts";
 import type { Destination } from "./policy.ts";
 import type { Journal } from "./state.ts";
@@ -232,12 +236,14 @@ export function progressPR(
   return { state: "review", url: p.html_url };
 }
 // How the progress PR lands. `ahead` is the PR its line waits for (BU8),
-// and `cover` says whether the base's rules cover the destination (BU6.2).
+// `cover` says whether the base's rules cover the destination (BU6.2), and
+// `queue` reads the base's merge queue rule (MQ1.1).
 interface Land {
   dest: Destination;
   auto: boolean;
   ahead?: string;
   cover?: () => boolean;
+  queue?: () => QueueRule | undefined;
   workflow?: boolean;
   onUpdateCandidate?: (candidate: UpdateCandidate) => void;
 }
@@ -248,7 +254,7 @@ function landProgress(
   repo: string,
   progress: NonNullable<Journal["progress"]>,
   number: number,
-  { dest, auto, ahead, cover, workflow, onUpdateCandidate }: Land,
+  { dest, auto, ahead, cover, queue, workflow, onUpdateCandidate }: Land,
   write: boolean,
   save: () => void,
 ): {
@@ -287,9 +293,23 @@ function landProgress(
     delete progress.armed;
     save();
   };
+  // MQ1.3, BU7: a queue rule Avoozl can't land through holds the PR. It
+  // gets no update or merge, and loses auto-merge so GitHub won't queue it.
+  // MQ1.1: the rule is read only with the rules read a landing makes, or
+  // to decide an update.
+  const refused = () => {
+    const q = queue?.();
+    return q && queueMismatch(q, dest);
+  };
+  const policy = (why: string) => {
+    disarm();
+    return at("policy", why);
+  };
   // BU6, GP7.2: auto-merge pinned to the head, which stays on through
   // GitHub's update of the branch.
   const arm = (wait: string, on: string) => {
+    const why = refused();
+    if (why) return policy(why);
     if (progress.armed && (progress.armed === pull.head || pull.autoMerge)) {
       if (write && progress.armed !== pull.head) {
         progress.armed = pull.head;
@@ -320,7 +340,12 @@ function landProgress(
     disarm();
     return at("conflict");
   }
-  if (pull.behind) {
+  // MQ2.1: the queue tests the head on a queue base, so it takes no update.
+  const queued = pull.behind && queue?.();
+  if (queued) {
+    const why = queueMismatch(queued, dest);
+    if (why) return policy(why);
+  } else if (pull.behind) {
     if (!lands || pull.draft) disarm();
     if (workflow)
       return at(
@@ -344,6 +369,12 @@ function landProgress(
     }
     return at("base-update");
   }
+  // MQ2.1: with no update, only GitHub's answer on a clean merge is awaited.
+  if (queued && pull.mergeable === null)
+    return at(
+      "base-update",
+      `Waiting for GitHub to say whether ${dest.base} merges cleanly into ${pull.url}.`,
+    );
   if (pull.missing.length) {
     // BU6: GitHub merges the up-to-date head once its checks pass.
     if (!lands || pull.draft || !pull.reviewed || !cover?.()) {
@@ -366,6 +397,8 @@ function landProgress(
       "configuration",
       "Enable strict, enforced checks before automatic merge.",
     );
+  const why = refused();
+  if (why) return policy(why);
   if (progress.armed === pull.head && pull.autoMerge) return at("landing");
   // GP7.2: where the rules require the gate, GitHub merges the head once it
   // is green. shortcut: GitHub refuses auto-merge on a PR it could merge now,

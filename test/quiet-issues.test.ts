@@ -285,12 +285,11 @@ test("IS11.4: a state comment never takes a task past one it can't take", () => 
   for (const p of now) assert.ok(p.n.body.length <= stateLimit);
 });
 
-test("IS11.1, IS11.2: docs/github-workflow.md shows the claim text and the landed short form", () => {
+test("IS11.2: docs/github-workflow.md shows the landed short form", () => {
   const doc = readFileSync(
     fileURLToPath(new URL("../docs/github-workflow.md", import.meta.url)),
     "utf8",
   );
-  assert.ok(doc.includes("Claimed `union-fixtures` by `alice`, generation 3."));
   assert.doesNotMatch(doc, /Claimed `[^`]+` by @/);
   assert.match(doc, /^- `union-design`: phase `done`, landed [\da-f]{9}$/m);
   assert.match(doc, /A landed task keeps a short state/);
