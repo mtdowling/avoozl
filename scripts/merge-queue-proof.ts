@@ -544,6 +544,27 @@ export function proof(name: string, log = console.error, jump = false) {
     return e ? `position ${e.position} (jump ${e.jump})` : "not in the queue";
   };
   const answer = (a: Answer) => summarize(a.body?.errors ?? a.body?.data);
+  /**
+   * Seconds from `since` until PR `n` shows ahead of the position its jump
+   * first answered, read every 2 seconds for up to 3 minutes.
+   */
+  const moves = (n: number, jumped: Answer | number, since: number) => {
+    const from =
+      typeof jumped === "number"
+        ? jumped
+        : jumped.body?.data?.enqueuePullRequest?.mergeQueueEntry?.position;
+    for (let i = 0; i < 90 && from; i++) {
+      const e = at(entries(), n);
+      if (e && e.position < from)
+        return { from, seconds: Math.round((Date.now() - since) / 1000) };
+      pause(2000);
+    }
+    return { from, seconds: undefined };
+  };
+  const took = (m: ReturnType<typeof moves>) =>
+    m.seconds === undefined
+      ? `didn't move ahead of position ${m.from} in 180 seconds`
+      : `moved ahead of position ${m.from} after ${m.seconds} seconds`;
 
   /** MQ17.1: three PRs wait in the queue while others jump ahead of them. */
   const jumps = (
@@ -573,13 +594,21 @@ export function proof(name: string, log = console.error, jump = false) {
       `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt } } } }`,
       { id: three.id },
     );
+    pause(20000);
+    const armed = showPr(
+      three.number,
+      "20 seconds after auto-merge, status unset",
+    );
+    status(three.head, "success");
     entry(three.number);
+    const entered = showPr(three.number, "in the queue through auto-merge");
     // No step passes REQUIRED on a queued commit until the end, so the
     // three entries wait while the jumps run.
     const before = showQueue("with three PRs waiting");
 
     // Q: where a jump puts a PR not in the queue, and what rebuilds.
     const jumped = enqueue(j, j.head, true);
+    const jMoved = moves(j.number, jumped, Date.now());
     const settled =
       tryUntil(
         "every entry to rebuild after the jump",
@@ -633,12 +662,7 @@ export function proof(name: string, log = console.error, jump = false) {
     const out = showPr(three.number, "right after the dequeue");
     const sent = Date.now();
     const rejump = enqueue(three, three.head, true);
-    let shown: number | undefined;
-    for (let i = 0; i < 90 && shown === undefined; i++) {
-      if (at(entries(), three.number)?.position === 1)
-        shown = Math.round((Date.now() - sent) / 1000);
-      else pause(2000);
-    }
+    const shown = moves(three.number, rejump, sent);
     const afterRejump = showQueue(
       `after the dequeue and jump of #${three.number}`,
     );
@@ -682,7 +706,35 @@ export function proof(name: string, log = console.error, jump = false) {
       `GET repos/${repo}/issues/${t.number}/comments (the Jump workflow's answers)`,
       said ? `${said.user.login}: ${said.body}` : "no comment",
     );
+    const tMoved = moves(
+      t.number,
+      Number(/"position":(d+)/.exec(said?.body ?? "")?.[1] ?? 0),
+      Date.now(),
+    );
     const afterToken = showQueue("after the GITHUB_TOKEN jump");
+    // An event a GITHUB_TOKEN causes starts no workflow, so its entry may
+    // get no CI and hold every entry behind it until the timeout.
+    const tSha = tryUntil(
+      `#${t.number}'s queued commit`,
+      () => at(entries(), t.number)?.headCommit?.oid,
+      24,
+    );
+    const tRuns = tSha
+      ? (tryUntil(
+          `merge_group runs on #${t.number}'s queued commit`,
+          () => {
+            const r = groupRuns().filter((r) => r.head_sha === tSha);
+            return r.length ? r : undefined;
+          },
+          24,
+        ) ?? [])
+      : [];
+    record(
+      `GET repos/${repo}/actions/runs?event=merge_group (on #${t.number}'s queued commit ${short(tSha)})`,
+      tRuns.map((r) => `${r.name} ${r.status}/${r.conclusion}`).join("\n") ||
+        "no run",
+    );
+    if (at(entries(), t.number) && !tRuns.length) dequeue(t);
 
     // Let the queue land, so the base's log shows the order.
     const passed = new Set<string>();
@@ -697,18 +749,18 @@ export function proof(name: string, log = console.error, jump = false) {
           }
         return all.length ? undefined : true;
       },
-      120,
+      360,
     );
     for (const x of [one, two, three, j, t]) showPr(x.number, "at the end");
 
     const jumpEntry = at(afterJump, j.number);
     answers.push(
-      `- Where \`enqueuePullRequest\` with \`jump\` puts a PR not in the queue, and which entries get a new \`headCommit\` and \`merge_group\` run: #${j.number} answered ${answer(jumped)} and showed at ${where(afterJump, j.number)} ahead of #${one.number}, #${two.number} and #${three.number}. ${moved.length} of ${before.length} waiting entries got a new \`headCommit\` (${moved.map((n) => `#${n}`).join(", ") || "none"}): ${fresh.map((f) => `#${f.n} ${short(f.sha)} ran ${ran(f.sha)}`).join("; ") || "no new commit"}. ${jumpEntry?.headCommit ? `#${j.number}'s queued commit ${short(jumpEntry.headCommit.oid)} has parent ${short(jumpEntry.headCommit.parents.nodes[0]?.oid)}.` : ""}`,
+      `- Where \`enqueuePullRequest\` with \`jump\` puts a PR not in the queue, and which entries get a new \`headCommit\` and \`merge_group\` run: #${j.number} answered ${answer(jumped)}, ${took(jMoved)}, and showed at ${where(afterJump, j.number)} ahead of #${one.number}, #${two.number} and #${three.number}. ${moved.length} of ${before.length} waiting entries got a new \`headCommit\` (${moved.map((n) => `#${n}`).join(", ") || "none"}): ${fresh.map((f) => `#${f.n} ${short(f.sha)} ran ${ran(f.sha)}`).join("; ") || "no new commit"}. ${jumpEntry?.headCommit ? `#${j.number}'s queued commit ${short(jumpEntry.headCommit.oid)} has parent ${short(jumpEntry.headCommit.parents.nodes[0]?.oid)}.` : ""}`,
       `- GitHub's answer to \`jump\` for a PR already in the queue: ${answer(already)} (HTTP ${already.status}); #${two.number} stayed at ${where(entries(), two.number)}.`,
-      `- Where \`dequeuePullRequest\` and then \`enqueuePullRequest\` with \`jump\` put a queued PR, how long the new position takes to show, and whether auto-merge is still on after the dequeue: the dequeue answered ${answer(dq)}; right after it #${three.number} was ${out.isInMergeQueue ? "still in" : "out of"} the queue with auto-merge ${out.autoMergeRequest ? `still on (enabled ${out.autoMergeRequest.enabledAt})` : "off"}. The jump answered ${answer(rejump)}, and #${three.number} ${shown === undefined ? "never showed at position 1 in 180 seconds" : `showed at position 1 after ${shown} seconds`}; it then read ${where(afterRejump, three.number)}, auto-merge ${back.autoMergeRequest ? "on" : "off"}.`,
+      `- Where \`dequeuePullRequest\` and then \`enqueuePullRequest\` with \`jump\` put a queued PR, how long the new position takes to show, and whether auto-merge is still on after the dequeue: before the dequeue, auto-merge with the status pending left #${three.number} ${armed.isInMergeQueue ? "in" : "out of"} the queue with auto-merge ${armed.autoMergeRequest ? "on" : "off"}, and once it entered auto-merge read ${entered.autoMergeRequest ? "on" : "off"}. The dequeue answered ${answer(dq)}; right after it #${three.number} was ${out.isInMergeQueue ? "still in" : "out of"} the queue with auto-merge ${out.autoMergeRequest ? `still on (enabled ${out.autoMergeRequest.enabledAt})` : "off"}. The jump answered ${answer(rejump)}, and #${three.number} ${took(shown)}; it then read ${where(afterRejump, three.number)}, auto-merge ${back.autoMergeRequest ? "on" : "off"}.`,
       `- What \`MergeQueueEntry.jump\` reads after each jump: after #${j.number}'s jump, ${afterJump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after #${three.number}'s, ${afterRejump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after the GITHUB_TOKEN's, ${afterToken.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ") || "no entries"}.`,
       `- GitHub's answer to \`jump\` with an \`expectedHeadOid\` that isn't the head: ${answer(wrong)} (HTTP ${wrong.status}); #${w.number} ${wState.isInMergeQueue ? "entered" : "stayed out of"} the queue.`,
-      `- GitHub's answer to \`jump\` from the \`GITHUB_TOKEN\` of a workflow in that repository, and the \`viewerPermission\` it reads: ${said ? scrub(said.body.replace(/\s+/g, " "), [dir]) : "the workflow left no comment"}; #${t.number} then read ${where(afterToken, t.number)}. The script's own login reads \`viewerPermission\` ${viewer}.`,
+      `- GitHub's answer to \`jump\` from the \`GITHUB_TOKEN\` of a workflow in that repository, and the \`viewerPermission\` it reads: ${said ? scrub(said.body.replace(/\s+/g, " "), [dir]) : "the workflow left no comment"}; #${t.number} ${took(tMoved)} from when the comment showed, then read ${where(afterToken, t.number)}. Its queued commit ${short(tSha)} got ${tRuns.length ? tRuns.map((r) => r.name).join(" and ") : "no `merge_group` run in 2 minutes, so the run dequeued it to let the queue land"}. The script's own login reads \`viewerPermission\` ${viewer}.`,
     );
   };
 
@@ -795,7 +847,7 @@ export function proof(name: string, log = console.error, jump = false) {
     for (const t of tags) {
       const result = ci(p[t].head);
       record(`check run test on #${p[t].number} ${short(p[t].head)}`, result);
-      if (t !== "auto") status(p[t].head, "success");
+      if (t !== "auto" && t !== "third") status(p[t].head, "success");
     }
 
     if (jump) jumps(p, settings);
