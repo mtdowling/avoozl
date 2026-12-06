@@ -540,16 +540,18 @@ check or approval was missing at merge time. The receipt keeps the checks
 and reviews the PR did get, names the merger in `acceptedBy` and lists
 what was missing in `unmet`, as check names or `reviews`, `changes` and
 `base`. The row reads, for example, "Accepted owner's merge without
-`required-ci`, `reviews`." A bot's merge, such as a merge queue's, is
-held to the full rules. With
+`required-ci`, `reviews`." A bot's merge is held to the full rules. A
+merge queue's merge counts as the merge of the person who added the PR,
+as [Verify a queue landing](#verify-a-queue-landing) describes. With
 `auto`, the owning laptop session can pass `--land TASK` or `--land '*'`.
 An external runner follows the destination policy. Avoozl rechecks the head
 and claim generation and requests an immediate GitHub PR merge pinned to
 the head SHA. The destination must enforce up-to-date required checks for
 automatic landing. Configure classic strict checks enforced for admins, or
-a strict required-check ruleset without bypass actors. A later pass
-verifies the landed commit. When the base moves, a pass brings the PR up
-to date as described in
+a strict required-check ruleset without bypass actors, or a merge queue as
+[Land through a merge queue](#land-through-a-merge-queue) describes. A
+later pass verifies the landed commit. When the base moves, a pass brings
+the PR up to date as described in
 [Update a PR behind its base](#update-a-pr-behind-its-base).
 
 When the base's strict rules require `avoozl/gate` from the App that the
@@ -682,7 +684,8 @@ A pass updates one behind PR for each base at a time, the first in landing
 order. The others show `queued`, naming the PR ahead, until that PR lands
 or drops out. A PR holds its base while its update is under way and while
 it waits only on checks or its merge, so CI reruns only on the PR that
-lands next.
+lands next. A base with a merge queue gets none of these updates, as
+[Land through a merge queue](#land-through-a-merge-queue) describes.
 
 A person's merge accepts a head that misses the base, so a pass leaves some
 behind PRs as they are. On a `landing: human` destination with
@@ -741,6 +744,132 @@ A pass shows a `conflict` row and sends a notice in these cases.
 The row names the PR, its head, the base head and the paths, and asks the
 owner to choose a resolution or push a new head. No pass sends another
 round for that PR until its head or the base head changes.
+
+## Land through a merge queue
+
+When the destination base requires GitHub's merge queue, no pass updates a
+behind PR. GitHub tests each queued PR on top of the base and the PRs ahead
+of it, and the gate checks each queued commit, so the commit GitHub tests
+is the commit that lands.
+
+```text
+main requires a merge queue (squash, all green)
+  PR #41 green on its head -> enters the queue -> queued commit G1 = main + #41
+  PR #42 green on its head -> enters the queue -> queued commit G2 = G1 + #42
+  CI and avoozl/gate pass on G1 and G2 -> GitHub moves main to G2
+  -> #41 and #42 verify from their merge commits, in one round
+```
+
+### When a base is a queue base
+
+A base is a queue base when the rules a pass already reads from `GET
+repos/{repo}/rules/branches/{base}` include a `merge_queue` rule. No
+setting turns this on, and it costs no extra read. Avoozl lands through
+the queue only when the rule's `grouping_strategy` is `ALLGREEN` and its
+`merge_method` matches the destination's `method`. Otherwise the task's
+row is `policy`, naming the rule and the setting that differs, and the
+pass doesn't update, merge or queue the PR.
+[Use a merge queue](gate-setup.md#use-a-merge-queue) lists the rules to
+set.
+
+GitHub offers merge queues only in public repositories owned by an
+organization and in private ones under GitHub Enterprise Cloud. A
+repository owned by a user, such as `mtdowling/avoozl`, has no queue base,
+and GitHub refuses a `merge_queue` rule there with HTTP 422. Its PRs land
+as [Update a PR behind its base](#update-a-pr-behind-its-base) describes.
+
+On a queue base, no pass updates a task, progress or spec PR because it is
+behind, and no PR into it shows `queued`. The gate's planned branch
+updates name none of them either. A PR whose branch doesn't merge cleanly
+with the base still gets a conflict round.
+
+### Add a PR to the queue
+
+A PR enters the queue only from a head whose required checks, lenses and
+reviews pass, as for any landing. On an `auto` destination, a pass adds
+it in one of two ways.
+
+- When the base's rules require `avoozl/gate` from the App, the
+  `merge_queue` rule meets the rules above, and the ruleset that holds it
+  has no bypass actors, the pass turns on auto-merge pinned to the head,
+  whether or not the head holds its base. GitHub adds the PR once its
+  required checks, including `avoozl/gate`, pass on that head. Auto-merge
+  needs the repository's **Allow auto-merge** setting. Without it, GitHub
+  answers "Auto merge is not allowed for this repository", and the pass
+  adds the PR the second way.
+- Otherwise the pass adds the PR once its row is `landing`, with `PUT
+  repos/{repo}/pulls/{number}/merge-async`, `merge_action` `merge_queue`
+  and `sha` set to the head it checked. GitHub answers with a request ID,
+  and the next pass reads the request's result. `enqueued` means the PR is
+  in the queue, not that it landed. `failed` puts GitHub's message on the
+  row, for example `Required status check "test" is failing.`
+
+A pass never asks to jump the queue and makes at most one queue request
+for each head. With `landing: human`, no pass adds a PR. A person's
+**Merge when ready** adds it.
+
+While a PR is in the queue, its row is `merge-queue`, naming its position
+and the entry's state: `QUEUED`, `AWAITING_CHECKS`, `MERGEABLE`,
+`UNMERGEABLE` or `LOCKED`. The gate treats that row as one that lands, so
+`avoozl/gate` stays green on the head.
+
+GitHub builds each entry on the branch
+`gh-readonly-queue/{base}/pr-{number}-{sha}`, which holds the latest base,
+the PRs ahead of it and this PR. The SHA in its name is the commit the
+entry was built on, and the branch points at the queued commit. CI runs
+there on `merge_group`. The gate posts `avoozl/gate` on each queued commit:
+`success` when the entry's PR still lands on the head it entered with, and
+`failure` when it doesn't. An entry GitHub hasn't built yet is `QUEUED`
+with no queued commit, and it gets a status on a later gate run.
+
+Lenses and reviews stay on the PR head. A lens reviews the PR's own diff,
+and a queued commit holds other PRs' changes too, so no lens runs there.
+The gate carries the head's lenses and reviews to the queued commit.
+
+A stacked PR enters the queue with every PR below it, in order, and
+GitHub removes every PR above one it removes.
+
+### Take a PR out of the queue
+
+GitHub refuses a push to a queued PR's branch with `GH006`, "Branches that
+are queued for merging cannot be updated." So a writing pass that controls
+the attempt removes a queued PR with the GraphQL `dequeuePullRequest`
+mutation before it starts any round that pushes. It does so wherever it
+would turn auto-merge off on another base: a stop, a paused spec, a
+review-cap hold, a held prerequisite, a steering round, a repair round, a
+conflict, or a policy or rules change. GitHub records the removal's reason
+as `manual`. A PR still waiting to enter gets its auto-merge turned off
+instead.
+
+A pass makes no call for a PR that already left the queue, merged or
+closed, and dequeues each head at most once. The new head the round
+pushes needs its own lenses and reviews before it enters again.
+
+When GitHub removes a PR itself, for example after a failed check or a
+timeout, the next pass shows the reason from the PR's newest
+`RemovedFromMergeQueueEvent` on the row. No pass adds that PR again for
+the same head and base head.
+
+### Verify a queue landing
+
+GitHub merges a passing entry into the base, so the PR's merge commit is
+the queued commit CI and the gate tested. When two PRs merge in one group,
+each merge commit is that PR's own queued commit, the second on top of the
+first, and each PR gets its own landing.
+
+A PR the queue merged has a verified landing when all of these hold.
+
+- Its merge commit is on the base.
+- Its head at merge is the head the pass recorded when it added the PR.
+- Every required check of the destination, and `avoozl/gate` where the
+  base requires it, passed on the merge commit or on the queued commit it
+  came from.
+
+The head doesn't need to hold its base, for any `method`, since the queue
+tested it on top of the base. The landing receipt names the merge commit
+and the queued commit. On `landing: human`, the person who added the PR to
+the queue, read from its newest `AddedToMergeQueueEvent`, counts as the
+person who merged it.
 
 ## Start a task early
 
@@ -1255,7 +1384,8 @@ issue as blockers appear or clear.
   30 minutes or three sweeps, whichever is longer.
 - For `checks`, inspect CI on the named head. For `base-update`, check
   that GitHub accepted the update the row names. `queued` names the PR
-  ahead in line and needs nothing. A pass alerts after 30
+  ahead in line and needs nothing. `merge-queue` names the PR's position
+  and entry state in GitHub's merge queue. A pass alerts after 30
   minutes plus one sweep in the same phase or continuously observed across
   checks, base updates, repairs and landing on a PR. A new head keeps that elapsed time. An
   observed human gate or explicit pause ends the continuous wait.
