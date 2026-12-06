@@ -417,8 +417,8 @@ test("IF4.1-IF4.6: after the waiting tasks land and the run ended, the held clai
   assert.equal(f.dispatched.length, 1);
 });
 
-test("DR1.2: a pass that selects another task doesn't update a held PR whose hold ended", () => {
-  const f = held("remote");
+// The hold ends with the run's turn, and the held PR falls behind main.
+function endBehind(f: ReturnType<typeof held>) {
   f.land();
   f.end();
   Object.assign(f.pr, {
@@ -429,6 +429,24 @@ test("DR1.2: a pass that selects another task doesn't update a held PR whose hol
   });
   const updates: number[] = [];
   f.hub.updateBranch = (_repo, number) => void updates.push(number);
+  return updates;
+}
+
+test("MQ2.1: a held PR into a queue base gives way to the next claim with no update", () => {
+  const f = held("remote");
+  f.hub.queues.set("main", {
+    merge_method: f.c.policy.repositories.sdk.method.toUpperCase(),
+    grouping_strategy: "ALLGREEN",
+  });
+  const updates = endBehind(f);
+  runPass(f.c, true);
+  assert.deepEqual(updates, []);
+  assert.equal(f.released().length, 1);
+});
+
+test("DR1.2: a pass that selects another task doesn't update a held PR whose hold ended", () => {
+  const f = held("remote"),
+    updates = endBehind(f);
   const row = f.fixtures(runPass({ ...f.c, only: ["cache-build"] }, true));
   assert.equal(row.phase.kind, "prerequisites");
   assert.equal(
