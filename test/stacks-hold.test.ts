@@ -6,7 +6,10 @@ import { policy } from "../src/policy.ts";
 import { Evaluation } from "../src/gate.ts";
 import { GitHub, type PullFact } from "../src/github.ts";
 import type { StopReason } from "../src/host.ts";
-import type { StackPlan } from "../src/stack-rebase.ts";
+import { run, type StackPlan } from "../src/stack-rebase.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Ledger } from "../src/state.ts";
 import { branch, setup, slug } from "./epic-fixtures.ts";
 import { gate } from "./gate-fixtures.ts";
@@ -292,8 +295,8 @@ test("SK6.3: a reopened task below holds the task above", () => {
 });
 
 /** design's PR #12 closed unmerged and generate is held, its run ended. */
-function fallen() {
-  const s = stack();
+function fallen(lensed = false) {
+  const s = stack({}, lensed);
   s.design.open = false;
   runPass(s.c, true);
   s.ended.add("generate");
@@ -399,8 +402,9 @@ function rebaser(c: Context) {
   return calls;
 }
 
-test("SK6.5: after the hold, a landed prerequisite moves the PR onto the destination base once", () => {
-  const { c, hub, design } = fallen();
+test("SK6.5: after the hold, a landed prerequisite moves the PR onto the destination base once, and its rebased head gets its review request and lens carry", () => {
+  const s = fallen(true),
+    { c, hub, design } = s;
   // design lands on another PR GitHub merged from its rebuild branch.
   const rebuilt = `${branch("design")}-2`;
   hub.pulls.set(
@@ -482,6 +486,36 @@ test("SK6.5: after the hold, a landed prerequisite moves the PR onto the destina
     "merged-design",
   );
   assert.equal(hub.pullEdits.length, 1);
+  // SK7.4, SK7.7: the rebased head, in no stack, gets alice's review
+  // request and carries the lens approval of the head it replaced.
+  const h2 = "head-generate-rebased";
+  approved(s, "head-generate");
+  hub.compares.set(
+    "head-design...head-generate",
+    diff("h1", "@@ -1 +1 @@\n-a\n+b"),
+  );
+  hub.compares.set(`merged-design...${h2}`, diff("h2", "@@ -4 +4 @@\n-a\n+b"));
+  hub.pullCommits.set(13, [h2]);
+  hub.forcePushes.set(13, { before: "head-generate", after: h2 });
+  Object.assign(generate, {
+    head: h2,
+    behind: false,
+    incorporated: true,
+    missing: [lens],
+    stale: [{ login: "alice", head: "head-generate" }],
+  });
+  const r2 = runPass(c, true);
+  assert.deepEqual(hub.pullEdits.slice(1), [
+    `POST repos/${slug}/pulls/13/requested_reviewers {"reviewers":["alice"]}`,
+  ]);
+  assert.equal(
+    hub.statuses.get(h2)?.find((x) => x.context === lens)?.state,
+    "success",
+  );
+  assert.deepEqual(
+    r2.reviews.filter((x) => x.task === "generate"),
+    [],
+  );
 });
 
 test("SK7.1: stop and steer on the stacked task act on its own PR, and a stop on a task below doesn't stop it", () => {
@@ -573,9 +607,48 @@ const diff = (sha: string, patch: string) => ({
   commits: [{ sha: `${sha}-own`, parents: [{ sha: "p" }] }],
   files: [{ filename: "a.ts", status: "modified", changes: 2, patch }],
 });
-function rebased(patch: string) {
-  const s = stack({}, true);
-  s.hub.statuses.set("h1", [
+/**
+ * SK4.1-SK4.3: design's branch moved to `b2`, and one stack rebase pushed
+ * generate's `h1`, built on `start`, as `h2`. GitHub then shows `h2` on
+ * `b2` waiting for its lens.
+ */
+function rebaseOnce(
+  s: ReturnType<typeof stack>,
+  { start, h1, b2, h2 }: Record<"start" | "h1" | "b2" | "h2", string>,
+) {
+  const snap = s.c.ledger.read(),
+    state = structuredClone(snap.state);
+  state.tasks.generate!.attempt!.assignment.start = start;
+  s.c.ledger.save(snap, state, s.c.tip);
+  s.cache.baseHead = "base";
+  Object.assign(s.design, { head: b2, baseHead: s.cache.head });
+  Object.assign(s.generate, {
+    head: h1,
+    baseHead: b2,
+    behind: true,
+    incorporated: false,
+  });
+  s.c.stackRebase = (_repo, plan) => ({
+    pushed: plan.branches.flatMap((b) =>
+      b.branch === branch("generate") ? [{ branch: b.branch, head: h2 }] : [],
+    ),
+  });
+  runPass(s.c, true);
+  assert.deepEqual(
+    s.c.ledger.read().state.tasks.generate!.attempt!.rebasedFrom,
+    { head: h1, start },
+  );
+  s.hub.pullCommits.set(13, [h2]);
+  s.hub.forcePushes.set(13, { before: h1, after: h2 });
+  Object.assign(s.generate, {
+    head: h2,
+    behind: false,
+    incorporated: true,
+    missing: [lens],
+  });
+}
+const approved = (s: ReturnType<typeof stack>, head: string) =>
+  s.hub.statuses.set(head, [
     {
       context: lens,
       state: "success",
@@ -584,11 +657,12 @@ function rebased(patch: string) {
       target_url: reviewUrl,
     } as never,
   ]);
-  s.hub.pullCommits.set(13, ["h2"]);
-  s.hub.forcePushes.set(13, { before: "h1", after: "h2" });
-  s.hub.compares.set("b2...h1", diff("h1", "@@ -1 +1 @@\n-a\n+b"));
+function rebased(patch: string) {
+  const s = stack({}, true);
+  approved(s, "h1");
+  s.hub.compares.set("b1...h1", diff("h1", "@@ -1 +1 @@\n-a\n+b"));
   s.hub.compares.set("b2...h2", diff("h2", patch));
-  Object.assign(s.generate, { head: "h2", baseHead: "b2", missing: [lens] });
+  rebaseOnce(s, { start: "b1", h1: "h1", b2: "b2", h2: "h2" });
   return s;
 }
 
@@ -609,6 +683,95 @@ test("SK7.4: a rebase that leaves the PR's own diff unchanged carries its lens s
   const quiet = rebased("@@ -3 +3 @@\n-a\n+b");
   runPass(quiet.c, false);
   assert.equal(quiet.hub.statuses.get("h2"), undefined);
+});
+
+/**
+ * GitHub's three-dot compare of `base...head` in local repository `dir`:
+ * the commits and per-file patches from their merge base to `head`.
+ */
+function gitCompare(dir: string, base: string, head: string) {
+  const git = (...args: string[]) => {
+      const r = run("git", args, dir, gitEnv);
+      if (r.status) throw Error(`git ${args.join(" ")}: ${r.output}`);
+      return r.output;
+    },
+    from = git("merge-base", base, head),
+    commits = git("rev-list", "--reverse", "--parents", `${from}..${head}`)
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => {
+        const [sha, ...parents] = l.split(" ");
+        return { sha, parents: parents.map((p) => ({ sha: p })) };
+      }),
+    files = git("diff", "--name-only", from, head)
+      .split("\n")
+      .filter(Boolean)
+      .map((filename) => {
+        const patch = git("diff", "--no-color", from, head, "--", filename);
+        return {
+          filename,
+          status: "modified",
+          changes: 2,
+          patch: patch.slice(patch.indexOf("\n@@") + 1),
+        };
+      });
+  return { total_commits: commits.length, commits, files };
+}
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+};
+
+test("SK7.4: a lens success carries after the branch below was rebased onto a moved main", (t) => {
+  // main <- design (b) <- generate (h1); main moves, design is rebased to
+  // b2 and generate onto it as h2, with the same own change.
+  const dir = mkdtempSync(join(tmpdir(), "avoozl-carry-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args: string[]) => {
+      const r = run("git", args, dir, gitEnv);
+      if (r.status) throw Error(`git ${args.join(" ")}: ${r.output}`);
+      return r.output;
+    },
+    write = (file: string, text: string, message: string) => {
+      writeFileSync(join(dir, file), text);
+      git("add", file);
+      git("commit", "--quiet", "-m", message);
+      return git("rev-parse", "HEAD");
+    };
+  git("init", "--quiet", "-b", "main");
+  write("f.txt", "one\ntwo\nthree\n", "base");
+  git("checkout", "--quiet", "-b", "design");
+  const b = write("f.txt", "ONE\ntwo\nthree\n", "design");
+  git("checkout", "--quiet", "-b", "generate");
+  const h1 = write("f.txt", "ONE\ntwo\nTHREE\n", "generate");
+  git("checkout", "--quiet", "main");
+  write("g.txt", "more\n", "main moves");
+  git("checkout", "--quiet", "design");
+  git("rebase", "--quiet", "main");
+  const b2 = git("rev-parse", "HEAD");
+  git("checkout", "--quiet", "generate");
+  git("rebase", "--quiet", "--onto", b2, b);
+  const h2 = git("rev-parse", "HEAD");
+  const s = stack({}, true);
+  approved(s, h1);
+  // Every compare the pass could ask for, as GitHub answers it.
+  for (const [x, y] of [
+    [b, h1],
+    [b2, h1],
+    [b2, h2],
+  ])
+    s.hub.compares.set(`${x}...${y}`, gitCompare(dir, x, y));
+  rebaseOnce(s, { start: b, h1, b2, h2 });
+  const r = runPass(s.c, true);
+  assert.deepEqual(
+    r.reviews.filter((x) => x.task === "generate"),
+    [],
+  );
+  const carried = s.hub.statuses.get(h2)?.find((x) => x.context === lens);
+  assert.equal(carried?.state, "success");
 });
 
 test("SK7.3, SK7.4: a rebase that changes the PR's own diff gets a fresh lens review on the stacked PR", () => {

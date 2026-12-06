@@ -1493,11 +1493,12 @@ export class GitHub extends GitHubApi {
       };
   }
   /**
-   * SK7.4: whether `to` holds the change `from` held, each measured against
-   * `base`, with no ancestry or merge condition.
+   * SK7.4: whether head `to[1]` against base `to[0]` holds the change head
+   * `from[1]` held against base `from[0]`, with no ancestry or merge
+   * condition.
    */
-  sameDiff(repo: string, base: string, from: string, to: string) {
-    return this.change(repo, base, from).same(this.change(repo, base, to));
+  sameDiff(repo: string, from: [string, string], to: [string, string]) {
+    return this.change(repo, ...from).same(this.change(repo, ...to));
   }
   /**
    * BU10.2: whether `to` holds exactly the change `from` held, measured

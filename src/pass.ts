@@ -1173,7 +1173,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ...rec.held,
           tasks: [...tasks],
           at: rec.held?.at ?? now,
-          ...(a.stack && observed?.open && observed.base && !rec.held?.pull
+          ...(a.stack && observed?.open && observed.base
             ? { pull: { number: observed.number, base: observed.base } }
             : {}),
         };
@@ -2633,7 +2633,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
       let forced: ReturnType<GitHub["forcePushed"]> | undefined;
       // SK7.7: a writing pass asks each reviewer whose approval of the head
       // the push replaced was dismissed to review again, once per head.
-      const stale = pull?.open && (stacked || pull.stack) ? pull.stale : [];
+      // A PR moved onto the base after a hold was rebased in no stack.
+      const stale =
+        pull?.open && (stacked || pull.stack || attempt.rebasedFrom)
+          ? pull.stale
+          : [];
       if (
         canWrite &&
         chosen &&
@@ -3486,20 +3490,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   : undefined;
               // SK7.4: a stack rebase replaced the head, so the PR's commits
               // no longer hold the head it replaced. Its approval carries when
-              // the change against the branch below is the same.
-              if (!carry && (stacked || pull.stack)) {
+              // that head's change against the start it was built on is the
+              // new head's change against the branch below.
+              const from = attempt.rebasedFrom;
+              if (!carry && from) {
                 forced ??= c.hub.forcePushed(repository, pull.number);
                 const before =
-                  forced?.after === pull.head
-                    ? c.hub.lensVerdict(dest, lens, forced.before)
+                  forced?.after === pull.head && forced.before === from.head
+                    ? c.hub.lensVerdict(dest, lens, from.head)
                     : undefined;
                 if (
                   approves(before) &&
                   c.hub.sameDiff(
                     repository,
-                    pull.baseHead!,
-                    before!.head,
-                    pull.head,
+                    [from.start, from.head],
+                    [pull.baseHead!, pull.head],
                   )
                 )
                   carry = before;
@@ -4299,6 +4304,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         s.members.forEach((m, i) => {
           const pushed = r.pushed.find((p) => p.branch === m.pull.branch);
           if (!pushed) return;
+          // SK7.4: the head the push replaced and the start it was built on,
+          // so its own change is measured against its own base.
+          m.attempt.rebasedFrom = {
+            head: m.pull.head,
+            start: m.attempt.assignment.start,
+          };
           // SK4.8: the head GitHub took for the branch below, which the
           // atomic push set or left as read.
           m.attempt.assignment.start = i
