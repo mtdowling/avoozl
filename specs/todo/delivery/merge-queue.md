@@ -69,7 +69,9 @@ CI runs are waste on a base that has one.
    cover it under MQ4.1, a pass MUST record a landing decision by turning
    on auto-merge pinned to the head, as BU6 does, whether or not the head
    holds its base. GitHub then adds the PR to the queue once its required
-   checks, including `avoozl/gate`, pass on that head.
+   checks, including `avoozl/gate`, pass on that head. Where the
+   repository doesn't allow auto-merge, the pass MUST add the PR as MQ3.2
+   says instead.
 2. Where the landing is automatic and the rules don't cover the
    destination, a pass MUST add the PR only once its row is `landing`,
    with `PUT repos/{repo}/pulls/{number}/merge-async`, `merge_action`
@@ -116,9 +118,10 @@ CI runs are waste on a base that has one.
    lenses and reviews pass, as for any landing. A lens or review on any
    other head MUST NOT count.
 2. A queued commit MUST get `success` from the gate only for the PR head
-   it was built from. A push to a queued PR MUST end that head's
-   landing decision, and the new head MUST pass its own lenses and
-   reviews before it enters the queue again.
+   it was built from. GitHub refuses a push to a queued PR's branch, so a
+   pass MUST take the PR out of the queue before it starts a round that
+   pushes to it, and the new head MUST pass its own lenses and reviews
+   before it enters the queue again.
 3. A lens MUST NOT be a required check on a queue base. The gate carries
    lenses into the queue under MQ4.2.
 
@@ -128,7 +131,8 @@ CI runs are waste on a base that has one.
    the GraphQL `dequeuePullRequest` mutation whenever BU7.1 of the
    base-updates spec would turn its auto-merge off: a stop, a paused spec,
    a review-cap hold, a held prerequisite, a steering round, a repair
-   round, a conflict, a policy or rules change, or a new head.
+   round, a conflict, or a policy or rules change. It MUST do so before
+   the round starts, since GitHub refuses pushes to a queued PR's branch.
 2. A pass MUST turn auto-merge off as BU7 does for a PR that waits to
    enter the queue.
 3. A pass MUST make no call for a PR that already left the queue, merged
@@ -164,7 +168,8 @@ CI runs are waste on a base that has one.
 1. A live check MUST create a throwaway public repository in the
    `nupp-lang` organization, turn on a `merge_queue` rule with squash and
    `ALLGREEN`, require a status, run CI on `pull_request` and
-   `merge_group`, and delete the repository at the end. It MUST record
+   `merge_group`, and archive the repository at the end for the owner to
+   delete. It MUST record
    each command, each answer from GitHub, and whether:
    - a behind PR with passing checks enters the queue, with and without a
      strict status check rule;
@@ -209,9 +214,12 @@ CI runs are waste on a base that has one.
 ### D1 What GitHub's queue does
 
 A merge queue is a branch rule. Once a PR passes its required checks, a
-writer adds it, and GitHub builds a temporary branch under
-`gh-readonly-queue/{base}/` holding the latest base, the PRs ahead of it
-and this PR. GitHub sends a `merge_group` event with type
+writer adds it, and GitHub builds a temporary branch
+`gh-readonly-queue/{base}/pr-{number}-{sha}` holding the latest base, the
+PRs ahead of it and this PR. The SHA in its name is the commit the entry
+was built on, and the branch points at the queued commit, which is the
+entry's `headCommit`. An entry GitHub hasn't built yet is `QUEUED` with
+no `headCommit`. GitHub sends a `merge_group` event with type
 `checks_requested`, waits for the required checks on that commit, and
 merges into the base once they pass. A failed check or a timeout removes
 the PR, and GitHub rebuilds the groups behind it. The queue gives what
@@ -246,9 +254,11 @@ so MQ1.3 asks the destination's `method` to match the rule.
 ### D2 How a PR enters and leaves
 
 There are three ways in. `enablePullRequestAutoMerge` on a queue base is
-**Merge when ready**: GitHub adds the PR once its requirements pass, even
-when the repository turned off auto-merge
+**Merge when ready**: GitHub adds the PR once its requirements pass
 ([merging with a merge queue](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue)).
+The proof found that it still needs the repository's auto-merge setting:
+with it off, the mutation answers "Auto merge is not allowed for this
+repository", so MQ3.1 falls back to MQ3.2 there.
 `enqueuePullRequest` adds it only if it can be added now, with
 `expectedHeadOid` and `jump`. `PUT .../merge-async` with `merge_action`
 `merge_queue` adds it in the background and answers a UUID, and its
@@ -264,7 +274,10 @@ from a `landing` row instead, through `merge-async`, the call the stacks
 spec already uses for stacked PRs. Its `sha` pins the head. `jump`
 rebuilds every group behind it, so Avoozl never sets it.
 
-`dequeuePullRequest` takes the PR's node ID and removes it. The CLI can't
+`dequeuePullRequest` takes the PR's node ID and removes it, and the
+removal's reason reads `manual`. GitHub refuses a push to a queued PR's
+branch with `GH006` until the PR leaves the queue, so a push can't remove
+it, and MQ6.1 dequeues before any round that pushes. The CLI can't
 remove a PR from a queue, so Avoozl uses the mutation. Turning auto-merge
 off stops only a PR that hasn't entered yet. The PR's `isInMergeQueue`
 and `mergeQueueEntry` fields, with the entry's `position` and `state`
@@ -292,7 +305,8 @@ PR still lands under the pass, on the same head, with its lenses, reviews,
 stops, pauses, steers and holds. CI and other required checks run on the
 queued commit itself and GitHub waits for them. The gate checks only the
 entry's own PR, since with `ALLGREEN` the PRs ahead of it have their own
-queued commits. It doesn't wait for CI, so it answers well inside
+queued commits. An entry with no `headCommit` yet gets nothing until a
+later run. It doesn't wait for CI, so it answers well inside
 `check_response_timeout_minutes`.
 
 The App posts the status, and the rule names the App, so a status from
@@ -310,8 +324,9 @@ context would never be posted on a queued commit, and the queue would
 time out, so MQ5.3 keeps lenses out of the rules and MQ1.4 notes one
 that is there. GitHub checks required reviews on the PR, and the gate
 checks Avoozl's own review and sign-off rules through the pass's row.
-MQ9.1 checks that a push to a queued PR removes it. If it doesn't, MQ6.1
-removes it on the new head.
+GitHub refuses a push to a queued PR, so a new head exists only after the
+PR leaves the queue, and it needs its own lenses and reviews to enter
+again.
 
 ### D5 Verify from the merge commit
 
@@ -324,8 +339,10 @@ commit's checks for a head that missed its base. MQ7 adds the gate on
 that commit and the recorded head, and drops the rule that a `merge`
 destination verifies only a head that held its base.
 
-On `landing: human`, a person's **Merge when ready** is their acceptance,
-and the queue's merge may name a bot as the merger. The timeline's
+On `landing: human`, a person's **Merge when ready** is their acceptance.
+In the proof, `mergedBy` named the login that added each PR, through
+`merge-async`, auto-merge and `enqueuePullRequest` alike, and never a bot,
+but every PR there was added by one login. The timeline's
 `AddedToMergeQueueEvent.enqueuer` names the person.
 
 ### D6 Stacks and base updates
@@ -436,9 +453,9 @@ GitHub, a fake host and a compiled plan, as the existing tests do.
             the queue shows `merge-queue` with its position and state.
           - On `landing: human` no pass adds the PR.
         - [ ] `mq-hold` Take a PR out of the queue [MQ5.2, MQ6.1, MQ6.2, MQ6.3, MQ6.4] (§D2, §D4, §D9)
-          - A stop, a paused spec, a review-cap hold, a steering round and
-            a new head each give one dequeue for a queued PR, and a second
-            pass gives none.
+          - A stop, a paused spec, a review-cap hold and a steering round
+            each give one dequeue for a queued PR before any push, and a
+            second pass gives none.
           - A PR waiting to enter gets auto-merge turned off instead.
           - A PR GitHub removed shows the removal reason and isn't added
             again for the same head and base head.
