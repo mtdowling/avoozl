@@ -56,6 +56,8 @@ export interface Pull {
   head: { ref: string; sha: string };
   base: { ref: string };
   user: { login: string };
+  /** SK3.6: the stack GitHub holds the PR in, with the stack's base. */
+  stack?: { base: { ref: string } } | null;
 }
 interface Status {
   context: string;
@@ -65,8 +67,9 @@ interface Status {
 }
 
 /** GP2.2: kinds where the pass would land the head, or a person would. */
-// MQ3.6: a PR in the merge queue lands.
-const ready = new Set(["landing", "human-merge", "merge-queue"]);
+// MQ3.6: a PR in the merge queue lands. SK3.6: a stacked PR that passes on
+// its own merits and holds the head below lands with the PRs below it.
+const ready = new Set(["landing", "human-merge", "merge-queue", "stacked"]);
 /** Kinds that wait on something that moves by itself. */
 const waits = new Set([
   "checks",
@@ -116,6 +119,13 @@ export function destinationOf(p: Policy, repo: string, base: string) {
     (d) => d.repository.toLowerCase() === repo.toLowerCase() && d.base === base,
   );
 }
+/** SK3.6: a PR's destination by its base, or a stacked PR's by its stack's base. */
+export function pullDestination(p: Policy, repo: string, pull: Pull) {
+  return (
+    destinationOf(p, repo, pull.base.ref) ??
+    (pull.stack ? destinationOf(p, repo, pull.stack.base.ref) : undefined)
+  );
+}
 
 /** GP1, GP2, GP3: evaluates PRs in one destination repository. */
 export class Evaluation {
@@ -155,7 +165,7 @@ export class Evaluation {
   private wanted(name: string, specs: string[]) {
     if (specs.some((s) => this.specs.has(s))) return true;
     return this.openPulls().some((p) => {
-      const d = destinationOf(this.g.policy, this.dest, p.base.ref);
+      const d = pullDestination(this.g.policy, this.dest, p);
       return (
         !!d &&
         (p.head.ref.startsWith(progressPrefix(name)) ||
@@ -169,7 +179,7 @@ export class Evaluation {
         // The passes read each task PR's conversation, so read them together.
         this.g.hub.prefetch(
           this.openPulls().flatMap((p) =>
-            destinationOf(this.g.policy, this.dest, p.base.ref)
+            pullDestination(this.g.policy, this.dest, p)
               ? [`repos/${this.dest}/issues/${p.number}/comments`]
               : [],
           ),
@@ -185,7 +195,7 @@ export class Evaluation {
     const { hub, policy } = this.g,
       pull = hub.api<Pull>(`repos/${this.dest}/pulls/${number}`);
     if (pull.state !== "open") return null;
-    const d = destinationOf(policy, this.dest, pull.base.ref);
+    const d = pullDestination(policy, this.dest, pull);
     if (!d) return null;
     const v: Verdict = {
       repo: this.dest,

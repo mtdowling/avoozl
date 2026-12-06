@@ -13,6 +13,8 @@ export const OPEN_PULLS = `query($owner: String!, $name: String!, $after: String
         id number title url body isDraft createdAt mergeable
         autoMergeRequest { enabledAt }
         mergeQueueEntry { position state }
+        stack { number size baseRefName }
+        stackEntry { position }
         headRefName headRefOid headRepository { nameWithOwner }
         baseRefName baseRepository { nameWithOwner }
         author { __typename login }
@@ -60,6 +62,8 @@ export interface PullNode {
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   autoMergeRequest: { enabledAt: string | null } | null;
   mergeQueueEntry: { position: number; state: string } | null;
+  stack?: { number: number; size: number; baseRefName: string } | null;
+  stackEntry?: { position: number } | null;
   headRefName: string;
   headRefOid: string;
   headRepository: { nameWithOwner: string } | null;
@@ -190,6 +194,16 @@ export function restAnswers(
     node_id: n.id,
     auto_merge: n.autoMergeRequest,
     merge_queue_entry: n.mergeQueueEntry,
+    // SK3.4: the PR's stack, as a REST PR read names it.
+    stack:
+      n.stack && n.stackEntry
+        ? {
+            number: n.stack.number,
+            position: n.stackEntry.position,
+            size: n.stack.size,
+            base: { ref: n.stack.baseRefName },
+          }
+        : null,
   }));
   out.push(...pages(`${path}/pulls?state=open`, pulls));
   for (const base of new Set(pulls.map((p) => p.base.ref)))

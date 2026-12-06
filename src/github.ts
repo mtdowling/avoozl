@@ -69,6 +69,24 @@ interface Pull {
   auto_merge?: unknown;
   /** MQ3.6: the PR's merge queue entry, which only the batched read holds. */
   merge_queue_entry?: QueueEntry | null;
+  /** SK3.4: the stack GitHub holds the PR in, if any. */
+  stack?: RestStack | null;
+}
+/** SK2.4, SK3.4: a PR's `stack` field, as a PR read returns it. */
+export interface RestStack {
+  number: number;
+  /** The PR's place in the stack, 1 at the bottom. */
+  position: number;
+  size: number;
+  base: { ref: string };
+}
+/** SK2: the stack a PR is in, from the PR read. */
+export interface PullStack {
+  number: number;
+  position: number;
+  size: number;
+  /** The stack's base branch, which its bottom PR targets. */
+  base: string;
 }
 /** MQ6.4, MQ7.4: the `fields` of a PR's newest timeline event of `type`. */
 const lastEvent = (type: string, item: string, fields: string) =>
@@ -169,6 +187,10 @@ export interface PullFact {
   url: string;
   /** The PR's head branch. */
   branch: string;
+  /** SK2.1: the PR's base branch. */
+  base?: string;
+  /** SK2.4, SK3.4: the stack GitHub holds the PR in, or null for none. */
+  stack?: PullStack | null;
   head: string;
   baseHead?: string;
   checkEvidence?: CheckEvidence[];
@@ -601,6 +623,51 @@ export class GitHub extends GitHubApi {
     }
   }
   /**
+   * SK1.1: whether the base's rules include `non_fast_forward`, from the
+   * same rules read as the queue and gate rules. False when unreadable.
+   */
+  fastForwardOnly(repo: string, base: string) {
+    try {
+      return this.branchRules<{ type: string }>(repo, base).some(
+        (r) => r.type === "non_fast_forward",
+      );
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return false;
+      throw e;
+    }
+  }
+  /**
+   * SK1.1: whether GitHub answers the stacks list with 200. A 404, or any
+   * other refusal, turns stacking off for the run.
+   */
+  stacksOn(repo: string) {
+    try {
+      this.api<unknown[]>(`repos/${repo}/stacks`);
+      return true;
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return false;
+      throw e;
+    }
+  }
+  /**
+   * SK3.4: links PR `number` above PR `below`: a new stack of both when
+   * `below` is in none, else onto `below`'s stack.
+   */
+  linkStack(
+    repo: string,
+    below: { number: number; stack?: PullStack | null },
+    number: number,
+  ) {
+    if (below.stack)
+      this.api(`repos/${repo}/stacks/${below.stack.number}/add`, "POST", {
+        pull_requests: [number],
+      });
+    else
+      this.api(`repos/${repo}/stacks`, "POST", {
+        pull_requests: [below.number, number],
+      });
+  }
+  /**
    * MQ4.2: whether the base has a merge queue whose rules require
    * `avoozl/gate`, from one rules read. False when it can't be read.
    */
@@ -1029,6 +1096,15 @@ export class GitHub extends GitHubApi {
         : {}),
       url: p.html_url,
       branch: p.head.ref,
+      base: p.base.ref,
+      stack: p.stack
+        ? {
+            number: p.stack.number,
+            position: p.stack.position,
+            size: p.stack.size,
+            base: p.stack.base.ref,
+          }
+        : null,
       head,
       baseHead: previous,
       checkEvidence,

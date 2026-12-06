@@ -5,6 +5,8 @@ import { checkPolicy } from "../src/policy-check.ts";
 import { policy } from "../src/policy.ts";
 
 const repo = "example/widget";
+// SK1.1: gh stack is installed on the machine that runs setup.
+const installed = () => true;
 
 /** A repository's merge settings, writers and required checks on `main`. */
 class Repo extends GitHub {
@@ -18,6 +20,8 @@ class Repo extends GitHub {
   classic: string[] | null = null;
   /** Whether `main`'s rules hold a `merge_queue` rule. */
   queue = false;
+  /** SK1.1: whether `main`'s rules block force pushes. */
+  fastForward = true;
   /** Workflow files on `main` by path, and the paths turned off. */
   workflows: Record<string, string> = {};
   disabled = new Set<string>();
@@ -41,6 +45,7 @@ class Repo extends GitHub {
             required_status_checks: this.rules.map((context) => ({ context })),
           },
         },
+        ...(this.fastForward ? [{ type: "non_fast_forward" }] : []),
         ...(this.queue
           ? [{ type: "merge_queue", parameters: { merge_method: "SQUASH" } }]
           : []),
@@ -80,9 +85,48 @@ const tracker = (over: Record<string, unknown> = {}, extra = {}) =>
 
 test("a policy the repository can land and verify has no findings", () => {
   assert.deepEqual(
-    checkPolicy(new Repo(), tracker({ method: "squash" }), "owner"),
+    checkPolicy(new Repo(), tracker({ method: "squash" }), "owner", installed),
     { problems: [], warnings: [], notes: [] },
   );
+});
+
+test("SK1.1: setup notes a squash base without non_fast_forward once, and a missing gh stack once", () => {
+  const hub = new Repo();
+  hub.fastForward = false;
+  // Two policy entries name the same base.
+  const p = policy({
+    specsPath: "specs",
+    specsBranch: "main",
+    repositories: Object.fromEntries(
+      ["self", "again"].map((k) => [
+        k,
+        {
+          repository: repo,
+          base: "main",
+          checks: ["test"],
+          landing: "auto",
+          method: "squash",
+        },
+      ]),
+    ),
+  });
+  let asked = 0;
+  const missing = () => (asked++, false);
+  assert.deepEqual(checkPolicy(hub, p, "owner", missing).notes, [
+    `${repo}:main has no non_fast_forward rule, so its task PRs don't stack. Block force pushes to main in a ruleset to stack them.`,
+    "gh stack isn't installed on this machine, so its passes stack no task PRs. Install it with: gh extension install github/gh-stack",
+  ]);
+  assert.equal(asked, 1);
+  hub.fastForward = true;
+  assert.deepEqual(checkPolicy(hub, p, "owner", installed).notes, []);
+  // A destination that can't stack gets neither note.
+  hub.fastForward = false;
+  for (const over of [{ method: "merge" }, { landing: "human" }])
+    assert.deepEqual(
+      checkPolicy(hub, tracker({ method: "squash", ...over }), "owner", missing)
+        .notes,
+      [],
+    );
 });
 
 test("SK10.1: setup gives no early-start note for a destination that doesn't squash", () => {
@@ -111,7 +155,7 @@ test("a task override's review count is checked against the writers too", () => 
   hub.logins = ["owner", "reviewer"];
   const p = tracker({ reviews: 0 }, { tasks: { design: { reviews: 2 } } });
   assert.match(
-    checkPolicy(hub, p, "owner").problems.join("\n"),
+    checkPolicy(hub, p, "owner", installed).problems.join("\n"),
     /requires 2 approvals from a writer other than owner, .* only reviewer can approve\. Set reviews to 1/,
   );
 });
@@ -132,7 +176,7 @@ test("the runner, not the driver, authors task PRs when the policy names one", (
   const hub = new Repo();
   hub.logins = ["owner", "bot"];
   const p = tracker({}, { runner: "bot", unattended: true });
-  assert.deepEqual(checkPolicy(hub, p, "owner").problems, []);
+  assert.deepEqual(checkPolicy(hub, p, "owner", installed).problems, []);
 });
 
 test("named reviewers count only when they can write and aren't the author", () => {
@@ -211,7 +255,10 @@ test("a task that lands automatically holds a human destination to the full rule
     { landing: "human" },
     { tasks: { build: { landing: "auto" } } },
   );
-  assert.match(checkPolicy(hub, p, "owner").problems[0], /no one else can/);
+  assert.match(
+    checkPolicy(hub, p, "owner", installed).problems[0],
+    /no one else can/,
+  );
 });
 
 // Nupp's compiler.yml names its required job with an expression.
@@ -272,7 +319,7 @@ test("MQ1.4: setup names each workflow that reports a required check of a queue 
     method: "squash",
     checks: ["required-ci", "test (ubuntu-latest)"],
   });
-  const found = checkPolicy(hub, p, "owner");
+  const found = checkPolicy(hub, p, "owner", installed);
   // ci.yml has the trigger; docs.yml reports nothing required; old.yml is off.
   assert.deepEqual(found.notes, [
     unqueued(".github/workflows/compiler.yml", "`required-ci`"),
@@ -285,7 +332,7 @@ test("MQ1.4: setup names each workflow that reports a required check of a queue 
     "  merge_group:\n    types: [checks_requested]\n",
   );
   delete hub.workflows[".github/workflows/lint.yml"];
-  assert.deepEqual(checkPolicy(hub, p, "owner").notes, []);
+  assert.deepEqual(checkPolicy(hub, p, "owner", installed).notes, []);
 });
 
 test("MQ1.4: a base without a merge_queue rule reads no workflows", () => {
@@ -296,6 +343,7 @@ test("MQ1.4: a base without a merge_queue rule reads no workflows", () => {
     hub,
     tracker({ method: "squash", checks: ["required-ci"] }),
     "owner",
+    installed,
   );
   assert.deepEqual(found.notes, []);
   assert.deepEqual(hub.reads, []);
