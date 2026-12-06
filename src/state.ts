@@ -614,12 +614,16 @@ export class Ledger {
             g.tasks.pop()!,
           );
         // IS11.4: a comment with room takes back the next one's first
-        // tasks, so a spec that fits again goes back to fewer comments.
-        for (let next = gs[k + 1]; next?.tasks.length; ) {
-          const id = next.tasks[0];
-          if (body(spec, [...g.tasks, id]).length > stateLimit) break;
-          g.tasks.push(id);
-          next.tasks.shift();
+        // tasks, so a spec that fits again goes back to fewer comments. A
+        // comment it empties passes the turn to the one after it.
+        for (let j = k + 1; j < gs.length; j++) {
+          const next = gs[j];
+          while (
+            next.tasks.length &&
+            body(spec, [...g.tasks, next.tasks[0]]).length <= stateLimit
+          )
+            g.tasks.push(next.tasks.shift()!);
+          if (next.tasks.length) break;
         }
       }
     const path = `repos/${this.repo}/issues`,
