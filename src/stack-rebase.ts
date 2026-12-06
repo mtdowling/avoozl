@@ -50,6 +50,7 @@ export function stacksToRebase(members: StackMember[]): StackPlan[] {
     const whole =
       ms.length === size &&
       ms.every((m, i) => m.pull.stack.position === i + 1) &&
+      ms.every((m) => m.pull.stack.size === size) &&
       // SK4.7: GitHub moves the rest of a stack after its bottom merged.
       ms.every((m, i) => m.pull.base === (i ? ms[i - 1].pull.branch : base)) &&
       // Each PR's base head is the head read below it.

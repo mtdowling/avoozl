@@ -2331,6 +2331,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       let prBranch = a.branch,
         pull = hub.observe(into, prBranch, a.start, attempt.published);
+      // SK4.7, SK4.8: a branch GitHub rebased after the PR below landed, or a
+      // stack conflict round rebased, no longer holds the claim start, so an
+      // unbound PR is found from the head it was rebased onto.
+      const sent = attempt.repair?.sources?.[0],
+        onto =
+          (a.stack && done.get(a.stack.task)?.commit) ||
+          (attempt.rebaseConflict && sent?.kind === "conflict" && sent.base);
+      if (!pull && !attempt.published && onto)
+        pull = hub.observe(into, prBranch, onto);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
       // is the task's PR. observe keeps only PRs that extend this claim's start.
