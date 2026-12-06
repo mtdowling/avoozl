@@ -65,6 +65,18 @@ const belowMoved = (bottom = {}) =>
     { behind: true, incorporated: false, baseHead: "design-next" },
     { head: "design-next", ...bottom },
   );
+/** A stack rebase stopped on generate's branch, and its round went out. */
+function conflictRound() {
+  const fixture = belowMoved();
+  rebaser(fixture.c, () => ({
+    conflict: { branch: branch("generate"), paths: ["src/a.ts"] },
+  }));
+  runPass(fixture.c, true);
+  runPass(fixture.c, true);
+  // The round's push no longer holds generate's claim start.
+  fixture.hub.ahead.add("head-design");
+  return fixture;
+}
 const attemptOf = (c: Context, task: string) =>
   c.ledger.read().state.tasks[task]!.attempt!;
 
@@ -304,13 +316,7 @@ test("SK4.4, SK4.8: a conflict pushes nothing and sends one conflict round to th
 });
 
 test("SK4.8: a rebased head's start is recorded once", () => {
-  const { c, hub, pr } = belowMoved();
-  rebaser(c, () => ({
-    conflict: { branch: branch("generate"), paths: ["src/a.ts"] },
-  }));
-  runPass(c, true);
-  runPass(c, true);
-  hub.ahead.add("head-design");
+  const { c, hub, pr } = conflictRound();
   Object.assign(pr, { head: "generate-fixed", behind: false });
   runPass(c, true);
   assert.ok(!runPass(c, true).actions.some((x) => x.startsWith("Recorded ")));
@@ -455,13 +461,7 @@ test("SK4.4: a conflict on the bottom's branch goes to the bottom's task", () =>
 });
 
 test("SK4.8: a conflict round's head rebased onto another commit keeps the old start, and doesn't verify", () => {
-  const { c, hub, pr } = belowMoved();
-  rebaser(c, () => ({
-    conflict: { branch: branch("generate"), paths: ["src/a.ts"] },
-  }));
-  runPass(c, true);
-  runPass(c, true);
-  hub.ahead.add("head-design");
+  const { c, hub, pr } = conflictRound();
   hub.ahead.add("design-next");
   Object.assign(pr, { head: "generate-elsewhere", incorporated: false });
   runPass(c, true);
