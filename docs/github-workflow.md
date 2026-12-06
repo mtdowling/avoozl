@@ -181,9 +181,11 @@ untick its box in the spec file, as described in
 A writing pass closes the spec issue as completed once every task of its
 spec is verified done. When the spec later has a task with no verified
 landing, because an approved revision added it or an untick reopened one,
-the next writing pass reopens the issue. It reopens at most once per
-approved spec commit, so a person who closes it again at that commit
-keeps it closed. A spec issue closed as not planned stays closed.
+the next writing pass reopens the issue. A revision of a spec it includes
+counts for it too. It reopens at most once per approved spec commit or
+untick commit, whichever is newest, so a person who closes it again at
+that commit keeps it closed. A spec issue closed
+as not planned stays closed.
 
 Every writing pass rewrites the checklist from the approved plan and the
 stored landings, holders and PRs, including on a paused epic. A paused

@@ -3880,7 +3880,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
     for (const [n, i] of specIssues) {
       const members = ordered.filter((t) => authority(t.spec).includes(n)),
         slot = state.specIssues[n],
-        sha = c.approvals[n]!.sha;
+        // A reopen keys on the newest spec commit behind the issue's tasks:
+        // the approval of this spec or of a spec it includes, or the untick
+        // of an open task, which reopens it with no new approval.
+        sha = members
+          .flatMap((t) => {
+            const a = c.approvals[t.spec],
+              u = c.unticked?.[t.id];
+            return [
+              ...(a ? [{ commit: a.sha, at: a.at }] : []),
+              ...(u && !state.tasks[t.id]?.finished ? [u] : []),
+            ];
+          })
+          .reduce((a, u) => (Date.parse(u.at) > Date.parse(a.at) ? u : a), {
+            commit: c.approvals[n]!.sha,
+            at: c.approvals[n]!.at,
+          }).commit;
       if (!active(i) || !members.length) continue;
       if (
         (n !== plan.name || report.done) &&
