@@ -2,7 +2,7 @@ import { branchTemplate, specBranch, taskBranch } from "./adopt.ts";
 import { progressPrefix } from "./progress.ts";
 import { nextBranchUpdates, type UpdateCandidate } from "./branch-updates.ts";
 import { receipts, type ThreadComment } from "./commands.ts";
-import type { GitHub } from "./github.ts";
+import type { GitHub, QueueEntry } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
 import type { Destination, Policy } from "./policy.ts";
 import type { Journal } from "./state.ts";
@@ -32,6 +32,8 @@ export interface Verdict {
    * `none` for a PR no task holds.
    */
   pass: string;
+  /** MQ4.2: the queued commit the status goes on, for a queue entry. */
+  commit?: string;
 }
 export interface Gate {
   hub: GitHub;
@@ -103,6 +105,7 @@ export const statusFields = (v: Verdict) => ({
   repository: v.repo,
   pr: v.pr,
   head: v.head,
+  ...(v.commit ? { commit: v.commit } : {}),
   state: v.state,
   description: description(v),
 });
@@ -389,34 +392,87 @@ export class Evaluation {
    * status already says it. A green verdict rereads the PR first and is
    * posted only when the head and draft state are unchanged.
    */
-  post(v: Verdict) {
+  post(v: Verdict, still = () => this.unmoved(v)) {
     const { hub } = this.g,
-      text = description(v);
-    if (this.posted.get(v.head) === v.state + text) return false;
+      text = description(v),
+      sha = v.commit ?? v.head;
+    if (this.posted.get(sha) === v.state + text) return false;
     const latest = hub
-      .list<Status>(`repos/${v.repo}/commits/${v.head}/statuses`)
+      .list<Status>(`repos/${v.repo}/commits/${sha}/statuses`)
       .find((s) => s.context === GATE);
     if (latest?.state === v.state && latest.description === text) return false;
-    if (v.state === "success") {
-      const fresh = hub.fresh<Pull>(`repos/${v.repo}/pulls/${v.pr}`);
-      if (fresh.state !== "open" || fresh.draft || fresh.head.sha !== v.head)
-        return false;
-    }
-    hub.api(`repos/${v.repo}/statuses/${v.head}`, "POST", {
+    if (v.state === "success" && !still()) return false;
+    hub.api(`repos/${v.repo}/statuses/${sha}`, "POST", {
       state: v.state,
       context: GATE,
       description: text,
       target_url: this.g.link ?? v.url,
     });
-    this.posted.set(v.head, v.state + text);
+    this.posted.set(sha, v.state + text);
     return true;
+  }
+  private unmoved(v: Verdict) {
+    const fresh = this.g.hub.fresh<Pull>(`repos/${v.repo}/pulls/${v.pr}`);
+    return fresh.state === "open" && !fresh.draft && fresh.head.sha === v.head;
   }
   /**
    * GP3.3: evaluates every open PR, since any event can change any PR's
-   * answer and each run rereads current state.
+   * answer and each run rereads current state. MQ4.2: then each queued
+   * commit of a queue base that requires the gate.
    */
   runAll() {
-    return this.run(this.openPulls().map((p) => p.number));
+    const out = this.run(this.openPulls().map((p) => p.number));
+    return [...out, ...this.queued(out)];
+  }
+  /**
+   * MQ4.2-MQ4.4, MQ5.2: posts on each queued commit whether its PR still
+   * lands on the head it entered with, from one queue read per queue base,
+   * and rereads the queue once before any `success`.
+   */
+  private queued(pulls: Verdict[]) {
+    const { hub, policy } = this.g,
+      out: (Verdict & { posted: boolean })[] = [],
+      bases = new Set(
+        this.openPulls()
+          .filter((p) => destinationOf(policy, this.dest, p.base.ref))
+          .map((p) => p.base.ref),
+      );
+    for (const base of bases) {
+      if (!hub.queueGated(this.dest, base)) continue;
+      let again: QueueEntry[] | undefined;
+      // MQ4.3: the entry is still queued, on the same PR head.
+      const still = (e: QueueEntry) => () =>
+        (again ??= hub.mergeQueue(this.dest, base)).some(
+          (x) =>
+            x.number === e.number && x.head === e.head && x.commit === e.commit,
+        );
+      for (const e of hub.mergeQueue(this.dest, base)) {
+        // D3: an entry GitHub hasn't built yet gets nothing until a later run.
+        if (!e.commit) continue;
+        // Only an open PR the gate covers has a verdict to carry.
+        const pr = pulls.find((v) => v.pr === e.number);
+        if (!pr) continue;
+        const v = { ...this.onQueued(pr, e), commit: e.commit };
+        out.push({ ...v, posted: this.post(v, still(e)) });
+      }
+    }
+    return out;
+  }
+  /** MQ4.2, MQ5.2: a queued commit's state from its PR's verdict. */
+  private onQueued(pr: Verdict, e: QueueEntry): Verdict {
+    const at = `Queued #${e.number}`;
+    // GP2.5: without every epic the gate can't tell whether the PR lands.
+    if (this.epics() instanceof Error)
+      return { ...pr, state: "pending", reason: `${at}: ${pr.reason}` };
+    if (pr.head !== e.head)
+      return {
+        ...pr,
+        state: "failure",
+        reason: `${at} entered with ${e.head}, and its head is now ${pr.head}.`,
+      };
+    if (pr.state !== "success")
+      return { ...pr, state: "failure", reason: `${at}: ${pr.reason}` };
+    return { ...pr, reason: `${at}: ${pr.reason}` };
   }
   branchUpdates() {
     if (!this.openPulls().length) return [];
