@@ -548,7 +548,11 @@ export class Forge extends GitHub {
   }
   /** MQ3.6: a PR read here holds its queue entry in `queue`, if any. */
   override queueEntries(_repo: string, _base: string) {
-    return new Map<number, QueueEntry>();
+    return new Map<number, QueueEntry>(
+      [...this.pulls.values()].flatMap((p) =>
+        p.queue ? [[p.number, p.queue]] : [],
+      ),
+    );
   }
   /** BU9.4: whether any rule on the base requires up-to-date branches. */
   strict = true;
@@ -617,6 +621,19 @@ export class Forge extends GitHub {
   override disarmMerge(id: string) {
     this.autoMerges.push(`disarm ${id}`);
     for (const p of this.pulls.values()) if (p.id === id) p.autoMerge = false;
+  }
+  /** MQ6.1: each dequeue, which takes the PR out of its queue. */
+  dequeues: string[] = [];
+  override dequeue(id: string) {
+    this.dequeues.push(id);
+    for (const p of this.pulls.values()) if (p.id === id) p.queue = null;
+  }
+  /** MQ6.4: GitHub's removal reason by PR number, and each read of it. */
+  removals = new Map<number, { reason: string; at: string }>();
+  removalReads: number[] = [];
+  override queueRemoval(_repo: string, number: number) {
+    this.removalReads.push(number);
+    return this.removals.get(number) ?? null;
   }
   override merge(_d: Destination, p: PullFact) {
     p.merged = now;

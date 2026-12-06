@@ -5,6 +5,7 @@ import { GitHubHttpError } from "../src/github.ts";
 import { handoff } from "../src/handoff.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { parseState } from "../src/state.ts";
+import { StoredField } from "../src/stored.ts";
 import {
   branch,
   designRow,
@@ -370,6 +371,123 @@ test("IS5.10: a pass reads claims with one matching-refs call per tracker and po
   assert.deepEqual(hub.claimComments(), []);
   assert.ok(!hub.comments.some((m) => m.body.includes("<!-- avoozl:release ")));
   assert.deepEqual(deleted, []);
+});
+
+test("IS3.1: a claim record with a field off the allowlist makes no claim commit or ref", () => {
+  const hub = new Forge(),
+    refs = new ClaimRefs(hub, slug),
+    title = "Claim, release and land by claim ref",
+    // The task's title is not a claim field, so it must not reach the tracker.
+    extra = { ...record("first", "one"), title };
+  assert.throws(() => refs.claim("mapping", extra), StoredField);
+  assert.deepEqual(hub.liveClaims, []);
+  assert.ok(![...hub.commits.values()].some((x) => x.message.includes(title)));
+});
+
+test("IS5.4, IS5.9: a claim commit under another generation's ref doesn't hold the claim", () => {
+  const { c, hub, pr } = ready();
+  const sha = hub.claimRefs.get(ref("design", 1))!;
+  hub.claimRefs.delete(ref("design", 1));
+  hub.claimRefs.set(ref("design", 2), sha);
+  const r = runPass(c, true);
+  assert.equal(pr.merged, null);
+  assert.ok(r.actions.includes("Released design, whose claim ref vanished"));
+  assert.equal(state(c).released?.generation, 1);
+});
+
+test("IS5.3, IS5.10: a deleted ref leaves the pass's list of claim refs without another read", () => {
+  const hub = new Forge(),
+    refs = new ClaimRefs(hub, slug);
+  refs.claim("mapping", record("first", "one"));
+  const [l] = refs.of("mapping", "design");
+  refs.remove(l);
+  assert.deepEqual(refs.of("mapping", "design"), []);
+  assert.deepEqual(hub.liveClaims, []);
+  assert.equal(hub.refCalls.filter((x) => x.startsWith("list ")).length, 1);
+});
+
+test("IS5.4: a stored claim whose ref another session's commit took shows that holder", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  hub.claimElsewhere("design", 1);
+  const [t] = handoff(c, "inspect").tasks;
+  assert.deepEqual(t.claim, { generation: 1, login: "carol", released: false });
+  assert.equal(t.next, "Wait for the other holder to release.");
+  assert.equal(t.foreign, true);
+});
+
+test("IS5.3: a release leaves a claim ref another session's commit took", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const rival = hub.claimElsewhere("design", 1);
+  handoff(c, "pause");
+  handoff(c, "release");
+  assert.equal(state(c).released, undefined);
+  assert.equal(hub.claimRefs.get(ref("design", 1)), rival);
+});
+
+test("IS5.3, IS5.9: a stored claim past the last release counts as vanished, and the next claim follows it", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  handoff(c, "pause");
+  handoff(c, "release");
+  handoff(c, "resume");
+  assert.equal(runPass(c, true).assignments[0].generation, 2);
+  hub.dropClaim("design");
+  const { current, next } = new ClaimRefs(hub, slug).current(
+    "mapping",
+    "design",
+    state(c),
+  );
+  assert.deepEqual(
+    [current?.generation, current?.released, current?.reason, next],
+    [2, true, "vanished", 3],
+  );
+});
+
+test("IS5.8, IS5.9: a landed claim whose ref went at the landing doesn't count as vanished", () => {
+  const { c, hub } = setup();
+  c.policy = { ...settings, tasks: {} };
+  mergeDesign(c, hub);
+  assert.equal(designRow(runPass(c, true)).phase.kind, "done");
+  assert.ok(!hub.liveClaims.some((x) => x.startsWith("design/")));
+  const { current, next } = new ClaimRefs(hub, slug).current(
+    "mapping",
+    "design",
+    state(c),
+  );
+  assert.deepEqual(
+    [current?.generation, current?.released, current?.reason, next],
+    [1, true, undefined, 2],
+  );
+});
+
+test("IS5.9: a read-only pass reports a vanished claim and keeps it for a writing pass", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  hub.dropClaim("design");
+  const row = designRow(runPass(c, false));
+  assert.deepEqual(
+    [row.phase.kind, row.phase.next],
+    ["claim", "Release the vanished claim on a writing pass."],
+  );
+  assert.ok(state(c).attempt);
+  assert.equal(state(c).released, undefined);
+});
+
+test("IS5.1, IS5.2: a reserved claim stands down when another session holds a newer generation", () => {
+  const { c, hub } = setup();
+  hub.refusals = [new GitHubHttpError(403, "Forbidden (HTTP 403)")];
+  runPass(c, true);
+  assert.equal(state(c).attempt?.claimSha, undefined);
+  hub.claimElsewhere("design", 2);
+  const r = runPass(c, true);
+  assert.deepEqual(r.assignments, []);
+  assert.equal(
+    designRow(r).phase.next,
+    "Claimed by @carol in another session.",
+  );
+  assert.deepEqual(hub.liveClaims, ["design/2"]);
 });
 
 test("IS7.1: checking a holder with no unassignment reads no claim commit", () => {

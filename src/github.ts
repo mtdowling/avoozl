@@ -88,16 +88,27 @@ export interface PullStack {
   /** The stack's base branch, which its bottom PR targets. */
   base: string;
 }
-/** MQ7.4: the newest `AddedToMergeQueueEvent` of a PR. */
-const ENQUEUER = `query($owner: String!, $name: String!, $number: Int!) {
+/** MQ6.4, MQ7.4: the `fields` of a PR's newest timeline event of `type`. */
+const lastEvent = (type: string, item: string, fields: string) =>
+  `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT]) {
-        nodes { ... on AddedToMergeQueueEvent { actor { __typename login } } }
+      timelineItems(last: 1, itemTypes: [${type}]) {
+        nodes { ... on ${item} { ${fields} } }
       }
     }
   }
 }`;
+const ENQUEUER = lastEvent(
+  "ADDED_TO_MERGE_QUEUE_EVENT",
+  "AddedToMergeQueueEvent",
+  "actor { __typename login }",
+);
+const REMOVAL = lastEvent(
+  "REMOVED_FROM_MERGE_QUEUE_EVENT",
+  "RemovedFromMergeQueueEvent",
+  "createdAt reason",
+);
 interface Review {
   user: { login: string };
   state: string;
@@ -894,22 +905,30 @@ export class GitHub extends GitHubApi {
    * keeps its own type, so it never counts as a person's.
    */
   enqueuer(repo: string, number: number) {
-    const [owner, name] = repo.split("/"),
-      actor = this.api<{
-        data: {
-          repository: {
-            pullRequest: {
-              timelineItems: {
-                nodes: { actor?: { __typename: string; login: string } }[];
-              };
-            } | null;
-          } | null;
-        };
-      }>("graphql", "POST", {
-        query: ENQUEUER,
-        variables: { owner, name, number },
-      }).data.repository?.pullRequest?.timelineItems.nodes[0]?.actor;
+    const actor = this.lastEvent<{
+      actor?: { __typename: string; login: string };
+    }>(ENQUEUER, repo, number)?.actor;
     return actor ? { login: actor.login, type: actor.__typename } : null;
+  }
+  /** MQ6.4: PR `number`'s newest removal from the queue, or null. */
+  queueRemoval(repo: string, number: number) {
+    const e = this.lastEvent<{ reason?: string; createdAt?: string }>(
+      REMOVAL,
+      repo,
+      number,
+    );
+    return e?.createdAt ? { reason: e.reason ?? "", at: e.createdAt } : null;
+  }
+  private lastEvent<T>(query: string, repo: string, number: number) {
+    const [owner, name] = repo.split("/");
+    return this.api<{
+      data: {
+        repository: {
+          pullRequest: { timelineItems: { nodes: T[] } } | null;
+        } | null;
+      };
+    }>("graphql", "POST", { query, variables: { owner, name, number } }).data
+      .repository?.pullRequest?.timelineItems.nodes[0];
   }
   /**
    * BU8.6: branches `<branch>-2`, `<branch>-3` and on whose PR into the
@@ -1530,6 +1549,13 @@ export class GitHub extends GitHubApi {
   disarmMerge(id: string) {
     this.mutate(
       "mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }",
+      { id },
+    );
+  }
+  /** MQ6.1: GitHub takes the PR out of its base's merge queue. */
+  dequeue(id: string) {
+    this.mutate(
+      "mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }",
       { id },
     );
   }
