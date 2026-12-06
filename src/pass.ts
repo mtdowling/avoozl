@@ -1032,7 +1032,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ? observed.open
             ? observed
             : undefined
-          : q?.id && q.url && q.number && !q.removed
+          : q?.id && q.url && q.number
             ? { ...q, id: q.id, url: q.url, number: q.number, queue: undefined }
             : undefined,
         d = landsAt;
@@ -1063,11 +1063,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           `GitHub refused to take ${p.url} out of the ${d.base} merge queue: ${e.message}`,
         );
       }
-      at.queue = {
-        ...(q?.head === p.head ? q : { at: now }),
-        head: p.head,
-        dequeued: now,
-      };
+      at.queue = { head: p.head, at: now, dequeued: now };
       flush();
     }
     // ES2, ES3.1: the PR a task with no claim starts early on, which a
@@ -3622,38 +3618,39 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         // MQ6.3, MQ6.4: a head that left the queue unmerged isn't added again.
         // MQ3.3 allows one request per head, so a new head re-enters it.
-        const seen = at.queue?.head === pull.head ? at.queue : undefined,
-          added =
-            at.enqueue?.head === pull.head && at.enqueue.state === "enqueued",
-          left = !queueBase
-            ? undefined
-            : (seen ??
-              (added ? { head: pull.head, at: at.enqueue!.at } : undefined));
-        // MQ6.4, §D7: GitHub's reason, read until a removal newer than the
-        // head's entry shows, and then kept. An entry GitHub's reads don't
-        // show yet has no such removal.
-        if (left && !left.dequeued && !left.removed && canWrite) {
-          const gone = hub.queueRemoval(repository, pull.number);
-          if (gone && Date.parse(gone.at) >= Date.parse(left.at)) {
-            at.queue = {
-              ...left,
-              removed: { reason: said(gone.reason) ?? "", at: gone.at },
-            };
-            flush();
+        if (queueBase) {
+          const seen = at.queue?.head === pull.head ? at.queue : undefined,
+            left =
+              seen ??
+              (at.enqueue?.head === pull.head && at.enqueue.state === "enqueued"
+                ? { head: pull.head, at: at.enqueue.at }
+                : undefined);
+          // MQ6.4, §D7: GitHub's reason, read until a removal newer than the
+          // head's entry shows, and then kept. An entry GitHub's reads don't
+          // show yet has no such removal.
+          if (left && !left.dequeued && !left.removed && canWrite) {
+            const gone = hub.queueRemoval(repository, pull.number);
+            if (gone && Date.parse(gone.at) >= Date.parse(left.at)) {
+              at.queue = {
+                ...left,
+                removed: { reason: said(gone.reason) ?? "", at: gone.at },
+              };
+              flush();
+            }
           }
-        }
-        const out = at.queue?.head === pull.head ? at.queue : undefined;
-        if (queueBase && (out?.dequeued || out?.removed)) {
-          const why = out.dequeued
-            ? `Avoozl took ${pull.url} at ${pull.head} out of the ${dest.base} merge queue`
-            : `GitHub removed ${pull.url} at ${pull.head} from the ${dest.base} merge queue${out.removed?.reason ? `: ${out.removed.reason}` : ""}`;
-          row(
-            "human-merge",
-            attempt.actor || driver,
-            `${why}. Add it with Merge when ready, or push a new head.`,
-            pull.head,
-          );
-          continue;
+          const out = at.queue?.head === pull.head ? at.queue : undefined;
+          if (out?.dequeued || out?.removed) {
+            const why = out.dequeued
+              ? `Avoozl took ${pull.url} at ${pull.head} out of the ${dest.base} merge queue`
+              : `GitHub removed ${pull.url} at ${pull.head} from the ${dest.base} merge queue${out.removed?.reason ? `: ${out.removed.reason}` : ""}`;
+            row(
+              "human-merge",
+              attempt.actor || driver,
+              `${why}. Add it with Merge when ready, or push a new head.`,
+              pull.head,
+            );
+            continue;
+          }
         }
         if (!landable) {
           row(

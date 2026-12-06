@@ -192,6 +192,48 @@ test("MQ6.3: a PR that merged or closed, or a pass that doesn't control the atte
   reader.hub.tickets[0].labels = [{ name: "spec:paused" }];
   runPass(reader.c, false);
   assert.deepEqual(reader.hub.dequeues, []);
+  // A PR read with no node ID gives the mutation nothing to name.
+  const bare = queued({ id: undefined });
+  runPass(bare.c, true);
+  bare.hub.command(11, "/avoozl stop design", "alice");
+  runPass(bare.c, true);
+  assert.deepEqual(bare.hub.dequeues, []);
+});
+
+test("MQ6.4: a pass that doesn't write records no queue entry and reads no removal", () => {
+  const { c, hub, pr, design } = queued();
+  runPass(c, false);
+  assert.equal(design().attempt?.queue, undefined);
+  runPass(c, true);
+  pr.queue = null;
+  hub.removals.set(11, { reason: "MERGE_CONFLICT", at: now });
+  runPass(c, false);
+  assert.deepEqual(hub.removalReads, []);
+  assert.equal(design().attempt?.queue?.removed, undefined);
+});
+
+test("MQ6.3: a head a person adds again after its dequeue isn't dequeued a second time", () => {
+  const { c, hub, pr } = queued();
+  runPass(c, true);
+  hub.tickets[0].labels = [{ name: "spec:paused" }];
+  runPass(c, true);
+  hub.tickets[0].labels = [];
+  pr.queue = { ...inQueue };
+  assert.equal(row(runPass(c, true)).phase.kind, "merge-queue");
+  hub.tickets[0].labels = [{ name: "spec:paused" }];
+  runPass(c, true);
+  assert.deepEqual(hub.dequeues, ["PR_design"]);
+});
+
+test("MQ6.4: a removal holds only while the base has a queue, and GitHub's reason is kept as plain text", () => {
+  const { c, hub, pr } = queued();
+  runPass(c, true);
+  pr.queue = null;
+  hub.removals.set(11, { reason: "MERGE\nCONFLICT", at: now });
+  assert.match(row(runPass(c, true)).phase.next, /: MERGE CONFLICT\./);
+  hub.queues.delete("main");
+  hub.strictBase = () => true;
+  assert.notEqual(row(runPass(c, true)).phase.kind, "human-merge");
 });
 
 test("MQ6.1: the base's queue entries say a PR is queued when its own read doesn't", () => {
