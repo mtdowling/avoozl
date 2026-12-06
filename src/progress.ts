@@ -1,5 +1,9 @@
-import { type GitHub, GitHubHttpError } from "./github.ts";
-import { updateCandidate, type UpdateCandidate } from "./branch-updates.ts";
+import { type GitHub, GitHubHttpError, type QueueRule } from "./github.ts";
+import {
+  queueMismatch,
+  updateCandidate,
+  type UpdateCandidate,
+} from "./branch-updates.ts";
 import { eligible } from "./integration.ts";
 import type { Destination } from "./policy.ts";
 import type { Journal } from "./state.ts";
@@ -233,13 +237,13 @@ export function progressPR(
 }
 // How the progress PR lands. `ahead` is the PR its line waits for (BU8),
 // `cover` says whether the base's rules cover the destination (BU6.2), and
-// `queue` whether the base requires a merge queue (MQ1.1).
+// `queue` is the base's merge queue rule (MQ1.1).
 interface Land {
   dest: Destination;
   auto: boolean;
   ahead?: string;
   cover?: () => boolean;
-  queue?: boolean;
+  queue?: QueueRule;
   workflow?: boolean;
   onUpdateCandidate?: (candidate: UpdateCandidate) => void;
 }
@@ -275,6 +279,10 @@ function landProgress(
       wait,
       ...(next ? { next } : {}),
     });
+  // MQ1.3: a queue rule Avoozl can't land through holds the PR, with no
+  // update, auto-merge or merge.
+  const mismatch = queue && queueMismatch(queue, dest);
+  if (mismatch) return at("policy", mismatch);
   const lands = dest.landing !== "human" && auto;
   // BU7: a progress PR Avoozl no longer lands loses auto-merge.
   const disarm = () => {

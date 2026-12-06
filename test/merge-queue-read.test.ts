@@ -29,6 +29,8 @@ const squash = policy({
   progress: "pull",
 });
 const allGreen = { merge_method: "SQUASH", grouping_strategy: "ALLGREEN" };
+// The progress PR behindSpecAndProgress opens.
+const progressBranch = "avoozl-progress/mapping/0123456789abcdef";
 // design's PR #11 is behind main and passes `test`; main may hold a queue.
 function queued(rule: typeof allGreen | null = allGreen) {
   const { c, hub } = setup();
@@ -127,11 +129,19 @@ test("MQ1.3: HEADGREEN or a different merge method gives a policy row naming the
       const { c, hub, pr, updates } = queued(rule);
       let merges = 0;
       hub.merge = () => void merges++;
+      behindSpecAndProgress(c, hub);
       // A ready head would otherwise get auto-merge or a merge.
-      if (ready) Object.assign(pr, { behind: false, incorporated: true });
-      const row = runPass(c, true).rows[0];
-      assert.equal(row.phase.kind, "policy");
-      assert.match(row.phase.next, setting);
+      if (ready)
+        for (const p of [pr, hub.pulls.get(progressBranch)!])
+          Object.assign(p, { behind: false, incorporated: true });
+      for (let i = 0; i < 2; i++) {
+        const report = runPass(c, true),
+          progress = report.progress as { wait?: string; next?: string };
+        assert.equal(report.rows[0].phase.kind, "policy");
+        assert.match(report.rows[0].phase.next, setting);
+        assert.equal(progress.wait, "policy");
+        assert.match(progress.next ?? "", setting);
+      }
       assert.deepEqual(updates, []);
       assert.deepEqual(hub.autoMerges, []);
       assert.equal(merges, 0);

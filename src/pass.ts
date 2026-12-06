@@ -3817,7 +3817,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // BU8: the progress PR comes last in its line.
         ahead: lines.get(`${repo}:${policy.specsBranch}`.toLowerCase()),
         cover: () => covered(hub, tracker, rules),
-        queue: !!queueOf(tracker),
+        queue: queueOf(tracker),
         workflow: workflowUpdates(policy, tracker),
         onUpdateCandidate:
           !state.paused && owner && active(owner)
