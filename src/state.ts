@@ -240,6 +240,10 @@ export interface Journal {
   retired?: string[];
   /** PJ2.5: the URL of the board a pass created or found for the epic. */
   epicBoard?: string;
+  /** PJ2.5: set while the created board's visibility write hasn't taken. */
+  epicBoardUnset?: boolean;
+  /** PJ1.5: in a private tracker, whether each board URL read as public. */
+  boardChecks?: Record<string, boolean>;
 }
 export interface Snapshot {
   sha: string | null;

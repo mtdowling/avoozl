@@ -275,6 +275,8 @@ export const epicShape: Shape = {
   migrated: "time",
   retired: ["id"],
   epicBoard: "id",
+  epicBoardUnset: "boolean",
+  boardChecks: any("boolean"),
 };
 export class StoredField extends Error {
   field: string;

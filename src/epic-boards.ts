@@ -7,14 +7,14 @@ interface Found {
   title: string;
   public: boolean;
 }
-// §D3: one read gives the owner's ID, the shared board's ID and visibility,
-// and the owner's boards whose title holds the epic's name.
-const READ = `query($login: String!, $number: Int!, $title: String!) {
+// §D3: one read gives the owner's ID, the shared board's ID and the owner's
+// boards whose title holds the epic's name.
+const READ = `query EpicBoard($login: String!, $number: Int!, $title: String!) {
   repositoryOwner(login: $login) {
     id
     ... on ProjectV2Owner {
-      projectV2(number: $number) { id public }
-      projectsV2(first: 100, query: $title) { nodes { url title public } }
+      projectV2(number: $number) { id }
+      projectsV2(first: 100, query: $title) { nodes { id url title public } }
     }
   }
 }`;
@@ -25,9 +25,29 @@ const COPY = `mutation($project: ID!, $owner: ID!, $title: String!) {
 }`;
 const VISIBILITY = `mutation($project: ID!, $public: Boolean!) {
   updateProjectV2(input: { projectId: $project, public: $public }) {
-    projectV2 { id }
+    projectV2 { id public }
   }
 }`;
+/** One aliased read of each board's ID and visibility, by URL. */
+function readBoards(hub: GitHub, urls: string[]) {
+  const boards = urls.map((u) => parseBoard(u)!),
+    query = `query BoardVisibility(${boards.map((_, i) => `$l${i}: String!, $n${i}: Int!`).join(", ")}) {
+${boards.map((_, i) => `  b${i}: repositoryOwner(login: $l${i}) { ... on ProjectV2Owner { projectV2(number: $n${i}) { id public } } }`).join("\n")}
+}`,
+    variables = Object.fromEntries(
+      boards.flatMap((b, i) => [
+        [`l${i}`, b.owner],
+        [`n${i}`, b.number],
+      ]),
+    ),
+    data = hub.api<{
+      data: Record<
+        string,
+        { projectV2?: { id: string; public: boolean } | null } | null
+      >;
+    }>("graphql", "POST", { query, variables }).data;
+  return urls.map((_, i) => data[`b${i}`]?.projectV2 ?? null);
+}
 /** The board an epic's items go on besides the shared board, if any. */
 export const epicBoardUrl = (p: Projects, state: Journal) =>
   p.epics[state.epic] ?? state.epicBoard;
@@ -35,11 +55,19 @@ const projectsError = (e: unknown) =>
   e instanceof GitHubHttpError ||
   (e instanceof Error && e.message.startsWith("GraphQL: "));
 /**
- * PJ2.5, PJ2.6, PJ1.5: gives the epic its own board on a writing pass.
- * It records a board with exactly the epic's title, or else copies the
- * shared board under its owner, sets the copy to the board visibility and
- * records it. Returns the pass's actions, and the Needs you text when the
- * shared or found board is public in a private tracker.
+ * PJ1.5, PJ2.5, PJ2.6: on a writing pass, keeps the epic's boards safe and
+ * gives the epic its own board.
+ *
+ * In a private tracker, each board in the policy or recorded for the epic
+ * is read until it reads private, and one Needs you row names each that is
+ * public. A board that read private isn't read again. shortcut: a board a
+ * person makes public later is caught only by a later read, such as the
+ * item sync's field read.
+ *
+ * With `epicBoards` on and no board named or recorded, the pass records a
+ * board titled exactly after the epic, or copies the shared board under its
+ * owner and records the copy. It then sets the copy to the board
+ * visibility, and retries that write on each pass until GitHub takes it.
  */
 export function epicBoard(
   hub: GitHub,
@@ -48,65 +76,104 @@ export function epicBoard(
   secret: boolean,
   save: () => void,
 ): { actions: string[]; wait?: string } {
-  if (!p.epicBoards || epicBoardUrl(p, state)) return { actions: [] };
-  const shared = parseBoard(p.board)!,
+  const actions: string[] = [],
     title = state.epic,
-    leak = (url: string) =>
-      `${url} is public, but the tracker ${state.tracking} is private, so Avoozl writes nothing to it. Make the board private, or name another board in the tracker policy.`;
+    checks: Record<string, boolean> = { ...state.boardChecks },
+    leaks = () =>
+      [p.board, epicBoardUrl(p, state)].filter(
+        (u, i, all): u is string =>
+          !!u && all.indexOf(u) === i && secret && checks[u] === true,
+      ),
+    result = () => {
+      if (Object.keys(checks).length) state.boardChecks = checks;
+      save();
+      const shown = leaks();
+      return shown.length
+        ? {
+            actions,
+            wait: `${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} public, but the tracker ${state.tracking} is private, so Avoozl writes nothing to ${shown.length > 1 ? "them" : "it"}. Make ${shown.length > 1 ? "each board" : "the board"} private, or name another board in the tracker policy.`,
+          }
+        : { actions };
+    };
   try {
-    const owner = hub.api<{
-      data: {
-        repositoryOwner: {
-          id: string;
-          projectV2: { id: string; public: boolean } | null;
-          projectsV2: { nodes: Found[] };
-        } | null;
-      };
-    }>("graphql", "POST", {
-      query: READ,
-      variables: { login: shared.owner, number: shared.number, title },
-    }).data.repositoryOwner;
-    if (!owner?.projectV2)
-      return { actions: [`GitHub has no board ${p.board} to copy.`] };
+    // PJ1.5: only a private tracker's boards can show what they shouldn't.
+    const unread = [p.board, epicBoardUrl(p, state)].filter(
+      (u, i, all): u is string =>
+        !!u && all.indexOf(u) === i && secret && checks[u] !== false,
+    );
+    if (unread.length)
+      readBoards(hub, unread).forEach((b, i) => {
+        checks[unread[i]] = !!b?.public;
+      });
+    // PJ2.5: a copy whose visibility write failed gets it again.
+    if (state.epicBoard && state.epicBoardUnset) {
+      const [b] = readBoards(hub, [state.epicBoard]);
+      if (b && b.public !== !secret) setVisibility(b.id);
+      else delete state.epicBoardUnset;
+      return result();
+    }
+    if (!p.epicBoards || epicBoardUrl(p, state) || checks[p.board])
+      return result();
+    const shared = parseBoard(p.board)!,
+      owner = hub.api<{
+        data: {
+          repositoryOwner: {
+            id: string;
+            projectV2: { id: string } | null;
+            projectsV2: { nodes: Found[] };
+          } | null;
+        };
+      }>("graphql", "POST", {
+        query: READ,
+        variables: { login: shared.owner, number: shared.number, title },
+      }).data.repositoryOwner;
+    if (!owner?.projectV2) {
+      actions.push(`GitHub has no board ${p.board} to copy.`);
+      return result();
+    }
     // shortcut: reads the first 100 boards whose title holds the epic's
     // name; page through them when an owner has more.
     const found = owner.projectsV2.nodes.find((n) => n.title === title);
     if (found) {
       state.epicBoard = found.url;
-      save();
-      return {
-        actions: [`Recorded the board ${found.url} for ${title}`],
-        ...(found.public && secret ? { wait: leak(found.url) } : {}),
-      };
+      if (secret) checks[found.url] = found.public;
+      actions.push(`Recorded the board ${found.url} for ${title}`);
+      return result();
     }
-    // PJ1.5: a public shared board in a private tracker gets no copy.
-    if (owner.projectV2.public && secret)
-      return { actions: [], wait: leak(p.board) };
     const copy = hub.api<{
       data: { copyProjectV2: { projectV2: { id: string; url: string } } };
     }>("graphql", "POST", {
       query: COPY,
       variables: { project: owner.projectV2.id, owner: owner.id, title },
     }).data.copyProjectV2.projectV2;
-    // shortcut: a copy whose visibility write fails isn't recorded, so the
-    // next pass finds it by title and records it as it is, unchanged.
-    hub.api("graphql", "POST", {
-      query: VISIBILITY,
-      variables: { project: copy.id, public: !secret },
-    });
+    // PJ2.6: the copy is recorded before its visibility is set, so a lost
+    // visibility write is retried on this board and makes no second one.
     state.epicBoard = copy.url;
+    state.epicBoardUnset = true;
     save();
-    return {
-      actions: [
-        `Created the ${secret ? "private" : "public"} board ${copy.url} for ${title}`,
-      ],
-    };
+    actions.push(`Created the board ${copy.url} for ${title}`);
+    setVisibility(copy.id);
+    return result();
   } catch (e) {
     if (!projectsError(e)) throw e;
-    return {
-      actions: [
-        `GitHub refused the board for ${title}: ${(e as Error).message}`,
-      ],
-    };
+    actions.push(
+      `GitHub refused the board for ${title}: ${(e as Error).message}`,
+    );
+    return result();
+  }
+  function setVisibility(id: string) {
+    const shown = hub.api<{
+      data: { updateProjectV2: { projectV2: { public: boolean } } };
+    }>("graphql", "POST", {
+      query: VISIBILITY,
+      variables: { project: id, public: !secret },
+    }).data.updateProjectV2.projectV2.public;
+    // Only the visibility GitHub reports is recorded.
+    if (shown !== !secret) return;
+    delete state.epicBoardUnset;
+    if (secret) checks[state.epicBoard!] = false;
+    actions.push(
+      `Set the board ${state.epicBoard} to ${secret ? "private" : "public"}`,
+    );
   }
 }

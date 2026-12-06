@@ -8,7 +8,8 @@ import { Ledger } from "../src/state.ts";
 import { Forge, settings, setup, slug } from "./epic-fixtures.ts";
 
 const shared = "https://github.com/users/alice/projects/4",
-  team = "https://github.com/orgs/acme-labs/projects/12";
+  team = "https://github.com/orgs/acme-labs/projects/12",
+  copy = "https://github.com/users/alice/projects/5";
 
 interface Project {
   id: string;
@@ -25,13 +26,7 @@ class Boards extends Forge {
     alice: {
       id: "U_alice",
       boards: [
-        {
-          id: "PVT_4",
-          number: 4,
-          title: "Avoozl",
-          url: shared,
-          public: false,
-        },
+        { id: "PVT_4", number: 4, title: "Avoozl", url: shared, public: false },
       ],
     },
     "acme-labs": {
@@ -43,36 +38,57 @@ class Boards extends Forge {
   };
   /** Each Projects request's operation and variables, in order. */
   calls: [string, Record<string, unknown>][] = [];
-  /** When set, the next Projects request fails with this error. */
-  fail?: Error;
+  /** Makes the named operation fail with the error, once. */
+  failing?: [string, Error];
+  /** When set, a visibility write succeeds but changes nothing. */
+  ignoreVisibility = false;
   override api<T>(endpoint: string, method = "GET", input?: unknown): T {
     if (endpoint === `repos/${slug}`)
       return { private: this.secret, default_branch: "main" } as T;
-    const body = input as { query: string; variables: Record<string, string> };
+    const body = input as {
+      query: string;
+      variables: Record<string, string | number>;
+    };
     if (endpoint !== "graphql" || !/project/i.test(body?.query ?? ""))
       return super.api(endpoint, method, input);
-    const op = /(copyProjectV2|updateProjectV2|repositoryOwner)/.exec(
+    const op = /(copyProjectV2|updateProjectV2|EpicBoard|BoardVisibility)/.exec(
         body.query,
       )![1],
       v = body.variables;
     this.calls.push([op, v]);
-    if (this.fail) {
-      const e = this.fail;
-      delete this.fail;
+    if (this.failing?.[0] === op) {
+      const [, e] = this.failing;
+      delete this.failing;
       throw e;
     }
-    const all = Object.entries(this.owners).flatMap(([login, o]) =>
-      o.boards.map((b) => ({ ...b, login, owner: o.id })),
-    );
-    if (op === "repositoryOwner") {
+    const all = Object.values(this.owners).flatMap((o) => o.boards),
+      find = (login: unknown, number: unknown) =>
+        this.owners[login as string]?.boards.find((b) => b.number === number);
+    if (op === "BoardVisibility")
+      return {
+        data: Object.fromEntries(
+          Object.keys(v)
+            .filter((k) => k.startsWith("l"))
+            .map((k) => {
+              const b = find(v[k], v["n" + k.slice(1)]);
+              return [
+                "b" + k.slice(1),
+                { projectV2: b ? { id: b.id, public: b.public } : null },
+              ];
+            }),
+        ),
+      } as T;
+    if (op === "EpicBoard") {
       const o = this.owners[v.login];
       return {
         data: {
           repositoryOwner: o && {
             id: o.id,
-            projectV2: o.boards.find((b) => b.number === +v.number) ?? null,
+            projectV2: find(v.login, v.number) ?? null,
             projectsV2: {
-              nodes: o.boards.filter((b) => b.title.includes(v.title)),
+              nodes: o.boards.filter((b) =>
+                b.title.includes(v.title as string),
+              ),
             },
           },
         },
@@ -87,7 +103,7 @@ class Boards extends Forge {
         made = {
           id: `PVT_${number}`,
           number,
-          title: v.title,
+          title: v.title as string,
           url: from.url.replace(
             /[^/]+\/projects\/\d+$/,
             `${login}/projects/${number}`,
@@ -98,15 +114,15 @@ class Boards extends Forge {
       return { data: { copyProjectV2: { projectV2: made } } } as T;
     }
     const b = all.find((b) => b.id === v.project)!;
-    for (const o of Object.values(this.owners))
-      for (const x of o.boards)
-        if (x.id === b.id) x.public = v.public as unknown as boolean;
-    return { data: { updateProjectV2: { projectV2: { id: b.id } } } } as T;
+    if (!this.ignoreVisibility) b.public = v.public as unknown as boolean;
+    return {
+      data: { updateProjectV2: { projectV2: { id: b.id, public: b.public } } },
+    } as T;
   }
   board(url: string) {
     return Object.values(this.owners)
       .flatMap((o) => o.boards)
-      .find((b) => b.url === url);
+      .find((b) => b.url === url)!;
   }
 }
 
@@ -132,47 +148,54 @@ const projectsOf = (projects: Record<string, unknown>) =>
 const turnOn = (c: Context) => {
   c.policy = { ...c.policy, projects: projectsOf({ board: shared }) };
 };
-const recorded = (c: ReturnType<typeof boards>["c"]) =>
-  c.ledger.read().state.epicBoard;
+const recorded = (c: Context) => c.ledger.read().state.epicBoard;
 const ops = (hub: Boards) => hub.calls.map(([op]) => op);
+/** The pass's public-board Needs you row, if it has one. */
+const row = (report: ReturnType<typeof runPass>) =>
+  report.waits.find((w) => w.task === "projects board")?.notice &&
+  report.waits.find((w) => w.task === "projects board")!.phase.next;
+const created = ["EpicBoard", "copyProjectV2", "updateProjectV2"];
 
 test("PJ2.5: a new epic's board copies the shared board, takes the board visibility and is recorded", () => {
   const { c, hub } = boards(),
     report = runPass(c, true);
-  assert.deepEqual(ops(hub), [
-    "repositoryOwner",
-    "copyProjectV2",
-    "updateProjectV2",
-  ]);
+  assert.deepEqual(ops(hub), created);
   const [, read] = hub.calls[0],
-    [, copy] = hub.calls[1],
+    [, copied] = hub.calls[1],
     [, shown] = hub.calls[2];
   assert.deepEqual(read, { login: "alice", number: 4, title: "mapping" });
   // The shared board's owner owns the copy, titled after the epic.
-  assert.deepEqual(copy, {
+  assert.deepEqual(copied, {
     project: "PVT_4",
     owner: "U_alice",
     title: "mapping",
   });
   assert.deepEqual(shown, { project: "PVT_5", public: true });
-  const url = "https://github.com/users/alice/projects/5";
-  assert.equal(hub.board(url)?.public, true);
-  assert.equal(recorded(c), url);
+  assert.equal(hub.board(copy).public, true);
+  assert.equal(recorded(c), copy);
+  assert.equal(c.ledger.read().state.epicBoardUnset, undefined);
   // The URL rides in the epic's state comment on its spec issue.
   const [comment] = hub.stateComments(hub.tickets[0].number);
-  assert.ok(comment.body.includes(url));
-  assert.ok(
-    report.actions.includes(`Created the public board ${url} for mapping`),
+  assert.ok(comment.body.includes(copy));
+  assert.deepEqual(
+    report.actions.filter((a) => a.includes("board")),
+    [
+      `Created the board ${copy} for mapping`,
+      `Set the board ${copy} to public`,
+    ],
   );
 });
 
 test("PJ2.5: a second pass on the same epic creates no board and makes no Projects call", () => {
-  const { c, hub } = boards();
-  runPass(c, true);
-  hub.calls = [];
-  runPass(c, true);
-  assert.deepEqual(hub.calls, []);
-  assert.equal(hub.owners.alice.boards.length, 2);
+  for (const secret of [false, true]) {
+    const { c, hub } = boards();
+    hub.secret = secret;
+    runPass(c, true);
+    hub.calls = [];
+    runPass(c, true);
+    assert.deepEqual(hub.calls, [], secret ? "private" : "public");
+    assert.equal(hub.owners.alice.boards.length, 2);
+  }
 });
 
 test("PJ2.6: a board titled exactly after the epic is recorded and none is created", () => {
@@ -189,11 +212,11 @@ test("PJ2.6: a board titled exactly after the epic is recorded and none is creat
     { id: "PVT_9", number: 9, title: "mapping", url, public: false },
   );
   const report = runPass(c, true);
-  assert.deepEqual(ops(hub), ["repositoryOwner"]);
+  assert.deepEqual(ops(hub), ["EpicBoard"]);
   assert.equal(recorded(c), url);
   assert.ok(report.actions.includes(`Recorded the board ${url} for mapping`));
   // Its visibility is the owner's: Avoozl changes no board it didn't make.
-  assert.equal(hub.board(url)?.public, false);
+  assert.equal(hub.board(url).public, false);
 });
 
 test("PJ2.6: a board whose title only holds the epic's name isn't the epic's", () => {
@@ -206,11 +229,7 @@ test("PJ2.6: a board whose title only holds the epic's name isn't the epic's", (
     public: false,
   });
   runPass(c, true);
-  assert.deepEqual(ops(hub), [
-    "repositoryOwner",
-    "copyProjectV2",
-    "updateProjectV2",
-  ]);
+  assert.deepEqual(ops(hub), created);
   assert.equal(recorded(c), "https://github.com/users/alice/projects/9");
 });
 
@@ -229,6 +248,7 @@ test("PJ2.5: epicBoards false, or an epic the policy names, gets no created boar
 
 test("PJ4.5: a paused, stopped, closed or read-only epic makes no Projects call and creates no board", () => {
   const read = boards();
+  read.hub.secret = true;
   runPass(read.c, false);
   assert.deepEqual(read.hub.calls, [], "a read-only pass");
   // Each other epic opens its spec issue with epic boards off, then
@@ -241,6 +261,7 @@ test("PJ4.5: a paused, stopped, closed or read-only epic makes no Projects call 
     else if (change === "label") issue.labels.push({ name: "spec:paused" });
     else Object.assign(issue, { state: "closed", state_reason: "not_planned" });
     turnOn(c);
+    hub.secret = true;
     runPass(c, true);
     assert.deepEqual(hub.calls, [], `a ${change} epic`);
     assert.equal(recorded(c), undefined);
@@ -250,7 +271,7 @@ test("PJ4.5: a paused, stopped, closed or read-only epic makes no Projects call 
   runPass(c, true);
   turnOn(c);
   runPass(c, true);
-  assert.equal(hub.calls.length, 3);
+  assert.deepEqual(ops(hub), created);
 });
 
 test("PJ1.4: a private tracker's epic board is created private, under the shared board's owner", () => {
@@ -258,14 +279,15 @@ test("PJ1.4: a private tracker's epic board is created private, under the shared
   hub.secret = true;
   const report = runPass(c, true),
     url = "https://github.com/orgs/acme-labs/projects/13";
-  assert.deepEqual(hub.calls.slice(1), [
+  assert.deepEqual(hub.calls, [
+    ["BoardVisibility", { l0: "acme-labs", n0: 12 }],
+    ["EpicBoard", { login: "acme-labs", number: 12, title: "mapping" }],
     ["copyProjectV2", { project: "PVT_12", owner: "O_acme", title: "mapping" }],
     ["updateProjectV2", { project: "PVT_13", public: false }],
   ]);
   assert.equal(recorded(c), url);
-  assert.ok(
-    report.actions.includes(`Created the private board ${url} for mapping`),
-  );
+  assert.ok(report.actions.includes(`Set the board ${url} to private`));
+  assert.equal(row(report), undefined);
 });
 
 test("PJ1.4: a public tracker's epic board is created public even from a private shared board", () => {
@@ -276,7 +298,7 @@ test("PJ1.4: a public tracker's epic board is created public even from a private
     { project: "PVT_13", public: true },
   ]);
   assert.equal(
-    hub.board("https://github.com/orgs/acme-labs/projects/13")?.public,
+    hub.board("https://github.com/orgs/acme-labs/projects/13").public,
     true,
   );
 });
@@ -284,20 +306,48 @@ test("PJ1.4: a public tracker's epic board is created public even from a private
 test("PJ1.5: a public shared board in a private tracker gets no write and one Needs you row", () => {
   const { c, hub } = boards();
   hub.secret = true;
-  hub.owners.alice.boards[0].public = true;
-  runPass(c, true);
-  runPass(c, true);
-  assert.deepEqual(ops(hub), ["repositoryOwner", "repositoryOwner"]);
+  hub.board(shared).public = true;
+  const first = runPass(c, true),
+    second = runPass(c, true);
+  // Only reads: no copy, no visibility write.
+  assert.deepEqual(ops(hub), ["BoardVisibility", "BoardVisibility"]);
   assert.equal(recorded(c), undefined);
+  for (const r of [first, second])
+    assert.match(row(r)!, /alice\/projects\/4 is public/);
   assert.equal(hub.notices.length, 1);
   assert.ok(
     hub.notices[0].body.includes(
       `- projects board: configuration. ${shared} is public`,
     ),
   );
+  // Once the board is private the row clears and the copy is made.
+  hub.board(shared).public = false;
+  const third = runPass(c, true);
+  assert.equal(row(third), undefined);
+  assert.equal(recorded(c), copy);
+  assert.ok(
+    hub.notices[0].body.includes("All observed incidents have cleared."),
+  );
 });
 
-test("PJ1.5: a found public board in a private tracker is recorded with a Needs you row", () => {
+test("PJ1.5: a public policy board with epicBoards false, or a public epics board, raises the row on every pass", () => {
+  for (const [projects, url] of [
+    [{ board: shared, epicBoards: false }, shared],
+    [{ board: shared, epics: { mapping: team } }, team],
+  ] as const) {
+    const { c, hub } = boards(projects);
+    hub.secret = true;
+    hub.board(url).public = true;
+    for (let pass = 0; pass < 2; pass++)
+      assert.match(row(runPass(c, true))!, new RegExp(`^${url} is public`));
+    assert.equal(hub.notices.length, 1);
+    // Only reads; the private shared board is read once.
+    assert.ok(ops(hub).every((o) => o === "BoardVisibility"));
+    assert.equal(recorded(c), undefined);
+  }
+});
+
+test("PJ1.5: a found public board in a private tracker keeps its Needs you row while it stays public", () => {
   const { c, hub } = boards(),
     url = "https://github.com/users/alice/projects/9";
   hub.secret = true;
@@ -308,19 +358,72 @@ test("PJ1.5: a found public board in a private tracker is recorded with a Needs 
     url,
     public: true,
   });
-  runPass(c, true);
-  assert.deepEqual(ops(hub), ["repositoryOwner"]);
+  const first = runPass(c, true),
+    second = runPass(c, true);
   assert.equal(recorded(c), url);
+  for (const r of [first, second])
+    assert.match(row(r)!, new RegExp(`^${url} is public`));
   assert.equal(hub.notices.length, 1);
-  assert.ok(hub.notices[0].body.includes(`${url} is public`));
+  // The person makes it private: the next read clears the row.
+  hub.board(url).public = false;
+  assert.equal(row(runPass(c, true)), undefined);
+  hub.calls = [];
+  runPass(c, true);
+  assert.deepEqual(hub.calls, [], "a board that read private isn't read again");
+});
+
+test("PJ1.5: the row clears once the tracker turns public", () => {
+  const { c, hub } = boards({ board: shared, epicBoards: false });
+  hub.secret = true;
+  hub.board(shared).public = true;
+  assert.ok(row(runPass(c, true)));
+  hub.secret = false;
+  hub.calls = [];
+  assert.equal(row(runPass(c, true)), undefined);
+  assert.deepEqual(hub.calls, []);
 });
 
 test("PJ1.5: a public shared board in a public tracker raises no row", () => {
   const { c, hub } = boards();
-  hub.owners.alice.boards[0].public = true;
-  runPass(c, true);
+  hub.board(shared).public = true;
+  const report = runPass(c, true);
+  assert.equal(row(report), undefined);
   assert.equal(hub.notices.length, 0);
-  assert.equal(recorded(c), "https://github.com/users/alice/projects/5");
+  assert.equal(recorded(c), copy);
+});
+
+test("PJ2.5: a failed visibility write is retried until GitHub reports the board visibility", () => {
+  for (const failure of ["error", "ignored"] as const) {
+    const { c, hub } = boards();
+    if (failure === "error")
+      hub.failing = ["updateProjectV2", Error("GraphQL: Something went wrong")];
+    else hub.ignoreVisibility = true;
+    runPass(c, true);
+    // The copy is recorded at once, so no second board is made.
+    assert.equal(recorded(c), copy);
+    assert.equal(c.ledger.read().state.epicBoardUnset, true, failure);
+    assert.equal(hub.board(copy).public, false);
+    hub.ignoreVisibility = false;
+    hub.calls = [];
+    const report = runPass(c, true);
+    assert.deepEqual(ops(hub), ["BoardVisibility", "updateProjectV2"]);
+    assert.equal(hub.board(copy).public, true);
+    assert.equal(c.ledger.read().state.epicBoardUnset, undefined);
+    assert.ok(report.actions.includes(`Set the board ${copy} to public`));
+    assert.equal(hub.owners.alice.boards.length, 2);
+    hub.calls = [];
+    runPass(c, true);
+    assert.deepEqual(hub.calls, []);
+  }
+  // A copy that already reads at the board visibility needs no write.
+  const { c, hub } = boards();
+  hub.failing = ["updateProjectV2", Error("GraphQL: Something went wrong")];
+  runPass(c, true);
+  hub.board(copy).public = true;
+  hub.calls = [];
+  runPass(c, true);
+  assert.deepEqual(ops(hub), ["BoardVisibility"]);
+  assert.equal(c.ledger.read().state.epicBoardUnset, undefined);
 });
 
 test("PJ2.5: a shared board GitHub doesn't have gets no copy", () => {
@@ -328,7 +431,7 @@ test("PJ2.5: a shared board GitHub doesn't have gets no copy", () => {
     board: "https://github.com/users/alice/projects/7",
   });
   const report = runPass(c, true);
-  assert.deepEqual(ops(hub), ["repositoryOwner"]);
+  assert.deepEqual(ops(hub), ["EpicBoard"]);
   assert.equal(recorded(c), undefined);
   assert.ok(
     report.actions.includes(
@@ -337,21 +440,10 @@ test("PJ2.5: a shared board GitHub doesn't have gets no copy", () => {
   );
 });
 
-test("PJ2.5: a Projects error leaves the pass going and the board unrecorded; other errors stop it", () => {
-  for (const at of [1, 2]) {
+test("PJ2.5: a Projects error leaves the pass going; other errors stop it", () => {
+  for (const op of ["EpicBoard", "copyProjectV2"]) {
     const { c, hub } = boards();
-    // Fails the copy, or the visibility write after it.
-    let left = at;
-    const api = hub.api.bind(hub);
-    hub.api = <T>(endpoint: string, method?: string, input?: unknown): T => {
-      if (
-        endpoint === "graphql" &&
-        /mutation/.test(JSON.stringify(input)) &&
-        !--left
-      )
-        hub.fail = Error("GraphQL: Resource not accessible");
-      return api<T>(endpoint, method, input);
-    };
+    hub.failing = [op, Error("GraphQL: Resource not accessible")];
     const report = runPass(c, true);
     assert.equal(recorded(c), undefined);
     assert.ok(
@@ -365,7 +457,10 @@ test("PJ2.5: a Projects error leaves the pass going and the board unrecorded; ot
   }
   // An HTTP refusal of the read is a Projects error too.
   const refused = boards();
-  refused.hub.fail = new GitHubHttpError(403, "Forbidden (HTTP 403)");
+  refused.hub.failing = [
+    "EpicBoard",
+    new GitHubHttpError(403, "Forbidden (HTTP 403)"),
+  ];
   assert.ok(
     runPass(refused.c, true).actions.includes(
       "GitHub refused the board for mapping: Forbidden (HTTP 403)",
@@ -373,6 +468,6 @@ test("PJ2.5: a Projects error leaves the pass going and the board unrecorded; ot
   );
   assert.equal(recorded(refused.c), undefined);
   const { c, hub } = boards();
-  hub.fail = Error("socket hang up");
+  hub.failing = ["EpicBoard", Error("socket hang up")];
   assert.throws(() => runPass(c, true), /socket hang up/);
 });
