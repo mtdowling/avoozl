@@ -282,6 +282,8 @@ const policyKeys = [
   "reminderMinutes",
   "baselineMinutes",
   "unattended",
+  // A loaded policy loads again, though this is rebuilt from repositories.
+  "repositoryPrompts",
 ];
 function known(v: Record<string, unknown>, keys: string[], at: string) {
   for (const key of Object.keys(v))

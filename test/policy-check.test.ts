@@ -85,6 +85,15 @@ test("a policy the repository can land and verify has no findings", () => {
   );
 });
 
+test("SK10.1: setup gives no early-start note for a destination that doesn't squash", () => {
+  for (const method of ["merge", "rebase"])
+    assert.deepEqual(
+      checkPolicy(new Repo(), tracker({ method }), "owner").notes,
+      [],
+      method,
+    );
+});
+
 test("a merge method the repository disallows is a problem naming the allowed ones", () => {
   const hub = new Repo();
   hub.settings.allow_merge_commit = false;

@@ -524,8 +524,11 @@ export class Ledger {
           body: comment.body,
           issue: n,
         };
+        // SK10.3: a field no longer stored, such as early start's, drops
+        // here, so the next save keeps the rest.
         for (const [id, t] of Object.entries(r.tasks))
-          if (!(id in state.tasks)) state.tasks[id] = t;
+          if (!(id in state.tasks))
+            state.tasks[id] = pruned(t, taskShape, this.repo);
       }
     // An epic saved before IS1 names each task's issue, or holds the task's
     // state itself. Its first save here moves them onto the spec issues.
