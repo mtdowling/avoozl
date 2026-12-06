@@ -2517,11 +2517,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   hub.compare(repository, sent.base, pull.head)
                 ? sent.base
                 : undefined;
-        if (
-          onto &&
-          onto !== a.start &&
-          !hub.compare(repository, a.start, pull.head)
-        ) {
+        if (onto) {
           a.start = onto;
           pull.incorporated = !pull.behind && pull.head !== onto;
           flush();

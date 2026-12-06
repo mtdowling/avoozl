@@ -4,8 +4,18 @@ import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { verifyLanding } from "../src/integration.ts";
 import type { StackPlan, StackRebaseResult } from "../src/stack-rebase.ts";
-import { branch, now, slug } from "./epic-fixtures.ts";
-import { linked, row, squash, stackOf } from "./stack-fixtures.ts";
+import { Ledger } from "../src/state.ts";
+import { branch, now, setup, slug } from "./epic-fixtures.ts";
+import {
+  StackForge,
+  linked,
+  prOf,
+  row,
+  squash,
+  stackOf,
+  stackable,
+  url,
+} from "./stack-fixtures.ts";
 
 // SK4, §D8: design's PR #11 is the bottom of a stack of two on main, and
 // generate's PR #12 above it targets design's branch. design's checks pass.
@@ -177,9 +187,13 @@ test("SK4.1: an open round on any task in the stack gives no rebase", () => {
 test("SK4.1: a stack the pass didn't read whole, or whose PR below raced the read, gives no rebase", () => {
   const partial = belowMoved();
   partial.pr.stack = stackOf(2, 3);
+  // A third PR above generate's is in no task this pass read.
+  const unread = belowMoved();
+  unread.pr.stack = stackOf(2, 3);
+  unread.design.stack = stackOf(1, 3);
   const raced = belowMoved();
   raced.pr.baseHead = "design-newer";
-  for (const { c } of [partial, raced]) {
+  for (const { c } of [partial, unread, raced]) {
     const calls = rebaser(c, pushedAbove);
     runPass(c, true);
     assert.deepEqual(calls, []);
@@ -287,6 +301,136 @@ test("SK4.4, SK4.8: a conflict pushes nothing and sends one conflict round to th
     ),
   );
   assert.equal(calls.length, 1);
+});
+
+test("SK4.8: a rebased head's start is recorded once", () => {
+  const { c, hub, pr } = belowMoved();
+  rebaser(c, () => ({
+    conflict: { branch: branch("generate"), paths: ["src/a.ts"] },
+  }));
+  runPass(c, true);
+  runPass(c, true);
+  hub.ahead.add("head-design");
+  Object.assign(pr, { head: "generate-fixed", behind: false });
+  runPass(c, true);
+  assert.ok(!runPass(c, true).actions.some((x) => x.startsWith("Recorded ")));
+});
+
+test("SK4.4, MQ2.1: a stack conflict on a queue base still sends its round", () => {
+  const { c, hub, design } = stack(
+    {},
+    {
+      behind: true,
+      incorporated: false,
+      baseHead: "main-next",
+      mergeable: true,
+    },
+  );
+  hub.queues.set("main", { type: "merge_queue" } as never);
+  rebaser(c, () => ({
+    conflict: { branch: branch("design"), paths: ["src/b.ts"] },
+  }));
+  runPass(c, true);
+  const x = row(runPass(c, true), "design");
+  assert.equal(x.phase.kind, "repair");
+  assert.equal(x.feedback?.[0].url, design.url);
+});
+
+test("SK4.1: a stack with an attempt another session holds gives no rebase", () => {
+  const { c } = belowMoved();
+  c.session = "two";
+  const calls = rebaser(c, pushedAbove);
+  runPass(c, true);
+  assert.deepEqual(calls, []);
+});
+
+/**
+ * design and generate run on a remote host, which names each PR on lookup,
+ * and generate's PR #12 misses design's head. `rounds` holds each round the
+ * host was sent.
+ */
+function remote() {
+  const { c } = setup(),
+    hub = new StackForge();
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  c.policy = squash();
+  stackable(c, hub);
+  delete c.session;
+  const reported: Record<string, string> = {},
+    rounds: NonNullable<
+      Parameters<NonNullable<Context["worker"]>["call"]>[3]
+    >[] = [];
+  c.worker = {
+    call: (operation, a, _run, round) => {
+      if (operation === "repair" && round) rounds.push(round);
+      return {
+        state: "accepted",
+        id: `run-${a.task}`,
+        ...(operation === "lookup" && reported[a.task]
+          ? { pullUrl: reported[a.task] }
+          : {}),
+      };
+    },
+  };
+  hub.boundOnly = true;
+  runPass(c, true);
+  const design = prOf("design", 11, {
+    missing: [],
+    baseHead: "base",
+    reviewed: false,
+  });
+  hub.pulls.set(branch("design"), design);
+  hub.branches.set(branch("design"), design.head);
+  reported.design = design.url;
+  runPass(c, true);
+  const pr = prOf("generate", 12, {
+    base: branch("design"),
+    missing: [],
+    stack: stackOf(2, 2),
+  });
+  design.stack = stackOf(1, 2);
+  hub.pulls.set(branch("generate"), pr);
+  hub.branches.set(branch("generate"), pr.head);
+  reported.generate = pr.url;
+  runPass(c, true);
+  assert.equal(attemptOf(c, "generate").published?.head, pr.head);
+  Object.assign(pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: design.head,
+  });
+  return { c, hub, design, pr, rounds };
+}
+
+test("SK4.3, SK4.8: a remote worker's rebased PR takes the pushed head, with no wait for the host", () => {
+  const { c, pr } = remote();
+  const calls = rebaser(c, pushedAbove);
+  runPass(c, true);
+  assert.equal(calls.length, 1);
+  assert.equal(attemptOf(c, "generate").published?.head, "generate-rebased");
+  Object.assign(pr, {
+    head: "generate-rebased",
+    behind: false,
+    incorporated: true,
+  });
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "stacked");
+});
+
+test("SK4.4: a remote worker's stack conflict round asks for a rebase and a leased push of its branch alone", () => {
+  const { c, pr, rounds } = remote();
+  rebaser(c, () => ({
+    conflict: { branch: branch("generate"), paths: ["src/a.ts"] },
+  }));
+  runPass(c, true);
+  runPass(c, true);
+  assert.equal(rounds.length, 1);
+  assert.equal(rounds[0].sources?.[0].kind, "conflict");
+  assert.ok(
+    rounds[0].finding?.includes(
+      `\`git push origin --atomic --force-with-lease=${branch("generate")}:${pr.head} ${branch("generate")}\``,
+    ),
+    rounds[0].finding,
+  );
 });
 
 test("SK4.4: a conflict on the bottom's branch goes to the bottom's task", () => {

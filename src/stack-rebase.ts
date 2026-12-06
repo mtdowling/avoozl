@@ -49,7 +49,6 @@ export function stacksToRebase(members: StackMember[]): StackPlan[] {
       bottom = ms[0].pull;
     const whole =
       ms.length === size &&
-      ms.every((m, i) => m.pull.stack.position === i + 1) &&
       ms.every((m) => m.pull.stack.size === size) &&
       // SK4.7: GitHub moves the rest of a stack after its bottom merged.
       ms.every((m, i) => m.pull.base === (i ? ms[i - 1].pull.branch : base)) &&
@@ -65,10 +64,11 @@ export function stacksToRebase(members: StackMember[]): StackPlan[] {
       return !below || [...below.failed, ...below.missing].every(machineOnly);
     });
     // SK4.1: a worker mid-round could be pushing to a branch the rebase moves.
+    // shortcut: a round stays open until its head moves or it closes, so a
+    // round the worker answered with a comment alone holds the rebase until
+    // the next push.
     const open = ms.some(
-      (m) =>
-        (m.attempt.repair?.head === m.pull.head && !m.attempt.repair.closed) ||
-        m.attempt.rebaseConflict?.pair.startsWith(`${m.pull.head}..`),
+      (m) => m.attempt.repair?.head === m.pull.head && !m.attempt.repair.closed,
     );
     const key = hash(
       [

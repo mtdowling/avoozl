@@ -125,6 +125,8 @@ test("SK4.2, SK4.3: a new head below rebases the branch above, with sha fetches,
     "gh stack init --base main one two",
     "gh stack rebase --no-trunk",
   ]);
+  // The bottom holds the base, so only gh stack rebases.
+  assert.ok(!calls.some((x) => x.startsWith("git rebase")));
   // SK4.3: the one push leases the rebased branch at the head read.
   assert.equal(pushes.length, 1);
   assert.match(
@@ -173,6 +175,27 @@ test("SK4.3: a commit pushed to a stack branch after the read fails the push, an
   assert.ok("refused" in got, JSON.stringify(got));
   assert.equal(r.head("one"), one);
   assert.equal(r.head("two"), late);
+});
+
+test("SK4.2: a rebase that fetched a head the pass didn't read pushes nothing", (t) => {
+  const r = repository(t);
+  r.commit("one", "one.txt", "one fixed\n");
+  const s = r.read(),
+    calls: string[] = [],
+    stack = fakeStack(calls);
+  r.commit("two", "late.txt", "late\n");
+  // A tool that fetches before it rebases takes in the late push.
+  const fetching: Run = (command, args, cwd, e) => {
+    if (command === "gh" && args[1] === "rebase" && args[2] === "--no-trunk")
+      run("git", ["fetch", "--quiet", "origin"], cwd, e);
+    return stack(command, args, cwd, e);
+  };
+  const got = rebaseStack({ ...s, bottom: false }, fetching);
+  assert.ok(
+    "refused" in got && got.refused.startsWith("two "),
+    JSON.stringify(got),
+  );
+  assert.ok(!calls.some((x) => / push /.test(x)));
 });
 
 test("SK4.4: a conflict above aborts the rebase, pushes nothing and names the branch and paths", (t) => {
