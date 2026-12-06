@@ -149,7 +149,7 @@ export const taskShape: Shape = {
       at: "time",
       uuid: "id",
       state: "id",
-      detail: "drop",
+      detail: "id",
     },
     gate: { head: "id", at: "time", sent: "time" },
     merged: evidence,

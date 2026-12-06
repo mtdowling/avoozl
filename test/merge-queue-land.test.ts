@@ -215,31 +215,59 @@ test("MQ3.4: enqueued doesn't land, and a final result isn't read again", () => 
   assert.equal(puts(hub).length, 1);
 });
 
-test("MQ3.4: failed shows GitHub's message on the row, and the head gets no second request", () => {
-  const { c, hub } = queueBase();
+test("MQ3.4: failed shows GitHub's message on the row on every pass until the head moves, with no second request", () => {
+  const { c, hub, design } = queueBase();
   const failed: MergeAsync = {
     status: "failed",
     details: { message: "Required status check test is failing" },
   };
+  const message =
+    /didn't add .* at head-design to the main merge queue: Required status check test is failing\./;
   hub.asyncResults.set("uuid-1", failed);
   runPass(c, true);
-  const r = row(runPass(c, true));
-  assert.equal(r.phase.kind, "human-merge");
-  assert.match(
-    r.phase.next,
-    /didn't add .* to the main merge queue: Required status check test is failing/,
+  for (let i = 0; i < 2; i++) {
+    const r = row(runPass(c, true));
+    assert.equal(r.phase.kind, "human-merge");
+    assert.match(r.phase.next, message);
+  }
+  assert.equal(
+    design().attempt?.enqueue?.detail,
+    "Required status check test is failing",
   );
-  assert.equal(row(runPass(c, true)).phase.kind, "human-merge");
   assert.equal(puts(hub).length, 1);
   assert.equal(reads(hub).length, 1);
-  // A request GitHub refuses at once shows on the same pass.
-  const now = queueBase();
-  now.hub.asyncAnswer = failed;
-  const at = row(runPass(now.c, true));
-  assert.equal(at.phase.kind, "human-merge");
-  assert.match(at.phase.next, /Required status check test is failing/);
-  assert.equal(row(runPass(now.c, true)).phase.kind, "human-merge");
-  assert.equal(puts(now.hub).length, 1);
+});
+
+test("MQ3.4: a request GitHub refuses at once keeps its message across passes", () => {
+  const { c, hub } = queueBase();
+  hub.asyncAnswer = {
+    status: "failed",
+    details: { message: "Pull request\nis not mergeable" },
+  };
+  for (let i = 0; i < 2; i++) {
+    const r = row(runPass(c, true));
+    assert.equal(r.phase.kind, "human-merge");
+    // A state comment keeps an ID, so control characters become spaces.
+    assert.match(r.phase.next, /merge queue: Pull request is not mergeable\./);
+  }
+  assert.equal(puts(hub).length, 1);
+  assert.deepEqual(reads(hub), []);
+});
+
+test("MQ3.3: a new head after a failed request gets its own request, and the old failure no longer shows", () => {
+  const { c, hub, pr } = queueBase();
+  hub.asyncAnswer = { status: "failed", details: { message: "Not ready" } };
+  assert.equal(row(runPass(c, true)).phase.kind, "human-merge");
+  hub.asyncAnswer = { status: "pending", details: { uuid: "uuid-2" } };
+  hub.asyncResults.set("uuid-2", { status: "pending", details: {} });
+  pr.head = "head-2";
+  const r = row(runPass(c, true));
+  assert.equal(r.phase.kind, "landing");
+  assert.doesNotMatch(r.phase.next, /Not ready/);
+  assert.deepEqual(
+    puts(hub).map((m) => (m.input as { sha: string }).sha),
+    ["head-design", "head-2"],
+  );
 });
 
 test("MQ3.4, SK5.3: a result GitHub no longer has reads the PR's own state, once", () => {
@@ -411,6 +439,28 @@ test("MQ5.1: a head whose required checks haven't passed gets no request", () =>
   for (let i = 0; i < 2; i++)
     assert.equal(row(runPass(c, true)).phase.kind, "checks");
   assert.deepEqual(hub.mergeAsync, []);
+});
+
+test("GP7.1: off a queue base, only a strict gate rule on a strict base covers the destination", () => {
+  for (const [gate, strict, armed] of [
+    ["strict", true, true],
+    ["strict", false, false],
+    ["loose", true, false],
+  ] as const) {
+    const { c, hub } = queueBase(
+      { missing: ["test"], pending: ["test"] },
+      { gate: true },
+    );
+    hub.queues.clear();
+    hub.gateRule = () => gate;
+    hub.strictBase = () => strict;
+    runPass(c, true);
+    assert.deepEqual(
+      hub.autoMerges,
+      armed ? ["arm PR_design head-design"] : [],
+      `${gate} ${strict}`,
+    );
+  }
 });
 
 test("MQ4.1: the queue's ruleset counts only with no bypass actors, and the gate may come without strict checks", () => {

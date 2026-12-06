@@ -463,7 +463,7 @@ export class Forge extends GitHub {
   override gated() {
     return this.gate;
   }
-  override gateRule() {
+  override gateRule(): "strict" | "loose" | false {
     return this.gate && "strict";
   }
   /** The newest `avoozl/gate` state on each head. */

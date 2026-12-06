@@ -3473,7 +3473,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
-        // MQ3.4: GitHub's failure shows on the row.
+        // MQ3.4: GitHub's failure shows on the row, and its state comment
+        // keeps it within an ID's 200 characters.
+        const said = (message?: string) =>
+          message
+            ?.replace(/\p{Cc}+/gu, " ")
+            .trim()
+            .slice(0, 200) || undefined;
         const queueFailed = (message?: string) =>
           `GitHub didn't add ${pull.url} at ${pull.head} to the ${dest.base} merge queue${message ? `: ${message}` : ""}. Add it with Merge when ready, or push a new head.`;
         // MQ3.6: a PR in its base's merge queue, whoever added it, lands.
@@ -3533,7 +3539,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
               // above, says the rest.
               const result = hub.enqueueResult(dest, pull.number, sent.uuid);
               sent.state = result?.status ?? "expired";
-              sent.detail = result?.details.message;
+              const detail = said(result?.details.message);
+              if (detail) sent.detail = detail;
               flush();
             }
             if (sent.state === "failed") {
@@ -3624,6 +3631,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 at: now,
                 ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
                 state: answer.status,
+                ...(said(answer.details.message)
+                  ? { detail: said(answer.details.message) }
+                  : {}),
               };
               flush();
               report.actions.push(
@@ -3633,7 +3643,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 row(
                   "human-merge",
                   attempt.actor || driver,
-                  queueFailed(answer.details.message),
+                  queueFailed(at.enqueue.detail),
                   pull.head,
                 );
                 continue;
