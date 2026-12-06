@@ -190,22 +190,24 @@ export type Deps = {
   create: (repo: string, form: string) => Promise<string>;
 };
 
+/** Whether a person can answer a question in this terminal. */
+export const isTerminal = () => !!process.stdin.isTTY && !!process.stdout.isTTY;
+/** Asks `question` in the terminal; true when the person types y or yes. */
+export async function askYes(question: string) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return /^y(es)?$/i.test((await rl.question(question)).trim());
+  } finally {
+    rl.close();
+  }
+}
+
 function defaults(log: (line: string) => void): Deps {
   return {
     gh: run,
     log,
-    terminal: !!process.stdin.isTTY && !!process.stdout.isTTY,
-    ask: async (question) => {
-      const rl = createInterface({
-        input: process.stdin,
-        output: process.stdout,
-      });
-      try {
-        return /^y(es)?$/i.test((await rl.question(question)).trim());
-      } finally {
-        rl.close();
-      }
-    },
+    terminal: isTerminal(),
+    ask: askYes,
     open: browse,
     create: (repo, form) =>
       created(repo, form, (url) => {
