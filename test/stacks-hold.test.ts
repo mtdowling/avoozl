@@ -122,8 +122,12 @@ for (const [why, fact] of [
     // The gate still passes the PR above on its own merits.
     assert.equal(new Evaluation(gate(c)).verdict(13)!.state, "success");
     // SK5.1: the bottom PR lands while the PR above it is repaired.
-    assert.ok(cache.merged, JSON.stringify(row(runPass(c, true), "cache")));
-    assert.equal(row(runPass(c, true), "cache").phase.kind, "done");
+    assert.deepEqual(
+      hub.mergeAsync
+        .filter((m) => m.method === "PUT")
+        .map((m) => [m.endpoint, (m.input as { sha: string }).sha]),
+      [[`repos/${slug}/pulls/11/merge-async`, cache.head]],
+    );
     assert.deepEqual(hub.stackCalls, []);
   });
 
