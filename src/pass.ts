@@ -3864,6 +3864,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // MQ13, MQ14.2, MQ15.1: one jump of `p`, recorded on the attempt
         // before GitHub answers. A queued PR leaves the queue first and goes
         // back once when the jump fails.
+        // MQ13.3: the dequeued PR goes back once, at the back.
+        const addBack = (
+          p: Pick<PullFact, "id" | "head">,
+          jumped: NonNullable<Attempt["jump"]>,
+        ) => {
+          try {
+            hub.queueAdd(p.id!, p.head, false);
+            jumped.back = "added";
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            jumped.back = said(e.message) ?? "refused";
+          }
+        };
         const tryJump = (p: PullFact, j: Jump, queued: boolean) => {
           authorized();
           // IS5.4: one fresh read of the claim ref before the jump.
@@ -3884,7 +3897,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           if (queued)
             try {
               hub.dequeue(p.id!);
+              // MQ13.3: a pass that stops before the add back finds this.
               jumped.dequeued = now;
+              flush();
             } catch (e) {
               jumped.state = "failed";
               jumped.detail = answer(e);
@@ -3903,14 +3918,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               jumped.state = "refused";
               (state.jumps ??= {})[key] = { login: c.login, refused: now };
             } else jumped.state = "failed";
-            // MQ13.3: the dequeued PR goes back once, at the back.
-            if (queued)
-              try {
-                hub.queueAdd(p.id!, p.head, false);
-                jumped.back = "added";
-              } catch (e) {
-                jumped.back = answer(e);
-              }
+            if (queued) addBack(p, jumped);
             flush();
             report.actions.push(
               `GitHub refused to jump ${p.url} to the front of the ${dest.base} merge queue: ${jumped.detail}`,
@@ -3929,6 +3937,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           const others = new Set([
             ...(ready.get(line) ?? []),
             ...entriesOf(dest).keys(),
+            // MQ15.1: the other candidates' rows come after this jump.
+            ...(jumps.get(line) ?? []).map((x) => x.jump.number),
           ]);
           others.delete(p.number);
           const text = jumpText(dest.base, t.id, j, others.size);
@@ -4018,11 +4028,40 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // MQ6.3, MQ6.4: a head that left the queue unmerged isn't added again.
         // MQ3.3 allows one request per head, so a new head re-enters it.
         if (queueBase) {
-          // MQ13.3, MQ13.4: the jump's own dequeue is no removal, but a PR
-          // it couldn't add back waits for a person.
-          const lost = lostJump(
-            at.jump?.head === pull.head ? at.jump : undefined,
-          );
+          // MQ13.3, MQ13.4: the jump's own dequeue is no removal. A pass that
+          // stopped after it, before GitHub's answer or the add back, left
+          // the PR out of the queue, so this pass adds it back once. A PR it
+          // couldn't add back waits for a person.
+          const mine = at.jump?.head === pull.head ? at.jump : undefined;
+          if (
+            mine?.dequeued &&
+            !mine.back &&
+            mine.state !== "accepted" &&
+            canWrite &&
+            lands &&
+            pull.id
+          ) {
+            if (mine.state === "pending") {
+              mine.state = "failed";
+              mine.detail = "the pass stopped before GitHub answered";
+            }
+            addBack(pull, mine);
+            flush();
+            if (mine.back === "added") {
+              keep = true;
+              report.actions.push(
+                `Added ${pull.url} back to the ${dest.base} merge queue after its jump`,
+              );
+              row(
+                "landing",
+                driver,
+                `GitHub didn't jump ${pull.url} at ${pull.head}: ${mine.detail}. Avoozl added it back to the ${dest.base} merge queue; verify the merged commit on the destination.`,
+                pull.head,
+              );
+              continue;
+            }
+          }
+          const lost = lostJump(mine);
           if (lost) {
             row("human-merge", attempt.actor || driver, lost, pull.head);
             continue;
