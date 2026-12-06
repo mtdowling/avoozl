@@ -89,6 +89,7 @@ import {
   Contention,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { diagnoseRows, type Delay } from "./delay.ts";
 import { epicBoard, syncBoards } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
@@ -174,6 +175,8 @@ export interface Row {
   events?: TaskState["events"];
   dispatch?: string;
   acknowledged?: string;
+  /** Where a slow required check spent its time, advisory only. */
+  delay?: Delay[];
 }
 export interface Report {
   epic: string;
@@ -4401,6 +4404,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     if (report.progress.state !== "recorded") report.done = false;
   }
   report.performance = performance(state, policy);
+  // A gate snapshot judges checks and needs no diagnosis.
+  if (!hub.snapshotted) diagnoseRows(hub, report.rows, state, now, policy);
   const finalWaits: Record<string, Phase> = {};
   function wait(
     task: string,

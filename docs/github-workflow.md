@@ -1788,6 +1788,46 @@ start and finish times when available. Verified merges retain those entries
 in `rows[].artifact.checks`. A status context has no timed run. Older
 receipts can omit `runs`. Use the PR or worker logs for step-level evidence.
 
+When a `checks` row raises a stall notice, or a PR has waited in the merge
+queue for 30 minutes plus one sweep, the pass reads where each unfinished
+required check spent its time. A `checks` row reads the PR head. A
+`merge-queue` row reads the commit GitHub built for the queue entry.
+
+```sh
+avoozl status union-mapping --json | jq '.rows[] | {task, delay}'
+```
+
+Each `delay` entry names the check, the commit and the branch or queue ref
+the measured run built. It includes the run's queue entry time and attempt
+count. Each `path` job records its creation, runner start, completion and
+runner labels. The path walks back from the required verdict through the
+job that finished last before each job was created. A queued job's start
+time comes from its status, because GitHub can report a placeholder start.
+`minutes` splits the elapsed time into runner wait, execution, scheduling
+gaps and unknown time. These parts add up to `elapsed`, so no wait counts
+twice. Jobs off the path don't count.
+
+| `kind` | Evidence | Advice |
+| --- | --- | --- |
+| `runner-wait` | Path jobs waited longest for runners | Build fewer speculative merge candidates or cancel jobs for dead queue refs |
+| `execution` | Path jobs spent longest running | Inspect the build or test steps of the slowest job |
+| `rebuilt` | The workflow built the same commit on an earlier ref | Cancel jobs for replaced queue refs |
+| `unknown` | Time before the first path job can't be tied to a job | Inspect the run |
+| `missing` | No check run reports yet | Check the workflow's triggers |
+| `external` | The check isn't a GitHub Actions job | Inspect the check's own page |
+| `unavailable` | GitHub refused the read | Inspect the PR's checks |
+
+A `rebuilt` entry counts time only from the current run and lists the
+earlier runs in `superseded`. `baselineMinutes` gives the check's median
+run time on the epic's verified landings. Each entry's `evidence` links to
+the job or run behind its advice. The advice changes nothing a pass does.
+
+A diagnosed commit costs two REST reads, its check runs and its workflow
+runs, plus one jobs read for each workflow run behind a slow check. GraphQL
+has no job creation times, runner labels or attempts. A `merge-queue` row
+adds one GraphQL queue read for each base. Each read happens once a pass,
+and unchanged reads answer from the ETag cache. Gate runs don't diagnose.
+
 The driver compares equivalent runs before quoting savings. A team's yes
 delegates the proposed fix. When the change needs new scope, the driver
 opens a one-task spec PR and waits for its merge before implementation. It

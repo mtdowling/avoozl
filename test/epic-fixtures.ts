@@ -6,6 +6,9 @@ import { join } from "node:path";
 import {
   GitHub,
   GitHubHttpError,
+  type CheckRunRead,
+  type JobRead,
+  type WorkflowRunRead,
   type MergeAsync,
   type PullFact,
   type QueueEntry,
@@ -450,6 +453,23 @@ export class Forge extends GitHub {
   /** SK7.4, SK7.7: each PR's newest force push, by number. */
   forcePushes = new Map<number, { before: string; after: string }>();
   forcePushReads: number[] = [];
+  /** A slow check's diagnosis reads, by commit or run, and each read made. */
+  checkRunReads = new Map<string, CheckRunRead[]>();
+  workflowRunReads = new Map<string, WorkflowRunRead[]>();
+  jobReads = new Map<number, JobRead[]>();
+  delayReads: string[] = [];
+  override commitCheckRuns(_repo: string, sha: string) {
+    this.delayReads.push(`check-runs ${sha}`);
+    return structuredClone(this.checkRunReads.get(sha) ?? []);
+  }
+  override workflowRuns(_repo: string, sha: string) {
+    this.delayReads.push(`runs ${sha}`);
+    return structuredClone(this.workflowRunReads.get(sha) ?? []);
+  }
+  override runJobs(_repo: string, id: number) {
+    this.delayReads.push(`jobs ${id}`);
+    return structuredClone(this.jobReads.get(id) ?? []);
+  }
   override forcePushed(_repo: string, number: number) {
     this.forcePushReads.push(number);
     return this.forcePushes.get(number) ?? null;
