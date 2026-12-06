@@ -128,6 +128,9 @@ test("MQ3.2, MQ3.3: with no gate required, a landing row gets one merge-async wi
   assert.deepEqual(design().attempt?.enqueue, {
     head: "head-design",
     at: design().attempt!.enqueue!.at,
+    number: 11,
+    url: `https://github.com/${slug}/pull/11`,
+    id: "PR_design",
     uuid: "uuid-1",
     state: "pending",
   });
