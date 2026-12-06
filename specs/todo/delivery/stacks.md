@@ -97,36 +97,45 @@ stack when its bottom merges, and merges a stack all or nothing.
    check other than lenses passed on the head it must hold, and no task in
    the stack has an open round, a writing pass MUST rebase the stack once
    per set of the stack's heads and the destination base head.
-2. The pass MUST rebase in a private clone that holds the stack's
-   branches at the heads it read, with
-   `gh stack init --base <base> <branches, bottom first>`, then
-   `gh stack rebase`, with `--no-trunk` when the bottom holds the
-   destination base, then `gh stack push`. That push sends each branch
-   with `--force-with-lease=<branch>:<head read>` and `--atomic`, so a
-   branch that moved fails the whole push. The pass MUST run `gh stack`
-   with the GitHub login its own calls use.
-3. When the rebase stops on a conflict, the pass MUST run
-   `gh stack rebase --abort`, push nothing, and send the worker of the
+2. The pass MUST rebase in a private clone that fetches each stack
+   branch by the head it read, and the base by the base head it read,
+   and fetches nothing after that. When the bottom doesn't hold the
+   base, the pass MUST first rebase the bottom's own commits onto that
+   base head with `git rebase`. It MUST then run
+   `gh stack init --base <base> <branches, bottom first>` and
+   `gh stack rebase --no-trunk`, with the GitHub login its own calls
+   use. Before it pushes, it MUST check that each remote-tracking branch
+   still names the head it read, and push nothing when one doesn't.
+3. The pass MUST push the rebased branches itself, never with
+   `gh stack push`, which fetches first and leases at the tip it just
+   fetched. The push MUST be one
+   `git -c push.pushOption=pull.stacked push origin --atomic` that names
+   each rebased branch once, as `refs/heads/<branch>:refs/heads/<branch>`
+   with `--force-with-lease=refs/heads/<branch>:<head read>`, and names
+   no other ref. A branch that moved after the read then fails the whole
+   push, nothing is rewritten, and the next pass reads the new heads.
+4. When either rebase stops on a conflict, the pass MUST abort it, push
+   nothing, and send the worker of the
    task whose branch stopped one `repair` round whose one source has kind
    `conflict`, the head it must hold as `base`, and the paths both sides
    changed. The round MUST go through BU2 to BU4 of the base-updates
    spec, with a rebase of only the task's own commits in place of the
    merge, pushed on the task's branch alone, by name, with
    `--force-with-lease=<branch>:<recorded head>` and `--atomic`.
-4. BU1, BU6 and BU8 of the base-updates spec MUST NOT apply to a PR in a
+5. BU1, BU6 and BU8 of the base-updates spec MUST NOT apply to a PR in a
    stack. A pass MUST NOT call `update-branch` on a stacked PR, since
    GitHub answers it 403.
-5. The pushes of SK4.2 and SK4.3 MUST be the only force pushes Avoozl
+6. The pushes of SK4.3 and SK4.4 MUST be the only force pushes Avoozl
    makes or asks for.
-6. A pass MUST NOT rebase a stack that GitHub is rebasing after its
+7. A pass MUST NOT rebase a stack that GitHub is rebasing after its
    bottom merged, and MUST wait until the PR above has a new head with
    the stack's base as its base.
-7. After a push under SK4.2 or SK4.3, or GitHub's rebase under SK4.6, a
+8. After a push under SK4.3 or SK4.4, or GitHub's rebase under SK4.7, a
    writing pass MUST record as each rebased attempt's `start` the head
    its branch was rebased onto, read from GitHub and never from the
    worker. Every check that a head descends from the claim start MUST use
    it.
-8. A round sent to a task after its branch was rebased MUST name the
+9. A round sent to a task after its branch was rebased MUST name the
    PR's current head, and the worker MUST start from that head.
 
 ### Requirement SK5: Land a stack from the bottom up
@@ -184,7 +193,7 @@ stack when its bottom merges, and merges a stack all or nothing.
    stop it.
 2. A stacked task's review rounds MUST count against its own
    `reviewRounds` cap, as RL4 of the review-lenses spec requires. A
-   conflict round under SK4.3 MUST NOT count as a review round.
+   conflict round under SK4.4 MUST NOT count as a review round.
 3. Lens reviews MUST run on each stacked head against its diff with the
    branch below, with earlier verdicts carried as LH1 of the lens-history
    spec requires.
@@ -207,7 +216,8 @@ stack when its bottom merges, and merges a stack all or nothing.
 ### Requirement SK8: Bounded calls
 
 1. Every GitHub read and write MUST go through Avoozl's GitHub layer,
-   except the fetch, reads and push that `gh stack` makes under SK4.2.
+   except the Git fetch and push of SK4.2 and SK4.3 and the reads
+   `gh stack` makes under SK4.2.
 2. A pass MUST add no PR read for stacking, and at most the calls §D6
    lists.
 
@@ -278,16 +288,26 @@ rebases when the bottom moves, so a chain holds at most three PRs.
 ### D4 Rebase the stack with gh stack
 
 GitHub refuses `update-branch` and auto-merge on every PR in a stack, the
-bottom included, so a stack moves only by rebase. `gh stack rebase`
-rebases each branch onto the one below, and the bottom onto the base when
-the base moved past it. `gh stack push` then pushes every branch at once,
-each leased at the head the clone fetched, so a push from a worker that
-the pass didn't see fails the whole push and rewrites nothing.
+bottom included, so a stack moves only by rebase. The pass rebases the
+bottom onto the base itself when the base moved past it, and
+`gh stack rebase --no-trunk` rebases each branch above onto the one
+below.
 
-The pass runs both in a private clone, because Avoozl's task worktrees
-share one Git directory and one gh-stack catalog, and only while no task
-in the stack has an open round, so no worker is mid-push on a branch it
-rewrites. A conflict stops the rebase. The pass aborts it and gives that
+A lease protects a branch only when it names the head the pass read.
+`gh stack push` fetches each branch and leases at the tip that fetch
+returns, and `gh stack rebase` without `--no-trunk` fetches and
+fast-forwards the branches, so either one would take in a worker's push
+that arrived after the read and then rewrite it away. So the clone
+fetches the read heads and nothing later, and the pass makes the push
+itself, one atomic push with each branch leased at its read head. A push
+the pass didn't see then fails the whole push and rewrites nothing, and
+the next pass starts over from the new heads.
+
+The pass works in a private clone, because Avoozl's task worktrees share
+one Git directory and one gh-stack catalog, and only while no task in the
+stack has an open round, so no worker should be mid-push on a branch it
+rewrites. The lease covers the push that arrives anyway. A conflict stops
+the rebase. The pass aborts it and gives that
 one branch to its own task's worker, which knows the change, and the next
 pass rebases the rest. Each round after a rebase names the new head, so a
 worker never pushes from the head it had before.
@@ -308,9 +328,10 @@ later, so the pass stores the UUID and reads it once on the next pass.
 
 The gate passes a stacked PR on its own merits, because a pending gate on
 an upper PR would keep it out of every group merge. GitHub checks the PRs
-below at merge time. A rule that requires up-to-date branches compares a
-stacked PR with the stack's base, so it doesn't show that the PR holds
-the head below it, and the gate checks SK5.5 itself. A base with a merge
+below at merge time. In SK9.1, a rule that requires up-to-date branches
+read stacked PRs as behind or clean by the stack's base, and the run
+never saw it judge a PR against the head below, so the gate checks SK5.5
+itself. A base with a merge
 queue takes the group in order, possibly in separate merge groups, and
 each PR's landing is verified once it merges.
 
@@ -362,6 +383,7 @@ host and a compiled plan, as the existing epic tests do.
 | PR below moves, green | one stack rebase |
 | Base moves past the bottom | one stack rebase, no `update-branch` |
 | Task in the stack has an open round | no rebase |
+| Branch moves after the read | push fails, nothing rewritten |
 | Rebase conflict | abort, one conflict round |
 | Bottom and middle pass | one `merge-async` on the middle |
 | Merge result `failed` | row shows the message |
@@ -383,7 +405,7 @@ host and a compiled plan, as the existing epic tests do.
   - The PR body lists each command, GitHub's answer and the scratch
     repository's `main` log, and answers each question in SK9.1.
 - [ ] `st-work` Replace early start with stacks (**PARALLEL**)
-  - [ ] `st-docs` Document stacks [SK1.1, SK1.3, SK2.1, SK2.2, SK3.3, SK4.2, SK5.1, SK6.1, SK10.3] (§D1, §D2, §D3, §D4)
+  - [ ] `st-docs` Document stacks [SK1.1, SK1.3, SK2.1, SK2.2, SK3.3, SK4.2, SK4.3, SK5.1, SK6.1, SK10.3] (§D1, §D2, §D3, §D4)
     - `docs/github-workflow.md` describes when a task stacks, the stacked
       PR, the stack rebase with `gh stack`, the stack merge, the review a
       rebased head needs again, and the hold, and has no early-start
@@ -416,12 +438,18 @@ host and a compiled plan, as the existing epic tests do.
         head holds the head below. A head that doesn't hold it gets no
         `success`, even where the base requires up-to-date branches.
     - [ ] `st-after` Follow and land the stack (**PARALLEL**)
-      - [ ] `st-rebase` Rebase a stack when the PR below or the base moves [SK4.1, SK4.2, SK4.3, SK4.4, SK4.5, SK4.6, SK4.7, SK4.8] (§D4, §D8)
+      - [ ] `st-rebase` Rebase a stack when the PR below or the base moves [SK4.1, SK4.2, SK4.3, SK4.4, SK4.5, SK4.6, SK4.7, SK4.8, SK4.9] (§D4, §D8)
         - A new green head below, or a base past the bottom, gives one
-          `gh stack rebase` and one `gh stack push` in a private clone,
-          with each branch leased at the head the pass read and
-          `--atomic`, and a second pass on the same heads gives none. An
+          `gh stack rebase --no-trunk` in a private clone that fetched
+          only the read heads, and no `gh stack push`. The pass's one
+          push is `git -c push.pushOption=pull.stacked push origin
+          --atomic`, naming each rebased branch once with
+          `--force-with-lease=refs/heads/<branch>:<head read>` and no
+          other ref. A second pass on the same heads gives none, and an
           open round on any task in the stack gives none.
+        - On a local bare repository, a commit pushed to a stack branch
+          after the pass read it makes the push fail. Every branch keeps
+          its head, and that commit stays on its branch.
         - A conflict aborts the rebase, pushes nothing, and sends one
           conflict round to the task whose branch stopped, whose push
           names only its branch with `--force-with-lease` and `--atomic`.

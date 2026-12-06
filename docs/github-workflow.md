@@ -1243,7 +1243,7 @@ Each event names a worker request a pass already makes.
 | `repair.steer` | `repair` | source kind `comment` |
 
 A stacked start is a `dispatch`, so it gets `start`, and a stacked PR's
-rebase round gets `repair.conflict`. Landing, auto-merge, base updates,
+conflict round gets `repair.conflict`. Landing, auto-merge, base updates,
 spec PR updates, the gate and publication have no worker and get no hook.
 A `stop` keeps its fixed text, and a lens reviewer gets its lens brief.
 

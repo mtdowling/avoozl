@@ -335,7 +335,7 @@ and GitHub removes every PR above one that is removed
 ([stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merging-through-a-merge-queue)).
 SK5.2 of the stacks spec sets `merge_action` from MQ1, and SK5.3 already
 treats `enqueued` as no landing, so a stack needs nothing new here. A
-stacked PR above the bottom gets no update under SK4.4 either way.
+stacked PR gets no update under SK4.5 either way.
 
 On a queue base, BU1, BU5.3 and BU8 go quiet, BU2 to BU4 keep resolving
 conflicts, BU6 and BU7 become MQ3 and MQ6, and BU9 matters only on bases

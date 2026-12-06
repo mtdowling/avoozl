@@ -424,20 +424,21 @@ export function proof(repo: string, base: string, log = console.error) {
   const yes = (ok: boolean, detail: string) =>
     `${ok ? "yes" : "no"}: ${scrub(detail, [dir])}`;
 
-  const settings = call("GET", `repos/${repo}`, undefined, false).body as {
+  const settings = must(
+    call("GET", `repos/${repo}`, undefined, false),
+    `Reading ${repo}`,
+  ) as {
     private: boolean;
     allow_auto_merge: boolean;
     allow_squash_merge: boolean;
     default_branch: string;
   };
-  if (!settings.private)
+  if (settings.private !== true)
     throw Error(`${repo} is public; the proof runs only on a private repo.`);
-  const actions = call(
-    "GET",
-    `repos/${repo}/actions/permissions/workflow`,
-    undefined,
-    false,
-  ).body as {
+  const actions = must(
+    call("GET", `repos/${repo}/actions/permissions/workflow`, undefined, false),
+    "Reading Actions permissions",
+  ) as {
     default_workflow_permissions: string;
     can_approve_pull_request_reviews: boolean;
   };
@@ -796,23 +797,35 @@ export function proof(repo: string, base: string, log = console.error) {
     ].join("\n");
     throw Error(scrub(partial, [dir]));
   } finally {
-    try {
-      if (ruleset) call("DELETE", `repos/${repo}/rulesets/${ruleset}`);
+    // Each cleanup step runs even when an earlier one fails.
+    const attempt = (step: () => unknown) => {
+      try {
+        step();
+      } catch (e) {
+        log(`Cleanup step failed: ${(e as Error).message}`);
+      }
+    };
+    if (ruleset)
+      attempt(() => call("DELETE", `repos/${repo}/rulesets/${ruleset}`));
+    attempt(() =>
       call("PATCH", `repos/${repo}`, {
         allow_auto_merge: settings.allow_auto_merge,
         allow_squash_merge: settings.allow_squash_merge,
+      }),
+    );
+    attempt(() =>
+      call("PUT", `repos/${repo}/actions/permissions/workflow`, actions),
+    );
+    for (const n of opened)
+      attempt(() => {
+        if (pull(n).state === "open")
+          call("PATCH", `repos/${repo}/pulls/${n}`, { state: "closed" });
       });
-      call("PUT", `repos/${repo}/actions/permissions/workflow`, actions);
-      for (const n of opened)
-        try {
-          if (pull(n).state === "open")
-            call("PATCH", `repos/${repo}/pulls/${n}`, { state: "closed" });
-        } catch {}
-      for (const b of branches)
-        call("DELETE", `repos/${repo}/git/refs/heads/${b}`, undefined, false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    for (const b of branches)
+      attempt(() =>
+        call("DELETE", `repos/${repo}/git/refs/heads/${b}`, undefined, false),
+      );
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
