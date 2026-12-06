@@ -48,6 +48,10 @@ its prerequisite's PR. The SDK example requires a human merge for the
 design and permits automatic implementation merges. See the
 [example policy](../pilot/.github/avoozl-toolkit.json).
 
+`projects` shows the tracker's spec issues and task PRs on GitHub
+Projects boards, described in
+[Show work on GitHub Projects](#show-work-on-github-projects).
+
 For a private tracker with a public destination, set `shareTaskText` on
 that destination only if the team intends to share its task text there.
 
@@ -284,6 +288,153 @@ isn't a task PR. When Bob opens #34 from `bob/union-fixtures` under
 A task PR body says `Part of` the spec issue, for example
 `Part of example/widget-plans#12`. It never says `Closes`, so merging the
 PR leaves the spec issue open.
+
+## Show work on GitHub Projects
+
+`projects` in the tracker policy names a shared
+[GitHub Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects/about-projects)
+board. Each writing pass then keeps the spec issues and task PRs on it
+current, and gives each root epic a board of its own.
+
+```json
+{
+  "projects": {
+    "board": "https://github.com/users/alice/projects/4",
+    "epics": {
+      "union-mapping": "https://github.com/users/alice/projects/7"
+    },
+    "epicBoards": true
+  }
+}
+```
+
+`board` is the URL of one user or organization project. `epics` maps a
+root epic's name to its own board, and `epicBoards`, which defaults to
+`true`, lets a pass create a board for each root epic `epics` doesn't
+name. A policy with any other key, a URL that doesn't name a project or
+an `epics` key that isn't a root epic fails to load. Two trackers can
+name the same `board`. Without `projects`, no pass, `status` or `setup`
+makes a Projects call.
+
+A board's visibility follows the tracker repository, the one that holds
+the specs and spec issues, and no setting changes that. A public tracker
+gets public boards, and a private tracker gets private ones, shared and
+per-epic. When a board in the policy, or one recorded for an epic, is
+public while the tracker is private, the pass writes nothing to it and
+`status` shows one row that names the board for a person to fix, since
+the board would show private specs.
+
+### What each board holds
+
+The shared board holds the spec issue of each spec a writing pass drives,
+and each task PR bound to one of its tasks. A spec that no pass drives
+after sync is turned on isn't added. An epic's board holds the epic's
+spec issues, its included child specs' issues among them, and the task
+PRs of all those specs. An item on several boards gets the same values on
+each. Avoozl adds no other issue or PR and removes no item.
+
+When a writing pass first drives a root epic with no board in `epics` and
+none recorded, it looks for a board titled exactly after the epic and
+owned by the shared board's owner. It uses that board when it finds one.
+Otherwise it
+[copies](https://docs.github.com/en/issues/planning-and-tracking-with-projects/creating-projects/copying-an-existing-project)
+the shared board under that owner and title and sets the copy to the
+tracker's visibility. The pass records the board's URL in the state
+comment of the epic's spec issue in the same pass, so an epic gets at
+most one created board. A copy keeps the shared board's fields, views and
+workflow settings, so an epic's board needs no setup. With `epicBoards`
+set to `false`, items go on the shared board only. A read-only or paused
+pass creates no board and writes no item.
+
+### Field values
+
+Avoozl writes three fields on each item. A
+[single select](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-single-select-fields)
+option matches a board's option by name, ignoring case.
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `Status` | built-in single select | from the table below |
+| `Progress` | [text](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-text-and-number-fields) | spec issue only: verified landed tasks of all, such as `2/5` |
+| `Epic` | text | the item's root epic name |
+
+| Item | `Status` | When |
+| --- | --- | --- |
+| Task PR | `In progress` | row `running`, `dispatch`, `repair` or `stacked` |
+| Task PR | `In review` | row `checks`, `base-update`, `queued`, `landing`, `review`, `human-review` or `human-merge` |
+| Task PR | `Blocked` | row `conflict`, `configuration` or `held`, or the task is stopped |
+| Task PR | `Done` | the pass verified its landing |
+| Spec issue | `Todo` | no task claimed or landed yet |
+| Spec issue | `In progress` | a task was claimed or landed |
+| Spec issue | `Done` | the pass closed the issue as completed |
+
+A pass writes a value only when it differs from the one it last wrote,
+which it keeps in the spec issue's state comments. A value a person sets
+by hand stays until the item's next change. Once a PR stops being its
+task's PR, its item gets no more writes. When a board lacks a field or a
+`Status` option, the pass skips that value and `status` shows a
+`projects` warning naming it. A Projects error never stops a claim,
+dispatch or landing: `status` shows a `projects` warning and the pass
+retries that board no sooner than an hour later.
+
+### Turn off the built-in workflows
+
+GitHub's
+[built-in workflows](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-built-in-automations)
+also write `Status`. `Pull request merged` would mark a task PR `Done`
+before the pass verifies its landing, and `Auto-close issue` would close
+a spec issue when its `Status` changes. Turn off each of these that is
+on.
+
+- `Item added to project`
+- `Item reopened`
+- `Item closed`
+- `Pull request merged`
+- `Pull request linked to issue`
+- `Code changes requested`
+- `Code review approved`
+- `Auto-close issue`
+
+Open the board, click the menu in the top right and click **Workflows**.
+Open each workflow above and switch it off. Under "Statuses", click
+**Sync with issue status** and switch it off too, so `Status` stays
+separate from issue statuses. GitHub's API reads whether a workflow is
+on but can't turn one off, so these clicks are a person's step.
+
+### Set up a board
+
+A person runs `projects setup` in a terminal before turning sync on.
+
+```sh
+avoozl projects setup --repo alice/widget-plans
+```
+
+Setup reports each board in the policy and each recorded epic board: its
+owner, visibility, item count, missing fields and options, whether
+`Status` syncs with issue statuses, and each built-in workflow above that
+is on. It needs the `project` scope, and without it setup names the scope
+and `gh auth refresh -s project` and makes no other call.
+
+Setup offers to add each missing field and option, and two views:
+`Specs`, a table of issues, and `Task PRs`, a board of PRs with `Status`
+columns grouped by `Epic`. It offers to set a board to the tracker's
+visibility when they differ. With `--create OWNER`, it offers to create a
+shared board titled after the tracker under that owner, sets its
+visibility, and prints the policy line that names it. Setup never edits
+the policy.
+
+Each create, add or visibility change names the owner, board and change
+and asks in the terminal. `--yes` skips only that question. Without a
+terminal, setup changes nothing and prints the command to run. For each
+workflow that is on, and for issue status sync, setup prints the clicks
+that turn it off and exits 1 until none is on. It also warns when a
+public board would hold items from a private repository, and when a
+board holds more than 45,000 of GitHub's 50,000 item limit. Leave setup
+to a person: the epic skill tells agents not to run it.
+
+See [Managing visibility of your projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-visibility-of-your-projects)
+and [Using the API to manage Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
+for GitHub's side of these steps.
 
 ## Steer a task by comment
 
