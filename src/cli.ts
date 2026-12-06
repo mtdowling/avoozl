@@ -588,6 +588,7 @@ function human(value: unknown) {
           ]
         : []),
       ...r.actions,
+      ...(r.warnings ?? []).map((w) => `Warning (${w.kind}): ${w.detail}`),
       ...(r.retired.length
         ? [`No pass reads these refs. Delete them: ${r.retired.join(", ")}`]
         : []),

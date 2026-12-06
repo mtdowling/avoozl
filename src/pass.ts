@@ -44,7 +44,9 @@ import {
   type Policy,
   defaultReviewRounds,
   lensCheck,
+  promptPaths,
   target,
+  type PromptEvent,
 } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
@@ -75,6 +77,14 @@ import {
 import { updateNotices } from "./notice.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
+import {
+  boardsFor,
+  keepItems,
+  specStatus,
+  taskStatus,
+  type Wanted,
+  type Warning,
+} from "./projects-sync.ts";
 import { fromRow } from "./gate.ts";
 import type { HostResult, Worker } from "./host.ts";
 import {
@@ -162,6 +172,8 @@ export interface Report {
   diagnostics: Plan["diagnostics"];
   /** IS9.4: refs no pass reads since the epic moved onto its spec issues. */
   retired: string[];
+  /** PJ4.6, PJ5.2: what Projects sync couldn't write. */
+  warnings?: Warning[];
 }
 const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
 function trackingIssues(state: Journal): Report["trackingIssues"] {
@@ -575,15 +587,45 @@ function advance(c: Context, write: boolean, report: Report): Report {
     open: (id) => !state.tasks[id]?.finished,
   }))
     visit(task);
-  const briefs = new Map<string, string>();
+  // PH2.1, PH2.2, §D6: lens briefs and prompt hooks read the tracker at the
+  // plan's commit, each path at most once and only when an entry needs it.
+  const texts = new Map<string, string | null>();
+  function trackerText(path: string) {
+    if (!texts.has(path)) texts.set(path, hub.file(repo, path, c.tip));
+    return texts.get(path)!;
+  }
   function brief(lens: string) {
-    if (!briefs.has(lens)) {
-      const path = policy.lenses[lens],
-        text = hub.file(repo, path, c.tip);
-      if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
-      briefs.set(lens, text);
-    }
-    return briefs.get(lens)!;
+    const path = policy.lenses[lens],
+      text = trackerText(path);
+    if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
+    return text;
+  }
+  // PH3.1, PH3.3: the hooks a request's events select, in event order.
+  const events: Record<RepairSource["kind"], PromptEvent> = {
+    check: "repair.checks",
+    review: "repair.review",
+    conflict: "repair.conflict",
+    comment: "repair.steer",
+  };
+  function prompt(t: Leaf, start: boolean, sources: RepairSource[] = []) {
+    const chosen = new Set<PromptEvent>(sources.map((s) => events[s.kind]));
+    if (start) chosen.add("start");
+    const parts = promptPaths(policy, t.id, t.repo)
+      .filter((h) => chosen.has(h.event))
+      .map(({ event, path }) => {
+        const text = trackerText(path);
+        // PH2.3: as a missing lens brief does, a bad hook fails the pass.
+        if (text === null)
+          throw Error(`Add the file ${path} for prompt hook ${event}.`);
+        if (Buffer.byteLength(text) > 16384)
+          throw Error(
+            `Shorten ${path} for prompt hook ${event} to 16 KiB or less.`,
+          );
+        return text.trimEnd();
+      })
+      // A file of only whitespace adds no blank paragraph.
+      .filter(Boolean);
+    return parts.length ? parts.join("\n\n") : undefined;
   }
   let claims = 0,
     // ES1.3, ES2.5: the epic's early claims, whose PR targets a
@@ -700,6 +742,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       return heard;
     };
     const runnerDetail = () => (runnerReply(), detail);
+    // PH3.1, PH3.6, §D5: the copy of `a` a request sends or a pass returns,
+    // with the hook text its events select, rebuilt on each pass.
+    const entry = (a: Assignment, start: boolean, round?: Repair) => {
+      const text = prompt(t, start, round?.sources);
+      return text === undefined ? a : { ...a, prompt: text };
+    };
     // CS5.1: each waiting steer as a `comment` source on the head the pass read.
     const steering = (head: string): RepairSource[] =>
       (rec.steers ?? []).map((s) => ({ kind: "comment", ...s, head }));
@@ -725,11 +773,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function sendRound(round: Repair, head: string, replace: boolean) {
       const at = attempt!,
         a = at.assignment;
-      let reply = c.worker!.call("repair", a, at.run, round);
+      let reply = c.worker!.call(
+        "repair",
+        entry(a, false, round),
+        at.run,
+        round,
+      );
       if (replace && reply.state === "not-started") {
         reply = c.worker!.call(
           "dispatch",
-          { ...a, attempt: round.attempt, existingHead: head },
+          entry(
+            { ...a, attempt: round.attempt, existingHead: head },
+            true,
+            round,
+          ),
           undefined,
           round,
         );
@@ -2390,6 +2447,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         authorized();
+        // PH2.3: a bad hook fails before the restart is spent.
+        prompt(t, true, steering(a.start));
         Object.assign(a, {
           attempt: attemptId(),
           existingHead: hub.ref(repository, a.branch) ?? a.existingHead,
@@ -2409,9 +2468,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let next = `${round ? `${round.finding}. ` : ""}Continue the task on its branch and PR.`;
         if (attempt.host === "local") {
           attempt.ack = now;
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         } else {
-          const result = hear(c.worker!.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker!.call("dispatch", entry(a, true, round), undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -2908,6 +2969,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           let current = old ?? attempt.repair;
           if (canWrite && (!old || steers.length) && controlsAttempt) {
+            // PH2.3: a bad hook fails before the round is stored.
+            // A run the host proves gone gets the round as a dispatch.
+            prompt(t, attempt.host === "remote" && steers.length > 0, feedback);
             const repair: Repair = {
               key,
               finding,
@@ -2935,7 +2999,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
-          if (canWrite && owns(c, attempt)) report.assignments.push(a);
+          if (canWrite && owns(c, attempt))
+            report.assignments.push(entry(a, false, current));
           row(
             "repair",
             holder,
@@ -3070,6 +3135,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 paths: hub.conflictPaths(repository, base, pull.head),
                 url: pull.url,
               };
+              // PH2.3: a bad hook fails before the round is stored, with
+              // `start` for the dispatch a gone remote run gets instead.
+              prompt(t, attempt.host === "remote", [source]);
               round = {
                 key,
                 finding: conflictBrief(source, prBranch),
@@ -3110,7 +3178,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
               continue;
             }
-            if (canWrite && owns(c, attempt)) report.assignments.push(a);
+            if (canWrite && owns(c, attempt))
+              report.assignments.push(entry(a, false, round));
             row(
               "repair",
               owner,
@@ -3437,6 +3506,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let round: Repair | undefined;
         if (canWrite && chosen && owns(c, attempt)) {
           authorized();
+          // PH2.3: a bad hook fails before the steers become a round.
+          prompt(t, true, steering(a.start));
           if (rec.steers?.length) round = steerRound(branchHead());
           if (!attempt.ack) {
             rec.firstDispatch ??= now;
@@ -3444,7 +3515,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             attempt.ack = now;
           }
           flush();
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         }
         if (round) {
           feedback = round.sources;
@@ -3487,14 +3558,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         if (submit) {
           authorized();
-          rec.firstDispatch ??= now;
-          attempt.requested ??= now;
           // CS5.3: steers go with the first assignment; a retry resends them.
           const round = rec.steers?.length
-            ? steerRound(a.start)
-            : attempt.repair;
+              ? steerRound(a.start)
+              : attempt.repair,
+            // PH2.3: a bad hook fails before the request counts as made.
+            sent = entry(a, true, round);
+          rec.firstDispatch ??= now;
+          attempt.requested ??= now;
           flush();
-          const result = hear(c.worker.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker.call("dispatch", sent, undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -3521,8 +3596,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.run &&
         rec.steers?.length
       ) {
-        const head = branchHead(),
-          round = steerRound(head);
+        const head = branchHead();
+        // PH2.3: a bad hook fails before the steers become a round.
+        prompt(t, true, steering(head));
+        const round = steerRound(head);
         round.sent = false;
         flush();
         sendRound(round, head, true);
@@ -3851,6 +3928,78 @@ function advance(c: Context, write: boolean, report: Report): Report {
       pull.head,
     );
   }
+  // PJ2-PJ5: the spec issues this pass drives and their task PRs, with the
+  // values every board shows. A paused spec's items wait with it.
+  function syncProjects(write: boolean) {
+    const p = policy.projects;
+    if (!p) return;
+    const live = (spec: string) =>
+      authority(spec).every((n) => {
+        const i = specIssues.get(n);
+        return !!i && active(i);
+      });
+    const wanted: Wanted[] = [];
+    for (const [n, i] of specIssues) {
+      const members = ordered.filter((t) => authority(t.spec).includes(n)),
+        slot = state.specIssues[n];
+      if (!live(n)) continue;
+      // PJ3.2: `In progress` from the first claim on, even once it's released.
+      const started =
+        slot.started ||
+        members.some((t) => !!state.tasks[t.id]?.attempt || done.has(t.id));
+      if (started) slot.started = true;
+      wanted.push({
+        url: i.html_url,
+        values: {
+          Status: specStatus(
+            started,
+            i.state === "closed" && i.state_reason === "completed",
+          ),
+          Progress: `${members.filter((t) => done.has(t.id)).length}/${members.length}`,
+          Epic: plan.name,
+        },
+        items: slot.projects,
+        keep: (items) => (slot.projects = items),
+      });
+    }
+    for (const r of new Map(report.rows.map((r) => [r.task, r])).values()) {
+      const url = r.pullUrl,
+        rec = state.tasks[r.task];
+      if (!url || !live(r.spec)) continue;
+      const read = rowReads.get(r.task)?.pull,
+        status = taskStatus(
+          r.phase.kind,
+          !!rec.stopped,
+          done.has(r.task),
+          !!read?.draft,
+        );
+      // PJ3.6: a PR that stopped being its task's PR keeps its item, which
+      // no pass writes again, even when it comes back as the row's PR.
+      const prior = rec.projects;
+      if (prior?.replaced?.includes(url)) continue;
+      const replaced =
+        prior && prior.pull !== url
+          ? [...(prior.replaced ?? []), prior.pull]
+          : prior?.replaced;
+      wanted.push({
+        url,
+        values: { ...(status && { Status: status }), Epic: plan.name },
+        items: prior?.pull === url ? prior.boards : undefined,
+        keep: (boards) =>
+          (rec.projects = { pull: url, boards, ...(replaced && { replaced }) }),
+      });
+    }
+    const records = { ...state.boards };
+    report.warnings = keepItems(
+      hub,
+      boardsFor(p, plan.name),
+      wanted,
+      records,
+      now,
+      write,
+    );
+    state.boards = records;
+  }
   if (write) {
     // IS4, RC1.1: each spec issue lists its tasks, paused or not. A box is
     // ticked only for a verified landing, so a person's tick or untick is
@@ -3906,6 +4055,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           state: "closed",
           state_reason: "completed",
         });
+        Object.assign(i, { state: "closed", state_reason: "completed" });
         report.actions.push(`Closed spec issue #${i.number}`);
       } else if (
         // IS4.5: a closed issue whose spec gained or reopened a task opens
@@ -3917,6 +4067,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         members.some((t) => !state.tasks[t.id]?.finished)
       ) {
         hub.updateIssue(repo, i.number, { state: "open" });
+        i.state = "open";
         slot.reopened = sha;
         report.actions.push(`Reopened spec issue #${i.number}`);
       }
@@ -3930,6 +4081,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         });
         t.issueClosed = true;
       }
+    syncProjects(true);
     state.completed = report.done;
     state.completedTip = report.done ? c.tip : undefined;
     updateNotices(hub, state, report, now, flush);
@@ -3939,7 +4091,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     )
       state.heartbeat = now;
     flush();
-  }
+  } else syncProjects(false);
   report.trackingIssues = trackingIssues(state);
   return report;
 }
