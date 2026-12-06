@@ -141,6 +141,23 @@ export interface QueueRule {
   merge_method: string;
   grouping_strategy: string;
 }
+/** MQ4.2: one queue entry's PR head and queued commit, for the gate. */
+export interface QueuedCommit {
+  number: number;
+  head: string;
+  /** The queued commit, once GitHub built it. */
+  commit?: string;
+  state: string;
+}
+const MERGE_QUEUE = `query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    mergeQueue(branch: $branch) {
+      entries(first: 100) {
+        nodes { state headCommit { oid } pullRequest { number headRefOid } }
+      }
+    }
+  }
+}`;
 /** MQ3.6: a PR's place in its base's merge queue. */
 export interface QueueEntry {
   position: number;
@@ -591,6 +608,70 @@ export class GitHub extends GitHubApi {
       if (e instanceof GitHubHttpError) return undefined;
       throw e;
     }
+  }
+  /**
+   * MQ4.2: whether the base has a merge queue whose rules require
+   * `avoozl/gate`, from one rules read. False when it can't be read.
+   */
+  queueGated(repo: string, base: string) {
+    try {
+      const rules = this.branchRules<{
+        type: string;
+        parameters?: { required_status_checks?: { context: string }[] };
+      }>(repo, base);
+      return (
+        rules.some((r) => r.type === "merge_queue") &&
+        rules.some(
+          (r) =>
+            r.type === "required_status_checks" &&
+            !!r.parameters?.required_status_checks?.some(
+              (c) => c.context === GATE,
+            ),
+        )
+      );
+    } catch (e) {
+      if (e instanceof GitHubHttpError) return false;
+      throw e;
+    }
+  }
+  /**
+   * MQ4.4: the base's merge queue entries, from one GraphQL read. GraphQL
+   * reads aren't kept in a snapshot, so each call reads GitHub now.
+   * shortcut: reads the first 100 entries; page if a queue grows past that.
+   */
+  mergeQueue(repo: string, base: string): QueuedCommit[] {
+    const [owner, name] = repo.split("/");
+    const nodes =
+      this.api<{
+        data: {
+          repository: {
+            mergeQueue: {
+              entries: {
+                nodes: {
+                  state: string;
+                  headCommit: { oid: string } | null;
+                  pullRequest: { number: number; headRefOid: string } | null;
+                }[];
+              };
+            } | null;
+          } | null;
+        };
+      }>("graphql", "POST", {
+        query: MERGE_QUEUE,
+        variables: { owner, name, branch: base },
+      }).data.repository?.mergeQueue?.entries.nodes ?? [];
+    return nodes.flatMap((n) =>
+      n.pullRequest
+        ? [
+            {
+              number: n.pullRequest.number,
+              head: n.pullRequest.headRefOid,
+              commit: n.headCommit?.oid,
+              state: n.state,
+            },
+          ]
+        : [],
+    );
   }
   published(d: Destination, url: string) {
     const match =
