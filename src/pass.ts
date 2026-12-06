@@ -827,6 +827,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function sendRound(round: Repair, head: string, replace: boolean) {
       const at = attempt!,
         a = at.assignment;
+      // MQ5.2, MQ6.1: the round's push needs the PR out of the queue.
+      dequeue();
       let reply = c.worker!.call(
         "repair",
         entry(a, false, round),
@@ -1008,6 +1010,65 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         return false;
       }
+    }
+    // BU7, MQ6.1: whether this pass may take attempt `at`'s PR off landing.
+    function lets(at: Attempt) {
+      return at.host === "adopted"
+        ? !c.session || c.land === t.id || c.land === "*"
+        : owns(c, at) || (at.host === "remote" && !!c.worker);
+    }
+    // MQ6.1, MQ6.3: a pass that controls the attempt takes the observed PR
+    // out of its base's merge queue, once per head. A PR in no queue, merged
+    // or closed needs no call. GitHub refuses pushes to a queued PR, so a
+    // round's dispatch calls this first. A pass that read no PR, as on a
+    // paused spec, takes out the PR a pass last saw queued.
+    // shortcut: a PR that entered the queue after the last pass read it
+    // stays there through a pause; MQ4.2's gate fails its queued commit
+    // where the base requires the gate. Read the PR here if that gap matters.
+    function dequeue() {
+      const at = rec.attempt,
+        q = at?.queue,
+        p = observed
+          ? observed.open
+            ? observed
+            : undefined
+          : q?.id && q.url && q.number && !q.removed
+            ? { ...q, id: q.id, url: q.url, number: q.number, queue: undefined }
+            : undefined,
+        d = landsAt;
+      if (
+        !write ||
+        !at ||
+        !p?.id ||
+        !d ||
+        (q?.head === p.head && q.dequeued) ||
+        !lets(at)
+      )
+        return;
+      // §D7: a PR read without its entry costs the base's entries read only
+      // when this attempt may have put the PR in the queue.
+      const entry =
+        p.queue !== undefined
+          ? p.queue
+          : (q || at.armed || at.enqueue) && queueOf(d)
+            ? entryOf(d, p.number)
+            : null;
+      if (!entry) return;
+      try {
+        hub.dequeue(p.id);
+        report.actions.push(`Took ${p.url} out of the ${d.base} merge queue`);
+      } catch (e) {
+        if (!(e instanceof GitHubHttpError)) throw e;
+        report.actions.push(
+          `GitHub refused to take ${p.url} out of the ${d.base} merge queue: ${e.message}`,
+        );
+      }
+      at.queue = {
+        ...(q?.head === p.head ? q : { at: now }),
+        head: p.head,
+        dequeued: now,
+      };
+      flush();
     }
     // ES2, ES3.1: the PR a task with no claim starts early on, which a
     // writing pass claims below. Otherwise its row says why it waits.
@@ -3539,10 +3600,57 @@ function advance(c: Context, write: boolean, report: Report): Report {
             : null;
         if (inQueue) {
           keep = true;
+          // MQ6.4: a head seen in the queue that later leaves it unmerged
+          // was removed by a pass or by GitHub.
+          if (canWrite && at.queue?.head !== pull.head) {
+            at.queue = {
+              head: pull.head,
+              at: now,
+              number: pull.number,
+              url: pull.url,
+              ...(pull.id ? { id: pull.id } : {}),
+            };
+            flush();
+          }
           row(
             "merge-queue",
             driver,
             `${pull.url} is at position ${inQueue.position} in the ${dest.base} merge queue, ${inQueue.state}. Verify the merged commit on the destination.`,
+            pull.head,
+          );
+          continue;
+        }
+        // MQ6.3, MQ6.4: a head that left the queue unmerged isn't added again.
+        // MQ3.3 allows one request per head, so a new head re-enters it.
+        const seen = at.queue?.head === pull.head ? at.queue : undefined,
+          added =
+            at.enqueue?.head === pull.head && at.enqueue.state === "enqueued",
+          left = !queueBase
+            ? undefined
+            : (seen ??
+              (added ? { head: pull.head, at: at.enqueue!.at } : undefined));
+        // MQ6.4, §D7: GitHub's reason, read until a removal newer than the
+        // head's entry shows, and then kept. An entry GitHub's reads don't
+        // show yet has no such removal.
+        if (left && !left.dequeued && !left.removed && canWrite) {
+          const gone = hub.queueRemoval(repository, pull.number);
+          if (gone && Date.parse(gone.at) >= Date.parse(left.at)) {
+            at.queue = {
+              ...left,
+              removed: { reason: said(gone.reason) ?? "", at: gone.at },
+            };
+            flush();
+          }
+        }
+        const out = at.queue?.head === pull.head ? at.queue : undefined;
+        if (queueBase && (out?.dequeued || out?.removed)) {
+          const why = out.dequeued
+            ? `Avoozl took ${pull.url} at ${pull.head} out of the ${dest.base} merge queue`
+            : `GitHub removed ${pull.url} at ${pull.head} from the ${dest.base} merge queue${out.removed?.reason ? `: ${out.removed.reason}` : ""}`;
+          row(
+            "human-merge",
+            attempt.actor || driver,
+            `${why}. Add it with Merge when ready, or push a new head.`,
             pull.head,
           );
           continue;
@@ -3894,15 +4002,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // closed one, or one a person turned off, needs no call.
       const at = rec.attempt,
         armed = at?.armed;
-      if (
-        at &&
-        armed &&
-        !keep &&
-        write &&
-        (at.host === "adopted"
-          ? !c.session || c.land === t.id || c.land === "*"
-          : owns(c, at) || (at.host === "remote" && !!c.worker))
-      ) {
+      // MQ6.1, MQ6.2: a queued PR leaves the queue in the same case, and
+      // one waiting to enter loses auto-merge.
+      if (!keep) dequeue();
+      if (at && armed && !keep && write && lets(at)) {
         const off =
           (!!observed && (!observed.open || !observed.autoMerge)) ||
           disarm(armed.id);
