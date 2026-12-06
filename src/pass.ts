@@ -631,6 +631,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // to land or whose update is under way. Behind PRs wait in `queued` until
   // the pass knows every holder.
   const rules = new Map<string, boolean>(),
+    strictRules = new Map<string, boolean>(),
     lines = new Map<string, string>(),
     hold = (key: string, url: string) => lines.set(key, lines.get(key) ?? url),
     queued: {
@@ -2722,6 +2723,32 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         };
         stuck = unresolvedConflict;
+        // BU9.1-BU9.5, §D7: a person's merge accepts a missing base, so on a
+        // squash or rebase base with no strict rule, a clean PR that meets
+        // every other human-merge condition keeps its head.
+        const leftForMerge = (p: PullFact) => {
+          // A failed check sends a repair first, and a stacked PR can't be
+          // on a human destination, since a landing change ends its claim.
+          if (
+            dest.landing !== "human" ||
+            dest.method === "merge" ||
+            !p.behind ||
+            // A conflict goes to BU2, or to a read that can't send a round.
+            p.mergeable === false ||
+            p.draft ||
+            p.changes ||
+            !p.reviewed ||
+            // As IF4.5 and the branch updater: the gate only mirrors the row.
+            p.missing.some((n) => n !== "avoozl/gate") ||
+            !signed(p) ||
+            unresolvedConflict(p) ||
+            closesSpec(p).length
+          )
+            return false;
+          if (!strictRules.has(line))
+            strictRules.set(line, hub.strictRule(repository, dest.base));
+          return !strictRules.get(line);
+        };
         // BU6: GitHub merges an up-to-date head once its required checks
         // pass, pinned to the head this pass checked. Returns whether
         // auto-merge is on, or "off" when a person turned it off on this head.
@@ -2792,7 +2819,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const steered = lastSteer(attempt);
         const steeringOpen =
           steered && !steered.closed && steered.head === pull.head;
-        if (!steers.length && !steeringOpen && !actionable.length)
+        // BU9.2: the workflow's updater never gets a PR left for a merge.
+        if (
+          !steers.length &&
+          !steeringOpen &&
+          !actionable.length &&
+          !leftForMerge(pull)
+        )
           considerUpdate(pull);
         if (found || steers.length) {
           const reported = found
@@ -3080,6 +3113,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
               conflictBrief(round.sources![0], prBranch),
               pull.head,
             );
+            continue;
+          }
+          // BU9.1-BU9.3: no update and no hold on the line; the person's merge
+          // takes the head as it is.
+          if (leftForMerge(pull)) {
+            // A conflict is never left, so only an unknown answer waits, with
+            // no update and no hold on the line.
+            if (pull.mergeable === null)
+              row(
+                "base-update",
+                driver,
+                `Waiting for GitHub to say whether ${dest.base} at ${base} merges cleanly into ${pull.url}.`,
+                pull.head,
+              );
+            else
+              row(
+                "human-merge",
+                attempt.actor || driver,
+                `Merge ${pull.url} at ${pull.head}. It misses ${dest.base} at ${base}, which a person's merge accepts.`,
+                pull.head,
+              );
             continue;
           }
           // BU1: GitHub merges the base into a clean branch, once per pair of
