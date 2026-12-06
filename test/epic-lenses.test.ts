@@ -562,6 +562,52 @@ test("review refuses an unknown or unconfigured lens, a stale head, another task
   pr.head.repo.full_name = "fork/sdk";
   assert.throws(() => run("mapping.1", "correctness", head), /No open PR/);
   assert.equal(writes.length, 4);
+  pr.head.repo.full_name = slug;
+  pr.base.repo.full_name = "fork/sdk";
+  assert.throws(() => run("mapping.1", "correctness", head), /No open PR/);
+  assert.equal(writes.length, 4);
+});
+
+test("ES3.5: review finds an early task's PR stacked on an open task PR's claim branch, and no other", () => {
+  const { hub, head, p, pr, writes } = lensForge(),
+    under = {
+      number: 10,
+      draft: false,
+      html_url: "https://example.invalid/pull/10",
+      head: {
+        ref: "avoozl/mapping/model",
+        sha: "c".repeat(40),
+        repo: { full_name: slug },
+      },
+      base: { ref: "main", repo: { full_name: slug } },
+    };
+  hub.list = <T>(endpoint: string) =>
+    (endpoint === `repos/${slug}/pulls?state=open` ? [under, pr] : []) as T[];
+  const run = () =>
+    reportLens(hub, p, "design", "correctness", head, {
+      verdict: "approve",
+      body: "x",
+    });
+  pr.base.ref = under.head.ref;
+  run();
+  assert.equal(writes[0].endpoint, `repos/${slug}/pulls/11/reviews`);
+  const refused = (change: () => void) => {
+    const saved = structuredClone({ under, pr });
+    change();
+    assert.throws(run, /No open PR/);
+    Object.assign(under, saved.under);
+    Object.assign(pr, saved.pr);
+  };
+  refused(() => (pr.base.ref = "feature/unrelated"));
+  refused(() => (pr.base.ref = "avoozl/mapping/gone"));
+  refused(() => (under.head.ref = pr.base.ref = "feature/unrelated"));
+  refused(() => (under.head.repo.full_name = "fork/sdk"));
+  refused(() => (under.base.ref = "develop"));
+  refused(() => (under.base.repo.full_name = "fork/sdk"));
+  refused(() => (pr.base.repo.full_name = "fork/sdk"));
+  assert.equal(writes.length, 2);
+  run();
+  assert.equal(writes.length, 4);
 });
 
 test("an external runner receives each lens review once per 30 minutes", () => {
