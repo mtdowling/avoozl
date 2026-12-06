@@ -380,7 +380,15 @@ export class Forge extends GitHub {
       ]);
       return null as T;
     }
-    if (/\/stacks(\/\d+\/add)?$/.test(endpoint)) {
+    // SK6.5, SK7.7: each base change and review request.
+    if (
+      /\/pulls\/\d+(\/requested_reviewers)?$/.test(endpoint) &&
+      method !== "GET"
+    ) {
+      this.pullEdits.push(`${method} ${endpoint} ${JSON.stringify(input)}`);
+      return {} as T;
+    }
+    if (/\/stacks(\/\d+\/(add|unstack))?$/.test(endpoint)) {
       this.stackCalls.push(
         `${method} ${endpoint}${input ? ` ${JSON.stringify(input)}` : ""}`,
       );
@@ -433,8 +441,17 @@ export class Forge extends GitHub {
   rules: { type: string }[] = [];
   /** SK1.1: the HTTP status GitHub answers the stacks list with, if not 200. */
   stacksError = 0;
-  /** SK1.2, SK3.4: each stacks list read and stack write, as `<method> <endpoint> <body>`. */
+  /** SK1.2, SK3.4, SK6.4: each stacks list read and stack write, as `<method> <endpoint> <body>`. */
   stackCalls: string[] = [];
+  /** SK6.5, SK7.7: each PR edit and review request, as `<method> <endpoint> <body>`. */
+  pullEdits: string[] = [];
+  /** SK7.4, SK7.7: each PR's newest force push, by number. */
+  forcePushes = new Map<number, { before: string; after: string }>();
+  forcePushReads: number[] = [];
+  override forcePushed(_repo: string, number: number) {
+    this.forcePushReads.push(number);
+    return this.forcePushes.get(number) ?? null;
+  }
   override list<T>(endpoint: string): T[] {
     if (endpoint.includes("/rules/branches/"))
       return structuredClone(this.rules) as T[];

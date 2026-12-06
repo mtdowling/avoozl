@@ -109,6 +109,11 @@ const REMOVAL = lastEvent(
   "RemovedFromMergeQueueEvent",
   "createdAt reason",
 );
+const FORCE_PUSH = lastEvent(
+  "HEAD_REF_FORCE_PUSHED_EVENT",
+  "HeadRefForcePushedEvent",
+  "beforeCommit { oid } afterCommit { oid }",
+);
 interface Review {
   user: { login: string };
   state: string;
@@ -215,6 +220,8 @@ export interface PullFact {
   /** IS5.6: when each required lens's latest status was posted. */
   lensAt?: Record<string, string>;
   reviewed: boolean;
+  /** SK7.7: each reviewer whose latest review approved, or was dismissed, on another head. */
+  stale?: { login: string; head: string }[];
   reviewers: string[];
   author?: string;
   /** IS6.7: the PR body, read for closing keywords. */
@@ -928,6 +935,19 @@ export class GitHub extends GitHubApi {
     );
     return e?.createdAt ? { reason: e.reason ?? "", at: e.createdAt } : null;
   }
+  /**
+   * SK7.4, SK7.7: the heads before and after PR `number`'s newest force
+   * push, which only a stack rebase or its conflict round makes.
+   */
+  forcePushed(repo: string, number: number) {
+    const e = this.lastEvent<{
+      beforeCommit?: { oid: string } | null;
+      afterCommit?: { oid: string } | null;
+    }>(FORCE_PUSH, repo, number);
+    return e?.beforeCommit && e.afterCommit
+      ? { before: e.beforeCommit.oid, after: e.afterCommit.oid }
+      : null;
+  }
   private lastEvent<T>(query: string, repo: string, number: number) {
     const [owner, name] = repo.split("/");
     return this.api<{
@@ -1136,6 +1156,11 @@ export class GitHub extends GitHubApi {
         Object.values(d.reviewRoles).every((names) =>
           eligible.some((r) => names.includes(r.user.login.toLowerCase())),
         ),
+      stale: [...latest.values()].flatMap((r) =>
+        ["APPROVED", "DISMISSED"].includes(r.state) && r.commit_id !== head
+          ? [{ login: r.user.login, head: r.commit_id }]
+          : [],
+      ),
       sources,
       changes: requests.length > 0,
       reviewers: p.requested_reviewers.map((r) => r.login),
@@ -1403,39 +1428,55 @@ export class GitHub extends GitHubApi {
    */
   lensHistory(d: Destination, pull: number, lens: string, head: string) {
     const path = `repos/${d.repository}`,
-      context = lensCheck(lens),
-      source = d.checkSources?.[context],
       previous: LensVerdict[] = [],
       commits = this.list<{ sha: string }>(`${path}/pulls/${pull}/commits`)
         .map((c) => c.sha)
         .reverse();
     for (const sha of commits.slice(commits.indexOf(head) + 1)) {
       if (previous.length === 5) break;
-      const s = this.list<{
-        context: string;
-        state: string;
-        created_at: string;
-        target_url?: string | null;
-        description?: string | null;
-        creator?: { login: string } | null;
-      }>(`${path}/commits/${sha}/statuses`).find(
-        (s) =>
-          s.context === context &&
-          (!source ||
-            ("creator" in source &&
-              s.creator?.login.toLowerCase() === source.creator)),
-      );
-      const carried = carriedFrom(s?.description);
-      if ((s?.state === "success" || s?.state === "failure") && s.target_url)
-        previous.push({
-          head: sha,
-          state: s.state,
-          reviewUrl: s.target_url,
-          at: s.created_at,
-          ...(carried ? { carried } : {}),
-        });
+      const v = this.lensVerdict(d, lens, sha);
+      if (v) previous.push(v);
     }
     return previous;
+  }
+  /** LH1.1: lens `lens`'s newest verdict on commit `sha`, if it has one. */
+  lensVerdict(
+    d: Destination,
+    lens: string,
+    sha: string,
+  ): LensVerdict | undefined {
+    const context = lensCheck(lens),
+      source = d.checkSources?.[context];
+    const s = this.list<{
+      context: string;
+      state: string;
+      created_at: string;
+      target_url?: string | null;
+      description?: string | null;
+      creator?: { login: string } | null;
+    }>(`repos/${d.repository}/commits/${sha}/statuses`).find(
+      (s) =>
+        s.context === context &&
+        (!source ||
+          ("creator" in source &&
+            s.creator?.login.toLowerCase() === source.creator)),
+    );
+    const carried = carriedFrom(s?.description);
+    if ((s?.state === "success" || s?.state === "failure") && s.target_url)
+      return {
+        head: sha,
+        state: s.state,
+        reviewUrl: s.target_url,
+        at: s.created_at,
+        ...(carried ? { carried } : {}),
+      };
+  }
+  /**
+   * SK7.4: whether `to` holds the change `from` held, each measured against
+   * `base`, with no ancestry or merge condition.
+   */
+  sameDiff(repo: string, base: string, from: string, to: string) {
+    return this.change(repo, base, from).same(this.change(repo, base, to));
   }
   /**
    * BU10.2: whether `to` holds exactly the change `from` held, measured
