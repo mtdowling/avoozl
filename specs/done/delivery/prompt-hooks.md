@@ -131,8 +131,9 @@ Each event is a worker request the pass already makes.
 A stacked start is a `dispatch` with `stack`, so it gets `start`. A
 stacked PR's conflict round is a `repair` whose source kind is
 `conflict`, so it gets `repair.conflict`. The pass's own stack rebase
-and GitHub's rebase after the bottom merges have no worker. Landing, auto-merge, base updates, spec PR updates,
-the gate and publication have no worker and get no hook. A `stop` keeps
+and GitHub's rebase after the bottom merges have no worker. Landing,
+auto-merge, base updates, spec PR updates, the gate and publication
+have no worker and get no hook. A `stop` keeps
 its fixed text: commit, push and end. A lens reviewer gets its brief.
 
 ### D3 Approved text only
