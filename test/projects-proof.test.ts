@@ -9,10 +9,15 @@ import {
 
 const options = { owner: "alice", repo: "alice/scratch", other: "bob/lib#3" };
 
-/** A fake GitHub that answers each call the proof makes and records it. */
-function fake(isPrivate = true) {
+/**
+ * A fake GitHub that answers each call the proof makes and records it.
+ * With `turnsOff`, sending `Status` options without IDs turns the
+ * workflows off, as GitHub does.
+ */
+function fake(isPrivate = true, turnsOff = true) {
   const calls: { endpoint: string; method?: string; body?: any }[] = [];
-  let used = 0;
+  let used = 0,
+    off = false;
   const board = (id: string) => ({
     id,
     number: id === "P1" ? 1 : 2,
@@ -50,8 +55,8 @@ function fake(isPrivate = true) {
     },
     workflows: {
       nodes: [
-        { name: "Item closed", enabled: true },
-        { name: "Pull request merged", enabled: true },
+        { name: "Item closed", enabled: !off },
+        { name: "Pull request merged", enabled: !off },
       ],
     },
   });
@@ -77,6 +82,11 @@ function fake(isPrivate = true) {
       return {
         createProjectV2: { projectV2: { ...board("P1"), public: false } },
       };
+    if (
+      query.includes("updateProjectV2Field(") &&
+      v.o.some((o: { id?: string }) => !o.id)
+    )
+      off = turnsOff && !v.o.some((o: { id?: string }) => o.id);
     if (query.includes("addSubIssue"))
       throw Error("GraphQL: Could not resolve to Issue node");
     if (query.includes("rateLimit")) return { rateLimit: { used: used++ } };
@@ -226,4 +236,18 @@ test("projects proof answers each question, keeps boards private and deletes not
   assert.match(out, /https:\/\/github\.com\/users\/alice\/projects\/1\n/);
   assert.match(out, /https:\/\/github\.com\/users\/alice\/projects\/2$/);
   assert.match(out, /matches \| PR as sub-issue \| refused/);
+  assert.equal(
+    answers.find((a) => a.question === "Copy keeps workflows that are off")?.ok,
+    true,
+  );
+});
+
+test("projects proof fails the workflow row when no workflow turned off", async () => {
+  const { call } = fake(true, false),
+    { d } = deps(call, ["y", ""]);
+  const row = (await projectsProof(options, d)).find(
+    (a) => a.question === "Copy keeps workflows that are off",
+  );
+  assert.equal(row?.ok, false);
+  assert.match(row?.live ?? "", /source off: none/);
 });

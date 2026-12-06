@@ -495,7 +495,8 @@ export async function projectsProof(o: Options, d: Deps): Promise<Answer[]> {
     "Copy keeps workflows that are off",
     `source off: ${sa.off || "none"}; copy off at copy: ${sb.off || "none"}; after ${waited}s: ${later.off || "none"}`,
     "copyProjectV2 keeps views, fields and workflows",
-    later.off === sa.off,
+    // Two empty lists match too, so the row needs a workflow off.
+    sa.off !== "" && later.off === sa.off,
   );
   answer(
     "Copy holds no items",
