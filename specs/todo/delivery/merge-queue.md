@@ -39,8 +39,9 @@ CI runs are waste on a base that has one.
 
 1. A pass MUST treat a destination base as a queue base when the rules
    Avoozl already reads from `GET repos/{repo}/rules/branches/{base}`
-   include a `merge_queue` rule. It MUST add no setting for this, and no
-   read beyond the rules read it makes today.
+   include a `merge_queue` rule. It MUST add no setting for this, and at
+   most one shared rules read per base per pass, which decides how a
+   behind PR gets updated.
 2. A base with no `merge_queue` rule MUST keep today's landing, including
    BU1, BU6 and BU8 of the base-updates spec. A repository owned by a
    user, such as `mtdowling/avoozl`, MUST land this way.
@@ -362,7 +363,7 @@ without a queue.
 
 | Read or write | Calls |
 | --- | --- |
-| Queue rule | 0, from the rules read |
+| Queue rule | At most 1 shared rules read per base per pass |
 | Queue state of a PR | 0, from the batched PR reads |
 | Queue entries, in the gate | 1 per queue base per run |
 | Gate status on a queued commit | 1 per entry per state |
@@ -434,8 +435,9 @@ GitHub, a fake host and a compiled plan, as the existing tests do.
       task's PR body.
   - [ ] `mq-code` Land through the queue
     - [ ] `mq-read` Read the queue rule and stop updates on a queue base [MQ1.1, MQ1.2, MQ1.3, MQ2.1, MQ2.2, MQ2.3, MQ8.1] (§D1, §D6, §D9)
-      - A base with a `merge_queue` rule is a queue base with no new read,
-        and one without it keeps BU1 and BU8.
+      - A base with a `merge_queue` rule is a queue base with at most one
+        shared rules read per base per pass, and one without it keeps BU1
+        and BU8.
       - A behind clean PR into a queue base gets no update and no
         `queued` row, and a conflicting one gets one conflict round.
       - `HEADGREEN` or a method that differs gives a `policy` row naming
