@@ -110,7 +110,8 @@ function fake(f: Faults = {}) {
         f.hides
           ? ""
           : [...refs]
-              .filter(([n]) => n.startsWith(prefix))
+              // Like git, match the pattern at the end of the name.
+              .filter(([n]) => n.startsWith(prefix) || n.includes(`/${prefix}`))
               .map(([n, s]) => `${s}\t${n}\n`)
               .join(""),
       );
@@ -125,6 +126,10 @@ function fake(f: Faults = {}) {
               ? ""
               : [
                   `${"d".repeat(40)} refs/heads/main`,
+                  ...Array.from(
+                    { length: 12 },
+                    (_, i) => `${"d".repeat(40)} refs/remotes/origin/b${i}`,
+                  ),
                   ...[...refs].map(([n, s]) =>
                     f.leaks === "name"
                       ? `${"e".repeat(40)} refs/remotes/origin/${n.slice(5)}`
@@ -177,6 +182,9 @@ test("a run that matches §D8 reports each command and leaves no ref", async () 
     `$ gh api -X DELETE repos/${repo}/git/${ns}/cr-task/1`,
     "gh: Not Found (HTTP 404)",
     "#### Nothing left: as expected",
+    // Long output is shown in full, collapsed.
+    "<details><summary>Output (13 lines)</summary>",
+    `${"d".repeat(40)} refs/remotes/origin/b11`,
   ])
     assert.ok(r.report.includes(shown), shown);
   assert.equal(r.refs.size, 0);
@@ -198,6 +206,15 @@ test("a run refuses a namespace that already holds a ref", async () => {
     ["ls-remote"],
   );
   assert.equal(g.refs.size, 1);
+});
+
+test("a run ignores and keeps a ref that only ends in its namespace", async () => {
+  const branch = `refs/heads/${ns}/x`;
+  const g = fake({ refs: [[branch, "e".repeat(40)]] });
+  const r = await claimRefProof({ repo, run: "7" }, g.run);
+  assert.equal(r.ok, true, r.report);
+  assert.deepEqual([...g.refs.keys()], [branch]);
+  assert.ok(!g.calls.some((c) => c.some((a) => a.includes("heads/"))));
 });
 
 test("a run that can't list the namespace creates nothing", async () => {

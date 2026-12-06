@@ -48,12 +48,8 @@ export function parseArgs(argv: string[], now = Date.now()): Options {
 
 const quote = (a: string) => (/[^\w./:=@%+-]/.test(a) ? `'${a}'` : a);
 const lines = (text: string) => text.split("\n").filter(Boolean);
-const clip = (text: string, max = 8) => {
-  const all = lines(text);
-  return all.length > max
-    ? [...all.slice(0, max), `... (${all.length - max} more lines)`]
-    : all;
-};
+/** Output longer than this goes in a collapsed block. */
+const LONG = 8;
 
 /** Runs the proof; `ok` is whether every answer matched §D8. */
 export async function claimRefProof(
@@ -77,18 +73,25 @@ export async function claimRefProof(
     pass: boolean,
   ) => {
     ok &&= pass;
+    const said = results.map((r) => lines(`${r.out}\n${r.err}`)),
+      long = said.some((s) => s.length > LONG),
+      count = said.reduce((n, s) => n + s.length, 0);
     const text = [
       `#### ${title}: ${pass ? "as expected" : "NOT as expected"}`,
       "",
       `Expected: ${expected}`,
       "",
+      ...(long
+        ? [`<details><summary>Output (${count} lines)</summary>`, ""]
+        : []),
       "```console",
       ...results.flatMap((r, i) => [
         `$ ${shown[i].map(quote).join(" ")}`,
-        ...clip(`${r.out}\n${r.err}`),
+        ...said[i],
         `(exit ${r.code})`,
       ]),
       "```",
+      ...(long ? ["", "</details>"] : []),
       "",
     ];
     report.push(...text);
