@@ -143,6 +143,42 @@ export interface CheckEvidence {
     completedAt: string | null;
   }[];
 }
+/** A check run on a commit, as a slow check's diagnosis reads it. */
+export interface CheckRunRead {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  details_url: string | null;
+  html_url: string;
+  app?: { slug: string } | null;
+}
+/** A workflow run's latest attempt on a commit. */
+export interface WorkflowRunRead {
+  id: number;
+  name: string;
+  head_branch: string;
+  head_sha: string;
+  event: string;
+  status: string;
+  run_attempt: number;
+  created_at: string;
+  run_started_at?: string;
+  html_url: string;
+}
+/** A job of a workflow run's latest attempt. */
+export interface JobRead {
+  id: number;
+  name: string;
+  status: string;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  labels: string[];
+  html_url: string;
+}
 /** MQ1.3: the `merge_queue` rule's parameters Avoozl checks. */
 export interface QueueRule {
   merge_method: string;
@@ -820,6 +856,29 @@ export class GitHub extends GitHubApi {
     return this.api<{ merge_base_commit: { sha: string } }>(
       `repos/${repo}/compare/${encodeURIComponent(base)}...${head}`,
     ).merge_base_commit.sha;
+  }
+  // A slow check's diagnosis reads these REST lists, because GraphQL has no
+  // job creation time, runner labels or run attempt.
+  /** The latest check runs on `sha`. */
+  commitCheckRuns(repo: string, sha: string) {
+    return this.list<CheckRunRead>(
+      `repos/${repo}/commits/${sha}/check-runs?filter=latest`,
+      "check_runs",
+    );
+  }
+  /** Every workflow run on `sha`, on any branch or queue ref. */
+  workflowRuns(repo: string, sha: string) {
+    return this.list<WorkflowRunRead>(
+      `repos/${repo}/actions/runs?head_sha=${sha}`,
+      "workflow_runs",
+    );
+  }
+  /** The jobs of run `id`'s latest attempt. */
+  runJobs(repo: string, id: number) {
+    return this.list<JobRead>(
+      `repos/${repo}/actions/runs/${id}/jobs?filter=latest`,
+      "jobs",
+    );
   }
   /** Required check results on one commit; any finished after `before` count as missing. */
   checks(d: Destination, head: string, link: string, before: string | null) {
