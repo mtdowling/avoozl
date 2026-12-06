@@ -355,7 +355,7 @@ test("MQ7.4: the GitHub layer reads the newest enqueuer with one GraphQL call", 
 // MQ7.1: the pass records the head it armed and verifies the queue's merge.
 const squash = policy({
   ...settings,
-  repositories: { sdk: { ...sdk, method: "squash", earlyStart: false } },
+  repositories: { sdk: { ...sdk, method: "squash" } },
   tasks: {},
 });
 
@@ -438,7 +438,7 @@ test("MQ7.4: on landing: human, an authoring PR the queue bot merged lands by it
     c.policy = policy({
       ...settings,
       repositories: {
-        sdk: { ...sdk, landing: "human", method: "squash", earlyStart: false },
+        sdk: { ...sdk, landing: "human", method: "squash" },
       },
       tasks: {},
     });
@@ -472,7 +472,7 @@ test("MQ7.5: on landing: human, two PRs from one queue merge each land", () => {
   c.policy = policy({
     ...settings,
     repositories: {
-      sdk: { ...sdk, landing: "human", method: "squash", earlyStart: false },
+      sdk: { ...sdk, landing: "human", method: "squash" },
     },
     tasks: {},
   });

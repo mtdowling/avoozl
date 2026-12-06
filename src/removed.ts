@@ -4,7 +4,7 @@ import { owns } from "./identity.ts";
 import type { Context } from "./pass.ts";
 import type { Plan } from "./plan.ts";
 import { target, type Destination, type Policy } from "./policy.ts";
-import { parseState, pullInto, type Journal, type Snapshot } from "./state.ts";
+import { parseState, type Journal, type Snapshot } from "./state.ts";
 /** RC2.3: a task a revision removed that Avoozl still holds a claim or state for. */
 export interface Removed {
   task: string;
@@ -63,9 +63,8 @@ export function removedTasks(
       const dest = a?.destination ?? only(policy, task);
       if (dest) {
         const head = hub.ref(dest.repository, branch);
-        // ES3.4: an early start's PR targets the prerequisite's branch.
         pull =
-          pulls(pullInto(dest, a)).find(
+          pulls(dest).find(
             (p) =>
               p.branch === branch &&
               p.repo.toLowerCase() ===

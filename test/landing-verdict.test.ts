@@ -258,7 +258,7 @@ test("GitHub.observe takes a rebase landing with the head's tree as holding its 
     }
   }
   const p = new Api().observe(d, "task", "start");
-  // ES3.2: an early start names the PR's head branch.
+  // observe names the PR's head branch.
   assert.equal(p?.branch, "task");
   assert.equal(p?.incorporated, true);
   assert.equal(p?.contained, true);
