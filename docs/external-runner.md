@@ -87,14 +87,22 @@ request. A pass rebuilds it from the current tracker, so use the text in
 each request rather than a stored copy. Other operations carry no
 `prompt`, and an assignment with no hook omits it.
 
-A task that [starts early](github-workflow.md#start-a-task-early) carries
-`early` with its unlanded prerequisite's task ID, branch, head and PR
-URL. Its start commit is that head, and `prerequisites` lists only the
-other prerequisites' verified landings. Have the run open its PR with the
-prerequisite's branch as the base, not the destination base, so the PR
-shows only the task's own commits. Avoozl moves the PR to the destination
-base after the prerequisite lands. From then on, requests carry no
-`early`, so a run with no PR yet opens it into the destination base.
+A task that
+[stacks](github-workflow.md#stack-a-task-on-its-prerequisites-pr) on its
+prerequisite's PR carries `stack` with that PR's task ID, branch, head
+and PR URL. Its start commit is that head, and `prerequisites` lists only
+the other prerequisites' verified landings. Have the run open its PR with
+the `stack` branch as the base, not the destination base, so the PR shows
+only the task's own commits. Avoozl links the PR into the stack, rebases
+it when the PR below moves, and GitHub retargets it after the PR below
+merges. A request with no `stack` opens its PR into the destination base.
+
+Stacking needs the `gh stack` extension on the machine that runs the
+pass. Install it once.
+
+```sh
+gh extension install github/gh-stack
+```
 
 - `dispatch` starts or finds one run for `assignment.attempt`. Retain that
   mapping so the next pass can recover a lost reply.
@@ -126,7 +134,11 @@ base after the prerequisite lands. From then on, requests carry no
   doesn't merge cleanly, `paths` the files both sides changed and `url`
   the PR. `feedback.finding` holds the brief. Have the run merge the base
   into the existing branch, resolve each clear-cut conflict, run the
-  checks and push without force. It then posts one PR comment from the
+  checks and push without force. For a PR in a stack, `base` is the head
+  of the branch below, and the run rebases only the task's own commits
+  onto it in place of the merge. It then pushes its branch alone, by
+  name, with `--atomic` and `--force-with-lease=<branch>:<head>`, where
+  `<head>` is the round's `head`. It then posts one PR comment from the
   writer's login that names each resolved path and says how it resolved
   it, including any base line it dropped and why. Avoozl lands the head
   only after that comment. When a path needs a choice between outcomes,
@@ -141,9 +153,9 @@ base after the prerequisite lands. From then on, requests carry no
   [stopped by command](github-workflow.md#steer-a-task-by-comment),
   `prerequisite` for a task
   [held](github-workflow.md#hold-a-task-that-gains-a-prerequisite)
-  because a revision gave it a prerequisite that hasn't landed, or for an
-  [early task](github-workflow.md#hold-an-early-task) whose prerequisite
-  fell back,
+  because a revision gave it a prerequisite that hasn't landed, or for a
+  [stacked task](github-workflow.md#hold-a-stacked-task) whose PR below
+  closed unmerged or lost its claim,
   `removed` for a task a merged revision
   [removed](github-workflow.md#clean-up-a-removed-task), and `revised`
   for a task whose own text a merged revision
