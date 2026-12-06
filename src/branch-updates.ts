@@ -1,5 +1,21 @@
-import { GitHubHttpError, type GitHub, type PullFact } from "./github.ts";
+import {
+  GitHubHttpError,
+  type GitHub,
+  type PullFact,
+  type QueueRule,
+} from "./github.ts";
 import type { Destination, Policy } from "./policy.ts";
+
+/** MQ1.3: the setting a queue rule differs on, or nothing when it can land. */
+export function queueMismatch(
+  rule: QueueRule,
+  d: Pick<Destination, "base" | "method">,
+) {
+  if (rule.grouping_strategy !== "ALLGREEN")
+    return `The merge_queue rule on ${d.base} has grouping_strategy ${rule.grouping_strategy}. Set it to ALLGREEN so every queued commit passes its checks.`;
+  if (rule.merge_method.toLowerCase() !== d.method)
+    return `The merge_queue rule on ${d.base} has merge_method ${rule.merge_method}, and the destination's method is ${d.method}. Make them match.`;
+}
 
 /** GP9.1: only opted-in squash destinations hand their line to Actions. */
 export function workflowUpdates(
