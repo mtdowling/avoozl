@@ -2700,9 +2700,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
         continue;
       }
       if (pull?.merged) {
-        const verdict = verifyLanding(hub, dest, a.start, pull, policy.runner),
+        const verdict = verifyLanding(
+            hub,
+            dest,
+            a.start,
+            pull,
+            policy.runner,
+            attempt.armed?.head ?? attempt.merging,
+          ),
           proof = verdict.proof;
         if (!proof || !signed(pull)) {
+          // MQ7.1: the recorded head outlives the merge until it verifies.
+          keep = true;
           row(
             verdict.wait ? "checks" : "conflict",
             driver,
@@ -3531,6 +3540,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !fresh.draft &&
             held(attempt)
           ) {
+            attempt.merging = fresh.head;
+            flush();
             hub.merge(dest, fresh);
             report.actions.push(`Requested merge of ${pull.url}`);
           }

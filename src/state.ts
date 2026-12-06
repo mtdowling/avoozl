@@ -27,6 +27,8 @@ export interface Evidence {
   acceptedBy?: string;
   /** What that merge accepted without, as check names or `reviews`, `changes` and `base`. */
   unmet?: string[];
+  /** MQ7.2: the queued commit a queue merge came from. */
+  queued?: string;
 }
 // IS3.2: title, acceptance and feedback are task text. A state comment
 // leaves them out, and a pass refills them from the approved plan.
@@ -160,6 +162,8 @@ export interface Attempt {
   conflicts?: Record<string, string>;
   /** BU6: the head GitHub may auto-merge, the PR's node ID and when. */
   armed?: { head: string; id: string; at: string };
+  /** MQ7.1: the head this pass last asked GitHub to merge. */
+  merging?: string;
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;

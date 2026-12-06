@@ -82,6 +82,16 @@ const BASE_CLOSE = `query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }`;
+/** MQ7.4: the newest `AddedToMergeQueueEvent` of a PR. */
+const ENQUEUER = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT]) {
+        nodes { ... on AddedToMergeQueueEvent { enqueuer { login } } }
+      }
+    }
+  }
+}`;
 interface BaseClosePage {
   repository: {
     pullRequest: {
@@ -174,6 +184,8 @@ export interface PullFact {
   acceptedBy?: string;
   /** The landing conditions that merge accepted without, as check names or `reviews`, `changes` and `base`. */
   unmet?: string[];
+  /** MQ7.2: the queued commit a queue merge came from. */
+  queued?: string;
   changes: boolean;
   queueAt: string | null;
   startAt: string | null;
@@ -771,6 +783,23 @@ export class GitHub extends GitHubApi {
       open && !items.slice(gone).some((n) => n.__typename === "ReopenedEvent")
     );
   }
+  /** MQ7.4: the person who last added PR `number` to the merge queue, or null. */
+  enqueuer(repo: string, number: number) {
+    const [owner, name] = repo.split("/"),
+      login = this.api<{
+        data: {
+          repository: {
+            pullRequest: {
+              timelineItems: { nodes: { enqueuer?: { login: string } }[] };
+            } | null;
+          } | null;
+        };
+      }>("graphql", "POST", {
+        query: ENQUEUER,
+        variables: { owner, name, number },
+      }).data.repository?.pullRequest?.timelineItems.nodes[0]?.enqueuer?.login;
+    return login ? { login, type: "User" } : null;
+  }
   /**
    * BU8.6: branches `<branch>-2`, `<branch>-3` and on whose PR into the
    * destination base is open or merged, for a claim branch whose PR closed
@@ -1117,10 +1146,10 @@ export class GitHub extends GitHubApi {
   }
   /**
    * GP7.1: whether the base's rules require `avoozl/gate` from the App the
-   * repository's `AVOOZL_APP_ID` names, with strict checks. False when
-   * either can't be read.
+   * repository's `AVOOZL_APP_ID` names, with strict checks unless `strict`
+   * is false, as on a queue base. False when either can't be read.
    */
-  gated(repo: string, base: string) {
+  gated(repo: string, base: string, strict = true) {
     try {
       const app = this.optional<{ value: string }>(
         `repos/${repo}/actions/variables/AVOOZL_APP_ID`,
@@ -1139,8 +1168,8 @@ export class GitHub extends GitHubApi {
         }>(repo, base).some(
           (r) =>
             r.type === "required_status_checks" &&
-            !!r.parameters?.strict_required_status_checks_policy &&
-            !!r.parameters.required_status_checks?.some(
+            (!strict || !!r.parameters?.strict_required_status_checks_policy) &&
+            !!r.parameters?.required_status_checks?.some(
               (c) => c.context === GATE && String(c.integration_id) === app,
             ),
         )

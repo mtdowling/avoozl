@@ -33,6 +33,7 @@ const evidence: Shape = {
   source: "id",
   acceptedBy: "login",
   unmet: ["id"],
+  queued: "id",
 };
 const repair: Shape = {
   key: "id",
@@ -144,6 +145,7 @@ export const taskShape: Shape = {
     updates: any("time"),
     conflicts: any("time"),
     armed: { head: "id", id: "id", at: "time" },
+    merging: "id",
     gate: { head: "id", at: "time", sent: "time" },
     merged: evidence,
     reviews: any("time"),
@@ -233,6 +235,7 @@ export const landedShape = without(taskShape, {
     updates: true,
     conflicts: true,
     armed: true,
+    merging: true,
     gate: true,
     merged: true,
     reviews: true,

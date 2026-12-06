@@ -1,7 +1,8 @@
 import { type GitHub, GitHubHttpError, type PullFact } from "./github.ts";
 import { fetched, ghAuth, git } from "./github-api.ts";
 import type { Evidence, Journal } from "./state.ts";
-import type { Destination, Policy } from "./policy.ts";
+import { lensCheck, type Destination, type Policy } from "./policy.ts";
+import { GATE } from "./gate.ts";
 export function eligible(p: PullFact) {
   return (
     p.incorporated &&
@@ -38,48 +39,73 @@ export function verifyLanding(
   start: string,
   p: PullFact,
   runner = "",
+  recorded?: string,
 ): LandingVerdict {
   if (!p.merged || !p.commit) return { reason: `${p.url} isn't merged.` };
   if (!p.contained)
     return {
       reason: `The landed commit ${short(p.commit)} isn't on ${d.base}.`,
     };
+  if (hub.queueRule(d.repository, d.base))
+    return queueLanding(hub, d, start, p, runner, recorded);
   if (eligible(p)) return { proof: p };
   const accepted = acceptedMerge(hub, d, start, p, runner);
   if (accepted) return { proof: accepted };
-  if (p.changes) return { reason: `A reviewer requested changes on ${p.url}.` };
-  if (!p.reviewed)
-    return {
-      reason: `${p.url} merged with ${p.reviewEvidence?.length ?? 0} of the ${d.reviews} required approvals of head ${short(p.head)}. A counted approval comes from a writer other than its author${p.author ? `, ${p.author}` : ""}.`,
-    };
-  if (p.failed.length)
-    return {
-      reason: `Required checks failed on head ${short(p.head)}: ${list(p.failed)}.`,
-    };
-  if (p.head === start || !hub.compare(d.repository, start, p.head))
-    return {
-      reason: `Head ${short(p.head)} doesn't descend from the claim start ${short(start)}.`,
-    };
+  const why = headRefusal(hub, d, start, p, p.failed);
+  if (why) return { reason: why };
   // A merge commit keeps the head's own commits, so only a head that held
   // its base vouches for them.
   if (!p.incorporated && d.method === "merge")
     return {
       reason: `Head ${short(p.head)} missed the latest ${d.base}, and a merge destination verifies only a head that holds its base.`,
     };
-  const pushed = hub.checks(
-    d,
-    p.commit,
-    `https://github.com/${d.repository}/commit/${p.commit}`,
-    null,
-  );
+  const late = p.incorporated
+    ? `hadn't passed on head ${short(p.head)} when it merged`
+    : `ran on head ${short(p.head)}, which missed the latest ${d.base}`;
+  return landedChecks(hub, d, p, p.missing, late);
+}
+
+/** Why the head's reviews, failed checks or claim start refuse the landing. */
+function headRefusal(
+  hub: GitHub,
+  d: Destination,
+  start: string,
+  p: PullFact,
+  failed: string[],
+) {
+  if (p.changes) return `A reviewer requested changes on ${p.url}.`;
+  if (!p.reviewed)
+    return `${p.url} merged with ${p.reviewEvidence?.length ?? 0} of the ${d.reviews} required approvals of head ${short(p.head)}. A counted approval comes from a writer other than its author${p.author ? `, ${p.author}` : ""}.`;
+  if (failed.length)
+    return `Required checks failed on head ${short(p.head)}: ${list(failed)}.`;
+  if (p.head === start || !hub.compare(d.repository, start, p.head))
+    return `Head ${short(p.head)} doesn't descend from the claim start ${short(start)}.`;
+  return undefined;
+}
+
+/**
+ * The verdict from the required checks on the landed commit, which join the
+ * head's evidence when they pass. `missed` names the head's late checks.
+ */
+function landedChecks(
+  hub: GitHub,
+  d: Destination,
+  p: PullFact,
+  missed: string[],
+  late: string,
+): LandingVerdict {
+  const commit = p.commit!,
+    pushed = hub.checks(
+      d,
+      commit,
+      `https://github.com/${d.repository}/commit/${commit}`,
+      null,
+    );
   if (pushed.failed.length)
     return {
-      reason: `Required checks failed on the landed commit ${short(p.commit)}: ${list(pushed.failed)}.`,
+      reason: `Required checks failed on the landed commit ${short(commit)}: ${list(pushed.failed)}.`,
     };
   if (pushed.missing.length) {
-    const late = p.incorporated
-      ? `hadn't passed on head ${short(p.head)} when it merged`
-      : `ran on head ${short(p.head)}, which missed the latest ${d.base}`;
     const running =
       pushed.runs.some(
         (r) => pushed.missing.includes(r.name) && r.status !== "completed",
@@ -89,7 +115,7 @@ export function verifyLanding(
       );
     return {
       wait: running,
-      reason: `${list(p.missing.length ? p.missing : pushed.missing)} ${late}. ${running ? "Waiting for" : "Run"} ${list(pushed.missing)} on the landed commit ${short(p.commit)}.`,
+      reason: `${list(missed.length ? missed : pushed.missing)} ${late}. ${running ? "Waiting for" : "Run"} ${list(pushed.missing)} on the landed commit ${short(commit)}.`,
     };
   }
   return {
@@ -101,6 +127,89 @@ export function verifyLanding(
       checkEvidence: [...(p.checkEvidence ?? []), ...pushed.checkEvidence],
     },
   };
+}
+
+/**
+ * MQ7: a PR merged into a queue base. The queue built the head on top of
+ * the base, so the head need not hold it (MQ7.3), and the merge commit is
+ * the queued commit (§D5). Required checks, and the gate where the base
+ * requires it, count on that commit; lenses and reviews count on the head
+ * (MQ5.1). Off a human destination the head must be the one the pass
+ * recorded for its landing decision. On one, the person who added the PR
+ * to the queue is its merger (MQ7.4).
+ */
+function queueLanding(
+  hub: GitHub,
+  d: Destination,
+  start: string,
+  pull: PullFact,
+  runner: string,
+  recorded: string | undefined,
+): LandingVerdict {
+  const human = d.landing === "human",
+    p = {
+      ...pull,
+      queued: pull.commit!,
+      ...(human
+        ? { merger: hub.enqueuer(d.repository, pull.number) ?? pull.merger }
+        : {}),
+    };
+  const verdict = queueChecks(hub, d, start, p, human ? p.head : recorded);
+  if (verdict.proof || !human) return verdict;
+  const accepted = acceptedMerge(
+    hub,
+    d,
+    start,
+    { ...p, incorporated: true },
+    runner,
+  );
+  return accepted ? { proof: accepted } : verdict;
+}
+
+function queueChecks(
+  hub: GitHub,
+  d: Destination,
+  start: string,
+  p: PullFact,
+  recorded: string | undefined,
+): LandingVerdict {
+  if (p.head !== recorded)
+    return {
+      reason: recorded
+        ? `The queue merged head ${short(p.head)}, and the landing decision was for head ${short(recorded)}.`
+        : `The queue merged head ${short(p.head)} with no landing decision recorded for it.`,
+    };
+  const lenses = (d.lenses ?? []).map(lensCheck),
+    why = headRefusal(
+      hub,
+      d,
+      start,
+      p,
+      p.failed.filter((n) => lenses.includes(n)),
+    );
+  if (why) return { reason: why };
+  const late = p.missing.filter((n) => lenses.includes(n));
+  if (late.length)
+    return {
+      reason: `${list(late)} hadn't passed on head ${short(p.head)} when it merged.`,
+    };
+  const checks = hub.gated(d.repository, d.base, false)
+    ? [...d.checks, GATE]
+    : d.checks;
+  return landedChecks(
+    hub,
+    { ...d, checks, lenses: [] },
+    {
+      ...p,
+      // The head's own CI results don't count; its lenses passed above.
+      failed: [],
+      checkEvidence: (p.checkEvidence ?? []).filter((e) =>
+        lenses.includes(e.name),
+      ),
+    },
+    [],
+    `ran on head ${short(p.head)}, and a queue merge counts them on its merge commit`,
+  );
 }
 
 /**
@@ -231,6 +340,7 @@ export function receipt(id: string, repository: string, p: PullFact): Evidence {
     reviews: p.reviewEvidence,
     ...(p.acceptedBy ? { acceptedBy: p.acceptedBy } : {}),
     ...(p.unmet ? { unmet: p.unmet } : {}),
+    ...(p.queued ? { queued: p.queued } : {}),
   };
 }
 export interface Integration {
