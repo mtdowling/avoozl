@@ -990,6 +990,75 @@ test("ES5.4, ES2.5: an early claim whose prerequisite lands frees its slot in th
   }
 });
 
+test("ES2.4: a task waits on a prerequisite whose own PR is stacked, and starts early once that PR targets main", () => {
+  // design -> generate -> publish, as is-revise-pushed -> is-links -> is-reopen.
+  const { c } = setup({
+      name: "mapping",
+      exists: true,
+      flat: true,
+      files: {
+        "mapping.md": [
+          "---",
+          "repo: sdk",
+          "---",
+          "# Mapping",
+          "## Tasks",
+          "- [ ] `design` Design",
+          "  - It reads.",
+          "- [ ] `generate` Generate",
+          "  - It generates.",
+          "- [ ] `publish` Publish",
+          "  - It publishes.",
+        ].join("\n"),
+      },
+    }),
+    hub = new GateForge();
+  Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
+  c.policy = early(
+    { lenses: { adversarial: "lenses/adversarial.md" } },
+    { lenses: ["adversarial"] },
+  );
+  hub.files.set("lenses/adversarial.md", "Break the change.\n");
+  const { design, pr } = stack(c, hub);
+  // design's PR #11 into main moved to a head where only its lens is
+  // pending, so generate's #12 must take it: `base-update`, a row an early
+  // start accepts.
+  Object.assign(design, {
+    head: "head-design-2",
+    missing: ["avoozl/lens/adversarial"],
+  });
+  Object.assign(pr, {
+    behind: true,
+    incorporated: false,
+    baseHead: "head-design-2",
+    mergeable: true,
+  });
+  for (const write of [false, true]) {
+    const r = runPass(c, write);
+    assert.equal(row(r, "generate").phase.kind, "base-update");
+    const x = row(r, "publish");
+    assert.equal(x.phase.kind, "prerequisites");
+    assert.equal(x.phase.next, "Verify generate.");
+    assert.equal(c.ledger.read().state.tasks.publish?.attempt, undefined);
+  }
+  // design lands, and a writing pass moves #12 to main.
+  lands(design, pr);
+  pr.missing = ["test"];
+  // A read-only pass can't move #12 off design's kept branch, so it waits.
+  assert.equal(row(runPass(c, false), "publish").phase.kind, "prerequisites");
+  const moved = runPass(c, true);
+  assert.ok(moved.actions.includes("Moved generate's PR to main"));
+  assert.equal(stackedOf(c), undefined);
+  // The same pass starts publish early on #12, now into main.
+  assert.equal(row(moved, "publish").phase.kind, "running");
+  assert.deepEqual(earlyOf(c, "publish"), {
+    task: "generate",
+    branch: branch("generate"),
+    head: pr.head,
+    url: pr.url,
+  });
+});
+
 test("GitHub.openPull reads the open PR from a branch with its base, and GitHub.retarget changes the base", () => {
   const pr = (number: number, ref: string, base: string, from = slug) => ({
     number,
