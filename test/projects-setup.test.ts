@@ -10,9 +10,13 @@ import type { ApiRequest, ApiResponse } from "../src/github-api.ts";
 import { PollCache } from "../src/poll-cache.ts";
 import {
   projectsSetup,
+  recordedBoards,
   type ProjectsOptions,
   type ProjectsDeps,
 } from "../src/projects-setup.ts";
+import { policy } from "../src/policy.ts";
+import { Ledger, type Journal } from "../src/state.ts";
+import { Forge, markdown, now, slug, specRepo } from "./epic-fixtures.ts";
 
 // PJ6, §D7: `avoozl projects setup` against a fake GitHub that holds one
 // tracker, its destination and the boards its policy names.
@@ -102,13 +106,16 @@ const fresh = (): Board =>
     workflows: { "Item closed": true, "Pull request merged": false },
   });
 
-const policyOf = (projects?: unknown) =>
+const policyOf = (projects?: unknown, destinations = ["acme/sdk"]) =>
   Buffer.from(
     JSON.stringify({
       specsPath: "specs",
-      repositories: {
-        sdk: { repository: "acme/sdk", base: "main", checks: ["test"] },
-      },
+      repositories: Object.fromEntries(
+        destinations.map((repository) => [
+          repository.split("/")[1],
+          { repository, base: "main", checks: ["test"] },
+        ]),
+      ),
       ...(projects ? { projects } : {}),
     }),
   ).toString("base64");
@@ -223,7 +230,9 @@ class Fake extends GitHub {
       return data({ updateProjectV2: { projectV2: { public: v.public } } });
     }
     if (query.includes("projectV2(number")) {
-      const b = this.boards.get(`${v.login}/${v.number}`)!;
+      const b = this.boards.get(`${v.login}/${v.number}`);
+      if (!b)
+        return data({ repositoryOwner: { login: v.login, projectV2: null } });
       return data({
         repositoryOwner: {
           login: v.login,
@@ -403,10 +412,10 @@ test("PJ6.3: --create asks, then creates the board, sets its visibility and prin
       { create: "acme" },
       { terminal: true },
     );
-    assert.equal(
-      asked[0],
+    // The create step sets visibility itself: PJ6.5 asks no second question.
+    assert.deepEqual(asked, [
       `Create a ${visibility} board "tracker" owned by acme? [y/N] `,
-    );
+    ]);
     assert.equal(hub.created, 1);
     assert.equal(hub.boards.get("acme/7")!.public, !secret);
     assert.match(
@@ -533,6 +542,149 @@ test("PJ1.2: a tracker without projects makes no Projects call in setup", async 
   assert.equal(code, 0);
   assert.match(out, /has no projects/);
   assert.deepEqual(hub.projectCalls, []);
+});
+
+/** A board that needs only what `over` takes away, with no workflow on. */
+const quiet = (over: Partial<Board> = {}) => ready({ workflows: {}, ...over });
+
+test("PJ6.5, PJ6.8: a private board setup would make public warns of private items", async (t) => {
+  const hub = fake(t);
+  hub.sdkPrivate = true;
+  hub.boards.set("alice/4", quiet({ public: false }));
+  const { out, asked } = await run(hub, {}, { terminal: true });
+  assert.match(
+    out,
+    /Warning: this board would be made public and would hold items from the private acme\/sdk\./,
+  );
+  assert.equal(asked.length, 1);
+  assert.equal(hub.boards.get("alice/4")!.public, true);
+  // A private board of a private tracker stays private and warns of nothing.
+  const secret = fake(t);
+  secret.trackerPrivate = secret.sdkPrivate = true;
+  secret.boards.set("alice/4", quiet({ public: false }));
+  assert.doesNotMatch((await run(secret)).out, /Warning/);
+});
+
+test("PJ6.8: a private tracker's public board warns, naming the tracker once", async (t) => {
+  const hub = fake(t);
+  hub.trackerPrivate = true;
+  // The tracker is also a destination; it is named once.
+  hub.policy = policyOf({ board: shared }, ["acme/sdk", tracker]);
+  const { out } = await run(hub);
+  assert.match(
+    out,
+    /Warning: this board is public and would hold items from the private acme\/tracker\.\n/,
+  );
+  // A destination this login can't read counts as private.
+  const unread = fake(t);
+  unread.policy = policyOf({ board: shared }, ["acme/sdk", "acme/hidden"]);
+  assert.match(
+    (await run(unread)).out,
+    /Warning: this board is public and would hold items from the private acme\/hidden\./,
+  );
+});
+
+test("PJ3.5: field names match ignoring case", async (t) => {
+  const hub = fake(t),
+    b = quiet();
+  b.fields[3].name = "epic";
+  b.fields[1].name = "STATUS";
+  hub.boards.set("alice/4", b);
+  const { out, code } = await run(hub, {}, { terminal: true });
+  assert.match(out, /Missing: nothing\./);
+  assert.deepEqual(hub.writes, []);
+  assert.equal(code, 0);
+});
+
+test("PJ6.4: a text Status lists no missing options", async (t) => {
+  const hub = fake(t),
+    b = quiet();
+  b.fields[1].dataType = "TEXT";
+  b.fields[1].options = undefined;
+  hub.boards.set("alice/4", b);
+  assert.match((await run(hub)).out, /Missing: nothing\./);
+});
+
+test("PJ6.4, PJ6.5: declining a change a pass needs exits 1, a view doesn't", async (t) => {
+  const cases: [string, Partial<Board>, RegExp][] = [
+    [
+      "Status field",
+      { fields: ready().fields.filter((f) => f.name !== "Status") },
+      /field Status/,
+    ],
+    [
+      "Status options",
+      {
+        fields: ready().fields.map((f) =>
+          f.name === "Status" ? { ...f, options: f.options!.slice(0, 2) } : f,
+        ),
+      },
+      /Status options/,
+    ],
+    ["visibility", { public: false }, /^Make /],
+  ];
+  for (const [name, over, question] of cases) {
+    const hub = fake(t);
+    hub.boards.set("alice/4", quiet(over));
+    const { code } = await run(
+      hub,
+      {},
+      { terminal: true, ask: async (q) => !question.test(q) },
+    );
+    assert.equal(code, 1, name);
+  }
+  const hub = fake(t);
+  hub.boards.set("alice/4", quiet({ views: [] }));
+  const views = await run(hub, {}, { terminal: true, ask: async () => false });
+  assert.equal(views.code, 0);
+});
+
+test("PJ6.6: a change held for a terminal exits 1", async (t) => {
+  const hub = fake(t);
+  hub.boards.set("alice/4", quiet({ views: ["Task PRs"] }));
+  const { code, out } = await run(hub);
+  assert.match(out, /Would add the view Specs/);
+  assert.equal(code, 1);
+});
+
+test("PJ6.1: a board setup can't read stops setup, naming it", async (t) => {
+  const hub = fake(t);
+  hub.boards.clear();
+  await assert.rejects(
+    run(hub),
+    new RegExp(`Could not read the board ${shared}\\.`),
+  );
+});
+
+test("PJ6.1: recordedBoards reads each tracked epic's recorded board", (t) => {
+  const { root, commit } = specRepo(t, "projects-setup"),
+    forge = new Forge();
+  forge.branches.set("main", commit(markdown));
+  forge.mergedPull = (_r, sha) => ({
+    sha,
+    at: now,
+    number: 93,
+    merger: { login: "repo-maintainer", type: "User" },
+    head: sha,
+    commits: 1,
+  });
+  const epics: string[] = [];
+  t.mock.method(Ledger.prototype, "read", function (this: Ledger) {
+    epics.push(this.epic);
+    return {
+      sha: null,
+      state: { epic: this.epic, epicBoard: epicUrl } as Journal,
+    };
+  });
+  const p = policy({
+    specsPath: "specs",
+    specsBranch: "main",
+    repositories: {
+      sdk: { repository: slug, base: "main", checks: ["test"] },
+    },
+  });
+  assert.deepEqual(recordedBoards(root, slug, forge)(p), [epicUrl]);
+  assert.ok(epics.includes("mapping"));
 });
 
 test("the CLI takes --create and --yes only with projects setup", () => {

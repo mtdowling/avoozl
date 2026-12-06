@@ -175,7 +175,11 @@ export async function projectsSetup(
           .filter((r) => r.toLowerCase() !== o.repo.toLowerCase()),
       ),
     ]
-      .filter((r) => hub.api<{ private: boolean }>(`repos/${r}`).private)
+      // A repository this login can't read counts as private.
+      .filter(
+        (r) =>
+          hub.optional<{ private: boolean }>(`repos/${r}`)?.private ?? true,
+      )
       .concat(visibility === "private" ? [o.repo] : []));
 
   let on = false;
@@ -232,10 +236,10 @@ export async function projectsSetup(
     log(
       `  Workflows on that set Status or close an issue: ${enabled.join(", ") || "none"}.`,
     );
-    // PJ6.8
-    if (project.public && privateRepos().length)
+    // PJ6.8: a private board PJ6.5 would make public warns too.
+    if ((project.public || visibility === "public") && privateRepos().length)
       log(
-        `  Warning: this board is public and would hold items from the private ${privateRepos().join(", ")}.`,
+        `  Warning: this board ${project.public ? "is" : "would be made"} public and would hold items from the private ${privateRepos().join(", ")}.`,
       );
     if (project.items.totalCount > NEARLY_FULL)
       log(
