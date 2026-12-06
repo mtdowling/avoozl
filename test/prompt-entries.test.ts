@@ -75,10 +75,12 @@ function remote(
     return file(repo, path, ref);
   };
   const calls: Call[] = [];
+  let runs = 0;
   c.worker = {
-    call(operation, assignment) {
+    call(operation, assignment, run) {
       calls.push({ operation, assignment: structuredClone(assignment) });
-      return { state: reply(operation), id: `run-${calls.length}` };
+      if (operation === "dispatch") runs++;
+      return { state: reply(operation), id: run ?? `run-${runs}` };
     },
   };
   return { c, hub, calls, reads };
@@ -355,5 +357,56 @@ test("PH3.2, §D2: a resumed attempt's dispatch or local entry selects start", (
         ? ofTask(calls, "dispatch").map((x) => x.assignment)
         : report.assignments;
     assert.equal(sent.prompt, "Start from the fixtures.", where);
+  }
+});
+
+test("PH2.3: a bad repair hook stores no round, and the round goes out once the file is added", () => {
+  const check: RepairSource = {
+    kind: "check",
+    name: "test",
+    head: "head-design",
+    url: `https://github.com/${slug}/actions/runs/1`,
+  };
+  const cases = {
+    "prompts/checks.md": (hub: ReturnType<typeof setup>["hub"]) =>
+      hub.pulls.set(
+        branch("design"),
+        pull("design", { failed: ["test"], sources: [check] }),
+      ),
+    "prompts/conflict.md": (hub: ReturnType<typeof setup>["hub"]) => {
+      hub.conflictPaths = () => ["docs/guide.md"];
+      hub.pulls.set(
+        branch("design"),
+        pull("design", {
+          incorporated: false,
+          behind: true,
+          baseHead: "moved-base",
+          mergeable: false,
+          pending: [],
+        }),
+      );
+    },
+    "prompts/steer.md": (hub: ReturnType<typeof setup>["hub"]) => {
+      hub.branches.set(branch("design"), "pushed");
+      hub.command(1, "/avoozl steer design\nSplit the change.", "alice");
+    },
+  };
+  for (const [path, make] of Object.entries(cases)) {
+    const { c, hub, calls } = remote();
+    runPass(c, true);
+    hub.files.delete(path);
+    make(hub);
+    const row = runPass(c, true).rows[0];
+    assert.equal(row.phase.kind, "configuration", path);
+    assert.match(row.phase.next, new RegExp(`Add the file ${path} `), path);
+    assert.deepEqual(ofTask(calls, "repair"), [], path);
+    assert.equal(c.ledger.read().state.tasks.design.attempt!.repair, undefined);
+    hub.files.set(path, texts[path as keyof typeof texts]);
+    assert.equal(runPass(c, true).rows[0].phase.kind, "repair", path);
+    const [sent] = ofTask(calls, "repair");
+    assert.equal(
+      sent.assignment.prompt,
+      texts[path as keyof typeof texts].trimEnd(),
+    );
   }
 });

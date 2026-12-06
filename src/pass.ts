@@ -597,10 +597,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     conflict: "repair.conflict",
     comment: "repair.steer",
   };
-  function prompt(t: Leaf, start: boolean, round?: Repair) {
-    const chosen = new Set<PromptEvent>(
-      (round?.sources ?? []).map((s) => events[s.kind]),
-    );
+  function prompt(t: Leaf, start: boolean, sources: RepairSource[] = []) {
+    const chosen = new Set<PromptEvent>(sources.map((s) => events[s.kind]));
     if (start) chosen.add("start");
     const parts = promptPaths(policy, t.id, t.repo)
       .filter((h) => chosen.has(h.event))
@@ -734,7 +732,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // PH3.1, PH3.6, §D5: the copy of `a` a request sends or a pass returns,
     // with the hook text its events select, rebuilt on each pass.
     const entry = (a: Assignment, start: boolean, round?: Repair) => {
-      const text = prompt(t, start, round);
+      const text = prompt(t, start, round?.sources);
       return text === undefined ? a : { ...a, prompt: text };
     };
     // CS5.1: each waiting steer as a `comment` source on the head the pass read.
@@ -2831,6 +2829,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           let current = old ?? attempt.repair;
           if (canWrite && (!old || steers.length) && controlsAttempt) {
+            // PH2.3: a bad hook fails before the round is stored.
+            prompt(t, false, feedback);
             const repair: Repair = {
               key,
               finding,
@@ -2994,6 +2994,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 paths: hub.conflictPaths(repository, base, pull.head),
                 url: pull.url,
               };
+              prompt(t, false, [source]);
               round = {
                 key,
                 finding: conflictBrief(source, prBranch),
@@ -3426,8 +3427,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.run &&
         rec.steers?.length
       ) {
-        const head = branchHead(),
-          round = steerRound(head);
+        const head = branchHead();
+        // PH2.3: a bad hook fails before the steers become a round.
+        prompt(t, false, steering(head));
+        const round = steerRound(head);
         round.sent = false;
         flush();
         sendRound(round, head, true);
