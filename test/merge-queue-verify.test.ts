@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { GitHub, type PullFact } from "../src/github.ts";
 import { receipt, verifyLanding } from "../src/integration.ts";
 import { runPass } from "../src/pass.ts";
+import { compile, revision } from "../src/plan.ts";
 import { policy, requiredChecks, type Destination } from "../src/policy.ts";
 import {
   branch,
+  folder,
   Forge,
   now,
   pull,
@@ -323,6 +325,60 @@ test("MQ7.1: the pass verifies a queue merge of the head it asked GitHub to add 
   hub.pushed.set("G1", { failed: [], missing: [] });
   assert.equal(runPass(c, true).rows[0].phase.kind, "done");
   assert.equal(c.ledger.read().state.tasks.design.finished?.queued, "G1");
+});
+
+test("MQ7.4: on landing: human, an authoring PR the queue bot merged lands by its enqueuer's sign-off", () => {
+  const spec = {
+      ...folder,
+      files: {
+        "mapping.md":
+          "# Mapping\n## Tasks\n- [ ] `write` Write the [runtime](runtime.md) spec\n  - A reviewer can read it.\n",
+      },
+    },
+    runtime = {
+      ...folder,
+      name: "runtime",
+      files: {
+        "runtime.md": "# Runtime\n## Tasks\n- [ ] `run` Run it\n  - It runs.\n",
+      },
+    };
+  const land = (enqueuer: { login: string; type: string } | null) => {
+    const { c, hub } = setup(spec);
+    c.plan = compile("mapping", [spec, runtime]);
+    c.approvals.runtime = {
+      ...c.approvals.mapping!,
+      revision: revision(runtime),
+    };
+    c.policy = policy({
+      ...settings,
+      repositories: {
+        sdk: { ...sdk, landing: "human", method: "squash", earlyStart: false },
+      },
+      tasks: {},
+    });
+    hub.queues.set("main", allGreen);
+    hub.enqueuer = () => enqueuer;
+    const [a] = runPass(c, true).assignments;
+    assert.equal(a.task, "write");
+    hub.pulls.set(
+      a.branch,
+      pull("write", {
+        author: "alice",
+        merged: now,
+        commit: "G1",
+        contained: true,
+        open: false,
+        incorporated: false,
+        merger: bot,
+      }),
+    );
+    hub.pushed.set("G1", { failed: [], missing: [] });
+    return runPass(c, true).rows.find((r) => r.task === "write")!.phase;
+  };
+  assert.equal(land({ login: "owner", type: "User" }).kind, "done");
+  const unsigned = land(null);
+  assert.equal(unsigned.kind, "conflict");
+  assert.match(unsigned.next, /without a human sign-off of runtime/);
 });
 
 test("MQ7.5: on landing: human, two PRs from one queue merge each land", () => {

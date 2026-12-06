@@ -170,7 +170,7 @@ function queueLanding(
         : {}),
     };
   const verdict = queueChecks(hub, d, start, p, human ? p.head : recorded);
-  if (verdict.proof || !human) return verdict;
+  if (verdict.proof) return verdict;
   const accepted = acceptedMerge(
     hub,
     d,
