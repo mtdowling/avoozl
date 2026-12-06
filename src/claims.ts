@@ -341,11 +341,38 @@ export function moveClaim(
     attempt,
     start,
     text,
-    login,
+    // A claim comment's author was its holder unless it named one (IS6.2),
+    // and the comment's time was the claim's.
+    login: r.login ?? c!.user.login,
     branch,
-    at: r.at,
+    at: c!.created_at,
   });
   return "claim" in won ? won.claim.sha : undefined;
+}
+/**
+ * IS9.5: moves a task's live claim comment, one with no landing or later
+ * release, to its claim ref. Returns whether it moved.
+ */
+export function moveLive(
+  h: GitHub,
+  repo: string,
+  refs: ClaimRefs,
+  spec: string,
+  rec?: TaskState,
+) {
+  const at = rec?.attempt;
+  if (
+    !at?.claim ||
+    rec!.finished ||
+    (rec!.released && rec!.released.generation >= storedGeneration(at))
+  )
+    return false;
+  const sha = moveClaim(h, repo, refs, spec, at);
+  if (sha) {
+    at.claimSha = sha;
+    delete at.claim;
+  }
+  return !!sha;
 }
 
 // IS9.1-IS9.3: the claim comments of epics moved onto spec issues. Only

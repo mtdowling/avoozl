@@ -20,7 +20,7 @@ import {
 } from "./integration.ts";
 import {
   ClaimRefs,
-  moveClaim,
+  moveLive,
   generationOf,
   attemptClaim,
   released as releaseRecord,
@@ -1259,14 +1259,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // before the check below, so a moved claim keeps its generation. The
       // ref records a claim the state already holds, and a retry after a
       // lost save finds its own commit (IS5.2), so no authorized() read.
-      if (live && canWrite && attempt!.claim) {
-        const sha = moveClaim(hub, repo, refs, t.spec, attempt!);
-        if (sha) {
-          attempt!.claimSha = sha;
-          delete attempt!.claim;
-          report.actions.push(`Moved the claim on ${t.id} to a claim ref`);
-        }
-      }
+      if (canWrite && moveLive(hub, repo, refs, t.spec, rec))
+        report.actions.push(`Moved the claim on ${t.id} to a claim ref`);
       if (live && !refs.holds(t.spec, t.id, stored, attempt!.claimSha)) {
         if (!canWrite) {
           row(
