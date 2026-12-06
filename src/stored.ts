@@ -199,7 +199,6 @@ export const taskShape: Shape = {
       dequeued: "time",
       detail: "id",
       back: "id",
-      commented: "time",
     },
     gate: { head: "id", at: "time", sent: "time" },
     merged: evidence,

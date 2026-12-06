@@ -215,8 +215,8 @@ export interface Attempt {
    * when, its reason, and GitHub's answer: `pending` until it answers, then
    * `accepted`, `refused` for a login without the permission, or `failed`.
    * `dequeued` is when a queued PR left the queue for the jump, `detail` is
-   * GitHub's refusal, `back` its answer to the add back, and `commented`
-   * when the PR got its comment.
+   * GitHub's refusal, and `back` its answer to the add back: `added`, or
+   * its refusal.
    */
   jump?: {
     head: string;
@@ -226,7 +226,6 @@ export interface Attempt {
     dequeued?: string;
     detail?: string;
     back?: string;
-    commented?: string;
   };
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };

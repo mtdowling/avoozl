@@ -847,7 +847,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       {
         jump: Jump;
         index: number;
-        queuedBefore: number;
+        before: number;
         inFlight: () => boolean;
         go: () => boolean;
         skip: () => void;
@@ -3130,10 +3130,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           return true;
         };
         // MQ11.1-MQ11.3, MQ12.4, MQ16.1: the jump `p` could make into its
-        // queue base, at `position` when queued. `loose` asks whether it
-        // could jump once its checks pass, so a pending check may fix the
-        // base.
-        const jumpCase = (p: PullFact, position?: number, loose = false) => {
+        // queue base, at `position` when queued. Its own checks pass before
+        // it lands (MQ12.3), so a failing base check is one its head fixes
+        // when the head holds the base head or changes a workflow.
+        const jumpCase = (p: PullFact, position?: number) => {
           if (
             dest.queueJump === "off" ||
             at.jump?.head === p.head ||
@@ -3142,32 +3142,28 @@ function advance(c: Context, write: boolean, report: Report): Report {
           )
             return;
           const base = p.baseHead,
-            check =
+            check = base ? redOn(dest, base)[0] : undefined,
+            red =
               base &&
-              redOn(dest, base).find(
-                (n) =>
-                  !p.failed.includes(n) && (loose || !p.missing.includes(n)),
-              ),
-            fixes =
-              !!check &&
+              check &&
               (!p.behind ||
                 hub
                   .changedPaths(repository, base, p.head)
-                  .some((f) => f.startsWith(".github/workflows/"))),
+                  .some((f) => f.startsWith(".github/workflows/")))
+                ? { check, baseHead: base }
+                : undefined,
             ciSpeed = isCiSpeed(t.title),
             wait = waiting(t.id),
             threshold = dest.queueJumpUnblocks ?? defaultQueueJumpUnblocks;
           // §D7: a PR with no reason needs no read of the queue's entries.
-          if (!fixes && !ciSpeed && wait < threshold) return;
+          if (!red && !ciSpeed && wait < threshold) return;
           // MQ11.3: a jump past no entry changes nothing.
-          const moved = passed(entriesOf(dest), p.number, position);
+          const moved = passed(entriesOf(dest), position);
           if (!moved.ahead) return;
           return jumpReason({
             number: p.number,
             ...moved,
-            ...(fixes && check && base
-              ? { red: { check, baseHead: base } }
-              : {}),
+            ...(red ? { red } : {}),
             ciSpeed,
             waiting: wait,
             threshold,
@@ -3742,9 +3738,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             // MQ13.1, §D11: a PR that could jump gets no auto-merge, so
             // GitHub doesn't add it at the back before the pass jumps it.
             const jump =
-              armable() &&
-              jumpCase(pull, undefined, true) &&
-              mayJump(repository, false);
+              armable() && jumpCase(pull) && mayJump(repository, false);
             if (jump)
               refusal = ` Avoozl jumps it to the front of the ${dest.base} merge queue once they pass.`;
             else armed = arm(pull);
@@ -3860,7 +3854,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             {
               jump,
               index: report.rows.length,
-              queuedBefore: queued.length,
+              before: queued.length + [...jumps.values()].flat().length,
               inFlight: () => [...entriesOf(dest).values()].some((e) => e.jump),
               go: guard(go, false),
               skip: guard(skip, undefined),
@@ -3872,6 +3866,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // back once when the jump fails.
         const tryJump = (p: PullFact, j: Jump, queued: boolean) => {
           authorized();
+          // IS5.4: one fresh read of the claim ref before the jump.
+          if (!refs.check(t.spec, t.id, generationOf(a), at.claimSha)) return;
           const key = repository.toLowerCase(),
             jumped: NonNullable<Attempt["jump"]> = {
               head: p.head,
@@ -3936,8 +3932,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           ]);
           others.delete(p.number);
           const text = jumpText(dest.base, t.id, j, others.size);
-          // MQ15.1: one comment per accepted jump, recorded before it posts.
-          jumped.commented = now;
+          // MQ12.4, MQ15.1: the accepted jump is saved before its one comment.
           flush();
           hub.api(`repos/${repository}/issues/${p.number}/comments`, "POST", {
             body: `${text}.`,
@@ -3947,7 +3942,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         };
         // MQ13.3: a jump whose add back failed leaves the PR out of the queue.
         const lostJump = (j?: Attempt["jump"]) =>
-          j?.dequeued && j.back && j.back !== "added"
+          j?.back && j.back !== "added"
             ? `GitHub refused to jump ${pull.url} at ${pull.head} to the front of the ${dest.base} merge queue: ${j.detail}. It refused to add it back: ${j.back}. Add it with Merge when ready, or push a new head.`
             : undefined;
         // MQ3.6: a PR in its base's merge queue, whoever added it, lands.
@@ -4000,7 +3995,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
               () => {
                 const j = tryJump(pull, jump, true),
                   lost = lostJump(j);
-                if (lost)
+                if (!j) queuedRow();
+                else if (lost)
                   row("human-merge", at.actor || driver, lost, pull.head);
                 else
                   queuedRow(
@@ -4010,7 +4006,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                         ? ` GitHub refused its jump: ${j.detail}. Avoozl added it back.`
                         : "",
                   );
-                return j.state === "accepted" || j.state === "refused";
+                return j?.state === "accepted" || j?.state === "refused";
               },
               () => queuedRow(),
             );
@@ -4327,7 +4323,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           };
           // MQ13.1: a PR that could jump enqueues with `jump` in place of
           // MQ3's add, once its checks and the gate pass on its head.
-          const jump = queueBase && pull.id ? jumpCase(pull) : undefined;
+          const jump = pull.id ? jumpCase(pull) : undefined;
           if (jump && mayJump(repository, false)) {
             keep = true;
             if (!gateGreen(pull)) {
@@ -4342,21 +4338,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             defer(
               jump,
               () => {
-                authorized();
-                const fresh = hub.observe(
-                  into,
-                  prBranch,
-                  a.start,
-                  at.published,
-                );
-                if (
-                  !fresh?.open ||
-                  fresh.head !== pull.head ||
-                  !fresh.id ||
-                  !verified(fresh) ||
-                  fresh.draft ||
-                  !refs.check(t.spec, t.id, generationOf(a), at.claimSha)
-                ) {
+                const j = tryJump(pull, jump, false);
+                if (!j) {
                   row(
                     "landing",
                     driver,
@@ -4365,7 +4348,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   );
                   return false;
                 }
-                const j = tryJump(fresh, jump, false);
                 if (j.state === "accepted") {
                   row(
                     "merge-queue",
@@ -4746,12 +4728,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
     for (const j of list.sort((x, y) => firstJump(x.jump, y.jump))) {
       if (taken) j.skip();
       else taken = j.go();
-      late.push({ at: j.index + j.queuedBefore, row: report.rows.pop()! });
+      late.push({ at: j.index + j.before, row: report.rows.pop()! });
     }
   }
   late
     .sort((x, y) => x.at - y.at)
-    .forEach((l, i) => report.rows.splice(l.at + i, 0, l.row));
+    .forEach((l) => report.rows.splice(l.at, 0, l.row));
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
   report.done =

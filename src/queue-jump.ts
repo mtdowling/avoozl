@@ -16,18 +16,13 @@ export interface Jump {
   building: number;
 }
 /** MQ11.3: the entries ahead of a queued PR at `position`, or every entry. */
-export function passed(
-  entries: Map<number, QueueEntry>,
-  number: number,
-  position?: number,
-) {
-  const ahead = [...entries].filter(
-    ([n, e]) =>
-      n !== number && (position === undefined || e.position < position),
+export function passed(entries: Map<number, QueueEntry>, position?: number) {
+  const ahead = [...entries.values()].filter(
+    (e) => position === undefined || e.position < position,
   );
   return {
     ahead: ahead.length,
-    building: ahead.filter(([, e]) => e.built).length,
+    building: ahead.filter((e) => e.built).length,
   };
 }
 /**
@@ -68,16 +63,16 @@ export function waitingOn(
   id: string,
   open: (id: string) => boolean,
 ) {
-  const seen = new Set<string>(),
-    next = [id];
-  while (next.length) {
-    const from = next.pop()!;
+  const seen = new Set([id]);
+  for (let grew = true; grew; ) {
+    grew = false;
     for (const t of tasks)
-      if (t.requires.includes(from) && !seen.has(t.id)) {
+      if (!seen.has(t.id) && t.requires.some((r) => seen.has(r))) {
         seen.add(t.id);
-        next.push(t.id);
+        grew = true;
       }
   }
+  seen.delete(id);
   return [...seen].filter(open).length;
 }
 const count = (n: number, one: string, many: string) =>
