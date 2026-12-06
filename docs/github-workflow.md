@@ -93,7 +93,7 @@ then, so the label means only one thing.
    part of it. A verified landing stays done after a later revision that
    keeps its own text, and reopens after one that changes it, as described
    in [Verify a landing](#verify-a-landing). An active claim keeps working
-   when its claim comment records the same task text. A claim with changed
+   when its claim records the same task text. A claim with changed
    text and no pushed work, meaning no commit past its start on its
    branch or in an open PR, is released on the next writing pass, and the
    task is claimed again for the new text on the same branch. A claim with
@@ -239,24 +239,56 @@ reaches GitHub, and the pass reports a `configuration` row naming the
 field. Anyone who can read the issue can read these comments and their
 edit history.
 
-To claim a task, a pass posts a claim comment naming the task and the next
-generation, then rereads the issue's comments.
+## Claim a task by ref
 
-```markdown
-Claimed `union-fixtures` by `alice`, generation 3.
+A claim is a Git ref in the tracker named
+`refs/avoozl/claims/<spec>/<task>/<generation>`. To claim a task, a pass
+creates a parentless commit on Git's empty tree whose message holds the
+claim record in an `avoozl:claim` block: the task, generation, session,
+attempt, start, task text digest, branch and holder login. It then creates
+the ref for the task's next generation at that commit.
+
+```sh
+gh api repos/example/widget-plans/git/matching-refs/avoozl/claims/ --jq '.[].ref'
 ```
 
-Claim and release comments write the login in code, so they notify no one.
+```text
+refs/avoozl/claims/union-mapping/union-fixtures/3
+```
 
-The claim comment with the lowest comment ID for that task and generation
-holds the claim. Every other session that posted for the same generation
-deletes its comment and treats the task as taken. A release posts a release
-comment for the current generation, and the next claim takes the next one.
-Before landing a PR, a pass checks that its claim is still the current
-generation. The recorded attempt, login and session or run ID let the next
-pass recognize work already in flight. An idle or disconnected holder keeps
-its claim. Allow participating writers to manage tracker issues and
-comments, push task branches and manage PRs.
+GitHub refuses to create a ref that already exists, so the session whose
+create succeeds holds the claim. A session whose create fails reads the
+ref. A ref at a commit that records its own attempt means it holds the
+claim, a ref at any other commit means the task is taken, and a missing
+ref means it retries. The next generation is one more than the highest
+generation among the task's claim refs and its stored claims. The recorded
+attempt, login and session or run ID let the next pass recognize work
+already in flight. An idle or disconnected holder keeps its claim.
+
+A pass reads every claim with one matching-refs call on
+`refs/avoozl/claims/` per tracker. A default clone fetches only branches
+and tags, and GitHub's branch and tag lists don't show `refs/avoozl/`, so
+clones and branch lists carry no claims. A private tracker keeps its
+claim refs private.
+
+A release records the release and its reason on the task's state, then
+deletes the claim ref. When a task's landing is verified, a pass records
+the landing on the task's state, then deletes its claim ref. A pass also
+deletes any leftover claim ref whose generation the state records as
+released or landed. A finished task leaves no ref. Before landing a PR, a
+pass checks that its claim ref exists and points at the claim commit its
+attempt recorded.
+
+Branch and tag rulesets don't match `refs/avoozl/`, so any login with
+write access to the tracker can create or delete a claim ref. A pass
+trusts every claim ref, because only a writer can make one. A deleted
+claim ref counts as released, whoever deleted it. A stored claim with no
+release whose ref is missing, or points at another commit, is released
+with reason `vanished`. Its PR doesn't land. The holder's next pass
+reports the release and that its worker should stop, and the next claim
+keeps the task's branch and open PR. Allow participating writers to
+manage tracker issues and comments, create and delete tracker refs, push
+task branches and manage PRs.
 
 When a login leaves the spec issue's assignees, the next pass releases
 every claim that login holds on the spec. Each released task's next claim
@@ -599,7 +631,7 @@ task's prerequisite is eligible again, and the held attempt no longer
 works: `lookup` reports that its run ended its turn or is gone, or the
 laptop session that owns it dropped the attempt. Until then the row stays
 `prerequisites` and says it waits for the worker to stop. The next writing
-pass then posts a release comment with reason `held` and claims the next
+pass then releases the claim with reason `held` and claims the next
 generation. A `held` release counts from any writer.
 
 The new assignment keeps the task's branch, its open PR and the old
@@ -631,13 +663,13 @@ has the worker revise them for the new text.
   that owns it passes again. Until then the task's row is `claim`, carries
   the open PR's head and URL, and says the task text changed. The task
   gets no dispatch, repair, branch update, lens review or landing.
-- The next writing pass then posts a release comment with reason `revised`
+- The next writing pass then releases the claim with reason `revised`
   and claims the next generation for the new text. The new claim keeps the
   task's branch, its open PR and the old `start`, and the new assignment
   sets `existingHead` to the branch head. A pass or worker never force
   pushes or rebases the branch, so every commit pushed under the old claim
   stays in the PR. Lens reviews run again for the new text: the task's
-  state records when the `revised` release was posted, and a lens status
+  state records when the `revised` release was recorded, and a lens status
   posted before then counts as missing, even on an unchanged head and
   under any later claim. The PR doesn't land, and the lens's findings
   aren't sent, until a fresh verdict arrives.
@@ -677,8 +709,8 @@ and its branch as they are.
   lists each removed task with its spec, claim generation and holder,
   branch, PR URL and whether it has work.
 - A writing pass on a running epic releases the claim of a removed task
-  with no work, posting a release comment with reason `removed`, and drops
-  its stored state. A `removed` release counts from any writer. A running
+  with no work, with reason `removed`, which deletes its claim ref, and
+  drops its stored state. A `removed` release counts from any writer. A running
   remote run gets one `stop` with `reason` set to `removed`, and a laptop
   session gets an action telling it to stop its worker. The pass lists the
   release in `actions`. `handoff --prune` does the same on a paused or
@@ -784,7 +816,7 @@ landing and then unticked on purpose. The next writing pass drops the
 landing record, releases the spent claim, reopens the task issue and makes
 the task ready for a fresh claim. A claim whose PR merged before the
 untick is spent even when no release reached GitHub, such as a lease from
-before claim comments, so the next claim takes a new generation. A claim
+before claim refs, so the next claim takes a new generation. A claim
 with no merged PR stays live and is never taken. An open box with no
 untick after the landing means the tick is still to come, as with
 `progress` set to `pull`, so the task stays done. Each untick reopens the
@@ -1573,7 +1605,7 @@ and progress PRs. An active pass updates one attention comment on the epic
 issue as blockers appear or clear.
 
 - `ready` or `dispatch-unknown` waits trigger a notice at 20 minutes.
-  Inspect the spec issue's claim comments and the existing run.
+  Inspect the tracker's claim refs and the existing run.
 - `running` means the worker has the task. Reconnect to that worker after
   30 minutes or three sweeps, whichever is longer.
 - For `checks`, inspect CI on the named head. For `base-update`, check

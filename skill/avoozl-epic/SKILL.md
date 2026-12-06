@@ -243,7 +243,7 @@ including event wakes and status retries. Resume with the same cursors.
    while work is in flight. Check on that worker before dispatching again.
    When a worker reports that it can't push, push for it from its
    worktree with `git push origin HEAD:refs/heads/BRANCH`. First check
-   that its claim generation is still current, as the worker would. Open
+   that its claim ref is still current, as the worker would. Open
    the draft PR with `gh pr create --draft` on its first push. Keep
    pushing for that worker until it finishes.
 2. For `repair` on a claim this session owns, send the row's `feedback`,
@@ -413,11 +413,19 @@ including event wakes and status retries. Resume with the same cursors.
 - If ordinary development builds repeatedly run the same expensive step,
   tell the driver what ran, which inputs changed and how long it took.
   Give it a run link or a reproducible local command with timings.
-- Before pushing, check that the spec issue's newest claim comment for
-  your task still has your generation and no release. Stop on a changed
-  claim or material spec change. When the tracker uses worker-recorded
-  progress and the spec lives in the destination, tick the task in its
-  task PR.
+- Before pushing, check that your claim ref still exists in the
+  tracker (the assignment's `tracking` repository) and that its commit
+  names your attempt. Stop when the ref is missing, its commit names
+  another attempt, or the spec changed materially.
+
+  ```sh
+  REF=avoozl/claims/$SPEC/$TASK/$GENERATION
+  SHA=$(gh api "repos/$TRACKER/git/ref/$REF" --jq .object.sha)
+  gh api "repos/$TRACKER/git/commits/$SHA" --jq .message
+  ```
+
+  When the tracker uses worker-recorded progress and the spec lives in
+  the destination, tick the task in its task PR.
   In the same commit, `git mv` the spec's files, with no other edit, to
   the path `avoozl validate SPEC` names in `spec.misplaced`:
   `done/<category>/` after its last tick, back to `todo/<category>/`
