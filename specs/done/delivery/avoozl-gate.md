@@ -338,7 +338,13 @@ concurrency group with `queue: max`
 GitHub's default queue cancels the waiting run when a newer one arrives,
 and a cancelled run marks the commit red; no setting changes that
 conclusion. With `queue: max`, up to 100 runs wait in order and none is
-replaced. A run's first step after the branch check lists this
+replaced. Before the queued job, a job outside the queue lists this
+workflow's unfinished default-branch runs. If a run with a higher run
+number has a called job, that run started after this run's event and
+evaluates or passes the work to a newer run still, so this run skips its
+queued job and ends with success. A burst then queues about one job, not
+one per event, whose turns cost about ten seconds each. The queued job's
+first step after the branch check lists this
 workflow's unfinished default-branch runs with the caller's
 `GITHUB_TOKEN`, which needs Actions read. If one holds a called job
 that is neither running nor finished, the run ends with success. That
