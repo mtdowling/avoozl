@@ -42,11 +42,11 @@ to a worker's entry for each work event, described in
 [Add prompt hooks](#add-prompt-hooks).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
-`reviewRoles`, `landing`, `earlyStart`, `reviewRounds` and `prompts` by
-task ID. `earlyStart` lets a task [start early](#start-a-task-early) on
-its prerequisite's PR. The SDK example requires a human merge for the
-design and permits automatic implementation merges. See the
-[example policy](../pilot/.github/avoozl-toolkit.json).
+`reviewRoles`, `landing`, `reviewRounds` and `prompts` by task ID. A
+`squash` destination can [stack](#stack-a-task-on-its-prerequisites-pr)
+a task's PR on its prerequisite's open PR. The SDK example requires a
+human merge for the design and permits automatic implementation merges.
+See the [example policy](../pilot/.github/avoozl-toolkit.json).
 
 `projects` shows the tracker's spec issues and task PRs on GitHub
 Projects boards, described in
@@ -141,9 +141,10 @@ Each `--only` names a leaf task ID in the form `avoozl validate` reports.
 An unknown ID, a group ID, `--only` with `--runner` or `--only` without a
 spec name fails before the pass writes anything. The pass still reads the
 whole epic's prerequisites and claims. Only a selected leaf gets a claim,
-an early start, an assignment, a repair or conflict round, a lens review
-entry, a base update, auto-merge or a merge. A selected leaf that isn't
-ready and can't [start early](#start-a-task-early) keeps its
+a stack link, an assignment, a repair or conflict round, a lens review
+entry, a base update, a stack rebase, auto-merge or a merge. A selected
+leaf that isn't ready and can't
+[stack](#stack-a-task-on-its-prerequisites-pr) keeps its
 `prerequisites` row, which names the tasks it waits on.
 
 Every other task still gets the actions that hold or stop work. The pass
@@ -578,7 +579,8 @@ replies once.
 ## Hold a task that gains a prerequisite
 
 A pass assigns a task only once every prerequisite has a verified landing,
-unless the task [starts early](#start-a-task-early). A merged spec
+unless the task [stacks](#stack-a-task-on-its-prerequisites-pr). A
+merged spec
 revision can later give a claimed task a new prerequisite, for example by
 adding an inclusion above it, or reopen the landing of one it already had.
 Avoozl then holds the task: it stops the worker, keeps its work on the
@@ -599,9 +601,9 @@ held, and the child spec's tasks are its waiting tasks.
   landing, and a prerequisite in the approved plan with no verified
   landing. Every pass derives this from the plan and the stored landings,
   so the gate's pass on the push that merges the revision already sees
-  it. A task with an `early` record isn't held for the prerequisite it
-  [started early](#start-a-task-early) on. It is held only on the
-  fallbacks in [Hold an early task](#hold-an-early-task), or for another
+  it. A stacked task isn't held for a prerequisite whose open PR is
+  below its PR in its stack. It is held only as
+  [Hold a stacked task](#hold-a-stacked-task) describes, or for another
   prerequisite with no verified landing. A writing pass records the
   waiting task IDs and the hold's start time in the task's state comment.
 - A writing pass that controls the attempt sends a running worker one stop
@@ -626,8 +628,9 @@ held, and the child spec's tasks are its waiting tasks.
   those above the inclusion and beside it in a `(**PARALLEL**)` group,
   keep running and landing.
 
-A hold ends once every waiting task has a verified landing, or an early
-task's prerequisite is eligible again, and the held attempt no longer
+A hold ends once every waiting task has a verified landing, or a stacked
+task's prerequisite has an open PR it can stack on, and the held attempt
+no longer
 works: `lookup` reports that its run ended its turn or is gone, or the
 laptop session that owns it dropped the attempt. Until then the row stays
 `prerequisites` and says it waits for the worker to stop. The next writing
@@ -639,7 +642,9 @@ The new assignment keeps the task's branch, its open PR and the old
 commits of every prerequisite. The branch first receives the base by a
 [merge update](#update-a-pr-behind-its-base), with no rebase or force
 push, so every commit pushed under the old generation stays in the PR.
-A run that missed the stop finds the changed claim before it pushes.
+A stacked task's branch is rebased instead, as
+[Hold a stacked task](#hold-a-stacked-task) describes. A run that missed
+the stop finds the changed claim before it pushes.
 
 A task held and also stopped by command stays paused after its waiting
 tasks land, until a `resume`. A `resume` during a hold leaves the task
@@ -666,13 +671,15 @@ has the worker revise them for the new text.
 - The next writing pass then releases the claim with reason `revised`
   and claims the next generation for the new text. The new claim keeps the
   task's branch, its open PR and the old `start`, and the new assignment
-  sets `existingHead` to the branch head. A pass or worker never force
-  pushes or rebases the branch, so every commit pushed under the old claim
-  stays in the PR. Lens reviews run again for the new text: the task's
-  state records when the `revised` release was recorded, and a lens status
-  posted before then counts as missing, even on an unchanged head and
-  under any later claim. The PR doesn't land, and the lens's findings
-  aren't sent, until a fresh verdict arrives.
+  sets `existingHead` to the branch head. Outside a
+  [stack rebase](#rebase-the-stack), which keeps each commit's change, a
+  pass or worker never force pushes or rebases the branch, so every
+  commit pushed under the old claim stays in the PR. Lens reviews run
+  again for the new text: the task's state records when the `revised`
+  release was recorded, and a lens status posted before then counts as
+  missing, even on an unchanged head and under any later claim. The PR
+  doesn't land, and the lens's findings aren't sent, until a fresh
+  verdict arrives.
 - An adopted PR with no session gets no request. Its claim gives way at
   once, and the PR is adopted again for its author.
 
@@ -900,9 +907,10 @@ When the base merges cleanly, a pass asks GitHub's update-branch API to
 merge `main` into the PR branch, with the head it read as the expected
 head. It waits while a required check on that head is pending, and it
 requests one update for each pair of PR head and base head. No pass
-rebases or force pushes a task branch. The row shows `base-update` until
-the new head appears. The new head needs the destination's checks, reviews
-and lenses again before it lands. A lens approval carries to the new head
+rebases or force pushes a task branch outside a stack. A PR in a stack
+gets no update, and moves only by a [stack rebase](#rebase-the-stack).
+The row shows `base-update` until the new head appears. The new head needs
+the destination's checks, reviews and lenses again before it lands. A lens approval carries to the new head
 when the update only merged the base cleanly, as
 [Review with lenses](#review-with-lenses) describes. A squash landing
 leaves the update's merge commit off `main`. An adopted PR with no session gets no update, and
@@ -1099,155 +1107,256 @@ and the queued commit. On `landing: human`, the person who added the PR to
 the queue, read from its newest `AddedToMergeQueueEvent`, counts as the
 person who merged it.
 
-## Start a task early
+## Stack a task on its prerequisite's PR
 
-With early start on, a pass can claim a task whose one unlanded
-prerequisite has passed its reviews and lenses and waits only on CI, the
-gate, a branch update or auto-merge. The task's worker builds on the
-prerequisite's PR, and the task lands only after the prerequisite is on
-the destination base.
+On a `squash` destination, a pass can claim a task whose prerequisite
+still has an open PR. The task's PR targets that PR's branch, and a pass
+links the two PRs as a GitHub stack.
 
 ```text
-union-cache PR #33 (base main)       lenses passed, waits on CI
-  union-fixtures PR #34 (base avoozl/union-mapping/union-cache)
-    -> #33 head moves:  merge it into #34's branch
-    -> #33 lands:       #34's base becomes main, main merges into #34
-    -> #34 lands:       squash, after its own checks and lenses
+union-cache    PR #33 (base main)                                <- bottom
+union-fixtures PR #34 (base avoozl/union-mapping/union-cache)
+union-docs     PR #35 (base avoozl/union-mapping/union-fixtures) <- top
+  -> #33 gets a fix:   #34 rebases onto #33, then #35 onto #34
+  -> #33 and #34 pass: one stack merge lands #33 and #34, two squashes
+  -> GitHub rebases #35 onto main, and #35 lands on its own later
 ```
 
-Early start is on by default for a destination with `"method":
-"squash"`. Set `earlyStart` to `false` on the destination, or on one task
-in its `tasks` overrides, to turn it off. A pass reads it from the
-dependent task's destination. Early start doesn't apply to a `merge` or
-`rebase` destination, and `avoozl setup` notes once that it is off
-there. Setting `earlyStart` to `true` on such a destination makes the
-policy fail to load. The policy's `earlyClaims` caps the epic's claims
-whose PR targets a prerequisite's branch. It is an integer of at least 0,
-defaults to 2, and those claims also count toward `maxClaims`.
+GitHub runs the stack base's CI and rules on every PR in the stack,
+rebases the rest of the stack when its bottom merges, and merges a run of
+PRs from the bottom all or nothing. Avoozl decides which task may stack,
+when a stack needs a rebase, whether each PR holds the PR below it, and
+when a run of PRs lands.
 
-```json
-{
-  "earlyClaims": 2,
-  "repositories": {
-    "sdk": {
-      "repository": "example/widget-sdk",
-      "base": "main",
-      "checks": [
-        "test"
-      ],
-      "landing": "auto",
-      "method": "squash"
-    }
-  }
-}
+### Turn on stacking
+
+A destination stacks task PRs only when all of these hold.
+
+- Its `method` is `squash` and its `landing` isn't `human`.
+- GitHub answers `GET repos/{repo}/stacks` with 200. A pass makes that
+  read at most once per destination per run, and only when a task there
+  could stack. A 404 turns stacking off for that destination for the run.
+- The base's branch rules, from the rules read Avoozl already makes,
+  include `non_fast_forward`.
+- `gh stack --version` succeeds on the machine running the pass.
+
+`avoozl setup` notes once a `squash` destination whose base lacks
+`non_fast_forward`, and once a machine without `gh stack`, with its
+install step.
+
+```sh
+gh extension install github/gh-stack
 ```
 
-Early start spends CI on every stacked head and again after the
-retarget. A repository whose CI runs only on PRs into `main` gets no
-checks on a stacked PR, so enable PR checks for every base or set
-`earlyStart` to `false`. Two early claims bound the runs lost when a
-prerequisite falls back.
+Where stacking is off, a task waits for every prerequisite's verified
+landing.
 
-### When a task starts early
+### When a task stacks
 
-A task can start early only when all of these hold.
+A task stacks when stacking is on for its destination and at least one
+prerequisite lacks a verified landing. The open PRs of those
+prerequisites must form one chain in the task's repository whose bottom
+targets the destination base, and the chain's top PR must belong to one
+of them. This covers every prerequisite in the approved plan, including
+those an inclusion adds.
 
-- `earlyStart` is on for the task, exactly one of its prerequisites lacks
-  a verified landing, and that prerequisite's current claim has an open
-  PR into the same repository and base. This covers every prerequisite
-  in the approved plan, including those an inclusion adds to a child
-  spec's first tasks and from its last tasks.
-- The prerequisite's PR targets its destination base, so no task starts
-  early on a task that started early. A PR has one base, and a stack two
-  deep would retarget twice.
-- The PR's head is ready. It isn't a draft, has no review requesting
-  changes, has the destination's `reviews`, and every lens and every
-  finished required check passes on it. GitHub reports no conflict, and
-  the prerequisite's row is `checks`, `base-update`, `queued` or
-  `landing`.
-- Neither task is manual or an authoring task, neither destination has
-  `landing: human`, and the epic, both specs and their parents are
-  unpaused. Neither task is stopped or held, and the prerequisite has no
-  waiting steer, open steering round or conflict round.
-- The epic has fewer early claims than `earlyClaims`. Otherwise the task
-  waits for the next pass.
+- The top PR is open, isn't a draft and has no review requesting changes.
+  Pending or failed checks and lenses don't stop the start, because a
+  rebase takes in each later fix.
+- Neither the task nor a prerequisite in the chain is manual or an
+  authoring task, and neither is paused, stopped or held.
+- The top PR's `stack` field shows no PR above it, because a stack is one
+  linear chain. When two ready tasks could stack on the same top, the
+  usual claim order picks one and the other waits.
+- The chain holds fewer than three PRs. Each level adds a rebase whenever
+  the bottom moves.
 
-A read-only pass reaches the same answer as a writing pass. A pass
-checks these conditions once, at the claim. After that only the
-fallbacks in [Hold an early task](#hold-an-early-task) stop the task.
+A task with two unlanded prerequisites in different chains waits for one
+of them to land. A stacked claim counts toward `maxClaims` like any
+claim. A read-only pass reaches the same answer as a writing pass.
 
-### Build on the stacked PR
+### Open the stacked PR
 
-A writing pass claims the task under the usual claim rules, with the
-prerequisite PR's head as `start`, and creates the task branch at that
-head. The assignment's `early` field names the prerequisite's task ID,
-branch, head and PR URL, and `prerequisites` lists the verified landings
-of the other prerequisites. The worker opens its PR into the
-prerequisite's branch, so the PR shows only the task's own commits.
+A writing pass claims the task under the usual claim rules, with the top
+PR's head as `start`, and creates the task branch at that head. The
+assignment's `stack` field names the top PR's task ID, branch, head and
+PR URL, and `prerequisites` lists the verified landings of the other
+prerequisites. The worker opens its PR with the top PR's branch as its
+base, so the PR shows only the task's own commits.
 
-A pass binds that PR by its head branch and base and reads its checks and
-lenses on its head, as for any task PR. The task's row is `early` and
-names the prerequisite's PR. The gate posts `pending` on the PR's head
-with the tag `[pass: early]`. No pass lands a stacked PR or turns on its
-auto-merge, and a writing pass turns off auto-merge a person turned on. A
-stacked PR merged into the prerequisite's branch doesn't count as a
-landing. Its row is `conflict`, names both PRs and sends a notice.
+A writing pass links the new PR above the top PR, once per PR. It calls
+`POST repos/{repo}/stacks` with both PR numbers when the top PR is in no
+stack, and `POST repos/{repo}/stacks/{number}/add` with the new PR's
+number otherwise. It reads stack membership from the PR reads it already
+makes. A pass binds the PR by its head branch and base, and reads its
+checks, reviews and lenses on its head as for any task PR, against the
+stack's base.
 
-When the prerequisite's head moves and every required check other than
-lenses passes on it, a pass merges it into the stacked PR's branch with
-the [base update](#update-a-pr-behind-its-base), once for each pair of
-heads. A conflict goes through the same conflict round. While a required
-check on the prerequisite's head has failed, the pass leaves the stacked
-PR and its worker alone, and the row says it waits for the
-prerequisite's repair. Lens reviews run on each stacked head against the
-PR's diff with the prerequisite's branch.
+While a PR below it lacks a landing, the task's row is `stacked` and
+names that PR. The gate treats a stacked PR as a task PR into the stack's
+base. It posts `success` once the PR's own checks, reviews and lenses pass
+and its head holds its base, since GitHub requires every PR below it to
+pass too. A stacked head holds its base when it contains the head of the
+PR below, and the bottom's head when it contains the destination base. A
+base rule that requires up-to-date branches doesn't count as that check
+on a stacked PR, so the gate checks it itself.
 
-### Retarget and land
+### Rebase the stack
 
-Once the prerequisite has a verified landing, or is no longer a
-prerequisite of the task, the stacked PR moves to the destination base.
+GitHub refuses `update-branch` and auto-merge on every PR in a stack, the
+bottom included, so a stack moves only by rebase. A pass gives no PR in a
+stack a [base update](#update-a-pr-behind-its-base). A writing pass
+rebases the stack when a PR in it doesn't hold its base, every required
+check other than lenses passed on the head it must hold, and no task in
+the stack has an open round. It rebases once per set of the stack's heads
+and the destination base head.
 
-- With the repository's automatic branch deletion on, GitHub deletes the
-  prerequisite's branch after its merge and changes the base of each open
-  PR that used it to the merged PR's base
-  ([Deleting a branch](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-and-deleting-branches-within-your-repository#deleting-a-branch)).
-- When the branch stays, a writing pass changes the PR's base to the
-  destination base, once per PR.
+1. The pass makes a private clone and fetches each stack branch at the
+   head it read and the base at the base head it read. It fetches nothing
+   after that.
+2. When the bottom doesn't hold the base, the pass rebases the bottom's
+   own commits onto that base head with `git rebase`.
+3. It rebases each branch above onto the one below, running `gh stack`
+   with the GitHub login its own calls use.
 
-The next pass then merges the base into the branch with the
-[base update](#update-a-pr-behind-its-base). The prerequisite landed as
-one squash commit whose tree is its last head, and the task branch holds
-that head's commits, so the merge makes the same changes on both sides
-and merges cleanly. From then on the task follows the usual landing
-rules. Its checks, reviews and lenses run again on the new head, with
-earlier lens verdicts carried forward, and it lands as its own squash
-commit. A `merge` destination would bring the prerequisite's original
-commits to `main` beside its squash, which is why early start needs
-`squash`. The task's `early` record ends once its PR targets the
-destination base, and the claim stops counting toward `earlyClaims`.
+   ```sh
+   gh stack init --base main avoozl/union-mapping/union-cache \
+     avoozl/union-mapping/union-fixtures avoozl/union-mapping/union-docs
+   gh stack rebase --no-trunk
+   ```
 
-### Hold an early task
+4. It checks that each remote-tracking branch still names the head it
+   read, and pushes nothing when one doesn't.
+5. It pushes every rebased branch in one atomic push that names each one
+   once, leased at the head it read, and names no other ref.
 
-A pass [holds](#hold-a-task-that-gains-a-prerequisite) the early task when
-its prerequisite falls back:
+   ```sh
+   git -c push.pushOption=pull.stacked push origin --atomic \
+     --force-with-lease=refs/heads/avoozl/union-mapping/union-fixtures:"$FIXTURES_HEAD" \
+     --force-with-lease=refs/heads/avoozl/union-mapping/union-docs:"$DOCS_HEAD" \
+     refs/heads/avoozl/union-mapping/union-fixtures:refs/heads/avoozl/union-mapping/union-fixtures \
+     refs/heads/avoozl/union-mapping/union-docs:refs/heads/avoozl/union-mapping/union-docs
+   ```
 
-- the prerequisite's PR gets a review requesting changes or a failed lens,
-- the prerequisite gets a waiting steer, a stop command or a pause,
-- its PR closes unmerged or its claim is released,
-- or its task is reopened or held.
+A lease protects a branch only when it names the head the pass read.
+`gh stack push` fetches each branch and leases at the tip that fetch
+returns, and `gh stack rebase` without `--no-trunk` fetches and
+fast-forwards the branches. Either one would take in a worker's push that
+arrived after the read and then rewrite it away, so the pass uses
+neither. With each branch leased at its read head, a branch that moved
+after the read fails the whole push, nothing is rewritten, and the next
+pass reads the new heads. The private clone keeps the rebase out of the
+task worktrees, which share one Git directory and one `gh stack` catalog.
+`gh stack` runs with the pass's own login because the token `gh` hands
+its extensions can lack access to the stacks API, which then answers 404.
 
-A failed check isn't a fallback, because it usually means a small fix.
-The hold keeps the task's claim, branch, commits and PR. A running
-worker gets one stop request with `reason` `prerequisite` and the
-prerequisite's ID. The hold ends once the worker has stopped and the
-prerequisite is eligible again or has a verified landing. The new claim
-keeps the branch and PR.
+When either rebase stops on a conflict, the pass aborts it, pushes
+nothing and sends the worker of the task whose branch stopped one
+`repair` round with one `conflict` source. The source's `base` is the
+head the branch must hold, and `paths` lists the files both sides
+changed. The round follows the [conflict round](#update-a-pr-behind-its-base)
+rules, except that the worker rebases only the task's own commits onto
+`base` in place of the merge. It pushes its own branch alone, by name,
+leased at the PR head the round names.
 
-Deleting the prerequisite's branch before its PR merged makes GitHub
-close the stacked PR. Its branch stays, and the next attempt opens a PR
-from the same branch. A hold sends a notice only when a person must act:
-the prerequisite's PR closed unmerged with no rebuild open, or a stacked
-PR merged into the prerequisite's branch.
+```sh
+git push origin --atomic \
+  --force-with-lease=avoozl/union-mapping/union-fixtures:"$PR_HEAD" \
+  avoozl/union-mapping/union-fixtures
+```
+
+The next pass rebases the rest of the stack. The stack rebase push and
+the conflict round push are the only force pushes Avoozl makes or asks
+for.
+
+After the bottom merges, GitHub rebases the PR above onto the stack's
+base and retargets it. A pass doesn't rebase a stack while GitHub does,
+and waits until the PR above has a new head with the stack's base as its
+base. After each rebase, a writing pass records as each rebased attempt's
+`start` the head its branch was rebased onto, read from GitHub and never
+from the worker. Every check that a head descends from the claim start
+uses it. A round sent to a task after its branch was rebased names the
+PR's current head, and the worker starts from that head.
+
+### Review a rebased head
+
+A rebase gives each PR above a new head. Lens reviews run on each stacked
+head against its diff with the branch below, with earlier verdicts
+carried as [Review with lenses](#review-with-lenses) describes. A lens
+`success` carries to a rebased head when the compare of the branch below
+with each head lists the same paths, statuses and patches. The ancestry
+and merge-only conditions of a carry across a base merge don't apply.
+
+A person's approval doesn't carry. GitHub dismisses it on the rebased
+push wherever the base dismisses stale approvals, and Avoozl counts an
+approval only on the head it approved. So a rebased head needs the
+destination's `reviews` again, even when its diff is unchanged. Until it
+has them, its row is the row of any task PR that waits for reviews, and
+the gate posts no `success` on it. When a push leaves a PR without an
+approval it had on the head before, a writing pass requests review again
+from each such reviewer, once per head, with
+`POST repos/{repo}/pulls/{number}/requested_reviewers`.
+
+Stop, resume, steer, pause and repair rounds act on a stacked task and
+its own PR as on any task, and a command on a task below doesn't stop it.
+A stacked task's review rounds count against its own `reviewRounds`, and
+a conflict round from a stack rebase doesn't count as a review round. The
+claim, its generation and its release follow the usual claim rules, and a
+claim released while its task stacks leaves its PR open.
+
+### Land the stack
+
+A pass lands a stack only from a `landing` row. It sends the request
+`gh stack merge` sends, with `sha` set to the head it tested.
+
+```sh
+gh api -X PUT repos/example/widget-sdk/pulls/34/merge-async \
+  -f merge_method=squash -f merge_action=direct_merge -f sha="$HEAD"
+```
+
+- Where the base's rules require `avoozl/gate` from the App, the request
+  names the highest PR whose row, and the row of every unlanded PR below
+  it, is `landing`. Elsewhere it names only the bottom PR.
+- On a [merge queue](#land-through-a-merge-queue) base, the request sets
+  `merge_action` to `merge_queue` and no `merge_method`. It never sets
+  `bypass_rules`.
+- A pass sends one request per stack per set of heads. It stores the
+  request's UUID and reads `GET .../merge-async/{uuid}` once on the next
+  pass. A 409 stores the UUID it returns, and a 404 on the result reads
+  the PRs' merge state instead. A `failed` result shows its message on
+  the row of the PR the request named, and the next request waits for a
+  new head in the chain. An `enqueued` result isn't a landing.
+
+GitHub merges each PR in the run as its own squash commit, in order. Each
+gets its own verified landing from its own squash commit, and
+verification accepts as that commit's first parent the squash commit of
+the PR below it in the same merge. No pass turns on auto-merge for a PR
+in a stack, since GitHub refuses it. A task PR merged into a branch other
+than the stack's base isn't a landing, and its row is `conflict`, naming
+the PR.
+
+### Hold a stacked task
+
+A review requesting changes, a failed check or a failed lens on a PR in a
+stack doesn't hold or stop the tasks above it, and the PRs below it still
+land. A pass doesn't [hold](#hold-a-task-that-gains-a-prerequisite) a
+stacked task for a prerequisite whose open PR is below the task's PR in
+its stack. Once the fix is pushed below and passes its checks, the next
+stack rebase brings it up.
+
+A pass holds the tasks above a PR in a stack when that PR closes
+unmerged, its claim is released, or its task is reopened or removed. The
+hold keeps their branches and PRs, and a running worker gets one stop
+request with `reason` set to `prerequisite`. A writing pass then unstacks
+that stack once with `POST repos/{repo}/stacks/{number}/unstack`, and
+links the open PRs below the closed one again.
+
+The hold ends once the worker has stopped and the prerequisite has a
+verified landing or an open PR the task can stack on. The new claim keeps
+the branch and PR. A pass rebases the branch onto the prerequisite's new
+top PR or the destination base, as [Rebase the stack](#rebase-the-stack)
+describes, and changes the PR's base once with
+`PATCH repos/{repo}/pulls/{number}`.
 
 ## Integrate from a shadow repository
 
@@ -1399,7 +1508,7 @@ status is 30 minutes old. Each entry has these fields.
 A lens approval carries to a new head that only merged the base. When
 the lens's newest verdict on the PR is `success`, a writing pass compares
 both heads with the base head through GitHub's compare API. For a stacked
-PR, the base head is the head of the prerequisite's branch. The approval
+PR, the base head is the head of the branch below it. The approval
 carries when the new head keeps every commit of the reviewed head, every
 commit it adds is a merge, no conflict round started from the reviewed
 head or those merges, neither compare is cut short, and both list the same
@@ -1440,8 +1549,8 @@ status to `pending`. `--verdict` posts the body file as a comment review on
 that head and sets the status to `success` for `approve` or `failure` for
 `changes`, linked to the review. Add `--repo OWNER/TRACKER` from outside
 the tracker checkout. The command refuses a head that is no longer the
-task PR's head. It finds an early task's stacked PR, whose base is the
-claim branch of an open task PR into the destination base.
+task PR's head. It finds a stacked PR, whose base is the branch of the
+PR below it in its stack.
 
 ```sh
 avoozl review mapping-generator --lens correctness --head "$HEAD" --start
