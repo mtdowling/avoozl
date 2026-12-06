@@ -517,7 +517,7 @@ export function proof(name: string, log = console.error) {
       name,
       private: false,
       auto_init: true,
-      description: `${MARK} ${id}; deleted when the run ends.`,
+      description: `${MARK} ${id}; archived when the run ends.`,
       has_issues: false,
       has_projects: false,
       has_wiki: false,
