@@ -71,6 +71,14 @@ approved spec commit (`approval.sha`), prerequisite artifacts, destination,
 task `branch`, claim `generation`, start commit and stable `attempt` ID.
 Later requests may include `run`, the ID returned on acceptance.
 
+The claim is the ref `refs/avoozl/claims/<spec>/<task>/<generation>` in
+the tracker named by `assignment.tracking`, as described in
+[Claim a task by ref](github-workflow.md#claim-a-task-by-ref). Before
+each push, have the run check that the ref still exists and that its
+commit's message names `assignment.attempt`. A missing ref, or one at
+another attempt's commit, means the claim was released. Have the run stop
+without pushing and say so in `detail`.
+
 A `dispatch` or `repair` assignment carries `prompt` when one of the
 tracker's [prompt hooks](github-workflow.md#add-prompt-hooks) applies to
 it. `assignment.prompt` holds the approved hook text for that request's
