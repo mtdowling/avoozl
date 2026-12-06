@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compile } from "../src/plan.ts";
+import { compile, revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
-import type { PullFact, PullStack } from "../src/github.ts";
+import { GitHub, type PullFact, type PullStack } from "../src/github.ts";
+import { restAnswers } from "../src/pull-batch.ts";
+import { reportLens } from "../src/review.ts";
 import { Ledger } from "../src/state.ts";
 import { Evaluation, type Pull } from "../src/gate.ts";
 import {
   branch,
   pull,
+  revise,
   settings,
   setup,
   slug,
@@ -73,6 +76,8 @@ test("SK2.1, SK2.2, SK2.7, SK3.1, SK3.2: a ready prerequisite PR with CI pending
     x = row(r, "generate");
   assert.equal(row(r, "design").phase.kind, "checks");
   assert.equal(x.phase.kind, "ready");
+  // �D3: the read-only pass picks one task for the top too.
+  assert.equal(row(r, "fixtures").phase.next, "Verify design.");
   assert.equal(
     x.phase.next,
     `Stack on ${design.url} at ${design.head}, ahead of design's landing.`,
@@ -94,6 +99,7 @@ test("SK2.1, SK2.2, SK2.7, SK3.1, SK3.2: a ready prerequisite PR with CI pending
   assert.deepEqual(a.prerequisites, []);
   const sent = w.assignments.find((x) => x.task === "generate")!;
   assert.deepEqual(sent.stack, a.stack);
+  assert.deepEqual(sent.prerequisites, []);
   // D3: fixtures could stack on the same top, so it waits.
   assert.equal(row(w, "fixtures").phase.kind, "prerequisites");
   assert.equal(row(w, "fixtures").phase.next, "Verify design.");
@@ -108,6 +114,7 @@ for (const [why, fact, repo] of [
   ["a top whose stack shows a PR above", { stack: stackOf(1, 2) }, {}],
   ["a chain of three", { stack: stackOf(3, 3) }, {}],
   ["a bottom that targets another base", { base: "next" }, {}],
+  ["a closed prerequisite PR", { open: false }, {}],
 ] as const)
   test(`SK1.1, SK2: ${why} leaves the dependent waiting`, () => {
     const { c, hub } = waiting(fact, repo);
@@ -163,13 +170,191 @@ test("SK2.3: a stopped prerequisite or a stopped dependent doesn't stack", () =>
   }
 });
 
-test("SK2.3: a manual task doesn't stack", () => {
+test("SK2.3: a stop on the prerequisite's own PR keeps its dependent from stacking", () => {
   const { c, hub } = waiting();
+  hub.command(11, "/avoozl stop design", "alice");
+  const r = runPass(c, true);
+  assert.equal(row(r, "design").phase.kind, "paused");
+  assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  assert.equal(c.ledger.read().state.tasks.generate?.attempt, undefined);
+});
+
+for (const [why, lines] of [
+  [
+    "a manual dependent",
+    ["- [ ] `sign` Sign the design (**MANUAL**)", "  - Signed."],
+  ],
+  [
+    "an authoring dependent",
+    ["- [ ] `generate` Write the [runtime](runtime.md) spec", "  - Read."],
+  ],
+] as const)
+  test(`SK2.3: ${why} doesn't stack`, () => {
+    const { c, hub } = setup(
+      chains(["- [ ] `design` Design", "  - Done.", ...lines]),
+    );
+    c.policy = squash();
+    stackable(c, hub);
+    runPass(c, true);
+    hub.pulls.set(branch("design"), prOf("design", 11));
+    const id = lines[0].split("`")[1];
+    for (const write of [false, true])
+      assert.equal(row(runPass(c, write), id).phase.kind, "prerequisites");
+    assert.equal(c.ledger.read().state.tasks[id]?.attempt, undefined);
+  });
+
+test("SK2.3: a dependent of an authoring task doesn't stack", () => {
+  const { c, hub } = setup(
+    chains([
+      "- [ ] `design` Write the [runtime](runtime.md) spec",
+      "  - Read.",
+      "- [ ] `generate` Generate",
+      "  - Done.",
+    ]),
+  );
+  c.policy = squash();
+  stackable(c, hub);
   runPass(c, true);
-  hub.pulls.set(branch("generate"), prOf("generate", 12, { base: "main" }));
-  hub.pulls.set(branch("fixtures"), prOf("fixtures", 13, { base: "main" }));
-  // release is manual and waits on generate and fixtures.
-  assert.equal(row(runPass(c, true), "release").phase.kind, "prerequisites");
+  hub.pulls.set(branch("design"), prOf("design", 11));
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "prerequisites");
+});
+
+test("SK2.3, IF1: a held prerequisite keeps its dependent waiting, and a claimed task gaining a prerequisite is held", () => {
+  const { c, hub, design } = waiting({ missing: [] });
+  // A revision adds cache ahead of design, whose claim and PR stay.
+  const next = revise(c, (text) =>
+    text.replace("## Tasks\n", "## Tasks\n- [ ] `cache` Cache\n  - Done.\n"),
+  );
+  runPass(next, true);
+  hub.pulls.set(branch("cache"), prOf("cache", 12));
+  const r = runPass(next, true);
+  assert.equal(row(r, "design").phase.kind, "prerequisites");
+  assert.match(
+    row(r, "design").phase.next,
+    /^Waits for verified landings of cache. /,
+  );
+  assert.equal(
+    next.ledger.read().state.tasks.design!.attempt!.assignment.stack,
+    undefined,
+  );
+  assert.equal(row(r, "generate").phase.kind, "prerequisites");
+  assert.equal(next.ledger.read().state.tasks.generate?.attempt, undefined);
+  assert.ok(design.open);
+});
+
+test("SK2, IF1.1: a claimed task that gains a prerequisite with a ready PR is held, not stacked", () => {
+  const before = chains([
+      "- [ ] `prep` Prepare (**PARALLEL**)",
+      "  - [ ] `cache` Cache",
+      "    - Done.",
+      "  - [ ] `design` Design",
+      "    - Done.",
+    ]),
+    after = chains([
+      "- [ ] `cache` Cache",
+      "  - Done.",
+      "- [ ] `design` Design",
+      "  - Done.",
+    ]);
+  const { c, hub } = setup(before);
+  c.policy = squash();
+  stackable(c, hub);
+  runPass(c, true);
+  hub.pulls.set(branch("cache"), prOf("cache", 11));
+  hub.pulls.set(branch("design"), prOf("design", 12));
+  runPass(c, true);
+  const next = {
+    ...c,
+    plan: compile("mapping", [after]),
+    approvals: {
+      mapping: {
+        ...c.approvals.mapping!,
+        sha: "revised",
+        revision: revision(after),
+      },
+    },
+  };
+  const x = row(runPass(next, true), "design");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.match(x.phase.next, /^Waits for verified landings of cache\./);
+  assert.equal(
+    next.ledger.read().state.tasks.design!.attempt!.assignment.stack,
+    undefined,
+  );
+});
+
+test("SK2.1: a prerequisite PR in another repository doesn't stack", () => {
+  const parent = chains([
+      "- [ ] `cache` Include the [cache design](cache.md)",
+      "- [ ] `generate` Generate",
+      "  - Done.",
+    ]),
+    child = {
+      name: "cache",
+      exists: true,
+      flat: true,
+      files: {
+        "cache.md": [
+          "---",
+          "repo: other",
+          "---",
+          "# Cache",
+          "## Tasks",
+          "- [ ] `cache-build` Build the cache",
+          "  - It caches.",
+        ].join("\n"),
+      },
+    };
+  const { c, hub } = setup();
+  c.plan = compile("mapping", [parent, child]);
+  assert.deepEqual(c.plan.diagnostics, []);
+  c.approvals = {
+    mapping: { ...c.approvals.mapping!, revision: revision(parent) },
+    cache: {
+      ...c.approvals.mapping!,
+      revision: revision(child),
+      path: "specs/cache.md",
+    },
+  };
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    repositories: {
+      sdk,
+      other: { ...sdk, repository: "test/other", shareTaskText: true },
+    },
+  });
+  stackable(c, hub);
+  runPass(c, true);
+  assert.ok(c.ledger.read().state.tasks["cache-build"]?.attempt);
+  hub.pulls.set(
+    "avoozl/cache/cache-build",
+    prOf("cache-build", 11, { branch: "avoozl/cache/cache-build" }),
+  );
+  for (const write of [false, true])
+    assert.equal(
+      row(runPass(c, write), "generate").phase.kind,
+      "prerequisites",
+    );
+  assert.equal(c.ledger.read().state.tasks.generate?.attempt, undefined);
+});
+
+test("SK2.1: a top published from a fork doesn't stack", () => {
+  const { c } = waiting();
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  state.tasks.design!.attempt!.published = {
+    number: 11,
+    repo: "fork/sdk",
+    branch: branch("design"),
+    head: "head-design",
+  };
+  c.ledger.save(snap, state, c.tip, { design: "mapping" });
+  for (const write of [false, true])
+    assert.equal(
+      row(runPass(c, write), "generate").phase.kind,
+      "prerequisites",
+    );
 });
 
 // SK2.1, D3: two chains, and one stacks list read for two destinations'
@@ -216,6 +401,13 @@ test("SK2.1: two unlanded prerequisites in two chains leave the task waiting", (
   runPass(c, true);
   const a = c.ledger.read().state.tasks.both!.attempt!.assignment;
   assert.equal(a.stack?.task, "cache");
+  // SK3.5: both isn't held for design, whose PR is below its own.
+  hub.pulls.set(
+    branch("both"),
+    prOf("both", 13, { base: branch("cache"), missing: [] }),
+  );
+  assert.equal(row(runPass(c, true), "both").phase.kind, "stacked");
+  assert.equal(c.ledger.read().state.tasks.both?.held, undefined);
 });
 
 // generate stacks on design, and fixtures on cache.
@@ -338,6 +530,8 @@ test("SK3.3-SK3.6: a new stacked PR gets one stacks call and row stacked, and th
       hub.reads.filter((r) => r.startsWith(branch("generate"))),
       [`${branch("generate")} into ${branch("design")}`],
     );
+    // SK3.4: only a writing pass links it.
+    if (!write) assert.deepEqual(hub.stackCalls, []);
   }
   assert.deepEqual(hub.stackCalls, [
     `POST repos/${slug}/stacks {"pull_requests":[11,12]}`,
@@ -399,4 +593,251 @@ test("SK3.6: a stacked PR waiting on its own checks stays pending at the gate", 
   pr.stack = stackOf(2, 2);
   assert.equal(row(runPass(c, true), "generate").phase.kind, "checks");
   assert.equal(new Evaluation(gate(c)).verdict(12)!.state, "pending");
+});
+
+test("SK4.5: the branch updater gets no stacked PR", () => {
+  const { c } = linked({
+    missing: [],
+    behind: true,
+    incorporated: false,
+    baseHead: "design-next",
+  });
+  c.policy = policy({ ...squash(), workflowBranchUpdates: ["sdk"] });
+  const updates: unknown[] = [];
+  c.onUpdateCandidate = (u) => void updates.push(u);
+  runPass(c, true);
+  assert.deepEqual(updates, []);
+});
+
+test("SK3.5: a lens verdict finds the stacked PR at its head", () => {
+  const hub = new GitHub(),
+    head = "a".repeat(40),
+    p = policy({
+      ...settings,
+      lenses: { correctness: "review/correctness.md" },
+      repositories: {
+        sdk: { ...settings.repositories.sdk, lenses: ["correctness"] },
+      },
+    }),
+    pr = {
+      number: 12,
+      draft: false,
+      html_url: url(12),
+      head: { ref: branch("generate"), sha: head, repo: { full_name: slug } },
+      base: { ref: branch("design"), repo: { full_name: slug } },
+    },
+    reads: string[] = [];
+  hub.list = <T>(endpoint: string) => {
+    reads.push(endpoint);
+    return (endpoint === `repos/${slug}/pulls?state=open` ? [pr] : []) as T[];
+  };
+  hub.api = <T>(endpoint: string, method = "GET") => {
+    if (method === "GET")
+      return {
+        ...pr,
+        stack: { number: 7, position: 2, size: 2, base: { ref: "main" } },
+      } as T;
+    return {} as T;
+  };
+  const result = reportLens(hub, p, "generate", "correctness", head, {
+    start: true,
+  });
+  assert.equal(result.pullUrl, pr.html_url);
+  assert.equal(result.state, "pending");
+  // A PR in no stack on the base isn't the task's.
+  hub.api = <T>(endpoint: string, method = "GET") =>
+    (method === "GET" ? { ...pr, stack: null } : {}) as T;
+  assert.throws(
+    () => reportLens(hub, p, "generate", "correctness", head, { start: true }),
+    /No open PR for task generate/,
+  );
+});
+
+test("SK3.4: the open PR query carries each PR's stack in REST's shape", () => {
+  const base = {
+      id: "PR_1",
+      title: "Generate",
+      url: url(12),
+      body: null,
+      isDraft: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      mergeable: "MERGEABLE" as const,
+      autoMergeRequest: null,
+      mergeQueueEntry: null,
+      headRefName: branch("generate"),
+      headRefOid: "h",
+      headRepository: { nameWithOwner: slug },
+      baseRefName: branch("design"),
+      baseRepository: { nameWithOwner: slug },
+      author: { __typename: "User", login: "driver" },
+      reviewRequests: { pageInfo: { hasNextPage: false }, nodes: [] },
+      reviews: { pageInfo: { hasNextPage: false }, nodes: [] },
+      commits: { nodes: [] },
+    },
+    answers = new Map(
+      restAnswers(
+        slug,
+        [
+          {
+            ...base,
+            number: 12,
+            stack: { number: 7, size: 2, baseRefName: "main" },
+            stackEntry: { position: 2 },
+          },
+          { ...base, number: 13, stack: null, stackEntry: null },
+        ],
+        [],
+      ),
+    ),
+    read = (n: number) =>
+      (answers.get(`repos/${slug}/pulls/${n}`) as { stack: unknown }).stack;
+  assert.deepEqual(read(12), {
+    number: 7,
+    position: 2,
+    size: 2,
+    base: { ref: "main" },
+  });
+  assert.equal(read(13), null);
+});
+
+test("SK3.4: a PR read gives the PR's base and stack", () => {
+  const hub = new GitHub(),
+    rest = {
+      number: 12,
+      title: "Generate",
+      state: "open",
+      draft: false,
+      merged: false,
+      merged_at: null,
+      merge_commit_sha: null,
+      head: { ref: branch("generate"), sha: "h", repo: { full_name: slug } },
+      base: { ref: branch("design"), repo: { full_name: slug } },
+      created_at: "2026-01-01T00:00:00Z",
+      user: { login: "driver" },
+      html_url: url(12),
+      requested_reviewers: [],
+      stack: {
+        number: 7,
+        position: 2,
+        size: 2,
+        base: { ref: "main", sha: "m" },
+      },
+    };
+  hub.api = <T>(endpoint: string) =>
+    (endpoint.endsWith("/pulls/12")
+      ? rest
+      : endpoint.endsWith("/git/ref/heads/" + branch("design"))
+        ? { object: { sha: "d" } }
+        : { parents: [], tree: { sha: "t" } }) as T;
+  hub.list = <T>() => [] as T[];
+  hub.compare = () => true;
+  const d = { ...settings.repositories.sdk, base: branch("design") };
+  const p = hub.observe(d, branch("generate"), "s", {
+    number: 12,
+    repo: slug,
+    branch: branch("generate"),
+    head: "h",
+  })!;
+  assert.equal(p.base, branch("design"));
+  assert.deepEqual(p.stack, { number: 7, position: 2, size: 2, base: "main" });
+  rest.stack = null as unknown as typeof rest.stack;
+  assert.equal(
+    hub.observe(d, branch("generate"), "s", {
+      number: 12,
+      repo: slug,
+      branch: branch("generate"),
+      head: "h",
+    })!.stack,
+    null,
+  );
+});
+
+test("SK3.3: the stacked task's row says to open its PR into the top PR's branch", () => {
+  const { c } = waiting();
+  runPass(c, true);
+  const x = row(runPass(c, true), "generate");
+  assert.ok(
+    x.phase.next.includes(`open its PR into ${branch("design")}.`),
+    x.phase.next,
+  );
+});
+
+test("SK2.1: a task with a branch already, or one a PR from its branch could adopt, doesn't stack", () => {
+  for (const adopt of [false, true]) {
+    const { c, hub } = waiting();
+    hub.branches.set(branch("generate"), "old-work");
+    if (adopt)
+      hub.open = [
+        {
+          number: 20,
+          url: url(20),
+          repo: slug,
+          branch: branch("generate"),
+          head: "old-work",
+          author: "bob",
+        },
+      ];
+    for (const write of [false, true])
+      assert.equal(
+        row(runPass(c, write), "generate").phase.kind,
+        "prerequisites",
+      );
+    assert.equal(c.ledger.read().state.tasks.generate?.attempt, undefined);
+  }
+});
+
+test("SK3.5: a stacked task isn't held while its prerequisites' PRs are below it, and is held once the top closes unmerged", () => {
+  const { c, design } = linked();
+  assert.equal(row(runPass(c, true), "generate").phase.kind, "stacked");
+  design.open = false;
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "prerequisites");
+  assert.match(x.phase.next, /^Waits for verified landings of design./);
+});
+
+test("SK3.4: a pass links no PR for an unselected task or with no read of the top", () => {
+  const unselected = linked();
+  unselected.c.only = ["fixtures"];
+  runPass(unselected.c, true);
+  assert.deepEqual(unselected.hub.stackCalls, []);
+  // A stop on design leaves its row with no PR read.
+  const unread = linked();
+  unread.hub.command(1, "/avoozl stop design", "alice");
+  const r = runPass(unread.c, true);
+  assert.equal(row(r, "design").phase.kind, "paused");
+  assert.equal(row(r, "generate").phase.kind, "stacked");
+  assert.deepEqual(unread.hub.stackCalls, []);
+});
+
+test("SK5.6: a stacked PR waiting on checks gets no auto-merge where the gate covers the base", () => {
+  const { c, hub, pr } = linked({ missing: ["test"] });
+  pr.stack = stackOf(2, 2);
+  hub.gate = true;
+  const x = row(runPass(c, true), "generate");
+  assert.equal(x.phase.kind, "checks");
+  assert.equal(x.phase.next, `Waiting for test on ${pr.url}.`);
+  assert.ok(!hub.autoMerges.some((m) => m.includes("PR_generate")));
+});
+
+test("SK3.5: once the top lands, the task's PR is read into the destination base", () => {
+  const { c, hub } = linked();
+  hub.pulls.set(
+    branch("design"),
+    prOf("design", 11, {
+      merged: "2026-01-01T12:00:00.000Z",
+      contained: true,
+      commit: "merged-design",
+      open: false,
+      missing: [],
+    }),
+  );
+  hub.reads.length = 0;
+  const r = runPass(c, true);
+  assert.equal(row(r, "design").phase.kind, "done");
+  const reads = hub.reads.filter((x) => x.startsWith(branch("generate")));
+  assert.ok(reads.length);
+  assert.ok(
+    reads.every((x) => x.endsWith(" into main")),
+    reads.join(),
+  );
 });

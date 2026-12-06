@@ -688,26 +688,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
     string,
     { pull: PullFact | null; dest?: Destination }
   >();
-  // SK1.1, SK1.2: whether each destination stacks, decided once a run, with
-  // the stacks list read at most once per repository.
+  // SK1.1, SK1.2: whether each destination stacks, decided once a run, so
+  // the stacks list is read at most once per destination.
   const stacking = new Map<string, boolean>(),
-    stacksRead = new Map<string, boolean>(),
     // §D3: the top PRs a task stacks on in this pass.
     tops = new Set<string>(),
     stackTool = c.stackTool ?? ghStack;
   function stacks(d: Destination) {
     if (d.method !== "squash" || d.landing === "human") return false;
-    const key = `${d.repository}:${d.base}`.toLowerCase(),
-      repoKey = d.repository.toLowerCase();
-    if (!stacking.has(key)) {
-      let on = hub.fastForwardOnly(d.repository, d.base) && stackTool();
-      if (on) {
-        if (!stacksRead.has(repoKey))
-          stacksRead.set(repoKey, hub.stacksOn(d.repository));
-        on = stacksRead.get(repoKey)!;
-      }
-      stacking.set(key, on);
-    }
+    const key = `${d.repository}:${d.base}`.toLowerCase();
+    if (!stacking.has(key))
+      stacking.set(
+        key,
+        hub.fastForwardOnly(d.repository, d.base) &&
+          stackTool() &&
+          hub.stacksOn(d.repository),
+      );
     return stacking.get(key)!;
   }
   // IS6.1 / D4: one read of open PRs per destination base for each pass.
@@ -763,10 +759,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // A recovered landing must follow every prerequisite's landing.
       after = (p: { merged: string | null }) =>
         !!p.merged &&
-        t.requires.every((id) => {
-          const d = done.get(id);
-          return !!d && Date.parse(d.at) <= Date.parse(p.merged!);
-        });
+        t.requires.every(
+          (id) => Date.parse(done.get(id)!.at) <= Date.parse(p.merged!),
+        );
     // A box unticked after a landing must have been ticked at or after it,
     // so a person reopened the task. Under `progress: pull` an open box alone
     // only lags the landing.
@@ -864,7 +859,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // its unlanded prerequisites read on this pass. A read-only pass reads
     // the same rows and records, so it reaches the same answer (SK2.7).
     function stackOn(dest: Destination) {
-      if (attempt || rec.finished || !waits.length) return;
+      if (attempt || !waits.length) return;
       const reads = waits.map((id) => ({ id, ...rowReads.get(id) }));
       // SK2.1: every unlanded prerequisite has an open PR in this repository.
       if (
@@ -878,15 +873,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
         top = reads.reduce((x, y) => (place(y.pull!) > place(x.pull!) ? y : x)),
         p = top.pull!,
         s = p.stack,
+        // A paused task's row reads no PR, and a paused dependent's row
+        // is `paused`. A held one still reads its PR.
         quiet = (id: string) => {
           const r = state.tasks[id];
           return !r?.stopped && !(r?.held && !r.held.ended);
-        },
-        unpaused = (spec: string) =>
-          authority(spec).every((n) => {
-            const i = specIssues.get(n);
-            return !!i && active(i);
-          });
+        };
       const ok =
         // SK2.1: one chain, whose bottom targets the destination base.
         (s ? s.base : p.base) === dest.base &&
@@ -908,23 +900,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // SK2.3
         !t.manual &&
         !t.authors &&
-        reads.every(({ id }) => {
-          const prior = byId.get(id)!;
-          return (
-            !prior.manual && !prior.authors && quiet(id) && unpaused(prior.spec)
-          );
-        }) &&
-        quiet(t.id) &&
-        unpaused(t.spec);
+        // A manual prerequisite has no PR.
+        reads.every(({ id }) => !byId.get(id)!.authors && quiet(id)) &&
+        quiet(t.id);
       // §D3: one task stacks on a top. The claim order picks it, and a
       // read-only pass picks the same one.
       const taken =
         tops.has(p.url) ||
         plan.tasks.some(
-          (o) =>
-            o.id !== t.id &&
-            !state.tasks[o.id]?.finished &&
-            state.tasks[o.id]?.attempt?.assignment.stack?.url === p.url,
+          (o) => state.tasks[o.id]?.attempt?.assignment.stack?.url === p.url,
         );
       // SK1.2: the stacks list is read only for a task that could stack.
       if (ok && !taken && stacks(dest)) {
@@ -2406,8 +2390,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         chosen &&
         pull?.open &&
         !pull.stack &&
-        top?.open &&
-        top.branch === a.stack!.branch &&
+        top &&
         attempt.linked?.number !== pull.number
       ) {
         attempt.linked = { number: pull.number, at: now };
@@ -2847,12 +2830,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
         }
-        // MQ1.1: only a behind PR needs the rule here, to decide its update.
-        // MQ1.3 holds a refused rule where the pass would write to land.
-        const queue = pull.behind && !stacked ? queueOf(dest) : undefined;
-        // MQ2.1: the queue tests a clean head on the base, so it needs no
-        // update. A conflict still goes through BU2 to BU4.
-        const queueTests = !!queue && pull.behind && pull.mergeable === true;
         // SK3.6, SK5.5: a stacked head holds its base when it contains the
         // head of the PR below. Until it does, it waits for a stack rebase,
         // and no update-branch or merge round goes to it (SK4.5).
@@ -2865,6 +2842,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        // MQ1.1: only a behind PR needs the rule here, to decide its update.
+        // MQ1.3 holds a refused rule where the pass would write to land.
+        const queue = pull.behind ? queueOf(dest) : undefined;
+        // MQ2.1: the queue tests a clean head on the base, so it needs no
+        // update. A conflict still goes through BU2 to BU4.
+        const queueTests = !!queue && pull.behind && pull.mergeable === true;
         if (!pull.incorporated && !queueTests) {
           if (!chosen) {
             row(
