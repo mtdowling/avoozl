@@ -688,7 +688,7 @@ export function proof(name: string, log = console.error) {
     const pushed = enqueue(pu);
     entry(pu.number);
     git("checkout", "--quiet", pu.branch);
-    const newHead = commit("push-more.txt", "more\n", "Push to a queued PR");
+    const newHead = commit(`push-${id}.txt`, "more\n", "Push to a queued PR");
     const push = spawnSync("git", ["push", "--quiet", "origin", pu.branch], {
       cwd: dir,
       encoding: "utf8",
