@@ -126,6 +126,19 @@ export interface Context {
   /** SK1.1: whether `gh stack --version` succeeds on this machine. */
   stackTool?: () => boolean;
 }
+/** SK5.1: a PR in a stack whose row is `landing`, ready to land with those below. */
+interface StackLanding {
+  /** The task whose PR is below it, for a PR above the bottom. */
+  below?: string;
+  /** The heads from the bottom PR up to this one. */
+  heads: string[];
+  /** SK5.3: a request already covers these heads. */
+  sent: boolean;
+  /** Whether this pass may land it, with its claim still held. */
+  may: () => boolean;
+  /** Asks GitHub to merge the stack up to this PR, pinned to its head. */
+  send: (heads: string[]) => void;
+}
 export interface Row {
   task: string;
   spec: string;
@@ -694,6 +707,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // §D3: the top PRs a task stacks on in this pass.
     tops = new Set<string>(),
     stackTool = c.stackTool ?? ghStack;
+  // SK5.1: each PR in a stack whose row is `landing` on this pass, by task,
+  // with the heads from the bottom up to it. The stack merges after the loop.
+  const stackReady = new Map<string, StackLanding>(),
+    // SK5.3: the heads of each failed request, by its bottom's task.
+    stackFailed: string[][] = [];
   function stacks(d: Destination) {
     if (d.method !== "squash" || d.landing === "human") return false;
     const key = `${d.repository}:${d.base}`.toLowerCase();
@@ -2512,6 +2530,35 @@ function advance(c: Context, write: boolean, report: Report): Report {
         );
         continue;
       }
+      // SK5.7: a stacked PR merged into a branch other than the stack's base
+      // is no landing.
+      if (pull?.merged && stacked && pull.base !== dest.base) {
+        row(
+          "conflict",
+          driver,
+          `${pull.url} merged into ${pull.base ?? into.base}, not ${dest.base}, so it isn't a landing. Inspect it.`,
+          pull.head,
+        );
+        continue;
+      }
+      // SK5.4: in a stack merge, the squash commit of the PR below is this
+      // squash commit's first parent, and holding that PR's head holds it.
+      const beneath = a.stack && rowReads.get(a.stack.task)?.pull;
+      if (
+        pull?.merged &&
+        !pull.incorporated &&
+        beneath?.merged &&
+        beneath.commit &&
+        pull.baseHead === beneath.commit &&
+        hub.compare(repository, beneath.head, pull.head)
+      )
+        pull = {
+          ...pull,
+          behind: false,
+          incorporated:
+            pull.head !== a.start &&
+            hub.compare(repository, a.start, pull.head),
+        };
       if (pull?.merged) {
         const verdict = verifyLanding(
             hub,
@@ -2519,7 +2566,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
             a.start,
             pull,
             policy.runner,
-            attempt.armed?.head ?? attempt.enqueue?.head,
+            attempt.armed?.head ??
+              attempt.enqueue?.head ??
+              // shortcut: only the PR a stack merge named records its head, so
+              // a queue verifies the PRs below it only after a request of their own.
+              attempt.stackMerge?.head,
           ),
           proof = verdict.proof;
         // MQ7.4: the proof names the queue's enqueuer as the merger.
@@ -3201,6 +3252,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // holds no line on the destination base.
           if (
             !stacked &&
+            !pull.stack &&
             !pull.changes &&
             pull.reviewed &&
             !pull.draft &&
@@ -3274,7 +3326,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // SK3.6: a stacked PR that passes on its own merits and holds the
         // head below waits while that PR lacks a landing. The gate passes
         // it, and GitHub checks the PRs below at merge time.
-        if (stacked) {
+        // SK5.1: where the base requires the gate, it lands with the PR below
+        // once that PR's row is `landing` and GitHub shows it in the stack.
+        const under = stacked ? stackReady.get(a.stack!.task) : undefined;
+        if (
+          stacked &&
+          !(under && pull.stack && hub.gateRule(repository, dest.base))
+        ) {
           row(
             "stacked",
             driver,
@@ -3363,6 +3421,101 @@ function advance(c: Context, write: boolean, report: Report): Report {
             attempt.actor || driver,
             chosen ? `Merge ${pull.url}.` : skip,
             pull.head,
+          );
+          continue;
+        }
+        // SK5.1-SK5.3, SK5.6: a PR in a stack lands only by the stack merge
+        // after this loop, never by `PUT .../merge` or auto-merge.
+        if (stacked || pull.stack) {
+          if (canWrite && lands) {
+            if (!queueBase && !hub.strictBase(repository, dest.base)) {
+              row(
+                "configuration",
+                driver,
+                "Enable strict, enforced destination checks before automatic merge.",
+                pull.head,
+              );
+              continue;
+            }
+            const why = refusedBy(dest);
+            if (why) {
+              row("policy", driver, why, pull.head);
+              continue;
+            }
+          }
+          if (!stacked) hold(line, pull.url);
+          const p = pull,
+            heads = [...(under?.heads ?? []), p.head];
+          let sent = at.stackMerge;
+          if (sent?.heads.join() !== heads.join()) sent = undefined;
+          if (sent?.state === "pending" && sent.uuid && canWrite) {
+            const result = hub.enqueueResult(dest, sent.number, sent.uuid);
+            // SK5.3: GitHub keeps a result for a day; past that, the PR
+            // reads above give the merge state.
+            sent.state = result?.status ?? "expired";
+            const detail = said(result?.details.message);
+            if (detail) sent.detail = detail;
+            flush();
+          }
+          // SK5.3: a failed request shows on the row of the PR it named, and
+          // the next one waits for a new head in the chain.
+          if (sent?.state === "failed" || sent?.state === "expired") {
+            stackFailed.push(sent.heads);
+            row(
+              "human-merge",
+              attempt.actor || driver,
+              sent.state === "failed"
+                ? `GitHub didn't merge the stack up to ${p.url} at ${p.head}${sent.detail ? `: ${sent.detail}` : ""}. Push a new head in the stack, or merge it by hand.`
+                : `GitHub has no result for the merge of the stack up to ${p.url} at ${p.head}, which is still open. Push a new head in the stack, or merge it by hand.`,
+              p.head,
+            );
+            continue;
+          }
+          stackReady.set(t.id, {
+            ...(under ? { below: a.stack!.task } : {}),
+            heads,
+            sent: !!sent,
+            may: () =>
+              canWrite &&
+              lands &&
+              refs.check(t.spec, t.id, generationOf(a), at.claimSha),
+            send: (all) => {
+              authorized();
+              const fresh = hub.observe(into, prBranch, a.start, at.published);
+              if (
+                !fresh?.open ||
+                fresh.head !== p.head ||
+                !verified(fresh) ||
+                fresh.draft
+              )
+                return;
+              const answer = hub.mergeStack(dest, fresh, !!queueBase),
+                detail = said(answer.details.message);
+              at.stackMerge = {
+                heads: all,
+                head: fresh.head,
+                at: now,
+                number: fresh.number,
+                url: fresh.url,
+                ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
+                state: answer.status,
+                ...(detail ? { detail } : {}),
+              };
+              flush();
+              report.actions.push(
+                `Asked GitHub to merge the stack up to ${p.url}`,
+              );
+            },
+          });
+          row(
+            "landing",
+            driver,
+            sent?.state === "pending"
+              ? `GitHub is merging the stack up to ${sent.url}.`
+              : sent?.state === "enqueued"
+                ? `GitHub added the stack up to ${sent.url} to the ${dest.base} merge queue; verify the merged commits on the destination.`
+                : "Verify the merged commit on the destination.",
+            p.head,
           );
           continue;
         }
@@ -3760,6 +3913,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
       }
     }
+  }
+  // SK5.1, SK5.3: one request per stack per set of heads. It names the
+  // highest PR whose row, and the row of every unlanded PR below it, is
+  // `landing`; a PR above the bottom is ready only where the gate is required.
+  for (const [task, bottom] of stackReady) {
+    if (bottom.below) continue;
+    const chain = [bottom];
+    for (let id = task; ; ) {
+      const up = [...stackReady].find(([, s]) => s.below === id);
+      if (!up) break;
+      chain.push(up[1]);
+      id = up[0];
+    }
+    const top = chain.at(-1)!;
+    if (
+      chain.some((s) => s.sent) ||
+      stackFailed.some((h) => top.heads.every((x, i) => h[i] === x)) ||
+      !chain.every((s) => s.may())
+    )
+      continue;
+    top.send(top.heads);
   }
   // BU8: in each line, the first queued PR in landing order is updated
   // once no PR ahead of it is about to land; the rest wait their turn. Each
