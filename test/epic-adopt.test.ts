@@ -38,12 +38,8 @@ function adopting(template?: string) {
   });
   return { c, hub, open };
 }
-const designClaims = (hub: Forge, issue: number) =>
-  hub
-    .claimComments(issue)
-    .filter(
-      (m) => parseState<{ task: string }>(m.body, "claim")?.task === "design",
-    ).length;
+const designClaims = (hub: Forge) =>
+  hub.liveClaims.filter((x) => x.startsWith("design/")).length;
 
 test("a PR from bob/design under {login}/{task} becomes the task's work and lands after normal verification", () => {
   const { c, hub, open } = adopting("{login}/{task}");
@@ -64,10 +60,7 @@ test("a PR from bob/design under {login}/{task} becomes the task's work and land
   assert.ok(first.actions.includes("Adopted PR #34 for design"));
   assert.deepEqual(first.assignments, []);
   // IS6.2: the claim names the author and no session.
-  const specIssue = c.ledger.read().state.specIssues.mapping.number!;
-  const claims = hub
-    .claimComments(specIssue)
-    .map((m) => parseState<Record<string, unknown>>(m.body, "claim")!);
+  const claims = hub.claimRecords();
   assert.equal(claims.length, 1);
   assert.equal(claims[0].login, "bob");
   assert.equal(claims[0].session, undefined);
@@ -92,7 +85,8 @@ test("a PR from bob/design under {login}/{task} becomes the task's work and land
     "head-34b",
   );
   assert.equal(designRow(runPass(c, true)).phase.kind, "done");
-  assert.equal(designClaims(hub, specIssue), 1);
+  // IS5.8: the landing deleted the claim ref.
+  assert.equal(designClaims(hub), 0);
 });
 
 test("a PR for a task claimed by another login, and two PRs for one task, each show conflict", () => {
@@ -123,21 +117,21 @@ test("a task the PR author already claimed keeps its claim and adopts the PR", (
   const { c, hub, open } = adopting("{login}/{task}");
   // A pass that may claim nothing opens the spec issue.
   runPass({ ...c, policy: { ...c.policy, maxClaims: 0 } }, true);
-  const specIssue = c.ledger.read().state.specIssues.mapping.number!;
-  const claim = hub.post(
-    specIssue,
-    `<!-- avoozl:claim ${JSON.stringify({ task: "design", generation: 1, session: "laptop", attempt: "bobs" })} -->`,
-    "bob",
-  );
+  const claim = hub.claimElsewhere("design", 1, {
+    session: "laptop",
+    attempt: "bobs",
+    login: "bob",
+    branch: "bob/design",
+  });
   hub.open = [open(34, "bob/design", "bob")];
   hub.pulls.set("bob/design", pull("design", { number: 34, missing: ["x"] }));
   const report = runPass(c, true);
   assert.ok(report.actions.includes(`Adopted ${hub.open[0].url} for design`));
   const attempt = c.ledger.read().state.tasks.design.attempt!;
-  assert.equal(attempt.claim, claim.id);
+  assert.equal(attempt.claimSha, claim);
   assert.equal(attempt.session, "laptop");
   assert.equal(attempt.actor, "bob");
-  assert.equal(designClaims(hub, specIssue), 1);
+  assert.equal(designClaims(hub), 1);
 });
 
 test("a fork PR counts only from a publishedHeads repository", () => {

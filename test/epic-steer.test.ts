@@ -174,7 +174,7 @@ test("a run the host proves gone gets the steer as a new assignment on the same 
   assert.equal(row.phase.kind, "repair");
   const after = c.ledger.read().state.tasks.design.attempt!;
   assert.equal(after.run, "run-2");
-  assert.equal(after.claim, first.claim);
+  assert.equal(after.claimSha, first.claimSha);
   assert.equal(after.assignment.attempt, first.assignment.attempt);
 });
 

@@ -50,12 +50,15 @@ test("a revision that changes a landed task's text reopens it once with a fresh 
   const { state } = c.ledger.read();
   assert.equal(state.tasks.design.finished, undefined);
   assert.equal(state.tasks.design.attempt?.assignment.generation, 2);
-  assert.ok(
-    hub.comments.some((n) =>
-      n.body.startsWith(
-        "Released `design` generation 1 for its changed task text.",
-      ),
-    ),
+  // IS5.3: the state records the spent claim's release and its reason.
+  const gone = () => {
+    const r = c.ledger.read().state.tasks.design.released;
+    return [r?.generation, r?.reason];
+  };
+  assert.deepEqual(gone(), [1, "revised"]);
+  assert.deepEqual(
+    hub.liveClaims.filter((x) => x.startsWith("design/")),
+    ["design/2"],
   );
   // Later passes find the fresh claim's text current and reopen nothing.
   for (const write of [true, false]) {
@@ -63,10 +66,7 @@ test("a revision that changes a landed task's text reopens it once with a fresh 
     assert.deepEqual(reopened(again), []);
     assert.notEqual(design(again).phase.kind, "done");
   }
-  assert.equal(
-    hub.comments.filter((n) => n.body.startsWith("Released `design`")).length,
-    1,
-  );
+  assert.deepEqual(gone(), [1, "revised"]);
 });
 
 test("a revision that leaves a landed task's own text alone keeps it done", () => {

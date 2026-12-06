@@ -9,7 +9,6 @@ import {
   type LensReview,
   type Repair,
 } from "../src/state.ts";
-import { claimTask, claims, releaseClaim } from "../src/claims.ts";
 import type { StopReason } from "../src/host.ts";
 import {
   atMinute,
@@ -98,7 +97,7 @@ function pushed(how: "remote" | "local" | "adopted", lensed = false) {
   openTask(c, hub, pr, how === "adopted");
   hub.branches.set(branch("fixtures"), pr.head);
   const first = c.ledger.read().state.tasks.fixtures.attempt!;
-  assert.ok(first.claim);
+  assert.ok(first.claimSha);
   // The owner merges the revision five minutes later.
   const later = mergeLater(c, [after]);
   const state = () => c.ledger.read().state.tasks.fixtures;
@@ -119,8 +118,8 @@ function pushed(how: "remote" | "local" | "adopted", lensed = false) {
     row: (r: ReturnType<typeof runPass>) =>
       r.rows.find((x) => x.task === "fixtures")!,
     stops: () => calls.filter((x) => x.operation === "stop"),
-    released: () =>
-      hub.comments.filter((x) => x.body.startsWith("Released `fixtures`")),
+    // IS5.3: the task's state records its last release.
+    released: () => (state().released ? [state().released!] : []),
   };
 }
 
@@ -135,14 +134,14 @@ test("IS5.6: a claim with pushed work and a revised bullet gets one revised stop
     { operation: "stop", run: "run-1", stop: { reason: "revised" } },
   ]);
   assert.equal(f.state().revised?.sent, f.c.now);
-  assert.equal(f.state().attempt?.claim, f.first.claim);
+  assert.equal(f.state().attempt?.claimSha, f.first.claimSha);
   assert.deepEqual(f.released(), []);
   // A second pass while the run still works sends no stop and keeps waiting.
   row = f.row(runPass(f.c, true));
   assert.equal(row.phase.kind, "claim");
   assert.match(row.phase.next, /^Its task text changed\./);
   assert.equal(f.stops().length, 1);
-  assert.equal(f.state().attempt?.claim, f.first.claim);
+  assert.equal(f.state().attempt?.claimSha, f.first.claimSha);
   assert.deepEqual(f.released(), []);
   // Nothing was dispatched, repaired or landed for the new text.
   assert.equal(f.dispatched.length, 1);
@@ -160,17 +159,19 @@ test("IS5.6: once the run stopped, the claim moves to the next generation on the
     row = f.row(report);
   const [release, ...more] = f.released();
   assert.deepEqual(more, []);
-  assert.deepEqual(parseState(release.body, "release"), {
-    task: "fixtures",
-    generation: 1,
-    reason: "revised",
-  });
-  const now = claims(f.hub, slug, f.site()).current!;
+  assert.deepEqual(
+    {
+      task: release.task,
+      generation: release.generation,
+      reason: release.reason,
+    },
+    { task: "fixtures", generation: 1, reason: "revised" },
+  );
+  const now = f.hub.liveClaim("fixtures")!;
   assert.equal(now.generation, 2);
-  assert.equal(now.released, false);
   assert.equal(now.branch, branch("fixtures"));
   const a = f.state().attempt!.assignment;
-  assert.equal(f.state().attempt?.claim, now.id);
+  assert.equal(f.state().attempt?.claimSha, now.sha);
   assert.equal(a.branch, f.first.assignment.branch);
   assert.equal(a.start, f.first.assignment.start);
   assert.equal(a.existingHead, f.pr.head);
@@ -236,7 +237,7 @@ test("IS5.6: a laptop session is told to push and stop, then its next pass resum
 test("IS5.6: an adopted PR with no session gets no stop, and its author's PR is adopted again", () => {
   const f = pushed("adopted");
   runPass(f.c, true);
-  const { generation, login } = claims(f.hub, slug, f.site()).current!;
+  const { generation, login } = f.hub.liveClaim("fixtures")!;
   assert.deepEqual(
     {
       stops: f.stops().length,
@@ -261,25 +262,14 @@ test("IS5.6: a newer claim by another session is left alone", () => {
   const f = pushed("remote");
   runPass(f.c, true);
   f.end();
-  // Another writer releases generation 1 and claims generation 2.
-  const old = claims(f.hub, slug, f.site()).current!;
-  f.hub.poster = "alice";
-  releaseClaim(f.hub, slug, f.site(), old, "held");
-  const other = {
-    ...f.first.assignment,
-    attempt: "other-attempt",
-    title: "Write fixtures",
-    acceptance: ["Fixtures compile on CI."],
-  };
-  assert.ok("claim" in claimTask(f.hub, slug, other, "alice", "other", 1));
-  f.hub.poster = "driver";
-  const newer = claims(f.hub, slug, f.site()).current!;
-  assert.equal(newer.generation, 2);
+  // Another writer deletes generation 1's ref and claims generation 2.
+  f.hub.dropClaim("fixtures");
+  const newer = f.hub.claimElsewhere("fixtures", 2, { login: "alice" });
   runPass(f.c, true);
-  const now = claims(f.hub, slug, f.site()).current!;
-  assert.equal(now.id, newer.id);
-  assert.equal(now.released, false);
-  assert.ok(!f.hub.comments.some((x) => x.body.includes("generation 2 for")));
+  const now = f.hub.liveClaim("fixtures")!;
+  assert.equal(now.generation, 2);
+  assert.equal(now.sha, newer);
+  assert.deepEqual(f.hub.liveClaims, ["fixtures/2"]);
 });
 
 test("IS5.7: a changed destination keeps the reconcile row, with or without pushed work, and sends no stop", () => {
@@ -306,7 +296,7 @@ test("IS5.7: a changed destination keeps the reconcile row, with or without push
     }
     assert.deepEqual(f.stops(), []);
     assert.deepEqual(f.released(), []);
-    assert.equal(f.state().attempt?.claim, f.first.claim);
+    assert.equal(f.state().attempt?.claimSha, f.first.claimSha);
     assert.equal(f.state().revised, undefined);
   }
 });
@@ -322,7 +312,7 @@ test("IS5.6: a read-only pass after the run ended releases nothing", () => {
     "Claim the changed task text on a writing pass.",
   );
   assert.deepEqual(f.released(), []);
-  assert.equal(f.state().attempt?.claim, f.first.claim);
+  assert.equal(f.state().attempt?.claimSha, f.first.claimSha);
 });
 
 test("IS5.6: another laptop session's writing pass neither tells nor releases the owner's claim", () => {
@@ -332,7 +322,7 @@ test("IS5.6: another laptop session's writing pass neither tells nor releases th
     assert.equal(f.row(runPass(other, true)).phase.kind, "claim");
     assert.equal(f.state().revised, undefined);
     assert.deepEqual(f.released(), []);
-    assert.equal(f.state().attempt?.claim, f.first.claim);
+    assert.equal(f.state().attempt?.claimSha, f.first.claimSha);
   }
   runPass(f.c, true);
   assert.ok(f.state().revised?.sent);
@@ -520,19 +510,26 @@ test("IS5.6: a run that never acknowledged gets no stop, and its claim gives way
 
 test("IS5.6: a claim another writer released gives way on the next pass", () => {
   const f = pushed("remote");
-  f.hub.poster = "alice";
-  releaseClaim(
-    f.hub,
-    slug,
-    f.site(),
-    claims(f.hub, slug, f.site()).current!,
-    "revised",
-  );
-  f.hub.poster = "driver";
+  // IS5.9: another writer deleted its claim ref.
+  f.hub.dropClaim("fixtures");
+  runPass(f.c, true);
   runPass(f.c, true);
   assert.equal(f.state().attempt?.assignment.generation, 2);
   assert.equal(f.state().attempt?.assignment.existingHead, f.pr.head);
   assert.equal(f.released().length, 1);
+});
+
+test("IS5.6, IS5.9: a claim ref deleted after the revised stop ends that stop, and the next claim keeps the branch", () => {
+  const f = pushed("remote");
+  runPass(f.c, true);
+  assert.equal(f.state().revised?.sent, f.c.now);
+  f.hub.dropClaim("fixtures");
+  runPass(f.c, true);
+  runPass(f.c, true);
+  const at = f.state().attempt!;
+  assert.equal(at.assignment.generation, 2);
+  assert.equal(at.assignment.existingHead, f.pr.head);
+  assert.equal(f.state().revised, undefined);
 });
 
 test("IS5.6: the stop is recorded before it is sent, so a failed send isn't repeated", () => {

@@ -55,10 +55,9 @@ test("a box unticked after its landing reopens the task once", () => {
   const again = runPass(c, true);
   assert.notEqual(design(again).phase.kind, "done");
   assert.equal(again.actions.filter((a) => a.startsWith("Reopened")).length, 0);
-  assert.equal(
-    hub.comments.filter((n) => n.body.startsWith("Released `design`")).length,
-    1,
-  );
+  // IS5.3: the spent claim is recorded as released, once.
+  const gone = c.ledger.read().state.tasks.design.released;
+  assert.deepEqual([gone?.generation, gone?.reason], [1, "reopened"]);
   // The redo lands after the untick, and its box lags as usual.
   const claimed = c.ledger.read().state.tasks.design.attempt!.assignment;
   hub.clock = atMinute(10);
@@ -92,18 +91,20 @@ test("a box still open from before the landing leaves the task done", () => {
   assert.equal(design(runPass(c, true)).phase.kind, "done");
 });
 
-// `design` reopened by an untick with its claim left unreleased, as a claim
-// from before claim comments is, and the base moved past its merged PR.
+// `design` reopened by an untick with its spent claim's ref left and no
+// release recorded, and the base moved past its merged PR.
 function reopenedUnreleased() {
   const { c, hub } = landed();
+  const spent = c.ledger.read().state.tasks.design.attempt!.claimSha!;
   untick(c, atMinute(5));
   const session = c.session;
   delete c.session;
   runPass(c, true);
   c.session = session;
-  hub.comments = hub.comments.filter(
-    (n) => !n.body.startsWith("Released `design`"),
-  );
+  hub.claimRefs.set("refs/avoozl/claims/mapping/design/1", spent);
+  const snap = c.ledger.read();
+  delete snap.state.tasks.design.released;
+  c.ledger.save(snap, snap.state);
   hub.branches.delete(branch("design"));
   hub.branches.set("main", "moved");
   hub.commits.set("moved", { ...hub.commits.get("base")!, sha: "moved" });
@@ -112,11 +113,9 @@ function reopenedUnreleased() {
     !(tip === "head-design" && ancestor === "moved");
   return { c, hub };
 }
-const claimLines = (hub: ReturnType<typeof landed>["hub"]) =>
-  hub
-    .claimComments()
-    .filter((n) => n.body.includes("`design`"))
-    .map((n) => n.body.split("\n")[0]);
+const claimLines = (hub: ReturnType<typeof landed>["hub"]) => [
+  ...hub.claimRefs,
+];
 
 test("a reopened task claims afresh past its spent, unreleased claim", () => {
   const { c, hub } = reopenedUnreleased();
@@ -128,14 +127,13 @@ test("a reopened task claims afresh past its spent, unreleased claim", () => {
     ["design"],
   );
   assert.equal(r.assignments[0].start, "moved");
-  assert.deepEqual(claimLines(hub), [
-    "Claimed `design` by `driver`, generation 1.",
-    "Claimed `design` by `driver`, generation 2.",
-  ]);
-  assert.equal(
-    hub.comments.filter((n) => n.body.startsWith("Released `design`")).length,
-    1,
+  // IS5.3, IS5.8: the spent claim is released and its ref deleted.
+  assert.deepEqual(
+    hub.liveClaims.filter((x) => x.startsWith("design/")),
+    ["design/2"],
   );
+  const gone = c.ledger.read().state.tasks.design.released;
+  assert.deepEqual([gone?.generation, gone?.reason], [1, "reopened"]);
 });
 
 test("a reopened task never takes a live claim with no merged PR", () => {

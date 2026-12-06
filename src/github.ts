@@ -362,13 +362,19 @@ export class GitHub extends GitHubApi {
   }
   /**
    * IS7.1: whether a writer removed `login` from the issue's assignees after
-   * `since` and it is not assigned again. A claim of a login that was never
-   * assigned, or that only went quiet, stays.
+   * the time `since` gives and it is not assigned again. A claim of a login
+   * that was never assigned, or that only went quiet, stays. `since` is
+   * asked only once such an event is found, so its read costs nothing else.
    */
-  unassigned(repo: string, issue: Issue, login: string, since?: string) {
+  unassigned(
+    repo: string,
+    issue: Issue,
+    login: string,
+    since: () => string | undefined,
+  ) {
     const is = (l: string) => l.toLowerCase() === login.toLowerCase();
     if (issue.assignees.some((a) => is(a.login))) return false;
-    const after = since ? Date.parse(since) : -Infinity;
+    let after: number | undefined;
     return this.list<{
       event: string;
       assignee?: { login: string } | null;
@@ -380,7 +386,8 @@ export class GitHub extends GitHubApi {
         !!e.assignee &&
         is(e.assignee.login) &&
         !!e.actor &&
-        Date.parse(e.created_at) > after &&
+        Date.parse(e.created_at) >
+          (after ??= Date.parse(since() ?? "") || -Infinity) &&
         this.writer(repo, e.actor.login),
     );
   }

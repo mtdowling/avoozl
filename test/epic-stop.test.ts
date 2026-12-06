@@ -71,7 +71,7 @@ test("a stop pauses only its task, and the spec's other tasks keep landing", () 
   assert.ok(fixtures.merged);
   // CS7.4: the claim, branch, PR and attempt stay.
   const kept = state().generate;
-  assert.ok(kept.attempt?.claim);
+  assert.ok(kept.attempt?.claimSha);
   assert.equal(hub.ref(slug, branch("generate")), "base");
   assert.equal(kept.stopped?.comment, stop.id);
   assert.ok(kept.stopped?.sent);
@@ -171,7 +171,7 @@ test("a running remote attempt gets one stop request, and resume starts a new at
   assert.equal(state().generate.steers, undefined);
   assert.equal(after.assignment.branch, before.assignment.branch);
   assert.equal(after.assignment.existingHead, "pushed");
-  assert.equal(after.claim, before.claim);
+  assert.equal(after.claimSha, before.claimSha);
   assert.equal(after.run, `run-${run}`);
   assert.equal(state().generate.stopped, undefined);
   // The restart happens once.

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runPass } from "../src/pass.ts";
-import { parseState } from "../src/state.ts";
+import { runPass, type Context } from "../src/pass.ts";
 import {
   slug,
   settings,
@@ -21,10 +20,11 @@ const unassign = (hub: Forge, login: string, minute: number) =>
     actor: { login: "owner" },
     created_at: atMinute(minute),
   });
-const releases = (hub: Forge) =>
-  hub.comments
-    .filter((m) => m.body.includes("<!-- avoozl:release "))
-    .map((m) => parseState<Record<string, unknown>>(m.body, "release"));
+// IS5.3: each task's state records its last release.
+const releases = (c: Context) =>
+  Object.values(c.ledger.read().state.tasks).flatMap(({ released: r }) =>
+    r ? [{ task: r.task, generation: r.generation, reason: r.reason }] : [],
+  );
 const stop = /Released by reassignment of the spec issue\. Stop working/;
 
 test("a holder that goes quiet or was unassigned before its claim keeps it", () => {
@@ -35,7 +35,7 @@ test("a holder that goes quiet or was unassigned before its claim keeps it", () 
   unassign(hub, "driver", -5);
   hub.tickets[0].assignees = [{ login: "bob" }];
   const quiet = runPass({ ...c, login: "bob", session: "two" }, true);
-  assert.deepEqual(releases(hub), []);
+  assert.deepEqual(releases(c), []);
   assert.equal(
     c.ledger.read().state.tasks.design.attempt?.assignment.attempt,
     a.attempt,
@@ -45,7 +45,7 @@ test("a holder that goes quiet or was unassigned before its claim keeps it", () 
   unassign(hub, "driver", 5);
   hub.tickets[0].assignees = [{ login: "bob" }, { login: "driver" }];
   runPass({ ...c, login: "bob", session: "two" }, true);
-  assert.deepEqual(releases(hub), []);
+  assert.deepEqual(releases(c), []);
 });
 
 test("reassigning the spec issue moves the claim to the new assignee and keeps the PR", () => {
@@ -59,12 +59,12 @@ test("reassigning the spec issue moves the claim to the new assignee and keeps t
   const bob = { ...c, login: "bob", session: "two" };
   // A read-only pass only says what a writing pass will do.
   assert.match(design(runPass(bob, false)).phase.next, /left the spec issue/);
-  assert.deepEqual(releases(hub), []);
+  assert.deepEqual(releases(c), []);
   const moved = runPass(bob, true);
   assert.ok(
     moved.actions.includes("Released design from @driver after reassignment"),
   );
-  assert.deepEqual(releases(hub), [
+  assert.deepEqual(releases(c), [
     { task: "design", generation: 1, reason: "reassigned" },
   ]);
   // IS7.2: the assignee's claim keeps the branch, its work and its PR.

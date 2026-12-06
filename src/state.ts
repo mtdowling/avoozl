@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Approval } from "./source.ts";
+import type { ClaimRecord } from "./claims.ts";
 import type { Destination } from "./policy.ts";
 import type { CheckEvidence, GitHub, RepairSource } from "./github.ts";
 import {
@@ -63,7 +64,7 @@ export interface Assignment {
   branch: string;
   /** A claim made before IS4 holds an `avoozl-lease/` ref of this name. */
   lease?: string;
-  /** IS4.1: the claim comment's generation on the task issue. */
+  /** IS5.1: the claim's generation. */
   generation?: number;
   start: string;
   attempt: string;
@@ -125,8 +126,12 @@ export interface Attempt {
   /** `adopted`: a PR Avoozl found on the task's branch, owned by its author. */
   host: "local" | "remote" | "adopted";
   leaseSha?: string;
-  /** IS4: the ID of the claim comment that holds this attempt's task. */
+  /** IS4: the claim comment that held this attempt's task before IS5.1. */
   claim?: number;
+  /** IS5.1: the claim commit this attempt's claim ref points at. */
+  claimSha?: string;
+  /** IS3: the digest of the task text the claim records. */
+  text?: string;
   requested?: string;
   ack?: string;
   run?: string;
@@ -217,8 +222,18 @@ export interface TaskState {
   removed?: string;
   /** CS7.1: the comment ID of the last `resume` that undid a stop. */
   resumed?: number;
-  /** IS7.3: the session whose claim a reassignment released, until it hears. */
-  reassigned?: { session: string; actor: string; at: string };
+  /**
+   * IS7.3, IS5.9: the session whose claim a reassignment, or a vanished
+   * claim ref, released, until it hears.
+   */
+  reassigned?: {
+    session: string;
+    actor: string;
+    at: string;
+    reason?: "vanished";
+  };
+  /** IS5.3: the task's last released claim, with its reason. */
+  released?: ClaimRecord;
   /** PJ3.6, PJ4.2: the task PR's items by board URL, for that PR only. */
   projects?: {
     pull: string;

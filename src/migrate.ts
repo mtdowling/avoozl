@@ -1,10 +1,11 @@
 import {
-  claims,
+  commentClaims as claims,
   leaseRefs,
-  postClaim,
   recordedLease,
+  released,
   taskText,
   type ClaimRecord,
+  type ClaimRefs,
 } from "./claims.ts";
 import type { GitHub } from "./github.ts";
 import type { Leaf } from "./plan.ts";
@@ -15,14 +16,16 @@ import type { Journal } from "./state.ts";
  * IS9: moves one epic saved before IS1 and IS5 onto its spec issues, once.
  * The pass has already read the state from the `avoozl-run/<epic>` branch
  * or the task issues (IS9.1). This copies each task's newest claim from its
- * lease refs or its task issue onto the spec issue at the same generation
- * (IS9.2, IS9.3), closes the task issues as not planned, and records the
- * refs that no pass reads again (IS9.4). Only IDs, generations, commits and
- * a digest of the task text reach the comments, never the text itself.
+ * lease refs or its task issue to a claim ref at the same generation, or
+ * to a release on its state (IS9.2, IS9.3, IS5.1, IS5.3), closes the task
+ * issues as not planned, and records the refs that no pass reads again
+ * (IS9.4). Only IDs, generations, commits and a digest of the task text
+ * reach GitHub, never the text itself.
  */
 export function migrate(
   h: GitHub,
   repo: string,
+  claimRefs: ClaimRefs,
   state: Journal,
   tasks: { task: Leaf; dest: Destination; specIssue?: number }[],
   now: string,
@@ -92,20 +95,29 @@ export function migrate(
       };
     }
     if (copy) {
-      const id = postClaim(h, repo, specIssue, copy.record, copy.released);
-      actions.push(
-        `Moved the claim on ${t.id} to #${specIssue} at generation ${copy.record.generation}`,
-      );
       const held =
-        attempt &&
-        ((fromIssue && attempt.claim === fromIssue.id) ||
-          (attempt.leaseSha && attempt.assignment.lease === lease?.ref));
-      if (held) {
-        attempt.claim = id;
-        attempt.assignment.generation = copy.record.generation;
+          attempt &&
+          ((fromIssue && attempt.claim === fromIssue.id) ||
+            (attempt.leaseSha && attempt.assignment.lease === lease?.ref)),
+        record = { ...copy.record, task: t.id };
+      if (copy.released) {
+        const task = (state.tasks[t.id] ??= {});
+        task.released = released(record, record.reason, now);
+        if (held) delete task.attempt;
+      } else {
+        const won = claimRefs.claim(t.spec, record);
+        if (held && "claim" in won) {
+          attempt.claimSha = won.claim.sha;
+          if (record.text) attempt.text = record.text;
+          attempt.assignment.generation = record.generation;
+        }
       }
+      actions.push(
+        `Moved the claim on ${t.id} to generation ${record.generation}${copy.released ? ", released" : ""}`,
+      );
     }
     if (attempt) {
+      delete attempt.claim;
       delete attempt.leaseSha;
       delete attempt.assignment.lease;
       delete attempt.assignment.issue;

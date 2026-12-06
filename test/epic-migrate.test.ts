@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
-import { claims } from "../src/claims.ts";
+import { ClaimRefs } from "../src/claims.ts";
 import { parseState, stateBlock, type Journal } from "../src/state.ts";
 import {
   slug,
@@ -71,8 +71,6 @@ function watch(hub: Forge) {
   };
   return reads;
 }
-const claimOn = (hub: Forge, spec: number, task: string) =>
-  claims(hub, slug, { specIssue: spec, task }).current;
 const leaks = (hub: Forge) =>
   hub.comments.filter((m) => m.body.includes("SECRET"));
 const row = (c: Context, write = true) =>
@@ -89,7 +87,8 @@ test("IS9.1, IS9.2: an epic on avoozl-run and lease refs continues from comments
   delete legacy.migrated;
   delete legacy.tasks.fixtures.attempt;
   const a = legacy.tasks.generate.attempt!;
-  delete a.claim;
+  delete a.claimSha;
+  delete a.text;
   delete a.assignment.generation;
   a.assignment.lease = lease(hub, "generate", 2);
   a.leaseSha = hub.ref(slug, a.assignment.lease)!;
@@ -101,6 +100,7 @@ test("IS9.1, IS9.2: an epic on avoozl-run and lease refs continues from comments
   hub.comments = hub.comments.filter(
     (m) => !/avoozl:(state|claim|release) /.test(m.body),
   );
+  hub.claimRefs.clear();
   hub.commits.set("journal", {
     sha: "journal",
     tree: { sha: "tree" },
@@ -114,22 +114,26 @@ test("IS9.1, IS9.2: an epic on avoozl-run and lease refs continues from comments
   // The landing and generate's claim, attempt and session carry over.
   assert.equal(rows.design.phase.kind, "done");
   assert.deepEqual(after.tasks.design.finished, before.tasks.design.finished);
-  const held = claimOn(hub, spec, "generate")!;
+  const held = hub.liveClaim("generate")!;
   assert.equal(held.generation, 2);
   assert.equal(held.attempt, generate.assignment.attempt);
   assert.equal(held.session, "one");
-  assert.equal(held.released, false);
-  assert.equal(after.tasks.generate.attempt?.claim, held.id);
+  assert.equal(after.tasks.generate.attempt?.claimSha, held.sha);
   assert.equal(after.tasks.generate.attempt?.assignment.generation, 2);
   assert.equal(after.tasks.generate.attempt?.leaseSha, undefined);
   assert.equal(rows.generate.claim?.generation, 2);
   // Fixtures' released lease 3 means its next claim takes generation 4.
-  assert.equal(claimOn(hub, spec, "fixtures")?.generation, 4);
+  assert.equal(hub.liveClaim("fixtures")?.generation, 4);
   assert.equal(after.tasks.fixtures.attempt?.assignment.generation, 4);
   assert.ok(after.migrated);
   assert.ok(hub.stateComments(spec).length >= 2);
-  // No free text from the journal or the lease commits reaches GitHub.
+  // No free text from the journal or the lease commits reaches GitHub,
+  // and no claim or release comment is posted (IS5.10).
   assert.deepEqual(leaks(hub), []);
+  assert.ok(
+    !hub.claimRecords().some((r) => JSON.stringify(r).includes("SECRET")),
+  );
+  assert.deepEqual(hub.claimComments(), []);
 });
 
 test("IS9.3: a spec with task issues continues from its spec issue with the same claims and generations, and its task issues close as not planned", () => {
@@ -142,13 +146,23 @@ test("IS9.3: a spec with task issues continues from its spec issue with the same
     a = generate.attempt!;
   a.assignment.generation = 2;
   a.assignment.issue = issue;
-  const claim = hub
-    .claimComments(spec)
-    .find((m) => m.body.includes('"task":"generate"'))!;
-  claim.issue = issue;
-  claim.body = claim.body
-    .replace(/"task":"generate",/, "")
-    .replace(/"generation":1/, '"generation":2');
+  const record = hub.liveClaim("generate")!;
+  hub.dropClaim("generate");
+  delete a.claimSha;
+  a.claim = hub.post(
+    issue,
+    stateBlock(
+      {
+        generation: 2,
+        session: record.session,
+        attempt: record.attempt,
+        start: record.start,
+        text: record.text,
+        branch: record.branch,
+      },
+      "claim",
+    ),
+  ).id;
   hub.comments = hub.comments.filter((m) => !m.body.includes("avoozl:state "));
   const { tasks: _, ...epic } = { ...state, migrated: undefined };
   const tasks = Object.fromEntries(
@@ -170,10 +184,11 @@ test("IS9.3: a spec with task issues continues from its spec issue with the same
 
   const rows = row(c);
   const after = c.ledger.read().state;
-  const held = claimOn(hub, spec, "generate")!;
+  const held = hub.liveClaim("generate")!;
   assert.equal(held.generation, 2);
   assert.equal(held.attempt, a.assignment.attempt);
-  assert.equal(after.tasks.generate.attempt?.claim, held.id);
+  assert.equal(after.tasks.generate.attempt?.claimSha, held.sha);
+  assert.equal(after.tasks.generate.attempt?.claim, undefined);
   assert.equal(rows.generate.claim?.generation, 2);
   assert.equal(after.tasks.generate.issue, undefined);
   assert.equal(after.tasks.generate.attempt?.assignment.issue, undefined);
@@ -189,9 +204,13 @@ test("IS9.3: a spec with task issues continues from its spec issue with the same
     leaks(hub).filter((m) => m !== planted),
     [],
   );
-  // A later release and claim take the next generation on the spec issue.
+  // A later release and claim take the next generation.
   assert.equal(
-    claims(hub, slug, { specIssue: spec, task: "generate" }).next,
+    new ClaimRefs(hub, slug).current(
+      "mapping",
+      "generate",
+      after.tasks.generate,
+    ).next,
     3,
   );
 });

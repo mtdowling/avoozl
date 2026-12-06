@@ -1,10 +1,5 @@
 import { handoff } from "../src/handoff.ts";
-import {
-  claimTask,
-  claimedText,
-  claims as claimsOf,
-  taskText,
-} from "../src/claims.ts";
+import { taskText } from "../src/claims.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHub, type PullFact } from "../src/github.ts";
@@ -483,7 +478,7 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
   for (const pushed of ["branch", "pull"] as const) {
     const { c, hub } = setup();
     runPass(c, true);
-    const claim = c.ledger.read().state.tasks.design.attempt!.claim;
+    const claim = c.ledger.read().state.tasks.design.attempt!.claimSha;
     hub.ahead.add("work");
     if (pushed === "branch") hub.branches.set(branch("design"), "work");
     else hub.pulls.set(branch("design"), pull("design", { head: "work" }));
@@ -491,7 +486,7 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     const next = row(runPass(later, true), "design").phase;
     assert.equal(next.kind, "claim");
     assert.match(next.next, /^Its task text changed\. Commit your work/);
-    assert.equal(c.ledger.read().state.tasks.design.attempt?.claim, claim);
+    assert.equal(c.ledger.read().state.tasks.design.attempt?.claimSha, claim);
   }
   // One with no pushed work takes the new text with no person step: a
   // writing pass releases its claim and claims the task again on its branch.
@@ -513,7 +508,10 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     };
     const read = row(runPass(later, false), "design").phase;
     assert.equal(read.kind, "ready");
-    assert.equal(c.ledger.read().state.tasks.design.attempt?.claim, old.claim);
+    assert.equal(
+      c.ledger.read().state.tasks.design.attempt?.claimSha,
+      old.claimSha,
+    );
     const pass = runPass(later, true);
     assert.notEqual(row(pass, "design").phase.kind, "approval");
     assert.ok(
@@ -525,17 +523,15 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     assert.equal(now.assignment.start, "moved");
     assert.equal(now.assignment.generation, 2);
     assert.equal(hub.ref("", branch("design")), "moved");
-    assert.equal(claimedText(hub, "", now), taskText(later.plan.tasks[0]));
-    const site = { specIssue: now.assignment.specIssue, task: "design" };
-    assert.equal(claimsOf(hub, "", site).current?.id, now.claim);
+    assert.equal(now.text, taskText(later.plan.tasks[0]));
+    assert.equal(hub.liveClaim("design")?.sha, now.claimSha);
     assert.equal(
-      hub.comments.filter((m) => m.body.includes("for its changed task text"))
-        .length,
-      1,
+      c.ledger.read().state.tasks.design.released?.reason,
+      "revised",
     );
     assert.notEqual(row(runPass(later, true), "design").phase.next, reconcile);
   }
-  // IS9.2: a claim made under a lease ref moves to a claim comment that
+  // IS9.2: a claim made under a lease ref moves to a claim ref that
   // records the lease's task text, so a revision compares that text.
   for (const [from, to, kept] of [
     ["Fixtures compile.", "Fixtures compile on CI.", true],
@@ -558,12 +554,13 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
       ].join("\n"),
     });
     hub.branches.set(lease, "lease-1");
-    hub.comments = hub.comments.filter((m) => !m.body.includes("avoozl:claim"));
+    hub.claimRefs.clear();
     const snap = c.ledger.read(),
       legacy = structuredClone(snap.state),
       attempt = legacy.tasks.design.attempt!;
     delete legacy.migrated;
-    delete attempt.claim;
+    delete attempt.claimSha;
+    delete attempt.text;
     delete attempt.assignment.generation;
     attempt.assignment.lease = lease;
     attempt.leaseSha = "lease-1";
@@ -573,7 +570,7 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     assert.notEqual(next.phase.next, reconcile);
     const now = c.ledger.read().state.tasks.design.attempt!;
     assert.equal(now.assignment.generation, kept ? 1 : 2);
-    assert.equal(claimedText(hub, "", now), taskText(later.plan.tasks[0]));
+    assert.equal(now.text, taskText(later.plan.tasks[0]));
   }
   // Its owner released a claim whose branch is kept, then the revision
   // rewrote the task. The claim is never read as foreign: an empty branch is
@@ -605,7 +602,7 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
     const next = c.ledger.read().state.tasks.design.attempt!.assignment;
     assert.equal(next.generation, 2);
     assert.equal(
-      claimedText(hub, "", c.ledger.read().state.tasks.design.attempt!),
+      c.ledger.read().state.tasks.design.attempt!.text,
       taskText(later.plan.tasks[0]),
     );
     assert.equal(next.start, "base-2");
@@ -616,7 +613,7 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
       assert.equal(hub.ref(slug, a.branch), "old-work");
     } else assert.equal(next.branch, a.branch);
     // The claim names its branch, so a later claim finds it.
-    assert.equal(claimsOf(hub, slug, next).current?.branch, next.branch);
+    assert.equal(hub.liveClaim("design")?.branch, next.branch);
     // The next pass keeps the new claim.
     assert.notEqual(row(runPass(later, true), "design").phase.kind, "conflict");
   }
@@ -679,44 +676,30 @@ test("a paused local session releases the recorded lease and the next owner resu
   assert.equal(next.branch, a.branch);
   assert.equal(next.start, a.start);
   assert.notEqual(next.attempt, a.attempt);
-  // IS5.3: the release names generation 1 and the next claim takes 2, both
-  // on the spec issue.
+  // IS5.3: the state records the release of generation 1, whose ref went,
+  // and the next claim takes 2.
   assert.equal(next.generation, 2);
   assert.equal(next.lease, undefined);
   assert.equal(next.issue, undefined);
-  assert.equal(
-    hub.claimComments().length,
-    hub.claimComments(next.specIssue).length,
-  );
+  const gone = c.ledger.read().state.tasks.design.released!;
   assert.deepEqual(
-    hub
-      .claimComments(next.specIssue)
-      .map((m) => parseState<{ generation: number }>(m.body, "claim")),
-    [
-      {
-        task: "design",
-        generation: 1,
-        session: "one",
-        attempt: a.attempt,
-        start: a.start,
-        text: taskText(a),
-        branch: a.branch,
-      },
-      {
-        task: "design",
-        generation: 2,
-        session: "other",
-        attempt: next.attempt,
-        start: a.start,
-        text: taskText(a),
-        branch: a.branch,
-      },
-    ],
+    [gone.generation, gone.attempt, gone.reason],
+    [1, a.attempt, undefined],
   );
-  assert.equal(
-    hub.comments.filter((m) => m.body.includes("<!-- avoozl:release ")).length,
-    1,
-  );
+  assert.deepEqual(hub.claimRecords(), [
+    {
+      task: "design",
+      generation: 2,
+      session: "other",
+      attempt: next.attempt,
+      start: a.start,
+      text: taskText(a),
+      login: "other",
+      branch: a.branch,
+      at: now,
+    },
+  ]);
+  assert.deepEqual(hub.claimComments(), []);
 });
 
 test("a re-claimed task ignores the earlier claim's merged PR on the same branch", () => {
@@ -914,147 +897,6 @@ test("GitHub.observe skips a PR on the branch whose head does not extend the cla
     hub.observe(dest, "task", "start", undefined, slug, false)?.number,
     1,
   );
-});
-
-test("two sessions claiming one task at once leave one claim comment on the spec issue", () => {
-  const { c, hub } = setup();
-  const [mine] = runPass(c, true).assignments;
-  assert.equal(mine.task, "design");
-  assert.equal(mine.generation, 1);
-  // Another session read the issue before this claim and posted its own
-  // claim for generation 1 just after it, so it stands down.
-  const rival = { ...mine, attempt: "rival" };
-  hub.post(
-    mine.specIssue,
-    `<!-- avoozl:claim ${JSON.stringify({ task: "design", generation: 1, session: "two", attempt: "rival" })} -->`,
-  );
-  const lost = claimTask(hub, slug, rival, "driver", "two");
-  assert.ok("holder" in lost && lost.holder.attempt === mine.attempt);
-  assert.equal(
-    hub.claimComments().length,
-    hub.claimComments(mine.specIssue).length,
-  );
-  assert.deepEqual(
-    hub.claimComments(mine.specIssue).map((m) => parseState(m.body, "claim")),
-    [
-      {
-        task: "design",
-        generation: 1,
-        session: "one",
-        attempt: mine.attempt,
-        start: mine.start,
-        text: taskText(mine),
-        branch: mine.branch,
-      },
-    ],
-  );
-  assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
-});
-
-test("two sessions claiming different tasks of one spec each hold a claim", () => {
-  const { c, hub } = setup();
-  const [mine] = runPass(c, true).assignments;
-  // IS5.2: generations count per task, so another task's generation 1 on
-  // the same spec issue is its own claim.
-  const other = { ...mine, task: "generate", attempt: "other-task" };
-  const won = claimTask(hub, slug, other, "bob", "two");
-  assert.ok("claim" in won && won.claim.generation === 1);
-  assert.deepEqual(
-    hub
-      .claimComments(mine.specIssue)
-      .map((m) => parseState<{ task: string }>(m.body, "claim")?.task),
-    ["design", "generate"],
-  );
-  assert.equal(runPass(c, true).rows[0].claim?.generation, 1);
-  assert.equal(designRow(runPass(c, true)).phase.kind, "running");
-});
-
-test("a session whose claim lands second deletes it and gets no assignment", () => {
-  const { c, hub } = setup();
-  // Another session posts its claim for generation 1 just before this one.
-  hub.beforeComment = (body) => {
-    if (!body.includes("<!-- avoozl:claim ")) return;
-    hub.beforeComment = undefined;
-    hub.post(
-      c.ledger.read().state.specIssues.mapping.number!,
-      `<!-- avoozl:claim ${JSON.stringify({ task: "design", generation: 1, session: "two", attempt: "rival" })} -->`,
-      "bob",
-    );
-  };
-  const report = runPass(c, true);
-  assert.deepEqual(report.assignments, []);
-  const design = designRow(report);
-  assert.equal(design.phase.kind, "conflict");
-  assert.equal(design.claim, undefined);
-  const state = c.ledger.read().state;
-  assert.equal(state.tasks.design.attempt, undefined);
-  assert.deepEqual(
-    hub
-      .claimComments(state.specIssues.mapping.number)
-      .map((m) => parseState<{ attempt: string }>(m.body, "claim")?.attempt),
-    ["rival"],
-  );
-  assert.deepEqual(runPass(c, true).assignments, []);
-});
-
-test("a PR on a superseded claim generation doesn't land and no pass creates a lease ref", () => {
-  const { c, hub } = setup();
-  c.policy = { ...settings, tasks: {} };
-  const [work] = runPass(c, true).assignments;
-  const pr = pull(work.task);
-  hub.pulls.set(work.branch, pr);
-  // The holder released generation 1 and another session took generation 2.
-  hub.post(
-    work.specIssue,
-    `<!-- avoozl:release ${JSON.stringify({ task: work.task, generation: 1 })} -->`,
-  );
-  hub.post(
-    work.specIssue,
-    `<!-- avoozl:claim ${JSON.stringify({ task: work.task, generation: 2, session: "two", attempt: "next" })} -->`,
-  );
-  const row = runPass(c, true).rows.find((r) => r.task === work.task)!;
-  assert.equal(row.phase.kind, "conflict");
-  assert.equal(pr.merged, null);
-  assert.deepEqual(
-    [...hub.branches.keys()].filter((b) => b.startsWith("avoozl-lease/")),
-    [],
-  );
-});
-
-test("a claim posted on the task issue before IS5 still holds and lands", () => {
-  const { c, hub } = setup();
-  c.policy = { ...settings, tasks: {} };
-  const [work] = runPass(c, true).assignments;
-  // Rewrite the claim into its pre-IS5 form: on a task issue saved before
-  // IS1, with no task.
-  const legacy = hub.openIssue(slug, "Old task issue", "", []).number,
-    snap = c.ledger.read(),
-    saved = structuredClone(snap.state);
-  saved.tasks[work.task].issue = legacy;
-  saved.tasks[work.task].attempt!.assignment.issue = legacy;
-  c.ledger.save(snap, saved, "base");
-  const claim = hub.claimComments(work.specIssue)[0];
-  claim.issue = legacy;
-  claim.body = claim.body.replace(/"task":"[^"]*",/, "");
-  const pr = pull(work.task);
-  hub.pulls.set(work.branch, pr);
-  const land = { ...c, land: work.task };
-  const rival = hub.post(
-    legacy,
-    `<!-- avoozl:claim ${JSON.stringify({ generation: 1, session: "two", attempt: "rival" })} -->`,
-  );
-  // A spec issue claim for another task never counts for this one.
-  hub.post(
-    work.specIssue,
-    `<!-- avoozl:release ${JSON.stringify({ task: "generate", generation: 1 })} -->`,
-  );
-  assert.equal(
-    runPass(land, true).rows.find((r) => r.task === work.task)!.claim
-      ?.generation,
-    1,
-  );
-  assert.ok(pr.merged);
-  assert.ok(hub.comments.includes(rival));
 });
 
 test("personal GitHub writers pick up scoped work and equal session names stay separate", () => {

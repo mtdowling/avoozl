@@ -67,6 +67,20 @@ const phase: Shape = {
   owner: "drop",
   next: "drop",
 };
+// IS3.1: a claim commit, or a release on a task's state, holds a
+// generation, IDs, a commit and a time.
+export const claimShape: Shape = {
+  task: "id",
+  generation: "number",
+  session: "id",
+  attempt: "id",
+  start: "id",
+  text: "id",
+  login: "login",
+  branch: "id",
+  reason: "id",
+  at: "time",
+};
 export const taskShape: Shape = {
   issue: "number",
   issueIntent: "time",
@@ -124,6 +138,8 @@ export const taskShape: Shape = {
     host: "id",
     leaseSha: "id",
     claim: "number",
+    claimSha: "id",
+    text: "id",
     requested: "time",
     ack: "time",
     run: "id",
@@ -157,7 +173,9 @@ export const taskShape: Shape = {
     reviews: any("time"),
     restart: "time",
   },
-  reassigned: { session: "id", actor: "login", at: "time" },
+  reassigned: { session: "id", actor: "login", at: "time", reason: "id" },
+  released: claimShape,
+
   phase,
   humanMs: "number",
   incidents: any({ since: "time", published: "time" }),
@@ -188,7 +206,7 @@ function without(shape: Shape, drops: Drops): Shape {
 }
 // IS11.2: a landed task keeps what a later pass, the gate, handoff, health
 // and the status report still read: its phase, wait history, issue, landing
-// receipt, claim comment ID, branch, generation, the revisions its claim was
+// receipt, claim commit, branch, generation, the revisions its claim was
 // approved under (§D6), the destination fields health groups by and
 // integration matches on, and whether it needed a repair. The rest served
 // the attempt while it ran.
@@ -248,18 +266,6 @@ export const landedShape = without(taskShape, {
     restart: true,
   },
 });
-// IS3.1: a claim or release comment holds a generation, IDs and a commit.
-export const claimShape: Shape = {
-  task: "id",
-  generation: "number",
-  session: "id",
-  attempt: "id",
-  start: "id",
-  text: "id",
-  login: "login",
-  branch: "id",
-  reason: "id",
-};
 export const epicShape: Shape = {
   version: "number",
   epic: "id",

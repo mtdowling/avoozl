@@ -4,7 +4,6 @@ import { revision } from "../src/plan.ts";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { Ledger, parseState, type Assignment } from "../src/state.ts";
-import { claims, releaseClaim } from "../src/claims.ts";
 import { Evaluation } from "../src/gate.ts";
 import type { StopReason } from "../src/host.ts";
 import {
@@ -90,7 +89,7 @@ function claimed(
   }
   const pr = pull("fixtures", { missing: ["test"], author: "bob" });
   openTask(c, hub, pr, how === "adopted");
-  const claim = c.ledger.read().state.tasks.fixtures.attempt!.claim;
+  const claim = c.ledger.read().state.tasks.fixtures.attempt!.claimSha;
   assert.ok(claim);
   // The owner merges the revision five minutes later.
   const later = mergeLater(c, [after, child]);
@@ -122,7 +121,7 @@ test("IF1, IF2: a revision that adds an inclusion above a running remote task ho
   assert.deepEqual(state().held?.tasks, ["cache-build"]);
   assert.equal(state().held?.at, c.now);
   // IF2.4: the claim stays current.
-  assert.equal(state().attempt?.claim, claim);
+  assert.equal(state().attempt?.claimSha, claim);
   // IF1.3, IF6.3: a second pass sends no stop and edits no comment.
   const comments = mapping(hub);
   runPass(c, true);
@@ -219,7 +218,7 @@ test("IF3.1: a held task gets no repair, steer, base update, lens request or lan
   assert.deepEqual(state().steers, [
     { name: "alice", url: `${pr.url}#issuecomment-${steer.id}` },
   ]);
-  assert.equal(state().attempt?.claim, claim);
+  assert.equal(state().attempt?.claimSha, claim);
   assert.equal(state().finished, undefined);
 });
 
@@ -324,8 +323,8 @@ function held(how: "remote" | "local" | "adopted") {
       );
       runPass(f.c, true);
     },
-    released: () =>
-      f.hub.comments.filter((x) => x.body.startsWith("Released `fixtures`")),
+    // IS5.3: the task's state records its last release.
+    released: () => (f.state().released ? [f.state().released!] : []),
   };
 }
 
@@ -342,7 +341,7 @@ test("IF4.1-IF4.6: after the waiting tasks land and the run ended, the held clai
   );
   assert.equal(row.phase.head, f.pr.head);
   assert.deepEqual(f.released(), []);
-  assert.equal(f.state().attempt?.claim, f.claim);
+  assert.equal(f.state().attempt?.claimSha, f.claim);
   // IF4.5: once the run ended its turn, the behind PR takes the base first.
   f.end();
   Object.assign(f.pr, {
@@ -380,19 +379,21 @@ test("IF4.1-IF4.6: after the waiting tasks land and the run ended, the held clai
   // IF4.3: one `held` release of generation 1, then a claim of generation 2.
   const [release, ...more] = f.released();
   assert.deepEqual(more, []);
-  assert.deepEqual(parseState(release.body, "release"), {
-    task: "fixtures",
-    generation: 1,
-    reason: "held",
-  });
-  const now = claims(f.hub, slug, f.site()).current!;
+  assert.deepEqual(
+    {
+      task: release.task,
+      generation: release.generation,
+      reason: release.reason,
+    },
+    { task: "fixtures", generation: 1, reason: "held" },
+  );
+  const now = f.hub.liveClaim("fixtures")!;
   assert.equal(now.generation, 2);
-  assert.equal(now.released, false);
   assert.equal(now.branch, branch("fixtures"));
   // IF4.4: the new attempt keeps the branch and the old start, starts from
   // the branch head and lists the prerequisites' commits.
   const a = f.state().attempt!.assignment;
-  assert.equal(f.state().attempt?.claim, now.id);
+  assert.equal(f.state().attempt?.claimSha, now.sha);
   assert.equal(a.branch, branch("fixtures"));
   assert.equal(a.start, f.start);
   assert.equal(a.existingHead, merged);
@@ -465,22 +466,22 @@ test("DR1.2: a pass that selects another task doesn't update a held PR whose hol
   assert.deepEqual(updates, [11]);
 });
 
-test("IF4.3: a held release posted by another writer ends the hold", () => {
+test("IF4.3, IS5.9: a claim ref another writer deleted ends the hold", () => {
   const f = held("remote");
   f.land();
   runPass(f.c, true);
   assert.deepEqual(f.released(), []);
-  const current = claims(f.hub, slug, f.site()).current!;
-  f.hub.poster = "alice";
-  releaseClaim(f.hub, slug, f.site(), current, "held");
-  f.hub.poster = "driver";
-  assert.equal(claims(f.hub, slug, f.site()).current?.released, true);
-  // The run still works, but the claim gave way.
+  f.hub.dropClaim("fixtures");
+  // The run still works, but the claim gave way, and the next pass claims
+  // the task again.
+  assert.equal(f.fixtures(runPass(f.c, true)).phase.kind, "ready");
+  assert.equal(f.released()[0].reason, "vanished");
   const row = f.fixtures(runPass(f.c, true));
-  assert.equal(f.released().length, 1);
-  const now = claims(f.hub, slug, f.site()).current!;
+  const now = f.hub.liveClaim("fixtures")!;
   assert.equal(now.generation, 2);
-  assert.equal(now.by, "driver");
+  assert.equal(now.login, "driver");
+  assert.equal(f.state().attempt?.assignment.branch, branch("fixtures"));
+  assert.equal(f.state().held, undefined);
   assert.equal(row.phase.kind, "running");
 });
 
@@ -502,7 +503,7 @@ test("IF4.3: an adopted PR's hold ends with a held release, and its author's PR 
   f.land();
   runPass(f.c, true);
   assert.equal(f.released().length, 1);
-  const now = claims(f.hub, slug, f.site()).current!;
+  const now = f.hub.liveClaim("fixtures")!;
   assert.equal(now.generation, 2);
   assert.equal(now.login, "bob");
   assert.equal(f.state().attempt?.host, "adopted");
@@ -518,17 +519,17 @@ test("IF4.7: a held task stopped by command stays paused until resume, and a res
   let row = f.fixtures(runPass(f.c, true));
   assert.equal(f.state().stopped, undefined);
   assert.equal(row.phase.kind, "prerequisites");
-  assert.equal(f.state().attempt?.claim, f.claim);
+  assert.equal(f.state().attempt?.claimSha, f.claim);
   f.hub.command(11, "/avoozl stop fixtures", "alice");
   f.land();
   f.end();
   row = f.fixtures(runPass(f.c, true));
   assert.equal(row.phase.kind, "paused");
   assert.deepEqual(f.released(), []);
-  assert.equal(f.state().attempt?.claim, f.claim);
+  assert.equal(f.state().attempt?.claimSha, f.claim);
   f.hub.command(11, "/avoozl resume fixtures", "alice");
   row = f.fixtures(runPass(f.c, true));
   assert.equal(f.released().length, 1);
-  assert.equal(claims(f.hub, slug, f.site()).current?.generation, 2);
+  assert.equal(f.hub.liveClaim("fixtures")?.generation, 2);
   assert.equal(row.phase.kind, "running");
 });
