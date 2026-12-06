@@ -495,6 +495,7 @@ test("a Projects error lets the landing go on, warns, and rests the board an hou
   const retried = hub.pass(c);
   assert.deepEqual(retried.calls, ["read 4 0", "set 4 2"]);
   assert.deepEqual(retried.report.warnings, []);
+  assert.deepEqual(c.ledger.read().state.boards, { [SHARED]: {} });
   assert.equal(hub.shown(SHARED, pr11)?.Status, "Done");
 });
 
@@ -509,12 +510,36 @@ test("a read-only pass, a paused pass and a paused spec make no Projects call", 
   const paused = c.ledger.read();
   c.ledger.save(paused, { ...paused.state, paused: false }, "base");
   hub.tickets[0].labels.push({ name: hub.labels.paused });
+  // A paused spec's issue and PR stay off even a board new to them.
+  const shared = c.policy;
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    projects: { board: SHARED, epics: { mapping: EPIC }, epicBoards: false },
+  });
   assert.deepEqual(hub.pass(c).calls, []);
+  c.policy = shared;
   assert.equal(hub.shown(SHARED, pr11), undefined);
   hub.tickets[0].labels = hub.tickets[0].labels.filter(
     (l) => l.name !== hub.labels.paused,
   );
   assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 2"]);
+});
+
+test("a paused spec's landed task PR stays off a board new to it", () => {
+  const { c, hub } = fixture();
+  hub.pass(c);
+  hub.pulls.set(branch("design"), landed());
+  hub.pass(c);
+  assert.equal(hub.shown(SHARED, pr11)?.Status, "Done");
+  hub.tickets[0].labels.push({ name: hub.labels.paused });
+  c.policy = policy({
+    ...settings,
+    tasks: {},
+    projects: { board: SHARED, epics: { mapping: EPIC }, epicBoards: false },
+  });
+  assert.deepEqual(hub.pass(c).calls, []);
+  assert.equal(hub.shown(EPIC, pr11), undefined);
 });
 
 test("a spec issue closed as completed shows Done in the pass that closes it", () => {
