@@ -93,6 +93,7 @@ function ruleReads(
   gh.strictRule = real.strictRule;
   gh.strictBase = real.strictBase;
   gh.gated = real.gated;
+  gh.gateRule = real.gateRule;
   gh.queueRule = read ? real.queueRule : () => undefined;
   hub.updateBranch = () => {};
   const reads: string[] = [],
@@ -115,7 +116,8 @@ function ruleReads(
   hub.pulls.set(branch("design"), pull("design", over));
   reads.length = 0;
   runPass(c, true);
-  return reads;
+  // MQ3.6: the queue entry check reads the rules before the strict check.
+  return reads.sort();
 }
 
 test("MQ1.1, §D7: the queue rule adds no read where a pass reads the rules, and one shared read to decide an update", () => {

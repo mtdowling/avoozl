@@ -1,4 +1,4 @@
-import type { GitHub, QueueEntry } from "../src/github.ts";
+import type { GitHub, QueuedCommit } from "../src/github.ts";
 import type { UpdateCandidate } from "../src/branch-updates.ts";
 import { Ledger } from "../src/state.ts";
 import { Evaluation, type Gate, type Pull } from "../src/gate.ts";
@@ -70,7 +70,7 @@ export class GateForge extends Forge {
     return super.api<T>(endpoint, method, input);
   }
   /** MQ4.2: queue entries by base, for bases whose rules require the gate. */
-  queue = new Map<string, QueueEntry[]>();
+  queue = new Map<string, QueuedCommit[]>();
   override queueGated(_repo: string, base: string) {
     return this.queue.has(base);
   }

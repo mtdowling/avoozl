@@ -2,7 +2,7 @@ import { branchTemplate, specBranch, taskBranch } from "./adopt.ts";
 import { progressPrefix } from "./progress.ts";
 import { nextBranchUpdates, type UpdateCandidate } from "./branch-updates.ts";
 import { receipts, type ThreadComment } from "./commands.ts";
-import type { GitHub, QueueEntry } from "./github.ts";
+import type { GitHub, QueuedCommit } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
 import type { Destination, Policy } from "./policy.ts";
 import type { Journal } from "./state.ts";
@@ -65,7 +65,8 @@ interface Status {
 }
 
 /** GP2.2: kinds where the pass would land the head, or a person would. */
-const ready = new Set(["landing", "human-merge"]);
+// MQ3.6: a PR in the merge queue lands.
+const ready = new Set(["landing", "human-merge", "merge-queue"]);
 /** Kinds that wait on something that moves by itself. */
 const waits = new Set([
   "checks",
@@ -439,9 +440,9 @@ export class Evaluation {
       );
     for (const base of bases) {
       if (!hub.queueGated(this.dest, base)) continue;
-      let again: QueueEntry[] | undefined;
+      let again: QueuedCommit[] | undefined;
       // MQ4.3: the entry is still queued, on the same PR head.
-      const still = (e: QueueEntry) => () =>
+      const still = (e: QueuedCommit) => () =>
         (again ??= hub.mergeQueue(this.dest, base)).some(
           (x) =>
             x.number === e.number && x.head === e.head && x.commit === e.commit,
@@ -459,7 +460,7 @@ export class Evaluation {
     return out;
   }
   /** MQ4.2, MQ5.2: a queued commit's state from its PR's verdict. */
-  private onQueued(pr: Verdict, e: QueueEntry): Verdict {
+  private onQueued(pr: Verdict, e: QueuedCommit): Verdict {
     const at = `Queued #${e.number}`;
     // GP2.5: without every epic the gate can't tell whether the PR lands.
     if (this.epics() instanceof Error)

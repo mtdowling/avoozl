@@ -753,8 +753,10 @@ commit passes every required check. So does a landing of any method whose
 head held its base but merged before its required checks passed. Avoozl
 names the check, the head and the landed commit while it waits, and the
 row shows `checks` while those checks run. A merge destination still
-verifies only a head that holds its base. A failed check or a missing
-approval is never made up this way. Each other unverified landing shows a
+verifies only a head that holds its base. A lens that passed on the head
+counts for a squash commit that holds the same change, by the patch match
+a lens carry uses; the evidence names the head the lens ran on. A failed
+check or a missing approval is never made up this way. Each other unverified landing shows a
 `conflict` row that says which condition failed. A rebase landing holds
 its base when the landed commit's tree equals the head's.
 

@@ -2,13 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { ApiRequest } from "../src/github-api.ts";
-import { GitHub, type QueueEntry } from "../src/github.ts";
+import { GitHub, type QueuedCommit } from "../src/github.ts";
 import { Evaluation, statusFields } from "../src/gate.ts";
 import { branch, slug } from "./epic-fixtures.ts";
 import { gate, green, other, type GateForge } from "./gate-fixtures.ts";
 
 // MQ4.2: `main` requires the gate and has a merge queue holding `entries`.
-function queued(entries: QueueEntry[][]) {
+function queued(entries: QueuedCommit[][]) {
   const { c, hub } = green();
   const reads: string[] = [];
   hub.queueGated = (_repo, base) => base === "main";
@@ -19,7 +19,7 @@ function queued(entries: QueueEntry[][]) {
   const run = () => new Evaluation(gate(c)).runAll().filter((v) => v.commit);
   return { c, hub, reads, run };
 }
-const entry = (commit?: string, head = "head-design"): QueueEntry => ({
+const entry = (commit?: string, head = "head-design"): QueuedCommit => ({
   number: 11,
   head,
   commit,

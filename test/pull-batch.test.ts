@@ -54,6 +54,7 @@ function node(o: {
     createdAt: "2026-12-03T09:00:00Z",
     mergeable: o.mergeable ?? "MERGEABLE",
     autoMergeRequest: null,
+    mergeQueueEntry: null,
     headRefName: "avoozl/widget/w-1",
     headRefOid: head,
     headRepository: { nameWithOwner: repo },
@@ -410,4 +411,20 @@ test("the in-process client answers a batch in order, a few at a time", async ()
   } finally {
     await server.terminate();
   }
+});
+
+test("MQ3.6: the open PR query carries each PR's merge queue entry", () => {
+  const entry = { position: 1, state: "QUEUED" },
+    answers = new Map(
+      restAnswers(
+        repo,
+        [node({}), { ...node({ number: 8 }), mergeQueueEntry: entry }],
+        [],
+      ),
+    );
+  const read = (n: number) =>
+    (answers.get(`repos/${repo}/pulls/${n}`) as Record<string, unknown>)
+      .merge_queue_entry;
+  assert.equal(read(7), null);
+  assert.deepEqual(read(8), entry);
 });
