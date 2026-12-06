@@ -19,15 +19,19 @@ import {
 import { gate } from "./gate-fixtures.ts";
 import {
   StackForge,
+  chains,
   linked,
   prOf,
-  sdk,
   row,
+  sdk,
   squash,
   stackOf,
   stackable,
   url,
 } from "./stack-fixtures.ts";
+
+// SK1-SK3, §D8: `design` has PR #11 open, and `generate` and `fixtures`
+// wait on it alone.
 
 /** design's PR #11 is open with `fact`, after a pass claimed design. */
 function waiting(fact: Partial<PullFact> = {}, repo = {}) {
@@ -334,19 +338,6 @@ test("SK2.1: a top published from a fork doesn't stack", () => {
       row(runPass(c, write), "generate").phase.kind,
       "prerequisites",
     );
-});
-
-// SK2.1, D3: two chains, and one stacks list read for two destinations'
-// tasks in one repository.
-const chains = (lines: string[]) => ({
-  name: "mapping",
-  exists: true,
-  flat: true,
-  files: {
-    "mapping.md": ["---", "repo: sdk", "---", "# Mapping", "## Tasks"]
-      .concat(lines)
-      .join("\n"),
-  },
 });
 
 test("SK2.1: two unlanded prerequisites in two chains leave the task waiting", () => {
