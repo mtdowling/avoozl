@@ -69,8 +69,8 @@ in GitHub Projects tracks Avoozl's work by hand.
    visibility, and record the copy's URL in the state comment of the
    epic's spec issue in the same pass.
 6. Before it creates an epic's board, the pass MUST look for a board with
-   that title owned by that owner and, when it finds one, record and use
-   it instead. An epic MUST get at most one created board.
+   exactly that title owned by that owner and, when it finds one, record
+   and use it instead. An epic MUST get at most one created board.
 
 ### Requirement PJ3: Set the fields
 
@@ -131,7 +131,8 @@ in GitHub Projects tracks Avoozl's work by hand.
    line that names it. Setup MUST NOT edit the policy.
 4. Setup MUST offer to add each missing field and option, and two views:
    `Specs`, a table of issues, and `Task PRs`, a board of PRs with
-   `Status` columns grouped by `Epic`.
+   `Status` columns grouped by `Epic`. Adding an option MUST send each
+   existing option with its ID, so items keep their values.
 5. Setup MUST offer to set a board to the board visibility when the two
    differ.
 6. Each create, add or visibility change in PJ6.3 to PJ6.5 MUST name the
@@ -192,7 +193,9 @@ takes only issues.
 
 ### D2 What GitHub allows
 
-These answers come from GitHub's documentation, and PJ7 checks them live.
+These answers come from GitHub's documentation and from
+`scripts/projects-proof.ts`, which checks them on a throwaway private
+board and its copy.
 
 | Question | Answer |
 | --- | --- |
@@ -202,23 +205,57 @@ These answers come from GitHub's documentation, and PJ7 checks them live.
 | PR as sub-issue | No: sub-issues take issues |
 | Field types | text, number, date, single select, iteration |
 | Views by API | Yes, REST, with `group_by` and board columns |
+| Group by a text field | Yes |
 | Visibility on create | Not an input; `updateProjectV2` sets `public` |
 | Copy | `copyProjectV2` keeps views, fields and workflows |
-| Items from several repositories | Yes |
-| Default workflows | Closed and merged items set `Done` |
+| Items from several repositories | Yes, and from several owners |
+| Default workflows | Six on, five of which set `Status` or close |
 | Workflows by API | `enabled` reads; no mutation turns one off |
+| 20 aliased mutations | One request; five in a row hit no limit |
+| Adding an option | Keeps values only with each existing option's ID |
+| Board search by title | `projectsV2(query:)` matches part of a title |
 
 [Built-in automations](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-built-in-automations)
 says a new board turns on two workflows that set `Done` when an item
 closes and when a PR merges, and that issue status sync is off by
-default. The GraphQL
+default. On a new user board the API reports six workflows on:
+`Item added to project`, `Item closed`, `Pull request merged`,
+`Pull request linked to issue`, `Auto-close issue` and
+`Auto-add sub-issues to project`. Only the last neither sets `Status`
+nor closes an issue, so setup treats the other five as §D4 does. The
+GraphQL
 [`ProjectV2Workflow`](https://docs.github.com/en/graphql/reference/projects)
 object has `enabled`, and the only workflow mutation is
 `deleteProjectV2Workflow`, so the API reads which workflows are on but
 can't turn one off.
 [Copying a project](https://docs.github.com/en/issues/planning-and-tracking-with-projects/creating-projects/copying-an-existing-project)
 says a copy keeps views, custom fields and configured workflows, except
-auto-add workflows, and none of the items or repository links.
+auto-add workflows, and none of the items or repository links. A live
+copy kept every field, option and view, a view's grouping included. It
+also kept the source's five `Status` workflows off, both when
+`copyProjectV2` returned and a minute later.
+
+The REST
+[views endpoint](https://docs.github.com/en/rest/projects/views) names a
+user's ID in its path, but only the login answers. A board view groups
+by a text field such as `Epic`.
+[`updateProjectV2Field`](https://docs.github.com/en/graphql/reference/mutations#updateprojectv2field)
+replaces a field's options: an option sent without its `id` is a new
+option, and items that held the old one lose their value. Replacing the
+`Status` options this way also turns off each workflow that sets
+`Status`, the only way the live run found to turn a workflow off without
+a click.
+[`projectsV2(query:)`](https://docs.github.com/en/graphql/reference/interfaces#projectv2owner)
+matches part of a title, so the PJ2.6 lookup compares each title it finds
+with the epic's name exactly.
+
+The
+[GraphQL rate limits](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)
+allow 80 content-generating requests a minute. Five requests of 20
+aliased field writes each, 100 writes in all, sent a second apart, all
+succeeded, so 20 aliased writes don't count as 20 content-generating
+requests. One such request and one `rateLimit` read together moved the
+primary limit's `used` by at most one point.
 
 ### D3 Calls
 

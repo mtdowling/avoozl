@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { withRevision } from "../src/checklist.ts";
 import { runPass } from "../src/pass.ts";
+import { storable, taskShape } from "../src/stored.ts";
 import { atMinute, setup, slug } from "./epic-fixtures.ts";
 
 const at = `https://github.com/${slug}`,
@@ -90,6 +91,58 @@ test("IS10.3: an older one-line revision is replaced and other text is kept", ()
       "Note.",
     ].join("\n"),
   );
+});
+
+test("IS10.1-IS10.3: a pass moves a pushed folder revision in the checklist's edit", () => {
+  const { c, hub } = setup();
+  runPass(c, true);
+  const issue = hub.tickets[0];
+  // A person ticks a box, adds a note and leaves the older one-line form.
+  issue.body = issue
+    .body!.replace(
+      /<!-- avoozl-revision -->[\s\S]*?<!-- \/avoozl-revision -->/,
+      "Approved revision abc123.",
+    )
+    .replace("- [ ] `generate`", "- [x] `generate`")
+    .concat("\n\nA note from a person.");
+  hub.issueWrites = [];
+  const pushed = {
+    ...c,
+    approvals: {
+      mapping: {
+        ...c.approvals.mapping!,
+        sha,
+        pull: 0,
+        path: "specs/mapping/",
+      },
+    },
+  };
+  runPass(pushed, true);
+  assert.deepEqual(hub.issueWrites, [`body #${issue.number}`]);
+  const body = issue.body!;
+  assert.ok(
+    body.includes(
+      region(
+        `- Spec: [specs/mapping](${at}/tree/${sha}/specs/mapping) at \`0123456789ab\``,
+        `- Approved by commit [\`0123456789ab\`](${at}/commit/${sha}), pushed with no PR`,
+      ),
+    ),
+  );
+  assert.ok(body.includes("- [ ] `generate`"));
+  assert.ok(!body.includes("Approved revision"));
+  assert.ok(body.endsWith("\n\nA note from a person."));
+  hub.issueWrites = [];
+  runPass(pushed, true);
+  assert.deepEqual(hub.issueWrites, []);
+});
+
+test("IS10.3: the spec's path is not stored", () => {
+  const kept = storable(
+    { attempt: { assignment: { approval: { ...base, path: "specs/a.md" } } } },
+    taskShape,
+    slug,
+  );
+  assert.deepEqual(kept.attempt.assignment.approval, base);
 });
 
 test("IS10.1: a revision with no PR links its commit and says so", () => {

@@ -44,7 +44,9 @@ import {
   type Policy,
   defaultReviewRounds,
   lensCheck,
+  promptPaths,
   target,
+  type PromptEvent,
 } from "./policy.ts";
 import { type Approval } from "./source.ts";
 import {
@@ -575,15 +577,45 @@ function advance(c: Context, write: boolean, report: Report): Report {
     open: (id) => !state.tasks[id]?.finished,
   }))
     visit(task);
-  const briefs = new Map<string, string>();
+  // PH2.1, PH2.2, §D6: lens briefs and prompt hooks read the tracker at the
+  // plan's commit, each path at most once and only when an entry needs it.
+  const texts = new Map<string, string | null>();
+  function trackerText(path: string) {
+    if (!texts.has(path)) texts.set(path, hub.file(repo, path, c.tip));
+    return texts.get(path)!;
+  }
   function brief(lens: string) {
-    if (!briefs.has(lens)) {
-      const path = policy.lenses[lens],
-        text = hub.file(repo, path, c.tip);
-      if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
-      briefs.set(lens, text);
-    }
-    return briefs.get(lens)!;
+    const path = policy.lenses[lens],
+      text = trackerText(path);
+    if (text === null) throw Error(`Add the brief ${path} for lens ${lens}.`);
+    return text;
+  }
+  // PH3.1, PH3.3: the hooks a request's events select, in event order.
+  const events: Record<RepairSource["kind"], PromptEvent> = {
+    check: "repair.checks",
+    review: "repair.review",
+    conflict: "repair.conflict",
+    comment: "repair.steer",
+  };
+  function prompt(t: Leaf, start: boolean, sources: RepairSource[] = []) {
+    const chosen = new Set<PromptEvent>(sources.map((s) => events[s.kind]));
+    if (start) chosen.add("start");
+    const parts = promptPaths(policy, t.id, t.repo)
+      .filter((h) => chosen.has(h.event))
+      .map(({ event, path }) => {
+        const text = trackerText(path);
+        // PH2.3: as a missing lens brief does, a bad hook fails the pass.
+        if (text === null)
+          throw Error(`Add the file ${path} for prompt hook ${event}.`);
+        if (Buffer.byteLength(text) > 16384)
+          throw Error(
+            `Shorten ${path} for prompt hook ${event} to 16 KiB or less.`,
+          );
+        return text.trimEnd();
+      })
+      // A file of only whitespace adds no blank paragraph.
+      .filter(Boolean);
+    return parts.length ? parts.join("\n\n") : undefined;
   }
   let claims = 0,
     // ES1.3, ES2.5: the epic's early claims, whose PR targets a
@@ -700,6 +732,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       return heard;
     };
     const runnerDetail = () => (runnerReply(), detail);
+    // PH3.1, PH3.6, §D5: the copy of `a` a request sends or a pass returns,
+    // with the hook text its events select, rebuilt on each pass.
+    const entry = (a: Assignment, start: boolean, round?: Repair) => {
+      const text = prompt(t, start, round?.sources);
+      return text === undefined ? a : { ...a, prompt: text };
+    };
     // CS5.1: each waiting steer as a `comment` source on the head the pass read.
     const steering = (head: string): RepairSource[] =>
       (rec.steers ?? []).map((s) => ({ kind: "comment", ...s, head }));
@@ -725,11 +763,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
     function sendRound(round: Repair, head: string, replace: boolean) {
       const at = attempt!,
         a = at.assignment;
-      let reply = c.worker!.call("repair", a, at.run, round);
+      let reply = c.worker!.call(
+        "repair",
+        entry(a, false, round),
+        at.run,
+        round,
+      );
       if (replace && reply.state === "not-started") {
         reply = c.worker!.call(
           "dispatch",
-          { ...a, attempt: round.attempt, existingHead: head },
+          entry(
+            { ...a, attempt: round.attempt, existingHead: head },
+            true,
+            round,
+          ),
           undefined,
           round,
         );
@@ -2390,6 +2437,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         }
         authorized();
+        // PH2.3: a bad hook fails before the restart is spent.
+        prompt(t, true, steering(a.start));
         Object.assign(a, {
           attempt: attemptId(),
           existingHead: hub.ref(repository, a.branch) ?? a.existingHead,
@@ -2409,9 +2458,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let next = `${round ? `${round.finding}. ` : ""}Continue the task on its branch and PR.`;
         if (attempt.host === "local") {
           attempt.ack = now;
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         } else {
-          const result = hear(c.worker!.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker!.call("dispatch", entry(a, true, round), undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -2908,6 +2959,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           let current = old ?? attempt.repair;
           if (canWrite && (!old || steers.length) && controlsAttempt) {
+            // PH2.3: a bad hook fails before the round is stored.
+            // A run the host proves gone gets the round as a dispatch.
+            prompt(t, attempt.host === "remote" && steers.length > 0, feedback);
             const repair: Repair = {
               key,
               finding,
@@ -2935,7 +2989,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
-          if (canWrite && owns(c, attempt)) report.assignments.push(a);
+          if (canWrite && owns(c, attempt))
+            report.assignments.push(entry(a, false, current));
           row(
             "repair",
             holder,
@@ -3070,6 +3125,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 paths: hub.conflictPaths(repository, base, pull.head),
                 url: pull.url,
               };
+              // PH2.3: a bad hook fails before the round is stored, with
+              // `start` for the dispatch a gone remote run gets instead.
+              prompt(t, attempt.host === "remote", [source]);
               round = {
                 key,
                 finding: conflictBrief(source, prBranch),
@@ -3110,7 +3168,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
               continue;
             }
-            if (canWrite && owns(c, attempt)) report.assignments.push(a);
+            if (canWrite && owns(c, attempt))
+              report.assignments.push(entry(a, false, round));
             row(
               "repair",
               owner,
@@ -3437,6 +3496,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let round: Repair | undefined;
         if (canWrite && chosen && owns(c, attempt)) {
           authorized();
+          // PH2.3: a bad hook fails before the steers become a round.
+          prompt(t, true, steering(a.start));
           if (rec.steers?.length) round = steerRound(branchHead());
           if (!attempt.ack) {
             rec.firstDispatch ??= now;
@@ -3444,7 +3505,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             attempt.ack = now;
           }
           flush();
-          report.assignments.push(a);
+          report.assignments.push(entry(a, true, round));
         }
         if (round) {
           feedback = round.sources;
@@ -3487,14 +3548,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
         if (submit) {
           authorized();
-          rec.firstDispatch ??= now;
-          attempt.requested ??= now;
           // CS5.3: steers go with the first assignment; a retry resends them.
           const round = rec.steers?.length
-            ? steerRound(a.start)
-            : attempt.repair;
+              ? steerRound(a.start)
+              : attempt.repair,
+            // PH2.3: a bad hook fails before the request counts as made.
+            sent = entry(a, true, round);
+          rec.firstDispatch ??= now;
+          attempt.requested ??= now;
           flush();
-          const result = hear(c.worker.call("dispatch", a, undefined, round));
+          const result = hear(
+            c.worker.call("dispatch", sent, undefined, round),
+          );
           if (result.state === "accepted") {
             attempt.ack = now;
             attempt.run = result.id;
@@ -3521,8 +3586,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         attempt.run &&
         rec.steers?.length
       ) {
-        const head = branchHead(),
-          round = steerRound(head);
+        const head = branchHead();
+        // PH2.3: a bad hook fails before the steers become a round.
+        prompt(t, true, steering(head));
+        const round = steerRound(head);
         round.sent = false;
         flush();
         sendRound(round, head, true);
@@ -3880,7 +3947,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
     for (const [n, i] of specIssues) {
       const members = ordered.filter((t) => authority(t.spec).includes(n)),
         slot = state.specIssues[n],
-        sha = c.approvals[n]!.sha;
+        // A reopen keys on the newest spec commit behind the issue's tasks:
+        // the approval of this spec or of a spec it includes, or the untick
+        // of an open task, which reopens it with no new approval.
+        sha = members
+          .flatMap((t) => {
+            const a = c.approvals[t.spec],
+              u = c.unticked?.[t.id];
+            return [
+              ...(a ? [{ commit: a.sha, at: a.at }] : []),
+              ...(u && !state.tasks[t.id]?.finished ? [u] : []),
+            ];
+          })
+          .reduce((a, u) => (Date.parse(u.at) > Date.parse(a.at) ? u : a), {
+            commit: c.approvals[n]!.sha,
+            at: c.approvals[n]!.at,
+          }).commit;
       if (!active(i) || !members.length) continue;
       if (
         (n !== plan.name || report.done) &&
