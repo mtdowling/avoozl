@@ -13,6 +13,9 @@ avoozl validate union-mapping --root pilot --json
   spec, including parallel work, human tasks and linked specs.
 - [GitHub workflow](github-workflow.md) defines how a pass finds approved
   work, shares claims, verifies a landing and reports a stalled task.
+- [Keep CI moving](keep-ci-moving.md) matches slow-CI symptoms to the
+  features and settings that keep an epic landing, including those still
+  in progress.
 - [Gate status](gate.md) describes the `avoozl/gate` status, its report
   and the workflows that post it.
 - [Set up the gate](gate-setup.md) takes another repository from no setup
