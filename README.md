@@ -42,6 +42,18 @@ graph LR
 A small goal with no spec becomes one issue through the
 [issue-writer](skill/issue-writer/SKILL.md) skill.
 
+## Skills
+
+A new loop session starts with the work-loop skill. A spec author runs the
+spec-to-issues skill on the spec PR.
+
+| Skill | Path | Purpose |
+|---|---|---|
+| [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land ready task issues, unattended. |
+| [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR as a design, code or doors lens. |
+| [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
+
 ## Install the skills
 
 Each skill is a folder under `skill/` with a `SKILL.md` and an
