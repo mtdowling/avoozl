@@ -54,8 +54,9 @@ so the deletions after it can't run in parallel until it is gone.
 
 - `src/pass.ts`, `src/cli.ts`, `src/index.ts`, `src/graph.ts` and
   `src/gate-epics.ts` are gone, with every test that runs the pass:
-  each test that imports them or `test/epic-fixtures.ts`, and the
-  fixtures files only those tests use.
+  each test that imports or runs them or imports `test/epic-fixtures.ts`,
+  such as `test/cli-version.test.ts`, and the fixtures files only those
+  tests use.
 - No file under `src/`, `scripts/` or `test/` imports a deleted file.
   Types the remaining modules took from `src/pass.ts`, such as `Report`,
   `Row` and `Context`, move into the module that uses them or are
@@ -171,7 +172,7 @@ Chunk: docs
 
 ### T11 Delete the lens template (R9)
 
-Depends on: T8
+Depends on: T10
 
 - `templates/` is gone. The code lens brief lives only in
   `skill/lens-review/SKILL.md`.
