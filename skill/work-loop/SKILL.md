@@ -333,3 +333,24 @@ Append one JSON object per line to `LOG`. Give each line `t`, the time in
 ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
 pick or a sleep.
+
+## Troubleshooting
+
+Handle these cases the same way in every session, so the logs compare.
+
+- **A claim answers 422.** Another session created `task/<n>` first. Don't
+  retry the same issue and don't push to its branch. Log
+  `{"event":"claim","issue":N,"result":"422"}`, drop the issue from this
+  turn's list and pick again.
+- **A `lens/*` status stays pending for more than 30 minutes.** The lens
+  run died or never posted. Check that the head hasn't moved, then run
+  that lens again in a fresh subagent. Log
+  `{"event":"lens-retry","lens":"NAME","head":"SHA","pending_minutes":M}`.
+  After a second retry with no status, add `needs-human` to the issue and
+  log `{"event":"needs-human","issue":N,"reason":"lens pending"}`.
+- **A push is refused.** Never force push. Fetch `task/<n>`. When the
+  remote head has commits you don't have, another session pushed, so read
+  the PR body: when `claimed-by` names another session, stop working the
+  issue and pick again. When it names yours, merge the remote branch into
+  yours, run the checks and push again. Log
+  `{"event":"push-refused","issue":N,"claimed_by":"SESSION"}`.
