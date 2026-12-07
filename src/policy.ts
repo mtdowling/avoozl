@@ -442,6 +442,8 @@ export function policy(input: unknown): Policy {
           ].includes(key)
         )
           throw Error(`Unknown task policy ${key}.`);
+      // MT2.3: a task's own value fails to load as a destination's does.
+      if (o.tasksPerPull !== undefined) integer(o.tasksPerPull, 1);
       if (o.prompts !== undefined)
         return [k, { ...o, prompts: prompts(o.prompts, `tasks.${k}`) }];
       return [k, o];
