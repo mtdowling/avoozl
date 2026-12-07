@@ -610,6 +610,32 @@ export class Forge extends GitHub {
       ),
     ]);
   }
+  /**
+   * MQ18.3: as a snapshot's open PR read, every open PR into the base when
+   * each PR read holds its entry in `queue`; undefined otherwise.
+   */
+  /** MQ18.2: open PRs no task owns, which only a snapshot's PR read lists. */
+  people: { number: number; head: string; autoMerge: boolean }[] = [];
+  override openQueue() {
+    const open = [...this.pulls.values()].filter((p) => p.open);
+    if (!open.length || open.some((p) => p.queue === undefined))
+      return undefined;
+    return [
+      ...[...this.outsiders.keys()].map((number) => ({
+        number,
+        head: `outsider-${number}`,
+        queued: true,
+        autoMerge: false,
+      })),
+      ...this.people.map((p) => ({ ...p, queued: false })),
+      ...open.map((p) => ({
+        number: p.number,
+        head: p.head,
+        queued: !!p.queue,
+        autoMerge: !!p.autoMerge,
+      })),
+    ];
+  }
   /** MQ14.1: what `viewerPermission` reads, and each repository it was read for. */
   permission: string | null = "ADMIN";
   permissionReads: string[] = [];
@@ -754,6 +780,41 @@ export function setup(spec: SpecFolder = folder, hub: Forge = new Forge()) {
   return { c, hub };
 }
 
+/**
+ * MQ3.6: design's PR #11 sits at position 1 of `main`'s squash merge
+ * queue. `dest` adds to the destination and `rule` to the queue rule.
+ */
+export function queuedDesign(
+  dest: Record<string, unknown> = {},
+  rule: Record<string, unknown> = {},
+) {
+  const { c, hub } = setup();
+  c.policy = policy({
+    ...settings,
+    repositories: {
+      sdk: {
+        ...settings.repositories.sdk,
+        method: "squash",
+        landing: "auto",
+        ...dest,
+      },
+    },
+    tasks: {},
+  });
+  hub.strictBase = () => false;
+  hub.queues.set("main", {
+    merge_method: "SQUASH",
+    grouping_strategy: "ALLGREEN",
+    ...rule,
+  });
+  runPass(c, true);
+  const pr = pull("design", {
+    queue: { position: 1, state: "AWAITING_CHECKS" },
+  });
+  hub.pulls.set(branch("design"), pr);
+  assert.equal(designRow(runPass(c, true)).phase.kind, "merge-queue");
+  return { c, hub, pr };
+}
 export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   return {
     number: 11,

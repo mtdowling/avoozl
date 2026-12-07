@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import type { PullFact, PullStack } from "../src/github.ts";
@@ -50,6 +51,21 @@ export const stackOf = (position: number, size: number): PullStack => ({
   base: "main",
 });
 
+/**
+ * SK3: claims the ready tasks, opens design's PR #11, still waiting on
+ * `test`, and checks that generate's claim stacks on it.
+ */
+export function designBelow(c: Context, hub: Forge) {
+  runPass(c, true);
+  const design = prOf("design", 11);
+  hub.pulls.set(branch("design"), design);
+  runPass(c, true);
+  assert.equal(
+    c.ledger.read().state.tasks.generate!.attempt!.assignment.stack?.task,
+    "design",
+  );
+  return design;
+}
 /** Turns stacking on for `hub`, and counts each gh stack check. */
 export function stackable(c: Context, hub: Forge) {
   hub.rules = [{ type: "non_fast_forward" }];

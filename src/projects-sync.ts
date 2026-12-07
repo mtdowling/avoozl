@@ -97,6 +97,8 @@ const TODO = ["ready", "prerequisites", "approval", "manual"],
     "review",
     "human-review",
     "human-merge",
+    // MQ20.1, §D14: a PR held out of a full merge queue is ready to land.
+    "queue-full",
   ],
   BLOCKED = [
     "conflict",

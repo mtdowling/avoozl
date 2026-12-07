@@ -12,6 +12,7 @@ import {
 } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
 import type { BoardRecord, ProjectItem, TaskRow } from "./projects-sync.ts";
+import type { BuildSample } from "./queue-cap.ts";
 export interface Evidence {
   task: string;
   repository: string;
@@ -245,6 +246,13 @@ export interface Attempt {
     detail?: string;
     back?: string;
   };
+  /**
+   * MQ20.5, MQ21.2: when the attempt's PR first had a row that would land on
+   * a queue base with a cap, kept across heads for its place in line.
+   */
+  lineAt?: string;
+  /** MQ21.3: the head a pass let into a full queue as one entry over its cap. */
+  overCap?: { head: string; at: string };
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;
@@ -426,6 +434,8 @@ export interface Journal {
   >;
   /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
   boards?: Record<string, BoardRecord>;
+  /** MQ19.1: by lowercase `<repository>:<base>`, the newest slow queue builds. */
+  capSamples?: Record<string, BuildSample[]>;
 }
 export interface Snapshot {
   sha: string | null;

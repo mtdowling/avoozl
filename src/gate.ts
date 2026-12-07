@@ -6,6 +6,13 @@ import type { GitHub, QueuedCommit } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
 import type { Destination, Policy } from "./policy.ts";
 import type { Journal } from "./state.ts";
+import {
+  admit,
+  capOf,
+  heldText,
+  lowestMeasured,
+  type Samples,
+} from "./queue-cap.ts";
 
 /** GP1.1: the one commit status context the gate posts. */
 export const GATE = "avoozl/gate";
@@ -34,6 +41,8 @@ export interface Verdict {
   pass: string;
   /** MQ4.2: the queued commit the status goes on, for a queue entry. */
   commit?: string;
+  /** MQ20.4: only the queue's cap holds the head. */
+  held?: boolean;
 }
 export interface Gate {
   hub: GitHub;
@@ -45,6 +54,12 @@ export interface Gate {
    * root and its specs, read once a run.
    */
   epics: (wanted: (name: string, specs: string[]) => boolean) => Epic[];
+  /**
+   * MQ19.4: every merged epic's build samples, read once a run, so an epic
+   * with no open PR still gives its measured cap. Without it, the gate
+   * reads the samples of the epics it loaded.
+   */
+  samples?: () => (Samples | undefined)[];
   /** Where a status links, such as the workflow run. */
   link?: string;
 }
@@ -86,6 +101,8 @@ const waits = new Set([
   "manual",
   // RL4.4: a task past its review round cap waits on the driver's ruling.
   "review-cap",
+  // MQ20.2: a PR held out of a full merge queue waits for room.
+  "queue-full",
 ]);
 const eligible = (pass: string) => pass === "done" || ready.has(pass);
 const held = (pass: string) =>
@@ -293,7 +310,102 @@ export class Evaluation {
       );
     const steer = this.steering(found.epic, found.row, v);
     if (steer) return say(...steer);
-    return say(...fromRow(found.row));
+    const row = found.row,
+      held = row.phase.kind === "queue-full" || this.heldBy(epics, row, pull);
+    if (held)
+      return Object.assign(v, {
+        state: "pending",
+        reason: `queue-full: ${held === true ? row.phase.next : held}`,
+        held: true,
+      });
+    return say(...fromRow(row));
+  }
+  private placed = new Map<string, Map<number, number>>();
+  private taken = new Map<string, number>();
+  /**
+   * MQ21.1, §D14: whether the line of every epic the gate read holds
+   * `row`'s PR on a capped base, as its `queue-full` text. The gate ranks
+   * them as one line, under the lowest cap any epic gave the base and over
+   * the entries any of them counted, so a freed slot lets in one PR.
+   */
+  private heldBy(epics: Epic[], row: Row, pull: Pull): string | false {
+    const at = row.line;
+    if (!at) return false;
+    const loads = epics.flatMap((e) =>
+      (e.report.queueCaps ?? []).filter((l) => l.base === at.base),
+    );
+    // MQ19.4, §D15: a pass in the gate knew of no other epic's cap, so a
+    // load that fell back on the build limit takes the lowest cap any
+    // merged epic's samples measured, as the runner's pass does. A row with
+    // a place comes from a pass that gave its base's load.
+    const other = this.measuredCap(epics, at.base, pull.base.ref),
+      load = loads
+        .map((l) =>
+          l.unmeasured && other
+            ? { ...l, cap: other.cap, source: other.source }
+            : l,
+        )
+        .reduce((a, b) => (b.cap < a.cap ? b : a)),
+      counted = new Set(loads.flatMap((l) => l.counted));
+    if (!this.placed.has(at.base)) {
+      const units = new Map<
+        number,
+        { rank: typeof at.rank; size: number; over: boolean; numbers: number[] }
+      >();
+      for (const e of epics)
+        for (const r of e.report.rows) {
+          const p = r.line;
+          if (!p || p.base !== at.base || counted.has(p.number)) continue;
+          const u = units.get(p.stack) ?? {
+            rank: p.rank,
+            size: p.size,
+            over: p.over,
+            numbers: [],
+          };
+          if (!u.numbers.includes(p.number)) u.numbers.push(p.number);
+          units.set(p.stack, u);
+        }
+      const fates = admit(
+          [...units.values()],
+          counted.size,
+          load.cap,
+          loads.some((l) => l.over),
+        ),
+        places = new Map<number, number>();
+      // §D14: a held row counts the entries this run lets in too.
+      this.taken.set(
+        at.base,
+        counted.size + fates.reduce((n, f) => n + (f.in ? f.unit.size : 0), 0),
+      );
+      for (const f of fates)
+        for (const n of f.unit.numbers) places.set(n, f.in ? 0 : f.place);
+      this.placed.set(at.base, places);
+    }
+    const place = this.placed.get(at.base)!.get(at.number);
+    return place
+      ? heldText(
+          pull.html_url,
+          pull.base.ref,
+          this.taken.get(at.base)!,
+          load,
+          place,
+        )
+      : false;
+  }
+  private lowest?: Map<string, number>;
+  /** MQ19.4: the lowest cap 3 or more samples on any epic state measured. */
+  private measuredCap(epics: Epic[], key: string, base: string) {
+    const { hub, policy } = this.g,
+      now = new Date().toISOString();
+    this.lowest ??= lowestMeasured(
+      [...(this.g.samples?.() ?? []), ...epics.map((e) => e.state.capSamples)],
+      policy,
+      hub,
+      now,
+    );
+    const cap = this.lowest.get(key),
+      rule = cap === undefined ? undefined : hub.queueRule(this.dest, base);
+    return rule && capOf("auto", rule, [], now, cap);
   }
   // GP2.6: a destination's checks alone decide a spec, progress or other PR.
   private checksOnly(v: Verdict, d: Destination) {
@@ -490,8 +602,15 @@ export class Evaluation {
         state: "failure",
         reason: `${at} entered with ${e.head}, and its head is now ${pr.head}.`,
       };
-    if (pr.state !== "success")
+    // MQ20.4: the cap never fails a queued commit.
+    if (pr.state !== "success" && !pr.held)
       return { ...pr, state: "failure", reason: `${at}: ${pr.reason}` };
+    if (pr.held)
+      return {
+        ...pr,
+        state: "success",
+        reason: `${at}: Every landing condition holds.`,
+      };
     return { ...pr, reason: `${at}: ${pr.reason}` };
   }
   branchUpdates() {

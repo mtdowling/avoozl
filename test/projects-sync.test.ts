@@ -41,6 +41,8 @@ test("a task row's Status follows its row kind", () => {
     ["review", "In review"],
     ["human-review", "In review"],
     ["human-merge", "In review"],
+    // MQ20.1, §D14 of the merge-queue spec: a held PR is In review.
+    ["queue-full", "In review"],
     ["conflict", "Blocked"],
     ["configuration", "Blocked"],
     ["held", "Blocked"],
@@ -50,7 +52,6 @@ test("a task row's Status follows its row kind", () => {
     ["policy", "Blocked"],
     ["paused", "Blocked"],
     // PJ3.1: a kind the clause doesn't name gets no Status.
-    ["queue-full", undefined],
     ["done", undefined],
   ];
   for (const [kind, status] of cases)
