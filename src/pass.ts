@@ -3150,16 +3150,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (rec.members?.length && pull && (pull.open || pull.merged)) {
         if (canWrite && chosen && pull.open) rejoin(a);
         const set = [t.id, ...(rec.members ?? [])],
-          body = listedTasks(pull.body, set).filter(
-            (id) => byId.has(id) || set.includes(id),
-          );
+          headings = listedTasks(pull.body, set),
+          body = headings.filter((id) => byId.has(id) || set.includes(id));
         // MT7.3: the body leaves out the lead, skips a member, or names a
-        // task outside the set.
-        if (body.some((id, i) => id !== set[i])) {
+        // task outside the set. Headings that name no task at all list no
+        // lead either; only a body with no heading lists the set (MT5.4).
+        if (!body.length || body.some((id, i) => id !== set[i])) {
           row(
             "conflict",
             driver,
-            `The body of ${pull.url} lists ${body.map((id) => `\`${id}\``).join(", ")}, but ${t.id}'s set is ${set.map((id) => `\`${id}\``).join(", ")}. List the lead and the members after it in order, leaving out only the last ones.`,
+            `The body of ${pull.url} lists ${headings.map((id) => `\`${id}\``).join(", ")}, but ${t.id}'s set is ${set.map((id) => `\`${id}\``).join(", ")}. List the lead and the members after it in order, leaving out only the last ones.`,
             pull.head,
           );
           continue;

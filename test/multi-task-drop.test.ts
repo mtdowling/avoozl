@@ -199,6 +199,8 @@ test("MT7.4: a dropped member doesn't stack on the set's PR while it waits", () 
 
 test("MT7.3: a body that skips a member, leaves out the lead or names a task outside the set gives the lead conflict and no landing", () => {
   for (const [name, tasks] of [
+    ["names only headings that are no task", ["notes", "todo"]],
+    ["leaves out the lead and lists one member", ["p-report"]],
     ["skips a member", ["p-read", "p-name"]],
     ["leaves out the lead", ["p-report", "p-name", "p-out"]],
     ["names a task outside the set", [...ids, "p-more"]],
@@ -231,7 +233,27 @@ test("MT7.3: a body that skips a member, leaves out the lead or names a task out
       "p-out",
     ]);
   }
-  // A heading that names no task is no task.
+  // Only headings that name no task: nothing drops, and the claims stay.
+  const unknown = claimed();
+  unknown.pr.body = body(["notes"]);
+  unknown.pr.missing = [];
+  for (const minute of [2, 3])
+    runPass({ ...unknown.c, now: atMinute(minute) }, true);
+  assert.equal(unknown.pr.merged, null);
+  assert.deepEqual(unknown.hub.liveClaims, [
+    "p-name/1",
+    "p-out/1",
+    "p-read/1",
+    "p-report/1",
+  ]);
+  for (const id of ids)
+    assert.equal(unknown.tasks()[id].released, undefined, id);
+  // A body with no heading lists the whole set, and it lands.
+  const none = claimed();
+  none.pr.body = "Part of #1\n\nNo task headings.";
+  land(none.c, none.pr, 2);
+  for (const id of ids) assert.ok(none.tasks()[id].finished, id);
+  // A heading that names no task, beside the set's, is no task.
   const { c, pr, tasks } = claimed();
   pr.body = `${body(ids)}\n\n### \`notes\` Notes`;
   land(c, pr, 2);
