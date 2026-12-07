@@ -1,0 +1,4 @@
+interface:
+  display_name: "Work loop"
+  short_description: "Claim, build and land task issues unattended"
+  default_prompt: "Use $work-loop to work this repository's task issues until every one is closed."

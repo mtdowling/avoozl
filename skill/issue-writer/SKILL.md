@@ -1,0 +1,79 @@
+---
+name: issue-writer
+description: Turn a one-line ask into one GitHub issue the work loop can
+  run, with acceptance bullets, blockers, the task marker and existing
+  labels. Checks the repository's visibility and strips private details
+  from a public issue. For small goals with no spec; points bigger ones
+  at a spec.
+---
+
+# Write one task issue
+
+Turn a small ask, such as "the work loop logs no time on a sleep", into
+one issue a [work-loop](../work-loop/SKILL.md) session can claim and
+finish in one PR.
+
+```sh
+gh repo view mtdowling/avoozl --json visibility,nameWithOwner
+```
+
+Inputs: `REPO`, `LABEL` (the work loop's label, such as `minimal-test`)
+and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
+
+## Steps
+
+1. **Size it.** Read the files the ask touches. Write a spec instead,
+   and stop with a one-line reply that says so, when the work:
+   - needs more than one PR, or more than 8 tasks in a row,
+   - needs a design choice the ask doesn't settle, or
+   - adds, changes or removes a public surface: a one-way door needs a
+     person's approval in a spec.
+2. **Look for a duplicate.** Search open issues for the same work:
+   `gh issue list --repo REPO --state open --search 'WORDS in:title,body'`.
+   When one exists, reply with its link and create nothing.
+3. **Read the visibility.** `visibility` from the command above is
+   `PUBLIC`, `PRIVATE` or `INTERNAL`. For a public repository, write the
+   issue with no internal host or URL, no person's name or alias, no
+   local path such as `/Users/...`, no secret or token, and no internal
+   tool or project name. Say what the thing does instead. Read the draft
+   again for each of these before you post.
+4. **Pick the labels.** Read the repository's labels with
+   `gh label list --repo REPO --limit 200`. Use `LABEL` and each existing
+   label that fits, such as `bug`. Never create a label.
+5. **Write the body** to a file, such as `/tmp/issue-SLUG.md`. `SLUG` is
+   a short kebab-case name for the ask, unique among open issues.
+
+```markdown
+The work loop's sleep log line has no duration, so a measuring session
+can't add up wait time.
+
+Depends on: none
+Door: two-way
+
+## Acceptance
+
+- [ ] `skill/work-loop/SKILL.md` gives the sleep log line a `seconds` field.
+
+<!-- spec:none task:sleep-seconds -->
+<!-- minimal-agent -->
+```
+
+   Start with one to three sentences on the problem. Write
+   `Depends on: #N, #M` when the work needs other open issues first, or
+   `Depends on: none`. Each acceptance line is one check a reviewer can
+   run against the PR. The marker is the one spec-to-issues writes, with
+   `spec:none` for an issue that no spec holds. Add a Mermaid diagram
+   only when the ask has an order or flow of three or more steps that
+   prose makes hard to follow.
+6. **Create it**, with every label in the same call:
+
+```sh
+gh issue create --repo REPO --title 'Log the sleep time' --body-file /tmp/issue-SLUG.md \
+  --label LABEL --label bug
+gh api repos/REPO/issues/NEW --jq .id
+```
+
+7. **Link the blockers.** For each `Depends on:` issue, read its REST
+   `id` and add one link:
+   `gh api -X POST repos/REPO/issues/NEW/dependencies/blocked_by -F issue_id=ID`.
+8. Delete the body file and reply with the issue's link.

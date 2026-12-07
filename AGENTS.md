@@ -17,9 +17,11 @@ before adding or removing anything public.
 A claim stays until its holder releases it. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 
-The `Test Avoozl` workflow runs two checks on Linux, macOS and Windows.
-Run both before you push:
+The `Test Avoozl` workflow runs three checks on Linux, macOS and
+Windows. Run them before you push:
 
 - `git diff --check` against the base, for whitespace errors.
 - A check that every `skill/*/SKILL.md` starts with front matter naming
   `name` and `description`.
+- A check that every skill folder has an `agents/openai.yaml` with
+  exactly `display_name`, `short_description` and `default_prompt`.
