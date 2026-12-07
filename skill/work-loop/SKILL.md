@@ -196,7 +196,7 @@ create a ref that exists. Never claim with `git push`: a push accepts any
 fast-forward, so two sessions could both succeed.
 
 A stacked claim uses the lower PR's head and branch in place of `BASE`
-in these steps, as [Native stacks](#native-stacks) says.
+in these steps, as [Shallow stacks](#shallow-stacks) says.
 
 1. Make a lease commit on the base tree, so the PR has a commit:
 
@@ -264,7 +264,7 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
 5. Commit and push: `git push origin HEAD:task/N`. Push at least every
    `STALE_HOURS / 2` hours while working, so the claim stays fresh.
 6. Mark the PR ready, then turn on auto-merge. Skip auto-merge while the
-   PR is stacked, as [Native stacks](#native-stacks) says.
+   PR is stacked, as [Shallow stacks](#shallow-stacks) says.
 
 ```sh
 gh pr ready PR --repo REPO
@@ -279,7 +279,7 @@ gh pr merge PR --repo REPO --squash --auto
 7. Request the lenses, as [Lenses](#lenses) says.
 
 Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
-`kind` is `work`, `fix`, `base-merge` or `takeover`.
+`kind` is `work`, `fix`, `base-merge`, `merge-down` or `takeover`.
 
 ## Lenses
 
@@ -338,17 +338,48 @@ Check your PR at most every 10 minutes, with the state query.
   check again later.
 - **Waiting** for checks or lenses: sleep.
 
+## Shallow stacks
+
+A task that may start stacked, as [Find the ready issues](#find-the-ready-issues)
+says, builds on its blocker's open PR, the lower PR. GitHub links the two
+in a native stack, under the rules in [Native stacks](#native-stacks).
+
+1. **Claim.** Make the lease commit on the lower PR's head commit instead
+   of `BASE`, then create `task/<n>` as usual. Open the draft PR with the
+   lower PR's branch as its base, and say `Stacked on #LOWER` in the body.
+   Link it to the lower PR, as [Native stacks](#native-stacks) step 1
+   says. Log
+   `{"event":"stack","issue":N,"on_pr":LOWER,"lower_head":"SHA","stack":S}`.
+2. **Work** as usual. The lenses review only this PR's diff against its
+   base. Mark it ready, but don't turn on auto-merge while its base is the
+   lower branch: no ruleset guards that branch, so auto-merge would land
+   the PR there at once, without the ruleset's checks.
+3. **The lower PR gets a push.** Merge the lower branch into this branch,
+   with no rebase and no force push, run the checks, push
+   (`kind: merge-down`) and run this PR's lenses again. Log
+   `{"event":"merge-down","issue":N,"lower_head":"SHA"}`.
+4. **The lower PR merges.** GitHub retargets this PR to `BASE`. Check
+   that the base is `BASE`, or set it with
+   `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE` into this
+   branch, with no force push, run the checks and push
+   (`kind: base-merge`). The push gives the head the statuses the ruleset
+   needs. Run the lenses again, turn on auto-merge as
+   [Work the task](#work-the-task) step 6 says, and check that the issue
+   closes after the merge. Log
+   `{"event":"retarget","issue":N,"pr":PR,"conflict":false}`, with
+   `conflict` true when the merge had conflicts. A state query that shows
+   your own PR into `BASE`, green and lens-passing, with no
+   `autoMergeRequest`, means this step was missed: do it now.
+5. **The lower PR fails a lens or goes red.** Stop pushing and wait for
+   its fix, then merge it down as in step 3. When it closes unmerged, add
+   `needs-human` to this task's issue and stop: a person decides.
+
 ## Native stacks
 
-A stacked PR is linked to its lower PR in a GitHub stack, so GitHub shows
-the two as one stack and retargets the upper PR when the lower one merges.
-Install the extension once with `gh extension install github/gh-stack`.
+GitHub shows a stacked PR and its lower PR as one stack. Install the
+extension once with `gh extension install github/gh-stack`.
 
-1. Branch the claim from the lower PR's head, not from `BASE`: make the
-   lease commit on that head's tree with that head as its parent. Open
-   the draft PR with the lower PR's branch as its base, and say
-   `Stacked on #LOWER` in its body.
-2. Link the two by PR number, bottom first. Always pass `--base BASE`:
+1. Link the two by PR number, bottom first. Always pass `--base BASE`:
    the command's default is the repository's default branch.
 
 ```sh
@@ -361,28 +392,16 @@ gh stack link --base BASE LOWER PR
    Don't link: add `needs-human` to the issue, post a marked comment that
    names both PRs, and stop working it. Pass PR numbers, never branch
    names: `gh stack link` pushes any branch it is given.
-3. Never commit to, push or merge the lower PR's branch. Update this
-   branch by merging into it and pushing normally: merge the lower branch
-   after the lower PR gets a push, or `origin/BASE` after the lower PR
-   merges. Never force push.
-4. Never run `gh stack rebase`, `gh stack sync`, `gh stack push`,
+2. Never commit to, push or merge the lower PR's branch. Update this
+   branch only by merging into it and pushing normally. Never force push.
+3. Never run `gh stack rebase`, `gh stack sync`, `gh stack push`,
    `gh stack submit` or `gh stack merge`. They rebase and force push, or
    land PRs without this loop's checks.
-5. Don't turn on auto-merge, and never merge, while the PR's base is not
-   `BASE`. No ruleset guards a `task/<n>` branch, so a merge there would
-   skip CI and the lenses.
-6. When the lower PR merges, check that GitHub retargeted this PR to
-   `BASE`. When it didn't, set it with
-   `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE` into
-   this branch and push, so the head gets the statuses the ruleset
-   needs, and run the lenses again. Then turn on auto-merge, as
-   [Work the task](#work-the-task) step 6 says. A state query that shows
-   your own PR into `BASE`, green and lens-passing, with no
-   `autoMergeRequest`, means this step was missed: do it now.
-7. After every link, push or retarget, read the stack with
-   `gh api "repos/REPO/stacks?pull_request=PR"` and log what it shows. When the stack holds a
-   PR other than the lower one and yours, another session linked at the
-   same time: follow step 2's `needs-human` path.
+4. Never merge a PR whose base is not `BASE`.
+5. After every link, push or retarget, read the stack with
+   `gh api "repos/REPO/stacks?pull_request=PR"` and log what it shows.
+   When the stack holds a PR other than the lower one and yours, another
+   session linked at the same time: follow step 1's `needs-human` path.
 
 ## Stale claims
 
@@ -416,7 +435,8 @@ another session's claim. Log each sleep with its reason:
 Append one JSON object per line to `LOG`. Give each line `t`, the time in
 ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
-pick or a sleep.
+pick or a sleep. The stack events are `stack`, `merge-down` and
+`retarget`.
 
 ## Troubleshooting
 
