@@ -126,8 +126,10 @@ An issue is ready when all of these hold:
 - No ref `task/<its number>` exists, or the issue has the `stale` label.
   A stale issue is a takeover.
 
-Read the blockers from `blockedBy`. Don't use the issue search's
-`-is:blocked` filter, which treats a closed blocker as blocking.
+Read the blockers from `blockedBy`, which the state query already
+returns. Issue search's `-is:blocked` filter works only in advanced search
+(GraphQL type `ISSUE_ADVANCED`, or REST `advanced_search=true`). Ordinary
+search ignores it and returns blocked issues too.
 
 ## Pick
 
@@ -217,7 +219,9 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    spec file named in the marker for context. Never edit a Kiro
    `tasks.md` checkbox.
 3. Make the smallest change that meets every acceptance line. Run the
-   checks AGENTS.md names that still exist in the tree.
+   checks AGENTS.md names that still exist in the tree. For npm checks,
+   run `npm ci` in the worktree or link `node_modules` from `CHECKOUT`,
+   and delete the link before removing the worktree.
 4. Commit and push: `git push origin HEAD:task/N`. Push at least every
    `STALE_HOURS / 2` hours while working, so the claim stays fresh.
 5. Mark the PR ready, then turn on auto-merge:
@@ -238,7 +242,13 @@ Run the lens-review skill (`skill/lens-review/SKILL.md`) in a fresh
 context for each lens the PR needs: a new session or a subagent that has
 not seen this work. Never review your own PR. Pass `REPO`, the PR number
 and the lens name: `design` when the PR changes `design/` or
-`.kiro/specs/`, and `code` for any other file.
+`.kiro/specs/`, and `code` for any other file. Wait for the lens to
+return its verdict before you sleep.
+
+Post every comment, review and PR body through `gh` subcommands such as
+`gh pr comment`, `gh issue comment`, `gh pr review` and `gh pr create`
+with `--body` or `--body-file`. Kiro Crew's safety policy refuses
+`gh api ... -F body=@FILE`.
 
 The lens posts a COMMENT review. GitHub Actions turns it into the required
 `lens/<name>` status on that head. A new push needs new lens passes, since

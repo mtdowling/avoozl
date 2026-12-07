@@ -12,13 +12,15 @@ A lens reviews work it did not write. Run this skill in a fresh session or
 subagent, never in the session that wrote the PR.
 
 ```sh
-gh pr view 42 --repo mtdowling/avoozl --json headRefOid,baseRefName,files,body
+gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,files,body
 ```
 
-Inputs: `REPO`, the PR number `PR` and the lens, `design` or `code`. Pick
-`design` when the PR changes a design doc under `design/` or a Kiro spec
-under `.kiro/specs/`, and `code` for any other file. A PR that changes
-both gets both lenses, in two separate runs.
+Inputs: `REPO`, the PR number `PR` and the lens, `design` or `code`. Read
+`HEAD` (`headRefOid`), `HEAD_BRANCH` (`headRefName`) and `BASE`
+(`baseRefName`) from that command. Pick `design` when the PR changes a
+design doc under `design/` or a Kiro spec under `.kiro/specs/`, and `code`
+for any other file. A PR that changes both gets both lenses, in two
+separate runs.
 
 A lens never posts a `lens/*` status. It posts one COMMENT review that
 ends with a marker. The `Minimal` workflow
@@ -27,12 +29,15 @@ ends with a marker. The `Minimal` workflow
 
 ## Steps
 
-1. Read the PR's head SHA as `HEAD`. Review that commit only. Check out a
-   private worktree at it, outside every other session's worktree:
+1. Review `HEAD` only. Check out a private worktree at it, outside every
+   other session's worktree:
    `git fetch origin HEAD_BRANCH && git worktree add --detach /tmp/lens-PR HEAD`.
+   To run checks there, run `npm ci`, or link `node_modules` from a
+   checkout that has it.
 2. Read what the PR must meet. For `code`, that is the task issue named in
-   the body marker `<!-- task-issue: N -->`: its acceptance list and any
-   unmarked comments on it. For `design`, it is the rules below.
+   the body marker `<!-- task-issue: N -->`: its acceptance list and each
+   comment on it without the `<!-- minimal-agent -->` marker, which is a
+   person steering the task. For `design`, it is the rules below.
 3. Review, as the lens section below says.
 4. Write the review body to a file. Start with one line per acceptance
    line or rule, `1. pass` or `2. fail: <the case>`. List each real
@@ -46,18 +51,22 @@ ends with a marker. The `Minimal` workflow
 
    The verdict is `pass` with no real finding and `fail` with one or
    more. The head is the full 40-character SHA you reviewed.
-5. Post it as a COMMENT review on that commit:
+5. Read the PR's head again. When it is still `HEAD`, post the body as a
+   COMMENT review at once:
 
 ```sh
-gh api repos/REPO/pulls/PR/reviews -f event=COMMENT -f commit_id=HEAD \
-  -F body=@review.md --jq .html_url
+gh pr review PR --repo REPO --comment --body-file review.md
 ```
 
-6. Remove your worktree with `git worktree remove /tmp/lens-PR`.
-7. Return the review URL and the verdict to the caller.
-
-When the head moved while you reviewed, post nothing and review the new
-head. A review of an old head never counts.
+   `gh pr review` posts on the PR's current head, so the second read is
+   the guard. When the head moved, post nothing and review the new head.
+   The workflow ignores a review whose commit isn't the marker's head.
+   Don't post with `gh api ... -F body=@FILE`: Kiro Crew's safety policy
+   refuses that shape.
+6. Delete any `node_modules` link you made, then remove the worktree with
+   `git worktree remove /tmp/lens-PR`.
+7. Return the review URL and the verdict to the caller. Read the URL with
+   `gh api "repos/REPO/pulls/PR/reviews?per_page=100" --jq '.[-1].html_url'`.
 
 ## Run on a local spec file
 
@@ -129,8 +138,11 @@ when you can't find a real one.
   task deletes have no remaining importer, doc link or workflow step.
 
 Read the code the change touches, not only the diff. Run the checks the
-repository's AGENTS.md names that still exist. Write a throwaway test
-outside the checkout when it settles a doubt.
+`Test Avoozl` workflow (`.github/workflows/test.yml`) runs, on this
+machine's OS. Write a throwaway test outside the checkout when it settles
+a doubt. For a PR that changes only docs or skills, check that every link
+resolves, every command and path it names exists or works as written,
+and every rule agrees with the files it describes.
 
 A real finding is one of these, each with evidence:
 
