@@ -62,6 +62,10 @@ export const syncBoards = (p: Projects, state: Journal, secret: boolean) =>
 const projectsError = (e: unknown) =>
   e instanceof GitHubHttpError ||
   (e instanceof Error && e.message.startsWith("GraphQL: "));
+/** GitHub's answer for a board that was deleted or can't be seen. */
+const boardGone = (e: unknown) =>
+  e instanceof Error &&
+  e.message.startsWith("GraphQL: Could not resolve to a ProjectV2");
 /**
  * PJ1.5, PJ2.5, PJ2.6: on a writing pass, keeps the epic's boards safe and
  * gives the epic its own board.
@@ -120,10 +124,22 @@ export function epicBoard(
           `GitHub refused to read the board ${url}: ${(e as Error).message}`,
         );
       }
-    // PJ2.5: a copy whose visibility write failed gets it again.
-    if (state.epicBoard && state.epicBoardUnset) {
-      const b = readBoard(hub, state.epicBoard);
-      if (b && b.public !== !secret) setVisibility(b.id);
+    // PJ2.5: a copy whose visibility write failed gets it again, unless the
+    // policy names the epic's board instead.
+    if (!p.epics[state.epic] && state.epicBoard && state.epicBoardUnset) {
+      let b;
+      try {
+        b = readBoard(hub, state.epicBoard);
+      } catch (e) {
+        if (!boardGone(e)) throw e;
+        b = null;
+      }
+      if (!b) {
+        // A deleted copy is forgotten, so it fails no later pass.
+        actions.push(`Forgot the deleted board ${state.epicBoard}`);
+        delete state.epicBoard;
+        delete state.epicBoardUnset;
+      } else if (b.public !== !secret) setVisibility(b.id);
       else delete state.epicBoardUnset;
       return result();
     }
