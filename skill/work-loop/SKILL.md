@@ -420,7 +420,7 @@ in a native stack, under the rules in [Native stacks](#native-stacks).
    GitHub's, not yours, and it keeps the history linear. Check that the
    base is `BASE`, or set it with
    `gh pr edit PR --repo REPO --base BASE`. Reset your local branch to the
-   new head with `git fetch origin task/N` and then
+   new head with `git fetch origin task/N BASE` and then
    `git checkout -B task-N origin/task/N`. When the new head
    doesn't contain `origin/BASE`, merge `origin/BASE` in, run the checks
    and push (`kind: base-merge`). Run the lenses again on the new head and
