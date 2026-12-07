@@ -580,6 +580,24 @@ export function integrate(
       }
       pull = { ...pull, incorporated: true, contained: true };
     }
+    // SI6.1, SI6.2: a merged final PR verifies as a task PR's landing does,
+    // before any judgment of its open head, from the first task's claim
+    // start. A shadow's merge keeps SI3's check above.
+    if (!followed && pull.merged && pull.commit) {
+      const verdict =
+        pull.head === head
+          ? verifyLanding(hub, dest, first.start, pull, p.runner)
+          : {
+              reason: `The final PR merged head ${short(pull.head)}, and the frozen head is ${short(head)}.`,
+            };
+      if (!verdict.proof) {
+        row.wait = verdict.wait ? "checks" : "conflict";
+        if (verdict.wait) row.owner = "CI";
+        row.next = verdict.reason!;
+        continue;
+      }
+      pull = verdict.proof;
+    }
     const moved = pull.head !== head && !landedShadow;
     if (moved || !eligible(pull)) {
       if (moved || pull.failed.length || pull.changes) row.wait = "conflict";
