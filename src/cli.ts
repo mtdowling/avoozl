@@ -26,6 +26,8 @@ import { plannedSpecIssues } from "./spec-issues.ts";
 import { answer } from "./answer.ts";
 import { askYes, gateSetup, isTerminal } from "./gate-setup.ts";
 import { projectsSetup, recordedBoards, storedRows } from "./projects-setup.ts";
+import { namedJump } from "./named-jump.ts";
+import { readFolders } from "./spec/folders.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -63,10 +65,11 @@ const flags = {
   require: { type: "boolean" },
   yes: { type: "boolean" },
   create: { type: "string" },
+  unblocks: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
-function argumentsOf(argv: string[]) {
+function argumentsOf(argv: string[], command?: string) {
   const args = parseArgs({
     args: argv,
     options: flags,
@@ -87,7 +90,8 @@ function argumentsOf(argv: string[]) {
     (args.values.mine ||
       args.values.land ||
       args.values.only ||
-      args.values.destination) &&
+      // MQ11.5: `queue jump --destination` names a destination key.
+      (args.values.destination && command !== "queue")) &&
     !args.values.session
   )
     throw Error("Task pickup filters require a local session.");
@@ -555,6 +559,35 @@ const commands = [
     },
   },
   {
+    command: "queue",
+    help: "queue jump OWNER/REPO#PR [--destination KEY] [--unblocks TASK] [--repo OWNER/REPO] [--root PATH] [--json]",
+    run: (a: Args) => {
+      // MQ11.5: the driver names one PR that is no task's PR.
+      const m =
+        a.positionals[0] === "jump" && a.positionals.length === 2
+          ? /^([\w.-]+\/[\w.-]+)#([1-9]\d*)$/.exec(a.positionals[1])
+          : null;
+      if (!m) throw Error("Name one PR: queue jump OWNER/REPO#NUMBER.");
+      const r = remote(a),
+        task = a.values.unblocks;
+      return namedJump({
+        hub: r.hub,
+        policy: r.p,
+        repository: repository(m[1]),
+        number: +m[2],
+        destination: a.values.destination,
+        unblocks:
+          task === undefined
+            ? undefined
+            : {
+                task,
+                folders: readFolders(r.root),
+                state: (epic) => new Ledger(r.hub, r.repo, epic).read().state,
+              },
+      });
+    },
+  },
+  {
     command: "monitor",
     help: "monitor SPEC [--repo OWNER/REPO] [--json]",
     run: (a: Args) => monitor(nameOf(a), remote(a)),
@@ -627,7 +660,9 @@ async function main(argv = process.argv.slice(2)) {
     }
     if (!entry && !["help", "--help", "-h", undefined].includes(word))
       throw Error(`Unknown command ${word}.`);
-    const args = argumentsOf(rest);
+    const args = argumentsOf(rest, entry?.command);
+    if (args.values.unblocks !== undefined && entry?.command !== "queue")
+      throw Error("Use --unblocks with queue jump.");
     if (
       (args.values.issue ||
         args.values.pr ||

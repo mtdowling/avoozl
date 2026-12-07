@@ -273,6 +273,21 @@ export class GitHubApi {
       }
     });
   }
+  private pastLimit = false;
+  /**
+   * MQ13.3: runs `f`, sending its calls even while a rate limit this
+   * machine recorded is in force, for the one add back of a PR a failed
+   * jump took out of its queue. GitHub's own answer still counts.
+   */
+  despiteLimit<T>(f: () => T): T {
+    const was = this.pastLimit;
+    this.pastLimit = true;
+    try {
+      return f();
+    } finally {
+      this.pastLimit = was;
+    }
+  }
   /** Reads `endpoint` from GitHub now, even in a snapshot. */
   fresh<T>(endpoint: string): T {
     const memo = this.memo;
@@ -304,7 +319,9 @@ export class GitHubApi {
       method === "GET" && body === undefined
         ? `GET ${this.login()} ${endpoint}`
         : undefined;
-    const previousDelay = this.pollCache.checkLimit(Date.now());
+    const previousDelay = this.pastLimit
+      ? 0
+      : this.pollCache.checkLimit(Date.now());
     const entry = key
       ? this.pollCache.read<{ etag: string; value: unknown }>(key)
       : undefined;
