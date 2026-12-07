@@ -46,6 +46,12 @@ function readEpic(name: string, t: Tracker, updates: boolean): Epic {
   };
 }
 
+/** MQ19.4: each named epic's build samples, from one state read each. */
+export const epicSamples = (
+  names: string[],
+  t: Pick<Tracker, "hub" | "repo">,
+) => names.map((n) => new Ledger(t.hub, t.repo, n).read().state.capSamples);
+
 interface Job {
   name: string;
   root: string;

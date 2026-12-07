@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Evaluation, type Epic } from "../src/gate.ts";
 import { runPass } from "../src/pass.ts";
+import { lowestMeasured, type Samples } from "../src/queue-cap.ts";
 import { policy } from "../src/policy.ts";
 import { settings, slug } from "./epic-fixtures.ts";
 import { gate, green, other } from "./gate-fixtures.ts";
@@ -175,4 +176,95 @@ test("MQ19.4, §D15: the gate holds a PR under the cap another epic's state meas
   // With no epic measuring, the build limit holds and the PR enters.
   const alone = new Evaluation(base).verdict(11)!;
   assert.equal(alone.state, "success");
+});
+
+const key = `${slug}:main`;
+// 3 fresh samples on main whose capacity is `building` over 2.
+const fresh = (building: number) => ({
+  [key]: [1, 2, 3].map((i) => ({
+    at: new Date().toISOString(),
+    commit: `q${i}`,
+    building,
+    cap: 2,
+    runnerWait: 10,
+    execution: 10,
+  })),
+});
+// A gate whose `epics` filters by `wanted` as the CLI's does: design's
+// epic has its open PR #11, and "finished" has no open PR but holds
+// `samples`. `all` gives the gate every merged epic's samples.
+function filtered(
+  c: ReturnType<typeof held>["c"],
+  samples: Samples,
+  all = true,
+) {
+  const base = gate(c),
+    [b] = base.epics(() => true),
+    finished: Epic = structuredClone(b);
+  finished.report.rows = [];
+  finished.report.queueCaps = [];
+  finished.state.capSamples = samples;
+  const merged = [
+    { name: "mapping", specs: ["mapping"], epic: b },
+    { name: "finished", specs: ["finished"], epic: finished },
+  ];
+  return new Evaluation({
+    ...base,
+    epics: (wanted) =>
+      merged.filter((x) => wanted(x.name, x.specs)).map((x) => x.epic),
+    ...(all
+      ? { samples: () => merged.map((x) => x.epic.state.capSamples) }
+      : {}),
+  });
+}
+
+test("MQ19.4, §D15: the gate takes the cap an epic with no open PR measured, though it loads only epics with one", () => {
+  const { c } = held(1, "auto", { max_entries_to_build: 5 });
+  const v = filtered(c, fresh(2)).verdict(11)!;
+  assert.equal(v.state, "pending");
+  assert.match(
+    v.reason,
+    /: 1 of 1 entries, cap measured by another epic, too few builds here, 1st in line\./,
+  );
+  // The loaded epics alone miss that epic's samples.
+  assert.equal(filtered(c, fresh(2), false).verdict(11)!.state, "success");
+});
+
+test("MQ18.4, MQ19.4: another epic's measured cap replaces only a cap that fell back on the build limit", () => {
+  // queueCap 3: the measured cap of 1 doesn't apply, and the PR enters.
+  const fixed = held(1, 3, { max_entries_to_build: 5 });
+  assert.equal(filtered(fixed.c, fresh(2)).verdict(11)!.state, "success");
+  // No epic measured: the build limit of 1 holds a full queue.
+  const limit = held(1, "auto", { max_entries_to_build: 1 });
+  const v = filtered(limit.c, {}).verdict(11)!;
+  assert.equal(v.state, "pending");
+  assert.match(v.reason, /cap is the build limit, too few builds measured/);
+});
+
+test("MQ19.4: lowestMeasured gives each base the lowest cap any state measured, reading each base's rule once", () => {
+  const reads: string[] = [];
+  const hub = {
+    queueRule: (repo: string, base: string) => (
+      reads.push(`${repo}:${base}`),
+      {
+        merge_method: "SQUASH",
+        grouping_strategy: "ALLGREEN",
+        max_entries_to_build: 5,
+      }
+    ),
+  };
+  const now = new Date().toISOString();
+  assert.deepEqual(
+    [
+      ...lowestMeasured(
+        [fresh(2), undefined, fresh(4), { "other/repo:main": fresh(2)[key] }],
+        settings,
+        hub,
+        now,
+      ),
+    ],
+    [[key, 1]],
+  );
+  // A base no destination names has no rule to read.
+  assert.deepEqual(reads, [`${slug}:main`]);
 });

@@ -21,7 +21,8 @@ import { specName } from "./spec/folders.ts";
 import { reportLens, reviewText } from "./review.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Evaluation, pilotReport, statusFields, type Gate } from "./gate.ts";
-import { readEpics } from "./gate-epics.ts";
+import { epicSamples, readEpics } from "./gate-epics.ts";
+import { lowestMeasured } from "./queue-cap.ts";
 import { plannedSpecIssues } from "./spec-issues.ts";
 import { answer } from "./answer.ts";
 import { askYes, gateSetup, isTerminal } from "./gate-setup.ts";
@@ -236,6 +237,7 @@ function gateOf(a: Args, r: Remote): Gate {
         s,
         !!a.values["plan-updates"],
       ),
+    samples: () => epicSamples(mergedEpics(s.root, s.repo, s.p, s.hub), s),
   };
 }
 /** Whether `root` is a full, not shallow, clone of `repo`. */
@@ -367,8 +369,14 @@ const commands = [
         if (!r.p.unattended) return [];
         const epics = mergedEpics(r.root, r.repo, r.p, r.hub);
         const results = [];
-        // MQ19.4: each epic falls back on the caps the earlier ones measured.
-        const measured = new Map<string, number>();
+        // MQ19.4: each epic falls back on the lowest cap any merged epic's
+        // samples measured, as the gate does.
+        const measured = lowestMeasured(
+          epicSamples(epics, r),
+          r.p,
+          r.hub,
+          new Date().toISOString(),
+        );
         for (const name of epics) {
           try {
             results.push(pass(a, true, name, r, false, measured));

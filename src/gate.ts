@@ -6,7 +6,13 @@ import type { GitHub, QueuedCommit } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
 import type { Destination, Policy } from "./policy.ts";
 import type { Journal } from "./state.ts";
-import { admit, capOf, heldText, measured } from "./queue-cap.ts";
+import {
+  admit,
+  capOf,
+  heldText,
+  lowestMeasured,
+  type Samples,
+} from "./queue-cap.ts";
 
 /** GP1.1: the one commit status context the gate posts. */
 export const GATE = "avoozl/gate";
@@ -48,6 +54,12 @@ export interface Gate {
    * root and its specs, read once a run.
    */
   epics: (wanted: (name: string, specs: string[]) => boolean) => Epic[];
+  /**
+   * MQ19.4: every merged epic's build samples, read once a run, so an epic
+   * with no open PR still gives its measured cap. Without it, the gate
+   * reads the samples of the epics it loaded.
+   */
+  samples?: () => (Samples | undefined)[];
   /** Where a status links, such as the workflow run. */
   link?: string;
 }
@@ -298,10 +310,10 @@ export class Evaluation {
     const loads = epics.flatMap((e) =>
       (e.report.queueCaps ?? []).filter((l) => l.base === at.base),
     );
-    // MQ19.4, §D15: the gate holds every epic's state, so a pass that knew
-    // of no measured cap takes the lowest one any epic state measured, as
-    // the runner's pass would. A row with a place comes from a pass that
-    // gave its base's load.
+    // MQ19.4, §D15: a pass in the gate knew of no other epic's cap, so a
+    // load that fell back on the build limit takes the lowest cap any
+    // merged epic's samples measured, as the runner's pass does. A row with
+    // a place comes from a pass that gave its base's load.
     const other = this.measuredCap(epics, at.base, pull.base.ref),
       load = loads
         .map((l) =>
@@ -356,17 +368,20 @@ export class Evaluation {
         )
       : false;
   }
+  private lowest?: Map<string, number>;
   /** MQ19.4: the lowest cap 3 or more samples on any epic state measured. */
   private measuredCap(epics: Epic[], key: string, base: string) {
-    const rule = this.g.hub.queueRule(this.dest, base),
-      now = new Date().toISOString(),
-      caps = epics.flatMap((e) => {
-        const m = rule && measured(e.state.capSamples?.[key] ?? [], rule, now);
-        return m ? [m.cap] : [];
-      });
-    return caps.length && rule
-      ? capOf("auto", rule, [], now, Math.min(...caps))
-      : undefined;
+    const { hub, policy } = this.g,
+      now = new Date().toISOString();
+    this.lowest ??= lowestMeasured(
+      [...(this.g.samples?.() ?? []), ...epics.map((e) => e.state.capSamples)],
+      policy,
+      hub,
+      now,
+    );
+    const cap = this.lowest.get(key),
+      rule = cap === undefined ? undefined : hub.queueRule(this.dest, base);
+    return rule && capOf("auto", rule, [], now, cap);
   }
   // GP2.6: a destination's checks alone decide a spec, progress or other PR.
   private checksOnly(v: Verdict, d: Destination) {

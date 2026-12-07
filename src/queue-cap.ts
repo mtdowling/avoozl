@@ -1,4 +1,5 @@
-import type { QueueRule } from "./github.ts";
+import type { GitHub, QueueRule } from "./github.ts";
+import type { Policy } from "./policy.ts";
 
 /** MQ18.1: a destination's `queueCap`. */
 export type CapSetting = "auto" | "off" | number;
@@ -83,6 +84,36 @@ export function capOf(
     source: "cap is the build limit, too few builds measured",
     unmeasured: true,
   };
+}
+/** MQ19.1: an epic state's samples, by lowercase `<repository>:<base>`. */
+export type Samples = Record<string, BuildSample[]>;
+/**
+ * MQ19.4: by base, the lowest cap any of `states` measured from 3 or more
+ * samples, each under the queue rule of the destination it names. The
+ * runner and the gate each read every merged epic's samples this way, so
+ * both give a pass the same fallback.
+ */
+export function lowestMeasured(
+  states: (Samples | undefined)[],
+  policy: Pick<Policy, "repositories">,
+  hub: Pick<GitHub, "queueRule">,
+  now: string,
+) {
+  const out = new Map<string, number>(),
+    rules = new Map<string, Partial<QueueRule> | undefined>();
+  for (const samples of states)
+    for (const [key, list] of Object.entries(samples ?? {})) {
+      if (!rules.has(key)) {
+        const d = Object.values(policy.repositories).find(
+          (x) => `${x.repository}:${x.base}`.toLowerCase() === key,
+        );
+        rules.set(key, d && hub.queueRule(d.repository, d.base));
+      }
+      const rule = rules.get(key),
+        cap = rule && measured(list, rule, now)?.cap;
+      if (cap !== undefined) out.set(key, Math.min(cap, out.get(key) ?? cap));
+    }
+  return out;
 }
 /**
  * MQ21.2: a PR's place in line: `base-red`, then `ci-speed`, then more

@@ -5,6 +5,7 @@ import {
   type JobRead,
   type QueuedCommit,
 } from "../src/github.ts";
+import { epicSamples } from "../src/gate-epics.ts";
 import { runPass } from "../src/pass.ts";
 import {
   capOf,
@@ -348,4 +349,12 @@ test("MQ19.1: a refused job read on a queued commit, and a slow check on a PR he
   assert.equal(designRow(r).phase.kind, "checks");
   assert.equal(designRow(r).delay?.[0].minutes?.execution, 20);
   assert.deepEqual(head.samples(), []);
+});
+
+test("MQ19.4: epicSamples reads each named epic's samples from its state", () => {
+  const { hub, build, samples } = slow();
+  build("q1", 7);
+  assert.deepEqual(epicSamples(["mapping"], { hub, repo: slug }), [
+    { [key]: samples() },
+  ]);
 });
