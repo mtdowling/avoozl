@@ -73,6 +73,7 @@ import {
   type Jump,
 } from "./queue-jump.ts";
 import { isCiSpeed } from "./spec/order.ts";
+import { listedTasks, pickMembers } from "./task-sets.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -94,6 +95,7 @@ import {
   type Ledger,
   type Phase,
   type Repair,
+  type SetMember,
   type Snapshot,
   type TaskState,
   attemptId,
@@ -731,6 +733,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
     return parts.length ? parts.join("\n\n") : undefined;
   }
   let claims = 0;
+  // MT3.2: the leads whose members this pass claimed. Their `claiming` mark
+  // waits for a later pass, whose claim ref list holds a lost answer's ref.
+  const claimedSets = new Set<string>();
   // PJ3: the PR each task's row read, so its board item shows a draft.
   // SK2, SK8.2: a dependent decides whether it stacks from these reads, with
   // no read of its prerequisites' PRs.
@@ -854,9 +859,24 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }[]
     >(),
     ready = new Map<string, Set<number>>();
+  // MT3.4, MT3.5: the lead whose set task `id` is a member of: its state
+  // names the lead and the lead's claim generation, and the lead's state
+  // lists it. A pass reads the claim refs themselves under IS5.4.
+  const leadOf = (id: string) => {
+    const a = state.tasks[id]?.attempt?.assignment,
+      lead = a?.lead ? state.tasks[a.lead] : undefined;
+    return lead?.attempt &&
+      lead.members?.includes(id) &&
+      generationOf(lead.attempt.assignment) === a!.leadGeneration
+      ? a!.lead
+      : undefined;
+  };
   for (const t of deliveryOrder) {
     const rec = (state.tasks[t.id] ??= {});
     state.tasks[t.id] = rec;
+    // MT3.8: a prerequisite in a member's own set is no wait.
+    const lead = leadOf(t.id),
+      inSet = lead ? [lead, ...state.tasks[lead].members!] : [];
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
       observed: PullFact | null = null,
@@ -868,7 +888,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
       issue = specIssues.get(t.spec),
-      waits = t.requires.filter((id) => !done.has(id)),
+      waits = t.requires.filter((id) => !done.has(id) && !inSet.includes(id)),
       // A recovered landing must follow every prerequisite's landing.
       after = (p: { merged: string | null }) =>
         !!p.merged &&
@@ -906,9 +926,26 @@ function advance(c: Context, write: boolean, report: Report): Report {
     const runnerDetail = () => (runnerReply(), detail);
     // PH3.1, PH3.6, §D5: the copy of `a` a request sends or a pass returns,
     // with the hook text its events select, rebuilt on each pass.
+    // MT4.1: a lead's copy also lists its members, rebuilt from the plan.
     const entry = (a: Assignment, start: boolean, round?: Repair) => {
-      const text = prompt(t, start, round?.sources);
-      return text === undefined ? a : { ...a, prompt: text };
+      const text = prompt(t, start, round?.sources),
+        members = (rec.members ?? [])
+          .filter((id) => byId.has(id) && leadOf(id) === t.id)
+          .map(
+            (id): SetMember => ({
+              task: id,
+              title: byId.get(id)!.title,
+              acceptance: byId.get(id)!.acceptance,
+              generation: generationOf(state.tasks[id].attempt!.assignment),
+            }),
+          );
+      return text === undefined && !members.length
+        ? a
+        : {
+            ...a,
+            ...(members.length ? { members } : {}),
+            ...(text === undefined ? {} : { prompt: text }),
+          };
     };
     // CS5.1: each waiting steer as a `comment` source on the head the pass read.
     const steering = (head: string): RepairSource[] =>
@@ -1469,6 +1506,150 @@ function advance(c: Context, write: boolean, report: Report): Report {
         throw Error(
           "The spec revision or pause status changed during the pass. Reconcile the latest facts.",
         );
+    }
+    // MT3.7, §D2: a member's passive attempt on the lead `a`'s branch,
+    // start and attempt ID, at its own generation and claim commit.
+    function memberAttempt(
+      a: Assignment,
+      m: Leaf,
+      generation: number,
+      sha: string,
+      text?: string,
+    ): Attempt {
+      const lead = attempt!;
+      return {
+        assignment: {
+          epic: plan.name,
+          task: m.id,
+          title: m.title,
+          acceptance: m.acceptance,
+          commentRule,
+          spec: m.spec,
+          tracking: repo,
+          approval: c.approvals[m.spec]!,
+          authorities: Object.fromEntries(
+            authority(m.spec).map((n) => [n, c.approvals[n]!]),
+          ),
+          prerequisites: m.requires.flatMap((id) => done.get(id) ?? []),
+          destination: target(policy, m.id, m.repo),
+          branch: a.branch,
+          generation,
+          start: a.start,
+          attempt: a.attempt,
+          specIssue: specIssues.get(m.spec)?.number ?? a.specIssue,
+          lead: t.id,
+          leadGeneration: a.generation,
+        },
+        ...(lead.session ? { session: lead.session } : {}),
+        ...(lead.actor ? { actor: lead.actor } : {}),
+        host: lead.host,
+        claimSha: sha,
+        ...(text ? { text } : {}),
+      };
+    }
+    // MT3.1-MT3.4, §D2: claims each member after the lead `a` in list
+    // order. Each claim record names the lead's branch, start, ID and
+    // generation with the member's own text digest. A member another
+    // attempt holds ends the set before it (MT3.2), and so does any other
+    // failed create: one fresh read of its ref decides whether the create
+    // made it. Each counts toward `maxClaims`, and the set that reaches it
+    // still finishes (MT3.3). The lead's `claiming` mark, saved with its
+    // claim, stays when a pass stops part way, so the next pass records
+    // the members it claimed (`recoverMembers`).
+    function claimMembers(a: Assignment) {
+      const free = (m: Leaf) => {
+          const r = state.tasks[m.id],
+            gone = r?.released?.generation ?? 0,
+            at = r?.attempt,
+            kept =
+              at && !(storedGeneration(at) && gone >= storedGeneration(at));
+          return (
+            !r?.finished &&
+            !kept &&
+            !r?.stopped &&
+            !refs.of(m.spec, m.id).some((l) => l.generation > gone) &&
+            (!c.only || c.only.includes(m.id))
+          );
+        },
+        members: string[] = [];
+      let unsure = false;
+      claimedSets.add(t.id);
+      for (const m of pickMembers(plan, policy, t, free)) {
+        const r = (state.tasks[m.id] ??= {}),
+          generation = refs.current(m.spec, m.id, r).next;
+        let sha: string | undefined, text: string | undefined;
+        try {
+          const won = refs.claim(m.spec, {
+            task: m.id,
+            generation,
+            ...(c.session ? { session: c.session } : {}),
+            attempt: a.attempt,
+            start: a.start,
+            text: taskText(m),
+            login: c.login,
+            branch: a.branch,
+            lead: t.id,
+            leadGeneration: a.generation,
+            at: now,
+          });
+          if ("holder" in won) break;
+          ({ sha, text } = won.claim);
+        } catch (e) {
+          // A rate limit stops the pass, and the mark keeps the set.
+          if (e instanceof RateLimited) throw e;
+          try {
+            sha = refs.confirm(m.spec, m.id, generation, a.attempt);
+            text = taskText(m);
+          } catch {
+            // The ref may hold this claim, so the mark stays for the next pass.
+            unsure = true;
+          }
+          report.actions.push(
+            `Ended ${t.id}'s set ${sha ? "after" : "before"} ${m.id}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          if (sha) {
+            r.attempt = memberAttempt(a, m, generation, sha, text);
+            members.push(m.id);
+            claims++;
+          }
+          break;
+        }
+        r.attempt = memberAttempt(a, m, generation, sha!, text);
+        members.push(m.id);
+        claims++;
+        report.actions.push(`Claimed ${m.id} with ${t.id}`);
+      }
+      if (members.length) rec.members = members;
+      else delete rec.members;
+      if (!unsure) delete rec.claiming;
+      flush();
+    }
+    // MT3.2, MT3.5: a pass that stopped or couldn't read a lost answer's ref while it claimed `a`'s members
+    // left the `claiming` mark. Each next sibling whose live claim ref
+    // names the lead and its generation is a member, in list order, and
+    // the first one that doesn't ends the set.
+    function recoverMembers(a: Assignment) {
+      const members = [...(rec.members ?? [])];
+      for (let last = members.at(-1) ?? t.id; ; ) {
+        const m = byId.get(plan.next[last]);
+        if (!m) break;
+        const gone = state.tasks[m.id]?.released?.generation ?? 0,
+          live = refs.of(m.spec, m.id).find((l) => l.generation > gone),
+          r = live && refs.record(live.sha);
+        if (!r || r.lead !== t.id || r.leadGeneration !== a.generation) break;
+        (state.tasks[m.id] ??= {}).attempt = memberAttempt(
+          a,
+          m,
+          live.generation,
+          live.sha,
+          r.text,
+        );
+        members.push((last = m.id));
+        report.actions.push(`Recorded ${m.id} in ${t.id}'s set`);
+      }
+      if (members.length) rec.members = members;
+      delete rec.claiming;
+      flush();
     }
     try {
       if (t.linked) {
@@ -2360,6 +2541,39 @@ function advance(c: Context, write: boolean, report: Report): Report {
         claims++;
         flush();
       }
+      // MT3.7, §D2: a member's attempt is passive. It follows the lead's
+      // attempt ID, and its row, PR and phase come from the lead's row. No
+      // request, repair, review or merge starts from it (MT4.2).
+      const setLead = leadOf(t.id);
+      if (setLead) {
+        const la = state.tasks[setLead].attempt!.assignment,
+          a = attempt.assignment;
+        if (
+          canWrite &&
+          (a.attempt !== la.attempt ||
+            a.branch !== la.branch ||
+            a.start !== la.start)
+        ) {
+          Object.assign(a, {
+            attempt: la.attempt,
+            branch: la.branch,
+            start: la.start,
+          });
+          flush();
+        }
+        const own = report.rows.find((r) => r.task === setLead),
+          read = rowReads.get(setLead);
+        observed = read?.pull ?? null;
+        pullUrl = own?.pullUrl;
+        checks = own?.checks;
+        row(
+          own?.phase.kind ?? "running",
+          own?.phase.owner ?? driver,
+          `In ${setLead}'s set. ${own?.phase.next ?? ""}`.trim(),
+          own?.phase.head,
+        );
+        continue;
+      }
       // IS6.6: the author owns the repairs and base updates of an adopted PR.
       const adopted = attempt.host === "adopted";
       const holder =
@@ -2449,12 +2663,20 @@ function advance(c: Context, write: boolean, report: Report): Report {
           delete rec.held;
           delete rec.revised;
         }
+        // MT3.2: saved with the claim, so a pass that stops while it claims
+        // the members leaves the set for the next pass to record.
+        if (!adopted) rec.claiming = now;
         flush();
         report.actions.push(
           adopted
             ? `Adopted PR #${attempt.published!.number} for ${t.id}`
             : `Claimed ${t.id}`,
         );
+        // MT1, MT3.1-MT3.3, §D2: the lead's claim takes the next leaves of
+        // its list as members, each with its own claim ref in list order.
+        // shortcut: an adopted PR's author built it for one task, so it
+        // leads no set; let adoption take members if authors ask for it.
+        if (!adopted) claimMembers(a);
         // SK6.5: a stacked PR moves to its new base once, after its hold,
         // and its own commits are rebased onto it below.
         if (moved && moved.base !== into.base) {
@@ -2479,6 +2701,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
+      if (rec.claiming && canWrite && !claimedSets.has(t.id)) recoverMembers(a);
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
@@ -2684,6 +2907,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       pullUrl = pull?.url;
       observed = pull;
+      // MT5.4, MT5.5, MT10.3: the set's listed tasks come from the body the
+      // open PR read returned, at no call. A writing pass records when it
+      // first read a changed list.
+      if (rec.members && pull?.open) {
+        const set = [t.id, ...rec.members],
+          listed = listedTasks(pull.body, set);
+        if (canWrite && listed.join() !== (rec.listing ?? set).join()) {
+          rec.listed = now;
+          rec.listing = listed;
+          flush();
+        }
+      }
       // SK3.4: a writing pass links the stacked PR above the top PR, once per
       // PR, reading membership from the PR reads this pass made.
       const stacked = into !== dest,

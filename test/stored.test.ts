@@ -22,6 +22,7 @@ const destination: Required<Destination> = {
   reviewRounds: 5,
   queueJump: "off",
   queueJumpUnblocks: 4,
+  tasksPerPull: 3,
   checkSources: {
     "test (ubuntu-latest)": { app: 15368 },
     "ci/status": { creator: "avoozl-gate[bot]" },
