@@ -250,6 +250,24 @@ test("BU8.1, BU8.3: only the first behind PR in landing order is updated, and th
   assert.equal(fixtures.merged, null);
 });
 
+test("UL1.5: in driver mode the behind PR that ranks first is updated, and the other is queued naming it", () => {
+  const { c, updates } = line();
+  // fixtures (#13) joined the line earlier than generate (#12).
+  runPass(c, true);
+  updates.length = 0;
+  const snap = c.ledger.read(),
+    state = structuredClone(snap.state);
+  delete state.tasks.generate.attempt!.updates;
+  state.tasks.generate.attempt!.lineAt = now;
+  state.tasks.fixtures.attempt!.lineAt = "2026-01-01T11:00:00.000Z";
+  c.ledger.save(snap, state, "base");
+  const r = runPass(c, true);
+  assert.deepEqual(updates, [13]);
+  const generate = r.rows.find((x) => x.task === "generate")!;
+  assert.equal(generate.phase.kind, "queued");
+  assert.match(generate.phase.next, /Waiting for .*\/pull\/13 to land/);
+});
+
 test("BU8.2: the next behind PR is updated once the one ahead drops out", () => {
   const { c, updates, generate } = line();
   runPass(c, true);
