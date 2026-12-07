@@ -35,9 +35,15 @@ export interface Destination {
    * means `defaultQueueJumpUnblocks`.
    */
   queueJumpUnblocks?: number;
+  /**
+   * MT2.1: the most tasks one PR lands, the lead included. Omitted means
+   * `defaultTasksPerPull`, and 1 turns sets off for the task (MT2.2).
+   */
+  tasksPerPull?: number;
 }
 export const defaultReviewRounds = 3,
-  defaultQueueJumpUnblocks = 3;
+  defaultQueueJumpUnblocks = 3,
+  defaultTasksPerPull = 8;
 export type CheckSource = { app: number } | { creator: string };
 /** GP9.2, GP9.5: the tracker's label names for spec issues and paused specs. */
 export interface Labels {
@@ -268,6 +274,7 @@ const destinationKeys = [
   "reviewRounds",
   "queueJump",
   "queueJumpUnblocks",
+  "tasksPerPull",
   "prompts",
 ];
 const policyKeys = [
@@ -317,6 +324,8 @@ function destination(v: Record<string, unknown>): Destination {
     v.queueJumpUnblocks ?? defaultQueueJumpUnblocks,
     1,
   );
+  // MT2.3: any other value fails to load.
+  const tasksPerPull = integer(v.tasksPerPull ?? defaultTasksPerPull, 1);
   const publication = v.publication ?? "human";
   if (publication !== "human" && publication !== "auto")
     throw Error("Set publication to human or auto.");
@@ -376,6 +385,7 @@ function destination(v: Record<string, unknown>): Destination {
     ...(queueJumpUnblocks !== defaultQueueJumpUnblocks
       ? { queueJumpUnblocks }
       : {}),
+    ...(tasksPerPull !== defaultTasksPerPull ? { tasksPerPull } : {}),
   };
 }
 export function policy(input: unknown): Policy {
@@ -427,6 +437,7 @@ export function policy(input: unknown): Policy {
             "lenses",
             "landing",
             "reviewRounds",
+            "tasksPerPull",
             "prompts",
           ].includes(key)
         )

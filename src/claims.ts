@@ -40,6 +40,9 @@ export interface ClaimRecord {
    * (RC3.1), or its claim ref vanished (IS5.9).
    */
   reason?: Reason;
+  /** MT3.1: a member's lead task and the lead's claim generation. */
+  lead?: string;
+  leadGeneration?: number;
 }
 export interface Claim extends ClaimRecord {
   /** The holder: the PR author of an adopted claim, else the claimer. */
