@@ -99,9 +99,9 @@ per opted-in squash base. It shares the gate's read of open epics and
 updates the task PR that ranks first across them, by the rank in
 [Update a PR behind its base](github-workflow.md#update-a-pr-behind-its-base).
 Progress PRs come last. Each PR it passes over gets the `queued` status
-naming the PR ahead. A new run checks the current PR and base again. Merge-method destinations and
-PRs published from forks keep their driver updates. Removing the alias
-returns the base to the driver.
+naming the PR ahead. A new run checks the current PR and base again.
+Merge-method destinations and PRs published from forks keep their driver
+updates. Removing the alias returns the base to the driver.
 
 ## Open spec issues
 

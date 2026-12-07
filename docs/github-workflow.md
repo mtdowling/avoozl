@@ -1032,7 +1032,9 @@ that gets the update is the one that ranks first, by the same rank a
    wait on any of its tasks.
 4. The PR that joined the line first. On a base with no merge queue, a
    writing pass records when a PR's attempt first had a `base-update` or
-   `queued` row, and the attempt keeps that time across new heads.
+   `queued` row, and the attempt keeps that time across new heads. A PR
+   with no recorded time ranks as the time of the pass, the same for
+   every epic the gate reads in one run.
 5. The lowest PR number.
 
 ```text
