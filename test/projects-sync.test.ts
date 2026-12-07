@@ -20,209 +20,9 @@ import {
   slug,
 } from "./epic-fixtures.ts";
 
-const SHARED = "https://github.com/users/alice/projects/4",
-  EPIC = "https://github.com/orgs/acme-labs/projects/12";
+import { Boards, EPIC, SHARED, fields, fixture } from "./projects-fixtures.ts";
 const spec = `https://github.com/${slug}/issues/1`,
   pr11 = `https://github.com/${slug}/pull/11`;
-
-interface Field {
-  id: string;
-  name: string;
-  dataType: string;
-  options?: { id: string; name: string }[];
-}
-/** A board with GitHub's built-in `Status` and the two text fields sync writes. */
-const fields = (): Field[] => [
-  { id: "F_title", name: "Title", dataType: "TITLE" },
-  {
-    id: "F_status",
-    name: "Status",
-    dataType: "SINGLE_SELECT",
-    // PJ3.5: names match ignoring case.
-    options: ["Todo", "In Progress", "In review", "Blocked", "Done"].map(
-      (name, i) => ({ id: `O_${i}`, name }),
-    ),
-  },
-  { id: "F_progress", name: "progress", dataType: "TEXT" },
-  { id: "F_epic", name: "Epic", dataType: "TEXT" },
-];
-interface Item {
-  id: string;
-  content: string;
-  values: Map<string, string>;
-}
-interface Call {
-  kind: "read" | "add" | "set";
-  board: string;
-  /** The URLs a read resolves, or the mutations a write sends. */
-  size: number;
-  items: string[];
-}
-/** A fake GitHub whose GraphQL endpoint holds two Projects boards. */
-class Boards extends Forge {
-  boards = new Map<
-    string,
-    { url: string; id: string; fields: Field[]; items: Map<string, Item> }
-  >();
-  calls: Call[] = [];
-  /** While set, every Projects request fails as GitHub's GraphQL errors do. */
-  fail = false;
-  /** Whether the tracker repository is private. */
-  secret = false;
-  /** The board URLs that are public. */
-  publics = new Set<string>();
-  /** The board URLs whose visibility read GitHub refuses. */
-  unreadable = new Set<string>();
-  /** The board the shared board's owner has titled after the epic, if any. */
-  titled?: string;
-  constructor() {
-    super();
-    this.board(SHARED);
-    this.board(EPIC);
-  }
-  board(url: string, f = fields()) {
-    const [, , , , owner, , number] = url.split("/");
-    this.boards.set(`${owner}/${number}`, {
-      url,
-      id: `P_${owner}_${number}`,
-      fields: f,
-      items: new Map(),
-    });
-  }
-  private byId(id: string) {
-    return [...this.boards.values()].find((b) => b.id === id)!;
-  }
-  override openIssue(...args: Parameters<Forge["openIssue"]>) {
-    const t = super.openIssue(...args);
-    t.html_url = `https://github.com/${slug}/issues/${t.number}`;
-    return t;
-  }
-  override api<T>(endpoint: string, method = "GET", input?: unknown): T {
-    if (endpoint === `repos/${slug}`)
-      return { private: this.secret, default_branch: "main" } as T;
-    if (endpoint !== "graphql") return super.api<T>(endpoint, method, input);
-    const { query, variables: v } = input as {
-      query: string;
-      variables: Record<string, never>;
-    };
-    // The epic board's own reads, which these tests don't count.
-    if (/query BoardVisibility/.test(query)) {
-      const b = this.boards.get(`${v.l0}/${v.n0}`);
-      if (!b || this.unreadable.has(b.url))
-        throw Error("GraphQL: Could not resolve to a ProjectV2.");
-      return {
-        data: {
-          b0: { projectV2: { id: b.id, public: this.publics.has(b.url) } },
-        },
-      } as T;
-    }
-    if (/query EpicBoard/.test(query))
-      return {
-        data: {
-          repositoryOwner: this.titled && {
-            id: "U_alice",
-            projectV2: { id: "P_alice_4" },
-            projectsV2: {
-              nodes: [{ url: this.titled, title: "mapping", public: false }],
-            },
-          },
-        },
-      } as T;
-    const inputs = Object.entries(v).filter(([k]) => /^m\d+$/.test(k)) as [
-      string,
-      Record<string, string & Record<string, string>>,
-    ][];
-    if (query.startsWith("query")) {
-      const b = this.boards.get(`${v.login}/${v.number}`),
-        urls = Object.entries(v).filter(([k]) => /^u\d+$/.test(k));
-      this.calls.push({
-        kind: "read",
-        board: b?.url ?? `${v.login}/${v.number}`,
-        size: urls.length,
-        items: [],
-      });
-      if (this.fail) throw Error("GraphQL: Something went wrong.");
-      return {
-        data: {
-          owner: {
-            projectV2: b ? { id: b.id, fields: { nodes: b.fields } } : null,
-          },
-          // A URL GitHub can't resolve, such as a deleted PR, reads as null.
-          ...Object.fromEntries(
-            urls.map(([k, url]) => [
-              `c${k.slice(1)}`,
-              (url as string).includes("gone") ? null : { id: `N:${url}` },
-            ]),
-          ),
-        },
-      } as T;
-    }
-    const add = query.includes("addProjectV2ItemById"),
-      b = this.byId(inputs[0][1].projectId);
-    this.calls.push({
-      kind: add ? "add" : "set",
-      board: b.url,
-      size: inputs.length,
-      items: inputs.map(([, m]) => m.itemId ?? m.contentId),
-    });
-    if (this.fail) throw Error("GraphQL: Something went wrong.");
-    assert.ok(inputs.length <= 20, "at most 20 mutations a request");
-    const data: Record<string, unknown> = {};
-    for (const [k, m] of inputs) {
-      if (add) {
-        const id = `I:${b.id}:${m.contentId}`;
-        if (!b.items.has(id))
-          b.items.set(id, {
-            id,
-            content: m.contentId.slice(2),
-            values: new Map(),
-          });
-        data[k] = { item: { id } };
-        continue;
-      }
-      assert.ok(query.includes("updateProjectV2ItemFieldValue"), query);
-      const item = b.items.get(m.itemId)!,
-        f = b.fields.find((f) => f.id === m.fieldId)!;
-      item.values.set(
-        f.name,
-        m.value.singleSelectOptionId
-          ? f.options!.find((o) => o.id === m.value.singleSelectOptionId)!.name
-          : m.value.text,
-      );
-      data[k] = { projectV2Item: { id: item.id } };
-    }
-    return { data } as T;
-  }
-  /** What `board` shows for the issue or PR at `url`, by field name. */
-  shown(board: string, url: string) {
-    const b = [...this.boards.values()].find((b) => b.url === board)!,
-      item = [...b.items.values()].find((i) => i.content === url);
-    return item && Object.fromEntries(item.values);
-  }
-  /** The calls of one pass, as `kind size` lines with the board's number. */
-  pass(c: Context, write = true) {
-    this.calls = [];
-    const report = runPass(c, write);
-    return {
-      report,
-      calls: this.calls.map(
-        (x) => `${x.kind} ${x.board.split("/").at(-1)} ${x.size}`,
-      ),
-    };
-  }
-}
-function fixture(epics: Record<string, string> = {}) {
-  const { c } = setup(),
-    hub = new Boards();
-  c.hub = hub;
-  c.ledger = new Ledger(hub, slug, "mapping");
-  c.policy = policy({
-    ...settings,
-    tasks: {},
-    projects: { board: SHARED, epics, epicBoards: false },
-  });
-  return { c, hub };
-}
 const open = (over = {}) =>
   pull("design", { missing: ["test"], url: pr11, ...over });
 const landed = () =>
@@ -234,15 +34,22 @@ const landed = () =>
     missing: [],
   });
 
-test("a task PR's Status follows its row", () => {
+test("a task row's Status follows its row kind", () => {
   const cases: [string, string | undefined][] = [
+    ["ready", "Todo"],
+    ["prerequisites", "Todo"],
+    ["approval", "Todo"],
+    ["manual", "Todo"],
+    ["claim", "In progress"],
     ["running", "In progress"],
     ["dispatch", "In progress"],
+    ["dispatch-unknown", "In progress"],
     ["repair", "In progress"],
     ["stacked", "In progress"],
     ["checks", "In review"],
     ["base-update", "In review"],
     ["queued", "In review"],
+    ["merge-queue", "In review"],
     ["landing", "In review"],
     ["review", "In review"],
     ["human-review", "In review"],
@@ -250,13 +57,22 @@ test("a task PR's Status follows its row", () => {
     ["conflict", "Blocked"],
     ["configuration", "Blocked"],
     ["held", "Blocked"],
-    ["ready", undefined],
+    ["human-host", "Blocked"],
+    ["repair-failed", "Blocked"],
+    ["review-cap", "Blocked"],
+    ["policy", "Blocked"],
+    ["paused", "Blocked"],
+    // PJ3.1: a kind the clause doesn't name gets no Status.
+    ["queue-full", undefined],
+    ["done", undefined],
   ];
   for (const [kind, status] of cases)
     assert.equal(taskStatus(kind, false, false), status, kind);
   assert.equal(taskStatus("checks", true, false), "Blocked");
-  assert.equal(taskStatus("checks", false, true), "Done");
+  assert.equal(taskStatus("conflict", false, true), "Done");
   assert.equal(taskStatus("checks", false, false, true), "In progress");
+  assert.equal(taskStatus("ready", false, false, true), "In progress");
+  // A draft PR in a conflict row is Blocked.
   assert.equal(taskStatus("conflict", false, false, true), "Blocked");
 });
 
@@ -264,7 +80,12 @@ test("a first claim adds the spec issue as Todo, then moves it to In progress", 
   const { c, hub } = fixture();
   // No task is claimed while the pass advances only the manual release.
   c.only = ["release"];
-  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 3"]);
+  assert.deepEqual(hub.pass(c).calls, [
+    "read 4 1",
+    "prs 4 0",
+    "add 4 1",
+    "set 4 3",
+  ]);
   assert.deepEqual(hub.shown(SHARED, spec), {
     Status: "Todo",
     progress: "0/4",
@@ -284,108 +105,27 @@ test("a first claim adds the spec issue as Todo, then moves it to In progress", 
   assert.equal(hub.shown(SHARED, spec)?.Status, "In Progress");
   // PJ4.4: a second pass with the same rows makes no Projects call.
   assert.deepEqual(hub.pass(c).calls, []);
-  // An unchanged item on a board whose other item changes gets no write.
+  // PJ12.1, PJ9.3: a task PR goes on no board, and the shared board gets
+  // no task row.
   hub.pulls.set(branch("design"), open({ draft: true }));
-  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 2"]);
+  assert.deepEqual(hub.pass(c).calls, []);
+  assert.equal(hub.shown(SHARED, pr11), undefined);
+  assert.ok([...hub.of(SHARED).items.values()].every((i) => !i.draft));
 });
 
-test("a task PR is added, moves to In review, then Done as its spec's Progress advances", () => {
+test("a landing advances the spec issue's Progress", () => {
   const { c, hub } = fixture();
   hub.pass(c);
-  hub.pulls.set(branch("design"), open({ draft: true }));
-  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 2"]);
-  assert.deepEqual(hub.shown(SHARED, pr11), {
-    Status: "In Progress",
-    Epic: "mapping",
-  });
-  assert.deepEqual(c.ledger.read().state.tasks.design.projects, {
-    pull: pr11,
-    boards: {
-      [SHARED]: {
-        item: `I:P_alice_4:N:${pr11}`,
-        values: { Status: "In progress", Epic: "mapping" },
-      },
-    },
-  });
-  // The worker marks it ready, and its checks run: one write.
-  hub.pulls.set(branch("design"), open());
-  const checks = hub.pass(c);
-  assert.equal(checks.report.rows[0].phase.kind, "checks");
-  assert.deepEqual(checks.calls, ["read 4 0", "set 4 1"]);
-  assert.equal(hub.shown(SHARED, pr11)?.Status, "In review");
-  assert.deepEqual(hub.pass(c).calls, []);
   hub.pulls.set(branch("design"), landed());
   const land = hub.pass(c);
   assert.equal(land.report.rows[0].phase.kind, "done");
-  assert.deepEqual(land.calls, ["read 4 0", "set 4 2"]);
-  assert.equal(hub.shown(SHARED, pr11)?.Status, "Done");
+  assert.deepEqual(land.calls, ["read 4 0", "set 4 1"]);
   assert.deepEqual(hub.shown(SHARED, spec), {
     Status: "In Progress",
     progress: "1/4",
     Epic: "mapping",
   });
   assert.deepEqual(hub.pass(c).calls, []);
-});
-
-test("a rebuilt task PR's old item gets no write", () => {
-  const { c, hub } = fixture(),
-    pr12 = `https://github.com/${slug}/pull/12`;
-  hub.pass(c);
-  hub.pulls.set(branch("design"), open());
-  hub.pass(c);
-  const old = `I:P_alice_4:N:${pr11}`;
-  assert.equal(hub.shown(SHARED, pr11)?.Status, "In review");
-  // The claim branch's PR closed, and its rebuild on a -2 branch opened.
-  hub.pulls.set(branch("design"), open({ open: false }));
-  hub.pulls.set(
-    `${branch("design")}-2`,
-    open({ number: 12, url: pr12, head: "rebuilt" }),
-  );
-  const rebuilt = hub.pass(c);
-  assert.equal(rebuilt.report.rows[0].pullUrl, pr12);
-  assert.deepEqual(rebuilt.calls, ["read 4 1", "add 4 1", "set 4 2"]);
-  // The rebuild closes unmerged, so the row falls back to #11. Neither
-  // PR's item gets a write, and #12 stays the task's stored PR.
-  hub.pulls.set(
-    `${branch("design")}-2`,
-    open({ number: 12, url: pr12, head: "rebuilt", open: false }),
-  );
-  const closed = hub.pass(c);
-  assert.equal(closed.report.rows[0].phase.kind, "conflict");
-  assert.equal(closed.report.rows[0].pullUrl, pr11);
-  assert.deepEqual(closed.calls, []);
-  assert.equal(hub.shown(SHARED, pr11)?.Status, "In review");
-  assert.equal(c.ledger.read().state.tasks.design.projects?.pull, pr12);
-  // A second rebuild opens and closes. #11 still gets no write.
-  const pr13 = `https://github.com/${slug}/pull/13`,
-    third = (over = {}) =>
-      open({ number: 13, url: pr13, head: "rebuilt-3", ...over });
-  hub.pulls.set(`${branch("design")}-3`, third());
-  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 2"]);
-  hub.pulls.set(`${branch("design")}-3`, third({ open: false }));
-  assert.equal(hub.pass(c).calls.length, 0);
-  assert.ok(hub.calls.every((x) => !x.items.includes(old)));
-  assert.deepEqual(c.ledger.read().state.tasks.design.projects?.replaced, [
-    pr11,
-    pr12,
-  ]);
-  // The last rebuild merges, and only its item shows Done.
-  hub.pulls.set(
-    `${branch("design")}-3`,
-    third({
-      merged: atMinute(0),
-      contained: true,
-      commit: "m",
-      open: false,
-      missing: [],
-    }),
-  );
-  assert.deepEqual(hub.pass(c).calls, ["read 4 0", "set 4 2"]);
-  assert.equal(hub.shown(SHARED, pr13)?.Status, "Done");
-  assert.equal(hub.shown(SHARED, pr12)?.Status, "In review");
-  assert.equal(hub.shown(SHARED, pr11)?.Status, "In review");
-  assert.ok(hub.calls.every((x) => !x.items.includes(old)));
-  assert.equal(c.ledger.read().state.tasks.design.projects?.pull, pr13);
 });
 
 test("a released claim leaves its spec issue In progress", () => {
@@ -417,18 +157,17 @@ test("a released claim leaves its spec issue In progress", () => {
 test("an item on the board and its epic's board gets the same values on both", () => {
   const { c, hub } = fixture({ mapping: EPIC });
   hub.pass(c);
-  hub.pulls.set(branch("design"), open());
+  hub.pulls.set(branch("design"), landed());
   assert.deepEqual(hub.pass(c).calls, [
-    "read 4 1",
-    "add 4 1",
-    "set 4 2",
-    "read 12 1",
-    "add 12 1",
-    "set 12 2",
+    "read 4 0",
+    "set 4 1",
+    "read 12 0",
+    // §D10: the spec's Progress and the task rows' changes, in one request.
+    "clear+edit+set 12 8",
   ]);
-  for (const url of [spec, pr11])
-    assert.deepEqual(hub.shown(SHARED, url), hub.shown(EPIC, url));
-  assert.equal(hub.shown(EPIC, pr11)?.Epic, "mapping");
+  assert.deepEqual(hub.shown(SHARED, spec), hub.shown(EPIC, spec));
+  assert.equal(hub.shown(EPIC, spec)?.progress, "1/4");
+  assert.equal(hub.shown(EPIC, pr11), undefined);
 });
 
 test("a board that lacks a field or option gets the other values and a warning", () => {
@@ -447,7 +186,7 @@ test("a board that lacks a field or option gets the other values and a warning",
   c.only = ["release"];
   const first = hub.pass(c);
   // Only the spec issue's item is added: it has no value the board holds.
-  assert.deepEqual(first.calls, ["read 4 1", "add 4 1"]);
+  assert.deepEqual(first.calls, ["read 4 1", "prs 4 0", "add 4 1"]);
   assert.deepEqual(first.report.warnings, [
     {
       kind: "projects",
@@ -488,14 +227,14 @@ test("a read for another change writes the values a fixed board gained", () => {
   );
   hub.pass(c);
   hub.boards.get("alice/4")!.fields = fields();
-  // A new PR, within the hour, reads the board and writes the spec's Epic.
-  hub.pulls.set(branch("design"), open());
+  // A landing, within the hour, reads the board and writes the spec's Epic.
+  hub.pulls.set(branch("design"), landed());
   const fixed = hub.pass(c);
-  assert.deepEqual(fixed.calls, ["read 4 1", "add 4 1", "set 4 3"]);
+  assert.deepEqual(fixed.calls, ["read 4 0", "set 4 2"]);
   assert.deepEqual(fixed.report.warnings, []);
   assert.deepEqual(hub.shown(SHARED, spec), {
     Status: "In Progress",
-    progress: "0/4",
+    progress: "1/4",
     Epic: "mapping",
   });
 });
@@ -506,8 +245,11 @@ test("PJ1.5: a private tracker writes no item to a public board, only to one tha
   hub.publics.add(SHARED);
   c.only = ["release"];
   const first = hub.pass(c);
-  // Only the private epics board gets the spec issue.
-  assert.deepEqual(first.calls, ["read 12 1", "add 12 1", "set 12 3"]);
+  // Only the private epics board gets the spec issue and the task rows.
+  assert.ok(first.calls.every((x) => x.split(" ")[1] === "12"));
+  assert.ok(first.calls.includes("add 12 1"));
+  assert.ok(first.calls.includes("draft 12 4"));
+  assert.equal(hub.shown(EPIC, spec)?.Status, "Todo");
   assert.equal(hub.shown(SHARED, spec), undefined);
   assert.match(
     first.report.waits.find((w) => w.task === "projects board")!.phase.next,
@@ -515,7 +257,12 @@ test("PJ1.5: a private tracker writes no item to a public board, only to one tha
   );
   // Once the shared board is private, it gets the item too.
   hub.publics.delete(SHARED);
-  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 3"]);
+  assert.deepEqual(hub.pass(c).calls, [
+    "read 4 1",
+    "prs 4 0",
+    "add 4 1",
+    "set 4 3",
+  ]);
   assert.equal(hub.shown(SHARED, spec)?.Status, "Todo");
 });
 
@@ -524,7 +271,12 @@ test("PJ1.5: a private tracker writes no item to a board whose visibility it cou
   hub.secret = true;
   hub.unreadable.add(EPIC);
   c.only = ["release"];
-  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 3"]);
+  assert.deepEqual(hub.pass(c).calls, [
+    "read 4 1",
+    "prs 4 0",
+    "add 4 1",
+    "set 4 3",
+  ]);
   assert.equal(hub.shown(EPIC, spec), undefined);
 });
 
@@ -630,9 +382,7 @@ test("a bug in Avoozl stops the pass instead of resting the board", () => {
 test("a Projects error lets the landing go on, warns, and rests the board an hour", () => {
   const { c, hub } = fixture();
   hub.pass(c);
-  hub.pulls.set(branch("design"), open());
-  hub.pass(c);
-  const before = c.ledger.read().state.tasks.design.projects;
+  const before = c.ledger.read().state.specIssues.mapping.projects;
   hub.fail = true;
   hub.pulls.set(branch("design"), landed());
   const failed = hub.pass(c);
@@ -644,7 +394,7 @@ test("a Projects error lets the landing go on, warns, and rests the board an hou
     detail: `Projects sync with ${SHARED} failed: GraphQL: Something went wrong. Avoozl kept its stored values and retries after ${atMinute(60)}.`,
   };
   assert.deepEqual(failed.report.warnings, [warning]);
-  assert.deepEqual(c.ledger.read().state.tasks.design.projects, before);
+  assert.deepEqual(c.ledger.read().state.specIssues.mapping.projects, before);
   hub.fail = false;
   c.now = atMinute(59);
   const resting = hub.pass(c);
@@ -659,16 +409,16 @@ test("a Projects error lets the landing go on, warns, and rests the board an hou
   assert.deepEqual(hub.pass(c, false).report.warnings, resting.report.warnings);
   c.now = atMinute(60);
   const retried = hub.pass(c);
-  assert.deepEqual(retried.calls, ["read 4 0", "set 4 2"]);
+  assert.deepEqual(retried.calls, ["read 4 0", "set 4 1"]);
   assert.deepEqual(retried.report.warnings, []);
   assert.deepEqual(c.ledger.read().state.boards, {
-    [SHARED]: { checked: atMinute(60) },
+    [SHARED]: { checked: atMinute(60), swept: atMinute(0) },
   });
-  assert.equal(hub.shown(SHARED, pr11)?.Status, "Done");
+  assert.equal(hub.shown(SHARED, spec)?.progress, "1/4");
 });
 
 test("a read-only pass, a paused pass and a paused spec make no Projects call", () => {
-  const { c, hub } = fixture();
+  const { c, hub } = fixture({ mapping: EPIC });
   hub.pass(c);
   hub.pulls.set(branch("design"), open());
   assert.deepEqual(hub.pass(c, false).calls, []);
@@ -678,28 +428,21 @@ test("a read-only pass, a paused pass and a paused spec make no Projects call", 
   const paused = c.ledger.read();
   c.ledger.save(paused, { ...paused.state, paused: false }, "base");
   hub.tickets[0].labels.push({ name: hub.labels.paused });
-  // A paused spec's issue and PR stay off even a board new to them.
-  const shared = c.policy;
-  c.policy = policy({
-    ...settings,
-    tasks: {},
-    projects: { board: SHARED, epics: { mapping: EPIC }, epicBoards: false },
-  });
   assert.deepEqual(hub.pass(c).calls, []);
-  c.policy = shared;
-  assert.equal(hub.shown(SHARED, pr11), undefined);
+  assert.equal(hub.row(EPIC, "design")?.values.get("PR"), undefined);
   hub.tickets[0].labels = hub.tickets[0].labels.filter(
     (l) => l.name !== hub.labels.paused,
   );
-  assert.deepEqual(hub.pass(c).calls, ["read 4 1", "add 4 1", "set 4 2"]);
+  // Unpaused, the row gets its PR.
+  assert.deepEqual(hub.pass(c).calls, ["read 12 0", "edit+set 12 3"]);
+  assert.equal(hub.row(EPIC, "design")?.values.get("PR"), pr11);
 });
 
-test("a paused spec's landed task PR stays off a board new to it", () => {
+test("a paused spec's items and rows stay off a board new to it", () => {
   const { c, hub } = fixture();
   hub.pass(c);
   hub.pulls.set(branch("design"), landed());
   hub.pass(c);
-  assert.equal(hub.shown(SHARED, pr11)?.Status, "Done");
   hub.tickets[0].labels.push({ name: hub.labels.paused });
   c.policy = policy({
     ...settings,
@@ -707,7 +450,7 @@ test("a paused spec's landed task PR stays off a board new to it", () => {
     projects: { board: SHARED, epics: { mapping: EPIC }, epicBoards: false },
   });
   assert.deepEqual(hub.pass(c).calls, []);
-  assert.equal(hub.shown(EPIC, pr11), undefined);
+  assert.equal(hub.of(EPIC).items.size, 0);
 });
 
 test("a spec issue closed as completed shows Done in the pass that closes it", () => {
