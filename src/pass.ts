@@ -270,6 +270,16 @@ const reviewRounds = (at: Attempt) =>
   Object.values(at.repairs ?? {}).filter(
     (r) => r.sent !== false && !!r.sources?.some(reviewSource),
   ).length;
+/**
+ * IS5.6, MT6.6: the time before which a lens status judged other text or
+ * another list of a set's tasks: the later of a `revised` claim and the
+ * set's `listed` time. Zero when neither is set.
+ */
+const lensSince = (rec: TaskState) =>
+  Math.max(
+    0,
+    ...[rec.revisedAt, rec.listed].flatMap((t) => (t ? [Date.parse(t)] : [])),
+  );
 /** CS6.1: an attempt's last round that carries a steer. */
 const lastSteer = (at?: Attempt) =>
   Object.values(at?.repairs ?? {})
@@ -711,6 +721,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     review: "repair.review",
     conflict: "repair.conflict",
     comment: "repair.steer",
+    // MT8.1: a `members` round selects the steer hook.
+    members: "repair.steer",
   };
   function prompt(t: Leaf, start: boolean, sources: RepairSource[] = []) {
     const chosen = new Set<PromptEvent>(sources.map((s) => events[s.kind]));
@@ -927,18 +939,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // PH3.1, PH3.6, §D5: the copy of `a` a request sends or a pass returns,
     // with the hook text its events select, rebuilt on each pass.
     // MT4.1: a lead's copy also lists its members, rebuilt from the plan.
+    const inLead = () =>
+      (rec.members ?? []).filter((id) => byId.has(id) && leadOf(id) === t.id);
     const entry = (a: Assignment, start: boolean, round?: Repair) => {
       const text = prompt(t, start, round?.sources),
-        members = (rec.members ?? [])
-          .filter((id) => byId.has(id) && leadOf(id) === t.id)
-          .map(
-            (id): SetMember => ({
-              task: id,
-              title: byId.get(id)!.title,
-              acceptance: byId.get(id)!.acceptance,
-              generation: generationOf(state.tasks[id].attempt!.assignment),
-            }),
-          );
+        members = inLead().map(
+          (id): SetMember => ({
+            task: id,
+            title: byId.get(id)!.title,
+            acceptance: byId.get(id)!.acceptance,
+            generation: generationOf(state.tasks[id].attempt!.assignment),
+          }),
+        );
       return text === undefined && !members.length
         ? a
         : {
@@ -3413,11 +3425,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // CS7.2: a stop posted on the task's own PR holds it from here.
         if (halt(pull.head)) continue;
         // IS5.6, RL2.5: a lens verdict posted before a `revised` claim judged
-        // the old text, so that lens runs again for the new text.
-        const revisedAt = rec.revisedAt;
-        if (revisedAt) {
+        // the old text, so that lens runs again for the new text. MT6.6,
+        // §D4: one posted before a set's `listed` time judged another list
+        // of tasks, even on the same head.
+        const judged = lensSince(rec);
+        if (judged) {
           const stale = Object.entries(pull.lensAt ?? {}).flatMap(([n, t]) =>
-            Date.parse(t) < Date.parse(revisedAt) ? [n] : [],
+            Date.parse(t) < judged ? [n] : [],
           );
           if (stale.length)
             Object.assign(pull, {
@@ -3475,7 +3489,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 ),
               ].join(". ") || "Changes requested"
             : "";
-          const finding = [reported, ...steers.map(steerLine)]
+          let finding = [reported, ...steers.map(steerLine)]
             .filter(Boolean)
             .join(". ");
           if (steers.length) feedback = [...(feedback ?? []), ...steers];
@@ -3517,6 +3531,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
           // round, accepts the lens verdict, or splits or drops the work.
           const cap = dest.reviewRounds ?? defaultReviewRounds,
             used = reviewRounds(attempt);
+          // MT6.5, §D4: at a set's cap, the first member a steer names, with
+          // each member after it, drops in one `members` round. The round
+          // carries the review findings, so it counts as a review round.
+          const members = inLead(),
+            cut = members.findIndex((id) => state.tasks[id].steers?.length),
+            drop = cut < 0 ? undefined : state.tasks[members[cut]].steers![0];
+          let dropFrom: string | undefined;
           if (
             !old &&
             !steers.length &&
@@ -3526,13 +3547,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
               actionable.length ||
               (pull.changes && !reviews.length))
           ) {
-            row(
-              "review-cap",
-              driver,
-              `${reported}. ${pull.url} used ${used} of ${cap} review rounds, so no round goes to its worker. Rule on it: post \`/avoozl steer ${t.id}\` on the PR for one more round, accept a lens verdict with \`avoozl review ${t.id} --lens ID --head ${pull.head} --verdict accept --body FILE\`, or split the rest into a spec task or drop it.`,
-              pull.head,
-            );
-            continue;
+            if (!drop) {
+              const dropRule = members.length
+                ? ` To drop a member and the members after it, post \`/avoozl steer MEMBER\` naming one of ${members.map((id) => `\`${id}\``).join(", ")}.`
+                : "";
+              row(
+                "review-cap",
+                driver,
+                `${reported}. ${pull.url} used ${used} of ${cap} review rounds, so no round goes to its worker. Rule on it: post \`/avoozl steer ${t.id}\` on the PR for one more round, accept a lens verdict with \`avoozl review ${t.id} --lens ID --head ${pull.head} --verdict accept --body FILE\`, or split the rest into a spec task or drop it.${dropRule}`,
+                pull.head,
+              );
+              continue;
+            }
+            const tasks = members.slice(cut);
+            dropFrom = members[cut];
+            feedback = [
+              ...(feedback ?? []),
+              { kind: "members", ...drop, head: pull.head, tasks },
+            ];
+            finding = `${finding}. Drop ${tasks.map((id) => `\`${id}\``).join(", ")} from the set as ${drop.name} steered (${drop.url}): revert each commit for them with git revert, remove their headings from the PR body, and finish the tasks before them`;
           }
           if (!chosen) {
             row("repair", holder, `${finding}. ${skip}`, pull.head);
@@ -3554,6 +3587,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             if (attempt.host === "remote") repair.sent = false;
             current = attempt.repair = (attempt.repairs ??= {})[key] = repair;
             delete rec.steers;
+            if (dropFrom) delete state.tasks[dropFrom].steers;
             flush();
             if (c.worker && attempt.host === "remote")
               sendRound(repair, pull.head, steers.length > 0);
@@ -3848,11 +3882,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 );
               // BU10: an approval carries over clean merges of the base, as
               // a status on the new head, and no review starts.
-              const revisedAt = rec.revisedAt,
-                // IS5.6: an approval of the old text doesn't carry.
+              // IS5.6, MT6.6: an approval of the old text or list doesn't carry.
+              const judged = lensSince(rec),
                 approves = (v?: LensVerdict) =>
                   v?.state === "success" &&
-                  !(revisedAt && Date.parse(v.at) < Date.parse(revisedAt)) &&
+                  !(judged && Date.parse(v.at) < judged) &&
                   !!pull.baseHead;
               const last = previous[0];
               let carry =
@@ -3911,14 +3945,30 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 }
                 continue;
               }
-              // RL2.5: a revised title or acceptance gets a fresh review.
-              const text = hash([t.title, ...t.acceptance].join("\n"));
+              // MT6.1, MT6.2, §D4: a set gets one entry, the lead's, listing
+              // the members its PR body lists in list order.
+              const members = inLead()
+                .filter((id) => !rec.listing || rec.listing.includes(id))
+                .map((id) => {
+                  const m = byId.get(id)!;
+                  return { task: id, title: m.title, acceptance: m.acceptance };
+                });
+              // RL2.5: a revised title or acceptance gets a fresh review, and
+              // MT6.2: so does a change of any task in the set or of its list.
+              const text = hash(
+                [
+                  t.title,
+                  ...t.acceptance,
+                  ...members.flatMap((m) => [m.task, m.title, ...m.acceptance]),
+                ].join("\n"),
+              );
               const review: LensReview = {
                 id: `${t.id}/${lens}/${pull.head}/${text.slice(0, 12)}`,
                 task: t.id,
                 spec: t.spec,
                 title: t.title,
                 acceptance: t.acceptance,
+                ...(members.length ? { members } : {}),
                 lens,
                 brief: brief(lens),
                 pullUrl: pull.url,

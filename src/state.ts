@@ -110,6 +110,8 @@ export interface LensReview {
   title: string;
   /** The task's acceptance lines in spec order; the reviewer rules on each. */
   acceptance: string[];
+  /** MT6.1: a set's members after the lead, in list order. */
+  members?: Omit<SetMember, "generation">[];
   lens: string;
   brief: string;
   pullUrl: string;

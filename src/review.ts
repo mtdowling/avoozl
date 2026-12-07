@@ -127,10 +127,16 @@ export function reportLens(
 }
 /** The text `advance` prints for one lens review entry (LH1.7). */
 export function reviewText(v: LensReview) {
+  // MT6.3: a set's lines carry their task IDs, so the reviewer rules on
+  // each one by task ID and number.
+  const tasks = [v, ...(v.members ?? [])],
+    id = (task: string) => (v.members?.length ? `\`${task}\` ` : "");
   return [
     `Review ${v.pullUrl} at ${v.head} with lens ${v.lens} (${v.id}).`,
-    `  ${v.spec} ${v.task}: ${v.title}`,
-    ...v.acceptance.map((line, i) => `  ${i + 1}. ${line}`),
+    ...tasks.flatMap((t) => [
+      `  ${v.spec} ${t.task}: ${t.title}`,
+      ...t.acceptance.map((line, i) => `  ${id(t.task)}${i + 1}. ${line}`),
+    ]),
     ...v.previous.map(
       (p) =>
         `  Earlier ${p.state} at ${p.head}${p.carried ? ` (carried from ${p.carried})` : ""}: ${p.reviewUrl}`,
