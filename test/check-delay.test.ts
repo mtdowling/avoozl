@@ -3,13 +3,12 @@ import assert from "node:assert/strict";
 import { diagnose, type Delay } from "../src/delay.ts";
 import { GitHubHttpError, type JobRead } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
-import { policy } from "../src/policy.ts";
 import {
   atMinute,
   branch,
   designRow,
   pull,
-  settings,
+  queuedDesign,
   setup,
   slug,
 } from "./epic-fixtures.ts";
@@ -310,25 +309,7 @@ test("a refused job read falls back to the phase's wait and the PR", () => {
 });
 
 test("a slow queue entry is diagnosed on its queued commit, not the PR head", () => {
-  const { c, hub } = setup();
-  c.policy = policy({
-    ...settings,
-    repositories: {
-      sdk: { ...settings.repositories.sdk, method: "squash", landing: "auto" },
-    },
-    tasks: {},
-  });
-  hub.strictBase = () => false;
-  hub.queues.set("main", {
-    merge_method: "SQUASH",
-    grouping_strategy: "ALLGREEN",
-  });
-  runPass(c, true);
-  const pr = pull("design", {
-    queue: { position: 1, state: "AWAITING_CHECKS" },
-  });
-  hub.pulls.set(branch("design"), pr);
-  assert.equal(designRow(runPass(c, true)).phase.kind, "merge-queue");
+  const { c, hub, pr } = queuedDesign();
   let queueReads = 0;
   hub.mergeQueue = () => {
     queueReads++;

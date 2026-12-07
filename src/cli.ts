@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { GitHub, SetupNeeded } from "./github.ts";
 import { draft, validate, type Chain, type Plan } from "./plan.ts";
-import { git, loadApproved, mergedEpics } from "./source.ts";
+import { epicsAndSamples, git, loadApproved, mergedEpics } from "./source.ts";
 import { repository } from "./policy.ts";
 import { checkoutRepo, trackerPolicy } from "./tracker.ts";
 import { introduction, setup, setupText, type SetupReport } from "./setup.ts";
@@ -135,6 +135,7 @@ function pass(
     onUpdateCandidate,
   }: Remote & Pick<Context, "onUpdateCandidate">,
   transfer = false,
+  samples?: Context["samples"],
 ) {
   const ledger = new Ledger(hub, repo, name);
   if (args.values.runner && !p.unattended)
@@ -165,6 +166,7 @@ function pass(
     session: args.values.session,
     scheduled: !!args.values.runner,
     onUpdateCandidate,
+    samples,
   };
   for (let tries = 0; ; tries++) {
     try {
@@ -234,6 +236,9 @@ function gateOf(a: Args, r: Remote): Gate {
         s,
         !!a.values["plan-updates"],
       ),
+    samples: () => [
+      ...epicsAndSamples(s.root, s.repo, s.p, s.hub).samples.values(),
+    ],
   };
 }
 /** Whether `root` is a full, not shallow, clone of `repo`. */
@@ -363,11 +368,19 @@ const commands = [
       const r = remote(a);
       if (a.values.runner && !a.positionals.length) {
         if (!r.p.unattended) return [];
-        const epics = mergedEpics(r.root, r.repo, r.p, r.hub);
+        // MQ19.4, MQ19.5: each epic falls back on the lowest cap any merged
+        // epic's samples measured, as the gate does, from the states the
+        // search for epics already read.
+        const { names: epics, samples } = epicsAndSamples(
+          r.root,
+          r.repo,
+          r.p,
+          r.hub,
+        );
         const results = [];
         for (const name of epics) {
           try {
-            results.push(pass(a, true, name, r));
+            results.push(pass(a, true, name, r, false, samples));
           } catch (error) {
             process.exitCode = 1;
             if (error instanceof RateLimited) {
