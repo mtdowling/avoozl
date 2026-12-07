@@ -6,7 +6,6 @@ import {
   type QueuedCommit,
 } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
-import { policy } from "../src/policy.ts";
 import {
   capOf,
   capacity,
@@ -17,9 +16,7 @@ import {
   atMinute,
   branch,
   designRow,
-  pull,
-  settings,
-  setup,
+  queuedDesign,
   slug,
 } from "./epic-fixtures.ts";
 
@@ -29,31 +26,7 @@ const key = `${slug}:main`;
 // queued commit's `test` job waited `wait` minutes for a runner and has run
 // since. `rule` adds to the queue rule.
 function slow(rule: Record<string, number> = {}, dest = {}) {
-  const { c, hub } = setup();
-  c.policy = policy({
-    ...settings,
-    repositories: {
-      sdk: {
-        ...settings.repositories.sdk,
-        method: "squash",
-        landing: "auto",
-        ...dest,
-      },
-    },
-    tasks: {},
-  });
-  hub.strictBase = () => false;
-  hub.queues.set("main", {
-    merge_method: "SQUASH",
-    grouping_strategy: "ALLGREEN",
-    ...rule,
-  });
-  runPass(c, true);
-  const pr = pull("design", {
-    queue: { position: 1, state: "AWAITING_CHECKS" },
-  });
-  hub.pulls.set(branch("design"), pr);
-  assert.equal(designRow(runPass(c, true)).phase.kind, "merge-queue");
+  const { c, hub, pr } = queuedDesign(dest, rule);
   let queue: QueuedCommit[] = [];
   const queueReads: string[] = [];
   hub.mergeQueue = () => {

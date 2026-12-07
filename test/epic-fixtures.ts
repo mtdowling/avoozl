@@ -766,6 +766,41 @@ export function setup(spec: SpecFolder = folder) {
   return { c, hub };
 }
 
+/**
+ * MQ3.6: design's PR #11 sits at position 1 of `main`'s squash merge
+ * queue. `dest` adds to the destination and `rule` to the queue rule.
+ */
+export function queuedDesign(
+  dest: Record<string, unknown> = {},
+  rule: Record<string, unknown> = {},
+) {
+  const { c, hub } = setup();
+  c.policy = policy({
+    ...settings,
+    repositories: {
+      sdk: {
+        ...settings.repositories.sdk,
+        method: "squash",
+        landing: "auto",
+        ...dest,
+      },
+    },
+    tasks: {},
+  });
+  hub.strictBase = () => false;
+  hub.queues.set("main", {
+    merge_method: "SQUASH",
+    grouping_strategy: "ALLGREEN",
+    ...rule,
+  });
+  runPass(c, true);
+  const pr = pull("design", {
+    queue: { position: 1, state: "AWAITING_CHECKS" },
+  });
+  hub.pulls.set(branch("design"), pr);
+  assert.equal(designRow(runPass(c, true)).phase.kind, "merge-queue");
+  return { c, hub, pr };
+}
 export function pull(id: string, over: Partial<PullFact> = {}): PullFact {
   return {
     number: 11,
