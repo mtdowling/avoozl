@@ -698,7 +698,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
       Boolean(canWrite && issue && active(issue)),
       flush,
       finals,
-      now,
     );
     return report.integrations.every((i) => i.state === "merged");
   }
@@ -5469,21 +5468,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (!publicationTask) integrated = verifyIntegration();
   // SI4: after the task rows, so a task PR about to land goes first (SI4.8).
   const issue = specIssues.get(plan.name),
-    syncing = Boolean(canWrite && issue && active(issue));
-  // SI5.4: rounds land while tasks still do.
-  if (!implementation.every((t) => done.has(t.id)))
-    report.integrations = integrate(
-      hub,
-      policy,
-      state,
-      done,
-      syncing,
-      flush,
-      finals,
-      now,
-      false,
-    );
-  const phases = new Map(report.rows.map((r) => [r.task, r.phase.kind]));
+    syncing = Boolean(canWrite && issue && active(issue)),
+    phases = new Map(report.rows.map((r) => [r.task, r.phase.kind]));
   const syncRows = syncIntegrations(
     {
       hub,

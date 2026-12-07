@@ -434,7 +434,7 @@ existing tests do.
     sync PR.
   - `docs/github-workflow.md` describes the sync branch and PR, its merge
     commit, its checks and when it waits.
-- [x] `si-final-verify` Verify a final PR through the task landing rules [SI6.1, SI6.2, SI6.3, SI6.4] (§D5, §D9)
+- [ ] `si-final-verify` Verify a final PR through the task landing rules [SI6.1, SI6.2, SI6.3, SI6.4] (§D5, §D9)
   - A final PR that a person merged on `landing: human` with a behind head
     verifies, and its receipt names the merger and `base` as unmet.
   - A final PR whose head misses a task's merge commit, or whose merged
@@ -456,7 +456,7 @@ existing tests do.
     enqueuer is the merger.
   - A full queue holds the final PR in MQ21's line after `base-red` PRs.
   - `docs/github-workflow.md` says how a final PR lands on a queue base.
-- [x] `si-rounds` Land an integration in rounds [SI5.1, SI5.2, SI5.3, SI5.4, SI5.5, SI5.6, SI5.7, SI5.8] (§D4, §D7, §D8, §D9)
+- [ ] `si-rounds` Land an integration in rounds [SI5.1, SI5.2, SI5.3, SI5.4, SI5.5, SI5.6, SI5.7, SI5.8] (§D4, §D7, §D8, §D9)
   - `integrations.pe.every` 2 parses, 0 and `2.5` fail to load, and
     `every` fails to load on a shadow or with `method` `squash` or
     `rebase`.

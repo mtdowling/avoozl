@@ -346,15 +346,6 @@ export const epicShape: Shape = {
   freeze: any("id"),
   integrated: any(evidence),
   integrationRequests: any("id"),
-  finalQueue: any({
-    head: "id",
-    at: "time",
-    uuid: "id",
-    state: "id",
-    detail: "id",
-  }),
-  rounds: any([{ n: "number", head: "id", tasks: ["id"], receipt: evidence }]),
-  syncMerges: any(["id"]),
   syncs: any({
     n: "number",
     into: "id",
