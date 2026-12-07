@@ -1,4 +1,10 @@
-import { type GitHub, GitHubHttpError, type PullFact } from "./github.ts";
+import {
+  type GitHub,
+  GitHubHttpError,
+  type PullFact,
+  type QueueRule,
+} from "./github.ts";
+import { queueMismatch } from "./branch-updates.ts";
 import { fetched, ghAuth, git } from "./github-api.ts";
 import type { Evidence, Journal } from "./state.ts";
 import { lensCheck, type Destination, type Policy } from "./policy.ts";
@@ -399,10 +405,88 @@ export interface Integration {
   /** The shadow repository and branch a shadow integration follows. */
   source?: string;
   artifact?: Evidence;
+  /** The final PR, once a pass found it. */
+  url?: string;
 }
 function refused(row: Integration, e: unknown) {
   row.wait = "configuration";
   row.next = `GitHub refused the final PR: ${(e as Error).message}`;
+}
+/**
+ * SI7: a ready final PR into a queue base enters the queue from the head the
+ * pass records for its landing decision, with no branch update and no
+ * direct merge. shortcut: always MQ3.2's request, never MQ3.1's auto-merge,
+ * since the gate covers no final PR head; arm auto-merge once it does.
+ */
+function queueFinal(
+  hub: GitHub,
+  dest: Destination,
+  rule: QueueRule,
+  pull: PullFact,
+  row: Integration,
+  s: Journal,
+  alias: string,
+  now: string,
+  { send, save }: { send: boolean; save: () => void },
+) {
+  const policy = (why: string) => {
+    row.state = "waiting";
+    row.wait = "policy";
+    row.next = why;
+  };
+  // MQ1.3, SI7.2: the queue's rule sets the method.
+  const why = queueMismatch(rule, dest);
+  if (why) return policy(why);
+  // SI7.2, §D6: whether a rebase queue lands a merge commit is unproven.
+  if (
+    rule.merge_method.toUpperCase() === "REBASE" &&
+    hub.holdsMerge(dest.repository, dest.base, pull.head)
+  )
+    return policy(
+      `The merge_queue rule on ${dest.base} has merge_method REBASE, and final PR head ${short(pull.head)} holds a merge commit. Use a MERGE queue, or land ${pull.url} by hand.`,
+    );
+  if (pull.queue) {
+    row.wait = "merge-queue";
+    row.next = `${pull.url} is at position ${pull.queue.position} of the ${dest.base} merge queue (${pull.queue.state}).`;
+    return;
+  }
+  // MQ3.5: a person's Merge when ready adds it.
+  if (dest.landing === "human" || !send) {
+    row.wait = "human-merge";
+    row.next = `Add ${pull.url} to the ${dest.base} merge queue with Merge when ready.`;
+    return;
+  }
+  row.wait = "landing";
+  const sent = s.finalQueue?.[alias];
+  // MQ3.3, MQ3.4: one request per head, whose pending result is read once.
+  if (sent?.head === pull.head) {
+    if (sent.state === "pending" && sent.uuid) {
+      const result = hub.enqueueResult(dest, pull.number, sent.uuid);
+      sent.state = result?.status ?? "expired";
+      if (result?.details.message) sent.detail = result.details.message;
+      save();
+    }
+    if (sent.state === "failed") {
+      row.wait = "human-merge";
+      row.next = `GitHub didn't add ${pull.url} to the ${dest.base} merge queue${sent.detail ? `: ${sent.detail}` : ""}. Add it with Merge when ready.`;
+      return;
+    }
+    row.next = `GitHub is adding ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue; verify the merged commit on the destination.`;
+    return;
+  }
+  // SI7.1: the head the queue may merge is the landing decision.
+  const request = ((s.finalQueue ??= {})[alias] = {
+    head: pull.head,
+    at: now,
+    state: "pending",
+  } as NonNullable<Journal["finalQueue"]>[string]);
+  save();
+  const answer = hub.enqueue(dest, pull);
+  request.state = answer.status;
+  if (answer.details.uuid) request.uuid = answer.details.uuid;
+  if (answer.details.message) request.detail = answer.details.message;
+  save();
+  row.next = `Asked GitHub to add ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue.`;
 }
 export function integrate(
   hub: GitHub,
@@ -412,6 +496,7 @@ export function integrate(
   write: boolean,
   save: () => void,
   autoLand = true,
+  now = new Date().toISOString(),
 ) {
   const entries = Object.entries(p.integrations).filter(([alias]) =>
     Object.values(s.tasks).some(
@@ -586,7 +671,14 @@ export function integrate(
     if (!followed && pull.merged && pull.commit) {
       const verdict =
         pull.head === head
-          ? verifyLanding(hub, dest, first.start, pull, p.runner)
+          ? verifyLanding(
+              hub,
+              dest,
+              first.start,
+              pull,
+              p.runner,
+              s.finalQueue?.[alias]?.head,
+            )
           : {
               reason: `The final PR merged head ${short(pull.head)}, and the frozen head is ${short(head)}.`,
             };
@@ -598,10 +690,14 @@ export function integrate(
       }
       pull = verdict.proof;
     }
-    const moved = pull.head !== head && !landedShadow;
-    if (moved || !eligible(pull)) {
+    row.url = pull.url;
+    const moved = pull.head !== head && !landedShadow,
+      // SI7.1: a queue builds the head on top of its base, so the head
+      // needn't hold it.
+      queue = hub.queueRule(dest.repository, dest.base);
+    if (moved || !eligible(queue ? { ...pull, incorporated: true } : pull)) {
       if (moved || pull.failed.length || pull.changes) row.wait = "conflict";
-      else if (!pull.incorporated) row.wait = "base-update";
+      else if (!pull.incorporated && !queue) row.wait = "base-update";
       else if (pull.missing.length) {
         row.wait = "checks";
         row.owner = "CI";
@@ -629,6 +725,13 @@ export function integrate(
       continue;
     }
     row.state = "ready";
+    if (queue) {
+      queueFinal(hub, dest, queue, pull, row, s, alias, now, {
+        send: write && autoLand,
+        save,
+      });
+      continue;
+    }
     row.next = `Merge ${pull.url} at ${head}.`;
     row.wait =
       dest.landing === "human" || !autoLand ? "human-merge" : "landing";
