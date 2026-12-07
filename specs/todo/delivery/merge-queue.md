@@ -440,6 +440,9 @@ CI runs are waste on a base that has one.
    let in whole: every PR in it gets `landing` together, or none does.
    While a stack is first in line and doesn't fit, no PR behind it MUST
    be let in, so the queue drains until it fits or is empty.
+5. A set's PR under MT9 of the multi-task-pr spec MUST take one place in
+   line, ranked by the `unblocks` count MT9.6 gives the set, and a
+   `queue-full` row on the set's lead MUST show on each member's row.
 
 ### Requirement MQ22: Keep workers working
 
@@ -1006,6 +1009,8 @@ request for the highest PR whose row and every row below it is
 it would enter. While a stack is first in line and doesn't fit, no PR
 behind it enters, so single PRs can't keep taking the room. A stack
 larger than the cap enters when the queue is empty, so it still lands.
+A set of tasks in one PR is one PR in line, ranked by the tasks the whole
+set unblocks, and its members' rows follow the lead's `queue-full` row.
 
 A held PR isn't in the queue, so a stop, a paused spec, a review-cap
 hold or a steer needs no dequeue under MQ6.1, and MQ6.2 turns its
@@ -1162,7 +1167,7 @@ time and only delay landings. `mtdowling/avoozl` lands this way.
       its design section in the same PR.
   - [ ] `mq-cap-build` Build the queue cap (**PARALLEL**)
     - [ ] `mq-cap-code` Hold and measure
-      - [ ] `mq-cap-hold` Hold PRs out of a full queue [MQ8.2, MQ18.1, MQ18.2, MQ18.3, MQ18.4, MQ19.4, MQ20.1, MQ20.2, MQ20.3, MQ20.4, MQ20.5, MQ20.6, MQ21.1, MQ21.2, MQ21.3, MQ21.4, MQ22.1] (§D7, §D9, §D14, §D16, §D17)
+      - [ ] `mq-cap-hold` Hold PRs out of a full queue [MQ8.2, MQ18.1, MQ18.2, MQ18.3, MQ18.4, MQ19.4, MQ20.1, MQ20.2, MQ20.3, MQ20.4, MQ20.5, MQ20.6, MQ21.1, MQ21.2, MQ21.3, MQ21.4, MQ21.5, MQ22.1] (§D7, §D9, §D14, §D16, §D17)
         - Each cap case in §D9 that names no sample passes over a fake
           GitHub with its expected row and calls.
         - A full queue gives `queue-full` rows naming the count, the cap,
@@ -1175,6 +1180,9 @@ time and only delay landings. `mtdowling/avoozl` lands this way.
         - Two held PRs and one free slot let in `base-red`, then
           `ci-speed`, then more waiting tasks, then the oldest; a full
           queue still lets in one `base-red` PR.
+        - A held set's PR ranks by the tasks waiting on any of its tasks,
+          not its own tasks, and a `queue-full` lead shows on each
+          member's row.
         - A lowered cap dequeues nothing, a review on a held PR goes to
           its worker with no dequeue and keeps its place, and the next
           ready task gets its assignment while the queue is full.
