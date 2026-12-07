@@ -20,6 +20,8 @@ export interface Tracker {
   p: Policy;
   /** A snapshot, so each read answers once a run. */
   hub: GitHub;
+  /** UL1.3, §D3: one time for every epic pass of a run. */
+  now?: string;
 }
 
 /** GP1.1, D1: one read-only pass over epic `name`, with the state it read. */
@@ -34,7 +36,7 @@ function readEpic(name: string, t: Tracker, updates: boolean): Epic {
       policy: p,
       ledger: new Ledger(hub, repo, name),
       login: hub.login(),
-      now: new Date().toISOString(),
+      now: t.now ?? new Date().toISOString(),
       onUpdateCandidate: updates ? (c) => found.push(c) : undefined,
     },
     false,
@@ -55,6 +57,7 @@ interface Job {
   login: string;
   answers: [string, unknown][];
   updates: boolean;
+  now: string;
 }
 type Reply = { epic: Epic; answers: [string, unknown][] } | { error: string };
 
@@ -63,7 +66,10 @@ type Reply = { epic: Epic; answers: [string, unknown][] } | { error: string };
  * from what the snapshot already holds, and blocks until all finish. A
  * pass with diagnostics fails the run.
  */
-export function readEpics(names: string[], t: Tracker, updates: boolean) {
+export function readEpics(names: string[], run: Tracker, updates: boolean) {
+  // UL1.2: an unset `lineAt` ranks as this one time in every epic, so a
+  // tie falls to the PR number, not to which epic loaded first.
+  const t = { ...run, now: run.now ?? new Date().toISOString() };
   const epics =
     names.length < 2
       ? names.map((n) => readEpic(n, t, updates))
@@ -71,7 +77,11 @@ export function readEpics(names: string[], t: Tracker, updates: boolean) {
   if (epics.some((e) => e.report.diagnostics.length)) process.exitCode = 1;
   return epics;
 }
-function inWorkers(names: string[], t: Tracker, updates: boolean) {
+function inWorkers(
+  names: string[],
+  t: Tracker & { now: string },
+  updates: boolean,
+) {
   const done = new Int32Array(new SharedArrayBuffer(4)),
     login = t.hub.login(),
     answers = t.hub.answers(),
@@ -90,6 +100,7 @@ function inWorkers(names: string[], t: Tracker, updates: boolean) {
         login,
         answers,
         updates,
+        now: t.now,
       };
     new Worker(file, {
       workerData: { gateEpic: job, done, port: port2 },
