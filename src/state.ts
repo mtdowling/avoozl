@@ -11,7 +11,7 @@ import {
   taskShape,
 } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
-import type { BoardRecord, ProjectItem } from "./projects-sync.ts";
+import type { BoardRecord, ProjectItem, TaskRow } from "./projects-sync.ts";
 export interface Evidence {
   task: string;
   repository: string;
@@ -317,6 +317,8 @@ export interface TaskState {
     /** Earlier PRs of the task, whose items no pass writes again. */
     replaced?: string[];
   };
+  /** PJ11.1: the task's draft row by board URL. */
+  rows?: Record<string, TaskRow>;
   /** MT3.4: a lead's members, in list order. */
   members?: string[];
   /** MT3.2: when a lead's claim began to claim its members, until a pass recorded them. */

@@ -294,6 +294,22 @@ const squashTitle = (p: PullFact) => `${p.title} (#${p.number})`;
 export class GitHub extends GitHubApi {
   /** GP9.2, GP9.5: the tracker policy's label names. */
   labels: Labels = defaultLabels;
+  private mutated = -Infinity;
+  /**
+   * PJ11.2: GitHub asks for a second between mutation requests, so this
+   * waits until one has passed since the last Projects mutation.
+   */
+  spaceMutation() {
+    const wait = this.mutated + 1000 - this.msNow();
+    if (wait > 0) this.pause(wait);
+    this.mutated = this.msNow();
+  }
+  msNow() {
+    return Date.now();
+  }
+  pause(ms: number) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  }
   ref(repo: string, branch: string) {
     return (
       this.optional<{ object: { sha: string } }>(

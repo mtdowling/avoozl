@@ -30,6 +30,8 @@ export interface Leaf {
   requires: string[];
   manual: boolean;
   checked: boolean;
+  /** PJ10.3: the innermost group that lists the task. */
+  group?: string;
   repo?: string;
   linked?: string;
   // The specs an authoring task writes.

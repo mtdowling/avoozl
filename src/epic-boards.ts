@@ -175,6 +175,7 @@ export function epicBoard(
       actions.push(`Recorded the board ${found.url} for ${title}`);
       return result();
     }
+    hub.spaceMutation();
     const copy = hub.api<{
       data: { copyProjectV2: { projectV2: { id: string; url: string } } };
     }>("graphql", "POST", {
@@ -197,6 +198,7 @@ export function epicBoard(
     return result();
   }
   function setVisibility(id: string) {
+    hub.spaceMutation();
     const shown = hub.api<{
       data: { updateProjectV2: { projectV2: { public: boolean } } };
     }>("graphql", "POST", {

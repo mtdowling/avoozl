@@ -300,6 +300,7 @@ export function parseSpec({
       title: item.text ?? item.title,
       manual: isManual(item.title),
       checked: item.mark === "x",
+      ...(item.parent?.id ? { group: item.parent.id } : {}),
       repo,
       ...(authors.length ? { authors } : {}),
       ...(writes.length ? { writes } : {}),
