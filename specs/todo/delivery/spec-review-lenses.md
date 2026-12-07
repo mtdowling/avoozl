@@ -4,11 +4,13 @@ category: Delivery
 coverage: required
 ---
 
-# Let lenses approve generated specs
+# Let lenses approve specs
 
-A team that trusts its lenses can let an authoring PR land on its lenses
-and checks alone. Set `specReview` to `lenses` on the destination that
-carries the specs, and Avoozl stops holding those PRs for a person.
+A team that trusts its lenses can let the PRs that change an approved
+epic's specs land on lenses and checks alone. Set `specReview` to `lenses`
+on the destination that carries the specs, and Avoozl stops holding those
+PRs for a person. With `unattended`, an epic can then run from its first
+merged spec to its last task with no one in the loop.
 
 ```json
 {
@@ -41,12 +43,22 @@ component design specs. Its PR passes `docs` and `design-adversary`, and
 start on the next pass. `widget-plan` sets `specReview` back to `human`,
 so its PR still waits for Alice to approve it.
 
+Later, a worker reports that the widget cache needs a design no spec has.
+The driver opens a spec PR, `spec/widget-cache`, that adds the
+`widget-cache` design and a task in Alice's epic that links it. Because
+`plans` is the tracker's specs destination, the pass reviews the spec PR
+with `design-adversary`, and `advance --land '*'` merges it once `docs` and
+the lens pass. A spec PR that adds a new root epic still waits for a
+person.
+
 ## Requirements
 
 Today [an authoring PR always needs a person](../../done/delivery/spec-review.md)
-(SR2.1). That keeps an agent-written spec from running unread, but a team
-that has chosen to let agents design and build without review must still
-approve every generated spec by hand.
+(SR2.1), and only a person merges a spec PR. That keeps an agent-written
+spec from running unread, but a team that has chosen to let agents design
+and build without review must still approve every generated spec and every
+revision by hand. A team that drives a throwaway epic every night to
+measure the loop can't run it at all without someone awake.
 
 ### Requirement SL1: Choose who approves generated specs
 
@@ -69,8 +81,8 @@ approve every generated spec by hand.
 3. With `specReview: "human"`, every SR2 requirement MUST hold unchanged.
 4. A change to `specReview` MUST apply from the next pass. A PR that
    already landed MUST keep its verified landing.
-5. `specReview` MUST NOT change how a spec PR or a root epic is approved,
-   or which tasks a pass may stack or join into a set.
+5. `specReview` MUST NOT change how a root epic is approved, or which
+   tasks a pass may stack or join into a set.
 
 ### Requirement SL3: Show specs approved without a person
 
@@ -84,6 +96,28 @@ approve every generated spec by hand.
    checks that passed.
 5. `avoozl status` and `avoozl setup` MUST warn once per destination or
    task that sets `specReview: "lenses"`.
+
+### Requirement SL4: Land spec revisions on lenses
+
+1. When the tracker's specs destination sets `specReview: "lenses"`, a
+   pass MUST request one review from each of that destination's lenses
+   for each open spec PR it watches that revises an approved epic, on the
+   PR's current head.
+2. A spec PR revises an approved epic when each spec it changes belongs
+   to an approved epic and each spec it adds is linked from a task the
+   same PR adds or changes in one. Any other spec PR MUST keep waiting for
+   a person, as it does today.
+3. Such a spec PR MUST land under the specs destination's `checks`,
+   `lenses` and `landing` when `avoozl validate` reports no diagnostics on
+   its head and each lens approved that head. A lens review MUST NOT count
+   toward a later head.
+4. A person's requested changes on the PR head MUST still hold it until
+   that person clears them.
+5. The merged revision MUST apply exactly as a person's merge does,
+   including reopening each task whose text changed.
+6. `reviewRounds` MUST cap a spec PR's failed lens rounds as it caps a
+   task's. At the cap the pass MUST hold the PR with a `review-cap` row
+   and request no more reviews until the driver steers or accepts.
 
 ## Design
 
@@ -117,11 +151,25 @@ one warning per destination or task with `lenses`.
 
 ### D4 What stays human
 
-A spec PR, which edits specs directly, has no authoring task, so it keeps
-its destination's reviews and the team's branch rules. A root epic still
-starts only from a merged spec. A `(**MANUAL**)` task still needs a
-person. A hold window that keeps a passing PR open before it lands is out
-of scope.
+A spec PR that adds a root epic, or a spec no approved epic links, keeps
+the team's branch rules and waits for a person. A root epic still starts
+only from a merged spec. A `(**MANUAL**)` task still needs a person. A hold
+window that keeps a passing PR open before it lands is out of scope.
+
+### D5 Spec PR reviews
+
+The spec PR loop in `src/pass.ts` already reads each watched `spec/` PR and
+the epic its paths belong to. When the specs destination sets `lenses`, it
+classifies the PR as SL4.2 says, compiling the PR head's specs with the
+same reader `validate` uses. A revision gets one review entry per lens in
+the report's `reviews`, with `task` set to `spec#NUMBER`, so drivers and
+external runners dispatch it like any lens entry, and `avoozl review
+spec#NUMBER --lens ID --head SHA` records its verdict. The entry's
+`acceptance` lists the PR's changed task lines and the `validate` result.
+Landing reuses the destination's merge path with the PR head pinned, and
+the round counter lives in the PR's `specPulls` state slot beside its base
+updates. An unattended pass then needs no person for anything but a root
+epic and a `(**MANUAL**)` task.
 
 ## Tasks
 
@@ -153,9 +201,23 @@ of scope.
       lenses and checks, and a second pass adds no comment.
     - `status` and `setup` each print one warning per destination or
       task with `lenses`.
-  - [ ] `sl-docs` Document lens-approved specs [SL1, SL2, SL3] (§D4)
-    - `docs/github-workflow.md` shows `specReview` with the example above
-      and lists what stays human.
+  - [ ] `sl-revise` Land spec revisions on lenses [SL4] (§D5)
+    - With `specReview: "lenses"` on the specs destination, a spec PR that
+      changes an approved epic's task gets one review entry per lens with
+      `task` `spec#NUMBER`, and `advance --land '*'` merges it once its
+      checks, `validate` and every lens pass on its head.
+    - A spec PR that adds a root epic, or a spec no changed task links,
+      gets no review entry and keeps waiting for a person.
+    - A lens approval on an earlier head doesn't land a later head, and a
+      person's requested changes keep the PR open.
+    - After the merge, a task whose text the PR changed reopens as it does
+      after a person's merge.
+    - A spec PR that fails its lenses `reviewRounds` times shows
+      `review-cap` and gets no further entry until a `steer` or accept.
+  - [ ] `sl-docs` Document lens-approved specs [SL1, SL2, SL3, SL4] (§D4, §D5)
+    - `docs/github-workflow.md` shows `specReview` with the example above,
+      lists what stays human and shows an unattended policy with
+      `specReview: "lenses"` that needs no person after the root epic.
     - `docs/task-format.md` says an authoring PR needs a person unless
       `specReview` is `lenses`.
     - The `avoozl-epic` skill tells the driver never to set `specReview`
