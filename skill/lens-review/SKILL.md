@@ -45,10 +45,10 @@ posted a status. The fresh context is for review quality.
 3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says.
 4. Write the review body to a file under `/tmp` whose name holds the PR
    and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
-   says the body starts with `All two-way.`, start with one line per acceptance line or
-   rule, `1. pass` or `2. fail: <the case>`. List each real
-   finding under **Findings** with its evidence. Put smaller notes under
-   **Minor**. End with the two markers on their own lines:
+   says the body starts with `All two-way.`, start with one line per
+   acceptance line or rule, `1. pass` or `2. fail: <the case>`. List each
+   real finding under **Findings** with its evidence. Put smaller notes
+   under **Minor**. End with the two markers on their own lines:
 
 ```markdown
 <!-- minimal-agent -->
@@ -62,7 +62,7 @@ posted a status. The fresh context is for review quality.
    COMMENT review at once, then read its URL:
 
 ```sh
-gh pr review PR --repo REPO --comment --body-file review.md
+gh pr review PR --repo REPO --comment --body-file /tmp/lens-PR-NAME.md
 gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("lens:NAME head:HEAD"))) | last | .html_url'
 ```
