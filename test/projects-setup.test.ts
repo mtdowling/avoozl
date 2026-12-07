@@ -11,6 +11,8 @@ import { PollCache } from "../src/poll-cache.ts";
 import {
   projectsSetup,
   recordedBoards,
+  storedRows,
+  type StoredRow,
   type ProjectsOptions,
   type ProjectsDeps,
 } from "../src/projects-setup.ts";
@@ -73,8 +75,12 @@ const ready = (over: Partial<Board> = {}): Board => ({
     },
     { id: "F_progress", databaseId: 3, name: "Progress", dataType: "TEXT" },
     { id: "F_epic", databaseId: 4, name: "Epic", dataType: "TEXT" },
+    { id: "F_task", databaseId: 5, name: "Task", dataType: "TEXT" },
+    { id: "F_group", databaseId: 6, name: "Group", dataType: "TEXT" },
+    { id: "F_waits", databaseId: 7, name: "Waits on", dataType: "TEXT" },
+    { id: "F_pr", databaseId: 8, name: "PR", dataType: "TEXT" },
   ],
-  views: ["Specs", "Task PRs"],
+  views: ["Specs", "Tasks", "Plan"],
   workflows: {
     "Item added to project": false,
     "Item closed": false,
@@ -128,6 +134,10 @@ class Fake extends GitHub {
   sdkPrivate = false;
   policy = policyOf({ board: shared });
   boards = new Map<string, Board>([["alice/4", ready()]]);
+  /** PJ11.7: the board items by ID; an ID not here reads as deleted. */
+  items = new Map<string, { isArchived: boolean }>();
+  /** The error type a deleted item's read gets. */
+  missing = "NOT_FOUND";
   created = 0;
   constructor(cache: string) {
     super(new PollCache(cache));
@@ -253,6 +263,25 @@ class Fake extends GitHub {
         },
       });
     }
+    if (query.includes("nodes(ids")) {
+      const nodes = (v.ids as string[]).map((id) =>
+          this.items.has(id) ? { id, ...this.items.get(id) } : null,
+        ),
+        gone = nodes.flatMap((n, i) => (n ? [] : [i]));
+      return [
+        200,
+        {
+          data: { nodes },
+          ...(gone.length && {
+            errors: gone.map((i) => ({
+              type: this.missing,
+              path: ["nodes", i],
+              message: `Could not resolve to a node with the global id of '${v.ids[i]}'.`,
+            })),
+          }),
+        },
+      ];
+    }
     if (query.includes("repositoryOwner(login"))
       return data({
         repositoryOwner: { id: v.login, login: v.login },
@@ -285,6 +314,8 @@ async function run(
         return true;
       },
       recorded: () => [],
+      rows: () => [],
+      drop: () => assert.fail("no stored row to drop"),
       ...d,
     },
   );
@@ -299,7 +330,7 @@ test("PJ6.1: setup reports a board's owner, visibility, items, missing fields an
   // PJ3.5: "In Progress" matches "In progress" ignoring case.
   assert.match(
     out,
-    /Missing: field Epic; Status options Todo, In review, Blocked\./,
+    /Missing: field Epic; field Task; field Group; field Waits on; field PR; Status options Todo, In review, Blocked\./,
   );
   assert.match(out, /Status syncs with issue statuses\./);
   assert.match(
@@ -352,8 +383,13 @@ test("PJ6.4, PJ6.5, PJ6.6: setup asks before each change, naming the owner, boar
   assert.deepEqual(asked, [
     `Add the Status options Todo, In review, Blocked to ${where}? [y/N] `,
     `Add the text field Epic to ${where}? [y/N] `,
+    `Add the text field Task to ${where}? [y/N] `,
+    `Add the text field Group to ${where}? [y/N] `,
+    `Add the text field Waits on to ${where}? [y/N] `,
+    `Add the text field PR to ${where}? [y/N] `,
     `Add the view Specs, a table of issues, to ${where}? [y/N] `,
-    `Add the view Task PRs, a board of PRs with Status columns grouped by Epic, to ${where}? [y/N] `,
+    `Add the view Tasks, a board of task rows with Status columns, to ${where}? [y/N] `,
+    `Add the view Plan, a table of task rows grouped by Group, to ${where}? [y/N] `,
     `Make ${where} public, as acme/tracker is? [y/N] `,
   ]);
   const b = hub.boards.get("alice/4")!;
@@ -369,19 +405,24 @@ test("PJ6.4, PJ6.5, PJ6.6: setup asks before each change, naming the owner, boar
       [undefined, "Blocked"],
     ],
   );
-  const epic = b.fields.find((f) => f.name === "Epic")!;
-  assert.equal(epic.dataType, "TEXT");
-  assert.deepEqual(b.views, ["Specs", "Task PRs"]);
-  const view = hub.sent.find(
-    (r) => (r.body as { name?: string })?.name === "Task PRs",
-  )!;
-  assert.equal(view.endpoint, "users/alice/projectsV2/4/views");
-  assert.deepEqual(view.body, {
-    name: "Task PRs",
+  for (const name of ["Epic", "Task", "Group", "Waits on", "PR"])
+    assert.equal(b.fields.find((f) => f.name === name)?.dataType, "TEXT");
+  assert.deepEqual(b.views, ["Specs", "Tasks", "Plan"]);
+  const view = (name: string) =>
+    hub.sent.find((r) => (r.body as { name?: string })?.name === name)!;
+  assert.equal(view("Tasks").endpoint, "users/alice/projectsV2/4/views");
+  // PJ13.2: Status columns, and the Group field setup just added.
+  assert.deepEqual(view("Tasks").body, {
+    name: "Tasks",
+    filter: "has:Task",
     layout: "board",
-    filter: "is:pr",
     vertical_group_by: [2],
-    group_by: [epic.databaseId],
+  });
+  assert.deepEqual(view("Plan").body, {
+    name: "Plan",
+    filter: "has:Task",
+    layout: "table",
+    group_by: [b.fields.find((f) => f.name === "Group")!.databaseId],
   });
   assert.equal(b.public, true);
   assert.equal(code, 0);
@@ -398,7 +439,7 @@ test("PJ6.6: a declined question changes nothing, and --yes skips the question",
   again.boards.set("alice/4", { ...fresh(), workflows: {} });
   const yes = await run(again, { yes: true }, { terminal: true });
   assert.deepEqual(yes.asked, []);
-  assert.equal(again.writes.length, 5);
+  assert.equal(again.writes.length, 10);
 });
 
 test("PJ6.3: --create asks, then creates the board, sets its visibility and prints the policy line", async (t) => {
@@ -520,19 +561,86 @@ test("PJ6.4: a field of the wrong type is reported, not added", async (t) => {
   assert.deepEqual(text.writes, []);
 });
 
-test("PJ6.4: the Task PRs view waits for an Epic field", async (t) => {
+test("PJ13.2: the Plan view waits for a Group field, and Tasks for Status", async (t) => {
   const hub = fake(t),
     b = hub.boards.get("alice/4")!;
-  b.fields = b.fields.filter((f) => f.name !== "Epic");
-  b.views = ["Specs"];
+  b.fields = b.fields.filter((f) => f.name !== "Group");
+  b.views = ["Specs", "Tasks"];
   const { out, code } = await run(
     hub,
     {},
-    { terminal: true, ask: async (q) => !q.includes("Epic") },
+    { terminal: true, ask: async (q) => !q.includes("Group") },
   );
-  assert.match(out, /The view Task PRs needs a Status field and a text Epic/);
+  assert.match(out, /The view Plan needs a text Group field, so setup didn't/);
   assert.deepEqual(hub.writes, []);
   assert.equal(code, 1);
+  const none = fake(t),
+    c = none.boards.get("alice/4")!;
+  c.fields = c.fields.filter((f) => f.name !== "Status");
+  c.views = ["Specs", "Plan"];
+  const again = await run(
+    none,
+    {},
+    { terminal: true, ask: async (q) => !q.includes("Status") },
+  );
+  assert.match(again.out, /The view Tasks needs a Status field, so setup/);
+  assert.deepEqual(none.writes, []);
+});
+
+test("PJ13.1: setup reports and offers each task row field a board lacks", async (t) => {
+  const rows = ["Task", "Group", "Waits on", "PR"];
+  for (const name of rows) {
+    const hub = fake(t);
+    hub.boards.set(
+      "alice/4",
+      quiet({ fields: ready().fields.filter((f) => f.name !== name) }),
+    );
+    const { out, asked, code } = await run(hub, {}, { terminal: true });
+    assert.match(out, new RegExp(`Missing: field ${name}\\.`));
+    assert.deepEqual(asked, [
+      `Add the text field ${name} to alice's board "Tracker" (${shared})? [y/N] `,
+    ]);
+    assert.equal(code, 0);
+    // Declining a field a pass writes exits 1.
+    const no = fake(t);
+    no.boards.set(
+      "alice/4",
+      quiet({ fields: ready().fields.filter((f) => f.name !== name) }),
+    );
+    assert.equal(
+      (await run(no, {}, { terminal: true, ask: async () => false })).code,
+      1,
+    );
+  }
+});
+
+test("PJ13.2: setup offers Tasks and Plan on the shared board and each epic board, and a same-named view counts", async (t) => {
+  const hub = fake(t),
+    recorded = "https://github.com/orgs/acme/projects/11";
+  hub.boards.set("alice/4", quiet({ views: ["Specs", "TASKS"] }));
+  hub.boards.set(
+    "acme/11",
+    quiet({ owner: "acme", id: "PVT_11", title: "mapping", views: ["specs"] }),
+  );
+  const { asked, code } = await run(
+    hub,
+    {},
+    { terminal: true, recorded: () => [recorded] },
+  );
+  assert.deepEqual(
+    asked.map((q) => q.replace(/,.*? to /, " to ")),
+    [
+      `Add the view Plan to alice's board "Tracker" (${shared})? [y/N] `,
+      `Add the view Tasks to acme's board "mapping" (${recorded})? [y/N] `,
+      `Add the view Plan to acme's board "mapping" (${recorded})? [y/N] `,
+    ],
+  );
+  assert.equal(
+    hub.writes.filter((r) => r.endpoint === "orgs/acme/projectsV2/11/views")
+      .length,
+    2,
+  );
+  assert.equal(code, 0);
 });
 
 test("PJ1.2: a tracker without projects makes no Projects call in setup", async (t) => {
@@ -641,7 +749,7 @@ test("PJ6.4, PJ6.5: declining a change a pass needs exits 1, a view doesn't", as
 
 test("PJ6.6: a change held for a terminal exits 1", async (t) => {
   const hub = fake(t);
-  hub.boards.set("alice/4", quiet({ views: ["Task PRs"] }));
+  hub.boards.set("alice/4", quiet({ views: ["Tasks", "Plan"] }));
   const { code, out } = await run(hub);
   assert.match(out, /Would add the view Specs/);
   assert.equal(code, 1);
@@ -695,6 +803,177 @@ test("PJ6.1: recordedBoards reads each tracked epic's recorded board", (t) => {
     projects: { board: shared, epics: { mapping: shared } },
   });
   assert.deepEqual(recordedBoards(root, slug, forge)(named), []);
+});
+
+const row = (task: string, item: string, board = shared): StoredRow => ({
+  epic: "mapping",
+  task,
+  board,
+  item,
+});
+
+test("PJ11.7: setup reports deleted and archived task rows, asks, then drops the deleted ones", async (t) => {
+  const hub = fake(t),
+    stored = [
+      row("live", "I_live"),
+      row("gone", "I_gone"),
+      row("shelved", "I_shelved"),
+      row("other", "I_other", epicUrl),
+    ];
+  hub.items.set("I_live", { isArchived: false });
+  hub.items.set("I_shelved", { isArchived: true });
+  const dropped: StoredRow[][] = [];
+  const { out, asked, code } = await run(
+    hub,
+    {},
+    {
+      terminal: true,
+      rows: () => stored,
+      drop: (gone) => dropped.push(gone),
+    },
+  );
+  assert.match(
+    out,
+    /Task rows: 3 stored; deleted: gone \(mapping\); archived: shelved \(mapping\)\./,
+  );
+  assert.deepEqual(asked, [
+    `Drop the stored rows of the deleted task rows gone (mapping) on alice's board "Tracker" (${shared}), so the next pass adds them? [y/N] `,
+  ]);
+  // Only the deleted row drops: an archived row stays stored (PJ11.6).
+  assert.deepEqual(dropped, [[row("gone", "I_gone")]]);
+  // A row stored for another board is read only with that board.
+  const read = hub.sent.filter((r) =>
+    JSON.stringify(r.body ?? "").includes("nodes(ids"),
+  );
+  assert.deepEqual(
+    read.map((r) => (r.body as { variables: { ids: string[] } }).variables.ids),
+    [["I_live", "I_gone", "I_shelved"]],
+  );
+  assert.deepEqual(hub.writes, []);
+  assert.equal(code, 0);
+});
+
+test("PJ11.7, PJ6.6: a declined or terminal-less drop keeps the stored rows and exits 1", async (t) => {
+  for (const d of [
+    { terminal: true, ask: async () => false },
+    { terminal: false },
+  ]) {
+    const hub = fake(t);
+    const { out, code } = await run(
+      hub,
+      {},
+      {
+        ...d,
+        rows: () => [row("gone", "I_gone")],
+      },
+    );
+    assert.match(out, /deleted: gone \(mapping\)/);
+    assert.match(out, /(Would|Left as it is:) drop the stored rows/);
+    assert.equal(code, 1);
+  }
+  // A board that lost no row asks nothing and exits 0.
+  const hub = fake(t);
+  hub.items.set("I_live", { isArchived: true });
+  const kept = await run(hub, {}, { rows: () => [row("live", "I_live")] });
+  assert.match(kept.out, /deleted: none; archived: live \(mapping\)/);
+  assert.equal(kept.code, 0);
+});
+
+test("PJ11.7: an error other than a missing item stops setup", async (t) => {
+  const hub = fake(t);
+  hub.missing = "FORBIDDEN";
+  await assert.rejects(
+    run(hub, {}, { terminal: true, rows: () => [row("gone", "I_gone")] }),
+    /Could not resolve to a node/,
+  );
+});
+
+test("PJ11.7: setup reads stored rows 100 to a request", async (t) => {
+  const hub = fake(t),
+    stored = Array.from({ length: 101 }, (_, i) => row(`t${i}`, `I_${i}`));
+  for (const r of stored) hub.items.set(r.item, { isArchived: false });
+  const { out, code } = await run(hub, {}, { rows: () => stored });
+  assert.match(out, /Task rows: 101 stored; deleted: none; archived: none\./);
+  assert.deepEqual(
+    hub.sent
+      .filter((r) => JSON.stringify(r.body ?? "").includes("nodes(ids"))
+      .map(
+        (r) =>
+          (r.body as { variables: { ids: string[] } }).variables.ids.length,
+      ),
+    [100, 1],
+  );
+  assert.equal(code, 0);
+});
+
+test("PJ11.7: storedRows lists each task's rows and drops only rows still stored, one save per epic", (t) => {
+  const { root, commit } = specRepo(t, "projects-setup-rows"),
+    forge = new Forge();
+  forge.branches.set("main", commit(markdown));
+  forge.mergedPull = (_r, sha) => ({
+    sha,
+    at: now,
+    number: 93,
+    merger: { login: "repo-maintainer", type: "User" },
+    head: sha,
+    commits: 1,
+  });
+  const stateOf = (epic: string) =>
+    ({
+      epic,
+      tasks: {
+        a: {
+          rows: {
+            [epicUrl]: { item: "I_a", title: "A", body: "", values: {} },
+          },
+        },
+        b: {
+          rows: {
+            [epicUrl]: { item: "I_b", title: "B", body: "", values: {} },
+            [shared]: { item: "I_b2", title: "B", body: "", values: {} },
+          },
+        },
+        c: {},
+      },
+    }) as unknown as Journal;
+  let live = stateOf("mapping");
+  t.mock.method(Ledger.prototype, "read", function (this: Ledger) {
+    return {
+      sha: "s",
+      state: this.epic === "mapping" ? live : stateOf(this.epic),
+    };
+  });
+  const saved: Journal[] = [];
+  t.mock.method(Ledger.prototype, "save", (_s: unknown, state: Journal) => {
+    saved.push(state);
+    return { sha: "t", state };
+  });
+  const p = policy({
+      specsPath: "specs",
+      specsBranch: "main",
+      repositories: {
+        sdk: { repository: slug, base: "main", checks: ["test"] },
+      },
+      projects: { board: shared },
+    }),
+    s = storedRows(root, slug, forge),
+    rows = s.rows(p).filter((r) => r.epic === "mapping");
+  assert.deepEqual(rows, [
+    { epic: "mapping", task: "a", board: epicUrl, item: "I_a" },
+    { epic: "mapping", task: "b", board: epicUrl, item: "I_b" },
+    { epic: "mapping", task: "b", board: shared, item: "I_b2" },
+  ]);
+  // A pass replaced b's row on the epic board since setup read it.
+  live = stateOf("mapping");
+  live.tasks.b.rows![epicUrl].item = "I_new";
+  s.drop([rows[0], rows[1]]);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].tasks.a.rows, undefined);
+  assert.deepEqual(Object.keys(saved[0].tasks.b.rows!), [epicUrl, shared]);
+  assert.equal(saved[0].tasks.b.rows![epicUrl].item, "I_new");
+  // Nothing left to drop saves nothing.
+  s.drop([rows[1]]);
+  assert.equal(saved.length, 1);
 });
 
 test("the CLI takes --create and --yes only with projects setup", () => {

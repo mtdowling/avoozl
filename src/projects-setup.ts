@@ -2,7 +2,9 @@
 // policy names or an epic recorded, and offers, one terminal question
 // each, the board, fields, options, views and visibility Projects sync
 // needs. It never edits the policy. GitHub's API can't turn a workflow
-// off, so setup prints the clicks and exits 1 while one is on.
+// off, so setup prints the clicks and exits 1 while one is on. PJ11.7: it
+// also reports stored task rows a board lost or archived, and drops the
+// lost ones after a yes.
 import type { GitHub } from "./github.ts";
 import { parseBoard, type Policy } from "./policy.ts";
 import { mergedEpics } from "./source.ts";
@@ -17,8 +19,8 @@ const STATUS = [
   ["Blocked", "RED"],
   ["Done", "PURPLE"],
 ] as const;
-/** PJ3.3, PJ3.4: the text fields a pass writes. */
-const TEXT = ["Progress", "Epic"];
+/** PJ3.3, PJ3.4, PJ10.2 to PJ10.5, PJ13.1: the text fields a pass writes. */
+const TEXT = ["Progress", "Epic", "Task", "Group", "Waits on", "PR"];
 /** §D4: the built-in workflows that set `Status` or close an issue. */
 export const STATUS_WORKFLOWS = [
   "Item added to project",
@@ -73,7 +75,27 @@ export type ProjectsDeps = {
   ask: (question: string) => Promise<boolean>;
   /** PJ6.1: the board URLs recorded for the tracker's epics. */
   recorded: (p: Policy) => string[];
+  /** PJ11.7: the task rows the tracker's epics store. */
+  rows: (p: Policy) => StoredRow[];
+  /** PJ11.7: drops these stored rows, so the next pass adds them. */
+  drop: (gone: StoredRow[]) => void;
 };
+/** PJ11.1: one task row a task stores. */
+export type StoredRow = {
+  epic: string;
+  task: string;
+  board: string;
+  item: string;
+};
+
+// PJ6.1: the epics `repo` tracks, with each one's ledger.
+function trackedLedgers(root: string, repo: string, hub: GitHub, p: Policy) {
+  hub.labels = p.labels;
+  hub.gateApp = p.gateApp;
+  return mergedEpics(root, repo, p, hub).map(
+    (name) => [name, new Ledger(hub, repo, name)] as const,
+  );
+}
 
 /**
  * PJ6.1: the boards recorded in the state of each epic `repo` tracks. A
@@ -81,14 +103,49 @@ export type ProjectsDeps = {
  * pass, so setup doesn't read a board no pass writes.
  */
 export function recordedBoards(root: string, repo: string, hub: GitHub) {
-  return (p: Policy) => {
-    hub.labels = p.labels;
-    hub.gateApp = p.gateApp;
-    return mergedEpics(root, repo, p, hub).flatMap((name) =>
-      p.projects?.epics[name]
-        ? []
-        : (new Ledger(hub, repo, name).read().state.epicBoard ?? []),
+  return (p: Policy) =>
+    trackedLedgers(root, repo, hub, p).flatMap(([name, ledger]) =>
+      p.projects?.epics[name] ? [] : (ledger.read().state.epicBoard ?? []),
     );
+}
+
+/**
+ * PJ11.7: reads the task rows each tracked epic stores, and drops stored
+ * rows from their tasks' state in one save per epic.
+ */
+export function storedRows(root: string, repo: string, hub: GitHub) {
+  const ledgers = new Map<string, Ledger>();
+  return {
+    rows: (p: Policy): StoredRow[] =>
+      trackedLedgers(root, repo, hub, p).flatMap(([epic, ledger]) => {
+        ledgers.set(epic, ledger);
+        return Object.entries(ledger.read().state.tasks).flatMap(([task, t]) =>
+          Object.entries(t.rows ?? {}).map(([board, r]) => ({
+            epic,
+            task,
+            board,
+            item: r.item,
+          })),
+        );
+      }),
+    drop: (gone: StoredRow[]) => {
+      for (const [epic, ledger] of ledgers) {
+        const mine = gone.filter((g) => g.epic === epic);
+        if (!mine.length) continue;
+        // A fresh read, so a row a pass replaced since the report stays.
+        const snap = ledger.read(),
+          state = structuredClone(snap.state);
+        let changed = false;
+        for (const g of mine) {
+          const rows = state.tasks[g.task]?.rows;
+          if (rows?.[g.board]?.item !== g.item) continue;
+          delete rows[g.board];
+          if (!Object.keys(rows).length) delete state.tasks[g.task].rows;
+          changed = true;
+        }
+        if (changed) ledger.save(snap, state);
+      }
+    },
   };
 }
 
@@ -117,7 +174,8 @@ export async function projectsSetup(
     );
     return 0;
   }
-  const visibility = boardVisibility(hub, o.repo),
+  const stored = p.projects ? d.rows(p) : [],
+    visibility = boardVisibility(hub, o.repo),
     gql = (query: string, variables: Record<string, unknown>) =>
       hub.api<{ data: any }>("graphql", "POST", { query, variables }).data;
   // `held`: a change left for a terminal. `unready`: one a pass needs.
@@ -303,8 +361,7 @@ export async function projectsSetup(
 
     // PJ6.4: the two views, through REST (§D2).
     const views = project.views.nodes.map((v) => v.name.toLowerCase()),
-      rest = `${b.scope}/${b.owner}/projectsV2/${b.number}/views`,
-      epic = named("Epic");
+      rest = `${b.scope}/${b.owner}/projectsV2/${b.number}/views`;
     if (
       !views.includes("specs") &&
       (await confirm(`add the view Specs, a table of issues, to ${where}`))
@@ -314,25 +371,78 @@ export async function projectsSetup(
         layout: "table",
         filter: "is:issue",
       });
-    if (!views.includes("task prs")) {
-      const groups =
-        status?.dataType === "SINGLE_SELECT" && epic?.dataType === "TEXT";
-      if (!groups && d.terminal)
-        log(
-          `  The view Task PRs needs a Status field and a text Epic field, so setup didn't add it.`,
-        );
-      else if (
+    // PJ13.2: the task row views, each filtered to `has:Task` (§D9).
+    const group = named("Group"),
+      taskViews = [
+        {
+          name: "Tasks",
+          what: "a board of task rows with Status columns",
+          needs: "a Status field",
+          can: status?.dataType === "SINGLE_SELECT",
+          view: () => ({
+            layout: "board",
+            vertical_group_by: [status!.databaseId],
+          }),
+        },
+        {
+          name: "Plan",
+          what: "a table of task rows grouped by Group",
+          needs: "a text Group field",
+          can: group?.dataType === "TEXT",
+          view: () => ({ layout: "table", group_by: [group!.databaseId] }),
+        },
+      ];
+    for (const v of taskViews) {
+      if (views.includes(v.name.toLowerCase())) continue;
+      if (!v.can && d.terminal)
+        log(`  The view ${v.name} needs ${v.needs}, so setup didn't add it.`);
+      else if (await confirm(`add the view ${v.name}, ${v.what}, to ${where}`))
+        hub.api(rest, "POST", {
+          name: v.name,
+          filter: "has:Task",
+          ...v.view(),
+        });
+    }
+
+    // PJ11.7: each stored task row the board no longer holds or archived.
+    const mine = stored.filter((r) => r.board === url),
+      found = new Map<string, { isArchived: boolean } | null>();
+    for (let i = 0; i < mine.length; i += 100) {
+      const ids = mine.slice(i, i + 100).map((r) => r.item);
+      let nodes: ({ id?: string; isArchived: boolean } | null)[];
+      try {
+        nodes = gql(
+          `query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProjectV2Item { id isArchived } } }`,
+          { ids },
+        ).nodes;
+      } catch (e) {
+        // GitHub answers a deleted item with null and a NOT_FOUND error.
+        const { data, errors } = e as {
+          data?: { nodes?: typeof nodes };
+          errors?: { type?: string }[];
+        };
+        if (!data?.nodes || !errors?.every((x) => x.type === "NOT_FOUND"))
+          throw e;
+        nodes = data.nodes;
+      }
+      ids.forEach((id, k) => found.set(id, nodes[k]?.id ? nodes[k] : null));
+    }
+    const label = (rs: StoredRow[]) =>
+        rs.map((r) => `${r.task} (${r.epic})`).join(", "),
+      deleted = mine.filter((r) => !found.get(r.item)),
+      archived = mine.filter((r) => found.get(r.item)?.isArchived);
+    if (mine.length)
+      log(
+        `  Task rows: ${mine.length} stored; deleted: ${label(deleted) || "none"}; archived: ${label(archived) || "none"}.`,
+      );
+    if (deleted.length) {
+      if (
         await confirm(
-          `add the view Task PRs, a board of PRs with Status columns grouped by Epic, to ${where}`,
+          `drop the stored rows of the deleted task rows ${label(deleted)} on ${where}, so the next pass adds them`,
         )
       )
-        hub.api(rest, "POST", {
-          name: "Task PRs",
-          layout: "board",
-          filter: "is:pr",
-          vertical_group_by: [status!.databaseId],
-          group_by: [epic!.databaseId],
-        });
+        d.drop(deleted);
+      else unready = true;
     }
 
     // PJ6.5
