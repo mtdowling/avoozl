@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { GitHub } from "../src/github.ts";
 import type { ApiRequest } from "../src/github-api.ts";
@@ -681,4 +681,21 @@ test("MQ11.5: avoozl queue jump --help lists the command and its flags", () => {
   assert.match(help, /^avoozl queue jump OWNER\/REPO#PR /);
   for (const flag of ["--destination", "--unblocks", "--repo", "--root"])
     assert.ok(help.includes(flag), flag);
+});
+
+test("MQ11.7: a refusal exits with status 1 and names what refused", () => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const r = spawnSync(process.execPath, [cli, "queue", "jump", "7"], {
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Name one PR: queue jump OWNER\/REPO#NUMBER\./);
+  // --unblocks belongs to queue jump alone.
+  const other = spawnSync(
+    process.execPath,
+    [cli, "status", "x", "--unblocks", "design"],
+    { encoding: "utf8" },
+  );
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /Use --unblocks with queue jump\./);
 });
