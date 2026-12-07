@@ -979,7 +979,15 @@ For a coordinated release, use `repositories.<key>.base` as each SDK's
 integration branch and `integrations.<key>.base` as its final branch. Once
 implementation lands, `advance` freezes the participating integration
 heads and opens a final PR for each destination. Avoozl verifies each
-merge against those commits. In a laptop session, `--land '*'` without
+merge against those commits. A merged final PR verifies as a task PR does,
+from the claim start of the integration's first task: a person's merge on
+`landing: "human"` counts as that person's acceptance, even with a head
+behind its base, and its receipt names the merger and what was unmet. A
+final PR whose merged head isn't the frozen head, or whose head misses a
+task's merge commit, shows `conflict`. Avoozl merges a final PR with the
+integration's `method`, which defaults to its destination's, so
+`integrations.<key>.method: "merge"` lands a final PR with a merge commit
+over a `squash` destination. In a laptop session, `--land '*'` without
 `--only` also authorizes eligible automatic final merges. `--land TASK`
 applies only to that task's PR. Set `publicationTask` to the ID of a final manual
 leaf so sign-off must follow all verified integrations. The release
