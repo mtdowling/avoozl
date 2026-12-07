@@ -74,7 +74,8 @@ a person steering the task. Comments on PRs never steer.
    claim it, as below. Then work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
 7. **Log** the turn: `{"event":"turn","api_calls":N,"core_left":N,"graphql_left":N}`,
-   with the numbers from `gh api rate_limit`.
+   with the numbers from `gh api rate_limit`. The state query counts
+   against the `graphql` bucket and REST calls against `core`.
 
 Stop when every issue with `LABEL` is closed. Log `{"event":"done"}`.
 
@@ -173,7 +174,9 @@ issue that unblocks the most others: count the open issues that wait on
 it, directly or through other issues.
 
 In `deterministic` mode, sort by that count, highest first, then by the
-`order:` marker, then by issue number, and take the first.
+`order:` marker, then by issue number, and take the first. An issue
+with no `order:` marker, such as one the issue writer made, sorts after
+those with one.
 
 Log every pick, with the candidates and the reason:
 
@@ -247,8 +250,11 @@ Task #N.
    task's name for a loose issue). Under each task, list its steps: one
    per acceptance line, plus any step the work needs, such as a long CI
    run. Tick a step in the same turn as the push that meets it, with
-   `gh pr edit PR --repo REPO --body-file pr.md`, and tick the task when
-   every step is ticked. [Resume](#resume) reads the plan.
+   `gh pr edit PR --repo REPO --body-file pr.md`. Tick a step about
+   checks when they pass on the head, and tick the task when every step
+   under it is ticked. Steps are nested, so edit the body as text, not
+   with a pattern that matches only top-level boxes.
+   [Resume](#resume) reads the plan.
 
 Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
 
@@ -264,8 +270,10 @@ redo a ticked step, never open a second PR and never force push.
    task already exists, fetch and fast-forward it to `origin/task/<n>`.
    Commits there that were never pushed survived the restart: push them
    first. A change that was never committed is gone: redo it.
-2. Read the PR's plan, its comments, every comment on the issue, and the
-   head's checks and `lens/*` statuses from the state query.
+2. Read the PR's plan, its comments, every comment on the issue, the
+   head's checks and `lens/*` statuses from the state query, and your
+   own `LOG`. The log is the only record of a lens already requested for
+   the head: don't request it again while it is pending.
 3. Go on from the first unticked step. A check still running on the head
    is not a reason to push again: wait for it. A failed check or lens
    goes to [Drive a PR](#drive-a-pr).
@@ -339,8 +347,14 @@ issue and the spec. Pass `REPO`, the PR number and the lens name:
 `design` when the PR changes `design/` or `.kiro/specs/`, `code` for any
 other file, and `doors` for every PR. Start all the lenses for one push
 at once, as parallel subagents, and wait for every verdict before you
-sleep. Use a separate chat for a lens only when the harness has no
-subagents.
+sleep. When the harness has no subagents or refuses them, run each
+lens as its own non-interactive harness session with only that context,
+such as `kiro-cli chat --no-interactive`, or leave the request for a
+parent session that runs the lenses for you. Log a request before its
+result, with `"verdict":"requested"`.
+
+Auto-merge may be on before the lenses run: the ruleset requires every
+`lens/*` status, so a pending or failing lens holds the merge.
 
 Never review your own work. Don't add lens checks to your own prompt as
 a self-check: the author would grade its own work.
