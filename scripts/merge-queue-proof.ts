@@ -19,6 +19,11 @@
 // many entries build at once; then a build limit of 2 with a failing check
 // on the first entry, to see whether the run behind it keeps running.
 //
+// With --trains it proves MQ26.1 instead: a rebase queue given a head that
+// merged the base in and a head that holds commits already landed as
+// rebased copies, then a PR merging two other open PRs' heads, landed
+// through a squash, a rebase and a merge queue in turn.
+//
 // With --dry-run it prints what it would do and calls nothing. It never
 // deletes a repository.
 //
@@ -200,10 +205,15 @@ export function callerTitle(title: string) {
 
 /**
  * The proof's ruleset on the base, with or without strict status checks.
- * `timeout` is how long a queued commit waits for its required checks, and
- * `build` is the rule's `max_entries_to_build`.
+ * `timeout` is how long a queued commit waits for its required checks,
+ * `build` is the rule's `max_entries_to_build` and `method` its merge method.
  */
-export const rules = (strict: boolean, timeout = 10, build = 5) => ({
+export const rules = (
+  strict: boolean,
+  timeout = 10,
+  build = 5,
+  method: Method = "SQUASH",
+) => ({
   name: RULESET,
   target: "branch",
   enforcement: "active",
@@ -212,7 +222,7 @@ export const rules = (strict: boolean, timeout = 10, build = 5) => ({
     {
       type: "merge_queue",
       parameters: {
-        merge_method: "SQUASH",
+        merge_method: method,
         grouping_strategy: "ALLGREEN",
         max_entries_to_build: build,
         max_entries_to_merge: 5,
@@ -258,44 +268,84 @@ const HOLD = 60;
  * failing first entry and two behind it.
  */
 export const CAP_TAGS = ["held", "second", "third", "fails", "next", "last"];
-/** Which proof a run makes: MQ9.1, MQ17.1 or MQ23.1. */
-export type Mode = "queue" | "jump" | "cap";
-const TAGS_OF = { queue: TAGS, jump: JUMP_TAGS, cap: CAP_TAGS };
+/** A queue rule's merge method. */
+export type Method = "SQUASH" | "REBASE" | "MERGE";
+/** The methods `--trains` lands a train through, in order. */
+export const TRAIN_METHODS: Method[] = ["SQUASH", "REBASE", "MERGE"];
+/**
+ * The PRs `--trains` opens: one that merges the base in, one landed first
+ * and one holding its commit, then two lanes per method; each train PR
+ * opens later from its lanes' heads.
+ */
+export const TRAIN_TAGS = [
+  "based",
+  "early",
+  "copies",
+  ...TRAIN_METHODS.flatMap((m) => [
+    `${m.toLowerCase()}-a`,
+    `${m.toLowerCase()}-b`,
+  ]),
+];
+/** Which proof a run makes: MQ9.1, MQ17.1, MQ23.1 or MQ26.1. */
+export type Mode = "queue" | "jump" | "cap" | "trains";
+const TAGS_OF = {
+  queue: TAGS,
+  jump: JUMP_TAGS,
+  cap: CAP_TAGS,
+  trains: TRAIN_TAGS,
+};
+/** The requirement each mode proves. */
+const PROVES = {
+  queue: "MQ9.1",
+  jump: "MQ17.1",
+  cap: "MQ23.1",
+  trains: "MQ26.1",
+};
 /** What a run would do, offline: no GitHub call and no Git command. */
 export function plan(name: string, mode: Mode = "queue") {
   const repo = `${ORG}/${name}`;
   const jump = mode === "jump";
   const steps =
-    mode === "cap"
+    mode === "trains"
       ? [
-          `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD, 1))}`,
-          `5. ${REQUIRED} pending on #held's head, then enablePullRequestAutoMerge; time how long after ${REQUIRED} passes GitHub adds it.`,
-          "6. enqueuePullRequest #second and #third; read the open PR read's mergeQueueEntry for each.",
-          "7. Count the entries with a headCommit and the merge_group runs in progress; land the three.",
-          `8. PUT the ruleset with max_entries_to_build 2; enqueuePullRequest #fails, #next and #last; pass ${REQUIRED} on each queued commit.`,
-          "9. #fails's CI fails; follow #next's first merge_group run after GitHub rebuilds #next; land the rest.",
+          `4. PATCH repos/${repo} {"delete_branch_on_merge":true}; POST repos/${repo}/rulesets ${JSON.stringify(rules(false, 10, 5, "REBASE"))}`,
+          `5. Merge \`${BASE}\` into #based with --no-ff; enqueuePullRequest #based; read which commits land.`,
+          "6. enqueuePullRequest #early and land it; then enqueuePullRequest #copies, whose head holds #early's commit; read which commits land.",
+          ...TRAIN_METHODS.map(
+            (m, i) =>
+              `${7 + i}. PUT the ruleset with merge_method ${m}; push a --no-ff merge of #${m.toLowerCase()}-a's and #${m.toLowerCase()}-b's heads and open a train PR; enqueuePullRequest it; read both lanes' merged, mergedBy, mergeCommit and branches.`,
+          ),
         ]
-      : jump
+      : mode === "cap"
         ? [
-            `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD))}`,
-            `5. enqueuePullRequest #first and #second, auto-merge on #third; hold ${REQUIRED} on their queued commits.`,
-            "6. enqueuePullRequest with jump on #jump; read where it lands and which entries rebuild.",
-            "7. enqueuePullRequest with jump on queued #second.",
-            "8. dequeuePullRequest #third, read its auto-merge, then enqueuePullRequest with jump; time its new position.",
-            "9. enqueuePullRequest with jump on #wrong with an expectedHeadOid that isn't its head.",
-            "10. Dispatch jump.yml: viewerPermission and a jump on #token from the workflow's GITHUB_TOKEN.",
-            `11. Pass ${REQUIRED} on each queued commit until the queue lands.`,
+            `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD, 1))}`,
+            `5. ${REQUIRED} pending on #held's head, then enablePullRequestAutoMerge; time how long after ${REQUIRED} passes GitHub adds it.`,
+            "6. enqueuePullRequest #second and #third; read the open PR read's mergeQueueEntry for each.",
+            "7. Count the entries with a headCommit and the merge_group runs in progress; land the three.",
+            `8. PUT the ruleset with max_entries_to_build 2; enqueuePullRequest #fails, #next and #last; pass ${REQUIRED} on each queued commit.`,
+            "9. #fails's CI fails; follow #next's first merge_group run after GitHub rebuilds #next; land the rest.",
           ]
-        : [
-            `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false))}`,
-            `5. merge-async on #queue; hold and release ${REQUIRED} on its queued commit.`,
-            "6. enablePullRequestAutoMerge (mergeMethod MERGE) on #auto with its status pending.",
-            "7. merge-async on #fail, whose CI fails.",
-            "8. enqueuePullRequest #push, then push to it; enqueuePullRequest #dequeue, then dequeuePullRequest.",
-            "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
-            "10. Turn on strict status checks; merge-async on behind #strict.",
-            "11. Read merge_group runs and their workflow_run callers.",
-          ];
+        : jump
+          ? [
+              `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD))}`,
+              `5. enqueuePullRequest #first and #second, auto-merge on #third; hold ${REQUIRED} on their queued commits.`,
+              "6. enqueuePullRequest with jump on #jump; read where it lands and which entries rebuild.",
+              "7. enqueuePullRequest with jump on queued #second.",
+              "8. dequeuePullRequest #third, read its auto-merge, then enqueuePullRequest with jump; time its new position.",
+              "9. enqueuePullRequest with jump on #wrong with an expectedHeadOid that isn't its head.",
+              "10. Dispatch jump.yml: viewerPermission and a jump on #token from the workflow's GITHUB_TOKEN.",
+              `11. Pass ${REQUIRED} on each queued commit until the queue lands.`,
+            ]
+          : [
+              `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false))}`,
+              `5. merge-async on #queue; hold and release ${REQUIRED} on its queued commit.`,
+              "6. enablePullRequestAutoMerge (mergeMethod MERGE) on #auto with its status pending.",
+              "7. merge-async on #fail, whose CI fails.",
+              "8. enqueuePullRequest #push, then push to it; enqueuePullRequest #dequeue, then dequeuePullRequest.",
+              "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
+              "10. Turn on strict status checks; merge-async on behind #strict.",
+              "11. Read merge_group runs and their workflow_run callers.",
+            ];
   return [
     `Dry run for ${repo}, base \`${BASE}\`. Nothing was created.`,
     "",
@@ -565,10 +615,10 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
     return git("rev-parse", "HEAD");
   };
   const start = { sha: "" };
-  /** Opens a PR from the first commit of the base, with one file. */
-  const open = (tag: string, fail = false): Pr => {
+  /** Opens a PR from `from`, the first commit of the base, with one file. */
+  const open = (tag: string, fail = false, from = start.sha): Pr => {
     const branch = `mq-proof/${id}/${tag}`;
-    git("checkout", "--quiet", "-b", branch, start.sha);
+    git("checkout", "--quiet", "-b", branch, from);
     const head = commit(
       fail ? "FAIL" : `${tag}-${id}.txt`,
       `${tag}\n`,
@@ -1119,6 +1169,135 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
     );
   };
 
+  /** The base's head, fetched. */
+  const tip = () => {
+    git("fetch", "--quiet", "origin");
+    return git("rev-parse", `origin/${BASE}`);
+  };
+  /** The commits that landed on the base since `from`, oldest first. */
+  const landedSince = (from: string, label: string) => {
+    const to = tip();
+    const lines = git(
+      "log",
+      "--reverse",
+      "--format=%h %p | %s",
+      `${from}..${to}`,
+    );
+    record(`git log ${short(from)}..origin/${BASE} (${label})`, lines);
+    const list = lines ? lines.split("\n") : [];
+    const merges = list.filter((l) => l.split(" | ")[0].split(" ").length > 2);
+    return `${list.length} commit${list.length === 1 ? "" : "s"} (${merges.length} with two parents): ${list.map((l) => `\`${l}\``).join(", ") || "none"}`;
+  };
+  const branchLeft = (branch: string) =>
+    call(
+      "GET",
+      `repos/${repo}/git/ref/heads/${branch}`,
+      undefined,
+      `GET repos/${repo}/git/ref/heads/${branch}`,
+    ).status === 200;
+  /**
+   * Adds `p` to the queue, passes the required status on each queued commit
+   * and waits for the queue to empty; returns the PR's end state and the
+   * commits that landed.
+   */
+  const through = (q: Pr, label: string) => {
+    const from = tip();
+    const added = enqueue(q);
+    land();
+    const done = showPr(q.number, `after the queue (${label})`);
+    const gone = done.merged ? undefined : removal(q.number);
+    return {
+      added,
+      done,
+      gone,
+      landed: landedSince(from, label),
+      says: `\`enqueuePullRequest\` answered HTTP ${added.status} ${answer(added)}; #${q.number} ${done.merged ? `merged as ${short(done.mergeCommit?.oid)} (${done.mergeCommit?.parents.totalCount} parent)` : `didn't merge${gone ? `, removed with reason \`${gone.reason}\`` : ""}`}`,
+    };
+  };
+  /** Runs one question, so a failed one still lets the others run. */
+  const ask = (question: string, run: () => string) => {
+    try {
+      answers.push(`- ${question}: ${scrub(run(), [dir])}.`);
+    } catch (e) {
+      answers.push(
+        `- ${question}: the step stopped: ${scrub((e as Error).message, [dir])}.`,
+      );
+      for (const e of entries()) dequeueId(e.pullRequest.number);
+    }
+  };
+
+  /** MQ26.1: rebase queues, and a train landed through each method. */
+  const trains = (p: Record<string, Pr>, ruleset: number) => {
+    ask(
+      "Whether a queue whose `merge_method` is `rebase` lands a PR whose head holds a merge of the base into its branch, and which commits land on the base",
+      () => {
+        const r = through(p.based, "#based, rebase queue");
+        return `${r.done.merged ? "yes" : "no"}: #${p.based.number}'s head ${short(p.based.head)} merged \`${BASE}\` in with \`--no-ff\`; ${r.says}. Landed: ${r.landed}`;
+      },
+    );
+    ask(
+      "The same for a head that holds commits whose changes already landed on the base as rebased copies",
+      () => {
+        const e = through(p.early, "#early, rebase queue");
+        const c = through(p.copies, "#copies, rebase queue");
+        tip();
+        const twice = git("log", "--format=%s", `origin/${BASE}`)
+          .split("\n")
+          .filter((s) => s === "Add early").length;
+        return `${c.done.merged ? "yes" : "no"}: #${p.early.number} landed first (${e.says}; ${e.landed}). #${p.copies.number}'s head ${short(p.copies.head)} holds #${p.early.number}'s original commit ${short(p.early.head)} and one more; ${c.says}. Landed: ${c.landed}. \`${BASE}\` holds ${twice} commit${twice === 1 ? "" : "s"} titled "Add early"`;
+      },
+    );
+    for (const m of TRAIN_METHODS) {
+      const low = m.toLowerCase();
+      ask(
+        `For a PR whose head merges the heads of two other open PRs, landed through a \`${low}\` queue, whether GitHub marks each of the two PRs merged, what their \`mergedBy\` and \`mergeCommit\` read, and whether GitHub deletes their branches`,
+        () => {
+          must(
+            call(
+              "PUT",
+              `repos/${repo}/rulesets/${ruleset}`,
+              rules(false, 10, 5, m),
+              `PUT repos/${repo}/rulesets/${ruleset} merge_method ${m}`,
+            ),
+            "ruleset",
+          );
+          const [a, b] = [p[`${low}-a`], p[`${low}-b`]];
+          const branch = `mq-proof/${id}/train-${low}`;
+          git("checkout", "--quiet", "-b", branch, a.head);
+          git(
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            `Merge #${b.number} into the ${low} train`,
+            b.head,
+          );
+          const head = git("rev-parse", "HEAD");
+          git("push", "--quiet", "origin", branch);
+          const made = must(
+            call("POST", `repos/${repo}/pulls`, {
+              title: `Land ${low} lanes`,
+              head: branch,
+              base: BASE,
+              body: `Merge queue proof ${id}: lanes #${a.number} and #${b.number}.`,
+            }),
+            "train PR",
+          );
+          const t: Pr = { number: made.number, id: made.node_id, branch, head };
+          record(`check run test on #${t.number} ${short(head)}`, ci(head));
+          status(head, "success");
+          const r = through(t, `the ${low} train #${t.number}`);
+          pause(15000);
+          const lanes = [a, b].map((x) => {
+            const s = showPr(x.number, `after the ${low} train`);
+            return `#${x.number} state ${s.state}, merged ${s.merged}, mergedBy ${s.mergedBy?.login ?? "null"}, mergeCommit ${s.mergeCommit ? `${short(s.mergeCommit.oid)} (${s.mergeCommit.parents.totalCount} parent)` : "null"}, branch ${branchLeft(x.branch) ? "kept" : "deleted"}`;
+          });
+          return `train #${t.number} at ${short(head)} merges #${a.number}'s ${short(a.head)} and #${b.number}'s ${short(b.head)}; ${r.says}, mergedBy ${r.done.mergedBy?.login ?? "null"}, train branch ${branchLeft(branch) ? "kept" : "deleted"}. Lanes: ${lanes.join("; ")}. Landed: ${r.landed}. The repository's \`delete_branch_on_merge\` is on`;
+        },
+      );
+    }
+  };
+
   let created = false;
   let stopped: string | undefined;
   let deleted = "";
@@ -1178,26 +1357,52 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
     const settings = call("GET", `repos/${repo}`, undefined, false).body;
     record(
       `GET repos/${repo}`,
-      `private ${settings.private} allow_auto_merge ${settings.allow_auto_merge} allow_squash_merge ${settings.allow_squash_merge} allow_merge_commit ${settings.allow_merge_commit}`,
+      `private ${settings.private} allow_auto_merge ${settings.allow_auto_merge} allow_squash_merge ${settings.allow_squash_merge} allow_merge_commit ${settings.allow_merge_commit} allow_rebase_merge ${settings.allow_rebase_merge} delete_branch_on_merge ${settings.delete_branch_on_merge}`,
     );
 
     // Every PR opens from the same base commit, then the base moves, so
     // each is behind.
     const tags = TAGS_OF[mode];
-    const p = Object.fromEntries(
-      tags.map((t) => [t, open(t, t === "fail")]),
-    ) as Record<string, Pr>;
+    const p: Record<string, Pr> = {};
+    // #copies holds #early's commit, so it opens from #early's head.
+    for (const t of tags)
+      p[t] = open(t, t === "fail", t === "copies" ? p.early.head : start.sha);
     git("checkout", "--quiet", "-b", "move", start.sha);
     commit(`moved-${id}.txt`, "moved\n", `Move ${BASE}`);
     git("push", "--quiet", "origin", `HEAD:${BASE}`);
     record(`git push origin HEAD:${BASE}`, `${BASE} moved past every PR`);
+    if (mode === "trains") {
+      // MQ26.1's first question: a head that merged the base in.
+      const b = p.based;
+      git("checkout", "--quiet", b.branch);
+      git(
+        "merge",
+        "--quiet",
+        "--no-ff",
+        "-m",
+        `Merge ${BASE} into based`,
+        "move",
+      );
+      b.head = git("rev-parse", "HEAD");
+      git("push", "--quiet", "origin", b.branch);
+      record(
+        `git merge --no-ff ${BASE} && git push origin ${b.branch}`,
+        `#${b.number} head ${short(b.head)}, a merge of ${short(start.sha)}'s branch and ${BASE}`,
+      );
+      must(
+        call("PATCH", `repos/${repo}`, { delete_branch_on_merge: true }),
+        "delete_branch_on_merge",
+      );
+    }
     const ruleset = must(
       call(
         "POST",
         `repos/${repo}/rulesets`,
         mode === "queue"
           ? rules(false)
-          : rules(false, HOLD, mode === "cap" ? 1 : 5),
+          : mode === "trains"
+            ? rules(false, 10, 5, "REBASE")
+            : rules(false, HOLD, mode === "cap" ? 1 : 5),
       ),
       "ruleset",
     ).id as number;
@@ -1212,12 +1417,13 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
     for (const t of tags) {
       const result = ci(p[t].head);
       record(`check run test on #${p[t].number} ${short(p[t].head)}`, result);
-      if (t !== { queue: "auto", jump: "third", cap: "held" }[mode])
+      if (t !== { queue: "auto", jump: "third", cap: "held", trains: "" }[mode])
         status(p[t].head, "success");
     }
 
     if (jump) jumps(p, settings);
     else if (mode === "cap") caps(p, settings, ruleset);
+    else if (mode === "trains") trains(p, ruleset);
     else {
       // Q: a behind PR with passing checks enters through merge-async, and a
       // commit status on its queued commit holds and releases the merge.
@@ -1534,7 +1740,7 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
       `Throwaway repository: ${repo}, base \`${BASE}\`, run ${id}.`,
       ...(stopped ? ["", `**Run stopped:** ${stopped}`] : []),
       "",
-      `### ${{ queue: "MQ9.1", jump: "MQ17.1", cap: "MQ23.1" }[mode]} answers`,
+      `### ${PROVES[mode]} answers`,
       "",
       ...answers,
       "",
@@ -1567,12 +1773,20 @@ if (
         "dry-run": { type: "boolean", default: false },
         jump: { type: "boolean", default: false },
         cap: { type: "boolean", default: false },
+        trains: { type: "boolean", default: false },
       },
     });
     if (!values.name || !/^[\w.-]+$/.test(values.name))
       throw Error(`Name the new repository with --name NAME (in ${ORG}).`);
-    if (values.jump && values.cap) throw Error("Pick --jump or --cap.");
-    const mode: Mode = values.cap ? "cap" : values.jump ? "jump" : "queue";
+    if ([values.jump, values.cap, values.trains].filter(Boolean).length > 1)
+      throw Error("Pick one of --jump, --cap and --trains.");
+    const mode: Mode = values.trains
+      ? "trains"
+      : values.cap
+        ? "cap"
+        : values.jump
+          ? "jump"
+          : "queue";
     console.log(
       values["dry-run"]
         ? plan(values.name, mode)

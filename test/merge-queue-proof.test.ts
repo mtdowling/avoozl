@@ -13,6 +13,7 @@ import {
   rules,
   scrub,
   tokenPosition,
+  TRAIN_METHODS,
 } from "../scripts/merge-queue-proof.ts";
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
@@ -100,6 +101,25 @@ test("a cap dry run builds one entry, then two, with a slow CI", () => {
   assert.match(plan("mq-x"), /12\. PATCH/);
   assert.equal(rules(false, 60, 2).rules[0].parameters.max_entries_to_build, 2);
   assert.equal(rules(false).rules[0].parameters.max_entries_to_build, 5);
+});
+
+test("a trains dry run starts on a rebase queue and lands a train per method", () => {
+  const text = plan("mq-x", "trains");
+  assert.match(text, /"merge_method":"REBASE"/);
+  assert.match(text, /\{"delete_branch_on_merge":true\}/);
+  assert.match(
+    text,
+    /based, early, copies, squash-a, squash-b, rebase-a, rebase-b, merge-a, merge-b/,
+  );
+  for (const m of TRAIN_METHODS)
+    assert.match(text, new RegExp(`PUT the ruleset with merge_method ${m};`));
+  assert.match(text, /10\. PATCH repos\/nupp-lang\/mq-x \{"archived":true\}/);
+  assert.doesNotMatch(text, /DELETE repos/);
+  assert.equal(
+    rules(false, 10, 5, "MERGE").rules[0].parameters.merge_method,
+    "MERGE",
+  );
+  assert.equal(rules(false).rules[0].parameters.merge_method, "SQUASH");
 });
 
 test("build counts take built entries and CI merge_group runs", () => {
