@@ -16,7 +16,6 @@
       "lenses": ["adversarial"],
       "reviews": 0,
       "method": "squash",
-      "tasksPerPull": 1,
       "landing": "auto",
       "checkSources": {
         "test (ubuntu-latest)": {
