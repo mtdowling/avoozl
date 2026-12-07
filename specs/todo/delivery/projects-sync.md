@@ -835,7 +835,7 @@ runs on a board, it lacks `Task` and gets no task rows under PJ10.7.
     - The §D11 setup cases pass.
 - [ ] `pj-rows-on` Turn task rows on for this repository and Nupp (**PARALLEL**)
   - [ ] `pj-rows-avoozl` Show task rows for this repository
-    - [ ] `pj-rows-boards` Set up this tracker's boards for task rows [PJ15.1] (**MANUAL**)
+    - [x] `pj-rows-boards` Set up this tracker's boards for task rows [PJ15.1] (**MANUAL**)
       - A person runs `avoozl projects setup --repo mtdowling/avoozl`,
         confirms each new field and view on project 3 and each recorded
         epic board, and setup then exits 0.
@@ -846,7 +846,7 @@ runs on a board, it lacks `Task` and gets no task rows under PJ10.7.
         row.
       - The PR body shows it passing for a running epic with an
         unclaimed, a waiting and a landed task.
-  - [ ] `pj-rows-nupp` Set up Nupp's boards for task rows [PJ15.3] (§D12) (**MANUAL**)
+  - [x] `pj-rows-nupp` Set up Nupp's boards for task rows [PJ15.3] (§D12) (**MANUAL**)
     - A person runs `avoozl projects setup --repo nupp-lang/nupp`,
       confirms each new field and view on Nupp's shared board and each
       recorded epic board, and setup then exits 0.
