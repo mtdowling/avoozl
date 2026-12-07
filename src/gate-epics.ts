@@ -67,41 +67,46 @@ type Reply = { epic: Epic; answers: [string, unknown][] } | { error: string };
  * pass with diagnostics fails the run.
  */
 export function readEpics(names: string[], run: Tracker, updates: boolean) {
-  // UL1.2: an unset `lineAt` ranks as this one time in every epic, so a
-  // tie falls to the PR number, not to which epic loaded first.
-  const t = { ...run, now: run.now ?? new Date().toISOString() };
-  const epics =
-    names.length < 2
-      ? names.map((n) => readEpic(n, t, updates))
-      : inWorkers(names, t, updates);
+  const jobs = epicJobs(names, run, updates),
+    epics =
+      jobs.length < 2
+        ? jobs.map((j) => readEpic(j.name, { ...run, now: j.now }, updates))
+        : inWorkers(jobs, run);
   if (epics.some((e) => e.report.diagnostics.length)) process.exitCode = 1;
   return epics;
 }
-function inWorkers(
-  names: string[],
-  t: Tracker & { now: string },
-  updates: boolean,
-) {
+/**
+ * What each epic's pass gets. UL1.2: an unset `lineAt` ranks as one time
+ * in every epic of the run, so a tie falls to the PR number, not to which
+ * epic's thread started first.
+ */
+export function epicJobs(names: string[], t: Tracker, updates: boolean) {
+  const now = t.now ?? new Date().toISOString(),
+    one = names.length < 2,
+    login = one ? "" : t.hub.login(),
+    answers = one ? [] : t.hub.answers();
+  return names.map(
+    (name): Job => ({
+      name,
+      root: t.root,
+      repo: t.repo,
+      p: t.p,
+      clone: t.hub.clone,
+      login,
+      answers,
+      updates,
+      now,
+    }),
+  );
+}
+function inWorkers(jobs: Job[], t: Tracker) {
   const done = new Int32Array(new SharedArrayBuffer(4)),
-    login = t.hub.login(),
-    answers = t.hub.answers(),
     file = new URL(
       `./gate-epics${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`,
       import.meta.url,
     );
-  const ports = names.map((name) => {
-    const { port1, port2 } = new MessageChannel(),
-      job: Job = {
-        name,
-        root: t.root,
-        repo: t.repo,
-        p: t.p,
-        clone: t.hub.clone,
-        login,
-        answers,
-        updates,
-        now: t.now,
-      };
+  const ports = jobs.map((job) => {
+    const { port1, port2 } = new MessageChannel();
     new Worker(file, {
       workerData: { gateEpic: job, done, port: port2 },
       transferList: [port2],
@@ -109,7 +114,7 @@ function inWorkers(
     return port1;
   });
   const deadline = Date.now() + 5 * 60000;
-  for (let n; (n = Atomics.load(done, 0)) < names.length; )
+  for (let n; (n = Atomics.load(done, 0)) < jobs.length; )
     if (Atomics.wait(done, 0, n, deadline - Date.now()) === "timed-out")
       throw Error("An epic's read-only pass did not finish in 5 minutes.");
   return ports.map((port) => {

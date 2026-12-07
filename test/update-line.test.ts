@@ -7,7 +7,7 @@ import {
   type UpdateCandidate,
 } from "../src/branch-updates.ts";
 import { Evaluation, type Epic } from "../src/gate.ts";
-import { readEpics } from "../src/gate-epics.ts";
+import { epicJobs, readEpics } from "../src/gate-epics.ts";
 import type { PullFact } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
@@ -379,11 +379,26 @@ test("UL1.2, §D3: every epic pass of one gate run ranks an unset lineAt as the 
       { root, repo: slug, p: c.policy, hub, now: run },
       true,
     );
-  // Not the wall clock: an epic read in its own thread gets the same time.
+  // Not the wall clock.
   assert.deepEqual(
     epic.updates?.map((u) => u.rank.since),
     [run],
   );
+  // The gate passes no time, as src/cli.ts does. Each worker thread gets
+  // one job, and every job of the run carries the same time, so no epic
+  // stamps its own clock. Threads read live GitHub, so only the jobs run
+  // here.
+  const before = Date.now(),
+    jobs = epicJobs(
+      ["codec", "parser"],
+      { root, repo: slug, p: c.policy, hub },
+      true,
+    ),
+    times = new Set(jobs.map((j) => j.now));
+  assert.equal(jobs.length, 2);
+  assert.equal(times.size, 1);
+  const [shared] = times;
+  assert.ok(Date.parse(shared) >= before && Date.parse(shared) <= Date.now());
 });
 
 test("UL2.3: in workflow mode a passed-over PR's row stays base-update in status --json", () => {
