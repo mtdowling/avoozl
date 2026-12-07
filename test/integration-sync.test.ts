@@ -13,8 +13,24 @@ import { Forge, now, pull, settings, setup, slug } from "./epic-fixtures.ts";
 
 const branch = "avoozl-sync/sdk/1";
 
+/**
+ * The integration head `develop` holds a sync head only once it is the
+ * merge of that head (`merge-<head>`), `fixed` by a person, or listed in
+ * the returned set.
+ */
+function apart(hub: Forge) {
+  const holds = new Set<string>(),
+    compare = hub.compare.bind(hub);
+  hub.compare = (repo, a, tip) =>
+    tip === hub.branches.get("develop") && /^(sync-|their-|old-|left)/.test(a)
+      ? holds.has(a) || tip === `merge-${a}` || tip === "fixed"
+      : compare(repo, a, tip);
+  return holds;
+}
+
 /** A hub whose integration branch `develop` misses its final base `main`. */
 function forge(hub = new Forge(), final = "final-1") {
+  const holds = apart(hub);
   hub.branches.set("develop", "int-1");
   hub.branches.set("main", final);
   hub.rewritten.add(`${final}..int-1`);
@@ -59,6 +75,7 @@ function forge(hub = new Forge(), final = "final-1") {
   };
   return {
     hub,
+    holds,
     merges,
     opened,
     landed,
@@ -274,8 +291,8 @@ test("a person's squash of another epic's sync PR stops every epic until the bra
   }
   assert.deepEqual([f.merges, f.opened], [[], []]);
   // A person merges the sync head into the branch; the next sync is 2.
-  f.hub.branches.set("develop", "fixed");
-  f.hub.rewritten.add("final-1..fixed");
+  f.hub.branches.set("develop", "merge-old-sync");
+  f.hub.rewritten.add("final-1..merge-old-sync");
   assert.equal(run(f, state).row.kind, "checks");
   assert.equal(f.merges[0][3], "avoozl-sync/sdk/2");
 });
@@ -284,17 +301,11 @@ test("a pushed sync branch whose PR create GitHub refused is every epic's one sy
   const f = forge(),
     a = journal(),
     b = journal(),
-    api = f.hub.api.bind(f.hub);
-  let refuse = true;
-  f.hub.api = <T>(endpoint: string, method = "GET", body?: unknown): T => {
-    if (refuse && method === "POST")
-      throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
-    return api<T>(endpoint, method, body);
-  };
+    allow = refusePulls(f);
   // Epic A pushes sync 1, and GitHub refuses its PR.
   assert.equal(run(f, a).row.kind, "configuration");
   assert.equal(f.hub.branches.get(branch), "sync-1");
-  refuse = false;
+  allow();
   // Epic B opens the PR from A's branch instead of pushing sync 2.
   let { row } = run(f, b);
   assert.deepEqual([row.kind, row.head], ["checks", "sync-1"]);
@@ -332,6 +343,80 @@ test("a sync branch left with no PR is the sync, and a read-only pass only names
     ["avoozl-sync/sdk/3"],
   );
   assert.equal(state.syncs?.sdk.n, 3);
+});
+
+/** GitHub refuses every PR create until the returned call. */
+function refusePulls(f: ReturnType<typeof forge>) {
+  const api = f.hub.api.bind(f.hub);
+  let refuse = true;
+  f.hub.api = <T>(endpoint: string, method = "GET", body?: unknown): T => {
+    if (refuse && method === "POST")
+      throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
+    return api<T>(endpoint, method, body);
+  };
+  return () => {
+    refuse = false;
+  };
+}
+
+/** GitHub refuses a PR from a branch the integration head already holds. */
+function noEmptyPulls(f: ReturnType<typeof forge>) {
+  const api = f.hub.api.bind(f.hub);
+  f.hub.api = <T>(endpoint: string, method = "GET", body?: unknown): T => {
+    const head = (body as { head?: string } | undefined)?.head;
+    if (method === "POST" && head && f.holds.has(f.hub.branches.get(head)!))
+      throw new GitHubHttpError(
+        422,
+        `No commits between develop and ${head} (HTTP 422)`,
+      );
+    return api<T>(endpoint, method, body);
+  };
+}
+
+test("a sync branch a person merged with no PR ends that sync, and the next takes the next number", () => {
+  const f = forge(),
+    state = journal();
+  noEmptyPulls(f);
+  f.hub.branches.set(branch, "left");
+  f.holds.add("left");
+  const { row } = run(f, state);
+  assert.equal(row.kind, "checks");
+  assert.deepEqual(
+    [f.merges[0][3], f.opened.map((o) => o.head)],
+    ["avoozl-sync/sdk/2", ["avoozl-sync/sdk/2"]],
+  );
+});
+
+test("a refused sync PR whose branch a person merged leaves every epic with nothing to do", () => {
+  const f = forge(),
+    a = journal(),
+    b = journal();
+  noEmptyPulls(f);
+  const allow = refusePulls(f);
+  assert.equal(run(f, a).row.kind, "configuration");
+  allow();
+  // A person merges avoozl-sync/sdk/1 into develop by hand.
+  f.holds.add("sync-1");
+  f.hub.rewritten.delete("final-1..int-1");
+  for (const s of [a, b, a]) assert.deepEqual(run(f, s).rows, []);
+  assert.deepEqual([f.opened, f.merges.length], [[], 1]);
+  assert.equal(a.syncs?.sdk.done, true);
+});
+
+test("a closed or open sync PR whose head the integration branch holds ends that sync", () => {
+  for (const open of [false, true]) {
+    const f = forge(),
+      state = journal();
+    f.hub.pulls.set(
+      branch,
+      pull("sync", { number: 39, branch, head: "old-sync", open }),
+    );
+    f.holds.add("old-sync");
+    const { row } = run(f, state);
+    assert.equal(row.kind, "checks");
+    assert.equal(f.merges[0][3], "avoozl-sync/sdk/2");
+    assert.deepEqual(f.landed, []);
+  }
 });
 
 test("another epic's or a person's open sync PR is the integration's one sync PR", () => {
@@ -459,6 +544,7 @@ test("the pass queues the sync behind a landing task PR or one rerunning on the 
   };
   hub.branches.set("develop", "int-1");
   hub.rewritten.add("base..int-1");
+  apart(hub);
   hub.syncMerge = (_r, _o, _t, target) => (
     hub.branches.set(target, "sync-1"), "sync-1"
   );

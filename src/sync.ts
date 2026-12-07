@@ -175,8 +175,11 @@ function underway(
     repo = dest.repository,
     branch = `avoozl-sync/${key}/${rec.n}`,
     // SI4.3: the destination's checks only, with no lens or review round.
-    d = { ...dest, lenses: [], reviews: 0, reviewers: [] },
-    pull = hub.observe(d, branch, head, undefined, repo, false);
+    d = { ...dest, lenses: [], reviews: 0, reviewers: [] };
+  // The integration branch already holds the sync head, however it got
+  // there: a merge of its PR, or a person merging the branch with no PR.
+  if (hub.compare(repo, head, into)) return undefined;
+  const pull = hub.observe(d, branch, head, undefined, repo, false);
   if (!pull) {
     if (!write)
       return {
@@ -210,8 +213,7 @@ function underway(
   if (pull.merged && pull.commit) {
     // SI4.5: only a merge that keeps the sync head keeps the final base's
     // commits as ancestors (§D3). A person reconciles by merging it.
-    if (hub.compare(repo, head, pull.commit) || hub.compare(repo, head, into))
-      return undefined;
+    if (hub.compare(repo, head, pull.commit)) return undefined;
     return {
       kind: "conflict",
       next: `${pull.url} landed as ${short(pull.commit)}, which doesn't hold the sync head ${short(head)}. Merge ${branch} into ${dest.base} with a merge commit; no sync starts until then.`,
