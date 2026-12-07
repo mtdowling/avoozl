@@ -1,6 +1,6 @@
 import type { Diagnostic, Leaf } from "../plan.ts";
 import { authoredPlace, type SpecFolder } from "./folders.ts";
-import { specItems } from "./items.ts";
+import { type SpecItem, specItems } from "./items.ts";
 import {
   authoredSpecs,
   isManual,
@@ -173,6 +173,25 @@ function unchangedLines(text: string) {
   return lines;
 }
 
+/**
+ * MQ24.2: the task's nearest `(**PARALLEL**)` ancestor and the child of it
+ * the task sits under, which is its lane.
+ * shortcut: only groups in the task's own spec count; read the including
+ * spec's groups if a spec group under a parallel group ever needs trains.
+ */
+function laneOf(item: SpecItem, items: SpecItem[]) {
+  const at = new Map(items.map((i) => [i.line, i]));
+  for (
+    let child: SpecItem | undefined = item,
+      up = item.parent && at.get(item.parent.line);
+    child && up;
+    child = up, up = up.parent ? at.get(up.parent.line) : undefined
+  )
+    if (/\(\*\*PARALLEL\*\*\)$/.test(up.title.trim()) && up.key && child.id)
+      return { lane: { group: up.key, child: child.id } };
+  return {};
+}
+
 export function parseSpec({
   name,
   exists,
@@ -301,6 +320,7 @@ export function parseSpec({
       manual: isManual(item.title),
       checked: item.mark === "x",
       ...(item.parent?.id ? { group: item.parent.id } : {}),
+      ...laneOf(item, items),
       repo,
       ...(authors.length ? { authors } : {}),
       ...(writes.length ? { writes } : {}),

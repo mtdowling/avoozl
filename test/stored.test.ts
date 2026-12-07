@@ -23,6 +23,7 @@ const destination: Required<Destination> = {
   queueJump: "off",
   queueJumpUnblocks: 4,
   queueCap: 2,
+  queueTrain: 2,
   tasksPerPull: 3,
   checkSources: {
     "test (ubuntu-latest)": { app: 15368 },

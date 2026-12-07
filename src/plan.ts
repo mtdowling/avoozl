@@ -30,6 +30,8 @@ export interface Leaf {
   requires: string[];
   manual: boolean;
   checked: boolean;
+  /** MQ24.2: the nearest (**PARALLEL**) group and the child the task sits under. */
+  lane?: { group: string; child: string };
   /** PJ10.3: the innermost group that lists the task. */
   group?: string;
   repo?: string;

@@ -85,6 +85,17 @@ import {
   type Samples,
 } from "./queue-cap.ts";
 import { isCiSpeed } from "./spec/order.ts";
+import {
+  brokenText,
+  headsKey,
+  landedText,
+  nextTrain,
+  openTrains,
+  pickTrains,
+  trainBranch,
+  trainText,
+  type LaneCandidate,
+} from "./trains.ts";
 import { joins, listedTasks, pickMembers } from "./task-sets.ts";
 import { type Approval } from "./source.ts";
 import {
@@ -108,6 +119,7 @@ import {
   type Phase,
   type Repair,
   type SetMember,
+  type TrainRecord,
   type Snapshot,
   type TaskState,
   attemptId,
@@ -989,6 +1001,69 @@ function advance(c: Context, write: boolean, report: Report): Report {
     after?: (shown: Row) => void;
   }
   const waiters = new Map<string, Waiter[]>();
+  // MQ24, MQ25: each open train of the epic by its members' leads, and its
+  // PR, read at most once a pass.
+  const riders = new Map<string, [string, TrainRecord]>();
+  for (const [k, tr] of openTrains(state.trains))
+    for (const m of tr.members) riders.set(m.task, [k, tr]);
+  const trainReads = new Map<string, PullFact | null>(),
+    // MQ24.7: the train PR gets the destination's checks, with no lens or
+    // review of its own.
+    checksOnly = (d: Destination): Destination => ({
+      ...d,
+      lenses: [],
+      reviews: 0,
+      reviewers: [],
+      reviewRoles: {},
+    }),
+    trainPull = (k: string, tr: TrainRecord, d: Destination) => {
+      if (!trainReads.has(k))
+        trainReads.set(
+          k,
+          tr.number === undefined || !tr.head
+            ? null
+            : hub.observe(
+                checksOnly(d),
+                tr.branch,
+                tr.members[0].head,
+                {
+                  number: tr.number,
+                  repo: tr.repository,
+                  branch: tr.branch,
+                  head: tr.head,
+                },
+                tr.repository,
+                false,
+              ),
+        );
+      return trainReads.get(k)!;
+    };
+  // MQ25.2: the leads whose rows are `train` on the head their train holds,
+  // and why a train must break.
+  const riding = new Set<string>(),
+    trainBreaks = new Map<string, string>();
+  // MQ25.3: the members of each merged train, read in delivery order.
+  interface Landed {
+    task: string;
+    dest: Destination;
+    start: string;
+    pull: PullFact;
+    slot: Row;
+    land: (proof: PullFact) => void;
+    show: (kind: string, next: string) => void;
+  }
+  const trainLandings = new Map<string, Landed[]>();
+  // MQ24.3: the PRs that could join a train, settled after every row.
+  interface Lane extends LaneCandidate {
+    task: string;
+    tasks: string[];
+    dest: Destination;
+    pull: PullFact;
+    at: Attempt;
+    slot: Row;
+    show: (kind: string, owner: string, next: string) => void;
+  }
+  const lanes: Lane[] = [];
   // MT8.1, §D5: a set task's prerequisites outside `set` with no verified
   // landing. A prerequisite after the lead in delivery order has no row
   // yet, so its stored landing counts.
@@ -3668,6 +3743,47 @@ function advance(c: Context, write: boolean, report: Report): Report {
             pull.head !== a.start &&
             hub.compare(repository, a.start, pull.head),
         };
+      // MQ25.3: a member of a train the queue merged lands only through the
+      // train's verification after the loop, even when GitHub marks its own
+      // PR merged. MQ25.6: a person's merge of a member breaks the train.
+      const rider = riders.get(t.id),
+        member = rider?.[1].members.find((m) => m.task === t.id);
+      if (rider && member && pull?.number === member.number) {
+        const [key, tr] = rider,
+          tp = trainPull(key, tr, dest);
+        if (tp?.merged) {
+          keep = true;
+          const p = pull;
+          trainLandings.set(key, [
+            ...(trainLandings.get(key) ?? []),
+            {
+              task: t.id,
+              dest,
+              start: a.start,
+              pull: p,
+              slot: slot(),
+              // MT9.3: a set member's tasks land from the same proof.
+              land: (proof) => {
+                const evidence: Evidence = {
+                  ...receipt(t.id, repository, proof),
+                  member: { url: p.url, head: p.head },
+                };
+                done.set(t.id, evidence);
+                rec.finished = evidence;
+                for (const id of landsWith) {
+                  const own = { ...evidence, task: id };
+                  done.set(id, own);
+                  state.tasks[id].finished = own;
+                }
+              },
+              show: (kind, next) =>
+                row(kind, driver, next, p.head, tp.merged ?? undefined),
+            },
+          ]);
+          continue;
+        }
+        if (pull.merged) trainBreaks.set(key, `${pull.url} merged on its own`);
+      }
       if (pull?.merged) {
         const verdict = verifyLanding(
             hub,
@@ -4962,6 +5078,62 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
+        }
+        // MQ24.6: a member's row names its train while the train holds the
+        // head its row would land on. BU7 turns the member's auto-merge off.
+        if (rider && member && pull.number === member.number) {
+          const tr = rider[1];
+          if (pull.head === member.head) {
+            riding.add(t.id);
+            row(
+              "train",
+              driver,
+              `${pull.url} lands in the train ${tr.url ?? tr.branch}; verify the train's merged commit on the destination.`,
+              pull.head,
+            );
+            continue;
+          }
+          trainBreaks.set(
+            rider[0],
+            `${pull.url} moved to ${pull.head} from ${member.head}`,
+          );
+        }
+        // MQ24.3: a PR whose row would land on a queue base, under a
+        // parallel group, waits for every row of the pass, which folds
+        // sibling lanes into a train. A head that found none lands alone.
+        if (
+          canWrite &&
+          lands &&
+          chosen &&
+          queueBase &&
+          dest.queueTrain &&
+          t.lane &&
+          !rider &&
+          !stacked &&
+          !pull.stack &&
+          pull.id &&
+          at.trainless !== pull.head &&
+          !(at.enqueue?.head === pull.head && at.enqueue.state === "pending") &&
+          !refusedBy(dest)
+        ) {
+          note();
+          const p = pull;
+          lanes.push({
+            number: p.number,
+            line,
+            spec: t.spec,
+            group: t.lane.group,
+            child: t.lane.child,
+            min: dest.queueTrain,
+            task: t.id,
+            tasks: [t.id, ...landsWith],
+            dest,
+            pull: p,
+            at,
+            slot: slot(),
+            show: (kind, owner, next) => row(kind, owner, next, p.head),
+          });
+          continue;
         }
         if (!landable) {
           const human = () =>

@@ -42,6 +42,11 @@ export interface Destination {
    */
   queueCap?: CapSetting;
   /**
+   * MQ24.1: the fewest sibling lane PRs a pass folds into one train for the
+   * base's merge queue. Omitted means `off`.
+   */
+  queueTrain?: number;
+  /**
    * MT2.1: the most tasks one PR lands, the lead included. Omitted means
    * `defaultTasksPerPull`, and 1 turns sets off for the task (MT2.2).
    */
@@ -281,6 +286,7 @@ const destinationKeys = [
   "queueJump",
   "queueJumpUnblocks",
   "queueCap",
+  "queueTrain",
   "tasksPerPull",
   "prompts",
 ];
@@ -339,6 +345,18 @@ function destination(v: Record<string, unknown>): Destination {
     !(Number.isSafeInteger(queueCap) && (queueCap as number) >= 1)
   )
     throw Error("Set queueCap to auto, off or a positive integer.");
+  // MQ24.1: `off` or an integer of at least 2, and never with `rebase`,
+  // since a train head holds merge commits (§D19).
+  const queueTrain = v.queueTrain ?? "off";
+  if (
+    queueTrain !== "off" &&
+    !(Number.isSafeInteger(queueTrain) && (queueTrain as number) >= 2)
+  )
+    throw Error("Set queueTrain to off or an integer of at least 2.");
+  if (queueTrain !== "off" && method === "rebase")
+    throw Error(
+      "Set queueTrain to off on a rebase destination: a train head holds merge commits.",
+    );
   // MT2.3: any other value fails to load.
   const tasksPerPull = integer(v.tasksPerPull ?? defaultTasksPerPull, 1);
   const publication = v.publication ?? "human";
@@ -401,6 +419,7 @@ function destination(v: Record<string, unknown>): Destination {
       ? { queueJumpUnblocks }
       : {}),
     ...(queueCap !== "auto" ? { queueCap: queueCap as CapSetting } : {}),
+    ...(queueTrain !== "off" ? { queueTrain: queueTrain as number } : {}),
     ...(tasksPerPull !== defaultTasksPerPull ? { tasksPerPull } : {}),
   };
 }

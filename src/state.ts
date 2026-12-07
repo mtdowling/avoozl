@@ -31,6 +31,8 @@ export interface Evidence {
   unmet?: string[];
   /** MQ7.2: the queued commit a queue merge came from. */
   queued?: string;
+  /** MQ25.3: the member PR and head a train landing verified for the task. */
+  member?: { url: string; head: string };
 }
 // IS3.2: title, acceptance and feedback are task text. A state comment
 // leaves them out, and a pass refills them from the approved plan.
@@ -253,6 +255,8 @@ export interface Attempt {
   lineAt?: string;
   /** MQ21.3: the head a pass let into a full queue as one entry over its cap. */
   overCap?: { head: string; at: string };
+  /** MQ24.3: a head that found no sibling lanes to train with, so it lands alone. */
+  trainless?: string;
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;
@@ -418,6 +422,47 @@ export interface Journal {
   boards?: Record<string, BoardRecord>;
   /** MQ19.1: by lowercase `<repository>:<base>`, the newest slow queue builds. */
   capSamples?: Record<string, BuildSample[]>;
+  /** MQ24, MQ25: each train of sibling lane PRs, by `<spec>/<group>/<n>`. */
+  trains?: Record<string, TrainRecord>;
+}
+/** MQ24.3: one lane PR a train holds, at the head the train merged. */
+export interface TrainMember {
+  /** The PR's lead: its own task, or its set's lead (MT1). */
+  task: string;
+  number: number;
+  url: string;
+  head: string;
+  branch: string;
+  id?: string;
+}
+/** MQ24.5, MQ25: a train PR from one merge of its members' heads. */
+export interface TrainRecord {
+  spec: string;
+  group: string;
+  n: number;
+  repository: string;
+  base: string;
+  branch: string;
+  /** In PR number order; the first member's head starts the train head. */
+  members: TrainMember[];
+  /** MQ25.2: a digest of the member heads, so a set of heads trains once. */
+  heads: string;
+  at: string;
+  /** The pushed train head. */
+  head?: string;
+  number?: number;
+  url?: string;
+  id?: string;
+  /** MQ24.6: when a pass added the train PR to the queue. */
+  added?: string;
+  /** MQ3.4: the train's `merge-async` request. */
+  enqueue?: { uuid?: string; state: string; detail?: string };
+  /** MQ25.2: when a pass saw the train PR in the queue. */
+  queued?: string;
+  /** MQ24.4, MQ25.2: why no train lands from these heads. */
+  broken?: { at: string; why: string };
+  /** MQ25.3: when the train's landing gave its members their receipts. */
+  landed?: string;
 }
 export interface Snapshot {
   sha: string | null;

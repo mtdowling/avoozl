@@ -392,8 +392,41 @@ export class GitHub extends GitHubApi {
     message: string,
     login: string,
   ): string | null {
+    return this.mergeHeads(repo, [ours, theirs], target, () => message, login);
+  }
+  /**
+   * MQ24.4, MQ24.5: a train head: the first member's head with each other
+   * member's head merged in order with `--no-ff`, pushed to `target`
+   * without force. Null when a merge conflicts, with nothing pushed.
+   */
+  trainMerge(
+    repo: string,
+    heads: { branch: string; sha: string; number: number }[],
+    target: string,
+    login: string,
+  ): string | null {
+    return this.mergeHeads(
+      repo,
+      heads,
+      target,
+      (i) => `Merge #${heads[i].number} into ${target}`,
+      login,
+    );
+  }
+  /**
+   * Merges each head after the first into it in order, in a private clone,
+   * and pushes the result to `target` without force (SI4.1, MQ24.4).
+   */
+  private mergeHeads(
+    repo: string,
+    heads: { branch: string; sha: string }[],
+    target: string,
+    message: (i: number) => string,
+    login: string,
+  ): string | null {
     const dir = mkdtempSync(join(tmpdir(), "avoozl-sync-")),
-      url = `https://github.com/${repo}.git`;
+      url = `https://github.com/${repo}.git`,
+      [ours, ...rest] = heads;
     try {
       git(dir, ["init", "--quiet"]);
       git(dir, [
@@ -402,8 +435,7 @@ export class GitHub extends GitHubApi {
         "--quiet",
         "--no-tags",
         url,
-        `refs/heads/${ours.branch}`,
-        `refs/heads/${theirs.branch}`,
+        ...heads.map((h) => `refs/heads/${h.branch}`),
       ]);
       git(dir, ["checkout", "--quiet", "--detach", ours.sha]);
       let who: string[] = [];
@@ -417,20 +449,21 @@ export class GitHub extends GitHubApi {
           `user.email=${login}@users.noreply.github.com`,
         ];
       }
-      try {
-        git(dir, [
-          ...who,
-          "merge",
-          "--quiet",
-          "--no-ff",
-          "-m",
-          message,
-          theirs.sha,
-        ]);
-      } catch (e) {
-        if (git(dir, ["ls-files", "--unmerged"]).trim()) return null;
-        throw e;
-      }
+      for (const [i, theirs] of rest.entries())
+        try {
+          git(dir, [
+            ...who,
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            message(i + 1),
+            theirs.sha,
+          ]);
+        } catch (e) {
+          if (git(dir, ["ls-files", "--unmerged"]).trim()) return null;
+          throw e;
+        }
       const merge = git(dir, ["rev-parse", "HEAD"]).trim();
       try {
         git(dir, [
@@ -1855,6 +1888,31 @@ export class GitHub extends GitHubApi {
       "mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }",
       { id },
     );
+  }
+  /** MQ24.5: opens a PR from `head` into `base` of `repo`. */
+  openPull(
+    repo: string,
+    head: string,
+    base: string,
+    title: string,
+    body: string,
+  ) {
+    return this.api<{ number: number; node_id: string; html_url: string }>(
+      `repos/${repo}/pulls`,
+      "POST",
+      { title, head, base, body },
+    );
+  }
+  /** MQ25.2, MQ25.4: one comment that says why, then the close. */
+  closePull(repo: string, number: number, comment: string) {
+    this.api(`repos/${repo}/issues/${number}/comments`, "POST", {
+      body: comment,
+    });
+    this.api(`repos/${repo}/pulls/${number}`, "PATCH", { state: "closed" });
+  }
+  /** MQ25.2, MQ25.4: deletes a branch of `repo` with one call. */
+  deleteBranch(repo: string, branch: string) {
+    this.api(`repos/${repo}/git/refs/heads/${branch}`, "DELETE");
   }
   /** MQ6.1: GitHub takes the PR out of its base's merge queue. */
   dequeue(id: string) {
