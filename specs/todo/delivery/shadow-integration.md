@@ -434,7 +434,7 @@ existing tests do.
     sync PR.
   - `docs/github-workflow.md` describes the sync branch and PR, its merge
     commit, its checks and when it waits.
-- [x] `si-final-verify` Verify a final PR through the task landing rules [SI6.1, SI6.2, SI6.3, SI6.4] (§D5, §D9)
+- [ ] `si-final-verify` Verify a final PR through the task landing rules [SI6.1, SI6.2, SI6.3, SI6.4] (§D5, §D9)
   - A final PR that a person merged on `landing: human` with a behind head
     verifies, and its receipt names the merger and `base` as unmet.
   - A final PR whose head misses a task's merge commit, or whose merged
