@@ -1,4 +1,11 @@
-import { type GitHub, GitHubHttpError, type PullFact } from "./github.ts";
+import {
+  type GitHub,
+  GitHubHttpError,
+  type PullFact,
+  type QueueRule,
+} from "./github.ts";
+import { covered, queueMismatch } from "./branch-updates.ts";
+import type { Place } from "./queue-cap.ts";
 import { fetched, ghAuth, git } from "./github-api.ts";
 import type { Evidence, Journal } from "./state.ts";
 import { lensCheck, type Destination, type Policy } from "./policy.ts";
@@ -399,11 +406,522 @@ export interface Integration {
   /** The shadow repository and branch a shadow integration follows. */
   source?: string;
   artifact?: Evidence;
+  /** The final PR, once a pass found it. */
+  url?: string;
+  /** SI7.3: the final PR's place in its capped queue base's line. */
+  line?: Place;
 }
+/**
+ * SI7.3: whether a capped queue base's line lets in final PR `number`,
+ * which first had a row that would land at `since`: nothing lets it in,
+ * else its `queue-full` text and place.
+ */
+export type FinalLine = (
+  d: Destination,
+  number: number,
+  url: string,
+  since: string,
+) => { text: string; line: Place } | undefined;
 function refused(row: Integration, e: unknown) {
   row.wait = "configuration";
   row.next = `GitHub refused the final PR: ${(e as Error).message}`;
 }
+/**
+ * SI7: a ready final PR into a queue base enters the queue from the head the
+ * pass records for its landing decision, with no branch update and no
+ * direct merge: by auto-merge where the rules cover the base (MQ3.1), else
+ * by MQ3.2's request.
+ */
+function queueFinal(
+  hub: GitHub,
+  dest: Destination,
+  rule: QueueRule,
+  pull: PullFact,
+  row: Integration,
+  s: Journal,
+  alias: string,
+  now: string,
+  { send, save, line }: { send: boolean; save: () => void; line?: FinalLine },
+) {
+  const policy = (why: string) => {
+    row.state = "waiting";
+    row.wait = "policy";
+    row.next = why;
+  };
+  // MQ1.3, SI7.2: the queue's rule sets the method.
+  const why = queueMismatch(rule, dest);
+  if (why) return policy(why);
+  // SI7.2, §D6: whether a rebase queue lands a merge commit is unproven.
+  if (
+    rule.merge_method.toUpperCase() === "REBASE" &&
+    hub.holdsMerge(dest.repository, dest.base, pull.head)
+  )
+    return policy(
+      `The merge_queue rule on ${dest.base} has merge_method REBASE, and final PR head ${short(pull.head)} holds a merge commit. Use a MERGE queue, or land ${pull.url} by hand.`,
+    );
+  if (pull.queue) {
+    row.wait = "merge-queue";
+    row.next = `${pull.url} is at position ${pull.queue.position} of the ${dest.base} merge queue (${pull.queue.state}).`;
+    return;
+  }
+  // SI7.3, MQ20.1, MQ20.6: a full queue holds the final PR in MQ21's line,
+  // in place of its `landing` or `human-merge` row.
+  let held: ReturnType<FinalLine>;
+  if (line) {
+    const since = (s.finalLineAt ??= {})[alias];
+    if (!since && send) {
+      s.finalLineAt[alias] = now;
+      save();
+    }
+    held = line(dest, pull.number, pull.url, since ?? now);
+  }
+  if (held)
+    Object.assign(row, {
+      wait: "queue-full",
+      next: held.text,
+      line: held.line,
+    });
+  // MQ3.5: a person's Merge when ready adds it.
+  if (dest.landing === "human" || !send) {
+    if (held) return;
+    row.wait = "human-merge";
+    row.next = `Add ${pull.url} to the ${dest.base} merge queue with Merge when ready.`;
+    return;
+  }
+  if (!held) row.wait = "landing";
+  const sent = s.finalQueue?.[alias];
+  // MQ3.1: where the rules cover the base, auto-merge pinned to the head is
+  // the landing decision, and GitHub adds the PR once avoozl/gate passes.
+  // MQ20.2: a held PR still gets it, and the gate holds its head.
+  if (sent?.head === pull.head && sent?.state === "armed") {
+    if (pull.autoMerge || held) {
+      if (!held)
+        row.next = `GitHub adds ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue once avoozl/gate is green; verify the merged commit on the destination.`;
+      return;
+    }
+    row.wait = "human-merge";
+    row.next = `Add ${pull.url} to the ${dest.base} merge queue with Merge when ready; auto-merge was turned off on ${short(pull.head)}.`;
+    return;
+  }
+  if (sent?.head !== pull.head && pull.id && covered(hub, dest)) {
+    const armed = ((s.finalQueue ??= {})[alias] = {
+      head: pull.head,
+      at: now,
+      state: "armed",
+    });
+    save();
+    try {
+      hub.armMerge(dest, pull);
+      if (!held)
+        row.next = `Turned on auto-merge for ${pull.url} at ${short(pull.head)}; GitHub adds it to the ${dest.base} merge queue once avoozl/gate is green.`;
+      return;
+    } catch (e) {
+      if (!(e instanceof GitHubHttpError)) throw e;
+      // MQ3.1: a repository that allows no auto-merge, or a PR GitHub could
+      // merge now, gets MQ3.2's request.
+      if (!/auto merge is not allowed|clean status/i.test(e.message)) {
+        Object.assign(armed, { state: "failed", detail: e.message });
+        save();
+        if (held) return;
+        row.wait = "human-merge";
+        row.next = `GitHub refused auto-merge on ${pull.url}: ${e.message}. Add it with Merge when ready.`;
+        return;
+      }
+      delete s.finalQueue[alias];
+      save();
+    }
+  }
+  // MQ20.2: a held PR gets no queue request.
+  if (held) return;
+  // MQ3.3, MQ3.4: one request per head, whose pending result is read once.
+  if (sent?.head === pull.head) {
+    if (sent.state === "pending" && sent.uuid) {
+      const result = hub.enqueueResult(dest, pull.number, sent.uuid);
+      sent.state = result?.status ?? "expired";
+      if (result?.details.message) sent.detail = result.details.message;
+      save();
+    }
+    if (sent.state === "failed") {
+      row.wait = "human-merge";
+      row.next = `GitHub didn't add ${pull.url} to the ${dest.base} merge queue${sent.detail ? `: ${sent.detail}` : ""}. Add it with Merge when ready.`;
+      return;
+    }
+    row.next = `GitHub is adding ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue; verify the merged commit on the destination.`;
+    return;
+  }
+  // SI7.1: the head the queue may merge is the landing decision.
+  const request = ((s.finalQueue ??= {})[alias] = {
+    head: pull.head,
+    at: now,
+    number: pull.number,
+    state: "pending",
+  } as NonNullable<Journal["finalQueue"]>[string]);
+  save();
+  const answer = hub.enqueue(dest, pull);
+  request.state = answer.status;
+  if (answer.details.uuid) request.uuid = answer.details.uuid;
+  if (answer.details.message) request.detail = answer.details.message;
+  save();
+  row.next = `Asked GitHub to add ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue.`;
+}
+/**
+ * SI5.3: the newest first-parent commit after `since` up to `head` before
+ * the first one no verified landing of the epic or sync merge accounts for,
+ * and that commit. A rebase landing puts one commit on the branch per head
+ * commit and records the last, so the commits right below a recorded one
+ * belong to it while each takes the message of a head commit not taken yet.
+ * GitHub's rebase drops the head's merge and empty commits, so their
+ * messages go unused, and a landed commit with two parents never belongs.
+ * shortcut: messages, not patches, tie a landed commit to the head; a
+ * foreign commit right below with a head commit's message would count, so
+ * match patches if that shows up. shortcut: walks at most 200
+ * commits, one read each; a longer history between rounds reads as
+ * unaccounted.
+ */
+function freezeAt(
+  hub: GitHub,
+  repo: string,
+  since: string,
+  head: string,
+  accounted: (sha: string) => boolean,
+  landing: (sha: string) => Evidence | undefined,
+) {
+  const walk: { sha: string; message: string; parents: number }[] = [];
+  for (let at = head; at !== since; ) {
+    if (walk.length === 200) return { head: since, stop: at };
+    const c = hub.commit(repo, at);
+    walk.push({ sha: at, message: c.message, parents: c.parents.length });
+    const parent = c.parents[0]?.sha;
+    if (!parent) return { head: since, stop: at };
+    at = parent;
+  }
+  const ok = new Set<string>();
+  let rest: string[] = [];
+  /** Takes one head commit with `message` from `rest`, if it has one. */
+  const take = (message: string) => {
+    const i = rest.indexOf(message);
+    if (i >= 0) rest.splice(i, 1);
+    return i >= 0;
+  };
+  for (const c of walk) {
+    if (accounted(c.sha)) {
+      ok.add(c.sha);
+      const e = landing(c.sha);
+      rest =
+        e && c.parents === 1 && e.head !== e.commit
+          ? [...hub.commitMessages(repo, e.commit, e.head)]
+          : [];
+      if (!take(c.message)) rest = [];
+    } else if (c.parents === 1 && take(c.message)) ok.add(c.sha);
+    else rest = [];
+  }
+  let frozen = since;
+  for (const { sha } of walk.reverse()) {
+    if (!ok.has(sha)) return { head: frozen, stop: sha };
+    frozen = sha;
+  }
+  return { head: frozen };
+}
+
+/**
+ * SI5: an integration with `every` lands in rounds, each from a pushed
+ * branch at a frozen head. Returns false when the pass has no row for it.
+ */
+function rounds(
+  hub: GitHub,
+  p: Policy,
+  s: Journal,
+  alias: string,
+  row: Integration,
+  done: Map<string, Evidence>,
+  all: boolean,
+  o: {
+    write: boolean;
+    save: () => void;
+    autoLand: boolean;
+    now: string;
+    line?: FinalLine;
+  },
+) {
+  const dest = p.integrations[alias],
+    source = p.repositories[alias],
+    repo = source.repository,
+    members = Object.values(s.tasks).filter(
+      (t) =>
+        t.attempt?.assignment.destination.repository === repo &&
+        t.attempt.assignment.destination.base === source.base,
+    ),
+    first = members[0]?.attempt?.assignment;
+  if (!first) return all;
+  const list = s.rounds?.[alias] ?? [],
+    last = list.filter((r) => r.receipt).at(-1),
+    landed = members.flatMap((t) =>
+      t.finished && done.has(t.finished.task) ? [t.finished] : [],
+    ),
+    fresh = landed.filter(
+      (e) => !last || !hub.compare(repo, e.commit, last.head),
+    );
+  let open = list.find((r) => !r.receipt);
+  if (!open) {
+    // SI5.6: the final landing is the verified round holding every task.
+    if (all && !fresh.length && last?.receipt) {
+      row.state = "merged";
+      row.artifact = last.receipt;
+      row.next = `Verified round ${last.n} on the destination.`;
+      (s.integrated ??= {})[alias] = last.receipt;
+      if (o.write) o.save();
+      return true;
+    }
+    // SI5.2: a round starts once `every` landings wait, or the last does.
+    const need = all ? 1 : dest.every!;
+    if (fresh.length < need) return all;
+    const merges = new Set(s.syncMerges?.[alias] ?? []),
+      commits = new Map(landed.map((e) => [e.commit, e])),
+      cut = freezeAt(
+        hub,
+        repo,
+        last?.head ?? first.start,
+        row.head,
+        (sha) => commits.has(sha) || merges.has(sha),
+        (sha) => commits.get(sha),
+      ),
+      tasks = fresh.filter((e) => hub.compare(repo, e.commit, cut.head));
+    if (tasks.length < need) {
+      row.wait = "conflict";
+      row.next = `Commit ${short(cut.stop!)} on ${source.base} is no verified landing of ${s.epic} or sync merge, so no round can freeze past it. Reconcile it.`;
+      return true;
+    }
+    const n = list.length + 1,
+      // A frozen round branch never takes an update, and a base without a
+      // queue verifies only a head that holds it, so a round freezes only
+      // once SI4's sync brought the final base in.
+      base = hub.queueRule(dest.repository, dest.base)
+        ? null
+        : hub.ref(dest.repository, dest.base);
+    if (base && !hub.compare(repo, base, cut.head)) {
+      row.wait = "base-update";
+      row.next = `Round ${n} freezes once the sync of ${dest.base} at ${short(base)} lands on ${source.base}.`;
+      return true;
+    }
+    if (!o.write) return all;
+    const branch = `avoozl-final/${s.epic}/${alias}/${n}`;
+    if (hub.ref(repo, branch) !== cut.head)
+      try {
+        hub.createRef(repo, branch, cut.head);
+      } catch (e) {
+        refused(row, e);
+        return true;
+      }
+    open = { n, head: cut.head, tasks: tasks.map((e) => e.task) };
+    ((s.rounds ??= {})[alias] ??= []).push(open);
+    o.save();
+  }
+  row.head = open.head;
+  const proof = finalPull(
+    hub,
+    p,
+    s,
+    {
+      dest,
+      source,
+      row,
+      branch: `avoozl-final/${s.epic}/${alias}/${open.n}`,
+      from: repo,
+      head: open.head,
+      start: first.start,
+      key: `${alias}/${open.n}`,
+      title: `Integrate ${s.epic}, round ${open.n}`,
+      tasks: landed.filter((e) => open.tasks.includes(e.task)),
+      followed: false,
+      line: o.line,
+    },
+    o.write,
+    o.save,
+    o.autoLand,
+    o.now,
+  );
+  if (!proof) return true;
+  // SI5.6: a verified round is recorded, and its freeze drops.
+  open.receipt = receipt(
+    `integration/${alias}/${open.n}`,
+    dest.repository,
+    proof,
+  );
+  const held = open.head;
+  if (s.syncMerges?.[alias])
+    s.syncMerges[alias] = s.syncMerges[alias].filter(
+      (c) => !hub.compare(repo, c, held),
+    );
+  if (all && landed.every((e) => hub.compare(repo, e.commit, held))) {
+    row.state = "merged";
+    row.artifact = open.receipt;
+    row.next = `Verified round ${open.n} on the destination.`;
+    (s.integrated ??= {})[alias] = open.receipt;
+  }
+  if (o.write) o.save();
+  if (row.state !== "merged")
+    row.next = `Verified round ${open.n}; the next round starts on a later pass.`;
+  return all || row.state === "merged";
+}
+/** The final PR one pass handles: a whole integration's, or a round's. */
+interface FinalPull {
+  dest: Destination;
+  source: Destination;
+  row: Integration;
+  /** The branch and repository the PR comes from. */
+  branch: string;
+  from: string;
+  /** The head the PR must carry, and the claim start it descends from. */
+  head: string;
+  start: string;
+  /** The key its create request and queue decision are stored under. */
+  key: string;
+  title: string;
+  /** The task PRs and merge commits the head carries. */
+  tasks: Evidence[];
+  followed: boolean;
+  /** SI7.3: the line of a capped queue base. */
+  line?: FinalLine;
+}
+/**
+ * SI2, SI3, SI6, SI7: opens the final PR, judges its head and lands it,
+ * filling its row. Returns the verified merge, once there is one.
+ */
+function finalPull(
+  hub: GitHub,
+  p: Policy,
+  s: Journal,
+  f: FinalPull,
+  write: boolean,
+  save: () => void,
+  autoLand: boolean,
+  now: string,
+): PullFact | undefined {
+  const { dest, source, row, branch, from, head, key, followed } = f;
+  const observe = () =>
+    hub.observe(dest, branch, f.start, undefined, from, false);
+  let pull = observe();
+  if (!pull && write) {
+    const old = s.integrationRequests?.[key];
+    if (!old) {
+      (s.integrationRequests ??= {})[key] = head;
+      save();
+      const body = [
+        `Integrate the reviewed changes from ${source.repository}:${source.base}.`,
+        ...(dest.shareTaskText
+          ? ["", "Task PRs:", ...f.tasks.map((t) => `- ${t.url}`)]
+          : []),
+      ].join("\n");
+      try {
+        hub.api(`repos/${dest.repository}/pulls`, "POST", {
+          title: f.title,
+          head:
+            from === dest.repository
+              ? branch
+              : `${from.split("/")[0]}:${branch}`,
+          base: dest.base,
+          body,
+        });
+      } catch (e) {
+        // A refusal is retried on a later pass; a lost reply is looked up.
+        if (!(e instanceof GitHubHttpError)) throw e;
+        delete s.integrationRequests[key];
+        save();
+        refused(row, e);
+        return;
+      }
+    }
+    pull = observe();
+  }
+  if (!pull) {
+    if (s.integrationRequests?.[key]) row.wait = "dispatch-unknown";
+    return;
+  }
+  // A shadow's merged PR is judged by its own head, whatever the shadow did since.
+  const landedShadow = followed && !!pull.merged && !!pull.commit;
+  if (landedShadow) {
+    const why = shadowLanding(
+      source,
+      dest,
+      pull,
+      f.tasks.map((t) => t.commit),
+    );
+    if (why) {
+      row.wait = "conflict";
+      row.next = why;
+      return;
+    }
+    pull = { ...pull, incorporated: true, contained: true };
+  }
+  // SI6.1, SI6.2: a merged final PR verifies as a task PR's landing does,
+  // before any judgment of its open head, from the first task's claim
+  // start. A shadow's merge keeps SI3's check above.
+  if (!followed && pull.merged && pull.commit) {
+    const verdict =
+      pull.head === head
+        ? verifyLanding(
+            hub,
+            dest,
+            f.start,
+            pull,
+            p.runner,
+            s.finalQueue?.[key]?.head,
+          )
+        : {
+            reason: `The final PR merged head ${short(pull.head)}, and the frozen head is ${short(head)}.`,
+          };
+    if (!verdict.proof) {
+      row.wait = verdict.wait ? "checks" : "conflict";
+      if (verdict.wait) row.owner = "CI";
+      row.next = verdict.reason!;
+      return;
+    }
+    pull = verdict.proof;
+  }
+  row.url = pull.url;
+  const moved = pull.head !== head && !landedShadow,
+    // SI7.1: a queue builds the head on top of its base, so the head
+    // needn't hold it.
+    queue = hub.queueRule(dest.repository, dest.base);
+  if (moved || !eligible(queue ? { ...pull, incorporated: true } : pull)) {
+    if (moved || pull.failed.length || pull.changes) row.wait = "conflict";
+    else if (!pull.incorporated && !queue) row.wait = "base-update";
+    else if (pull.missing.length) {
+      row.wait = "checks";
+      row.owner = "CI";
+    } else {
+      row.wait = "human-review";
+      row.owner = dest.reviewers.join(", ") || "PR reviewers";
+    }
+    row.next = `Review ${pull.url} and run all final checks on ${head}.`;
+    return;
+  }
+  if (pull.merged && pull.contained) return pull;
+  if (!pull.open || pull.draft) {
+    row.wait = pull.draft ? "human-review" : "conflict";
+    row.next = `Inspect the ${pull.draft ? "draft" : "closed"} integration PR ${pull.url}.`;
+    return;
+  }
+  row.state = "ready";
+  if (queue) {
+    queueFinal(hub, dest, queue, pull, row, s, key, now, {
+      send: write && autoLand,
+      line: f.line,
+      save,
+    });
+    return;
+  }
+  row.next = `Merge ${pull.url} at ${head}.`;
+  row.wait = dest.landing === "human" || !autoLand ? "human-merge" : "landing";
+  if (write && autoLand && dest.landing === "auto") {
+    if (hub.strictBase(dest.repository, dest.base)) hub.merge(dest, pull);
+    else {
+      row.wait = "configuration";
+      row.next = "Enable strict, enforced checks on the final destination.";
+    }
+  }
+}
+
 export function integrate(
   hub: GitHub,
   p: Policy,
@@ -412,13 +930,19 @@ export function integrate(
   write: boolean,
   save: () => void,
   autoLand = true,
+  now = new Date().toISOString(),
+  /** Whether every implementation task landed; else only rounds move. */
+  all = true,
+  line?: FinalLine,
 ) {
-  const entries = Object.entries(p.integrations).filter(([alias]) =>
-    Object.values(s.tasks).some(
-      (t) =>
-        t.attempt?.assignment.destination.repository ===
-        p.repositories[alias].repository,
-    ),
+  const entries = Object.entries(p.integrations).filter(
+    ([alias, d]) =>
+      (all || d.every) &&
+      Object.values(s.tasks).some(
+        (t) =>
+          t.attempt?.assignment.destination.repository ===
+          p.repositories[alias].repository,
+      ),
   );
   const rows: Integration[] = [];
   if (!entries.length) return rows;
@@ -437,13 +961,16 @@ export function integrate(
       return [alias, head];
     }),
   );
-  if (!s.freeze) {
+  // SI5.7: an integration with rounds freezes on its own.
+  const joint = (alias: string) =>
+    !shadow(alias) && !p.integrations[alias].every;
+  if (!s.freeze && all) {
     s.freeze = Object.fromEntries(
-      Object.entries(heads).filter(([alias]) => !shadow(alias)),
+      Object.entries(heads).filter(([alias]) => joint(alias)),
     );
     if (write) save();
   }
-  const frozen = s.freeze;
+  const frozen = s.freeze ?? {};
   for (const [alias, dest] of entries) {
     const source = p.repositories[alias],
       followed = shadow(alias),
@@ -474,9 +1001,21 @@ export function integrate(
       }
       continue;
     }
+    if (dest.every) {
+      row.head = heads[alias];
+      const r = rounds(hub, p, s, alias, row, done, all, {
+        write,
+        save,
+        autoLand,
+        now,
+        line,
+      });
+      if (!r) rows.pop();
+      continue;
+    }
     if (
       Object.keys(heads).some(
-        (k) => !shadow(k) && heads[k] !== frozen[k] && !s.integrated?.[k],
+        (k) => joint(k) && heads[k] !== frozen[k] && !s.integrated?.[k],
       )
     ) {
       row.wait = "conflict";
@@ -525,101 +1064,38 @@ export function integrate(
           continue;
         }
     }
-    const observe = () =>
-      hub.observe(dest, branch, first.start, undefined, from, false);
-    let pull = observe();
-    if (!pull && write) {
-      const old = s.integrationRequests?.[alias];
-      if (!old) {
-        (s.integrationRequests ??= {})[alias] = head;
-        save();
-        const body = [
-          `Integrate the reviewed changes from ${source.repository}:${source.base}.`,
-          ...(dest.shareTaskText
-            ? ["", "Task PRs:", ...members.map((t) => `- ${t.finished!.url}`)]
-            : []),
-        ].join("\n");
-        try {
-          hub.api(`repos/${dest.repository}/pulls`, "POST", {
-            title: `Integrate ${s.epic}`,
-            head:
-              from === dest.repository
-                ? branch
-                : `${from.split("/")[0]}:${branch}`,
-            base: dest.base,
-            body,
-          });
-        } catch (e) {
-          // A refusal is retried on a later pass; a lost reply is looked up.
-          if (!(e instanceof GitHubHttpError)) throw e;
-          delete s.integrationRequests[alias];
-          save();
-          refused(row, e);
-          continue;
-        }
-      }
-      pull = observe();
-    }
-    if (!pull) {
-      if (s.integrationRequests?.[alias]) row.wait = "dispatch-unknown";
-      continue;
-    }
-    // A shadow's merged PR is judged by its own head, whatever the shadow did since.
-    const landedShadow = followed && !!pull.merged && !!pull.commit;
-    if (landedShadow) {
-      const why = shadowLanding(
-        source,
+    const proof = finalPull(
+      hub,
+      p,
+      s,
+      {
         dest,
-        pull,
-        members.map((t) => t.finished!.commit),
-      );
-      if (why) {
-        row.wait = "conflict";
-        row.next = why;
-        continue;
-      }
-      pull = { ...pull, incorporated: true, contained: true };
-    }
-    const moved = pull.head !== head && !landedShadow;
-    if (moved || !eligible(pull)) {
-      if (moved || pull.failed.length || pull.changes) row.wait = "conflict";
-      else if (!pull.incorporated) row.wait = "base-update";
-      else if (pull.missing.length) {
-        row.wait = "checks";
-        row.owner = "CI";
-      } else {
-        row.wait = "human-review";
-        row.owner = dest.reviewers.join(", ") || "PR reviewers";
-      }
-      row.next = `Review ${pull.url} and run all final checks on ${head}.`;
-      continue;
-    }
-    if (pull.merged && pull.contained) {
+        source,
+        row,
+        branch,
+        from,
+        head,
+        start: first.start,
+        key: alias,
+        title: `Integrate ${s.epic}`,
+        tasks: members.map((t) => t.finished!),
+        followed,
+        line,
+      },
+      write,
+      save,
+      autoLand,
+      now,
+    );
+    if (proof) {
       row.state = "merged";
       row.artifact = {
-        ...receipt(id, dest.repository, pull),
+        ...receipt(id, dest.repository, proof),
         ...(row.source ? { source: row.source } : {}),
       };
       row.next = "Verified on the destination.";
       (s.integrated ??= {})[alias] = row.artifact;
       if (write) save();
-      continue;
-    }
-    if (!pull.open || pull.draft) {
-      row.wait = pull.draft ? "human-review" : "conflict";
-      row.next = `Inspect the ${pull.draft ? "draft" : "closed"} integration PR ${pull.url}.`;
-      continue;
-    }
-    row.state = "ready";
-    row.next = `Merge ${pull.url} at ${head}.`;
-    row.wait =
-      dest.landing === "human" || !autoLand ? "human-merge" : "landing";
-    if (write && autoLand && dest.landing === "auto") {
-      if (hub.strictBase(dest.repository, dest.base)) hub.merge(dest, pull);
-      else {
-        row.wait = "configuration";
-        row.next = "Enable strict, enforced checks on the final destination.";
-      }
     }
   }
   return rows;

@@ -979,7 +979,15 @@ For a coordinated release, use `repositories.<key>.base` as each SDK's
 integration branch and `integrations.<key>.base` as its final branch. Once
 implementation lands, `advance` freezes the participating integration
 heads and opens a final PR for each destination. Avoozl verifies each
-merge against those commits. In a laptop session, `--land '*'` without
+merge against those commits. A merged final PR verifies as a task PR does,
+from the claim start of the integration's first task: a person's merge on
+`landing: "human"` counts as that person's acceptance, even with a head
+behind its base, and its receipt names the merger and what was unmet. A
+final PR whose merged head isn't the frozen head, or whose head misses a
+task's merge commit, shows `conflict`. Avoozl merges a final PR with the
+integration's `method`, which defaults to its destination's, so
+`integrations.<key>.method: "merge"` lands a final PR with a merge commit
+over a `squash` destination. In a laptop session, `--land '*'` without
 `--only` also authorizes eligible automatic final merges. `--land TASK`
 applies only to that task's PR. Set `publicationTask` to the ID of a final manual
 leaf so sign-off must follow all verified integrations. The release
@@ -1441,6 +1449,34 @@ tested it on top of the base. The landing receipt names the merge commit
 and the queued commit. On `landing: human`, the person who added the PR to
 the queue, read from its newest `AddedToMergeQueueEvent`, counts as the
 person who merged it.
+
+### Land a final PR on a queue base
+
+A final PR into a queue base lands through the queue as a task PR does.
+Avoozl doesn't wait for its head to hold the base, doesn't update its branch
+and doesn't merge it directly. Once the final PR's head is its frozen head
+and its checks and reviews pass, the pass records that head as the landing
+decision and adds the PR as a task PR's add does: it turns on auto-merge
+pinned to that head where the base's rules require `avoozl/gate`, and
+otherwise asks GitHub to add the PR with `merge-async`, pinned to that
+head. The integration's row shows `merge-queue` while the
+PR is queued, and where the base requires `avoozl/gate`, the gate passes
+the final PR's queued commit while that row lands. With
+`landing: "human"`, a person adds the PR with **Merge when ready**.
+
+The queue's rule sets the merge method, so the integration's `method` must
+match the rule's `merge_method`. A `REBASE` queue doesn't take a final PR
+whose head holds a merge commit, such as a sync's, since GitHub doesn't
+document how it rebases one. In both cases the integration's row shows
+`policy`, naming the setting, and Avoozl adds nothing.
+
+On a base with a queue cap, a final PR takes one place in the line of held
+PRs. It ranks after `base-red` PRs and counts no waiting tasks, so PRs that
+unblock tasks go first. While the queue is full, its row shows
+`queue-full` and Avoozl sends no queue request for it; where auto-merge is
+on, the gate holds its head as it holds a task PR's. A queue merge of the
+recorded head verifies as above, and its receipt names the merge commit and
+the queued commit.
 
 ## Stack a task on its prerequisite's PR
 
@@ -2108,6 +2144,67 @@ The `waits` row `sync/<key>` shows each step:
 A shadow integration gets no sync PR, since it follows its shadow's base.
 No sync PR is built, opened or merged while the integration's head is frozen
 for its final PR, as `advance` freezes it once implementation lands.
+
+## Land an integration in rounds
+
+Set `integrations.<key>.every` to land a same-repository integration in
+rounds instead of one final PR after every task lands.
+
+```json
+{
+  "integrations": {
+    "pe": {
+      "base": "release",
+      "method": "merge",
+      "every": 5
+    }
+  }
+}
+```
+
+`every` is a positive integer, and a policy with any other value fails to
+load. When no round of the integration is open, a writing pass starts one
+once `every` tasks have verified landings on the integration branch that no
+verified round holds, or once every implementation task has landed and one
+of them isn't in a verified round. The pass freezes the integration head,
+pushes it without force to `avoozl-final/<epic>/<key>/<n>`, where `n`
+counts rounds from 1, and opens `Integrate <epic>, round <n>` from that
+branch into the final base. Tasks keep landing on the integration branch
+while the round waits, and a task that lands after the freeze joins the
+next round.
+
+A round lands only this epic's verified work. Each first-parent commit on
+the integration branch after the last verified round must be a verified
+landing of one of the epic's tasks or a sync PR's merge commit, and the
+freeze stops before the first one that isn't. A task PR that lands by
+rebase puts one commit per PR commit on the branch, and those count as its
+landing while each carries the message of a PR commit not yet matched.
+GitHub's rebase drops the PR's merge commits, such as a base update, and
+its empty commits, so those need no match. When that leaves too few tasks, the row
+shows `conflict` naming the commit, and no round starts.
+
+A round's branch never takes an update, and a final base without a merge
+queue verifies only a head that holds it. So on such a base a round
+freezes only once the sync PR has brought the final base, and with it the
+last round's merge commit, into the integration branch. Until then the row
+shows `base-update`. A queue base builds the head on top of its base, so
+its rounds don't wait for the sync.
+
+A round's PR verifies as a final PR does, against its frozen head and the
+tasks that head holds. The pass records a verified round on the epic's
+state with its number, frozen head and receipt, and the next round starts
+from there. The epic's final landing, which `publicationTask` and the
+epic's close wait for, is the verified round whose head holds every
+implementation task's merge commit. An integration with `every` freezes on
+its own and leaves the set that a coordinated release freezes together.
+
+Rounds need `method: "merge"`, and `every` fails to load with `squash`,
+`rebase` or on a shadow integration. A merge commit lands a round's commits
+as they are, and the next sync brings them back as ancestors. A squash
+would land the round as one new commit, and the next sync would then
+conflict with tasks that changed the same lines after the freeze. A rebase
+copies each commit with a new SHA and conflicts the same way. On a queue
+base, the queue's rule must also be `MERGE`.
 
 ## Review with lenses
 

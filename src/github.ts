@@ -1822,6 +1822,20 @@ export class GitHub extends GitHubApi {
       b.commits.length === 1 && b.commits[0].parents.length === 1 && a.same(b)
     );
   }
+  /**
+   * SI7.2: whether `head` holds a merge commit that branch `base` lacks. A
+   * compare GitHub cut short counts as holding one.
+   */
+  holdsMerge(repo: string, base: string, head: string) {
+    const c = this.api<{
+      total_commits: number;
+      commits: { parents: { sha: string }[] }[];
+    }>(`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`);
+    return (
+      c.commits.length < c.total_commits ||
+      c.commits.some((x) => x.parents.length > 1)
+    );
+  }
   /** BU10.2: a head's change against `base`, and whether it matches another's. */
   private change(repo: string, base: string, head: string) {
     const c = this.api<{
