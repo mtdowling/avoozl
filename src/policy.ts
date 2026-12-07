@@ -28,8 +28,16 @@ export interface Destination {
    * `defaultReviewRounds`, and 0 turns the cap off.
    */
   reviewRounds?: number;
+  /** MQ16.1: whether a pass may jump a PR in the merge queue. Omitted means `auto`. */
+  queueJump?: "auto" | "off";
+  /**
+   * MQ16.2: the waiting tasks that let a PR jump for `unblocks`. Omitted
+   * means `defaultQueueJumpUnblocks`.
+   */
+  queueJumpUnblocks?: number;
 }
-export const defaultReviewRounds = 3;
+export const defaultReviewRounds = 3,
+  defaultQueueJumpUnblocks = 3;
 export type CheckSource = { app: number } | { creator: string };
 /** GP9.2, GP9.5: the tracker's label names for spec issues and paused specs. */
 export interface Labels {
@@ -258,6 +266,8 @@ const destinationKeys = [
   "publication",
   "publishedHeads",
   "reviewRounds",
+  "queueJump",
+  "queueJumpUnblocks",
   "prompts",
 ];
 const policyKeys = [
@@ -300,6 +310,13 @@ function destination(v: Record<string, unknown>): Destination {
   if (method !== "merge" && method !== "squash" && method !== "rebase")
     throw Error("Set method to merge, squash or rebase.");
   const reviewRounds = integer(v.reviewRounds ?? defaultReviewRounds, 0);
+  const queueJump = v.queueJump ?? "auto";
+  if (queueJump !== "auto" && queueJump !== "off")
+    throw Error("Set queueJump to auto or off.");
+  const queueJumpUnblocks = integer(
+    v.queueJumpUnblocks ?? defaultQueueJumpUnblocks,
+    1,
+  );
   const publication = v.publication ?? "human";
   if (publication !== "human" && publication !== "auto")
     throw Error("Set publication to human or auto.");
@@ -355,6 +372,10 @@ function destination(v: Record<string, unknown>): Destination {
     ...(typeof v.branch === "string" ? { branch: v.branch } : {}),
     ...(Object.keys(checkSources).length ? { checkSources } : {}),
     ...(reviewRounds !== defaultReviewRounds ? { reviewRounds } : {}),
+    ...(queueJump === "off" ? { queueJump } : {}),
+    ...(queueJumpUnblocks !== defaultQueueJumpUnblocks
+      ? { queueJumpUnblocks }
+      : {}),
   };
 }
 export function policy(input: unknown): Policy {

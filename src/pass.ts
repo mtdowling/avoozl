@@ -56,12 +56,23 @@ import { hash, type Leaf, type Plan } from "./plan.ts";
 import {
   type Destination,
   type Policy,
+  defaultQueueJumpUnblocks,
   defaultReviewRounds,
   lensCheck,
   promptPaths,
   target,
   type PromptEvent,
 } from "./policy.ts";
+import {
+  firstJump,
+  jumpReason,
+  jumpText,
+  passed,
+  permissionRefusal,
+  waitingOn,
+  type Jump,
+} from "./queue-jump.ts";
+import { isCiSpeed } from "./spec/order.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -405,12 +416,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
     },
     // MQ3.6, §D7: each queue base's entries, read once a pass.
     entries = new Map<string, Map<number, QueueEntry>>(),
-    entryOf = (d: Pick<Destination, "repository" | "base">, n: number) => {
+    entriesOf = (d: Pick<Destination, "repository" | "base">) => {
       const key = `${d.repository}:${d.base}`.toLowerCase();
       if (!entries.has(key))
         entries.set(key, hub.queueEntries(d.repository, d.base));
-      return entries.get(key)!.get(n) ?? null;
+      return entries.get(key)!;
     },
+    entryOf = (d: Pick<Destination, "repository" | "base">, n: number) =>
+      entriesOf(d).get(n) ?? null,
     // MQ1.3: the setting a queue rule Avoozl can't land through differs on.
     refusedBy = (d: Destination) => {
       const q = queueOf(d);
@@ -789,6 +802,58 @@ function advance(c: Context, write: boolean, report: Report): Report {
       update: () => string;
       emit: (kind: string, next: string) => void;
     }[] = [];
+  // MQ11.1, §D7: each queue base's failing required checks on its head,
+  // read once a pass while a PR into it could jump.
+  const reds = new Map<string, string[]>(),
+    redOn = (d: Destination, head: string) => {
+      const key = `${d.repository}:${d.base}:${head}`.toLowerCase();
+      if (!reds.has(key))
+        reds.set(
+          key,
+          hub
+            .checks(
+              d,
+              head,
+              `https://github.com/${d.repository}/commit/${head}`,
+              null,
+            )
+            .failed.filter((n) => d.checks.includes(n)),
+        );
+      return reds.get(key)!;
+    };
+  // MQ14.1: each repository's viewerPermission, read at most once a pass.
+  const permissions = new Map<string, string | null>();
+  // MQ14.1-MQ14.3: whether this pass's login may jump a PR in `repo`; a
+  // queued PR needs ADMIN or an accepted jump, since a refusal costs it its
+  // place.
+  function mayJump(repo: string, queued: boolean) {
+    const key = repo.toLowerCase();
+    if (!permissions.has(key)) permissions.set(key, hub.viewerPermission(repo));
+    const role = permissions.get(key),
+      seen = state.jumps?.[key],
+      mine = seen && same(seen.login, c.login) ? seen : undefined;
+    if (role === null) return false;
+    if (role === "ADMIN") return true;
+    if (mine?.refused) return false;
+    return !queued || !!mine?.accepted;
+  }
+  // MQ11.1: the unlanded tasks that wait on each task.
+  const waiting = (id: string) =>
+    waitingOn(plan.tasks, id, (x) => !done.has(x) && !state.tasks[x]?.finished);
+  // MQ12.2: the PRs that could jump on this pass, by queue base, settled
+  // after every row is read. MQ15.1: the landing-ready PRs into each base.
+  const jumps = new Map<
+      string,
+      {
+        jump: Jump;
+        index: number;
+        before: number;
+        inFlight: () => boolean;
+        go: () => boolean;
+        skip: () => void;
+      }[]
+    >(),
+    ready = new Map<string, Set<number>>();
   for (const t of deliveryOrder) {
     const rec = (state.tasks[t.id] ??= {});
     state.tasks[t.id] = rec;
@@ -1068,6 +1133,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ),
         notice = alarm(p, now, policy);
       note();
+      // MQ15.1: a `base-red` jump counts the other landing-ready PRs.
+      const read = rowReads.get(t.id);
+      if (
+        (kind === "landing" || kind === "merge-queue") &&
+        read?.pull &&
+        read.dest
+      ) {
+        const key = `${read.dest.repository}:${read.dest.base}`.toLowerCase();
+        ready.set(key, (ready.get(key) ?? new Set()).add(read.pull.number));
+      }
       report.rows.push({
         task: t.id,
         spec: t.spec,
@@ -3054,6 +3129,50 @@ function advance(c: Context, write: boolean, report: Report): Report {
           report.actions.push(`Turned on auto-merge for ${t.id}`);
           return true;
         };
+        // MQ11.1-MQ11.3, MQ12.4, MQ16.1: the jump `p` could make into its
+        // queue base, at `position` when queued. Its own checks pass before
+        // it lands (MQ12.3), so a failing base check is one its head fixes
+        // when the head holds the base head or changes a workflow.
+        const jumpCase = (p: PullFact, position?: number) => {
+          if (
+            dest.queueJump === "off" ||
+            at.jump?.head === p.head ||
+            inStack ||
+            !queueOf(dest)
+          )
+            return;
+          const base = p.baseHead,
+            check = base ? redOn(dest, base)[0] : undefined,
+            red =
+              base &&
+              check &&
+              (!p.behind ||
+                hub
+                  .changedPaths(repository, base, p.head)
+                  .some((f) => f.startsWith(".github/workflows/")))
+                ? { check, baseHead: base }
+                : undefined,
+            ciSpeed = isCiSpeed(t.title),
+            wait = waiting(t.id),
+            threshold = dest.queueJumpUnblocks ?? defaultQueueJumpUnblocks;
+          // §D7: a PR with no reason needs no read of the queue's entries.
+          if (!red && !ciSpeed && wait < threshold) return;
+          // MQ11.3: a jump past no entry changes nothing.
+          const moved = passed(entriesOf(dest), position);
+          if (!moved.ahead) return;
+          return jumpReason({
+            number: p.number,
+            ...moved,
+            ...(red ? { red } : {}),
+            ciSpeed,
+            waiting: wait,
+            threshold,
+          });
+        };
+        // MQ12.3: the gate, where the base requires it, passed on the head.
+        const gateGreen = (p: PullFact) =>
+          !hub.gateRule(repository, dest.base) ||
+          hub.gateStatus(repository, p.head) === "success";
         // CS1.1, CS8.3: one paged read of each open task PR's conversation.
         pullCommands(rec, dest.repository, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
@@ -3616,7 +3735,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
               continue;
             }
             hold(line, pull.url);
-            armed = arm(pull);
+            // MQ13.1, §D11: a PR that could jump gets no auto-merge, so
+            // GitHub doesn't add it at the back before the pass jumps it.
+            const jump =
+              armable() && jumpCase(pull) && mayJump(repository, false);
+            if (jump)
+              refusal = ` Avoozl jumps it to the front of the ${dest.base} merge queue once they pass.`;
+            else armed = arm(pull);
             keep = armed !== false;
           }
           row(
@@ -3698,6 +3823,145 @@ function advance(c: Context, write: boolean, report: Report): Report {
             .slice(0, 200) || undefined;
         const queueFailed = (message?: string) =>
           `GitHub didn't add ${pull.url} at ${pull.head} to the ${dest.base} merge queue${message ? `: ${message}` : ""}. Add it with Merge when ready, or push a new head.`;
+        // MQ12.1, MQ12.2: a PR that could jump waits for every row of the
+        // pass, which picks one jump per queue base. `go` makes the jump and
+        // says whether GitHub took it; `skip` is the row without one.
+        const defer = (jump: Jump, go: () => boolean, skip: () => void) => {
+          note();
+          const guard =
+            <T>(f: () => T, failed: T) =>
+            () => {
+              try {
+                return f();
+              } catch (e) {
+                if (
+                  e === saveError ||
+                  e instanceof Contention ||
+                  e instanceof SetupNeeded ||
+                  e instanceof RateLimited
+                )
+                  throw e;
+                row(
+                  "configuration",
+                  driver,
+                  e instanceof Error ? e.message : String(e),
+                );
+                return failed;
+              }
+            };
+          jumps.set(line, [
+            ...(jumps.get(line) ?? []),
+            {
+              jump,
+              index: report.rows.length,
+              before: queued.length + [...jumps.values()].flat().length,
+              inFlight: () => [...entriesOf(dest).values()].some((e) => e.jump),
+              go: guard(go, false),
+              skip: guard(skip, undefined),
+            },
+          ]);
+        };
+        // MQ13, MQ14.2, MQ15.1: one jump of `p`, recorded on the attempt
+        // before GitHub answers. A queued PR leaves the queue first and goes
+        // back once when the jump fails.
+        // MQ13.3: the dequeued PR goes back once, at the back.
+        const addBack = (
+          p: Pick<PullFact, "id" | "head">,
+          jumped: NonNullable<Attempt["jump"]>,
+        ) => {
+          try {
+            hub.queueAdd(p.id!, p.head, false);
+            jumped.back = "added";
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            jumped.back = said(e.message) ?? "refused";
+          }
+        };
+        const tryJump = (p: PullFact, j: Jump, queued: boolean) => {
+          authorized();
+          // IS5.4: one fresh read of the claim ref before the jump.
+          if (!refs.check(t.spec, t.id, generationOf(a), at.claimSha)) return;
+          const key = repository.toLowerCase(),
+            jumped: NonNullable<Attempt["jump"]> = {
+              head: p.head,
+              at: now,
+              reason: j.reason,
+              state: "pending",
+            },
+            answer = (e: unknown) => {
+              if (!(e instanceof GitHubHttpError)) throw e;
+              return said(e.message) ?? "refused";
+            };
+          at.jump = jumped;
+          flush();
+          if (queued)
+            try {
+              // MQ13.3: saved before the call, so a pass that stops after
+              // GitHub took the PR out, whatever it heard, adds it back.
+              jumped.dequeued = now;
+              flush();
+              hub.dequeue(p.id!);
+            } catch (e) {
+              jumped.state = "failed";
+              jumped.detail = answer(e);
+              delete jumped.dequeued;
+              flush();
+              report.actions.push(
+                `GitHub refused to take ${p.url} out of the ${dest.base} merge queue for a jump: ${jumped.detail}`,
+              );
+              return jumped;
+            }
+          try {
+            hub.queueAdd(p.id!, p.head, true);
+          } catch (e) {
+            jumped.detail = answer(e);
+            // MQ14.2: a refusal holds for this login in this repository.
+            if (permissionRefusal(jumped.detail)) {
+              jumped.state = "refused";
+              (state.jumps ??= {})[key] = { login: c.login, refused: now };
+            } else jumped.state = "failed";
+            // MQ14.3: GitHub's answer and any refusal are saved before the
+            // add back, so a pass that stops there keeps them.
+            flush();
+            if (queued) {
+              addBack(p, jumped);
+              flush();
+            }
+            report.actions.push(
+              `GitHub refused to jump ${p.url} to the front of the ${dest.base} merge queue: ${jumped.detail}`,
+            );
+            return jumped;
+          }
+          jumped.state = "accepted";
+          (state.jumps ??= {})[key] = { login: c.login, accepted: now };
+          at.queue = {
+            head: p.head,
+            at: now,
+            number: p.number,
+            url: p.url,
+            ...(p.id ? { id: p.id } : {}),
+          };
+          const others = new Set([
+            ...(ready.get(line) ?? []),
+            ...entriesOf(dest).keys(),
+            // MQ15.1: the other candidates' rows come after this jump.
+            ...(jumps.get(line) ?? []).map((x) => x.jump.number),
+          ]);
+          others.delete(p.number);
+          const text = jumpText(dest.base, t.id, j, others.size);
+          // MQ12.4, MQ15.1: the accepted jump is saved before its one comment.
+          flush();
+          hub.api(`repos/${repository}/issues/${p.number}/comments`, "POST", {
+            body: `${text}.`,
+          });
+          report.actions.push(`${text}: ${p.url}`);
+          return jumped;
+        };
+        // MQ13.3: a jump whose add back failed leaves the PR out of the queue.
+        const lostJump = (j?: Attempt["jump"]) =>
+          j?.back && j.back !== "added"
+            ? `GitHub refused to jump ${pull.url} at ${pull.head} to the front of the ${dest.base} merge queue: ${j.detail}. It refused to add it back: ${j.back}. Add it with Merge when ready, or push a new head.`
+            : undefined;
         // MQ3.6: a PR in its base's merge queue, whoever added it, lands.
         const queueBase = queueOf(dest),
           inQueue = queueBase
@@ -3719,17 +3983,103 @@ function advance(c: Context, write: boolean, report: Report): Report {
             };
             flush();
           }
-          row(
-            "merge-queue",
-            driver,
-            `${pull.url} is at position ${inQueue.position} in the ${dest.base} merge queue, ${inQueue.state}. Verify the merged commit on the destination.`,
-            pull.head,
-          );
+          // MQ13.3: a jump a stopped pass left unsettled needs no add back
+          // once the PR shows in the queue, so a later removal stays GitHub's.
+          const unsettled = at.jump?.head === pull.head ? at.jump : undefined;
+          if (canWrite && unsettled) {
+            delete unsettled.dequeued;
+            flush();
+          }
+          // MQ15.2: while the PR is in the queue, its row names its jump.
+          const queuedRow = (said = "") => {
+            const j = at.jump?.head === pull.head ? at.jump : undefined;
+            row(
+              "merge-queue",
+              driver,
+              `${pull.url} is at position ${inQueue.position} in the ${dest.base} merge queue, ${inQueue.state}.${
+                said ||
+                (j?.state === "accepted"
+                  ? ` It jumped the queue for ${j.reason}.`
+                  : j?.detail
+                    ? ` GitHub refused its jump: ${j.detail}.`
+                    : "")
+              } Verify the merged commit on the destination.`,
+              pull.head,
+            );
+          };
+          // MQ13.2, MQ14.1: a queued PR behind other entries jumps only where
+          // this login may, since a refusal costs it its place.
+          const jump =
+            canWrite && lands && landable && pull.id
+              ? jumpCase(pull, inQueue.position)
+              : undefined;
+          if (jump && gateGreen(pull) && mayJump(repository, true)) {
+            defer(
+              jump,
+              () => {
+                const j = tryJump(pull, jump, true),
+                  lost = lostJump(j);
+                if (!j) queuedRow();
+                else if (lost)
+                  row("human-merge", at.actor || driver, lost, pull.head);
+                else
+                  queuedRow(
+                    j.state === "accepted"
+                      ? ` Avoozl jumped it to the front for ${j.reason}.`
+                      : j.back === "added"
+                        ? ` GitHub refused its jump: ${j.detail}. Avoozl added it back.`
+                        : "",
+                  );
+                return j?.state === "accepted" || j?.state === "refused";
+              },
+              () => queuedRow(),
+            );
+            continue;
+          }
+          queuedRow();
           continue;
         }
         // MQ6.3, MQ6.4: a head that left the queue unmerged isn't added again.
         // MQ3.3 allows one request per head, so a new head re-enters it.
         if (queueBase) {
+          // MQ13.3, MQ13.4: the jump's own dequeue is no removal. A pass that
+          // stopped after it, before GitHub's answer or the add back, left
+          // the PR out of the queue, so this pass adds it back once. A PR it
+          // couldn't add back waits for a person.
+          const mine = at.jump?.head === pull.head ? at.jump : undefined;
+          if (
+            mine?.dequeued &&
+            !mine.back &&
+            mine.state !== "accepted" &&
+            canWrite &&
+            lands &&
+            pull.id
+          ) {
+            if (mine.state === "pending") {
+              mine.state = "failed";
+              mine.detail = "the pass stopped before GitHub answered";
+            }
+            addBack(pull, mine);
+            flush();
+            if (mine.back === "added") {
+              keep = true;
+              report.actions.push(
+                `Added ${pull.url} back to the ${dest.base} merge queue after its jump`,
+              );
+              row(
+                "landing",
+                driver,
+                `GitHub didn't jump ${pull.url} at ${pull.head}: ${mine.detail}. Avoozl added it back to the ${dest.base} merge queue; verify the merged commit on the destination.`,
+                pull.head,
+              );
+              continue;
+            }
+          }
+          const lost = lostJump(mine);
+          if (lost) {
+            row("human-merge", attempt.actor || driver, lost, pull.head);
+            continue;
+          }
           const seen = at.queue?.head === pull.head ? at.queue : undefined,
             left =
               seen ??
@@ -3934,87 +4284,143 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
-          // GP7.2: where the rules require the gate, GitHub merges the head
-          // once the gate is green, and the pass only turns auto-merge on.
-          if (armable()) {
-            const on = arm(pull);
-            if (on === "off") {
-              row(
-                "human-merge",
-                attempt.actor || driver,
-                `Merge ${pull.url}; auto-merge was turned off on ${pull.head}.`,
-                pull.head,
-              );
-              continue;
+          // MQ3.1, MQ3.2: the add a PR gets when it doesn't jump.
+          const add = () => {
+            // GP7.2: where the rules require the gate, GitHub merges the head
+            // once the gate is green, and the pass only turns auto-merge on.
+            if (armable()) {
+              const on = arm(pull);
+              if (on === "off") {
+                row(
+                  "human-merge",
+                  at.actor || driver,
+                  `Merge ${pull.url}; auto-merge was turned off on ${pull.head}.`,
+                  pull.head,
+                );
+                return;
+              }
+              // shortcut: GitHub refuses auto-merge on a PR it could merge now,
+              // so a head whose gate is already green gets the SHA-pinned merge,
+              // which the same rules hold. Drop it if GitHub arms clean PRs.
+              // MQ3.1: a repository that allows no auto-merge gets MQ3.2's
+              // request on a queue base.
+              if (
+                on ||
+                !(
+                  /clean status/i.test(refusal) ||
+                  (queueBase && /auto merge is not allowed/i.test(refusal))
+                )
+              ) {
+                keep = on;
+                row(
+                  "landing",
+                  driver,
+                  on
+                    ? `GitHub auto-merges ${pull.url} once avoozl/gate is green; verify the merged commit on the destination.`
+                    : `Verify the merged commit on the destination.${refusal}`,
+                  pull.head,
+                );
+                return;
+              }
             }
-            // shortcut: GitHub refuses auto-merge on a PR it could merge now,
-            // so a head whose gate is already green gets the SHA-pinned merge,
-            // which the same rules hold. Drop it if GitHub arms clean PRs.
-            // MQ3.1: a repository that allows no auto-merge gets MQ3.2's
-            // request on a queue base.
+            authorized();
+            const fresh = hub.observe(into, prBranch, a.start, at.published);
             if (
-              on ||
-              !(
-                /clean status/i.test(refusal) ||
-                (queueBase && /auto merge is not allowed/i.test(refusal))
-              )
+              fresh?.open &&
+              fresh.head === pull.head &&
+              verified(fresh) &&
+              !fresh.draft &&
+              // IS5.4, §D3: one fresh read of the claim ref before the merge.
+              refs.check(t.spec, t.id, generationOf(a), at.claimSha)
             ) {
-              keep = on;
+              if (queueBase) {
+                // MQ3.2: the queue merges by its own rule, so the request names
+                // only the head this pass checked.
+                const answer = hub.enqueue(dest, fresh);
+                at.enqueue = {
+                  head: fresh.head,
+                  at: now,
+                  number: fresh.number,
+                  url: fresh.url,
+                  ...(fresh.id ? { id: fresh.id } : {}),
+                  ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
+                  state: answer.status,
+                  ...(said(answer.details.message)
+                    ? { detail: said(answer.details.message) }
+                    : {}),
+                };
+                flush();
+                report.actions.push(
+                  `Asked GitHub to add ${pull.url} to the merge queue`,
+                );
+                if (answer.status === "failed") {
+                  row(
+                    "human-merge",
+                    at.actor || driver,
+                    queueFailed(at.enqueue.detail),
+                    pull.head,
+                  );
+                  return;
+                }
+              } else {
+                hub.merge(dest, fresh);
+                report.actions.push(`Requested merge of ${pull.url}`);
+              }
+            }
+            row(
+              "landing",
+              driver,
+              "Verify the merged commit on the destination.",
+              pull.head,
+            );
+          };
+          // MQ13.1: a PR that could jump enqueues with `jump` in place of
+          // MQ3's add, once its checks and the gate pass on its head.
+          const jump = pull.id ? jumpCase(pull) : undefined;
+          if (jump && mayJump(repository, false)) {
+            keep = true;
+            if (!gateGreen(pull)) {
               row(
                 "landing",
                 driver,
-                on
-                  ? `GitHub auto-merges ${pull.url} once avoozl/gate is green; verify the merged commit on the destination.`
-                  : `Verify the merged commit on the destination.${refusal}`,
+                `${pull.url} jumps the ${dest.base} merge queue for ${jump.reason} once avoozl/gate passes on ${pull.head}.`,
                 pull.head,
               );
               continue;
             }
+            defer(
+              jump,
+              () => {
+                const j = tryJump(pull, jump, false);
+                if (!j) {
+                  row(
+                    "landing",
+                    driver,
+                    "Verify the merged commit on the destination.",
+                    pull.head,
+                  );
+                  return false;
+                }
+                if (j.state === "accepted") {
+                  row(
+                    "merge-queue",
+                    driver,
+                    `Avoozl jumped ${pull.url} to the front of the ${dest.base} merge queue for ${j.reason}. Verify the merged commit on the destination.`,
+                    pull.head,
+                  );
+                  return true;
+                }
+                // MQ14.2: a PR whose jump GitHub refused lands as MQ3 says,
+                // and MQ14.3: no other PR tries in this repository.
+                add();
+                return j.state === "refused";
+              },
+              add,
+            );
+            continue;
           }
-          authorized();
-          const fresh = hub.observe(into, prBranch, a.start, attempt.published);
-          if (
-            fresh?.open &&
-            fresh.head === pull.head &&
-            verified(fresh) &&
-            !fresh.draft &&
-            // IS5.4, §D3: one fresh read of the claim ref before the merge.
-            refs.check(t.spec, t.id, generationOf(a), attempt.claimSha)
-          ) {
-            if (queueBase) {
-              // MQ3.2: the queue merges by its own rule, so the request names
-              // only the head this pass checked.
-              const answer = hub.enqueue(dest, fresh);
-              at.enqueue = {
-                head: fresh.head,
-                at: now,
-                number: fresh.number,
-                url: fresh.url,
-                ...(fresh.id ? { id: fresh.id } : {}),
-                ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
-                state: answer.status,
-                ...(said(answer.details.message)
-                  ? { detail: said(answer.details.message) }
-                  : {}),
-              };
-              flush();
-              report.actions.push(
-                `Asked GitHub to add ${pull.url} to the merge queue`,
-              );
-              if (answer.status === "failed") {
-                row(
-                  "human-merge",
-                  attempt.actor || driver,
-                  queueFailed(at.enqueue.detail),
-                  pull.head,
-                );
-                continue;
-              }
-            } else {
-              hub.merge(dest, fresh);
-              report.actions.push(`Requested merge of ${pull.url}`);
-            }
-          }
+          add();
+          continue;
         }
         row(
           "landing",
@@ -4366,6 +4772,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
     placed.push(report.rows.pop()!);
   }
   queued.forEach((q, i) => report.rows.splice(q.index + i, 0, placed[i]));
+  // MQ12.1, MQ12.2: one jump in flight per queue base. The pass tries its
+  // PRs in order until GitHub takes one; the rest get their row without a
+  // jump. Each row goes back in its task's place.
+  const late: { at: number; row: (typeof report.rows)[number] }[] = [];
+  for (const list of jumps.values()) {
+    let taken = list[0].inFlight();
+    for (const j of list.sort((x, y) => firstJump(x.jump, y.jump))) {
+      if (taken) j.skip();
+      else taken = j.go();
+      late.push({ at: j.index + j.before, row: report.rows.pop()! });
+    }
+  }
+  late
+    .sort((x, y) => x.at - y.at)
+    .forEach((l) => report.rows.splice(l.at, 0, l.row));
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
   report.done =
@@ -4441,6 +4862,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         i.next,
         i.head,
         i.source,
+      );
+  // MQ14.2: one notice for a login GitHub refused a jump, while a
+  // destination in that repository still jumps.
+  for (const [repository, j] of Object.entries(state.jumps ?? {}))
+    if (
+      j.refused &&
+      same(j.login, c.login) &&
+      Object.values(policy.repositories).some(
+        (d) => same(d.repository, repository) && d.queueJump !== "off",
+      )
+    )
+      wait(
+        `queue jumps in ${repository}`,
+        "configuration",
+        driver,
+        `GitHub refused ${j.login}'s jump to the front of the merge queue in ${repository}: the login lacks the "Jump to the front of the queue" permission. Give ${j.login} the Admin role or a role with that permission, or set queueJump to off for ${repository}.`,
       );
   if (report.progress && report.progress.state !== "recorded") {
     const { state: status, url } = report.progress,

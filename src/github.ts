@@ -205,6 +205,10 @@ const MERGE_QUEUE = `query($owner: String!, $name: String!, $branch: String!) {
 export interface QueueEntry {
   position: number;
   state: string;
+  /** MQ12.1: the entry jumped the queue. Only the base's entries read holds it. */
+  jump?: boolean;
+  /** MQ11.3: GitHub started to build the entry's queued commit. */
+  built?: boolean;
 }
 /** MQ3.4: GitHub's answer to a `merge-async` request. */
 export interface MergeAsync {
@@ -1246,8 +1250,18 @@ export class GitHub extends GitHubApi {
    * locally if a conflict ever touches more.
    */
   conflictPaths(repo: string, base: string, head: string) {
-    const changed = (from: string, to: string) =>
-      new Set(
+    const theirs = new Set(this.changedPaths(repo, head, base));
+    return this.changedPaths(repo, base, head)
+      .filter((p) => theirs.has(p))
+      .sort();
+  }
+  /**
+   * The paths `to` changed since its merge base with `from`, with each
+   * rename's old path, from one compare read.
+   */
+  changedPaths(repo: string, from: string, to: string) {
+    return [
+      ...new Set(
         (
           this.api<{
             files?: { filename: string; previous_filename?: string }[];
@@ -1256,9 +1270,8 @@ export class GitHub extends GitHubApi {
           f.filename,
           ...(f.previous_filename ? [f.previous_filename] : []),
         ]),
-      );
-    const theirs = changed(head, base);
-    return [...changed(base, head)].filter((p) => theirs.has(p)).sort();
+      ),
+    ];
   }
   /**
    * BU3.2: whether `login` commented on PR `number` after pushing work on
@@ -1417,6 +1430,7 @@ export class GitHub extends GitHubApi {
               entries: {
                 nodes: (QueueEntry & {
                   pullRequest: { number: number } | null;
+                  headCommit?: { oid: string } | null;
                 })[];
               };
             } | null;
@@ -1424,12 +1438,24 @@ export class GitHub extends GitHubApi {
         };
       }>("graphql", "POST", {
         query:
-          "query($owner: String!, $name: String!, $base: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $base) { entries(first: 100) { nodes { position state pullRequest { number } } } } } }",
+          "query($owner: String!, $name: String!, $base: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $base) { entries(first: 100) { nodes { position state jump headCommit { oid } pullRequest { number } } } } } }",
         variables: { owner, name, base },
       }).data.repository?.mergeQueue?.entries.nodes ?? [];
     return new Map(
-      nodes.flatMap(({ pullRequest, position, state }) =>
-        pullRequest ? [[pullRequest.number, { position, state }]] : [],
+      nodes.flatMap(({ pullRequest, position, state, jump, headCommit }) =>
+        pullRequest
+          ? [
+              [
+                pullRequest.number,
+                {
+                  position,
+                  state,
+                  ...(jump ? { jump } : {}),
+                  ...(headCommit ? { built: true } : {}),
+                },
+              ],
+            ]
+          : [],
       ),
     );
   }
@@ -1652,7 +1678,7 @@ export class GitHub extends GitHubApi {
       ref,
     });
   }
-  private mutate(query: string, variables: Record<string, string>) {
+  private mutate(query: string, variables: Record<string, string | boolean>) {
     try {
       this.api("graphql", "POST", { query, variables });
     } catch (e) {
@@ -1688,6 +1714,32 @@ export class GitHub extends GitHubApi {
     this.mutate(
       "mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }",
       { id },
+    );
+  }
+  /**
+   * MQ14.1: the login's base role on the repository, such as `ADMIN` or
+   * `WRITE`, or null, as a workflow's `GITHUB_TOKEN` reads it.
+   */
+  viewerPermission(repo: string) {
+    const [owner, name] = repo.split("/");
+    return (
+      this.api<{
+        data: { repository: { viewerPermission: string | null } | null };
+      }>("graphql", "POST", {
+        query:
+          "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission } }",
+        variables: { owner, name },
+      }).data.repository?.viewerPermission ?? null
+    );
+  }
+  /**
+   * MQ13: adds the PR at `head` to its base's merge queue, at the front
+   * with `jump`. GitHub's refusal throws a GitHubHttpError with its message.
+   */
+  queueAdd(id: string, head: string, jump: boolean) {
+    this.mutate(
+      "mutation($id: ID!, $head: GitObjectID!, $jump: Boolean!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head, jump: $jump }) { clientMutationId } }",
+      { id, head, jump },
     );
   }
 }

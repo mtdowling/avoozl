@@ -20,6 +20,8 @@ const destination: Required<Destination> = {
   publication: "human",
   branch: "avoozl/{spec}/{task}",
   reviewRounds: 5,
+  queueJump: "off",
+  queueJumpUnblocks: 4,
   checkSources: {
     "test (ubuntu-latest)": { app: 15368 },
     "ci/status": { creator: "avoozl-gate[bot]" },
