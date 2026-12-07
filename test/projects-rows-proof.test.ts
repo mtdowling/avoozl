@@ -108,6 +108,9 @@ function fake({
         Error("Could not resolve to a node with the global id."),
         { type: "NOT_FOUND" },
       );
+    // As GitHub answered live on 2026-12-07.
+    if (item.archived)
+      throw Error("The item is archived and cannot be updated");
     const field = fields.find((f) => f.id === str(args, "fieldId")) as {
       name: string;
     };

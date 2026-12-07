@@ -243,8 +243,11 @@ in GitHub Projects tracks Avoozl's work by hand.
    item as missing, the pass MUST drop that stored row and add or adopt a
    row for the task in the first writing pass after the board's rest
    under PJ4.6.
-6. A pass MUST keep writing to a row that a person archived and MUST NOT
-   restore it.
+6. A pass MUST skip field writes to a row that a person archived, keep
+   its stored row, add no new row for its task and MUST NOT restore it.
+   GitHub refuses such a write with `The item is archived and cannot be
+   updated`, and that refusal MUST NOT count as a failed board under
+   PJ4.6.
 7. `avoozl projects setup` MUST report each stored task row that no
    longer exists on its board or is archived. For the ones that no longer
    exist, it MUST ask under PJ6.6 and then drop their stored rows, so the
@@ -592,7 +595,7 @@ marked "proof" on a throwaway private board.
 | View columns | REST `vertical_group_by`; `group_by` for a table |
 | 20 aliased draft adds | proof |
 | Empty text value | proof |
-| Write to an archived item | proof |
+| Write to an archived item | refused: "The item is archived and cannot be updated" |
 | Write to a deleted item | proof |
 | Content limit for draft adds | proof |
 | `has:Task` in `items(query:)` | proof |
@@ -713,7 +716,7 @@ compiled plan, and counts the fake's calls.
 | Another epic's row with the same `Task` | not adopted |
 | Draft adds, one alias fails | the others stored, no draft added twice |
 | Deleted row | stored row dropped, row added after the rest |
-| Archived row | written, not restored |
+| Archived row | not written, not restored, no row added |
 | Converted row | fields written, no draft update |
 | Stored PR items | archived once, never written again |
 | Shared board's replaced PR items | archived from the `is:pr` read |

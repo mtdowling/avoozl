@@ -323,9 +323,9 @@ export async function rowsProof(
     answer(
       "A field write to an archived item",
       `${toArchived.errors?.length ? `refused (${messages(toArchived)})` : "succeeded"}; Task ${archived.values.Task}, ${archived.isArchived ? "still archived" : "no longer archived"}`,
-      "PJ11.6 keeps writing to an archived row and never restores it",
-      !toArchived.errors?.length &&
-        archived.values.Task === "archived-write" &&
+      'PJ11.6: refused with "The item is archived and cannot be updated"; the pass skips it and never restores it',
+      /archived and cannot be updated/.test(messages(toArchived)) &&
+        archived.values.Task === "task-1" &&
         archived.isArchived,
     );
 
