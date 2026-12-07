@@ -17,6 +17,29 @@ export function queueMismatch(
     return `The merge_queue rule on ${d.base} has merge_method ${rule.merge_method}, and the destination's method is ${d.method}. Make them match.`;
 }
 
+/** GP7.2, MQ4.1: whether the base's rules hold an armed auto-merge. */
+export function covered(
+  hub: GitHub,
+  d: Destination,
+  cache = new Map<string, boolean>(),
+) {
+  const key = `${d.repository}:${d.base}`.toLowerCase();
+  if (!cache.has(key)) {
+    // MQ4.1: a queue base's rules cover it in place of GP7.1's strict checks.
+    // A rule MQ1.3 refuses keeps GP7.1, and the landing's policy row holds it.
+    const gate = hub.gateRule(d.repository, d.base),
+      queue = gate && hub.queueRule(d.repository, d.base);
+    cache.set(
+      key,
+      !!gate &&
+        (queue && !queueMismatch(queue, d)
+          ? hub.queueBypassFree(d.repository, d.base)
+          : gate === "strict" && hub.strictBase(d.repository, d.base)),
+    );
+  }
+  return cache.get(key)!;
+}
+
 /** GP9.1: only opted-in squash destinations hand their line to Actions. */
 export function workflowUpdates(
   p: Policy,

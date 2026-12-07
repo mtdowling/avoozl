@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Evaluation, type Pull } from "../src/gate.ts";
 import type { Report } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
+import { GitHubHttpError } from "../src/github.ts";
 import { final } from "./integration-fixtures.ts";
 import { GateForge, other } from "./gate-fixtures.ts";
 import { now, slug } from "./epic-fixtures.ts";
@@ -49,6 +50,58 @@ test("a behind final PR into a queue base gets one queue add from its frozen hea
     ],
   );
   assert.deepEqual([t.merged, t.updates, t.adds().length], [[], [], 1]);
+});
+
+test("where the rules cover the queue base, the final PR's add is auto-merge pinned to its head", () => {
+  let t = queued();
+  t.hub.gate = true;
+  let row = t.run();
+  assert.deepEqual(
+    [row.wait, t.hub.autoMerges],
+    ["landing", ["arm PR_integrate frozen"]],
+  );
+  assert.deepEqual([t.adds(), t.state.finalQueue?.sdk.state], [[], "armed"]);
+  row = t.run();
+  assert.equal(row.wait, "landing");
+  assert.match(row.next, /once avoozl\/gate is green/);
+  assert.equal(t.hub.autoMerges.length, 1);
+  t.facts.autoMerge = false;
+  row = t.run();
+  assert.deepEqual(
+    [row.wait, row.next],
+    [
+      "human-merge",
+      `Add https://github.com/${slug}/pull/30 to the main merge queue with Merge when ready; auto-merge was turned off on frozen.`,
+    ],
+  );
+  assert.deepEqual([t.hub.autoMerges.length, t.adds()], [1, []]);
+  // A repository that allows no auto-merge gets the queue request instead.
+  t = queued();
+  t.hub.gate = true;
+  t.hub.armMerge = () => {
+    throw new GitHubHttpError(
+      422,
+      "Auto merge is not allowed for this repository",
+    );
+  };
+  row = t.run();
+  assert.deepEqual(
+    [row.wait, t.adds()],
+    ["landing", [{ merge_action: "merge_queue", sha: "frozen" }]],
+  );
+  assert.equal(t.state.finalQueue?.sdk.state, "pending");
+  // Any other refusal asks a person, with GitHub's message.
+  t = queued();
+  t.hub.gate = true;
+  t.hub.armMerge = () => {
+    throw new GitHubHttpError(422, "Pull request is in draft state");
+  };
+  row = t.run();
+  assert.deepEqual([row.wait, t.adds()], ["human-merge", []]);
+  assert.match(
+    row.next,
+    /refused auto-merge on .*: Pull request is in draft state/,
+  );
 });
 
 test("a failed queue request asks a person to add the final PR", () => {

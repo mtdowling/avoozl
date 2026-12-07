@@ -8,6 +8,7 @@ import {
   type StackPlan,
 } from "./stack-rebase.ts";
 import {
+  covered,
   queueMismatch,
   updateCandidate,
   workflowUpdates,
@@ -343,23 +344,6 @@ function verifiedBy({
   ...rest
 }: Destination) {
   return JSON.stringify(rest);
-}
-function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
-  const key = `${d.repository}:${d.base}`.toLowerCase();
-  if (!cache.has(key)) {
-    // MQ4.1: a queue base's rules cover it in place of GP7.1's strict checks.
-    // A rule MQ1.3 refuses keeps GP7.1, and the landing's policy row holds it.
-    const gate = hub.gateRule(d.repository, d.base),
-      queue = gate && hub.queueRule(d.repository, d.base);
-    cache.set(
-      key,
-      !!gate &&
-        (queue && !queueMismatch(queue, d)
-          ? hub.queueBypassFree(d.repository, d.base)
-          : gate === "strict" && hub.strictBase(d.repository, d.base)),
-    );
-  }
-  return cache.get(key)!;
 }
 // GP2.6: the destination a spec or progress PR lands under. Lenses review
 // task PRs only, so it needs only the destination's checks.

@@ -4,7 +4,7 @@ import {
   type PullFact,
   type QueueRule,
 } from "./github.ts";
-import { queueMismatch } from "./branch-updates.ts";
+import { covered, queueMismatch } from "./branch-updates.ts";
 import { fetched, ghAuth, git } from "./github-api.ts";
 import type { Evidence, Journal } from "./state.ts";
 import { lensCheck, type Destination, type Policy } from "./policy.ts";
@@ -415,8 +415,8 @@ function refused(row: Integration, e: unknown) {
 /**
  * SI7: a ready final PR into a queue base enters the queue from the head the
  * pass records for its landing decision, with no branch update and no
- * direct merge. shortcut: always MQ3.2's request, never MQ3.1's auto-merge,
- * since the gate covers no final PR head; arm auto-merge once it does.
+ * direct merge: by auto-merge where the rules cover the base (MQ3.1), else
+ * by MQ3.2's request.
  */
 function queueFinal(
   hub: GitHub,
@@ -458,6 +458,43 @@ function queueFinal(
   }
   row.wait = "landing";
   const sent = s.finalQueue?.[alias];
+  // MQ3.1: where the rules cover the base, auto-merge pinned to the head is
+  // the landing decision, and GitHub adds the PR once avoozl/gate passes.
+  if (sent?.head === pull.head && sent.state === "armed") {
+    if (pull.autoMerge) {
+      row.next = `GitHub adds ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue once avoozl/gate is green; verify the merged commit on the destination.`;
+      return;
+    }
+    row.wait = "human-merge";
+    row.next = `Add ${pull.url} to the ${dest.base} merge queue with Merge when ready; auto-merge was turned off on ${short(pull.head)}.`;
+    return;
+  }
+  if (sent?.head !== pull.head && pull.id && covered(hub, dest)) {
+    const armed = ((s.finalQueue ??= {})[alias] = {
+      head: pull.head,
+      at: now,
+      state: "armed",
+    });
+    save();
+    try {
+      hub.armMerge(dest, pull);
+      row.next = `Turned on auto-merge for ${pull.url} at ${short(pull.head)}; GitHub adds it to the ${dest.base} merge queue once avoozl/gate is green.`;
+      return;
+    } catch (e) {
+      if (!(e instanceof GitHubHttpError)) throw e;
+      // MQ3.1: a repository that allows no auto-merge, or a PR GitHub could
+      // merge now, gets MQ3.2's request.
+      if (!/auto merge is not allowed|clean status/i.test(e.message)) {
+        Object.assign(armed, { state: "failed", detail: e.message });
+        save();
+        row.wait = "human-merge";
+        row.next = `GitHub refused auto-merge on ${pull.url}: ${e.message}. Add it with Merge when ready.`;
+        return;
+      }
+      delete s.finalQueue[alias];
+      save();
+    }
+  }
   // MQ3.3, MQ3.4: one request per head, whose pending result is read once.
   if (sent?.head === pull.head) {
     if (sent.state === "pending" && sent.uuid) {

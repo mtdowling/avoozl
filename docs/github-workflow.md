@@ -1456,8 +1456,10 @@ A final PR into a queue base lands through the queue as a task PR does.
 Avoozl doesn't wait for its head to hold the base, doesn't update its branch
 and doesn't merge it directly. Once the final PR's head is its frozen head
 and its checks and reviews pass, the pass records that head as the landing
-decision and asks GitHub to add the PR to the queue with `merge-async`,
-pinned to that head. The integration's row shows `merge-queue` while the
+decision and adds the PR as a task PR's add does: it turns on auto-merge
+pinned to that head where the base's rules require `avoozl/gate`, and
+otherwise asks GitHub to add the PR with `merge-async`, pinned to that
+head. The integration's row shows `merge-queue` while the
 PR is queued, and where the base requires `avoozl/gate`, the gate passes
 the final PR's queued commit while that row lands. With
 `landing: "human"`, a person adds the PR with **Merge when ready**.
