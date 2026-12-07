@@ -112,8 +112,9 @@ An open spec PR that falls behind or conflicts gets no row at all.
    a pass MUST make no update, show a `conflict` row with a notice naming
    the PR, its paths, its head and the base head, and list the PR in its
    output for the driver.
-5. A pass MUST NOT merge, approve or close a spec PR. Approval stays the
-   owner's.
+5. A pass MUST NOT merge, approve or close a spec PR, except that it
+   merges one as SL4 of the spec-review-lenses spec allows. Otherwise
+   approval stays the owner's.
 
 ### Requirement BU6: Let GitHub merge a PR that waits on checks
 
