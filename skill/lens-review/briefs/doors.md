@@ -1,6 +1,8 @@
 # Doors lens
 
 Apply [doors.md](../../doors.md) to the diff, `git diff origin/BASE...HEAD`.
+For a stacked PR, `BASE` is its base branch, the lower PR's branch, not
+`exp/minimal`.
 
 1. List the net change in public surface: each export, CLI command or
    flag, config key, file format, workflow input, schema or other surface
