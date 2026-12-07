@@ -275,6 +275,11 @@ including event wakes and status retries. Resume with the same cursors.
      then accept with that PR's link in the ruling.
    - To drop the task, open a spec PR that removes it. Its PR then
      follows the removed-task steps below.
+   - On a set's row, when the findings fail a member, post
+     `/avoozl steer MEMBER` on the PR with the reason on the next lines.
+     The next pass sends one `members` round that drops that member and
+     the ones after it, so the tasks above them can land. The round
+     counts as a review round.
    Tell the user which ruling you made and why. A person's requested
    changes wait for that person.
 4. Default to review. For "land this task when green", carry `--land TASK`
@@ -382,6 +387,22 @@ including event wakes and status retries. Resume with the same cursors.
   short plan checklist to the body, and an `Acceptance` checklist that
   copies each of the task's acceptance bullets and the requirement IDs it
   cites.
+- When the assignment has `members`, it is a
+  [set](../../docs/github-workflow.md#land-related-tasks-in-one-pr): the
+  lead and each member share one branch and one PR. Give the PR one short
+  imperative title for the whole set. In the body, list each task in
+  list order, lead first, as a heading line `` ### `ID` Title `` followed
+  by its `Acceptance` checklist.
+- Build a set's tasks in list order and make one commit per task whose
+  message names its ID. When you tick boxes, put each task's tick in its
+  own commit, and move the spec with the last tick. Meet every acceptance
+  bullet of every task, and mark the PR ready only when every task the
+  body lists is done.
+- When you can't finish a member, drop it and every later member: revert
+  each commit you made for them with `git revert`, remove their headings
+  from the body and finish the tasks before them. Never force push. Do the
+  same on a `members` repair source for the members it names. When you
+  can't finish the lead, report a blocker as for one task.
 - Push a checkpoint commit about every five minutes while you work, and
   update the plan checklist with it. Never put a skip-CI marker on the
   last commit or in the squash message.
@@ -430,7 +451,10 @@ including event wakes and status retries. Resume with the same cursors.
 - Before pushing, check that your claim ref still exists in the
   tracker (the assignment's `tracking` repository) and that its commit
   names your attempt. Stop when the ref is missing, its commit names
-  another attempt, or the spec changed materially.
+  another attempt, or the spec changed materially. For a set, check the
+  claim ref of every task in it at that task's `generation`, and stop when
+  a member's ref is missing or its commit doesn't name the lead and its
+  claim generation.
 
   ```sh
   REF=avoozl/claims/$SPEC/$TASK/$GENERATION
@@ -500,6 +524,12 @@ including event wakes and status retries. Resume with the same cursors.
   acceptance line, by number, such as `1. pass` or `2. fail: no test
   covers an empty union`. A line you don't rule on counts as `fail`.
   Then add findings with file and line references.
+- When the entry has `members`, it reviews a
+  [set](../../docs/github-workflow.md#land-related-tasks-in-one-pr) in
+  one PR. Rule on every acceptance line of the lead and of each member,
+  by task ID and number, such as `` `p-read` 1. pass `` and
+  `` `p-report` 2. fail: no test covers a missing column ``. Any `fail`
+  or unruled line means `changes`. Never approve part of a set.
 - Report `approve` only when the head meets the brief and every
   acceptance line passes. Any `fail` means `changes`.
 

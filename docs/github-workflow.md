@@ -42,9 +42,12 @@ to a worker's entry for each work event, described in
 [Add prompt hooks](#add-prompt-hooks). `queueJump`, default `auto`, and
 `queueJumpUnblocks`, default 3, set when a PR may
 [jump a merge queue](#jump-a-pr-to-the-front-of-the-queue).
+`tasksPerPull`, default 8, caps the tasks that
+[land in one PR](#land-related-tasks-in-one-pr).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
-`reviewRoles`, `landing`, `reviewRounds` and `prompts` by task ID. A
+`reviewRoles`, `landing`, `reviewRounds`, `prompts` and `tasksPerPull` by
+task ID. A
 `squash` destination can [stack](#stack-a-task-on-its-prerequisites-pr)
 a task's PR on its prerequisite's open PR. The SDK example requires a
 human merge for the design and permits automatic implementation merges.
@@ -1474,6 +1477,288 @@ the branch and PR. A pass rebases the branch onto the prerequisite's new
 top PR or the destination base, as [Rebase the stack](#rebase-the-stack)
 describes, and changes the PR's base once with
 `PATCH repos/{repo}/pulls/{number}`.
+
+## Land related tasks in one PR
+
+When a ready task is followed by more tasks in the same list, a pass
+claims them together as a set, gives the set to one worker and lands it
+as one PR. The first task is the lead, and the tasks after it are its
+members. Each task keeps its own claim ref, row, checklist line and
+landing receipt.
+
+```text
+### Phase 2: Parser
+- [ ] `p-read`   Read the token table           <- lead, ready
+- [ ] `p-report` Report unknown tokens          <- member
+- [ ] `p-name`   Name the file in each report   <- member
+- [ ] `p-out`    Write reports (**PARALLEL**)   <- a group ends the set
+  -> three claim refs, one branch avoozl/parser/p-read, one worker
+  -> PR #41 lists p-read, p-report and p-name
+  -> one lens review per head, one CI run per head, one queue entry
+  -> #41 lands once, and each task verifies from its merge commit
+```
+
+Serial tasks in one phase would otherwise land one after another, each
+PR paying for its own CI run, lens reviews, base updates and queue entry.
+A set lands the same tasks with one of each.
+
+### Which tasks join a set
+
+When a writing pass claims a ready leaf, it adds the leaves after it one
+at a time, while the set holds fewer tasks than the lead's `tasksPerPull`
+and the next leaf meets all of these:
+
+- It is the next sibling of the set's last task in the same untagged
+  list: the top-level items of one phase, or the children of one group
+  without `(**PARALLEL**)`.
+- It has no children and isn't an inclusion.
+- It isn't manual, an authoring task or the `publicationTask`.
+- It has no verified landing, no current claim and no stored attempt
+  without a release.
+- It isn't stopped by command, and under `--only` it is selected.
+- Every prerequisite other than the set's last task has a verified
+  landing.
+- Its destination, resolved with its `tasks.<id>` overrides and leaving
+  out `tasksPerPull`, and its prompt hooks equal the lead's.
+- Its own `tasksPerPull` isn't 1.
+
+The first leaf that fails ends the set, and no leaf after it joins. List
+order alone decides, so a read-only pass gets the same answer from the
+plan and the claim refs. A phase or a group marks where the spec's author
+wants the work above to be whole first, so either one ends a set. The
+children of a `(**PARALLEL**)` group aren't siblings in an untagged list,
+so each lane can form a set of its own and runs beside the others. A lead
+that [stacks](#stack-a-task-on-its-prerequisites-pr) can lead a set, and
+its members meet the same rules.
+
+Avoozl never judges which files tasks touch. To keep a task's PR to
+itself, give it `tasks.<id>.tasksPerPull: 1`.
+
+### Size a set
+
+`tasksPerPull` on a destination caps the tasks in one set, the lead
+included. It is an integer of at least 1 and defaults to 8, and
+`tasks.<id>.tasksPerPull` overrides it for that task. The lead's value
+caps its set. A task with 1 leads a set of only itself and joins none. A
+policy with any other value, such as `0` or `2.5`, fails to load.
+
+```json
+{
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "tasksPerPull": 4,
+      "tasks": {
+        "p-out": {
+          "tasksPerPull": 1
+        }
+      }
+    }
+  }
+}
+```
+
+### Claim a set
+
+The pass claims the lead first, as
+[Claim a task by ref](#claim-a-task-by-ref) describes, then each member in
+list order, each with its own claim ref at its own next generation. Each
+member's claim record names the lead's branch and start, the lead's task
+ID as `lead` and the lead's claim generation as `leadGeneration`, and
+holds the member's own task text digest.
+
+```text
+refs/avoozl/claims/parser/p-read/1    branch avoozl/parser/p-read
+refs/avoozl/claims/parser/p-report/1  branch avoozl/parser/p-read, lead p-read, leadGeneration 1
+refs/avoozl/claims/parser/p-name/2    branch avoozl/parser/p-read, lead p-read, leadGeneration 1
+```
+
+- GitHub creates one ref per call, so the claims aren't atomic. When a
+  member's ref create finds another attempt's claim, the set ends before
+  that member, and the members claimed before it stay.
+- Each claimed task counts toward `maxClaims`. The set that reaches
+  `maxClaims` still takes its members up to `tasksPerPull`, and the pass
+  claims no other task after it.
+- The set's members are the tasks whose live claim refs name the lead's
+  task ID and its current claim generation. The lead's state records its
+  members' IDs in list order, and each member's state records the lead's
+  ID. A stop and resume gives the lead's claim a new attempt and keeps
+  the members. No later pass adds a member, except to claim one again
+  whose ref vanished.
+- The set's branch is the lead's branch under the destination's `branch`
+  template, so `avoozl review`, adoption and the gate find the PR by the
+  lead's ID.
+- Each member's state holds a passive attempt that names the member's own
+  generation and claim commit with the lead's branch, start and attempt
+  ID, and `lead`. A pass reads the member's row, PR, phase and landing
+  from the lead's attempt. Nothing is dispatched, repaired, updated,
+  reviewed, armed or merged from a member's attempt.
+- A prerequisite inside the set isn't a wait. A member gets no
+  `prerequisites` row and no [hold](#hold-a-task-that-gains-a-prerequisite)
+  for the task above it, only for a prerequisite outside the set.
+
+### Work on a set
+
+The lead's assignment carries `members`: each member after the lead with
+its task ID, title, acceptance lines and claim generation, in list order.
+Every dispatch, repair and stop request goes to the lead's attempt, and a
+member gets no request of its own. The `start` and repair hooks come from
+the lead's [prompt hooks](#add-prompt-hooks).
+
+- The worker makes one commit per task in list order, and each message
+  names the task's ID. Where the worker records progress, that commit
+  ticks the task's box, and the last tick moves the spec as it does for
+  one task.
+- Before each push, the worker checks the claim ref of every task in the
+  set, and stops when one is missing or doesn't name the lead and its
+  claim generation.
+- The worker meets every acceptance line of every task in the set, and
+  each requirement each task cites. It marks the PR ready only when every
+  task the body lists is done.
+
+### Write the set's PR body
+
+The PR title is one short imperative sentence for the whole set. The body
+says `Part of` the spec issue, never a closing keyword, and lists each
+task of the set in list order as a heading line `` ### `ID` Title ``,
+followed by that task's `Acceptance` checklist.
+
+```markdown
+Part of example/widget-plans#12
+
+### `p-read` Read the token table
+
+- [x] Each row defines one token kind
+
+### `p-report` Report unknown tokens
+
+- [x] Each unknown token has a line and column
+```
+
+A pass reads the listed tasks from the body in the open PR read it
+already makes, so the list costs no call. A body with no such heading
+lists every task of the set, so a draft PR opened before the first commit
+needs no edit. When a writing pass first reads a changed list, it records
+the time on the lead's state as `listed`.
+
+### Review a set once
+
+Each lens gets one [review entry](#review-with-lenses) per PR head for the
+whole set. The entry's `task`, `title` and `acceptance` are the lead's,
+and `members` lists each member's task ID, title and acceptance lines.
+The `<text>` part of its `id` hashes the title and acceptance lines of
+every task in the set, lead first, so it changes when a task's text or
+the set's task list changes.
+
+The reviewer rules on each acceptance line by task ID and number, such as
+`` `p-report` 2. pass ``. Any `fail` or unruled line means `changes`. A
+lens status posted before the lead's `listed` time counts as missing, even
+on an unchanged head, so a set that drops a member gets a fresh review of
+the shorter set. A lens [carries](#review-with-lenses) to a clean base
+merge as for any task PR.
+
+A failed lens or a person's requested changes sends the whole set back to
+its worker in one repair round. A review never drops a task from the set:
+a later member's commit builds on the one the reviewer rejected. The
+rounds count on the lead's attempt against the lead's `reviewRounds`, one
+per round however many tasks the findings name.
+
+On a set's `review-cap` row, the driver can also post
+`/avoozl steer MEMBER` with its reason on the next lines. The next pass
+sends one round with a `members` source that drops that member and the
+later ones, as [Drop a task from a set](#drop-a-task-from-a-set) says. The
+row names that ruling, and the round counts as a review round.
+
+### Drop a task from a set
+
+A set gets shorter only from its end, because each member waits on the
+one above it. A worker that can't finish a member reverts each commit it
+made for that member and every later member with `git revert`, removes
+their headings from the body and finishes the tasks before it. It never
+force pushes. The dropped commits stay reachable from the PR's
+`refs/pull/N/head`. A worker that can't finish the lead, or can't drop a
+member this way, reports a blocker as for one task.
+
+- When the body lists the lead and an unbroken run of the members after
+  it and leaves out the rest, a writing pass releases the claim of each
+  member it leaves out with reason `dropped` and removes it from the
+  lead's state. A `dropped` release records no `branch` and no `start`,
+  so the member's next claim takes its own branch from the base head,
+  and the set's PR never counts as its landing.
+- A body that leaves out the lead, skips a member and lists a later one,
+  or has a heading naming a task of the spec outside the set gives the
+  lead's row `conflict`, naming the PR and the headings. The PR doesn't
+  land.
+- A dropped member waits for the set to land, as its list order says, and
+  can then lead a set of its own. It never stacks on the set's PR.
+- When a member's claim ref is gone, or names another lead or generation,
+  while the lead's claim holds, a writing pass claims the member's next
+  generation for the set when it still meets the member rules apart from
+  the claim. Otherwise the pass sends one `members` round for that member
+  and the later ones, which doesn't count as a review round.
+
+### Revise a set
+
+- A revision that gives a member a prerequisite with no verified landing
+  outside the set gets one repair round with one `members` source, naming
+  that member and every later member to drop. The round selects the
+  lead's `repair.steer` hook and doesn't count as a review round. Until
+  the drop, a writing pass turns the PR's auto-merge off, and the gate
+  posts `pending` as for a
+  [held task](#hold-a-task-that-gains-a-prerequisite). A merge after the
+  revision's approval gives that member and the later ones `conflict`,
+  while the tasks above them land.
+- A revision that gives the lead such a prerequisite holds the whole set
+  as one task. The claims after the hold keep the set's members.
+- A revision that changes the own text of a task in the set after the set
+  pushed work [revises](#revise-a-task-with-pushed-work) the whole set,
+  and the new claims keep the members.
+- A revision that removes a member releases it with reason `removed`.
+  When the branch has a commit that names the member, the pass first
+  sends one `members` round that reverts that member's commits and the
+  later members'. The set's other tasks keep the PR, and the
+  [removed-task](#clean-up-a-removed-task) cleanup doesn't apply to it
+  while any task of the set holds a claim.
+- A [command](#steer-a-task-by-comment) naming any task of the set acts on
+  the whole set. `--only` or `--land` naming any task of a claimed set
+  selects, or authorizes the landing of, the whole set.
+
+### Land a set
+
+The lead's row is the set's row, and each member's row shows the lead's
+phase and the set's PR. The lead's row is `landing` only when the claim
+ref of every task in the set holds, the body lists exactly the set, no
+task in it is paused, stopped, held or removed, and the usual landing
+conditions hold. The gate binds the set's PR to the lead's row.
+
+The set lands as one PR by the destination's `method`. The pass verifies
+the PR once and gives each task the merged body lists its own landing
+receipt from that proof, naming the same PR, head and merge commit, in
+the same state write as the lead's. A member the merged body leaves out
+is released `dropped` and gets no receipt, because a body edit doesn't
+move the head and a green gate could still merge it. A member's landing
+is recovered through the branch its claim records, also after that branch
+is deleted. The spec issue checklist shows each task's holder and the
+set's PR number on that task's line.
+
+On a [queue base](#land-through-a-merge-queue), the set is one queue
+entry. Its `unblocks` count and queue-cap rank count the unlanded tasks
+that wait on any task of the set, not the set's own tasks, and it can
+jump as `ci-speed` when any task in it has the `(**CI-SPEED**)` tag. A
+`queue-full` row on the lead shows on each member's row. In a
+[stack](#stack-a-task-on-its-prerequisites-pr), the set's PR counts as one
+PR, a task can stack on it as on any prerequisite's PR, and a stack merge
+lands every task of the set.
+
+A set makes no GitHub call per task beyond what its tasks make as
+separate PRs: two calls to claim each task, one claim ref read for each
+before landing and one ref delete for each on landing or release. Each
+per-PR call, such as the PR read, check and review reads, lens statuses,
+base updates and merges, happens once per set.
 
 ## Integrate from a shadow repository
 
