@@ -129,7 +129,7 @@ Depends on: T1
 ### T7 Delete the rest of the runtime (R5) (R6) (R7)
 
 Depends on: T2, T3, T4, T5, T6
-Door: one-way: deletes the only reader of Avoozl state stored on GitHub.
+Door: one-way: deletes the state reader, `/avoozl` commands and `AVOOZL_*` vars.
 
 - Under `src/`, only `src/plan.ts` and `src/spec/` remain.
   `src/plan.ts` no longer imports `src/branch.ts`.
@@ -177,7 +177,7 @@ Door: one-way: deletes two config formats and the `avoozl-epic` skill.
   `.agents/skills/avoozl-epic`, `.claude/skills/avoozl-epic`,
   `.avoozl.json`, `.github/avoozl-toolkit.json` and `docs/images/` are
   gone.
-- The code lens brief lives only in `skill/lens-review/SKILL.md`.
+- The code lens brief lives only in `skill/lens-review/briefs/code.md`.
 - No file links to a deleted path.
 
 ### T12 Describe the minimal tree in AGENTS.md (R9)
