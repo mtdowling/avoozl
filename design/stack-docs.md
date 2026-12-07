@@ -1,23 +1,24 @@
 # Stack docs
 
-The docs say how a stacked PR looks on GitHub, so a person reading a PR
+The README says how a stacked PR looks on GitHub, so a person reading a PR
 in a native stack knows why its base is a `task/<n>` branch. The tasks
 also test native stacks live: T2 stacks on T1's PR.
 
 ## Requirements
 
-- R1. A docs page says what a stacked PR is: its base, its
+- R1. A README section says what a stacked PR is: its base, its
   `Stacked on #N` line, its link in a GitHub stack, when it gets
   auto-merge and how it is updated without a force push.
-- R2. The docs index, the README and the markers page point to that page.
+- R2. The README's work loop step and its markers list point to that
+  section.
 
 ## Tasks
 
-### T1 Add a stacked PR page to the docs (R1)
+### T1 Add a stacked PR section to the README (R1)
 
 Depends on: none
 
-- `docs/stacks.md` exists, with one sentence-case heading and at most two
+- `README.md` has a `## Stacked PRs` section with at most two
   introductory sentences.
 - It says a stacked PR's base is its lower PR's `task/<n>` branch, and
   that its body says `Stacked on #N`.
@@ -27,14 +28,14 @@ Depends on: none
 - It says the upper PR gets auto-merge only after its base is
   `exp/minimal`, and that it is updated by merging, never by a rebase or
   a force push.
-- It links to the `## Shallow stacks` section of
+- It links to the `## Shallow stacks` and `## Native stacks` sections of
   `skill/work-loop/SKILL.md` for the full rules.
 
-### T2 Point to the stacked PR page (R2)
+### T2 Point to the stacked PR section (R2)
 
 Depends on: T1
 
-- `docs/README.md` lists `docs/stacks.md` with a one-line summary.
-- `README.md` links to `docs/stacks.md` in its work loop step.
-- `docs/labels-and-markers.md` lists the `Stacked on #N` body line and
-  links to `docs/stacks.md`.
+- The README's work loop step links to `#stacked-prs`.
+- The README's `## Labels and markers` section names the `Stacked on #N`
+  PR body line, outside the HTML comment marker table, and links to
+  `#stacked-prs`.
