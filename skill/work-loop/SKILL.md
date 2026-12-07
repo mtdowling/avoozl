@@ -278,7 +278,9 @@ Check your PR at most every 10 minutes, with the state query.
   if it is still open. Log `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
   Remove your worktree. Then pick again.
 - **The doors lens failed.** It added `needs-human`. Stop working the
-  issue until a person answers. Keep the claim.
+  issue until a person answers. Keep the claim. Once a person removes
+  `needs-human`, follow their answer, push if it needs a change, and run
+  the doors lens again.
 - **Another lens failed.** Read its review, fix each finding, push
   (`kind: fix`) and request the lenses again. Count the failing reviews
   with your marker head on this PR. When the count reaches `ROUNDS`, add
@@ -314,7 +316,8 @@ could build on a broken tree. Before any other work:
 2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
 3. Otherwise claim the fix with a create-only ref
    `task/red-SHA7`, as in [Claim](#claim), and open a PR with that title.
-   Fix the failure, push, request the code lens and turn on auto-merge.
+   Fix the failure, push, request the lenses as [Lenses](#lenses) says
+   and turn on auto-merge.
 4. Log `{"event":"green-base","sha":"..."}` when you first see `BASE`
    green again.
 

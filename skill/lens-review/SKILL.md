@@ -43,8 +43,9 @@ posted a status. The fresh context is for review quality.
    `<!-- minimal-agent -->` marker, which is a person steering the task.
    For `design`, it is the rules in its brief.
 3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says.
-4. Write the review body to a file. Start with one line per acceptance
-   line or rule, `1. pass` or `2. fail: <the case>`. List each real
+4. Write the review body to a file. Unless the doors brief says the
+   body is `All two-way.`, start with one line per acceptance line or
+   rule, `1. pass` or `2. fail: <the case>`. List each real
    finding under **Findings** with its evidence. Put smaller notes under
    **Minor**. End with the two markers on their own lines:
 
@@ -61,20 +62,21 @@ posted a status. The fresh context is for review quality.
 
 ```sh
 gh pr review PR --repo REPO --comment --body-file review.md
-gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" \
-  --jq '.[] | select(.body | contains("lens:NAME head:HEAD")) | .html_url'
+gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
+  jq -rs 'add | map(select(.body | contains("lens:NAME head:HEAD"))) | last | .html_url'
 ```
 
    `gh pr review` posts on the PR's current head, so the second read is
    the guard. When the head moved, post nothing and review the new head.
    Don't post with `gh api ... -F body=@FILE`: Kiro Crew's safety policy
    refuses that shape.
-6. Post the status on `HEAD`, linked to the review. `STATE` is `success`
-   for `pass` and `failure` for `fail`:
+6. Post the status on `HEAD`, linked to the review. For `pass`, `STATE`
+   is `success` and `TEXT` is `Passed`. For `fail`, they are `failure`
+   and `Findings to fix`:
 
 ```sh
 gh api repos/REPO/statuses/HEAD -f state=STATE -f context=lens/NAME \
-  -f target_url=REVIEW_URL -f description='Passed'
+  -f target_url=REVIEW_URL -f description='TEXT'
 ```
 
 7. Delete any `node_modules` link you made, then remove the worktree with

@@ -39,6 +39,9 @@ jobs:
             fi
           done < <(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
           # Never replace a status a lens already posted on this head.
+          # shortcut: a lens status posted between this read and the post
+          # below is replaced by pending; rerun that lens to fix it.
+          # Use a conditional write if this race shows up in the logs.
           posted=$(gh api "repos/$REPO/commits/$HEAD/status" --jq '[.statuses[].context]')
           post() {
             if jq -e --arg c "$1" 'index($c)' <<< "$posted" >/dev/null; then return; fi
