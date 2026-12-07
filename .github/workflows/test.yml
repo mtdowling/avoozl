@@ -1,5 +1,10 @@
 name: Test Avoozl
-on: [push, pull_request]
+# On exp/minimal, task branches run CI through their PRs only, so each
+# push runs it once. Every push to exp/minimal itself runs the full matrix.
+on:
+  push:
+    branches: [main, exp/minimal]
+  pull_request:
 permissions:
   contents: read
 jobs:

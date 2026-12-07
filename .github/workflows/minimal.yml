@@ -1,0 +1,151 @@
+# Posts the statuses the exp/minimal ruleset requires, with GITHUB_TOKEN,
+# so only GitHub Actions can produce them. A lens posts a COMMENT review
+# with a marker, never a status. See skill/lens-review/SKILL.md.
+name: Minimal
+on:
+  pull_request:
+    branches: [exp/minimal]
+    types: [opened, synchronize, reopened, edited, closed]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+permissions: {}
+jobs:
+  statuses:
+    name: Post lens and graph statuses
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.base.ref == 'exp/minimal' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: minimal-statuses-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Post lens/design, lens/code and spec/graph on the head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          post() {
+            gh api "repos/$REPO/statuses/$HEAD" -f state="$1" -f context="$2" \
+              -f description="$3" ${4:+-f target_url="$4"} >/dev/null
+            echo "$2: $1 ($3)" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          # A spec file is a design doc under design/ or a Kiro spec file.
+          # Any other changed file is code.
+          spec=false code=false sources=()
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if [[ "$f" =~ ^design/.+\.md$ || "$f" == .kiro/specs/* ]]; then
+              spec=true
+              if [[ "$f" == design/* || "$f" =~ /(tasks|requirements)\.md$ ]]; then
+                sources+=("$f")
+              fi
+            else
+              code=true
+            fi
+          done < <(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
+
+          reviews=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" | jq -s 'add // []')
+          lens() {
+            local name=$1 needed=$2 found url verdict
+            if [ "$needed" != true ]; then
+              post success "lens/$name" "Not needed for this PR"
+              return
+            fi
+            # The newest COMMENT review of this head whose marker names the
+            # lens and this head.
+            found=$(jq -c --arg n "$name" --arg h "$HEAD" '
+              [.[] | select(.commit_id == $h and .state != "DISMISSED")
+                | . as $r
+                | ((.body // "") | capture("<!-- lens:(?<n>[a-z-]+) head:(?<h>[0-9a-f]{40}) verdict:(?<v>pass|fail) -->")?) as $m
+                | select($m.n == $n and $m.h == $h)
+                | {url: $r.html_url, v: $m.v, at: $r.submitted_at}]
+              | sort_by(.at) | last // empty' <<< "$reviews")
+            if [ -z "$found" ]; then
+              post pending "lens/$name" "Waiting for the $name lens on this head"
+              return
+            fi
+            url=$(jq -r .url <<< "$found")
+            verdict=$(jq -r .v <<< "$found")
+            if [ "$verdict" = pass ]; then
+              post success "lens/$name" "Passed" "$url"
+            else
+              post failure "lens/$name" "Findings to fix" "$url"
+            fi
+          }
+          lens design "$spec"
+          lens code "$code"
+
+          # spec/graph: the newest graph comment's blob SHAs match the head.
+          if [ "$spec" != true ]; then
+            post success spec/graph "No spec files changed"
+            exit 0
+          fi
+          comment=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" | jq -s '
+            add // [] | [.[] | select(.body | startswith("<!-- spec-to-issues graph -->"))] | last // empty')
+          if [ -z "$comment" ]; then
+            post pending spec/graph "Waiting for the graph comment"
+            exit 0
+          fi
+          body=$(jq -r .body <<< "$comment")
+          url=$(jq -r .html_url <<< "$comment")
+          json=$(awk '/^```json/ { f = 1; next } /^```/ { if (f) exit } f' <<< "$body")
+          if ! blobs=$(jq -er '.blobs | to_entries[] | "\(.key)\t\(.value)"' <<< "$json"); then
+            post failure spec/graph "The graph JSON has no blobs" "$url"
+            exit 0
+          fi
+          bad=""
+          while IFS=$'\t' read -r path sha; do
+            actual=missing
+            [ -f "$path" ] && actual=$(git hash-object "$path")
+            [ "$actual" = "$sha" ] || bad="$bad $path"
+          done <<< "$blobs"
+          for f in "${sources[@]}"; do
+            jq -e --arg f "$f" '.blobs | has($f)' <<< "$json" >/dev/null || bad="$bad $f"
+          done
+          digest=$(printf '%s' "$body" | sha256sum | cut -c1-12)
+          if [ -n "$bad" ]; then
+            post failure spec/graph "Not the head blob:$bad" "$url"
+          else
+            post success spec/graph "Matches the head. Comment sha256 $digest" "$url"
+          fi
+  close-issue:
+    name: Close the task issue
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.base.ref == 'exp/minimal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Close each issue a body marker names
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          for n in $(grep -oE '<!-- task-issue: [0-9]+ -->' <<< "$BODY" | grep -oE '[0-9]+' || true); do
+            state=$(gh issue view "$n" -R "$REPO" --json state --jq .state)
+            [ "$state" = OPEN ] || continue
+            gh issue close "$n" -R "$REPO" --reason completed \
+              --comment "$(printf '<!-- minimal-agent -->\nLanded in #%s as %s.' "$PR" "$SHA")"
+          done

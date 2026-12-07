@@ -1,0 +1,307 @@
+---
+name: work-loop
+description: Run unattended as one of several agent sessions that work a
+  repository's task issues. Each turn reads live GitHub state, claims one
+  ready issue with a create-only branch ref, implements it, gets fresh lens
+  reviews and turns on auto-merge. Use with /loop or a goal mode.
+---
+
+# Work task issues in a loop
+
+Several sessions can run this loop on one repository at once. GitHub holds
+all the state: issues, blocked-by links, `task/<n>` branches, PRs, reviews
+and statuses. A session keeps nothing between turns except its own name and
+its log file.
+
+```sh
+gh api graphql -f query='{ viewer { login } }'
+```
+
+Set these before the first turn:
+
+- `REPO`: the repository, such as `mtdowling/avoozl`.
+- `BASE`: the branch every PR targets, such as `exp/minimal`.
+- `LABEL`: the label of the issues to work, such as `minimal-test`.
+- `SESSION`: a short name unique to this session, such as `loop-a`.
+- `CHECKOUT`: a clone of `REPO`. Make one worktree per task beside it,
+  under `WORKTREES`.
+- `LOG`: this session's log file, such as
+  `~/.minimal-loop/loop-a.jsonl`. Create its folder.
+- `MODE`: `judgment` (default) or `deterministic`.
+- `STALE_HOURS`: hours without a push after which a claim is stale.
+  Default 6.
+- `ROUNDS`: failing lens reviews after which a task goes to a person.
+  Default 3.
+
+Follow the repository's AGENTS.md for commits, checks and pushes. Commit as
+the repository's normal Git identity with a short imperative message and no
+attribution. Name the remote and branch in every push. Never force push,
+never rebase a pushed branch, and never merge the default branch into
+`BASE`.
+
+## Markers
+
+Every comment, review and PR body this loop or a lens writes contains
+`<!-- minimal-agent -->`. A comment on a task ISSUE without that marker is
+a person steering the task. Comments on PRs never steer.
+
+| Marker | Where | Meaning |
+|---|---|---|
+| `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds |
+| `<!-- order:N -->` | issue body | its place in the spec's file order |
+| `<!-- task-issue: N -->` | PR body | the issue the PR works |
+| `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
+| `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
+| `<!-- steer-ack: ID -->` | issue comment | steering comment ID handled |
+
+## Each turn
+
+1. **Read.** Run the state query below, once. Count every `gh` call you
+   make this turn.
+2. **Fix a red base first.** When the newest commit on `BASE` has a
+   failing check, follow [Red base](#red-base) before anything else.
+3. **Tidy.** Close each open issue whose `task/<n>` PR has merged, with a
+   marked comment naming the PR. Label each stale claim, as
+   [Stale claims](#stale-claims) says.
+4. **Continue your own work.** When an open PR's body says
+   `claimed-by: SESSION`, work on it, as [Drive a PR](#drive-a-pr) says.
+   Hold at most one claim.
+5. **Pick and claim.** Otherwise, find the ready issues, pick one and
+   claim it, as below. Then work it.
+6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
+7. **Log** the turn: `{"event":"turn","api_calls":N,"core_left":N,"graphql_left":N}`,
+   with the numbers from `gh api rate_limit`.
+
+Stop when every issue with `LABEL` is closed. Log `{"event":"done"}`.
+
+## Read the state
+
+One GraphQL query returns everything a turn needs. Issues are read by
+label, not through search, so a new issue shows at once.
+
+```sh
+gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -F baseName=BASE -f query='
+query($owner: String!, $name: String!, $label: String!, $base: String!, $baseName: String!) {
+  repository(owner: $owner, name: $name) {
+    issues(labels: [$label], first: 100, states: [OPEN, CLOSED]) {
+      nodes {
+        number title state stateReason body
+        labels(first: 20) { nodes { name } }
+        blockedBy(first: 50) { nodes { number state } }
+        comments(last: 30) { nodes { databaseId author { login } body createdAt } }
+      }
+    }
+    base: ref(qualifiedName: $base) {
+      target { oid ... on Commit { statusCheckRollup { state } } }
+    }
+    claims: refs(refPrefix: "refs/heads/task/", first: 100) {
+      nodes { name target { oid ... on Commit { committedDate } } }
+    }
+    pullRequests(baseRefName: $baseName, first: 50, states: [OPEN, MERGED],
+        orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes {
+        number state isDraft headRefName headRefOid mergeable body mergedAt
+        labels(first: 10) { nodes { name } }
+        reviews(last: 30) { nodes { body commit { oid } } }
+        commits(last: 1) { nodes { commit { committedDate
+          statusCheckRollup { contexts(first: 30) { nodes {
+            ... on StatusContext { context state targetUrl }
+            ... on CheckRun { name conclusion status } } } } } } }
+      }
+    }
+  }
+}'
+```
+
+Only refs named `task/<digits>` are claims. Ignore other `task/` refs.
+
+## Find the ready issues
+
+An issue is ready when all of these hold:
+
+- It is open and has `LABEL`.
+- It has no `hold` and no `needs-human` label.
+- Every issue in `blockedBy` is closed, or has a merged PR whose body says
+  `task-issue: <its number>`.
+- No ref `task/<its number>` exists, or the issue has the `stale` label.
+  A stale issue is a takeover.
+
+Read the blockers from `blockedBy`. Don't use the issue search's
+`-is:blocked` filter, which treats a closed blocker as blocking.
+
+## Pick
+
+In `judgment` mode, choose the issue whose landing helps most. Prefer an
+issue that unblocks the most others: count the open issues that wait on
+it, directly or through other issues.
+
+In `deterministic` mode, sort by that count, highest first, then by the
+`order:` marker, then by issue number, and take the first.
+
+Log every pick, with the candidates and the reason:
+
+```json
+{
+  "event": "pick",
+  "mode": "judgment",
+  "candidates": [
+    {
+      "issue": 101,
+      "unblocks": 4,
+      "order": 2
+    }
+  ],
+  "chosen": 101,
+  "reason": "Unblocks four tasks."
+}
+```
+
+## Claim
+
+A claim is the branch `task/<n>`, created through the API, which refuses to
+create a ref that exists. Never claim with `git push`: a push accepts any
+fast-forward, so two sessions could both succeed.
+
+1. Make a lease commit on the base tree, so the PR has a commit:
+
+```sh
+base=$(gh api repos/REPO/git/ref/heads/BASE --jq .object.sha)
+tree=$(gh api repos/REPO/git/commits/$base --jq .tree.sha)
+lease=$(gh api repos/REPO/git/commits -f message="Claim #N for SESSION" \
+  -f tree=$tree -f "parents[]=$base" --jq .sha)
+```
+
+2. Create the ref. A 422 answer means another session holds it. Log it,
+   drop the issue from this turn's list and pick again.
+
+```sh
+gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=$lease
+```
+
+3. Open a draft PR at once, titled with the issue's title:
+
+```sh
+gh pr create --repo REPO --base BASE --head task/N --draft \
+  --title '[T3] Delete the Projects sync' --body-file pr.md
+```
+
+```markdown
+Task #N.
+
+<!-- task-issue: N -->
+<!-- claimed-by: SESSION -->
+<!-- minimal-agent -->
+```
+
+Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
+
+## Take over a stale claim
+
+A ready issue with the `stale` label already has `task/<n>` and a PR.
+
+1. Fetch `task/<n>`, work on top of its head and keep its commits.
+2. Before your first push, edit the PR body to `claimed-by: SESSION`, and
+   remove the `stale` label from the issue and the PR.
+3. Post a marked comment on the issue:
+   `Taken over by SESSION from OLD after H hours without a push.`
+4. Push as a fast-forward. When the push is refused, another session
+   took over first: log it and pick again.
+
+Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
+
+## Work the task
+
+1. Make a worktree at the claim:
+   `git -C CHECKOUT fetch origin task/N && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/task/N`.
+2. Read the issue's acceptance list and every steering comment. Read the
+   spec file named in the marker for context. Never edit a Kiro
+   `tasks.md` checkbox.
+3. Make the smallest change that meets every acceptance line. Run the
+   checks AGENTS.md names that still exist in the tree.
+4. Commit and push: `git push origin HEAD:task/N`. Push at least every
+   `STALE_HOURS / 2` hours while working, so the claim stays fresh.
+5. Mark the PR ready, then turn on auto-merge:
+
+```sh
+gh pr ready PR --repo REPO
+gh pr merge PR --repo REPO --squash --auto
+```
+
+6. Request the lenses, as [Lenses](#lenses) says.
+
+Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
+`kind` is `work`, `fix`, `base-merge` or `takeover`.
+
+## Lenses
+
+Run the lens-review skill (`skill/lens-review/SKILL.md`) in a fresh
+context for each lens the PR needs: a new session or a subagent that has
+not seen this work. Never review your own PR. Pass `REPO`, the PR number
+and the lens name: `design` when the PR changes `design/` or
+`.kiro/specs/`, and `code` for any other file.
+
+The lens posts a COMMENT review. GitHub Actions turns it into the required
+`lens/<name>` status on that head. A new push needs new lens passes, since
+statuses belong to one commit.
+
+Log each request and result, with the kind of push that caused it:
+`{"event":"lens","lens":"code","head":"...","push_kind":"work","verdict":"pass"}`.
+
+## Drive a PR
+
+Check your PR at most every 10 minutes, with the state query.
+
+- **Merged.** The `Minimal` workflow closes the issue. Close it yourself
+  if it is still open. Log `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
+  Remove your worktree. Then pick again.
+- **A lens failed.** Read its review, fix each finding, push
+  (`kind: fix`) and request the lenses again. Count the failing reviews
+  with your marker head on this PR. When the count reaches `ROUNDS`, add
+  `needs-human` to the issue, post a marked comment that lists the open
+  findings, log it, and stop working the issue. Keep the claim.
+- **A check failed.** Read the log, fix, push (`kind: fix`) and request
+  the lenses again.
+- **Conflict.** Only when `mergeable` is `CONFLICTING`: merge `origin/BASE`
+  into the branch, resolve, run the checks, push (`kind: base-merge`) and
+  request the lenses again. A PR that is only behind `BASE` needs nothing:
+  the ruleset doesn't require an up-to-date branch. Log
+  `{"event":"conflict","issue":N,"files":["..."]}`.
+- **Steering.** For each unmarked comment on the issue with no
+  `steer-ack` reply, do what it asks, then reply with a marked comment
+  that contains `<!-- steer-ack: COMMENT_ID -->` and what you did.
+- **Hold.** While the issue has `hold`, push nothing. Keep the claim and
+  check again later.
+- **Waiting** for checks or lenses: sleep.
+
+## Stale claims
+
+A claim is stale when its branch's newest commit is older than
+`STALE_HOURS` and its PR hasn't merged. Add the `stale` label to the issue
+and the PR, and log `{"event":"stale","issue":N,"idle_hours":H}`. Never
+delete a claim branch: it stays until its holder or a person releases it.
+
+## Red base
+
+When the newest commit on `BASE` has a failing check, the next landing
+could build on a broken tree. Before any other work:
+
+1. Log `{"event":"red-base","sha":"...","seen":"..."}` once per SHA.
+2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
+3. Otherwise claim the fix with a create-only ref
+   `task/red-SHA7`, as in [Claim](#claim), and open a PR with that title.
+   Fix the failure, push, request the code lens and turn on auto-merge.
+4. Log `{"event":"green-base","sha":"..."}` when you first see `BASE`
+   green again.
+
+## Sleep
+
+Sleep at most 10 minutes between turns while you wait on checks, lenses or
+another session's claim. Log each sleep with its reason:
+`{"event":"sleep","seconds":600,"reason":"lens/code pending on #PR"}`.
+
+## The log
+
+Append one JSON object per line to `LOG`. Give each line `t`, the time in
+ISO 8601 UTC, and `session`. Log every event the sections above name. A
+measuring session reads these files, so never skip a 422, a takeover, a
+pick or a sleep.
