@@ -3,7 +3,16 @@ import test from "node:test";
 import { runPass, type Context } from "../src/pass.ts";
 import { bind, fromRow, type Pull } from "../src/gate.ts";
 import type { PullFact } from "../src/github.ts";
-import { atMinute, branch, pull, setup, slug } from "./epic-fixtures.ts";
+import {
+  type Forge,
+  atMinute,
+  branch,
+  pull,
+  settings,
+  setup,
+  slug,
+} from "./epic-fixtures.ts";
+import { policy } from "../src/policy.ts";
 import { StackForge, stackable, stackOf, url } from "./stack-fixtures.ts";
 import {
   body,
@@ -260,5 +269,221 @@ test("MT9.8: --land naming a member lands the whole set from a laptop session", 
     hub.pulls.set(branch("p-read"), pr);
     runPass({ ...c, now: atMinute(2) }, true);
     assert.equal(!!pr.merged, merges, land);
+  }
+});
+
+// MT9.6: the set on a squash queue base, with p-use and p-last in the next
+// phase waiting on it, and two entries of other PRs in the queue.
+const after = [...parser, "### Phase 2", ...leaf("p-use"), ...leaf("p-last")];
+function queued(unblocks: number, lines = after) {
+  const set = claimed(
+    lines,
+    rules({ method: "squash", landing: "auto", queueJumpUnblocks: unblocks }),
+  );
+  set.hub.strictBase = () => false;
+  set.hub.queues.set("main", {
+    merge_method: "SQUASH",
+    grouping_strategy: "ALLGREEN",
+  });
+  for (const i of [0, 1])
+    set.hub.outsiders.set(41 + i, { position: i + 1, state: "QUEUED" });
+  Object.assign(set.pr, { baseHead: "base", missing: [] });
+  return set;
+}
+const jumps = (hub: Forge) =>
+  hub.comments.filter((x) => x.body.startsWith("Jumped")).map((x) => x.body);
+
+test("MT9.6: on a queue base a set gets one queue request, and unblocks counts the tasks waiting on any of its tasks, not its own", () => {
+  // p-use and p-last wait on the set: 2, not the 5 that wait on p-read.
+  const { c, hub } = queued(2);
+  const r = runPass({ ...c, now: atMinute(2) }, true);
+  assert.deepEqual(hub.queueAdds, ["PR_p-read head-p-read jump"]);
+  assert.deepEqual(jumps(hub), [
+    "Jumped the main queue: unblocks, 2 tasks wait on p-read, 2 entries passed, 0 rebuilt.",
+  ]);
+  for (const id of ids) assert.equal(row(r, id).phase.kind, "merge-queue", id);
+  runPass({ ...c, now: atMinute(3) }, true);
+  assert.equal(hub.queueAdds.length, 1);
+  assert.deepEqual(
+    hub.mergeAsync.filter((m) => m.method === "PUT"),
+    [],
+  );
+  // Three would need a set's own tasks to count.
+  const fewer = queued(3);
+  runPass({ ...fewer.c, now: atMinute(2) }, true);
+  assert.deepEqual(fewer.hub.queueAdds, []);
+  assert.deepEqual(jumps(fewer.hub), []);
+  // With no jump, the set is one merge-async request.
+  assert.equal(
+    fewer.hub.mergeAsync.filter((m) => m.method === "PUT").length,
+    1,
+  );
+});
+
+test("MT9.6: a (**CI-SPEED**) member gives the set a ci-speed jump", () => {
+  const lines = after.map((l) =>
+    l.replace("`p-name` Do p-name", "`p-name` Do p-name (**CI-SPEED**)"),
+  );
+  const { c, hub } = queued(10, lines);
+  runPass({ ...c, now: atMinute(2) }, true);
+  assert.deepEqual(hub.queueAdds, ["PR_p-read head-p-read jump"]);
+  assert.match(jumps(hub)[0], /ci-speed/);
+});
+
+test("MT9.7: a task stacks on a set's PR, and a stack merge lands every task of the set", () => {
+  const { c, hub, pr, tasks } = claimed(after, rules({ method: "squash" }));
+  stackable(c, hub);
+  Object.assign(pr, { base: "main", stack: null });
+  runPass({ ...c, now: atMinute(2) }, true);
+  const a = tasks()["p-use"].attempt!.assignment;
+  assert.equal(a.stack?.url, pr.url);
+  assert.equal(a.stack?.branch, branch("p-read"));
+  assert.equal(a.branch, branch("p-use"));
+  // p-use's PR #22 stacks on the set's #21, and both pass.
+  const top = pull("p-use", {
+    number: 22,
+    url: url(22),
+    base: branch("p-read"),
+    stack: stackOf(2, 2),
+    baseHead: pr.head,
+  });
+  hub.pulls.set(branch("p-use"), top);
+  Object.assign(pr, { missing: [], stack: stackOf(1, 2) });
+  hub.gate = true;
+  const merges: number[] = [];
+  hub.merge = (_d, p) => void merges.push(p.number);
+  const r = runPass({ ...c, now: atMinute(3) }, true);
+  for (const id of [...ids, "p-use"])
+    assert.equal(row(r, id).phase.kind, "landing", id);
+  // One request names the top PR, holding the set's head below it.
+  const puts = hub.mergeAsync.filter((m) => m.method === "PUT");
+  assert.deepEqual(
+    puts.map((m) => m.endpoint),
+    [`repos/${slug}/pulls/22/merge-async`],
+  );
+  assert.deepEqual(tasks()["p-use"].attempt!.stackMerge!.heads, [
+    pr.head,
+    top.head,
+  ]);
+  assert.deepEqual(merges, []);
+  // GitHub squashes the set, then p-use on it.
+  const merged = {
+    merged: atMinute(4),
+    open: false,
+    contained: true,
+    merger: { login: "driver", type: "User" },
+  };
+  Object.assign(pr, merged, { commit: "squash-set" });
+  Object.assign(top, merged, {
+    commit: "squash-use",
+    base: "main",
+    baseHead: "squash-set",
+    incorporated: false,
+    behind: true,
+  });
+  const landed = runPass({ ...c, now: atMinute(5) }, true),
+    t = tasks();
+  for (const id of ids) {
+    assert.equal(row(landed, id).phase.kind, "done", id);
+    assert.equal(t[id].finished!.commit, "squash-set", id);
+  }
+  assert.equal(row(landed, "p-use").phase.kind, "done");
+  assert.equal(t["p-use"].finished!.commit, "squash-use");
+});
+
+// MT10.2, §D7: the GitHub reads and writes a pass makes for one PR.
+function counted(tasksPerPull: number) {
+  const lens = "avoozl/lens/adversarial";
+  const set = claimed(
+    parser,
+    policy({
+      ...settings,
+      tasks: {},
+      lenses: { adversarial: "review/adversarial.md" },
+      repositories: {
+        sdk: {
+          ...settings.repositories.sdk,
+          lenses: ["adversarial"],
+          tasksPerPull,
+        },
+      },
+    }),
+  );
+  const { c, hub, pr } = set;
+  hub.files.set("review/adversarial.md", "Try to break it.\n");
+  hub.gate = true;
+  const calls: string[] = [];
+  const observe = hub.observe.bind(hub),
+    list = hub.list.bind(hub);
+  hub.observe = (...args) => (
+    calls.push(`observe ${args[1]}`), observe(...args)
+  );
+  hub.list = <T>(endpoint: string) => (
+    calls.push(`list ${endpoint}`), list<T>(endpoint)
+  );
+  const merges: string[] = [];
+  hub.merge = (_d, p) => void merges.push(p.id);
+  /** A pass at minute `n`, and the calls it made. */
+  const pass = (n: number, over: Partial<PullFact>) => {
+    Object.assign(pr, over);
+    calls.length = 0;
+    const r = runPass({ ...c, now: atMinute(n) }, true);
+    return { r, calls: [...calls] };
+  };
+  // The lens runs on the head, then only `test` is pending, then GitHub
+  // merges it.
+  const reviewing = pass(2, { head: "h1", missing: [lens] }),
+    armed = pass(3, { head: "h1", missing: ["test"] }),
+    again = pass(4, { head: "h1", missing: ["test"] });
+  Object.assign(pr, {
+    missing: [],
+    merged: atMinute(5),
+    contained: true,
+    commit: "landed-h1",
+    open: false,
+    autoMerge: false,
+    merger: { login: "driver", type: "User" },
+  });
+  const verified = pass(6, {});
+  return { ...set, reviewing, armed, again, verified, merges };
+}
+
+test("MT10.2, MT10.3: a set makes one PR read, one auto-merge call, no merge and one lens review per head, as one task does, and its members reuse the lead's read", () => {
+  const set = counted(8),
+    one = counted(1);
+  assert.deepEqual(set.tasks()["p-read"].members, [
+    "p-report",
+    "p-name",
+    "p-out",
+  ]);
+  assert.equal(one.tasks()["p-read"].members, undefined);
+  for (const step of ["reviewing", "armed", "again", "verified"] as const) {
+    // The same calls as a set of one, and none for a member's branch. Once
+    // the lone p-read lands, that pass goes on to claim p-report.
+    const n = set[step].calls.length;
+    assert.deepEqual(set[step].calls, one[step].calls.slice(0, n), step);
+    if (step !== "verified") assert.equal(one[step].calls.length, n, step);
+    assert.ok(
+      set[step].calls.every((x) => !/p-(report|name|out)/.test(x)),
+      `${step}: ${set[step].calls.join("\n")}`,
+    );
+    assert.equal(
+      set[step].calls.filter((x) => x === `observe ${branch("p-read")}`).length,
+      1,
+      step,
+    );
+  }
+  // One lens entry for the head, the lead's.
+  assert.deepEqual(
+    set.reviewing.r.reviews.map((x) => x.task),
+    ["p-read"],
+  );
+  assert.deepEqual(set.armed.r.reviews, []);
+  // One auto-merge call for the head, and no merge call.
+  assert.deepEqual(set.hub.autoMerges, ["arm PR_p-read h1"]);
+  assert.deepEqual(set.merges, []);
+  for (const id of ids) {
+    assert.equal(row(set.armed.r, id).phase.kind, "checks", id);
+    assert.ok(set.tasks()[id].finished, id);
   }
 });

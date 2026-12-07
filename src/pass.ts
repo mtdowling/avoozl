@@ -789,6 +789,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
   const stackReady = new Map<string, StackLanding>(),
     // SK5.3: the heads of each failed request, by its bottom's task.
     stackFailed: string[][] = [];
+  // MT9.1: the rows of members whose lead's row comes after the loop.
+  const followers: (() => void)[] = [];
   function stacks(d: Destination) {
     if (d.method !== "squash" || d.landing === "human") return false;
     const key = `${d.repository}:${d.base}`.toLowerCase();
@@ -2323,7 +2325,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // IS7.1-IS7.2: a holder who left the spec issue's assignees gives up
       // the claim, so the next claim keeps its branch and PR. A holder that
       // only went quiet keeps it.
-      if (attempt?.claimSha) {
+      // MT10.1, MT10.2: a live set's claims share its lead's holder, so the
+      // lead's read covers its members.
+      if (attempt?.claimSha && !lead) {
         const taken = refs.current(t.spec, t.id, rec).current;
         if (
           taken?.sha === attempt.claimSha &&
@@ -2808,28 +2812,43 @@ function advance(c: Context, write: boolean, report: Report): Report {
           });
           flush();
         }
-        const own = report.rows.find((r) => r.task === setLead),
-          read = rowReads.get(setLead);
-        observed = read?.pull ?? null;
-        pullUrl = own?.pullUrl;
-        checks = own?.checks;
-        // MT8.1, MT8.4: a member the set still had to drop doesn't land
-        // with a PR that merged first.
-        if (state.tasks[setLead].finished) {
+        const follow = () => {
+          const own = report.rows.find((r) => r.task === setLead),
+            read = rowReads.get(setLead);
+          observed = read?.pull ?? null;
+          pullUrl = own?.pullUrl;
+          checks = own?.checks;
+          // MT8.1, MT8.4: a member the set still had to drop doesn't land
+          // with a PR that merged first.
+          if (state.tasks[setLead].finished)
+            return row(
+              "conflict",
+              driver,
+              `${pullUrl ?? "The set's PR"} merged before ${setLead}'s set dropped ${t.id}. Reconcile it with the set.`,
+              own?.phase.head,
+            );
           row(
-            "conflict",
-            driver,
-            `${pullUrl ?? "The set's PR"} merged before ${setLead}'s set dropped ${t.id}. Reconcile it with the set.`,
+            own?.phase.kind ?? "running",
+            own?.phase.owner ?? driver,
+            `In ${setLead}'s set. ${own?.phase.next ?? ""}`.trim(),
             own?.phase.head,
           );
-          continue;
-        }
-        row(
-          own?.phase.kind ?? "running",
-          own?.phase.owner ?? driver,
-          `In ${setLead}'s set. ${own?.phase.next ?? ""}`.trim(),
-          own?.phase.head,
-        );
+        };
+        // MT9.1, MT9.6: a lead whose row the pass settles after every row
+        // is read, such as a base update or a jump, gives its members their
+        // rows then, each placed after the rows of its set.
+        if (report.rows.some((r) => r.task === setLead)) follow();
+        else
+          followers.push(() => {
+            follow();
+            const made = report.rows.pop()!,
+              set = [setLead, ...(state.tasks[setLead].members ?? [])];
+            report.rows.splice(
+              report.rows.findLastIndex((r) => set.includes(r.task)) + 1,
+              0,
+              made,
+            );
+          });
         continue;
       }
       // IS6.6: the author owns the repairs and base updates of an adopted PR.
@@ -5441,6 +5460,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   late
     .sort((x, y) => x.at - y.at)
     .forEach((l) => report.rows.splice(l.at, 0, l.row));
+  for (const follow of followers) follow();
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
   report.done =
