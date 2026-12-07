@@ -69,7 +69,7 @@ jobs:
 `;
 // MQ23.1's CI: a queued commit builds for two minutes, so the build counts
 // show, and the queued commit that squashes a PR named "Add fails" fails
-// after 20 seconds, while the group behind it still has its own run.
+// after 60 seconds, while the run on the group behind it is under way.
 const CAP_CI = `name: CI
 on:
   pull_request:
@@ -87,7 +87,7 @@ jobs:
       - if: github.event_name == 'merge_group'
         run: |
           git diff --name-only HEAD~1 HEAD
-          if git diff --name-only HEAD~1 HEAD | grep -q '^fails-'; then sleep 20; exit 1; fi
+          if git diff --name-only HEAD~1 HEAD | grep -q '^fails-'; then sleep 60; exit 1; fi
           sleep 120
 `;
 // Avoozl's hop: no secret, no permission and one skipped job.
@@ -967,6 +967,7 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
     record(
       `graphql pullRequests(states: OPEN) mergeQueueEntry (the open PR read)`,
       open
+        .filter((o) => Object.values(p).some((x) => x.number === o.number))
         .map(
           (o) =>
             `#${o.number} isInMergeQueue ${o.isInMergeQueue} autoMergeRequest ${o.autoMergeRequest ? "on" : "null"} mergeQueueEntry ${read(o.number)}`,
@@ -1110,7 +1111,9 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
       }. Avoozl's open PR read asks for \`position\` and \`state\`.`,
       `- How many entries have a \`headCommit\` and how many \`merge_group\` runs are in progress at once with three entries, \`max_entries_to_build\` 1: ${peaks(first)}.`,
       `- Whether a \`merge_group\` run keeps running after GitHub removes the entry ahead and rebuilds the ref it ran on, \`max_entries_to_build\` 2 with a failing check on the first entry: ${yes(
-        seen.then === "in_progress/null" && seen.end !== "cancelled",
+        seen.rebuilt !== undefined &&
+          (seen.done ?? 0) > seen.rebuilt &&
+          seen.end !== "cancelled",
         `#${n.number}'s first CI run ${run.id} on ${short(old)} (group with #${f.number}); #${f.number} left the queue ${seen.removed === undefined ? "never" : `${seen.removed} seconds`} after that run was listed, reason \`${gone?.reason ?? "none"}\`; GitHub rebuilt #${n.number} as ${short(seen.fresh)} ${seen.rebuilt === undefined ? "never" : `at ${seen.rebuilt} seconds`}, when the first run read ${seen.then ?? "unseen"}; the queue refs then were ${seen.refs || "none"}; the first run completed at ${seen.done ?? "never"} seconds as \`${seen.end ?? "none"}\`. Over this step: ${peaks(second2)}`,
       )}.`,
     );
