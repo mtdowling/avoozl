@@ -26,7 +26,7 @@ separate runs. Every PR also gets `doors`, in its own run.
 A stacked PR, whose body says `Stacked on #N`, has the lower PR's branch
 as its `BASE`. Its diff against `BASE` holds only its own change, so
 review that diff and leave the lower PR's change to the lower PR's
-lenses.
+lenses. After the lower PR merges, `BASE` is `exp/minimal` again.
 
 A lens posts two things on the head it reviewed: one COMMENT review with
 its findings, and a `lens/<name>` commit status whose link is that
