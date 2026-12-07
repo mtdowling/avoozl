@@ -71,6 +71,22 @@ export interface Assignment {
   /** The task's own issue, only for a task saved before IS1. */
   issue?: number;
   specIssue: number;
+  /** MT3.4, MT3.7: a member's lead task, whose attempt the member follows. */
+  lead?: string;
+  /** MT3.1: the lead's claim generation the member joined. */
+  leadGeneration?: number;
+  /**
+   * MT4.1: the members after the lead, in list order, rebuilt each pass and
+   * set only on the copy a pass sends or returns.
+   */
+  members?: SetMember[];
+}
+/** MT4.1: one member of a set, as the lead's assignment lists it. */
+export interface SetMember {
+  task: string;
+  title: string;
+  acceptance: string[];
+  generation: number;
 }
 // IS3.2: finding and detail are text for the worker and the status row. A
 // state comment leaves them out, so a repair is matched by its key.
@@ -94,6 +110,8 @@ export interface LensReview {
   title: string;
   /** The task's acceptance lines in spec order; the reviewer rules on each. */
   acceptance: string[];
+  /** MT6.1: a set's members after the lead, in list order. */
+  members?: Omit<SetMember, "generation">[];
   lens: string;
   brief: string;
   pullUrl: string;
@@ -298,6 +316,14 @@ export interface TaskState {
     /** Earlier PRs of the task, whose items no pass writes again. */
     replaced?: string[];
   };
+  /** MT3.4: a lead's members, in list order. */
+  members?: string[];
+  /** MT3.2: when a lead's claim began to claim its members, until a pass recorded them. */
+  claiming?: string;
+  /** MT5.5: when a pass first read a changed list of tasks from the set's PR body. */
+  listed?: string;
+  /** MT5.5: the tasks the body listed at `listed`. */
+  listing?: string[];
 }
 export interface Journal {
   version: 1;

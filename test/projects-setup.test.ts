@@ -685,6 +685,16 @@ test("PJ6.1: recordedBoards reads each tracked epic's recorded board", (t) => {
   });
   assert.deepEqual(recordedBoards(root, slug, forge)(p), [epicUrl]);
   assert.ok(epics.includes("mapping"));
+  // A board the policy names for the epic replaces the recorded one.
+  const named = policy({
+    specsPath: "specs",
+    specsBranch: "main",
+    repositories: {
+      sdk: { repository: slug, base: "main", checks: ["test"] },
+    },
+    projects: { board: shared, epics: { mapping: shared } },
+  });
+  assert.deepEqual(recordedBoards(root, slug, forge)(named), []);
 });
 
 test("the CLI takes --create and --yes only with projects setup", () => {

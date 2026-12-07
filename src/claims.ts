@@ -40,6 +40,9 @@ export interface ClaimRecord {
    * (RC3.1), or its claim ref vanished (IS5.9).
    */
   reason?: Reason;
+  /** MT3.1: a member's lead task and the lead's claim generation. */
+  lead?: string;
+  leadGeneration?: number;
 }
 export interface Claim extends ClaimRecord {
   /** The holder: the PR author of an adopted claim, else the claimer. */
@@ -191,6 +194,17 @@ export class ClaimRefs {
         `repos/${this.repo}/git/ref/${ref.slice(5)}`,
       )?.object.sha ?? null
     );
+  }
+  /**
+   * MT3.2: after a create that failed with no answer, one fresh read of the
+   * ref decides. Returns the claim commit when it records `attempt`, and
+   * keeps the list current; else nothing.
+   */
+  confirm(spec: string, task: string, generation: number, attempt: string) {
+    const sha = this.read(claimRef(spec, task, generation));
+    if (!sha || this.record(sha)?.attempt !== attempt) return undefined;
+    this.live = [...this.all(), { spec, task, generation, sha }];
+    return sha;
   }
   /** IS5.3, IS5.8: deletes one claim ref. */
   remove(l: LiveClaim) {
