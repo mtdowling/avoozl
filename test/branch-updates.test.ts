@@ -6,8 +6,19 @@ import {
   updateCandidate,
   workflowUpdates,
 } from "../src/branch-updates.ts";
-import { GitHub, GitHubHttpError } from "../src/github.ts";
-import { pull, settings, slug } from "./epic-fixtures.ts";
+import { GitHub, GitHubHttpError, type PullFact } from "../src/github.ts";
+import type { Destination } from "../src/policy.ts";
+import { now, pull, settings, slug } from "./epic-fixtures.ts";
+
+// A candidate with a `base-update` row and an even rank, so the PR number decides.
+const offer = (d: Destination, p: PullFact, progress: boolean) =>
+  updateCandidate(d, p, progress, "base-update", () => ({
+    red: false,
+    ciSpeed: false,
+    waiting: 0,
+    since: now,
+    number: p.number,
+  }));
 
 const dest = { ...settings.repositories.sdk, method: "squash" as const };
 const behind = pull("task", {
@@ -16,7 +27,7 @@ const behind = pull("task", {
   baseHead: "base",
   mergeable: true,
 });
-const first = updateCandidate(dest, behind, false)!;
+const first = offer(dest, behind, false)!;
 
 test("base lines span epics, choose progress last, and leave other destinations alone", () => {
   const progress = { ...first, number: 8, progress: true };
@@ -42,8 +53,8 @@ test("base lines span epics, choose progress last, and leave other destinations 
 });
 
 test("GP9.1: of two behind task PRs the first in landing order is updated, and the progress PR and an unrelated base wait", () => {
-  const second = updateCandidate(dest, { ...behind, number: 12 }, false)!;
-  const progress = updateCandidate(dest, { ...behind, number: 8 }, true)!;
+  const second = offer(dest, { ...behind, number: 12 }, false)!;
+  const progress = offer(dest, { ...behind, number: 8 }, true)!;
   const unrelated = { ...first, base: "main", repository: "other/repo" };
   assert.deepEqual(
     nextBranchUpdates([progress, unrelated, first, second], slug),
@@ -59,7 +70,7 @@ test("GP9.1: of two behind task PRs the first in landing order is updated, and t
   );
   // The gate's own pending status never holds the line.
   assert.deepEqual(
-    updateCandidate(dest, { ...behind, pending: ["avoozl/gate"] }, false),
+    offer(dest, { ...behind, pending: ["avoozl/gate"] }, false),
     first,
   );
 });
@@ -72,22 +83,16 @@ test("updates require completed CI on the old head and never wait for the gate o
     { mergeable: false },
     { draft: true },
   ])
-    assert.equal(
-      updateCandidate(dest, { ...behind, ...change }, false),
-      undefined,
-    );
+    assert.equal(offer(dest, { ...behind, ...change }, false), undefined);
   assert.deepEqual(
-    updateCandidate(
+    offer(
       dest,
       { ...behind, missing: ["avoozl/lens/style"], failed: ["avoozl/gate"] },
       false,
     ),
     first,
   );
-  assert.deepEqual(
-    updateCandidate(dest, { ...behind, mergeable: null }, false),
-    first,
-  );
+  assert.deepEqual(offer(dest, { ...behind, mergeable: null }, false), first);
 });
 
 test("an update rechecks the destination and pins the write to the observed head, including on retry", () => {

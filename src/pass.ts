@@ -8,6 +8,7 @@ import {
   type StackPlan,
 } from "./stack-rebase.ts";
 import {
+  candidacy,
   covered,
   queueMismatch,
   updateCandidate,
@@ -77,6 +78,7 @@ import {
 import {
   admit,
   build,
+  byRank,
   capOf,
   finalFate,
   heldText,
@@ -855,6 +857,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       key: string;
       index: number;
       url: string;
+      rank: () => Rank;
       update: () => string;
       emit: (kind: string, next: string) => void;
     }[] = [];
@@ -896,6 +899,45 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // MQ11.1: the unlanded tasks that wait on each task.
   const waiting = (id: string | string[]) =>
     waitingOn(plan.tasks, id, (x) => !done.has(x) && !state.tasks[x]?.finished);
+  // MQ11.1, UL1.4, UL4.2: a required check that failed on the base head `p`
+  // names and that `p` passed, which its head fixes when it holds the base
+  // head or changes a workflow. Only such a check costs a compare.
+  const redCheck = (d: Destination, p: PullFact) => {
+    const base = p.baseHead,
+      check = base
+        ? redOn(d, base).find(
+            (n) =>
+              !p.failed.includes(n) &&
+              !p.missing.includes(n) &&
+              !p.pending?.includes(n),
+          )
+        : undefined;
+    return base &&
+      check &&
+      (!p.behind ||
+        hub
+          .changedPaths(d.repository, base, p.head)
+          .some((f) => f.startsWith(".github/workflows/")))
+      ? { check, baseHead: base }
+      : undefined;
+  };
+  // MQ21.2, MT9.6, UL1.1: the place in line of the PR `p` of the attempt
+  // `at` for the tasks in `set`. An unset `lineAt` ranks as now (UL1.3).
+  const rankOf = (
+    d: Destination,
+    p: PullFact,
+    at: Attempt,
+    set: string[],
+  ): Rank => ({
+    red: !!redCheck(d, p),
+    ciSpeed: set.some((id) => isCiSpeed(byId.get(id)!.title)),
+    waiting: waiting(set),
+    since: at.lineAt ?? now,
+    number: p.number,
+  });
+  // UL3.3: each task's update candidate, made once every row is settled so
+  // it carries the row its PR gets.
+  const offers = new Map<string, () => void>();
   // MQ12.2: the PRs that could jump on this pass, by queue base, settled
   // after every row is read. MQ15.1: the landing-ready PRs into each base.
   const jumps = new Map<
@@ -1473,6 +1515,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ),
         notice = alarm(p, now, policy);
       note();
+      // UL1.3, §D3: off a queue base, an attempt joins its update line at
+      // its first `base-update` or `queued` row, and keeps that time.
+      if (
+        (kind === "base-update" || kind === "queued") &&
+        canWrite &&
+        attempt &&
+        !attempt.lineAt &&
+        !leadOf(t.id) &&
+        !queueOf(attempt.assignment.destination)
+      ) {
+        attempt.lineAt = now;
+        flush();
+      }
       // MQ15.1: a `base-red` jump counts the other landing-ready PRs.
       const read = rowReads.get(t.id);
       if (
@@ -1717,10 +1772,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           row("prerequisites", driver, `${list} landed. ${skip}`, p.head);
           return true;
         }
-        const workflow = workflowUpdates(policy, dest, at.published?.repo),
-          update =
-            workflow && c.onUpdateCandidate && updateCandidate(dest, p, false);
-        if (update) c.onUpdateCandidate!(update);
+        const workflow = workflowUpdates(policy, dest, at.published?.repo);
+        if (workflow) offer(dest, p, at);
         mergeBase(dest, p, at, workflow);
         return true;
       }
@@ -1735,6 +1788,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
       attempt = undefined;
       flush();
       return false;
+    }
+    // GP9.1, UL3.3: offers the PR `p` to the workflow's branch updater with
+    // the row this pass gives it, once every row is settled. `worked` is a
+    // further test for a behind candidate.
+    function offer(
+      d: Destination,
+      p: PullFact,
+      at: Attempt,
+      worked?: () => boolean,
+    ) {
+      const heard = c.onUpdateCandidate;
+      if (!heard) return;
+      offers.set(t.id, () => {
+        const kind =
+          report.rows.findLast((r) => r.task === t.id)?.phase.kind ?? "";
+        if (worked && candidacy(d, p, kind) === "update" && !worked()) return;
+        const u = updateCandidate(d, p, false, kind, () =>
+          rankOf(d, p, at, [t.id, ...inLead()]),
+        );
+        if (u) heard(u);
+      });
     }
     // BU1, BU8: GitHub merges the base into a clean branch, once per pair of
     // heads, after pending required checks finish: the branch updater in
@@ -1765,6 +1839,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           key: line,
           index: report.rows.length,
           url: p.url,
+          rank: () => rankOf(dest, p, at, [t.id, ...inLead()]),
           update,
           emit: (kind, next) => row(kind, driver, next, p.head),
         });
@@ -3690,14 +3765,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !inStack &&
         workflowUpdates(policy, dest, attempt.published?.repo);
       const considerUpdate = (p: PullFact) => {
-        if (!workflow || !c.onUpdateCandidate || !chosen) return;
-        const candidate = updateCandidate(dest, p, false);
-        if (
-          candidate &&
-          (!p.behind ||
-            (p.head !== a.start && hub.compare(repository, a.start, p.head)))
-        )
-          c.onUpdateCandidate(candidate);
+        if (!workflow || !chosen) return;
+        offer(
+          dest,
+          p,
+          attempt!,
+          () =>
+            p.head !== a.start && !!hub.compare(repository, a.start, p.head),
+        );
       };
       // An adopted PR's author pushes to it, so its head is the PR's head.
       if (
@@ -3952,18 +4027,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // queue base, at `position` when queued. Its own checks pass before
         // it lands (MQ12.3), so a failing base check is one its head fixes
         // when the head holds the base head or changes a workflow.
-        const redFor = (p: PullFact) => {
-          const base = p.baseHead,
-            check = base ? redOn(dest, base)[0] : undefined;
-          return base &&
-            check &&
-            (!p.behind ||
-              hub
-                .changedPaths(repository, base, p.head)
-                .some((f) => f.startsWith(".github/workflows/")))
-            ? { check, baseHead: base }
-            : undefined;
-        };
+        const redFor = (p: PullFact) => redCheck(dest, p);
         // MT9.6, §D6, MQ21.5: a set's tag and waiting tasks are those of any
         // of its tasks, leaving out its own.
         const set = [t.id, ...landsWith],
@@ -4745,13 +4809,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               number: p.number,
               url: p.url,
               slot: slot(),
-              rank: () => ({
-                red: !!redFor(p),
-                ciSpeed: ciSpeed(),
-                waiting: waiting(set),
-                since: at.lineAt ?? now,
-                number: p.number,
-              }),
+              rank: () => rankOf(dest, p, at, set),
               ...(stack !== undefined ? { stack } : {}),
               over: at.overCap?.head === p.head,
               go: guard(go, undefined),
@@ -5840,21 +5898,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
       }
     }
-  // BU8: in each line, the first queued PR in landing order is updated
-  // once no PR ahead of it is about to land; the rest wait their turn. Each
-  // row goes back in its task's place.
+  // BU8, UL1.5: in each line with no PR about to land, the queued PR that
+  // ranks first is updated; the rest wait their turn. Each row goes back in
+  // its task's place.
+  const free = queued.filter((q) => !lines.has(q.key)),
+    ranks = new Map(free.map((q) => [q, q.rank()]));
+  for (const q of free.toSorted((a, b) => byRank(ranks.get(a)!, ranks.get(b)!)))
+    hold(q.key, q.url);
   const placed: (typeof report.rows)[number][] = [];
   for (const q of queued) {
     const ahead = lines.get(q.key);
-    if (ahead)
+    if (ahead === q.url) q.emit("base-update", q.update());
+    else
       q.emit(
         "queued",
         `Waiting for ${ahead} to land or drop out before updating ${q.url}.`,
       );
-    else {
-      lines.set(q.key, q.url);
-      q.emit("base-update", q.update());
-    }
     placed.push(report.rows.pop()!);
   }
   queued.forEach((q, i) => report.rows.splice(q.index + i, 0, placed[i]));
@@ -5870,6 +5929,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
   }
   for (const follow of followers) follow();
+  for (const make of offers.values()) make();
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
   // SI4: after the task rows, so a task PR about to land goes first (SI4.8).

@@ -1,4 +1,9 @@
-import { type GitHub, GitHubHttpError, type QueueRule } from "./github.ts";
+import {
+  type GitHub,
+  GitHubHttpError,
+  type PullFact,
+  type QueueRule,
+} from "./github.ts";
 import {
   queueMismatch,
   updateCandidate,
@@ -254,7 +259,42 @@ function landProgress(
   repo: string,
   progress: NonNullable<Journal["progress"]>,
   number: number,
-  { dest, auto, ahead, cover, queue, workflow, onUpdateCandidate }: Land,
+  land: Land,
+  write: boolean,
+  save: () => void,
+) {
+  const start = h.commit(repo, progress.head).parents[0].sha,
+    pull = h.observe(
+      land.dest,
+      progress.branch,
+      start,
+      { number, repo, branch: progress.branch, head: progress.head },
+      repo,
+      false,
+    )!;
+  const out = progressRow(h, repo, progress, number, pull, land, write, save);
+  // UL3.3: the candidate carries the row the PR gets. shortcut: a progress
+  // PR has no attempt, so its `since` is when it opened; it ranks only
+  // against other epics' progress PRs (UL1.2).
+  if (land.workflow && land.onUpdateCandidate) {
+    const candidate = updateCandidate(land.dest, pull, true, out.wait, () => ({
+      red: false,
+      ciSpeed: false,
+      waiting: 0,
+      since: pull.created,
+      number: pull.number,
+    }));
+    if (candidate) land.onUpdateCandidate(candidate);
+  }
+  return out;
+}
+function progressRow(
+  h: GitHub,
+  repo: string,
+  progress: NonNullable<Journal["progress"]>,
+  number: number,
+  pull: PullFact,
+  { dest, auto, ahead, cover, queue, workflow }: Land,
   write: boolean,
   save: () => void,
 ): {
@@ -264,21 +304,12 @@ function landProgress(
   next?: string;
   conflicted?: boolean;
 } {
-  const start = h.commit(repo, progress.head).parents[0].sha,
-    pull = h.observe(
-      dest,
-      progress.branch,
-      start,
-      { number, repo, branch: progress.branch, head: progress.head },
-      repo,
-      false,
-    )!,
-    at = (wait: string, next?: string) => ({
-      state: "review" as const,
-      url: pull.url,
-      wait,
-      ...(next ? { next } : {}),
-    });
+  const at = (wait: string, next?: string) => ({
+    state: "review" as const,
+    url: pull.url,
+    wait,
+    ...(next ? { next } : {}),
+  });
   const lands = dest.landing !== "human" && auto;
   // BU7: a progress PR Avoozl no longer lands loses auto-merge.
   const disarm = () => {
@@ -332,10 +363,6 @@ function landProgress(
   };
   // Closing a conflicting PR ends its auto-merge.
   if (pull.mergeable === false) return { ...at("conflict"), conflicted: true };
-  if (workflow && onUpdateCandidate) {
-    const candidate = updateCandidate(dest, pull, true);
-    if (candidate) onUpdateCandidate(candidate);
-  }
   if (pull.failed.length || pull.changes) {
     disarm();
     return at("conflict");
