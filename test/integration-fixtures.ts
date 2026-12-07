@@ -68,3 +68,17 @@ export function final(over: Record<string, unknown> = {}, task = {}) {
     integrate(hub, p, state, new Map([["design", proof]]), true, () => {})[0];
   return { hub, state, facts, merged, run };
 }
+
+/** Calls `made` with each PR a pass opens on `hub`, as GitHub creates it. */
+export function onPullCreate(
+  hub: Forge,
+  made: (body: Record<string, string>) => void,
+) {
+  const api = hub.api.bind(hub);
+  hub.api = <T>(endpoint: string, method = "GET", body?: unknown): T => {
+    if (endpoint !== `repos/${slug}/pulls` || method !== "POST")
+      return api<T>(endpoint, method, body);
+    made(body as Record<string, string>);
+    return null as T;
+  };
+}

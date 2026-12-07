@@ -2137,6 +2137,56 @@ A shadow integration gets no sync PR, since it follows its shadow's base.
 No sync PR is built, opened or merged while the integration's head is frozen
 for its final PR, as `advance` freezes it once implementation lands.
 
+## Land an integration in rounds
+
+Set `integrations.<key>.every` to land a same-repository integration in
+rounds instead of one final PR after every task lands.
+
+```json
+{
+  "integrations": {
+    "pe": {
+      "base": "release",
+      "method": "merge",
+      "every": 5
+    }
+  }
+}
+```
+
+`every` is a positive integer, and a policy with any other value fails to
+load. When no round of the integration is open, a writing pass starts one
+once `every` tasks have verified landings on the integration branch that no
+verified round holds, or once every implementation task has landed and one
+of them isn't in a verified round. The pass freezes the integration head,
+pushes it without force to `avoozl-final/<epic>/<key>/<n>`, where `n`
+counts rounds from 1, and opens `Integrate <epic>, round <n>` from that
+branch into the final base. Tasks keep landing on the integration branch
+while the round waits, and a task that lands after the freeze joins the
+next round.
+
+A round lands only this epic's verified work. Each first-parent commit on
+the integration branch after the last verified round must be a verified
+landing of one of the epic's tasks or a sync PR's merge commit, and the
+freeze stops before the first one that isn't. When that leaves too few
+tasks, the row shows `conflict` naming the commit, and no round starts.
+
+A round's PR verifies as a final PR does, against its frozen head and the
+tasks that head holds. The pass records a verified round on the epic's
+state with its number, frozen head and receipt, and the next round starts
+from there. The epic's final landing, which `publicationTask` and the
+epic's close wait for, is the verified round whose head holds every
+implementation task's merge commit. An integration with `every` freezes on
+its own and leaves the set that a coordinated release freezes together.
+
+Rounds need `method: "merge"`, and `every` fails to load with `squash`,
+`rebase` or on a shadow integration. A merge commit lands a round's commits
+as they are, and the next sync brings them back as ancestors. A squash
+would land the round as one new commit, and the next sync would then
+conflict with tasks that changed the same lines after the freeze. A rebase
+copies each commit with a new SHA and conflicts the same way. On a queue
+base, the queue's rule must also be `MERGE`.
+
 ## Review with lenses
 
 A lens is an agent review with a named focus that reports a required status
