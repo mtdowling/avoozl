@@ -32,7 +32,7 @@ available. If neither CLI provides `setup`, install the release with npm
 and Node 22.18 or later. This example selects Codex.
 
 ```sh
-npm exec --yes --package=https://github.com/mtdowling/avoozl/releases/download/v0.3.6/avoozl-0.3.6.tgz -- avoozl setup --harness codex --json
+npm exec --yes --package=https://github.com/mtdowling/avoozl/releases/download/v0.3.7/avoozl-0.3.7.tgz -- avoozl setup --harness codex --json
 ```
 
 Use the private CLI at `~/.local/share/avoozl-epic/node_modules/.bin/avoozl`
