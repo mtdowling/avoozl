@@ -1209,7 +1209,8 @@ export function proof(name: string, log = console.error, mode: Mode = "queue") {
     for (const t of tags) {
       const result = ci(p[t].head);
       record(`check run test on #${p[t].number} ${short(p[t].head)}`, result);
-      if (!["auto", "third", "held"].includes(t)) status(p[t].head, "success");
+      if (t !== { queue: "auto", jump: "third", cap: "held" }[mode])
+        status(p[t].head, "success");
     }
 
     if (jump) jumps(p, settings);
