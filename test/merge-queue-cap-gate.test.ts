@@ -4,7 +4,7 @@ import { Evaluation, type Epic } from "../src/gate.ts";
 import { runPass } from "../src/pass.ts";
 import { lowestMeasured, type Samples } from "../src/queue-cap.ts";
 import { policy } from "../src/policy.ts";
-import { settings, slug } from "./epic-fixtures.ts";
+import { branch, settings, slug } from "./epic-fixtures.ts";
 import { gate, green, other } from "./gate-fixtures.ts";
 
 // MQ20.2, MQ20.4, MQ21.1: design's PR #11 passes every check into a gated
@@ -168,10 +168,11 @@ test("MQ19.4, §D15: the gate holds a PR under the cap another epic's state meas
     v.reason,
     /^queue-full: Waiting for room in the main merge queue: 1 of 1 entries, cap measured by another epic, too few builds here, 1st in line\./,
   );
-  // The runner's pass, which read epic a first, gives the same row.
-  const row = runPass({ ...c, measured: new Map([[key, 1]]) }, false).rows.find(
-    (r) => r.task === "design",
-  )!;
+  // The runner's pass, given every merged epic's samples, gives the same row.
+  const row = runPass(
+    { ...c, samples: new Map([["a", fresh(2)]]) },
+    false,
+  ).rows.find((r) => r.task === "design")!;
   assert.equal(row.phase.kind, "queue-full");
   // With no epic measuring, the build limit holds and the PR enters.
   const alone = new Evaluation(base).verdict(11)!;
@@ -267,4 +268,51 @@ test("MQ19.4: lowestMeasured gives each base the lowest cap any state measured, 
   );
   // A base no destination names has no rule to read.
   assert.deepEqual(reads, [`${slug}:main`]);
+});
+
+test("MQ21.3: in the gate, one epic's entry over the cap keeps another epic's base-red PR out of a full queue", () => {
+  const { c, hub } = held(1);
+  // #11 holds the red base head and passes the failing check.
+  hub.pulls.get(branch("design"))!.baseHead = "base";
+  hub.pushed.set("base", { failed: ["test"], missing: [] });
+  const base = gate(c);
+  // Alone, the base-red PR enters the full queue over the cap.
+  assert.equal(new Evaluation(base).verdict(11)!.state, "success");
+  // Another epic's PR already entered over the cap and is still queued.
+  const epics = () => {
+    const [a] = base.epics(() => true),
+      b: Epic = structuredClone(a);
+    b.report.rows = [];
+    for (const q of b.report.queueCaps ?? []) q.over = true;
+    return [a, b];
+  };
+  const v = new Evaluation({ ...base, epics }).verdict(11)!;
+  assert.equal(v.state, "pending");
+  assert.match(v.reason, /^queue-full: .*1st in line/);
+});
+
+test("MQ21.3: in the gate, the PR that entered over the cap keeps its slot ahead of a base-red PR that ranks higher", () => {
+  const { c, hub } = held(1);
+  hub.pulls.get(branch("design"))!.baseHead = "base";
+  hub.pushed.set("base", { failed: ["test"], missing: [] });
+  hub.others.push(other(12, "head-b"));
+  // A writing pass lets #11 in over the cap and records it.
+  runPass(c, true);
+  assert.equal(
+    c.ledger.read().state.tasks.design.attempt!.overCap?.head,
+    "head-design",
+  );
+  // Another epic's base-red PR #12 ranks ahead of #11 on its own.
+  const epics = pair(gate(c), (b) => {
+    for (const r of b.report.rows)
+      if (r.line)
+        r.line = {
+          ...r.line,
+          over: false,
+          rank: { ...r.line.rank, number: 5 },
+        };
+  });
+  const run = new Evaluation({ ...gate(c), epics });
+  assert.equal(run.verdict(11)!.state, "success");
+  assert.equal(run.verdict(12)!.state, "pending");
 });

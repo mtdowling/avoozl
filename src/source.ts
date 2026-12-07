@@ -4,7 +4,8 @@ import { fetched, git } from "./github-api.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
 import { specItems } from "./spec/items.ts";
 import { SPEC_NAME } from "./spec/specs-path.ts";
-import { Ledger, type Evidence } from "./state.ts";
+import { Ledger, type Evidence, type Journal } from "./state.ts";
+import type { Samples } from "./queue-cap.ts";
 import { placeSpecs, specPlace, type SpecFolder } from "./spec/folders.ts";
 import { linkedReader } from "./spec/order.ts";
 import { compile, epicRoots, revision } from "./plan.ts";
@@ -307,6 +308,22 @@ export function withSpecs<T>(
     return read(source, tip, open ? source.open(tip) : source.folders(tip));
   });
 }
+/**
+ * MQ19.4, MQ19.5: the merged epics and, by epic, the build samples of each
+ * state the search read, so the measured cap costs no further read.
+ */
+export function epicsAndSamples(
+  root: string,
+  repo: string,
+  p: Policy,
+  hub: GitHub,
+) {
+  const samples = new Map<string, Samples | undefined>();
+  const names = mergedEpics(root, repo, p, hub, undefined, (name, state) =>
+    samples.set(name, state.capSamples),
+  );
+  return { names, samples };
+}
 export function mergedEpics(
   root: string,
   repo: string,
@@ -314,6 +331,8 @@ export function mergedEpics(
   hub: GitHub,
   /** Keeps only the epics this takes, given the root and its specs, unread. */
   wanted?: (name: string, specs: string[]) => boolean,
+  /** MQ19.4, MQ19.5: each state this read, with no read of its own. */
+  onState?: (name: string, state: Journal) => void,
 ) {
   return withSpecs(
     root,
@@ -325,6 +344,7 @@ export function mergedEpics(
       const roots = epicRoots(all).filter((name) => {
         if (wanted && !wanted(name, compile(name, all).specs)) return false;
         const { sha, state } = new Ledger(hub, repo, name).read();
+        onState?.(name, state);
         if (
           state.completed &&
           state.completedTip &&

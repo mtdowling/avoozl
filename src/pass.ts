@@ -77,11 +77,12 @@ import {
   build,
   capOf,
   heldText,
-  measured,
+  lowestMeasured,
   type Cap,
   type Place,
   type QueueLoad,
   type Rank,
+  type Samples,
 } from "./queue-cap.ts";
 import { isCiSpeed } from "./spec/order.ts";
 import { joins, listedTasks, pickMembers } from "./task-sets.ts";
@@ -167,10 +168,11 @@ export interface Context {
   /** SK4.2, SK4.3: rebases and pushes one stack of `repository`. */
   stackRebase?: typeof githubStackRebase;
   /**
-   * MQ19.4: by lowercase `<repository>:<base>`, the lowest cap an epic
-   * state this run already read measured. A pass adds its own.
+   * MQ19.4, MQ19.5: by epic, the build samples of each merged epic's state,
+   * from the reads that found the epics. A pass takes the lowest cap they
+   * measure as its fallback, and puts back its own epic's samples.
    */
-  measured?: Map<string, number>;
+  samples?: Map<string, Samples | undefined>;
 }
 /** SK5.1: a PR in a stack whose row is `landing`, ready to land with those below. */
 interface StackLanding {
@@ -931,7 +933,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // MQ18.4, MQ19.3, MQ19.4: each queue base's cap, decided once a pass.
   const lineKey = (d: Pick<Destination, "repository" | "base">) =>
       `${d.repository}:${d.base}`.toLowerCase(),
-    caps = new Map<string, Cap | undefined>(),
+    caps = new Map<string, Cap | undefined>();
+  let measuredByOthers: Map<string, number> | undefined;
+  const // MQ19.4: the lowest cap the run's epic states measured, each base under
+    // the rule this pass reads anyway.
+    othersMeasured = () =>
+      (measuredByOthers ??= lowestMeasured(
+        [...(c.samples?.values() ?? [])],
+        policy,
+        { queueRule: (repository, base) => queueOf({ repository, base }) },
+        now,
+      )),
     capFor = (d: Destination) => {
       const key = lineKey(d);
       if (!caps.has(key)) {
@@ -944,7 +956,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               rule,
               state.capSamples?.[key] ?? [],
               now,
-              c.measured?.get(key),
+              othersMeasured().get(key),
             ),
         );
       }
@@ -5849,17 +5861,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const rule = queueOf(d);
       return rule && (capFor(d)?.cap ?? build(rule));
     });
-  // MQ19.4: later epics of this run fall back on the lowest cap measured.
-  if (c.measured)
-    for (const [key, samples] of Object.entries(state.capSamples ?? {})) {
-      const d = Object.values(policy.repositories).find(
-          (x) => lineKey(x) === key,
-        ),
-        rule = d && queueOf(d),
-        own = rule && measured(samples, rule, now)?.cap;
-      if (own !== undefined)
-        c.measured.set(key, Math.min(own, c.measured.get(key) ?? own));
-    }
+  // MQ19.4: later epics of this run see the samples this pass took.
+  c.samples?.set(plan.name, state.capSamples);
   const finalWaits: Record<string, Phase> = {};
   function wait(
     task: string,

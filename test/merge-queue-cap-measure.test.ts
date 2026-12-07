@@ -5,7 +5,6 @@ import {
   type JobRead,
   type QueuedCommit,
 } from "../src/github.ts";
-import { epicSamples } from "../src/gate-epics.ts";
 import { runPass } from "../src/pass.ts";
 import {
   capOf,
@@ -185,7 +184,7 @@ test("MQ19.1: the state keeps the newest 10 samples per base", () => {
 
 test("MQ19.2, MQ19.3, MQ19.4: three samples with 2 building entries and runner wait equal to execution give an auto cap of 1", () => {
   const { c, hub, build, samples } = slow({ max_entries_to_build: 4 });
-  c.measured = new Map();
+  c.samples = new Map();
   for (let i = 1; i <= 3; i++) build(`q${i}`, i);
   assert.deepEqual(
     samples().map((s) => [s.building, s.runnerWait, s.execution]),
@@ -195,17 +194,16 @@ test("MQ19.2, MQ19.3, MQ19.4: three samples with 2 building entries and runner w
       [2, 20, 20],
     ],
   );
-  // MQ19.4: the run's later epics fall back on it.
-  assert.deepEqual([...c.measured], [[key, 1]]);
-  // An epic that measures a higher cap leaves the run's lowest.
+  // MQ19.4: the run's later epics see the samples this pass took.
+  assert.deepEqual([...c.samples], [["mapping", { [key]: samples() }]]);
+  // An epic that measures its own cap keeps it over a lower one elsewhere.
   const higher = slow({ max_entries_to_build: 4 });
-  higher.c.measured = new Map([[key, 1]]);
+  higher.c.samples = new Map([["other", measuringOne()]]);
   for (let i = 1; i <= 3; i++) higher.build(`q${i}`, i, { wait: 1 });
   assert.equal(
     measured(higher.samples(), { max_entries_to_build: 4 }, atMinute(40))?.cap,
     3,
   );
-  assert.deepEqual([...higher.c.measured], [[key, 1]]);
   // A new head of the PR waits outside a queue holding one entry.
   Object.assign(hub.pulls.get(branch("design"))!, {
     queue: undefined,
@@ -311,8 +309,8 @@ test("MQ19.3, MQ19.4: two recent samples, or older ones only, fall back on anoth
 
 test("MQ19.4: an epic with no samples takes the cap another epic of the run measured", () => {
   const { c, hub, build } = slow({ max_entries_to_build: 4 });
-  // This run's earlier epic measured 1.
-  c.measured = new Map([[key, 1]]);
+  // Another epic of this run measured 1.
+  c.samples = new Map([["other", measuringOne()]]);
   build("q1", 1);
   hub.pulls.get(branch("design"))!.queue = undefined;
   hub.pulls.get(branch("design"))!.head = "head-design-2";
@@ -351,10 +349,17 @@ test("MQ19.1: a refused job read on a queued commit, and a slow check on a PR he
   assert.deepEqual(head.samples(), []);
 });
 
-test("MQ19.4: epicSamples reads each named epic's samples from its state", () => {
-  const { hub, build, samples } = slow();
-  build("q1", 7);
-  assert.deepEqual(epicSamples(["mapping"], { hub, repo: slug }), [
-    { [key]: samples() },
-  ]);
-});
+// 3 samples at minute 40 on main whose capacity is 1: 2 building entries
+// that waited for runners as long as they ran.
+function measuringOne() {
+  return {
+    [key]: [1, 2, 3].map((i) => ({
+      at: atMinute(40),
+      commit: `m${i}`,
+      building: 2,
+      cap: 2,
+      runnerWait: 10,
+      execution: 10,
+    })),
+  };
+}
