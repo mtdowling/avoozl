@@ -25,7 +25,7 @@ import { readEpics } from "./gate-epics.ts";
 import { plannedSpecIssues } from "./spec-issues.ts";
 import { answer } from "./answer.ts";
 import { askYes, gateSetup, isTerminal } from "./gate-setup.ts";
-import { projectsSetup, recordedBoards } from "./projects-setup.ts";
+import { projectsSetup, recordedBoards, storedRows } from "./projects-setup.ts";
 
 const flags = {
   list: { type: "boolean" },
@@ -500,7 +500,8 @@ const commands = [
       if (create !== undefined && !/^[A-Za-z\d-]+$/.test(create))
         throw Error("Give --create a user or organization login.");
       const hub = new GitHub(),
-        repo = repository(a.values.repo);
+        repo = repository(a.values.repo),
+        root = path.resolve(a.values.root ?? ".");
       process.exitCode = await projectsSetup(
         { repo, create, yes },
         {
@@ -508,11 +509,8 @@ const commands = [
           log: console.log,
           terminal: isTerminal(),
           ask: askYes,
-          recorded: recordedBoards(
-            path.resolve(a.values.root ?? "."),
-            repo,
-            hub,
-          ),
+          recorded: recordedBoards(root, repo, hub),
+          ...storedRows(root, repo, hub),
         },
       );
     },
