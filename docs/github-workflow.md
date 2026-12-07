@@ -1235,6 +1235,26 @@ and the queued commit. On `landing: human`, the person who added the PR to
 the queue, read from its newest `AddedToMergeQueueEvent`, counts as the
 person who merged it.
 
+### Land a final PR on a queue base
+
+A final PR into a queue base lands through the queue as a task PR does.
+Avoozl doesn't wait for its head to hold the base, doesn't update its branch
+and doesn't merge it directly. Once the final PR's head is its frozen head
+and its checks and reviews pass, the pass records that head as the landing
+decision and asks GitHub to add the PR to the queue with `merge-async`,
+pinned to that head. The integration's row shows `merge-queue` while the
+PR is queued, and where the base requires `avoozl/gate`, the gate passes
+the final PR's queued commit while that row lands. With
+`landing: "human"`, a person adds the PR with **Merge when ready**.
+
+The queue's rule sets the merge method, so the integration's `method` must
+match the rule's `merge_method`. A `REBASE` queue doesn't take a final PR
+whose head holds a merge commit, such as a sync's, since GitHub doesn't
+document how it rebases one. In both cases the integration's row shows
+`policy`, naming the setting, and Avoozl adds nothing. A queue merge of the
+recorded head verifies as above, and its receipt names the merge commit and
+the queued commit.
+
 ## Stack a task on its prerequisite's PR
 
 On a `squash` destination, a pass can claim a task whose prerequisite
