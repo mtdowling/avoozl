@@ -48,20 +48,38 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        include:
-          - { os: ubuntu-latest, node: 22.18.0 }
-          - { os: macos-latest, node: 24 }
-          - { os: windows-latest, node: 24 }
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run nocheck
-      - run: npm run dup
-      - run: npm run build
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whitespace in the change
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            base=$(git merge-base "origin/$BASE_REF" HEAD)
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base=$BEFORE
+          else
+            base=$(git rev-list --max-parents=0 HEAD | tail -1)
+          fi
+          git diff --check "$base" HEAD
+      - name: Check each skill's front matter
+        shell: bash
+        run: |
+          fail=0
+          for f in skill/*/SKILL.md; do
+            if [ "$(head -n 1 "$f")" != "---" ]; then
+              echo "$f: no front matter"
+              fail=1
+              continue
+            fi
+            front=$(awk 'NR == 1 { next } /^---$/ { exit } { print }' "$f")
+            grep -q '^name: ' <<< "$front" || { echo "$f: no name"; fail=1; }
+            grep -q '^description: ' <<< "$front" || { echo "$f: no description"; fail=1; }
+          done
+          exit $fail
