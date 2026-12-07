@@ -35,6 +35,8 @@ every landing.
 
 ## Rules for every task
 
+- Follow `skill/doors.md`. A task with a `Door:` line deletes the
+  public surface it names and nothing else public.
 - Delete each named file outright, with its tests. A test that only
   helps a deleted file goes too.
 - Leave every file another open task names alone. A task's PR touches
@@ -48,6 +50,7 @@ every landing.
 ### T1 Cut the driver out of the runtime (R1)
 
 Depends on: none
+Door: one-way: deletes the `avoozl` CLI, its `bin` and its exported API.
 
 This task is serial on purpose: `src/pass.ts` imports nearly every module,
 so the deletions after it can't run in parallel until it is gone.
@@ -80,6 +83,7 @@ Depends on: T1
 ### T3 Delete the gate App and its workflows (R3)
 
 Depends on: T1
+Door: one-way: deletes `avoozl-gate.yml`, which other repos call at `@v0`.
 
 - `src/gate-setup.ts`, `src/answer.ts`, `src/setup.ts`,
   `src/policy-check.ts` and `src/workflows.ts` are gone.
@@ -125,6 +129,7 @@ Depends on: T1
 ### T7 Delete the rest of the runtime (R5) (R6) (R7)
 
 Depends on: T2, T3, T4, T5, T6
+Door: one-way: deletes the only reader of Avoozl state stored on GitHub.
 
 - Under `src/`, only `src/plan.ts` and `src/spec/` remain.
   `src/plan.ts` no longer imports `src/branch.ts`.
@@ -137,6 +142,7 @@ Depends on: T2, T3, T4, T5, T6
 ### T8 Delete the spec parser and the linter (R8) (R10)
 
 Depends on: T7
+Door: one-way: deletes the spec format's parser and the npm package.
 
 - `src/`, `test/`, `scripts/`, `tsconfig.json`, `tsconfig.build.json`,
   `biome.json`, `.jscpd.json`, `package.json` and `package-lock.json`
@@ -165,6 +171,7 @@ Chunk: docs
 
 Depends on: T9
 Chunk: docs
+Door: one-way: deletes two config formats and the `avoozl-epic` skill.
 
 - `specs/`, `pilot/`, `templates/`, `skill/avoozl-epic/`,
   `.agents/skills/avoozl-epic`, `.claude/skills/avoozl-epic`,
@@ -175,7 +182,7 @@ Chunk: docs
 
 ### T12 Describe the minimal tree in AGENTS.md (R9)
 
-Depends on: T8
+Depends on: T10
 
 - `AGENTS.md` names no deleted file, command or check.
 - `AGENTS.md` lists the checks the `Test Avoozl` workflow still runs and
