@@ -182,6 +182,34 @@ test("a candidate commit rebuilt on a new queue ref counts only its own run", ()
   assert.deepEqual(d.evidence, [runUrl(4), runUrl(3)]);
 });
 
+test("a push run repeating a passed merge queue run is flagged", () => {
+  const queue = "gh-readonly-queue/main/pr-11-aaa",
+    jobs = new Map([[7, [job(7, 70, "test", 30, 31, null)]]]),
+    push = { ...workflow(7, "main", 30, "in_progress"), event: "push" },
+    diagnosis = (...queued: (string | null)[]) =>
+      diagnose({
+        check: "test",
+        commit: "c1",
+        now: at(40),
+        checkRuns: [verdictRun(7, 70)],
+        runs: [
+          push,
+          ...queued.map((conclusion) => ({
+            ...workflow(6, queue, 0),
+            conclusion,
+          })),
+        ],
+        jobs: (id) => jobs.get(id)!,
+      });
+  const d = diagnosis("success");
+  assert.equal(d.kind, "repeated");
+  assert.match(d.advice, /Skip push runs on commits the merge queue built/);
+  assert.deepEqual(d.evidence, [runUrl(7), runUrl(6)]);
+  // With no passed queue run, the push run gets its own diagnosis.
+  for (const queued of [[], ["failure"], [null]])
+    assert.notEqual(diagnosis(...queued).kind, "repeated", `${queued}`);
+});
+
 test("a path with no job tied to its start leaves that time unknown", () => {
   const d = diagnose({
     check: "test",
