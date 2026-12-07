@@ -11,8 +11,37 @@ import {
   taskShape,
 } from "./stored.ts";
 import { fromBot } from "./github-api.ts";
-import type { BoardRecord, ProjectItem, TaskRow } from "./projects-sync.ts";
 import type { BuildSample } from "./queue-cap.ts";
+
+/** PJ4.2: an item's ID on one board and the values a pass last wrote. */
+export interface ProjectItem {
+  item: string;
+  values: Record<string, string>;
+}
+/** PJ11.1: a task's draft row on one board, as a pass last wrote it. */
+export interface TaskRow {
+  item: string;
+  /** The draft's ID, gone once a person converts the row (PJ11.10). */
+  draft?: string;
+  title: string;
+  body: string;
+  values: Record<string, string>;
+  /** PJ11.6: a person archived the row, so no pass writes it. */
+  archived?: boolean;
+}
+/** PJ4.6, PJ5.2: what a pass keeps about one board between passes. */
+export interface BoardRecord {
+  /** The earliest time a pass writes to the board again after an error. */
+  retry?: string;
+  /** The fields and `Status` options the board lacked at its last read. */
+  missing?: string[];
+  /** The URLs the board's last read couldn't resolve to an issue or PR. */
+  unresolved?: string[];
+  /** When a pass last read the board. */
+  checked?: string;
+  /** PJ12.3: when a pass archived the board's task PR items. */
+  swept?: string;
+}
 export interface Evidence {
   task: string;
   repository: string;

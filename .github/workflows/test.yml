@@ -64,9 +64,4 @@ jobs:
       - run: npm test
       - run: npm run nocheck
       - run: npm run dup
-      - name: Build the distribution on Windows
-        if: runner.os == 'Windows'
-        run: npm pack --dry-run
-      - name: Install and run the distribution with POSIX worker executables
-        if: runner.os != 'Windows'
-        run: npm run pack:smoke
+      - run: npm run build

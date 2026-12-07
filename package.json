@@ -12,15 +12,6 @@
     "url": "git+https://github.com/mtdowling/avoozl.git"
   },
   "homepage": "https://github.com/mtdowling/avoozl#readme",
-  "bin": {
-    "avoozl": "dist/cli.js"
-  },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "files": [
     "dist/",
     "skill/",
@@ -31,15 +22,13 @@
   "scripts": {
     "prebuild": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc -p tsconfig.build.json",
-    "prepack": "npm run build",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "format": "biome format --write",
     "format:check": "biome format",
     "dup": "node scripts/check/dup.ts",
     "dup:changed": "node scripts/check/dup.ts",
-    "nocheck": "node scripts/check/nocheck.ts",
-    "pack:smoke": "node scripts/check/package.ts"
+    "nocheck": "node scripts/check/nocheck.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
