@@ -179,12 +179,14 @@ ruleset, and jobs that need only GitHub facts wait up to a sweep.
 
 1. On each base push and CI result, the workflow MUST update at most one
    behind PR per base. It MUST pick from managed task and progress PRs,
-   not from PRs with auto-merge on, in the pass's landing order with the
-   progress PR last, including task PRs that wait for a human merge and
-   excluding unrelated PRs. Its test MUST read CI checks, never
-   `avoozl/gate`. An up-to-date candidate with CI running MUST hold the
-   line; a behind PR with failed checks or a conflict MUST be left to the
-   pass's rounds. A `method: merge` destination MUST keep BU8 in the pass.
+   whether or not auto-merge is on, by the rank UL1 of the update-line
+   spec gives, with the progress PR last, including task PRs that wait for
+   a human merge and excluding unrelated PRs. Its test MUST read CI
+   checks, never `avoozl/gate`. An up-to-date candidate with CI running
+   MUST hold the line, and one whose CI passed MUST hold it only as UL3.2
+   of the update-line spec says; a behind PR with failed checks or a
+   conflict MUST be left to the pass's rounds. A `method: merge`
+   destination MUST keep BU8 in the pass.
 2. A push that adds a task file MUST open the spec's issue `Run spec NAME`,
    with its marker, the policy's spec label and an unticked checklist,
    when the repository issues list, filtered by the label with every page
