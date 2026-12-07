@@ -698,6 +698,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       Boolean(canWrite && issue && active(issue)),
       flush,
       finals,
+      now,
     );
     return report.integrations.every((i) => i.state === "merged");
   }
