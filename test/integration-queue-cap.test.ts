@@ -3,9 +3,14 @@ import assert from "node:assert/strict";
 import { Evaluation, type Pull } from "../src/gate.ts";
 import type { FinalLine } from "../src/integration.ts";
 import { runPass, type Report } from "../src/pass.ts";
-import { policy } from "../src/policy.ts";
 import { finalFate, type Unit } from "../src/queue-cap.ts";
-import { final, onPullCreate } from "./integration-fixtures.ts";
+import {
+  final,
+  finalRow,
+  gatePolicy,
+  landOn,
+  onPullCreate,
+} from "./integration-fixtures.ts";
 import { GateForge, other } from "./gate-fixtures.ts";
 import { atMinute, now, pull, settings, setup, slug } from "./epic-fixtures.ts";
 
@@ -141,20 +146,7 @@ test("a pass holds a final PR out of a full capped queue, then adds it once room
   const round = () => r?.integrations.find((i) => i.to === "release");
   for (let i = 0; i < 10 && round()?.wait !== "queue-full"; i++) {
     r = runPass(c, true);
-    for (const a of r.assignments) {
-      const sha = "merged-" + a.task;
-      hub.commits.set(sha, {
-        sha,
-        tree: { sha: "tree" },
-        parents: [{ sha: tip }],
-        message: "",
-      });
-      hub.branches.set("develop", (tip = sha));
-      hub.pulls.set(
-        a.branch,
-        pull(a.task, { merged: now, contained: true, commit: sha }),
-      );
-    }
+    tip = landOn(hub, r.assignments, tip);
   }
   const row = round()!;
   assert.equal(row.wait, "queue-full");
@@ -178,29 +170,13 @@ test("a pass holds a final PR out of a full capped queue, then adds it once room
 });
 
 test("the gate ranks a final PR in its base's line and holds it while the queue is full", () => {
-  const p = policy({
-    specsPath: "specs",
-    specsBranch: "trunk",
-    runner: "driver",
-    repositories: {
-      sdk: { repository: slug, base: "develop", checks: ["test"] },
-    },
-    integrations: { sdk: { base: "main", checks: ["ci"] } },
-  });
+  const p = gatePolicy();
   const hub = new GateForge(),
     pr: Pull = other(30, "frozen", "develop");
   hub.others = [pr];
   const key = `${slug}:main`.toLowerCase(),
     integration = {
-      repository: slug,
-      from: "develop",
-      to: "main",
-      head: "frozen",
-      state: "ready" as const,
-      wait: "landing",
-      owner: "driver",
-      next: "Merge it.",
-      url: pr.html_url,
+      ...finalRow(pr.html_url, "landing", "Merge it."),
       line: {
         base: key,
         number: 30,

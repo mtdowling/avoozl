@@ -2,9 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Evaluation, type Pull } from "../src/gate.ts";
 import type { Report } from "../src/pass.ts";
-import { policy } from "../src/policy.ts";
 import { GitHubHttpError } from "../src/github.ts";
-import { final } from "./integration-fixtures.ts";
+import { final, finalRow, gatePolicy } from "./integration-fixtures.ts";
 import { GateForge, other } from "./gate-fixtures.ts";
 import { now, slug } from "./epic-fixtures.ts";
 
@@ -207,32 +206,14 @@ test("a queue merge of the recorded head verifies with both commits, and on land
 });
 
 test("the gate passes a final PR and its queued commit only while its integration row lands", () => {
-  const p = policy({
-    specsPath: "specs",
-    specsBranch: "trunk",
-    runner: "driver",
-    repositories: {
-      sdk: { repository: slug, base: "develop", checks: ["test"] },
-    },
-    integrations: { sdk: { base: "main", checks: ["ci"] } },
-  });
+  const p = gatePolicy();
   const hub = new GateForge(),
     pr: Pull = other(30, "frozen", "develop");
   hub.others = [pr, other(31, "x", "topic")];
   hub.queue.set("main", [
     { number: 30, head: "frozen", commit: "q1", state: "QUEUED" },
   ]);
-  const integration = {
-    repository: slug,
-    from: "develop",
-    to: "main",
-    head: "frozen",
-    state: "ready" as const,
-    wait: "merge-queue",
-    owner: "driver",
-    next: "In the queue.",
-    url: pr.html_url,
-  };
+  const integration = finalRow(pr.html_url, "merge-queue", "In the queue.");
   let loads = 0;
   const evaluate = () =>
     new Evaluation({

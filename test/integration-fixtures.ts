@@ -1,7 +1,7 @@
 import { integrate, type FinalLine } from "../src/integration.ts";
 import { policy, type Destination } from "../src/policy.ts";
 import type { PullFact } from "../src/github.ts";
-import type { Journal } from "../src/state.ts";
+import type { Assignment, Journal } from "../src/state.ts";
 import { Forge, now, pull, slug } from "./epic-fixtures.ts";
 
 /** One task landed on `develop`, whose final PR into `main` is `final`. */
@@ -93,3 +93,47 @@ export function onPullCreate(
     return null as T;
   };
 }
+
+/** Merges each assignment's PR onto `develop` after `tip`, and returns the new tip. */
+export function landOn(hub: Forge, assignments: Assignment[], tip: string) {
+  for (const a of assignments) {
+    const sha = "merged-" + a.task;
+    hub.commits.set(sha, {
+      sha,
+      tree: { sha: "tree" },
+      parents: [{ sha: tip }],
+      message: "",
+    });
+    hub.branches.set("develop", (tip = sha));
+    hub.pulls.set(
+      a.branch,
+      pull(a.task, { merged: now, contained: true, commit: sha }),
+    );
+  }
+  return tip;
+}
+
+/** A policy whose `develop` integration lands on `main`, for gate tests. */
+export const gatePolicy = () =>
+  policy({
+    specsPath: "specs",
+    specsBranch: "trunk",
+    runner: "driver",
+    repositories: {
+      sdk: { repository: slug, base: "develop", checks: ["test"] },
+    },
+    integrations: { sdk: { base: "main", checks: ["ci"] } },
+  });
+
+/** A pass's row for final PR `url` at head `frozen`, waiting on `wait`. */
+export const finalRow = (url: string, wait: string, next: string) => ({
+  repository: slug,
+  from: "develop",
+  to: "main",
+  head: "frozen",
+  state: "ready" as const,
+  wait,
+  owner: "driver",
+  next,
+  url,
+});

@@ -4,7 +4,7 @@ import { integrate } from "../src/integration.ts";
 import { policy } from "../src/policy.ts";
 import type { Evidence, Journal } from "../src/state.ts";
 import { Forge, now, pull, settings, setup, slug } from "./epic-fixtures.ts";
-import { onPullCreate } from "./integration-fixtures.ts";
+import { landOn, onPullCreate } from "./integration-fixtures.ts";
 import { runPass } from "../src/pass.ts";
 
 const pe = (integration: Record<string, unknown> = {}, over = {}) =>
@@ -290,20 +290,7 @@ test("a pass starts a round while the epic's other tasks still land", () => {
   onPullCreate(hub, (b) => titles.push(b.title));
   let tip = "base";
   for (let i = 0; i < 4 && !titles.length; i++)
-    for (const a of runPass(c, true).assignments) {
-      const sha = "merged-" + a.task;
-      hub.commits.set(sha, {
-        sha,
-        tree: { sha: "tree" },
-        parents: [{ sha: tip }],
-        message: "",
-      });
-      hub.branches.set("develop", (tip = sha));
-      hub.pulls.set(
-        a.branch,
-        pull(a.task, { merged: now, contained: true, commit: sha }),
-      );
-    }
+    tip = landOn(hub, runPass(c, true).assignments, tip);
   if (!titles.length) runPass(c, true);
   assert.deepEqual(titles, ["Integrate mapping, round 1"]);
   assert.ok(hub.branches.has("avoozl-final/mapping/sdk/1"));
