@@ -1967,12 +1967,13 @@ export class GitHub extends GitHubApi {
       { title, head, base, body },
     );
   }
-  /** MQ25.2, MQ25.4: one comment that says why, then the close. */
-  closePull(repo: string, number: number, comment: string) {
+  /** MQ25.2, MQ25.4: one comment that says why, then the close when `open`. */
+  closePull(repo: string, number: number, comment: string, open = true) {
     this.api(`repos/${repo}/issues/${number}/comments`, "POST", {
       body: comment,
     });
-    this.api(`repos/${repo}/pulls/${number}`, "PATCH", { state: "closed" });
+    if (open)
+      this.api(`repos/${repo}/pulls/${number}`, "PATCH", { state: "closed" });
   }
   /** MQ25.2, MQ25.4: deletes a branch of `repo` with one call. */
   deleteBranch(repo: string, branch: string) {

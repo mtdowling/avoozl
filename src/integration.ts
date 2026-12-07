@@ -421,6 +421,8 @@ export type FinalLine = (
   number: number,
   url: string,
   since: string,
+  /** MQ25.5: a train's rank from its members. */
+  by?: Pick<Place["rank"], "red" | "ciSpeed" | "waiting">,
 ) => { text: string; line: Place } | undefined;
 function refused(row: Integration, e: unknown) {
   row.wait = "configuration";
@@ -432,7 +434,7 @@ function refused(row: Integration, e: unknown) {
  * direct merge: by auto-merge where the rules cover the base (MQ3.1), else
  * by MQ3.2's request.
  */
-function queueFinal(
+export function queueFinal(
   hub: GitHub,
   dest: Destination,
   rule: QueueRule,

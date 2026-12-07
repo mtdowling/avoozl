@@ -91,6 +91,9 @@ export const brokenText = (why: string) =>
 export const landedText = (url: string, commit: string) =>
   `Landed through the train ${url} as ${commit}.`;
 
+/** MQ24.6: the train's key in the final PRs' queue requests and line places. */
+export const trainAlias = (key: string) => `train:${key}`;
+
 /** The open trains in `trains`: built, not broken and not landed. */
 export const openTrains = (trains: Record<string, TrainRecord> | undefined) =>
   Object.entries(trains ?? {}).filter(([, t]) => !t.broken && !t.landed);

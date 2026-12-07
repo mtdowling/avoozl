@@ -104,6 +104,8 @@ const waits = new Set([
   "review-cap",
   // MQ20.2: a PR held out of a full merge queue waits for room.
   "queue-full",
+  // MQ24.6: a member PR lands only through its train.
+  "train",
 ]);
 const eligible = (pass: string) => pass === "done" || ready.has(pass);
 const held = (pass: string) =>
@@ -198,7 +200,12 @@ export class Evaluation {
       const d = pullDestination(this.g.policy, this.dest, p);
       return d
         ? p.head.ref.startsWith(progressPrefix(name)) ||
-            specs.some((s) => specBranch(branchTemplate(d), s, p.head.ref))
+            specs.some(
+              (s) =>
+                specBranch(branchTemplate(d), s, p.head.ref) ||
+                // MQ24.5: a train PR's branch names its spec.
+                p.head.ref.startsWith(`avoozl-train/${s}/`),
+            )
         : // SI7.3: any epic on the integration may hold a final PR.
           !!finalOf(this.g.policy, this.dest, p.base.ref, p.head.ref);
     });
@@ -275,8 +282,9 @@ export class Evaluation {
         `Head shared with ${shared.map((p) => `#${p.number}`).join(", ")}.`,
       );
     // SI7.3: a final PR's integration row decides it, as a task row does.
+    // MQ25.1: so does a train PR's row, on the head the train pushed.
     const final = epics
-      .flatMap((e) => e.report.integrations)
+      .flatMap((e) => [...e.report.integrations, ...(e.report.trains ?? [])])
       .find((i) => i.url === v.url);
     if (final) {
       v.pass = final.wait;
@@ -374,7 +382,11 @@ export class Evaluation {
       >();
       // SI7.3: a final PR takes one place in the same line.
       for (const e of epics)
-        for (const r of [...e.report.rows, ...(e.report.integrations ?? [])]) {
+        for (const r of [
+          ...e.report.rows,
+          ...(e.report.integrations ?? []),
+          ...(e.report.trains ?? []),
+        ]) {
           const p = r.line;
           if (!p || p.base !== at.base || counted.has(p.number)) continue;
           const u = units.get(p.stack) ?? {

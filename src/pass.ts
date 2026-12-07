@@ -25,6 +25,7 @@ import {
   verifyLanding,
   receipt,
   integrate,
+  queueFinal,
   type FinalLine,
   type Integration,
 } from "./integration.ts";
@@ -98,6 +99,7 @@ import {
   pickTrains,
   trainBranch,
   trainText,
+  trainAlias,
   type LaneCandidate,
 } from "./trains.ts";
 import { joins, listedTasks, pickMembers } from "./task-sets.ts";
@@ -244,6 +246,8 @@ export interface Report {
   commands: Command[];
   done: boolean;
   integrations: Integration[];
+  /** MQ24.7, MQ25.1: each open train PR, whose row the gate posts on its head. */
+  trains?: Integration[];
   /** BU5.4: conflicting spec PRs, for the driver to rebuild. */
   specPulls: {
     number: number;
@@ -1014,6 +1018,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (r.state === "pending" && r.number && to && lineKey(to) === key)
         n.add(r.number);
     }
+    // MQ25.5: a train's pending queue request is one entry.
+    for (const [k, tr] of Object.entries(state.trains ?? {})) {
+      const r = state.finalQueue?.[trainAlias(k)];
+      if (r?.state === "pending" && r.number && lineKey(tr) === key)
+        n.add(r.number);
+    }
     return n;
   };
   // SI7.3: each capped base's entries a pass let in and the units its
@@ -1024,7 +1034,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // settle after the task rows, so a final PR never takes a slot a task PR
   // ranked below it took in the same pass; rank it among them if that
   // ever keeps a final PR waiting.
-  const finalLine: FinalLine = (d, number, url, since) => {
+  const finalLine: FinalLine = (d, number, url, since, by) => {
     const cap = queueOf(d) && capFor(d);
     if (!cap) return;
     const key = lineKey(d),
@@ -1047,6 +1057,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         cap.cap,
         number,
         since,
+        by,
       );
     heldUnits.set(key, load);
     if (!place) {
@@ -1129,7 +1140,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
     };
   // MQ25.2: the leads whose rows are `train` on the head their train holds,
   // and why a train must break.
-  const riding = new Set<string>(),
+  const riding = new Map<
+      string,
+      { slot: Row; red: boolean; show: (next: string) => void }
+    >(),
     trainBreaks = new Map<string, string>();
   // MQ25.3: the members of each merged train, read in delivery order.
   interface Landed {
@@ -1139,6 +1153,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     pull: PullFact;
     slot: Row;
     land: (proof: PullFact) => void;
+    /** After the receipts are saved: the task's own issue closes. */
+    after: () => void;
     show: (kind: string, next: string) => void;
   }
   const trainLandings = new Map<string, Landed[]>();
@@ -1153,6 +1169,295 @@ function advance(c: Context, write: boolean, report: Report): Report {
     show: (kind: string, owner: string, next: string) => void;
   }
   const lanes: Lane[] = [];
+  // MQ25.7: the train PR each member task's checklist line names.
+  const trainUrls = new Map<string, string>();
+  // MQ24, MQ25: after every row, each open train breaks, lands or waits
+  // for the queue, and sibling lanes fold into a new train.
+  function settleTrains() {
+    const trainTasks = (tr: TrainRecord) =>
+        tr.members.flatMap((m) => [
+          m.task,
+          ...plan.tasks
+            .filter((o) => o.id !== m.task && leadOf(o.id) === m.task)
+            .map((o) => o.id),
+        ]),
+      named = (tr: TrainRecord) => tr.url ?? tr.branch;
+    // MQ25.2: the break is saved before its calls, which run once.
+    const breakTrain = (tr: TrainRecord, why: string, tp?: PullFact | null) => {
+      if (!canWrite) return;
+      tr.broken = { at: now, why: why.slice(0, 200) };
+      flush();
+      try {
+        if (tp?.queue && tr.id) hub.dequeue(tr.id);
+        if (tr.number !== undefined)
+          hub.closePull(tr.repository, tr.number, brokenText(why), !!tp?.open);
+        if (tr.head) hub.deleteBranch(tr.repository, tr.branch);
+      } catch (e) {
+        if (!(e instanceof GitHubHttpError)) throw e;
+        report.actions.push(`GitHub refused a call: ${e.message}`);
+      }
+      report.actions.push(`Broke the train ${named(tr)}: ${why}`);
+    };
+    for (const [k, tr] of openTrains(state.trains)) {
+      const d = target(
+          policy,
+          tr.members[0].task,
+          byId.get(tr.members[0].task)?.repo,
+        ),
+        tp = trainPull(k, tr, d),
+        landed = trainLandings.get(k) ?? [];
+      for (const m of trainTasks(tr)) if (tr.url) trainUrls.set(m, tr.url);
+      // MQ25.3: one verified landing from the head the pass pushed, with
+      // each member's own claim start.
+      if (tp?.merged && landed.length) {
+        const [first, ...rest] = landed,
+          verdict = verifyLanding(
+            hub,
+            checksOnly(first.dest),
+            first.start,
+            tp,
+            policy.runner,
+            tr.head,
+          ),
+          off = rest.find(
+            (l) =>
+              l.start === tp.head ||
+              !hub.compare(d.repository, l.start, tp.head),
+          ),
+          proof = verdict.proof;
+        if (!proof || off) {
+          for (const l of landed) {
+            l.show(
+              verdict.wait && !off ? "checks" : "conflict",
+              off
+                ? `Train head ${tp.head} doesn't descend from ${l.task}'s claim start ${off.start}.`
+                : verdict.reason!,
+            );
+            fill(l.slot);
+          }
+          continue;
+        }
+        for (const l of landed) l.land(proof);
+        tr.landed = now;
+        if (canWrite) {
+          flush();
+          for (const l of landed) l.after();
+          // MQ25.4: members GitHub didn't mark merged close, and branches
+          // GitHub didn't delete go.
+          for (const m of tr.members) {
+            const own = landed.find((l) => l.task === m.task)?.pull;
+            if (own && !own.merged && own.open)
+              hub.closePull(
+                tr.repository,
+                m.number,
+                landedText(tp.url, tp.commit!),
+              );
+          }
+          for (const b of [...tr.members.map((m) => m.branch), tr.branch])
+            if (hub.ref(tr.repository, b)) hub.deleteBranch(tr.repository, b);
+          report.actions.push(`Verified the train ${tp.url}`);
+        }
+        for (const l of landed) {
+          l.show("done", `Verified the merge of the train ${tp.url}.`);
+          fill(l.slot);
+        }
+        continue;
+      }
+      // MQ25.2: what breaks the train, first found first.
+      const off = tr.members.find((m) => !riding.has(m.task)),
+        offRow = off && report.rows.find((r) => r.task === off.task),
+        sent = state.finalQueue?.[trainAlias(k)];
+      let why = trainBreaks.get(k);
+      if (!why && off)
+        why = rowReads.get(off.task)?.pull?.queue
+          ? `${off.url} is in the ${tr.base} merge queue`
+          : `${off.task}'s row is ${offRow?.phase.kind ?? "gone"}`;
+      if (!why && (!tp || tr.number === undefined))
+        why = "the pass stopped before it opened the train PR";
+      if (!why && tp && !tp.open) why = `${tp.url} was closed`;
+      if (!why && tp?.failed.length)
+        why = `required checks failed on ${tp.head}: ${tp.failed.join(", ")}`;
+      if (!why && sent?.state === "failed")
+        why = `GitHub didn't add it to the ${tr.base} merge queue${sent.detail ? `: ${sent.detail}` : ""}`;
+      if (canWrite && tp?.queue && !tr.queued) {
+        tr.queued = now;
+        flush();
+      }
+      // MQ6.4: a train seen in the queue that left it unmerged was removed.
+      if (!why && tp && !tp.queue && tr.queued) {
+        const gone = hub.queueRemoval(tr.repository, tp.number);
+        why = `GitHub removed it from the ${tr.base} merge queue${gone?.reason ? `: ${gone.reason}` : ""}`;
+      }
+      const entry: Integration = {
+        repository: tr.repository,
+        from: tr.branch,
+        to: tr.base,
+        head: tr.head ?? "",
+        state: "ready",
+        wait: "landing",
+        owner: driver,
+        next: "",
+        ...(tr.url ? { url: tr.url } : {}),
+      };
+      if (why) {
+        breakTrain(tr, why, tp);
+        Object.assign(entry, { state: "waiting", wait: "train", next: why });
+      } else if (tp!.missing.length)
+        Object.assign(entry, {
+          state: "waiting",
+          wait: "checks",
+          next: `Waiting for ${tp!.missing.join(", ")} on the train head ${tp!.head}.`,
+        });
+      else {
+        // MQ24.6, MQ25.5: the train enters as MQ3 says, one place in line
+        // ranked by its members.
+        const tasks = trainTasks(tr),
+          by = {
+            red: tr.members.some((m) => riding.get(m.task)?.red),
+            ciSpeed: tasks.some((id) => isCiSpeed(byId.get(id)?.title ?? "")),
+            waiting: waiting(tasks),
+          },
+          rule = queueOf(d);
+        if (rule)
+          queueFinal(hub, d, rule, tp!, entry, state, trainAlias(k), now, {
+            send: canWrite,
+            save: flush,
+            line: (x, n, u, s) => finalLine(x, n, u, s, by),
+          });
+      }
+      if (tr.url) (report.trains ??= []).push(entry);
+      for (const m of tr.members) {
+        const r = riding.get(m.task);
+        if (!r) continue;
+        r.show(
+          why
+            ? `The train ${named(tr)} broke: ${why}. ${m.url} lands on its own from the next pass.`
+            : `${m.url} lands in the train ${named(tr)}. ${entry.next || "Verify the train's merged commit on the destination."}`,
+        );
+        fill(r.slot);
+      }
+    }
+    // MQ24.3-MQ24.5: sibling lanes fold into a new train once per set of heads.
+    const tried = new Set(
+        Object.values(state.trains ?? {}).map((t) => t.heads),
+      ),
+      alone: Lane[] = [];
+    const picked = pickTrains(lanes).filter((g) => {
+      if (!tried.has(headsKey(g.map((l) => l.pull.head)))) return true;
+      alone.push(...g);
+      return false;
+    });
+    alone.push(...lanes.filter((l) => !picked.some((g) => g.includes(l))));
+    for (const g of picked) {
+      const first = g[0],
+        d = first.dest,
+        n = nextTrain(state.trains, first.spec, first.group),
+        k = `${first.spec}/${first.group}/${n}`,
+        tr: TrainRecord = {
+          spec: first.spec,
+          group: first.group,
+          n,
+          repository: d.repository,
+          base: d.base,
+          branch: trainBranch(first.spec, first.group, n),
+          members: g.map((l) => ({
+            task: l.task,
+            number: l.pull.number,
+            url: l.pull.url,
+            head: l.pull.head,
+            branch: l.pull.branch,
+            ...(l.pull.id ? { id: l.pull.id } : {}),
+          })),
+          heads: headsKey(g.map((l) => l.pull.head)),
+          at: now,
+        };
+      (state.trains ??= {})[k] = tr;
+      flush();
+      // MQ24.5: no member may enter the queue beside its train.
+      for (const l of g)
+        if (l.pull.autoMerge && l.pull.id) hub.disarmMerge(l.pull.id);
+      let why: string | undefined;
+      try {
+        const head = hub.trainMerge(
+          d.repository,
+          g.map((l) => ({
+            branch: l.pull.branch,
+            sha: l.pull.head,
+            number: l.pull.number,
+          })),
+          tr.branch,
+          c.login,
+        );
+        if (head) {
+          tr.head = head;
+          flush();
+          const text = trainText(
+              first.spec,
+              first.group,
+              g.map((l) => ({ url: l.pull.url, tasks: l.tasks })),
+            ),
+            made = hub.openPull(
+              d.repository,
+              tr.branch,
+              d.base,
+              text.title,
+              text.body,
+            );
+          Object.assign(tr, {
+            number: made.number,
+            url: made.html_url,
+            id: made.node_id,
+          });
+          flush();
+          report.actions.push(
+            `Opened the train ${tr.url} for ${g.map((l) => l.pull.url).join(", ")}`,
+          );
+        } else why = "the lane heads conflict";
+      } catch (e) {
+        if (!(e instanceof GitHubHttpError)) throw e;
+        why = `GitHub refused it: ${e.message}`;
+      }
+      if (why) {
+        // MQ24.4: no train from these heads; each member lands alone.
+        breakTrain(tr, why);
+        alone.push(...g);
+        continue;
+      }
+      (report.trains ??= []).push({
+        repository: tr.repository,
+        from: tr.branch,
+        to: tr.base,
+        head: tr.head!,
+        state: "waiting",
+        wait: "checks",
+        owner: driver,
+        next: `Waiting for the checks on the train head ${tr.head}.`,
+        url: tr.url!,
+      });
+      for (const l of g) {
+        for (const id of l.tasks) trainUrls.set(id, tr.url!);
+        l.show(
+          "train",
+          driver,
+          `${l.pull.url} lands in the train ${tr.url}. Waiting for the checks on the train head ${tr.head}.`,
+        );
+        fill(l.slot);
+      }
+    }
+    // MQ24.3: a head that found no train lands alone from the next pass.
+    // shortcut: it waits one pass; settle its own row here if that delay
+    // ever matters.
+    for (const l of alone) {
+      l.at.trainless = l.pull.head;
+      l.show(
+        "train",
+        driver,
+        `No sibling lane trains with ${l.pull.url} at ${l.pull.head}; it enters the ${l.dest.base} merge queue on its own from the next pass.`,
+      );
+      fill(l.slot);
+    }
+    if (alone.length) flush();
+  }
   // MT8.1, §D5: a set task's prerequisites outside `set` with no verified
   // landing. A prerequisite after the lead in delivery order has no row
   // yet, so its stored landing counts.
@@ -3865,6 +4170,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   state.tasks[id].finished = own;
                 }
               },
+              after: () => {
+                if (!rec.issue) return;
+                hub.updateIssue(repo, rec.issue, {
+                  state: "closed",
+                  state_reason: "completed",
+                });
+                rec.issueClosed = true;
+              },
               show: (kind, next) =>
                 row(kind, driver, next, p.head, tp.merged ?? undefined),
             },
@@ -5171,15 +5484,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // MQ24.6: a member's row names its train while the train holds the
         // head its row would land on. BU7 turns the member's auto-merge off.
         if (rider && member && pull.number === member.number) {
-          const tr = rider[1];
           if (pull.head === member.head) {
-            riding.add(t.id);
-            row(
-              "train",
-              driver,
-              `${pull.url} lands in the train ${tr.url ?? tr.branch}; verify the train's merged commit on the destination.`,
-              pull.head,
-            );
+            // The row waits for the train's own read after every row.
+            note();
+            const p = pull;
+            riding.set(t.id, {
+              slot: slot(),
+              red: !!redFor(p),
+              show: (next) => row("train", driver, next, p.head),
+            });
             continue;
           }
           trainBreaks.set(
@@ -6042,6 +6355,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     }
   }
   for (const follow of followers) follow();
+  settleTrains();
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
   // SI4: after the task rows, so a task PR about to land goes first (SI4.8).
@@ -6476,7 +6790,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
         state,
         repo,
         (id) => done.has(id),
-        canWrite ? (id) => pulls.get(id) ?? done.get(id)?.url : undefined,
+        canWrite
+          ? (id) => trainUrls.get(id) ?? pulls.get(id) ?? done.get(id)?.url
+          : undefined,
       );
       if (body === i.body || !active(i)) continue;
       i.body = hub.updateIssue(repo, i.number, { body }).body;

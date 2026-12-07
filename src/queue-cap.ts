@@ -208,7 +208,7 @@ export function admit<U extends Unit>(
  * SI7.3: final PR `number`'s fate in a line that holds `held` once `taken`
  * of `cap` entries are in. It takes one place, ranked after `base-red`
  * with an `unblocks` count of 0, since its PR first had a row that would
- * land at `since`.
+ * land at `since`. MQ25.5: a train ranks by its members' reasons in `by`.
  */
 export function finalFate(
   held: Unit[],
@@ -216,9 +216,14 @@ export function finalFate(
   cap: number,
   number: number,
   since: string,
+  by: Pick<Rank, "red" | "ciSpeed" | "waiting"> = {
+    red: false,
+    ciSpeed: false,
+    waiting: 0,
+  },
 ) {
   const unit: Unit = {
-    rank: { red: false, ciSpeed: false, waiting: 0, since, number },
+    rank: { ...by, since, number },
     size: 1,
   };
   // A PR the line held went in over the cap already if it could.
