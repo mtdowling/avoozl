@@ -892,29 +892,35 @@ function advance(c: Context, write: boolean, report: Report): Report {
     kept = state.tasks[lead]?.members ?? [],
   ): { why: "removed" | "lost" | "blocked"; tasks: string[] } | undefined => {
     const set = [lead, ...kept],
+      // MT7.5: the member's claim ref no longer holds its claim.
+      lost = (id: string) => {
+        const at = state.tasks[id]?.attempt;
+        return (
+          leadOf(id) !== lead ||
+          !refs.holds(
+            byId.get(id)!.spec,
+            id,
+            generationOf(at!.assignment),
+            at!.claimSha,
+          )
+        );
+      },
       i = kept.findIndex(
-        (id) =>
-          !byId.has(id) || leadOf(id) !== lead || outside(id, set).length > 0,
+        (id) => !byId.has(id) || lost(id) || outside(id, set).length > 0,
       );
     if (i < 0) return undefined;
     const id = kept[i];
     return {
-      why: !byId.has(id) ? "removed" : leadOf(id) !== lead ? "lost" : "blocked",
+      why: !byId.has(id) ? "removed" : lost(id) ? "lost" : "blocked",
       tasks: kept.slice(i),
     };
   };
   for (const t of deliveryOrder) {
     const rec = (state.tasks[t.id] ??= {});
     state.tasks[t.id] = rec;
-    // MT3.8: a prerequisite in a member's own set is no wait. MT8.1: a
-    // member a revision gave a prerequisite outside the set, and each one
-    // after it, waits as a held task until the set drops them.
+    // MT3.8: a prerequisite in a member's own set is no wait.
     const lead = leadOf(t.id),
-      inSet = lead
-        ? [lead, ...state.tasks[lead].members!].filter(
-            (id) => !dropFrom(lead)?.tasks.includes(id),
-          )
-        : [];
+      inSet = lead ? [lead, ...state.tasks[lead].members!] : [];
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
       observed: PullFact | null = null,
@@ -1669,9 +1675,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           continue;
         const gone = r.released?.generation ?? 0;
         if (
-          r.finished ||
-          r.stopped ||
-          (c.only && !c.only.includes(id)) ||
+          // A member lands only with its set, and a stop or selection of
+          // one acts on the whole set (MT8.5), so only these can change.
           outside(id, set).length ||
           // Another attempt's live claim isn't this set's to take.
           refs.of(m.spec, id).some((l) => l.generation > gone) ||
@@ -1736,8 +1741,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const claim = r.attempt ? attemptClaim(r.attempt) : r.released;
       if (claim) letGo(r, { ...claim, lead: t.id }, "dropped");
       delete r.attempt;
-      delete r.held;
-      delete r.revised;
     }
     // MT3.1-MT3.4, §D2: claims each member after the lead `a` in list
     // order. Each claim record names the lead's branch, start, ID and
@@ -3158,7 +3161,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
         let kept = body.slice(1),
           drop = dropFrom(t.id, kept);
         // MT8.4: a removed member with no commit on the branch has nothing
-        // to revert, so it goes at once. A round already sent read them.
+        // to revert, so it goes at once. Once a round went, the drop waits
+        // for the body, with no read of the commits.
         let messages: string[] | undefined;
         const named = (id: string) => {
           messages ??= hub.commitMessages(repository, a.start, pull!.head);
@@ -3183,7 +3187,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           kept = kept.filter((x) => x !== id);
           drop = dropFrom(t.id, kept);
         }
-        if (drop && pull.open && !rec.stopped) {
+        // A stopped set's row ended above, before its PR read (CS7.2).
+        if (drop && pull.open) {
           const [first] = drop.tasks,
             list = drop.tasks.join(", "),
             why =
