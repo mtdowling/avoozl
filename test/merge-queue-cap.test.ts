@@ -55,6 +55,7 @@ function capBase({
   rule = {},
   over = {} as Record<string, Partial<PullFact>>,
   full = 0,
+  login,
 }: {
   spec?: Spec;
   gate?: boolean;
@@ -64,8 +65,11 @@ function capBase({
   over?: Record<string, Partial<PullFact>>;
   /** Entries in the queue before the first pass claims. */
   full?: number;
+  /** The login whose pass claims, when not the runner's. */
+  login?: string;
 } = {}) {
   const { c, hub } = setup(spec);
+  if (login) c.login = login;
   c.policy = policy({
     ...settings,
     repositories: {
@@ -357,6 +361,29 @@ test("MQ21.3: a full queue still lets in one base-red PR over the cap, and no se
   assert.deepEqual(puts(hub), [put(21), put(22)]);
 });
 
+test("MQ18.2, MQ18.3: a person's PR with auto-merge on and the gate green counts from a snapshot's PR read, and outside one only this epic's PRs do", () => {
+  // `queue` null is a PR read that holds its entry, as a snapshot's does.
+  const run = (queue?: null) => {
+    const { c, hub } = capBase({
+      gate: true,
+      dest: { queueCap: 3 },
+      over: { generate: { queue }, fixtures: { queue } },
+    });
+    fill(hub);
+    hub.people.push({ number: 30, head: "head-30", autoMerge: true });
+    hub.gates.set("head-30", "success");
+    return runPass(c, true);
+  };
+  const snap = run(null);
+  assert.deepEqual(kinds(snap), {
+    generate: "landing",
+    fixtures: "queue-full",
+  });
+  assert.match(rowOf(snap, "fixtures").phase.next, /: 3 of 3 entries,/);
+  // shortcut: outside a snapshot, the person's PR isn't seen.
+  assert.deepEqual(kinds(run()), { generate: "landing", fixtures: "landing" });
+});
+
 test("MQ21.3: the entry over the cap ends when its PR moves to a new head", () => {
   const { c, hub } = capBase({ spec: lanesTwin() });
   fill(hub);
@@ -494,15 +521,16 @@ test("MQ18.4, MQ19.4: queueCap 2 caps at 2, and auto with no samples caps at max
 });
 
 test("MQ20.6: landing human at a full queue shows queue-full owned by the owner, not human-merge, and makes no call", () => {
-  const { c, hub } = capBase({ landing: "human" });
+  // alice's session claimed, so the owner isn't the runner.
+  const { c, hub } = capBase({ landing: "human", login: "alice" });
   fill(hub);
   const r = runPass(c, true);
   assert.deepEqual(kinds(r), {
     generate: "queue-full",
     fixtures: "queue-full",
   });
-  const owner = c.ledger.read().state.tasks.generate.attempt!.actor;
-  assert.equal(rowOf(r, "generate").phase.owner, owner);
+  assert.equal(c.ledger.read().state.tasks.generate.attempt!.actor, "alice");
+  assert.equal(rowOf(r, "generate").phase.owner, "alice");
   assert.ok(!r.rows.some((x) => x.phase.kind === "human-merge"));
   assert.deepEqual(
     [puts(hub), hub.queueAdds, hub.autoMerges, hub.dequeues],

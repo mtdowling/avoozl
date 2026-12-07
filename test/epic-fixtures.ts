@@ -606,6 +606,8 @@ export class Forge extends GitHub {
    * MQ18.3: as a snapshot's open PR read, every open PR into the base when
    * each PR read holds its entry in `queue`; undefined otherwise.
    */
+  /** MQ18.2: open PRs no task owns, which only a snapshot's PR read lists. */
+  people: { number: number; head: string; autoMerge: boolean }[] = [];
   override openQueue() {
     const open = [...this.pulls.values()].filter((p) => p.open);
     if (!open.length || open.some((p) => p.queue === undefined))
@@ -617,6 +619,7 @@ export class Forge extends GitHub {
         queued: true,
         autoMerge: false,
       })),
+      ...this.people.map((p) => ({ ...p, queued: false })),
       ...open.map((p) => ({
         number: p.number,
         head: p.head,
