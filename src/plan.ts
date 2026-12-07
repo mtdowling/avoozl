@@ -10,7 +10,6 @@ import {
 import { specsPath } from "./spec/specs-path.ts";
 import { linkedReader, nextLeaves, waitsOf } from "./spec/order.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
-import { branchDiagnostics } from "./branch.ts";
 import { chainLengths } from "./spec/ranking.ts";
 import type { Clause } from "./spec/spec-refs.ts";
 
@@ -136,7 +135,6 @@ export function validate(
     else if (f.places?.[0] !== expected)
       at("spec.misplaced", `Move ${f.name} to ${prefix}/${expected}.`);
   }
-  plan.diagnostics.push(...branchDiagnostics(root, plan));
   return Object.assign(plan, { chains: chains(plan) });
 }
 export function epicRoots(folders: SpecFolder[]) {
