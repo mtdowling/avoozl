@@ -48,3 +48,8 @@ the one starting `<!-- spec-to-issues graph -->`. Fail on each of these:
 
 A design choice you would make differently is never a finding. Say it
 under **Minor**.
+
+When the PR has earlier lens reviews, fail the head only on an earlier
+finding still present, a real finding in text changed since the newest
+reviewed head, or a rule still unmet. List any other new finding under
+**Minor**.

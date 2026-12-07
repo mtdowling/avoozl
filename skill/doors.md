@@ -23,6 +23,8 @@ others depend on it:
 A **two-way door** is an internal change that can change again later with
 no one outside noticing: a private function, a test, a refactor, docs
 that describe the current behavior, or a file only this repository reads.
+A work-loop session's own log file is two-way: only a measuring session
+reads it.
 
 Deleting a public surface is a one-way door too. Someone may call it.
 

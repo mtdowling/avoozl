@@ -34,7 +34,7 @@ posted a status. The fresh context is for review quality.
 
 1. Review `HEAD` only. Check out a private worktree at it, outside every
    other session's worktree:
-   `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/lens-PR HEAD`.
+   `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/lens-PR-NAME HEAD`.
    To run checks there, run `npm ci`, or link `node_modules` from a
    checkout that has it.
 2. Read what the PR must meet. For `code` and `doors`, that is the task
@@ -43,11 +43,12 @@ posted a status. The fresh context is for review quality.
    `<!-- minimal-agent -->` marker, which is a person steering the task.
    For `design`, it is the rules in its brief.
 3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says.
-4. Write the review body to a file. Unless the doors brief says the
-   body is `All two-way.`, start with one line per acceptance line or
-   rule, `1. pass` or `2. fail: <the case>`. List each real
-   finding under **Findings** with its evidence. Put smaller notes under
-   **Minor**. End with the two markers on their own lines:
+4. Write the review body to a file under `/tmp` whose name holds the PR
+   and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
+   says the body starts with `All two-way.`, start with one line per
+   acceptance line or rule, `1. pass` or `2. fail: <the case>`. List each
+   real finding under **Findings** with its evidence. Put smaller notes
+   under **Minor**. End with the two markers on their own lines:
 
 ```markdown
 <!-- minimal-agent -->
@@ -61,7 +62,7 @@ posted a status. The fresh context is for review quality.
    COMMENT review at once, then read its URL:
 
 ```sh
-gh pr review PR --repo REPO --comment --body-file review.md
+gh pr review PR --repo REPO --comment --body-file /tmp/lens-PR-NAME.md
 gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("lens:NAME head:HEAD"))) | last | .html_url'
 ```
@@ -79,8 +80,10 @@ gh api repos/REPO/statuses/HEAD -f state=STATE -f context=lens/NAME \
   -f target_url=REVIEW_URL -f description='TEXT'
 ```
 
-7. Delete any `node_modules` link you made, then remove the worktree with
-   `git worktree remove /tmp/lens-PR`.
+7. Delete any `node_modules` link you made and the review body file,
+   then remove the worktree with `git worktree remove /tmp/lens-PR-NAME`.
+   The lens name in each path keeps the lenses of one push, which run at
+   once, out of each other's files.
 8. Return the review URL and the verdict to the caller.
 
 ## Run on a local spec file
