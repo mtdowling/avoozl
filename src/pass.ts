@@ -73,7 +73,7 @@ import {
   type Jump,
 } from "./queue-jump.ts";
 import { isCiSpeed } from "./spec/order.ts";
-import { listedTasks, pickMembers } from "./task-sets.ts";
+import { joins, listedTasks, pickMembers } from "./task-sets.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -576,6 +576,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
     flush();
   }
   report.retired = state.retired ?? [];
+  // MT3.4, MT3.5: the lead whose set task `id` is a member of: its state
+  // names the lead and the lead's claim generation, and the lead's state
+  // lists it. A pass reads the claim refs themselves under IS5.4.
+  const leadOf = (id: string) => {
+    const a = state.tasks[id]?.attempt?.assignment,
+      lead = a?.lead ? state.tasks[a.lead] : undefined;
+    return lead?.attempt &&
+      lead.members?.includes(id) &&
+      generationOf(lead.attempt.assignment) === a!.leadGeneration
+      ? a!.lead
+      : undefined;
+  };
   // CS3, GP9.4: the App's receipts above a thread's mark are handled once,
   // and the new mark rides in the state comment edit the pass already
   // makes. The workflow checked each command's author and task.
@@ -596,14 +608,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
         : [r.command],
     );
     report.commands.push(...found);
+    // MT8.5: a command naming a member acts on its whole set, through the lead.
+    const acts = found.map((x) => ({ ...x, task: leadOf(x.task) ?? x.task }));
     // CS5.1: a steer waits on its task's state until a round carries it.
-    for (const x of found)
+    for (const x of acts)
       if (x.word === "steer")
         ((state.tasks[x.task] ??= {}).steers ??= []).push({
           name: x.author,
           url: x.url,
         });
-    for (const cmd of found) stopOrResume(cmd);
+    for (const cmd of acts) stopOrResume(cmd);
     return Math.max(mark ?? 0, ...comments.map((c) => c.id)) || undefined;
   }
   // CS7.1, CS4.4: a stop holds only its task and a resume undoes it. Threads
@@ -711,6 +725,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     review: "repair.review",
     conflict: "repair.conflict",
     comment: "repair.steer",
+    // MT8.1: a round that drops members selects the lead's steer hook.
+    members: "repair.steer",
   };
   function prompt(t: Leaf, start: boolean, sources: RepairSource[] = []) {
     const chosen = new Set<PromptEvent>(sources.map((s) => events[s.kind]));
@@ -859,24 +875,46 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }[]
     >(),
     ready = new Map<string, Set<number>>();
-  // MT3.4, MT3.5: the lead whose set task `id` is a member of: its state
-  // names the lead and the lead's claim generation, and the lead's state
-  // lists it. A pass reads the claim refs themselves under IS5.4.
-  const leadOf = (id: string) => {
-    const a = state.tasks[id]?.attempt?.assignment,
-      lead = a?.lead ? state.tasks[a.lead] : undefined;
-    return lead?.attempt &&
-      lead.members?.includes(id) &&
-      generationOf(lead.attempt.assignment) === a!.leadGeneration
-      ? a!.lead
-      : undefined;
+  // MT8.1, §D5: a set task's prerequisites outside `set` with no verified
+  // landing. A prerequisite after the lead in delivery order has no row
+  // yet, so its stored landing counts.
+  const outside = (id: string, set: string[]) =>
+    byId
+      .get(id)
+      ?.requires.filter(
+        (x) => !set.includes(x) && !done.has(x) && !state.tasks[x]?.finished,
+      ) ?? [];
+  // MT7.5, MT8.1, MT8.4, §D5: the members of `lead`'s set, from `kept` in
+  // list order, that must go: the first one a revision removed, that lost
+  // its claim, or that waits outside the set, and every member after it.
+  const dropFrom = (
+    lead: string,
+    kept = state.tasks[lead]?.members ?? [],
+  ): { why: "removed" | "lost" | "blocked"; tasks: string[] } | undefined => {
+    const set = [lead, ...kept],
+      i = kept.findIndex(
+        (id) =>
+          !byId.has(id) || leadOf(id) !== lead || outside(id, set).length > 0,
+      );
+    if (i < 0) return undefined;
+    const id = kept[i];
+    return {
+      why: !byId.has(id) ? "removed" : leadOf(id) !== lead ? "lost" : "blocked",
+      tasks: kept.slice(i),
+    };
   };
   for (const t of deliveryOrder) {
     const rec = (state.tasks[t.id] ??= {});
     state.tasks[t.id] = rec;
-    // MT3.8: a prerequisite in a member's own set is no wait.
+    // MT3.8: a prerequisite in a member's own set is no wait. MT8.1: a
+    // member a revision gave a prerequisite outside the set, and each one
+    // after it, waits as a held task until the set drops them.
     const lead = leadOf(t.id),
-      inSet = lead ? [lead, ...state.tasks[lead].members!] : [];
+      inSet = lead
+        ? [lead, ...state.tasks[lead].members!].filter(
+            (id) => !dropFrom(lead)?.tasks.includes(id),
+          )
+        : [];
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
       observed: PullFact | null = null,
@@ -1000,6 +1038,43 @@ function advance(c: Context, write: boolean, report: Report): Report {
       round.detail = reply.detail;
       flush();
     }
+    // MT7.5, MT8.1, MT8.4, §D5: one round, keyed on its members, that has
+    // the lead's worker drop `tasks` from PR `p`. It is no review round.
+    function membersRound(tasks: string[], finding: string, p: PullFact) {
+      const at = attempt!,
+        key = hash(`members ${tasks.join(" ")}`);
+      let round = at.repairs?.[key];
+      if (
+        round ||
+        !canWrite ||
+        !chosen ||
+        !(owns(c, at) || (at.host === "remote" && !!c.worker))
+      )
+        return round;
+      const source: RepairSource = {
+        kind: "members",
+        name: tasks[0],
+        tasks,
+        head: p.head,
+        url: p.url,
+      };
+      // PH2.3: a bad hook fails before the round is stored.
+      prompt(t, at.host === "remote", [source]);
+      round = {
+        key,
+        finding,
+        sources: [source],
+        head: p.head,
+        at: now,
+        attempt: attemptId(),
+      };
+      if (at.host === "remote") round.sent = false;
+      at.repair = (at.repairs ??= {})[key] = round;
+      flush();
+      if (c.worker && at.host === "remote") sendRound(round, p.head, true);
+      report.actions.push(`Requested a members round for ${t.id}`);
+      return round;
+    }
     let pullUrl: string | undefined, feedback: RepairSource[] | undefined;
     let checks: Evidence["checks"];
     const note = () => rowReads.set(t.id, { pull: observed, dest: landsAt });
@@ -1024,7 +1099,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         return;
       const place = (p: PullFact) => p.stack?.position ?? 1,
         top = reads.reduce((x, y) => (place(y.pull!) > place(x.pull!) ? y : x)),
-        p = top.pull!,
+        gone = rec.released;
+      // MT7.4, §D5: a dropped member never stacks on its set's PR.
+      if (
+        gone?.reason === "dropped" &&
+        gone.lead &&
+        [top.id, leadOf(top.id)].includes(gone.lead)
+      )
+        return;
+      const p = top.pull!,
         s = p.stack,
         // A paused task's row reads no PR, and a paused dependent's row
         // is `paused`. A held one still reads its PR.
@@ -1283,7 +1366,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       if (observed?.open) pullCommands(rec, dest.repository, observed);
       // IF1.3: the hold rides on the state comment, changed only with its tasks.
       // SK6.5: a stacked PR's number and base go with it, for the base change.
-      if (canWrite && rec.held?.tasks.join() !== tasks.join()) {
+      // MT8.1: a member's passive attempt holds no hold of its own; the set
+      // drops it, or it rejoins the set's row once the prerequisite lands.
+      if (canWrite && !lead && rec.held?.tasks.join() !== tasks.join()) {
         rec.held = {
           ...rec.held,
           tasks: [...tasks],
@@ -1421,6 +1506,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       authorized();
       letGo(rec, current, "held");
+      releaseMembers("held");
       report.actions.push(`Released ${t.id} after ${list} landed`);
       // An adopted PR is adopted again for its author below.
       if (at.host === "adopted") delete rec.held;
@@ -1547,6 +1633,112 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ...(text ? { text } : {}),
       };
     }
+    // MT3.1: member `m`'s claim ref at `generation`, naming the lead `a`'s
+    // branch, start, ID and generation with its own text digest.
+    function claimMember(a: Assignment, m: Leaf, generation: number) {
+      return refs.claim(m.spec, {
+        task: m.id,
+        generation,
+        ...(c.session ? { session: c.session } : {}),
+        attempt: a.attempt,
+        start: a.start,
+        text: taskText(m),
+        login: c.login,
+        branch: a.branch,
+        lead: t.id,
+        leadGeneration: a.generation,
+        at: now,
+      });
+    }
+    // MT7.5, §D5: while the lead `a`'s claim holds, a member whose claim
+    // ref is gone or holds another claim is claimed again for the set at
+    // its next generation, when it still meets MT1.2 apart from that claim.
+    // The first one that can't stops here, and the set drops it and the
+    // members after it.
+    function rejoin(a: Assignment) {
+      const set = [t.id, ...rec.members!];
+      for (const id of rec.members!) {
+        const m = byId.get(id),
+          r = state.tasks[id] ?? {},
+          at = leadOf(id) === t.id ? r.attempt : undefined;
+        if (!m) return;
+        if (
+          at &&
+          refs.holds(m.spec, id, generationOf(at.assignment), at.claimSha)
+        )
+          continue;
+        const gone = r.released?.generation ?? 0;
+        if (
+          r.finished ||
+          r.stopped ||
+          (c.only && !c.only.includes(id)) ||
+          outside(id, set).length ||
+          // Another attempt's live claim isn't this set's to take.
+          refs.of(m.spec, id).some((l) => l.generation > gone) ||
+          !joins(policy, t, m, () => true)
+        )
+          return;
+        authorized();
+        state.tasks[id] = r;
+        if (at) letGo(r, attemptClaim(at), "vanished");
+        delete r.attempt;
+        const generation = refs.current(m.spec, id, r).next,
+          won = claimMember(a, m, generation);
+        if ("holder" in won) return flush();
+        r.attempt = memberAttempt(
+          a,
+          m,
+          generation,
+          won.claim.sha!,
+          won.claim.text,
+        );
+        flush();
+        report.actions.push(`Claimed ${id} again for ${t.id}'s set`);
+      }
+    }
+    // MT8.2, MT8.3: a lead's hold or revision ends with its members' claims,
+    // so the lead's next claim takes them again at its own generation.
+    function releaseMembers(reason: Reason) {
+      for (const id of rec.members ?? []) {
+        const r = state.tasks[id];
+        if (leadOf(id) !== t.id || !r?.attempt) continue;
+        letGo(r, attemptClaim(r.attempt), reason);
+        delete r.attempt;
+      }
+    }
+    // MT7.2, MT9.3, §D5: the body left member `id` out, so its claim goes
+    // with reason `dropped`, and a member a revision removed goes as RC3
+    // says (MT8.4).
+    function dropMember(id: string) {
+      const r = state.tasks[id];
+      if (!r) return;
+      if (!byId.has(id)) {
+        const spec = r.attempt?.assignment.spec ?? t.spec;
+        report.actions.push(
+          ...settleRemoved(
+            c,
+            refs,
+            state,
+            {
+              task: id,
+              spec,
+              claim: null,
+              branch: null,
+              pull: null,
+              work: false,
+            },
+            true,
+            flush,
+          ),
+        );
+        return;
+      }
+      const claim = r.attempt ? attemptClaim(r.attempt) : r.released;
+      if (claim) letGo(r, { ...claim, lead: t.id }, "dropped");
+      delete r.attempt;
+      delete r.held;
+      delete r.revised;
+    }
     // MT3.1-MT3.4, §D2: claims each member after the lead `a` in list
     // order. Each claim record names the lead's branch, start, ID and
     // generation with the member's own text digest. A member another
@@ -1579,19 +1771,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           generation = refs.current(m.spec, m.id, r).next;
         let sha: string | undefined, text: string | undefined;
         try {
-          const won = refs.claim(m.spec, {
-            task: m.id,
-            generation,
-            ...(c.session ? { session: c.session } : {}),
-            attempt: a.attempt,
-            start: a.start,
-            text: taskText(m),
-            login: c.login,
-            branch: a.branch,
-            lead: t.id,
-            leadGeneration: a.generation,
-            at: now,
-          });
+          const won = claimMember(a, m, generation);
           if ("holder" in won) break;
           ({ sha, text } = won.claim);
         } catch (e) {
@@ -1730,7 +1910,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // A later spec revision keeps a claim whose own task text, as its claim
       // comment or lease records it, did not change. A claim with changed
       // text, or one not yet posted, is reconciled first.
-      const sameText = () => attempt!.text === taskText(t);
+      // MT8.3: a lead's text counts with each member's, so a member's
+      // revised text revises the whole set, and a member follows its lead.
+      const sameText = () =>
+        !!lead ||
+        (attempt!.text === taskText(t) &&
+          (rec.members ?? []).every((id) => {
+            const m = byId.get(id);
+            return (
+              !m ||
+              leadOf(id) !== t.id ||
+              state.tasks[id].attempt!.text === taskText(m)
+            );
+          }));
       // A verified landing keeps its receipt across a later spec revision or
       // policy change; the done check below still needs its commit on the
       // destination. A claim whose PR merged before its destination policy
@@ -1795,6 +1987,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           authorized();
           if (held?.sha === attempt.claimSha) letGo(rec, held!, "revised");
+          releaseMembers("revised");
           const left = attempt;
           delete rec.attempt;
           attempt = undefined;
@@ -1861,6 +2054,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
           authorized();
           letGo(rec, held!, "revised");
+          releaseMembers("revised");
           // RL2.5: kept on the task, so every later claim asks lenses again.
           rec.revisedAt = now;
           // An adopted PR is adopted again for its author below.
@@ -2566,6 +2760,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
         observed = read?.pull ?? null;
         pullUrl = own?.pullUrl;
         checks = own?.checks;
+        // MT8.1, MT8.4: a member the set still had to drop doesn't land
+        // with a PR that merged first.
+        if (state.tasks[setLead].finished) {
+          row(
+            "conflict",
+            driver,
+            `${pullUrl ?? "The set's PR"} merged before ${setLead}'s set dropped ${t.id}. Reconcile it with the set.`,
+            own?.phase.head,
+          );
+          continue;
+        }
         row(
           own?.phase.kind ?? "running",
           own?.phase.owner ?? driver,
@@ -2919,6 +3124,103 @@ function advance(c: Context, write: boolean, report: Report): Report {
           flush();
         }
       }
+      // MT9.3: the members the merged PR lands with the lead.
+      let landsWith: string[] = [];
+      // MT7, MT8, §D5: a set gets shorter only from its end, as its PR body
+      // says. A heading that names no task of the plan or the set is no task.
+      if (rec.members?.length && pull && (pull.open || pull.merged)) {
+        if (canWrite && chosen && pull.open) rejoin(a);
+        const set = [t.id, ...(rec.members ?? [])],
+          body = listedTasks(pull.body, set).filter(
+            (id) => byId.has(id) || set.includes(id),
+          );
+        // MT7.3: the body leaves out the lead, skips a member, or names a
+        // task outside the set.
+        if (body.some((id, i) => id !== set[i])) {
+          row(
+            "conflict",
+            driver,
+            `The body of ${pull.url} lists ${body.map((id) => `\`${id}\``).join(", ")}, but ${t.id}'s set is ${set.map((id) => `\`${id}\``).join(", ")}. List the lead and the members after it in order, leaving out only the last ones.`,
+            pull.head,
+          );
+          continue;
+        }
+        // MT7.2: each member the body leaves out is released `dropped`.
+        const left = set.slice(body.length);
+        if (left.length && canWrite) {
+          authorized();
+          for (const id of left) dropMember(id);
+          if (body.length > 1) rec.members = body.slice(1);
+          else delete rec.members;
+          flush();
+          report.actions.push(`Dropped ${left.join(", ")} from ${t.id}'s set`);
+        }
+        let kept = body.slice(1),
+          drop = dropFrom(t.id, kept);
+        // MT8.4: a removed member with no commit on the branch has nothing
+        // to revert, so it goes at once. A round already sent read them.
+        let messages: string[] | undefined;
+        const named = (id: string) => {
+          messages ??= hub.commitMessages(repository, a.start, pull!.head);
+          const word = new RegExp(
+            `(^|[^\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`,
+          );
+          return messages.some((m) => word.test(m));
+        };
+        while (
+          drop?.why === "removed" &&
+          !attempt.repairs?.[hash(`members ${drop.tasks.join(" ")}`)] &&
+          !named(drop.tasks[0])
+        ) {
+          const id = drop.tasks[0];
+          if (canWrite) {
+            authorized();
+            dropMember(id);
+            rec.members = rec.members?.filter((x) => x !== id);
+            if (!rec.members?.length) delete rec.members;
+            flush();
+          }
+          kept = kept.filter((x) => x !== id);
+          drop = dropFrom(t.id, kept);
+        }
+        if (drop && pull.open && !rec.stopped) {
+          const [first] = drop.tasks,
+            list = drop.tasks.join(", "),
+            why =
+              drop.why === "removed"
+                ? `A revision removed ${first}`
+                : drop.why === "lost"
+                  ? `${first} lost its claim, and the set can't claim it again`
+                  : `A revision gave ${first} a prerequisite outside the set: ${outside(first, [t.id, ...kept]).join(", ")}`,
+            finding = `${why}. Drop ${list} from ${t.id}'s set: revert each commit you made for ${drop.tasks.length > 1 ? "them" : "it"} with \`git revert\`, remove ${drop.tasks.length > 1 ? "their headings" : "its heading"} from the body of ${pull.url}, finish the tasks before ${first} and push without force`,
+            round = membersRound(drop.tasks, finding, pull);
+          feedback = round?.sources;
+          if (round?.sent === false)
+            row(
+              "repair-failed",
+              driver,
+              round.detail ??
+                runnerDetail() ??
+                `Inspect the unacknowledged members round for ${pull.url}.`,
+              pull.head,
+            );
+          else {
+            if (round && canWrite && owns(c, attempt))
+              report.assignments.push(entry(a, false, round));
+            // MT8.1: until the drop, the PR waits as a held task's PR does.
+            row(
+              drop.why === "blocked" ? "prerequisites" : "repair",
+              round ? holder : driver,
+              round
+                ? `${finding}.`
+                : `${why}. Send ${holder} a round that drops ${list} on a writing pass.`,
+              pull.head,
+            );
+          }
+          continue;
+        }
+        landsWith = kept.filter((id) => !drop?.tasks.includes(id));
+      }
       // SK3.4: a writing pass links the stacked PR above the top PR, once per
       // PR, reading membership from the PR reads this pass made.
       const stacked = into !== dest,
@@ -3214,6 +3516,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
         const evidence = receipt(t.id, repository, proof);
         done.set(t.id, evidence);
         rec.finished = evidence;
+        // MT9.3: each member the merged body lists and the set keeps lands
+        // from the lead's proof, in the same state write.
+        for (const id of landsWith) {
+          const own = receipt(id, repository, proof);
+          done.set(id, own);
+          state.tasks[id].finished = own;
+        }
         if (canWrite) {
           flush();
           if (rec.issue) {
@@ -5142,6 +5451,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
   }
   // RC3, RC4, §D4: a removed task with no work is released, and one with
   // work waits on a person.
+  // MT8.4: a removed member is the set's to drop while its lead holds a claim.
+  const inSets = new Set(
+    plan.tasks.flatMap((t) => {
+      const r = state.tasks[t.id];
+      return r?.attempt && !r.finished ? (r.members ?? []) : [];
+    }),
+  );
   for (const r of removedTasks(
     hub,
     refs,
@@ -5150,7 +5466,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     state,
     read,
     pullsInto,
-  )) {
+  ).filter((r) => !inSets.has(r.task))) {
     if (canWrite)
       report.actions.push(...settleRemoved(c, refs, state, r, !r.work, flush));
     if (r.work) wait(r.task, "conflict", driver, removedNotice(r));

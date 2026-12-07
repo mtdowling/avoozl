@@ -48,6 +48,7 @@ const repair: Shape = {
       comments: "drop",
       base: "id",
       paths: ["id"],
+      tasks: ["id"],
     },
   ],
   head: "id",
