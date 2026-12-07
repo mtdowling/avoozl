@@ -34,6 +34,9 @@ spec that no one has read.
 
 ### Requirement SR2: Require a person
 
+SR2 applies to an authoring task whose target leaves `specReview` at
+`human`. SL2 of the spec-review-lenses spec covers one set to `lenses`.
+
 1. An authoring task MUST land only with a human sign-off: an approval of
    the merged head by someone other than the PR author, or a merge. The
    approver or merger MUST be a `User` account other than the `runner`.
