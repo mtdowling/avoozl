@@ -22,7 +22,7 @@ From your SDK's GitHub checkout, install the release and register the
 driver with Node 22.18 or later and npm.
 
 ```sh
-npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/v0.3.6/avoozl-0.3.6.tgz" -- avoozl setup
+npm exec --yes --package="https://github.com/mtdowling/avoozl/releases/download/v0.3.7/avoozl-0.3.7.tgz" -- avoozl setup
 ```
 
 Run that command again to upgrade an older installation. If you already
@@ -134,7 +134,7 @@ in that checkout, copy the installed example and download its toolkit.
 ```sh
 cp -R "$HOME/.local/share/avoozl-epic/node_modules/avoozl/pilot/." .
 mkdir -p .github/avoozl
-gh release download v0.3.6 --repo mtdowling/avoozl --pattern avoozl-0.3.6.tgz --output .github/avoozl/toolkit.tgz
+gh release download v0.3.7 --repo mtdowling/avoozl --pattern avoozl-0.3.7.tgz --output .github/avoozl/toolkit.tgz
 ```
 
 In `.github/avoozl-toolkit.json`, replace `example/sdk-pilot` and

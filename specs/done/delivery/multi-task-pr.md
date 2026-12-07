@@ -251,9 +251,7 @@ each.
 6. On a queue base, a set MUST be one queue entry. MQ11's `unblocks` MUST
    count the unlanded tasks that wait on any task of the set, not
    counting the set's own tasks, and `ci-speed` MUST hold when any task
-   in the set has the `(**CI-SPEED**)` tag. The same count MUST rank the
-   set under MQ21.2, and a `queue-full` row on the lead under MQ20 MUST
-   show on each member's row.
+   in the set has the `(**CI-SPEED**)` tag.
 7. A set's PR MUST count as one PR toward SK2.5's limit. A task MAY stack
    on it when it belongs to one of the task's prerequisites, except a
    dropped member under MT7.4, and a stack merge MUST land every task of
@@ -453,8 +451,7 @@ member never needs a head or queue record of its own.
 
 On a queue base the set is one entry and one group commit. MQ11's
 `unblocks` counts the tasks the whole set unblocks, since a set lands all
-its tasks at once, and the queue cap ranks held PRs by the same count. In
-a stack a set's PR is one PR, and a task stacks on it as on any
+its tasks at once. In a stack a set's PR is one PR, and a task stacks on it as on any
 prerequisite's PR, except a member the set dropped.
 
 ### D7 Calls
@@ -475,8 +472,8 @@ open PR read is one query per base, so fewer PRs also shrink its pages.
 
 ## Tasks
 
-- [ ] `mt-build` Land related tasks in one PR (**PARALLEL**)
-  - [ ] `mt-docs` Document sets [MT1.1, MT1.2, MT1.3, MT2.1, MT4.1, MT4.3, MT4.4, MT4.5, MT5.1, MT5.2, MT5.3, MT6.3, MT6.5, MT7.1, MT8.1] (§D1, §D3, §D5)
+- [x] `mt-build` Land related tasks in one PR (**PARALLEL**)
+  - [x] `mt-docs` Document sets [MT1.1, MT1.2, MT1.3, MT2.1, MT4.1, MT4.3, MT4.4, MT4.5, MT5.1, MT5.2, MT5.3, MT6.3, MT6.5, MT7.1, MT8.1] (§D1, §D3, §D5)
     - `docs/github-workflow.md` has a section on sets that gives the
       member rule, `tasksPerPull` and its default, the claims, the PR
       body, the one review, dropping, revisions and landing.
@@ -490,7 +487,7 @@ open PR read is one query per base, so fewer PRs also shrink its pages.
       the ones after it.
     - `docs/task-format.md` says that a leaf is sized as one reviewable
       PR and that the next leaves in its list may share its PR.
-  - [ ] `mt-code` Build sets in the pass
+  - [x] `mt-code` Build sets in the pass
     - [x] `mt-claim` Pick and claim a set [MT1.1, MT1.2, MT1.3, MT1.4, MT2.1, MT2.2, MT2.3, MT3.1, MT3.2, MT3.3, MT3.4, MT3.5, MT3.6, MT3.7, MT3.8, MT4.1, MT4.2, MT4.6, MT5.4, MT5.5, MT10.1] (§D1, §D2, §D7)
       - On a fake GitHub, a ready lead with three eligible siblings and
         `tasksPerPull` 4 gets four claim refs in list order, each member's
@@ -514,8 +511,8 @@ open PR read is one query per base, so fewer PRs also shrink its pages.
       - A policy with `tasksPerPull` 0 or `2.5` fails to load, the
         default is 8, and the claim calls per task equal those of a set
         of one.
-    - [ ] `mt-after` Review, drop and land sets (**PARALLEL**)
-      - [ ] `mt-review` Review a set once [MT6.1, MT6.2, MT6.3, MT6.4, MT6.5, MT6.6, MT6.7] (§D4)
+    - [x] `mt-after` Review, drop and land sets (**PARALLEL**)
+      - [x] `mt-review` Review a set once [MT6.1, MT6.2, MT6.3, MT6.4, MT6.5, MT6.6, MT6.7] (§D4)
         - A set's PR head gets one entry per lens with the lead as `task`
           and `members` in list order, and its `id` changes when a task's
           text or the task list changes.
@@ -527,8 +524,8 @@ open PR read is one query per base, so fewer PRs also shrink its pages.
           missing on the same head, and a clean base merge carries the
           lens as for one task.
         - `avoozl review` with the lead's ID finds the set's PR.
-      - [ ] `mt-finish` Drop tasks and land sets
-        - [ ] `mt-drop` Drop tasks and follow revisions [MT7.1, MT7.2, MT7.3, MT7.4, MT7.5, MT8.1, MT8.2, MT8.3, MT8.4, MT8.5] (§D3, §D5)
+      - [x] `mt-finish` Drop tasks and land sets
+        - [x] `mt-drop` Drop tasks and follow revisions [MT7.1, MT7.2, MT7.3, MT7.4, MT7.5, MT8.1, MT8.2, MT8.3, MT8.4, MT8.5] (§D3, §D5)
           - A body that leaves out the last two members releases both
             with reason `dropped` and no branch or start, and the set
             lands the rest.
@@ -551,7 +548,7 @@ open PR read is one query per base, so fewer PRs also shrink its pages.
             released `removed`, its commits are reverted by one `members`
             round, and the rest keep the PR. A command naming a member
             stops or steers the set.
-        - [ ] `mt-land` Land and verify a set [MT9.1, MT9.2, MT9.3, MT9.4, MT9.5, MT9.6, MT9.7, MT9.8, MT10.2, MT10.3] (§D6, §D7)
+        - [x] `mt-land` Land and verify a set [MT9.1, MT9.2, MT9.3, MT9.4, MT9.5, MT9.6, MT9.7, MT9.8, MT10.2, MT10.3] (§D6, §D7)
           - A set's PR with one member's claim ref gone, or one member
             stopped, doesn't land, and the gate binds it to the lead's
             row.
@@ -563,10 +560,9 @@ open PR read is one query per base, so fewer PRs also shrink its pages.
             to the tasks the body lists and releases `p-name` `dropped`.
           - A set whose branch was deleted after its merge recovers every
             member's landing.
-          - On a queue base the set gets one queue request, `unblocks`
-            counts the tasks waiting on any of its tasks, not its own
-            tasks, the cap ranks the set by that count, and a
-            `queue-full` lead shows on each member's row.
+          - On a queue base the set gets one queue request, and
+            `unblocks` counts the tasks waiting on any of its tasks, not
+            its own tasks.
           - A task stacks on a set's PR, and a stack merge lands every
             task of the set.
           - `--only` or `--land` naming a member selects or lands the

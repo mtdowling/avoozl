@@ -633,6 +633,60 @@ test("a spec revision keeps landed tasks done and claims whose own task text is 
   }
 });
 
+test("MT2.1: a tasksPerPull change keeps a claim, and a checks change still reconciles it", () => {
+  const reconcile = "Reconcile the changed assignment with its existing claim.";
+  const design = (p: ReturnType<typeof runPass>) =>
+    p.rows.find((r) => r.task === "design")!;
+  const under = (over: Partial<Destination>) => ({
+    ...settings,
+    repositories: { sdk: { ...settings.repositories.sdk, ...over } },
+  });
+  const claimed = () => {
+    const { c, hub } = setup();
+    c.policy = under({ tasksPerPull: 1 });
+    runPass(c, true);
+    const old = c.ledger.read().state.tasks.design.attempt!;
+    assert.equal(old.assignment.destination.tasksPerPull, 1);
+    hub.branches.set(branch("design"), old.assignment.start);
+    return { c, old };
+  };
+  // The policy drops tasksPerPull to its default and keeps the task text.
+  {
+    const { c, old } = claimed();
+    const pass = runPass({ ...c, policy: settings }, true);
+    assert.notEqual(design(pass).phase.next, reconcile);
+    assert.equal(design(pass).claim?.attempt, old.assignment.attempt);
+  }
+  // With a task text change too, the claim with no pushed work is released
+  // for the new text and claimed again.
+  {
+    const { c, old } = claimed();
+    const later = {
+      ...reviseSpec(c, (m) =>
+        m.replace("Review the mapping.", "Review it twice."),
+      ),
+      policy: settings,
+    };
+    const pass = runPass(later, true);
+    assert.notEqual(design(pass).phase.next, reconcile);
+    assert.ok(
+      pass.actions.includes("Released design for its changed task text"),
+    );
+    const now = c.ledger.read().state.tasks.design.attempt!;
+    assert.notEqual(now.assignment.attempt, old.assignment.attempt);
+    assert.equal(now.text, taskText(later.plan.tasks[0]));
+  }
+  // A change to what verifies a head still counts as a changed destination.
+  {
+    const { c } = claimed();
+    const pass = runPass(
+      { ...c, policy: under({ tasksPerPull: 1, checks: ["test", "lint"] }) },
+      true,
+    );
+    assert.equal(design(pass).phase.next, reconcile);
+  }
+});
+
 test("explicit non-start allows one retry after ten minutes and never restarts on unknown", () => {
   const { c } = setup();
   delete c.session;
