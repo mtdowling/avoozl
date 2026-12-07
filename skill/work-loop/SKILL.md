@@ -126,8 +126,10 @@ An issue is ready when all of these hold:
 - No ref `task/<its number>` exists, or the issue has the `stale` label.
   A stale issue is a takeover.
 
-Read the blockers from `blockedBy`. Don't use the issue search's
-`-is:blocked` filter, which treats a closed blocker as blocking.
+Read the blockers from `blockedBy`, which the state query already
+returns. Issue search's `-is:blocked` filter works only in advanced search
+(GraphQL type `ISSUE_ADVANCED`, or REST `advanced_search=true`). Ordinary
+search ignores it and returns blocked issues too.
 
 ## Pick
 
@@ -213,35 +215,56 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
 
 1. Make a worktree at the claim:
    `git -C CHECKOUT fetch origin task/N && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/task/N`.
-2. Read the issue's acceptance list and every steering comment. Read the
-   spec file named in the marker for context. Never edit a Kiro
-   `tasks.md` checkbox.
-3. Make the smallest change that meets every acceptance line. Run the
-   checks AGENTS.md names that still exist in the tree.
-4. Commit and push: `git push origin HEAD:task/N`. Push at least every
+2. Read the issue's acceptance list, its `Door:` line, its
+   `one-way-door` label and every steering comment. Read the spec file
+   named in the marker for context. Never edit a Kiro `tasks.md`
+   checkbox.
+3. Apply [doors.md](../doors.md). Build only the public surface the
+   issue names, at its smallest size: no new export, flag or config key
+   unless the issue names it. When the work needs a surface the issue
+   doesn't name, stop: post a marked comment on the issue with the
+   proposal, add `needs-human`, log
+   `{"event":"door","issue":N,"surface":"..."}` and push nothing for it.
+4. Make the smallest change that meets every acceptance line. Run the
+   checks AGENTS.md names that still exist in the tree. For npm checks,
+   run `npm ci` in the worktree or link `node_modules` from `CHECKOUT`,
+   and delete the link before removing the worktree.
+5. Commit and push: `git push origin HEAD:task/N`. Push at least every
    `STALE_HOURS / 2` hours while working, so the claim stays fresh.
-5. Mark the PR ready, then turn on auto-merge:
+6. Mark the PR ready, then turn on auto-merge:
 
 ```sh
 gh pr ready PR --repo REPO
 gh pr merge PR --repo REPO --squash --auto
 ```
 
-6. Request the lenses, as [Lenses](#lenses) says.
+7. Request the lenses, as [Lenses](#lenses) says.
 
 Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
 `kind` is `work`, `fix`, `base-merge` or `takeover`.
 
 ## Lenses
 
-Run the lens-review skill (`skill/lens-review/SKILL.md`) in a fresh
-context for each lens the PR needs: a new session or a subagent that has
-not seen this work. Never review your own PR. Pass `REPO`, the PR number
-and the lens name: `design` when the PR changes `design/` or
-`.kiro/specs/`, and `code` for any other file.
+Run each lens the PR needs as a subagent inside this session, with a
+fresh context that gets only the lens-review skill
+(`skill/lens-review/SKILL.md`), the lens's brief, the PR's diff, its
+issue and the spec. Pass `REPO`, the PR number and the lens name:
+`design` when the PR changes `design/` or `.kiro/specs/`, `code` for any
+other file, and `doors` for every PR. Start all the lenses for one push
+at once, as parallel subagents, and wait for every verdict before you
+sleep. Use a separate chat for a lens only when the harness has no
+subagents.
 
-The lens posts a COMMENT review. GitHub Actions turns it into the required
-`lens/<name>` status on that head. A new push needs new lens passes, since
+Never review your own work. Don't add lens checks to your own prompt as
+a self-check: the author would grade its own work.
+
+Post every comment, review and PR body through `gh` subcommands such as
+`gh pr comment`, `gh issue comment`, `gh pr review` and `gh pr create`
+with `--body` or `--body-file`. Kiro Crew's safety policy refuses
+`gh api ... -F body=@FILE`.
+
+Each lens posts a COMMENT review and the required `lens/<name>` status
+on the head it reviewed, linked to the review. A new push needs new lens passes, since
 statuses belong to one commit.
 
 Log each request and result, with the kind of push that caused it:
@@ -254,7 +277,11 @@ Check your PR at most every 10 minutes, with the state query.
 - **Merged.** The `Minimal` workflow closes the issue. Close it yourself
   if it is still open. Log `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
   Remove your worktree. Then pick again.
-- **A lens failed.** Read its review, fix each finding, push
+- **The doors lens failed.** It added `needs-human`. Stop working the
+  issue until a person answers. Keep the claim. Once a person removes
+  `needs-human`, follow their answer, push if it needs a change, and run
+  the doors lens again.
+- **Another lens failed.** Read its review, fix each finding, push
   (`kind: fix`) and request the lenses again. Count the failing reviews
   with your marker head on this PR. When the count reaches `ROUNDS`, add
   `needs-human` to the issue, post a marked comment that lists the open
@@ -289,7 +316,8 @@ could build on a broken tree. Before any other work:
 2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
 3. Otherwise claim the fix with a create-only ref
    `task/red-SHA7`, as in [Claim](#claim), and open a PR with that title.
-   Fix the failure, push, request the code lens and turn on auto-merge.
+   Fix the failure, push, request the lenses as [Lenses](#lenses) says
+   and turn on auto-merge.
 4. Log `{"event":"green-base","sha":"..."}` when you first see `BASE`
    green again.
 

@@ -1,0 +1,38 @@
+# Code lens
+
+Try to break the PR at `HEAD`. Assume it has a bug and look for it. Pass
+when you can't find a real one.
+
+- For each acceptance line, look for a concrete case where the head
+  doesn't meet it: an input, a state or a sequence of calls.
+- Look for behavior that breaks: a caller the change missed, an error
+  path that loses data, a branch that returns the wrong result, a
+  platform difference such as Windows paths or line endings.
+- Look for missing or weak tests that would let a bug through: a test
+  that passes on the old code, asserts too little or never reaches the
+  new branch.
+- Look for edge cases: empty, missing or duplicate input, limits,
+  ordering, retries and concurrent runs.
+- Check that the PR changes only what its task needs, and that files the
+  task deletes have no remaining importer, doc link or workflow step.
+
+Read the code the change touches, not only the diff. Run the checks the
+`Test Avoozl` workflow (`.github/workflows/test.yml`) runs, on this
+machine's OS. Write a throwaway test outside the checkout when it settles
+a doubt. For a PR that changes only docs or skills, check that every link
+resolves, every command and path it names exists or works as written,
+and every rule agrees with the files it describes.
+
+A real finding is one of these, each with evidence:
+
+1. An acceptance line the head doesn't meet, with the case that shows it.
+2. A bug you can reproduce, with `file:line` and a failing input or
+   command.
+3. A test gap that would let a bug land, with `file:line` and the test
+   that would fail on a broken change but passes here.
+
+Style, naming, wording and taste are never a finding. When the PR has
+earlier lens reviews, fail the head only on an earlier finding still
+present, a real finding in code changed since the newest reviewed head,
+or an acceptance line still unmet. List any other new finding under
+**Minor**.
