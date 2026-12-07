@@ -102,7 +102,8 @@ function syncOne(c: SyncContext, key: string): SyncRow | undefined {
   // them; squashed, it stops them. State is per epic, so the key's branches
   // and PRs on GitHub say which numbers are used.
   const prefix = `avoozl-sync/${key}/`,
-    branches = leaseRefs(hub, repo, prefix).map((r) => r.generation),
+    refs = leaseRefs(hub, repo, prefix),
+    branches = refs.map((r) => r.generation),
     seen = new Map<number, string | null>(),
     pulled = (n: number) => {
       if (!seen.has(n)) seen.set(n, hub.pullFrom(repo, branchOf(n), dest.base));
@@ -110,7 +111,10 @@ function syncOne(c: SyncContext, key: string): SyncRow | undefined {
     };
   let top = Math.max(0, rec?.n ?? 0, ...branches);
   while (pulled(top + 1)) top++;
-  const newest = top ? pulled(top) : null;
+  // A pushed branch with no PR yet is the sync too: its PR opens from it.
+  const newest = top
+    ? (pulled(top) ?? refs.find((r) => r.generation === top)?.sha ?? null)
+    : null;
   if (newest && !(rec?.n === top && rec.done)) {
     const shared: SyncRecord = { n: top, into, base, head: newest },
       r = underway(c, key, shared, newest, into);

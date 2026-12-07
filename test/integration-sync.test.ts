@@ -280,13 +280,58 @@ test("a person's squash of another epic's sync PR stops every epic until the bra
   assert.equal(f.merges[0][3], "avoozl-sync/sdk/2");
 });
 
-test("a sync number whose branch is left takes the next one", () => {
+test("a pushed sync branch whose PR create GitHub refused is every epic's one sync PR", () => {
+  const f = forge(),
+    a = journal(),
+    b = journal(),
+    api = f.hub.api.bind(f.hub);
+  let refuse = true;
+  f.hub.api = <T>(endpoint: string, method = "GET", body?: unknown): T => {
+    if (refuse && method === "POST")
+      throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
+    return api<T>(endpoint, method, body);
+  };
+  // Epic A pushes sync 1, and GitHub refuses its PR.
+  assert.equal(run(f, a).row.kind, "configuration");
+  assert.equal(f.hub.branches.get(branch), "sync-1");
+  refuse = false;
+  // Epic B opens the PR from A's branch instead of pushing sync 2.
+  let { row } = run(f, b);
+  assert.deepEqual([row.kind, row.head], ["checks", "sync-1"]);
+  assert.deepEqual(
+    f.opened.map((o) => o.head),
+    [branch],
+  );
+  assert.equal(f.merges.length, 1);
+  // A's next pass and B's find that one PR.
+  run(f, a);
+  run(f, b);
+  assert.equal(f.opened.length, 1);
+  f.sync().missing = [];
+  row = run(f, a).row;
+  assert.equal(row.kind, "landing");
+  assert.deepEqual(f.landed, ["merge sync-1"]);
+  f.hub.branches.set("develop", "merge-sync-1");
+  assert.equal(run(f, b).rows.length, 0);
+  assert.equal(f.opened.length, 1);
+});
+
+test("a sync branch left with no PR is the sync, and a read-only pass only names it", () => {
   const f = forge(),
     state = journal();
   f.hub.branches.set("avoozl-sync/sdk/3", "left");
+  assert.deepEqual(
+    run(f, state, rules(), { write: false }).row.kind,
+    "dispatch",
+  );
+  assert.equal(f.opened.length, 0);
   run(f, state);
-  assert.equal(f.merges[0][3], "avoozl-sync/sdk/4");
-  assert.equal(state.syncs?.sdk.n, 4);
+  assert.deepEqual(f.merges, []);
+  assert.deepEqual(
+    f.opened.map((o) => o.head),
+    ["avoozl-sync/sdk/3"],
+  );
+  assert.equal(state.syncs?.sdk.n, 3);
 });
 
 test("another epic's or a person's open sync PR is the integration's one sync PR", () => {

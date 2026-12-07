@@ -1999,8 +1999,11 @@ starts after it merges. The newest sync PR on `avoozl-sync/<key>/` belongs
 to the integration, whichever epic on the integration branch or person
 opened it. While it is open, every epic's pass waits for it and merges it
 instead of opening another. Once a person closes it, or squashes it, every
-epic's pass shows `paused` or `conflict` for it and starts no sync. A new
-sync takes the number after the newest `avoozl-sync/<key>/` branch or PR.
+epic's pass shows `paused` or `conflict` for it and starts no sync. A
+newest `avoozl-sync/<key>/<n>` branch that has no PR yet, such as one whose
+PR GitHub refused, is the sync too, and the next writing pass opens its PR.
+A new sync takes the number after the newest `avoozl-sync/<key>/` branch or
+PR.
 The `waits` row `sync/<key>` shows each step:
 
 | Phase | When |
