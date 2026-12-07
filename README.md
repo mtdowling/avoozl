@@ -37,6 +37,25 @@ graph LR
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `exp/minimal` requires CI on three systems and every `lens/*` status.
 
+## Stacked PRs
+
+A task whose only open blocker has a green, lens-passing PR may start on
+top of that PR, one level deep. Its PR is the upper PR of a stack.
+
+- Its base is the lower PR's `task/<n>` branch, so its diff holds only its
+  own change, and its body says `Stacked on #N`.
+- GitHub shows the two PRs in one native stack, linked with
+  `gh stack link`. When the lower PR merges, GitHub retargets the upper PR
+  to `exp/minimal`. When it doesn't, the session sets the base itself.
+- The upper PR gets auto-merge only after its base is `exp/minimal`: no
+  ruleset guards a `task/<n>` branch.
+- It is updated by merging the lower branch, or `exp/minimal` after the
+  retarget, into it. It is never rebased or force pushed.
+
+The work-loop skill's [Shallow stacks](skill/work-loop/SKILL.md#shallow-stacks)
+and [Native stacks](skill/work-loop/SKILL.md#native-stacks) sections have
+the full rules.
+
 ## Spec formats
 
 The spec-to-issues skill reads two formats. Both name each task with a
