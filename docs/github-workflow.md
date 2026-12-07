@@ -1187,6 +1187,131 @@ with one or two waiting tasks doesn't jump for `unblocks`.
 }
 ```
 
+### Cap the entries in a queue
+
+A queue's **Build concurrency**, the rule's `max_entries_to_build`, limits
+how many entries GitHub builds at once, and the runners may manage fewer
+at full speed. An entry past that waits unbuilt, yet its worker can't push
+to it without leaving the queue, and each failure ahead rebuilds it. So a
+pass lets a PR into a queue base only while the queue has room, and holds
+the rest where their workers can still push.
+
+```text
+core-dev queue: cap 1, #60 building
+  #61 and #62 are ready to land -> both rows are queue-full
+  #61: "Waiting for room in the core-dev merge queue: 1 of 1 entries,
+        cap measured from 4 builds, 1st in line."
+  #60 merges -> the next pass or gate run lets #61 in; #62 is 1st in line
+```
+
+The count is every PR in the base's merge queue, whoever added it, plus
+each PR into the base whose `merge-async` request is still `pending`, plus
+each open PR into the base with auto-merge on and `avoozl/gate` `success`
+on its head, since GitHub is about to add it. The open PR read already
+holds all of this, so the count costs no read.
+
+When a PR's row would be `landing` and the queue has no room for it, the
+row is `queue-full`, owned by the driver. It names the count, the cap,
+where the cap came from and the PR's place in line, and its text changes
+only when one of those does. A held PR gets no `merge-async` request, no
+`enqueuePullRequest`, no PR comment and no notice. Its project status is
+`In review`.
+
+- On a base that requires the gate, the pass still turns on auto-merge,
+  except for a PR that may jump. The gate posts `pending` on a held PR's
+  head, so GitHub doesn't add it. When room frees, the next gate run posts
+  `success` and GitHub adds the PR with no pass in between. The gate ranks
+  the held PRs of every epic it reads as one line.
+- On a base with no gate, a pass adds a PR only from a `landing` row, so a
+  `queue-full` row holds it.
+- With `landing: human`, the row is `queue-full` in place of
+  `human-merge`, owned by the owner, and the PR leaves the list of PRs
+  ready for the owner to merge. On a base with no gate nothing stops a
+  person's **Merge when ready**, and no pass tries to, so the hold is
+  advice.
+
+A held PR isn't in the queue, so its review, steering, repair and
+conflict rounds need no dequeue, and it keeps its place in line across new
+heads. The cap only gates entry. A PR in the queue stays when the count
+rises above the cap, and the gate treats a queued commit whose PR is
+`queue-full` on the head it entered with as landing, so the cap never
+fails a queued commit or rebuilds the groups behind it. Claims,
+assignments, dispatches and rounds go on while PRs wait.
+
+Each pass ranks the held PRs into a base and lets in as many as the cap
+minus the count, in this order.
+
+1. A PR that meets the [jump](#jump-a-pr-to-the-front-of-the-queue)
+   `base-red` test, even with `queueJump` `off`.
+2. A PR whose task has the `(**CI-SPEED**)` tag.
+3. The PR with more unlanded tasks waiting on its task, counting every
+   waiting task, not only `queueJumpUnblocks` or more.
+4. The PR whose attempt first had a row that would land earliest.
+5. The lowest PR number.
+
+A PR let in gets the row it would have had and enters as
+[Add a PR to the queue](#add-a-pr-to-the-queue) says, or by a jump where
+jumps allow one. While the base is red, every group fails anyway, so one
+`base-red` PR enters a full queue as one entry over the cap. The attempt
+records it, and no second PR enters over the cap until it leaves the
+queue. A stack takes one place in line from its first PR and enters whole
+or not at all. While it is first and doesn't fit, no PR behind it enters,
+so the queue drains until it fits or is empty. A
+[set](#land-a-set) takes one place in line, ranked by the tasks waiting on
+any of its tasks.
+
+Set the cap on each destination. `queueCap` is `auto`, `off` or a positive
+integer, and defaults to `auto`. A number is the cap. `off` holds no PR.
+`auto` measures the cap from slow queue builds.
+
+- When a PR has waited in the queue for 30 minutes plus one sweep, a
+  writing pass [diagnoses](#recover-a-stalled-epic) its queued commit. The
+  first diagnosis with `minutes` records a sample on the epic's state:
+  the entries with a queued commit in that queue read, the cap in force,
+  and the runner wait and execution minutes of the slowest check. The
+  state keeps the newest 10 samples per base. Sampling adds no read.
+- A sample's capacity is its building entries times execution divided by
+  execution plus runner wait. Two entries that waited as long as they ran
+  give 1. When runner wait was under a tenth of the time, the runners kept
+  up, and the capacity is one more than the larger of its building entries
+  and the cap then in force, up to `max_entries_to_build`, so the cap
+  climbs one step at a time.
+- With at least 3 samples from the last 24 hours, the cap is the median
+  of their capacities rounded up. It is no lower than the rule's
+  `min_entries_to_merge` or 1 and no higher than its
+  `max_entries_to_build`, and when the floor exceeds the ceiling, the
+  ceiling wins.
+- With fewer, the cap is the lowest cap another epic state in the same
+  run measured from 3 or more samples, or `max_entries_to_build` when none
+  did. The row's cap source says which.
+
+A queue whose builds finish within 30 minutes plus a sweep gets no
+samples, since its runners keep up, and its cap falls back as above. Each
+sample measures the whole base, so epics that share a base reach about the
+same cap, and a cap that fell recovers within a day once builds stop
+waiting on runners. A person who wants a
+held PR in now sets `queueCap` to `off` or a larger number.
+
+```json
+{
+  "repositories": {
+    "core": {
+      "repository": "example/core",
+      "base": "core-dev",
+      "checks": [
+        "test"
+      ],
+      "queueCap": 2
+    }
+  }
+}
+```
+
+A base with no `merge_queue` rule has no cap, whatever `queueCap` says.
+There, [base updates](#update-a-pr-behind-its-base) keep at most one PR
+per base in its final CI run, and turning on auto-merge starts no run, so
+holding a PR would only delay it.
+
 ### Take a PR out of the queue
 
 GitHub refuses a push to a queued PR's branch with `GH006`, "Branches that
@@ -2127,7 +2252,10 @@ issue as blockers appear or clear.
 - For `checks`, inspect CI on the named head. For `base-update`, check
   that GitHub accepted the update the row names. `queued` names the PR
   ahead in line and needs nothing. `merge-queue` names the PR's position
-  and entry state in GitHub's merge queue. A pass alerts after 30
+  and entry state in GitHub's merge queue. `queue-full` names the count,
+  the cap, its source and the PR's place while it waits for
+  [room in the queue](#cap-the-entries-in-a-queue), and needs nothing;
+  it raises no notice. A pass alerts after 30
   minutes plus one sweep in the same phase or continuously observed across
   checks, base updates, repairs and landing on a PR. A new head keeps that elapsed time. An
   observed human gate or explicit pause ends the continuous wait.

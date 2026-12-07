@@ -167,6 +167,12 @@ These rules hold for the driver, workers and reviewers.
 
   Larger or extra runners and paid minutes cost money. Name the option
   and its cost, and never turn it on yourself.
+- A `queue-full` row needs no action. Its PR waits for room under the
+  [queue cap](../../docs/github-workflow.md#cap-the-entries-in-a-queue),
+  and the pass lets it in when room frees. Workers keep building, testing
+  locally, answering reviews and claiming the next task while their PRs
+  wait, so keep dispatching as usual. A `queue-full` row alone never
+  starts the queue rule above, which still applies to the Actions queue.
 
 ## Watch PRs and issues
 
@@ -434,6 +440,9 @@ including event wakes and status retries. Resume with the same cursors.
 - A pass that stacks tasks needs the `gh stack` extension. When
   `avoozl setup` notes it missing, install it with
   `gh extension install github/gh-stack`.
+- When your PR's row is `queue-full`, it waits for room in the merge
+  queue and needs no action. Keep building, testing locally and answering
+  reviews; a push doesn't cost the PR its place in line.
 - On a Mac, run the Linux and Windows tests in a local VM for fast
   feedback instead of waiting on CI for each change. Use UTM for Windows
   and a Linux VM or container for Linux. CI still decides the merge.
