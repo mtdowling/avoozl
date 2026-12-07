@@ -1010,8 +1010,11 @@ were building at once, with ruleset 28870237 set to `ALLGREEN`,
 `max_entries_to_build` 2, `max_entries_to_merge` 5 and `REBASE`. Queue
 runs created at 19:56 hadn't finished an hour later, and each failed
 entry restarted the runs behind it. Five queue runs is more than the
-build limit of 2. MQ23's proof checks whether a run on a queue ref that
-GitHub rebuilt keeps running, which the slow-check diagnosis reports as
+build limit of 2 because GitHub doesn't cancel a run on a queue ref it
+rebuilt. MQ23's proof on 2026-12-07 showed it with a build limit of 2:
+when the first entry failed, the second entry's run on its old ref kept
+running to `success` beside its rebuilt run, so 3 queue runs were in
+progress at once. The slow-check diagnosis reports such a run as
 `rebuilt`.
 
 The cap keeps the queue at the number of entries the runners can build
