@@ -195,6 +195,69 @@ test("a sync merges with a merge commit at its pushed head over any destination 
   }
 });
 
+test("a second epic on the integration syncs past another epic's merged or closed sync PR", () => {
+  for (const left of [
+    { open: false, merged: now, commit: "merge-other", contained: true },
+    { open: false },
+  ]) {
+    const f = forge(),
+      state = journal();
+    // Another epic's sync 1 landed or closed, and its branch was deleted.
+    f.hub.pulls.set(
+      branch,
+      pull("sync", { number: 39, branch, head: "old-sync", ...left }),
+    );
+    let { row } = run(f, state);
+    assert.equal(row.kind, "checks");
+    assert.equal(f.merges[0][3], "avoozl-sync/sdk/2");
+    assert.equal(f.opened[0].head, "avoozl-sync/sdk/2");
+    f.hub.pulls.get("avoozl-sync/sdk/2")!.missing = [];
+    row = run(f, state).row;
+    assert.equal(row.kind, "landing");
+    assert.deepEqual(f.landed, ["merge sync-1"]);
+  }
+});
+
+test("a sync number whose branch is left takes the next one", () => {
+  const f = forge(),
+    state = journal();
+  f.hub.branches.set("avoozl-sync/sdk/3", "left");
+  run(f, state);
+  assert.equal(f.merges[0][3], "avoozl-sync/sdk/4");
+  assert.equal(state.syncs?.sdk.n, 4);
+});
+
+test("another epic's or a person's open sync PR is the integration's one sync PR", () => {
+  const f = forge(),
+    state = journal(),
+    open = pull("sync", {
+      number: 38,
+      url: `https://github.com/${slug}/pull/38`,
+      branch,
+      head: "their-sync",
+      missing: ["test"],
+    });
+  f.hub.pulls.set(branch, open);
+  f.hub.open = [
+    {
+      number: 38,
+      url: open.url,
+      repo: slug,
+      branch,
+      head: "their-sync",
+      author: "carol",
+    },
+  ];
+  let { row } = run(f, state);
+  assert.deepEqual([row.kind, row.head], ["checks", "their-sync"]);
+  assert.deepEqual([f.merges, f.opened], [[], []]);
+  open.missing = [];
+  row = run(f, state).row;
+  assert.equal(row.kind, "landing");
+  assert.deepEqual(f.landed, ["merge their-sync"]);
+  assert.deepEqual(f.merges, []);
+});
+
 test("a conflicting merge pushes nothing and holds conflict until a head moves", () => {
   const f = forge(),
     state = journal();
@@ -300,6 +363,17 @@ test("the pass queues the sync behind a landing task PR or one rerunning on the 
     missing: ["test"],
   });
   hub.pulls.set(branch, sync);
+  // Open before the first pass, as another epic or a person left it.
+  hub.open = [
+    {
+      number: 40,
+      url: sync.url,
+      repo: slug,
+      branch,
+      head: "sync-1",
+      author: "carol",
+    },
+  ];
   const syncRow = () => {
     const r = runPass(c, true);
     return {
@@ -467,8 +541,11 @@ test("a moved sync head and a refused merge or PR give no merge", () => {
     ],
   );
   const g = forge();
-  g.hub.api = () => {
-    throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
+  const api = g.hub.api.bind(g.hub);
+  g.hub.api = <T>(endpoint: string, method = "GET", body?: unknown): T => {
+    if (method === "POST")
+      throw new GitHubHttpError(422, "Validation Failed (HTTP 422)");
+    return api<T>(endpoint, method, body);
   };
   assert.equal(run(g, journal()).row.kind, "configuration");
 });

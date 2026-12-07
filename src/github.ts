@@ -430,6 +430,16 @@ export class GitHub extends GitHubApi {
       rmSync(dir, { recursive: true, force: true });
     }
   }
+  /** SI4.1: whether any PR, open, closed or merged, came from `branch`. */
+  pulledFrom(repo: string, branch: string) {
+    return this.list<Pull>(
+      `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}`,
+    ).some(
+      (p) =>
+        p.head.ref === branch &&
+        p.head.repo?.full_name.toLowerCase() === repo.toLowerCase(),
+    );
+  }
   compare(repo: string, ancestor: string, tip: string) {
     if (ancestor === tip) return true;
     const local = this.clone;

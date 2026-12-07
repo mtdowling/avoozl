@@ -643,6 +643,10 @@ export class Forge extends GitHub {
       ? null
       : p;
   }
+  /** A PR in any state came from branch `b`. */
+  override pulledFrom(_repo: string, b: string) {
+    return this.pulls.has(b);
+  }
   override rebuilds(_d: Destination, b: string) {
     return [...this.pulls.entries()]
       .filter(

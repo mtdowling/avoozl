@@ -1995,7 +1995,12 @@ receipts stay valid and the final PR carries only the epic's own changes.
 No pass rebases, squashes or force pushes the integration branch.
 
 An open sync PR keeps its head while the final base moves. The next sync
-starts after it merges. The `waits` row `sync/<key>` shows each step:
+starts after it merges. An integration has one open sync PR at a time, so
+when another epic on the same integration branch, or a person, already has
+one open from `avoozl-sync/<key>/<n>`, the pass waits for and merges that
+PR instead of opening another. A new sync takes the first number past every
+existing `avoozl-sync/<key>/` branch that no PR, open, closed or merged, has
+come from. The `waits` row `sync/<key>` shows each step:
 
 | Phase | When |
 | --- | --- |
