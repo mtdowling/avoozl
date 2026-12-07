@@ -160,58 +160,43 @@ test("MT9.3: a set merged after its body dropped p-name gives receipts to the ta
   assert.equal(t["p-name"].attempt!.assignment.branch, branch("p-name"));
 });
 
-test("MT9.3: a set whose branch was deleted after its merge recovers every member's landing", () => {
-  const { c, hub, pr, tasks } = claimed();
+/**
+ * GitHub merges the set's PR, whose body lists `listed`, and deletes its
+ * branch. With `forget`, the stored state of every task is gone too, as for
+ * a pass that never saw the set. Returns the next pass.
+ */
+function deleted(forget: boolean, listed = ids) {
+  const set = claimed();
+  const { c, hub, pr } = set;
+  pr.body = body(listed);
   pr.missing = [];
   hub.merge(c.policy.repositories.sdk, pr);
   pr.merged = atMinute(2);
   hub.branches.delete(branch("p-read"));
-  const r = runPass({ ...c, now: atMinute(3) }, true);
-  for (const id of ids) {
-    assert.equal(
-      row(r, id).phase.kind,
-      "done",
-      `${id}: ${row(r, id).phase.next}`,
-    );
-    assert.equal(tasks()[id].finished!.commit, "landed-head-p-read", id);
+  if (forget) {
+    const snap = c.ledger.read(),
+      next = structuredClone(snap.state);
+    next.tasks = {};
+    c.ledger.save(snap, next);
   }
-});
-
-/** Drops every task's stored state, as a pass that never saw the set. */
-function forget(c: Context) {
-  const snap = c.ledger.read(),
-    next = structuredClone(snap.state);
-  next.tasks = {};
-  c.ledger.save(snap, next);
+  return { ...set, r: runPass({ ...c, now: atMinute(3) }, true) };
 }
 
-test("MT9.3: a set whose stored attempts are gone recovers every member's landing from the branch its claim records, after that branch is deleted", () => {
-  const { c, hub, pr, tasks } = claimed();
-  pr.missing = [];
-  hub.merge(c.policy.repositories.sdk, pr);
-  pr.merged = atMinute(2);
-  hub.branches.delete(branch("p-read"));
-  forget(c);
-  const r = runPass({ ...c, now: atMinute(3) }, true);
-  for (const id of ids) {
-    assert.equal(
-      row(r, id).phase.kind,
-      "done",
-      `${id}: ${row(r, id).phase.next}`,
-    );
-    assert.equal(tasks()[id].finished!.commit, "landed-head-p-read", id);
-  }
-});
+for (const forget of [false, true])
+  test(`MT9.3: a set whose branch was deleted after its merge recovers every member's landing${forget ? " from the branch its claim records, with no stored attempts" : ""}`, () => {
+    const { r, tasks } = deleted(forget);
+    for (const id of ids) {
+      assert.equal(
+        row(r, id).phase.kind,
+        "done",
+        `${id}: ${row(r, id).phase.next}`,
+      );
+      assert.equal(tasks()[id].finished!.commit, "landed-head-p-read", id);
+    }
+  });
 
 test("MT9.3: a recovery leaves out a member the merged body doesn't list", () => {
-  const { c, hub, pr } = claimed();
-  pr.body = body(["p-read", "p-report"]);
-  pr.missing = [];
-  hub.merge(c.policy.repositories.sdk, pr);
-  pr.merged = atMinute(2);
-  hub.branches.delete(branch("p-read"));
-  forget(c);
-  const r = runPass({ ...c, now: atMinute(3) }, true);
+  const { c, r } = deleted(true, ["p-read", "p-report"]);
   const t = c.ledger.read().state.tasks;
   for (const id of ["p-read", "p-report"])
     assert.equal(row(r, id).phase.kind, "done", id);
@@ -421,8 +406,8 @@ function counted(tasksPerPull: number) {
   hub.list = <T>(endpoint: string) => (
     calls.push(`list ${endpoint}`), list<T>(endpoint)
   );
-  const merges: string[] = [];
-  hub.merge = (_d, p) => void merges.push(p.id);
+  const merges: number[] = [];
+  hub.merge = (_d, p) => void merges.push(p.number);
   /** A pass at minute `n`, and the calls it made. */
   const pass = (n: number, over: Partial<PullFact>) => {
     Object.assign(pr, over);
