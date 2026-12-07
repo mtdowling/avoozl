@@ -872,7 +872,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     return !queued || !!mine?.accepted;
   }
   // MQ11.1: the unlanded tasks that wait on each task.
-  const waiting = (id: string) =>
+  const waiting = (id: string | string[]) =>
     waitingOn(plan.tasks, id, (x) => !done.has(x) && !state.tasks[x]?.finished);
   // MQ12.2: the PRs that could jump on this pass, by queue base, settled
   // after every row is read. MQ15.1: the landing-ready PRs into each base.
@@ -940,7 +940,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       landsAt: Destination | undefined;
     // DR1.2, DR1.3: an unselected task still holds and stops, but this pass
     // claims, dispatches, repairs, reviews, updates and lands none of it.
-    const chosen = !c.only || c.only.includes(t.id),
+    // MT9.8: `--only` or `--land` naming any task of a claimed set selects,
+    // or lets land, the whole set.
+    const group = lead
+        ? inSet
+        : [t.id, ...(rec.members ?? []).filter((id) => leadOf(id) === t.id)],
+      chosen = !c.only || group.some((id) => c.only!.includes(id)),
+      landsSet = c.land === "*" || (!!c.land && group.includes(c.land)),
       skip = `Select ${t.id} with --only to advance it.`;
     const chain = authority(t.spec),
       approved = chain.every((n) => !!c.approvals[n]),
@@ -1196,7 +1202,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // BU7, MQ6.1: whether this pass may take attempt `at`'s PR off landing.
     function lets(at: Attempt) {
       return at.host === "adopted"
-        ? !c.session || c.land === t.id || c.land === "*"
+        ? !c.session || landsSet
         : owns(c, at) || (at.host === "remote" && !!c.worker);
     }
     // MQ6.1, MQ6.3: a pass that controls the attempt takes the observed PR
@@ -2536,6 +2542,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           !existingHead &&
           !spent &&
           old!.same &&
+          // MT9.3: a member lands only when the merged body lists it.
+          (!old!.lead ||
+            listedTasks(merged.body, [old!.lead, t.id]).includes(t.id)) &&
           after(merged) &&
           signed(merged)
             ? landing(hub, dest, old!.start!, merged, policy.runner)
@@ -2551,6 +2560,31 @@ function advance(c: Context, write: boolean, report: Report): Report {
             "Recovered the verified landing from the claim's merged PR.",
             proof.head,
             proof.merged!,
+          );
+          continue;
+        }
+        // MT9.3, §D5: a member its set's merged body left out is released
+        // `dropped`, and its next claim takes its own branch.
+        if (
+          old?.lead &&
+          merged?.merged &&
+          !existingHead &&
+          !listedTasks(merged.body, [old.lead, t.id]).includes(t.id)
+        ) {
+          if (canWrite) {
+            authorized();
+            letGo(rec, old, "dropped");
+            flush();
+            report.actions.push(
+              `Dropped ${t.id}, which ${merged.url} left out of ${old.lead}'s set`,
+            );
+          }
+          row(
+            "ready",
+            driver,
+            canWrite
+              ? `Claim ${t.id} on its own branch: ${merged.url} left it out of ${old.lead}'s set.`
+              : `Release ${t.id} dropped on a writing pass: ${merged.url} left it out of ${old.lead}'s set.`,
           );
           continue;
         }
@@ -2810,9 +2844,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         owns(c, attempt) || (attempt.host === "remote" && !!c.worker);
       // An adopted PR with no session lands from the runner or a session
       // allowed to land the task, after the same verification.
-      const lands = adopted
-        ? !c.session || c.land === t.id || c.land === "*"
-        : controlsAttempt;
+      const lands = adopted ? !c.session || landsSet : controlsAttempt;
       const a = attempt.assignment,
         repository = dest.repository,
         // SK3.3, SK3.5: a stacked PR targets the top PR's branch.
@@ -3591,10 +3623,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             chosen &&
             dest.landing !== "human" &&
             !(adopted && !lands) &&
-            !(
-              at.host === "local" &&
-              !(owns(c, at) && (c.land === t.id || c.land === "*"))
-            ),
+            !(at.host === "local" && !(owns(c, at) && landsSet)),
           armable = () =>
             canWrite && lands && landable && covered(hub, dest, rules);
         // IS6.7: a PR that closes its spec issue doesn't land.
@@ -3717,8 +3746,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   .some((f) => f.startsWith(".github/workflows/")))
                 ? { check, baseHead: base }
                 : undefined,
-            ciSpeed = isCiSpeed(t.title),
-            wait = waiting(t.id),
+            // MT9.6, §D6: a set's tag and waiting tasks are those of any of
+            // its tasks, leaving out its own.
+            set = [t.id, ...landsWith],
+            ciSpeed = set.some((id) => isCiSpeed(byId.get(id)!.title)),
+            wait = waiting(set),
             threshold = dest.queueJumpUnblocks ?? defaultQueueJumpUnblocks;
           // §D7: a PR with no reason needs no read of the queue's entries.
           if (!red && !ciSpeed && wait < threshold) return;
@@ -4419,7 +4451,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // it, and GitHub checks the PRs below at merge time.
         // SK5.1: where the base requires the gate, it lands with the PR below
         // once that PR's row is `landing` and GitHub shows it in the stack.
-        const under = stacked ? stackReady.get(a.stack!.task) : undefined;
+        // MT9.7: a PR stacked on a set's PR lands with the set's lead.
+        const below = stacked
+            ? (leadOf(a.stack!.task) ?? a.stack!.task)
+            : undefined,
+          under = below ? stackReady.get(below) : undefined;
         if (
           stacked &&
           !(under && pull.stack && hub.gateRule(repository, dest.base))
@@ -4787,7 +4823,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             continue;
           }
           stackReady.set(t.id, {
-            ...(under ? { below: a.stack!.task } : {}),
+            ...(under ? { below } : {}),
             heads,
             sent: !!sent,
             may: () =>
