@@ -721,9 +721,8 @@ export class Forge extends GitHub {
   }
 }
 
-export function setup(spec: SpecFolder = folder) {
-  const hub = new Forge(),
-    plan = compile(spec.name, [spec]),
+export function setup(spec: SpecFolder = folder, hub: Forge = new Forge()) {
+  const plan = compile(spec.name, [spec]),
     approval = {
       sha: "approved",
       actor: "owner",

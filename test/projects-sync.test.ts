@@ -2,37 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { compile } from "../src/plan.ts";
 import { policy } from "../src/policy.ts";
-import { runPass, type Context } from "../src/pass.ts";
 import {
   boardsFor,
   keepItems,
   taskStatus,
   type Wanted,
 } from "../src/projects-sync.ts";
-import { Ledger } from "../src/state.ts";
+import { atMinute, branch, settings, slug } from "./epic-fixtures.ts";
 import {
-  Forge,
-  atMinute,
-  branch,
-  pull,
-  settings,
-  setup,
-  slug,
-} from "./epic-fixtures.ts";
-
-import { Boards, EPIC, SHARED, fields, fixture } from "./projects-fixtures.ts";
-const spec = `https://github.com/${slug}/issues/1`,
-  pr11 = `https://github.com/${slug}/pull/11`;
-const open = (over = {}) =>
-  pull("design", { missing: ["test"], url: pr11, ...over });
-const landed = () =>
-  open({
-    merged: atMinute(0),
-    contained: true,
-    commit: "m",
-    open: false,
-    missing: [],
-  });
+  Boards,
+  EPIC,
+  SHARED,
+  fields,
+  fixture,
+  landed,
+  open,
+  pr11,
+  spec,
+} from "./projects-fixtures.ts";
 
 test("a task row's Status follows its row kind", () => {
   const cases: [string, string | undefined][] = [

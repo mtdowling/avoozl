@@ -3,6 +3,7 @@ import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import type { PullFact } from "../src/github.ts";
 import {
+  type Forge,
   atMinute,
   branch,
   pull,
@@ -44,8 +45,8 @@ export const row = (r: ReturnType<typeof runPass>, task: string) =>
   r.rows.find((x) => x.task === task)!;
 
 /** A remote worker that records each call, and the set's PR #21. */
-export function claimed(lines = parser, p = rules()) {
-  const { c, hub } = setup(spec(lines));
+export function claimed(lines = parser, p = rules(), forge?: Forge) {
+  const { c, hub } = setup(spec(lines), forge);
   c.policy = p;
   delete c.session;
   const calls: string[] = [],

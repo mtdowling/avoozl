@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { runPass, type Context } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { Ledger } from "../src/state.ts";
-import { Forge, settings, setup, slug } from "./epic-fixtures.ts";
+import {
+  Forge,
+  atMinute,
+  pull,
+  settings,
+  setup,
+  slug,
+} from "./epic-fixtures.ts";
 
 export const SHARED = "https://github.com/users/alice/projects/4",
   EPIC = "https://github.com/orgs/acme-labs/projects/12";
@@ -226,14 +233,16 @@ export class Boards extends Forge {
         string,
         Input,
       ][],
-      first = inputs[0][1],
-      b = first.projectId
-        ? this.byId(first.projectId)
-        : [...this.boards.values()].find((b) =>
+      // A draft update names no project, so another input of the request,
+      // or the draft itself, names its board.
+      project = inputs.find(([, m]) => m.projectId)?.[1].projectId,
+      b = project
+        ? this.byId(project)
+        : ([...this.boards.values()].find((b) =>
             [...b.items.values()].some(
-              (i) => i.draft?.id === first.draftIssueId,
+              (i) => i.draft?.id === inputs[0][1].draftIssueId,
             ),
-          )!;
+          ) ?? this.of(EPIC));
     this.calls.push({
       kind: [...new Set(inputs.map(([k]) => SHORT[names.get(k)!]))]
         .sort()
@@ -366,6 +375,21 @@ export class Boards extends Forge {
     };
   }
 }
+export const spec = `https://github.com/${slug}/issues/1`,
+  pr11 = `https://github.com/${slug}/pull/11`;
+/** design's PR #11, open with its checks running. */
+export const open = (over = {}) =>
+  pull("design", { missing: ["test"], url: pr11, ...over });
+/** design's PR #11, merged and verified. */
+export const landed = (id = "design", over = {}) =>
+  pull(id, {
+    url: pr11,
+    merged: atMinute(0),
+    contained: true,
+    commit: "m",
+    open: false,
+    ...over,
+  });
 /** The fixture epic on a tracker that syncs to the shared board. */
 export function fixture(epics: Record<string, string> = {}) {
   const { c } = setup(),
