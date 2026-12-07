@@ -278,3 +278,63 @@ test("UL1.3, §D3: on a queue base a stacked PR waiting for a stack rebase keeps
     );
   }
 });
+
+test("UL2.1, UL2.2, UL2.4: the gate posts queued naming the PR it updates on each PR it passes over, and keeps base-update on that PR", () => {
+  const { c, hub } = behindLine(),
+    base = gate(c),
+    epics = pair(base, (b) => void (b.rank.waiting = 4))("ba");
+  const run = () => new Evaluation({ ...base, epics });
+  const first = run(),
+    out = first.runAll();
+  assert.deepEqual(
+    first.branchUpdates().map((u) => u.number),
+    [12],
+  );
+  const by = (n: number) => out.find((v) => v.pr === n)!;
+  assert.equal(by(11).state, "pending");
+  assert.equal(by(11).reason, "queued: Waiting for #12 to land or drop out.");
+  assert.equal(
+    by(12).reason,
+    `base-update: Waiting for the branch updater on ${url(12)}.`,
+  );
+  assert.ok(by(11).posted && by(12).posted);
+  assert.deepEqual(
+    hub.posts.filter((p) => p.startsWith("head-design ")),
+    [
+      "head-design pending queued: Waiting for #12 to land or drop out. [pass: unseen]",
+    ],
+  );
+  // The text depends only on the holder, so a still line posts nothing new.
+  const posts = hub.posts.length;
+  run().runAll();
+  assert.equal(hub.posts.length, posts);
+});
+
+test("UL2.1: while an up-to-date PR holds the line, each behind PR's status names it", () => {
+  const { c } = behindLine(),
+    base = gate(c),
+    epics = pair(base, (b) => void (b.state = "hold"))();
+  const run = new Evaluation({ ...base, epics });
+  assert.deepEqual(run.branchUpdates(), []);
+  assert.equal(
+    run.verdict(11)!.reason,
+    "queued: Waiting for #12 to land or drop out.",
+  );
+});
+
+test("UL2.3: in workflow mode a passed-over PR's row stays base-update in status --json", () => {
+  const { c } = behindLine(),
+    base = gate(c),
+    epics = pair(base, (b) => void (b.rank.waiting = 4))();
+  assert.equal(
+    new Evaluation({ ...base, epics }).verdict(11)!.reason,
+    "queued: Waiting for #12 to land or drop out.",
+  );
+  // `avoozl status --json` prints this read-only pass's report.
+  const design = row(runPass(c, false), "design");
+  assert.equal(design.phase.kind, "base-update");
+  assert.equal(
+    design.phase.next,
+    `Waiting for the branch updater on ${url(11)}.`,
+  );
+});

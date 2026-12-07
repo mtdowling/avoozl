@@ -1,6 +1,10 @@
 import { branchTemplate, specBranch, taskBranch } from "./adopt.ts";
 import { progressPrefix } from "./progress.ts";
-import { nextBranchUpdates, type UpdateCandidate } from "./branch-updates.ts";
+import {
+  branchLines,
+  type BranchLine,
+  type UpdateCandidate,
+} from "./branch-updates.ts";
 import { receipts, type ThreadComment } from "./commands.ts";
 import type { GitHub, QueuedCommit } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
@@ -315,6 +319,11 @@ export class Evaluation {
     const steer = this.steering(found.epic, found.row, v);
     if (steer) return say(...steer);
     const row = found.row;
+    // UL2.1-UL2.3: the pass's row stays `base-update`; only the status
+    // names the PR the workflow updates or that holds the line.
+    const queued =
+      row.phase.kind === "base-update" && this.passedOver(epics, v);
+    if (queued) return say("pending", queued);
     return (
       this.hold(v, epics, row.phase.kind, row.phase.next, row.line, pull) ??
       say(...fromRow(row))
@@ -634,14 +643,26 @@ export class Evaluation {
       };
     return { ...pr, reason: `${at}: ${pr.reason}` };
   }
+  /** UL2.4: each base's line, picked once a run, before any verdict posts. */
+  private lines?: BranchLine[];
+  private linesOf(epics: Epic[]) {
+    return (this.lines ??= branchLines(
+      epics.flatMap((e) => e.updates ?? []),
+      this.dest,
+    ));
+  }
+  /** UL2.1: a behind candidate the workflow passes over names the holder. */
+  private passedOver(epics: Epic[], v: Verdict) {
+    const line = this.linesOf(epics).find((l) =>
+      l.passed.some((c) => c.number === v.pr && c.head === v.head),
+    );
+    return line && `queued: Waiting for #${line.holder} to land or drop out.`;
+  }
   branchUpdates() {
     if (!this.openPulls().length) return [];
     const epics = this.epics();
     if (epics instanceof Error) throw epics;
-    return nextBranchUpdates(
-      epics.flatMap((e) => e.updates ?? []),
-      this.dest,
-    );
+    return this.linesOf(epics).flatMap((l) => (l.update ? [l.update] : []));
   }
   /** Evaluates and posts each PR once, in order. */
   run(numbers: number[]) {
