@@ -14,6 +14,11 @@
 // PRs, jumps PRs to the front in each way the spec asks about, including
 // from a workflow's GITHUB_TOKEN, then lets the queue land them.
 //
+// With --cap it proves MQ23.1 instead: a build limit of 1, an auto-merge
+// held by a pending required status, what an unbuilt entry reads and how
+// many entries build at once; then a build limit of 2 with a failing check
+// on the first entry, to see whether the run behind it keeps running.
+//
 // With --dry-run it prints what it would do and calls nothing. It never
 // deletes a repository.
 //
@@ -61,6 +66,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: test ! -e FAIL
+`;
+// MQ23.1's CI: a queued commit builds for two minutes, so the build counts
+// show, and the queued commit that squashes a PR named "Add fails" fails
+// after 60 seconds, while the run on the group behind it is under way.
+const CAP_CI = `name: CI
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - if: github.event_name == 'merge_group'
+        run: |
+          git diff --name-only HEAD~1 HEAD
+          if git diff --name-only HEAD~1 HEAD | grep -q '^fails-'; then sleep 60; exit 1; fi
+          sleep 120
 `;
 // Avoozl's hop: no secret, no permission and one skipped job.
 const HOP = `name: Hop
@@ -172,9 +200,10 @@ export function callerTitle(title: string) {
 
 /**
  * The proof's ruleset on the base, with or without strict status checks.
- * `timeout` is how long a queued commit waits for its required checks.
+ * `timeout` is how long a queued commit waits for its required checks, and
+ * `build` is the rule's `max_entries_to_build`.
  */
-export const rules = (strict: boolean, timeout = 10) => ({
+export const rules = (strict: boolean, timeout = 10, build = 5) => ({
   name: RULESET,
   target: "branch",
   enforcement: "active",
@@ -185,7 +214,7 @@ export const rules = (strict: boolean, timeout = 10) => ({
       parameters: {
         merge_method: "SQUASH",
         grouping_strategy: "ALLGREEN",
-        max_entries_to_build: 5,
+        max_entries_to_build: build,
         max_entries_to_merge: 5,
         min_entries_to_merge: 1,
         min_entries_to_merge_wait_minutes: 0,
@@ -224,41 +253,60 @@ export const JUMP_TAGS = ["first", "second", "third", "jump", "wrong", "token"];
  * the queue while it jumps.
  */
 const HOLD = 60;
+/**
+ * The PRs `--cap` opens: one held by its status, two behind it, then a
+ * failing first entry and two behind it.
+ */
+export const CAP_TAGS = ["held", "second", "third", "fails", "next", "last"];
+/** Which proof a run makes: MQ9.1, MQ17.1 or MQ23.1. */
+export type Mode = "queue" | "jump" | "cap";
+const TAGS_OF = { queue: TAGS, jump: JUMP_TAGS, cap: CAP_TAGS };
 /** What a run would do, offline: no GitHub call and no Git command. */
-export function plan(name: string, jump = false) {
+export function plan(name: string, mode: Mode = "queue") {
   const repo = `${ORG}/${name}`;
-  const steps = jump
-    ? [
-        `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD))}`,
-        `5. enqueuePullRequest #first and #second, auto-merge on #third; hold ${REQUIRED} on their queued commits.`,
-        "6. enqueuePullRequest with jump on #jump; read where it lands and which entries rebuild.",
-        "7. enqueuePullRequest with jump on queued #second.",
-        "8. dequeuePullRequest #third, read its auto-merge, then enqueuePullRequest with jump; time its new position.",
-        "9. enqueuePullRequest with jump on #wrong with an expectedHeadOid that isn't its head.",
-        "10. Dispatch jump.yml: viewerPermission and a jump on #token from the workflow's GITHUB_TOKEN.",
-        `11. Pass ${REQUIRED} on each queued commit until the queue lands.`,
-      ]
-    : [
-        `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false))}`,
-        `5. merge-async on #queue; hold and release ${REQUIRED} on its queued commit.`,
-        "6. enablePullRequestAutoMerge (mergeMethod MERGE) on #auto with its status pending.",
-        "7. merge-async on #fail, whose CI fails.",
-        "8. enqueuePullRequest #push, then push to it; enqueuePullRequest #dequeue, then dequeuePullRequest.",
-        "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
-        "10. Turn on strict status checks; merge-async on behind #strict.",
-        "11. Read merge_group runs and their workflow_run callers.",
-      ];
+  const jump = mode === "jump";
+  const steps =
+    mode === "cap"
+      ? [
+          `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD, 1))}`,
+          `5. ${REQUIRED} pending on #held's head, then enablePullRequestAutoMerge; time how long after ${REQUIRED} passes GitHub adds it.`,
+          "6. enqueuePullRequest #second and #third; read the open PR read's mergeQueueEntry for each.",
+          "7. Count the entries with a headCommit and the merge_group runs in progress; land the three.",
+          `8. PUT the ruleset with max_entries_to_build 2; enqueuePullRequest #fails, #next and #last; pass ${REQUIRED} on each queued commit.`,
+          "9. #fails's CI fails; follow #next's first merge_group run after GitHub rebuilds #next; land the rest.",
+        ]
+      : jump
+        ? [
+            `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false, HOLD))}`,
+            `5. enqueuePullRequest #first and #second, auto-merge on #third; hold ${REQUIRED} on their queued commits.`,
+            "6. enqueuePullRequest with jump on #jump; read where it lands and which entries rebuild.",
+            "7. enqueuePullRequest with jump on queued #second.",
+            "8. dequeuePullRequest #third, read its auto-merge, then enqueuePullRequest with jump; time its new position.",
+            "9. enqueuePullRequest with jump on #wrong with an expectedHeadOid that isn't its head.",
+            "10. Dispatch jump.yml: viewerPermission and a jump on #token from the workflow's GITHUB_TOKEN.",
+            `11. Pass ${REQUIRED} on each queued commit until the queue lands.`,
+          ]
+        : [
+            `4. POST repos/${repo}/rulesets ${JSON.stringify(rules(false))}`,
+            `5. merge-async on #queue; hold and release ${REQUIRED} on its queued commit.`,
+            "6. enablePullRequestAutoMerge (mergeMethod MERGE) on #auto with its status pending.",
+            "7. merge-async on #fail, whose CI fails.",
+            "8. enqueuePullRequest #push, then push to it; enqueuePullRequest #dequeue, then dequeuePullRequest.",
+            "9. enqueuePullRequest #one and #two; pass the later queued commit first.",
+            "10. Turn on strict status checks; merge-async on behind #strict.",
+            "11. Read merge_group runs and their workflow_run callers.",
+          ];
   return [
     `Dry run for ${repo}, base \`${BASE}\`. Nothing was created.`,
     "",
     `1. POST orgs/${ORG}/repos {"name":"${name}","private":false,"auto_init":true}`,
     `2. Push .github/workflows/ci.yml, hop.yml, caller.yml${jump ? " and jump.yml" : ""} to \`${BASE}\`.`,
-    `3. Open one PR per tag from that commit: ${(jump ? JUMP_TAGS : TAGS).join(", ")}; move \`${BASE}\` past them.`,
+    `3. Open one PR per tag from that commit: ${TAGS_OF[mode].join(", ")}; move \`${BASE}\` past them.`,
     ...steps,
-    `12. PATCH repos/${repo} {"archived":true}, only when this script made it.`,
+    `${steps.length + 4}. PATCH repos/${repo} {"archived":true}, only when this script made it.`,
     "",
     "```yaml",
-    CI,
+    mode === "cap" ? CAP_CI : CI,
     HOP,
     CALLER,
     ...(jump ? [JUMP] : []),
@@ -338,8 +386,60 @@ const PULL = `query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
-/** Runs MQ9.1 on a new repository `nupp-lang/{name}` and returns the report. */
-export function proof(name: string, log = console.error, jump = false) {
+// The fields of Avoozl's open PR read that MQ18.2 counts from, plus the
+// entry's commit.
+const OPEN = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 25) {
+      nodes {
+        number isInMergeQueue
+        autoMergeRequest { enabledAt }
+        mergeQueueEntry { position state headCommit { oid } }
+      }
+    }
+  }
+}`;
+
+/** A workflow run as the runs list reads it. */
+export interface Run {
+  id: number;
+  name: string;
+  event: string;
+  head_branch: string;
+  head_sha: string;
+  conclusion: string | null;
+  status: string;
+}
+/**
+ * At one read: the entries GitHub built and those it hasn't, and the CI
+ * `merge_group` runs running and waiting for a runner.
+ */
+export function counts(
+  all: { headCommit: { oid: string } | null }[],
+  runs: Run[],
+) {
+  const ci = runs.filter((r) => r.name === "CI" && r.event === "merge_group");
+  return {
+    built: all.filter((e) => e.headCommit).length,
+    unbuilt: all.filter((e) => !e.headCommit).length,
+    running: ci.filter((r) => r.status === "in_progress").length,
+    waiting: ci.filter((r) =>
+      ["queued", "waiting", "pending"].includes(r.status),
+    ).length,
+  };
+}
+/** The largest of each count over a run's reads. */
+export const peak = (all: ReturnType<typeof counts>[]) => ({
+  built: Math.max(0, ...all.map((c) => c.built)),
+  unbuilt: Math.max(0, ...all.map((c) => c.unbuilt)),
+  running: Math.max(0, ...all.map((c) => c.running)),
+  waiting: Math.max(0, ...all.map((c) => c.waiting)),
+  busy: Math.max(0, ...all.map((c) => c.running + c.waiting)),
+});
+
+/** Runs a proof on a new repository `nupp-lang/{name}` and returns the report. */
+export function proof(name: string, log = console.error, mode: Mode = "queue") {
+  const jump = mode === "jump";
   const repo = `${ORG}/${name}`;
   const hub = new GitHub();
   const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
@@ -523,14 +623,42 @@ export function proof(name: string, log = console.error, jump = false) {
         false,
       ),
       "runs",
-    ).workflow_runs as {
-      name: string;
-      event: string;
-      head_branch: string;
-      head_sha: string;
-      conclusion: string | null;
-      status: string;
-    }[];
+    ).workflow_runs as Run[];
+  const autoMerge = (settings: { allow_auto_merge: boolean }) => {
+    if (!settings.allow_auto_merge)
+      must(
+        call("PATCH", `repos/${repo}`, { allow_auto_merge: true }),
+        "auto-merge setting",
+      );
+  };
+  const arm = (p: Pr) =>
+    mutate(
+      `graphql enablePullRequestAutoMerge #${p.number} mergeMethod SQUASH`,
+      `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt } } } }`,
+      { id: p.id },
+    );
+  /**
+   * Passes the required status on each queued commit once, as GitHub builds
+   * it, until the queue is empty; `each` sees every read.
+   */
+  const land = (
+    passed = new Set<string>(),
+    each: (all: Listed[]) => void = () => {},
+  ) =>
+    tryUntil(
+      "the queue to land",
+      () => {
+        const all = entries();
+        each(all);
+        for (const e of all)
+          if (e.headCommit && !passed.has(e.headCommit.oid)) {
+            passed.add(e.headCommit.oid);
+            status(e.headCommit.oid, "success");
+          }
+        return all.length ? undefined : true;
+      },
+      360,
+    );
   const removal = (n: number) =>
     pr(n)
       .timelineItems.nodes.filter(
@@ -588,16 +716,8 @@ export function proof(name: string, log = console.error, jump = false) {
     entry(one.number);
     enqueue(two);
     entry(two.number);
-    if (!settings.allow_auto_merge)
-      must(
-        call("PATCH", `repos/${repo}`, { allow_auto_merge: true }),
-        "auto-merge setting",
-      );
-    mutate(
-      `graphql enablePullRequestAutoMerge #${three.number} mergeMethod SQUASH`,
-      `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { pullRequest { isInMergeQueue autoMergeRequest { enabledAt } } } }`,
-      { id: three.id },
-    );
+    autoMerge(settings);
+    arm(three);
     pause(20000);
     const armed = showPr(
       three.number,
@@ -739,20 +859,7 @@ export function proof(name: string, log = console.error, jump = false) {
     if (at(entries(), t.number) && !tRuns.length) dequeue(t);
 
     // Let the queue land, so the base's log shows the order.
-    const passed = new Set<string>();
-    tryUntil(
-      "the queue to land",
-      () => {
-        const all = entries();
-        for (const e of all)
-          if (e.headCommit && !passed.has(e.headCommit.oid)) {
-            passed.add(e.headCommit.oid);
-            status(e.headCommit.oid, "success");
-          }
-        return all.length ? undefined : true;
-      },
-      360,
-    );
+    land();
     for (const x of [one, two, three, j, t]) showPr(x.number, "at the end");
 
     const jumpEntry = at(afterJump, j.number);
@@ -763,6 +870,252 @@ export function proof(name: string, log = console.error, jump = false) {
       `- What \`MergeQueueEntry.jump\` reads after each jump: after #${j.number}'s jump, ${afterJump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after #${three.number}'s, ${afterRejump.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ")}; after the GITHUB_TOKEN's, ${afterToken.map((e) => `#${e.pullRequest.number} ${e.jump}`).join(", ") || "no entries"}.`,
       `- GitHub's answer to \`jump\` with an \`expectedHeadOid\` that isn't the head: ${answer(wrong)} (HTTP ${wrong.status}); #${w.number} ${wState.isInMergeQueue ? "entered" : "stayed out of"} the queue.`,
       `- GitHub's answer to \`jump\` from the \`GITHUB_TOKEN\` of a workflow in that repository, and the \`viewerPermission\` it reads: ${said ? scrub(said.body.replace(/\s+/g, " "), [dir]) : "the workflow left no comment"}; #${t.number} ${took(tMoved)} from when the comment showed, then read ${where(afterToken, t.number)}. Its queued commit ${short(tSha)} got ${tRuns.length ? tRuns.map((r) => r.name).join(" and ") : "no `merge_group` run in 2 minutes, so the run dequeued it to let the queue land"}. The script's own login reads \`viewerPermission\` ${viewer}.`,
+    );
+  };
+
+  /** Seconds until `read` is true, read every 2 seconds for up to `max`. */
+  const secondsUntil = (read: () => boolean, max = 180) => {
+    const from = Date.now();
+    while (Date.now() - from < max * 1000) {
+      if (read()) return Math.round((Date.now() - from) / 1000);
+      pause(2000);
+    }
+  };
+  /** Records each change in the counts, with the seconds since `from`. */
+  const tally = (label: string) => {
+    const from = Date.now();
+    const reads: ReturnType<typeof counts>[] = [];
+    const lines: string[] = [];
+    const take = (all: Listed[], runs = groupRuns()) => {
+      const c = counts(all, runs);
+      const text = `${c.built} built, ${c.unbuilt} unbuilt, ${c.running} CI runs in progress, ${c.waiting} waiting for a runner`;
+      if (lines.at(-1)?.endsWith(text) !== true)
+        lines.push(`+${Math.round((Date.now() - from) / 1000)}s ${text}`);
+      reads.push(c);
+    };
+    const done = () => {
+      record(
+        `counts at each change, every 5 seconds (${label})`,
+        lines.join("\n"),
+      );
+      return { ...peak(reads), reads: reads.length };
+    };
+    return { take, done };
+  };
+  const peaks = (c: ReturnType<typeof peak> & { reads: number }) =>
+    `at most ${c.built} entries with a \`headCommit\` and ${c.unbuilt} without, ${c.running} CI \`merge_group\` runs in progress and ${c.waiting} waiting for a runner (${c.busy} not completed) at once, over ${c.reads} reads`;
+
+  /** MQ23.1: a held auto-merge, unbuilt entries and build counts. */
+  const caps = (
+    p: Record<string, Pr>,
+    settings: { allow_auto_merge: boolean },
+    ruleset: number,
+  ) => {
+    const [held, second, third] = [p.held, p.second, p.third];
+    autoMerge(settings);
+
+    // Q: auto-merge on, CI passed and the required status pending.
+    status(held.head, "pending");
+    const armed = arm(held);
+    pause(30000);
+    const out = showPr(
+      held.number,
+      `30 seconds after auto-merge, CI passed and ${REQUIRED} pending`,
+    );
+    const posted = status(held.head, "success") as { created_at: string };
+    const after = secondsUntil(() => pr(held.number).isInMergeQueue);
+    const into = showPr(held.number, `after ${REQUIRED} passed on its head`);
+    const added = into.timelineItems.nodes.find(
+      (e) => e.__typename === "AddedToMergeQueueEvent",
+    );
+    const server = added
+      ? Math.round(
+          (Date.parse(added.createdAt) - Date.parse(posted.created_at)) / 1000,
+        )
+      : undefined;
+    // The questions behind it need the entry, whatever auto-merge did.
+    if (after === undefined) enqueue(held);
+    entry(held.number);
+
+    // Q: what the open PR read's mergeQueueEntry reads for an unbuilt entry.
+    enqueue(second);
+    enqueue(third);
+    until(
+      "three entries",
+      () => (entries().length >= 3 ? true : undefined),
+      24,
+    );
+    pause(10000);
+    const listed = showQueue("with three entries, max_entries_to_build 1");
+    const open = must(graphql(OPEN, { owner: ORG, name }), "open PRs").data
+      .repository.pullRequests.nodes as {
+      number: number;
+      isInMergeQueue: boolean;
+      autoMergeRequest: { enabledAt: string } | null;
+      mergeQueueEntry: {
+        position: number;
+        state: string;
+        headCommit: { oid: string } | null;
+      } | null;
+    }[];
+    const read = (n: number) => {
+      const e = open.find((o) => o.number === n)?.mergeQueueEntry;
+      return e
+        ? `position ${e.position} state ${e.state} headCommit ${short(e.headCommit?.oid)}`
+        : "null";
+    };
+    record(
+      `graphql pullRequests(states: OPEN) mergeQueueEntry (the open PR read)`,
+      open
+        .filter((o) => Object.values(p).some((x) => x.number === o.number))
+        .map(
+          (o) =>
+            `#${o.number} isInMergeQueue ${o.isInMergeQueue} autoMergeRequest ${o.autoMergeRequest ? "on" : "null"} mergeQueueEntry ${read(o.number)}`,
+        )
+        .join("\n"),
+    );
+    const unbuilt = listed.filter((e) => !e.headCommit);
+
+    // Q: how many entries build at once, with #held's status held for two
+    // minutes while its queued commit builds, then while the three land.
+    const one = tally("max_entries_to_build 1, three entries");
+    for (let i = 0; i < 24; i++) {
+      one.take(entries());
+      pause(5000);
+    }
+    land(undefined, (all) => one.take(all));
+    const first = one.done();
+    for (const x of [held, second, third]) showPr(x.number, "at the end");
+
+    // Q: does a merge_group run keep running after GitHub removes the
+    // entry ahead and rebuilds the ref it ran on?
+    must(
+      call(
+        "PUT",
+        `repos/${repo}/rulesets/${ruleset}`,
+        rules(false, HOLD, 2),
+        `PUT repos/${repo}/rulesets/${ruleset} max_entries_to_build 2`,
+      ),
+      "ruleset",
+    );
+    const [f, n, l] = [p.fails, p.next, p.last];
+    const passed = new Set<string>();
+    const two = tally("max_entries_to_build 2, the first entry fails");
+    const pass = (all: Listed[], runs?: Run[]) => {
+      two.take(all, runs);
+      for (const e of all)
+        if (e.headCommit && !passed.has(e.headCommit.oid)) {
+          passed.add(e.headCommit.oid);
+          status(e.headCommit.oid, "success");
+        }
+    };
+    for (const x of [f, n, l]) enqueue(x);
+    const built = until(
+      `#${f.number} and #${n.number} to build`,
+      () => {
+        const all = entries();
+        pass(all);
+        return at(all, f.number)?.headCommit && at(all, n.number)?.headCommit
+          ? all
+          : undefined;
+      },
+      60,
+    );
+    showQueue("with #fails and #next built, max_entries_to_build 2");
+    const old = at(built, n.number)?.headCommit?.oid ?? "";
+    const run = until(
+      `CI on #${n.number}'s first queued commit`,
+      () => groupRuns().find((r) => r.name === "CI" && r.head_sha === old),
+      60,
+    );
+    const from = Date.now();
+    const at2 = () => Math.round((Date.now() - from) / 1000);
+    const seen: {
+      removed?: number;
+      rebuilt?: number;
+      fresh?: string;
+      then?: string;
+      refs?: string;
+      done?: number;
+      end?: string;
+    } = {};
+    tryUntil(
+      `#${n.number}'s first run to finish after the rebuild`,
+      () => {
+        const all = entries();
+        const runs = groupRuns();
+        pass(all, runs);
+        const r = runs.find((x) => x.id === run.id);
+        const e = at(all, n.number);
+        if (seen.removed === undefined && !at(all, f.number))
+          seen.removed = at2();
+        if (
+          seen.rebuilt === undefined &&
+          e?.headCommit &&
+          e.headCommit.oid !== old
+        ) {
+          seen.rebuilt = at2();
+          seen.fresh = e.headCommit.oid;
+          seen.then = r ? `${r.status}/${r.conclusion}` : "not listed";
+          seen.refs = (
+            call(
+              "GET",
+              `repos/${repo}/git/matching-refs/heads/gh-readonly-queue/${BASE}/`,
+            ).body as { ref: string }[]
+          )
+            .map((x) => {
+              const q = queueRef(x.ref);
+              return q ? `pr-${q.number}-${short(q.sha)}` : x.ref;
+            })
+            .join(", ");
+        }
+        if (seen.done === undefined && r?.status === "completed") {
+          seen.done = at2();
+          seen.end = r.conclusion ?? "none";
+        }
+        return seen.done !== undefined && (seen.rebuilt !== undefined || !e)
+          ? true
+          : undefined;
+      },
+      120,
+    );
+    const final = call(
+      "GET",
+      `repos/${repo}/actions/runs/${run.id}`,
+      undefined,
+      false,
+    ).body;
+    record(
+      `GET repos/${repo}/actions/runs/${run.id} (#${n.number}'s first CI run)`,
+      `${final?.status}/${final?.conclusion} on ${final?.head_branch} ${short(final?.head_sha)}, started ${final?.run_started_at}, updated ${final?.updated_at}`,
+    );
+    land(passed, (all) => pass(all));
+    const second2 = two.done();
+    const gone = removal(f.number);
+    for (const x of [f, n, l]) showPr(x.number, "at the end");
+
+    answers.push(
+      `- Whether a PR with auto-merge on, its CI passed and the required status \`pending\`, stays out of the queue, and how many seconds after the status turns \`success\` GitHub adds it: ${yes(
+        !out.isInMergeQueue && !out.mergeQueueEntry,
+        `\`enablePullRequestAutoMerge\` answered HTTP ${armed.status} ${answer(armed)}; 30 seconds later #${held.number} read isInMergeQueue ${out.isInMergeQueue}, mergeQueueEntry ${out.mergeQueueEntry ? `${out.mergeQueueEntry.position} ${out.mergeQueueEntry.state}` : "null"}, auto-merge ${out.autoMergeRequest ? "on" : "off"}. After \`${REQUIRED}\` turned \`success\`, ${after === undefined ? "GitHub didn't add it in 180 seconds, so the run enqueued it" : `the PR read showed it in the queue after ${after} seconds (read every 2 seconds)`}; its AddedToMergeQueueEvent came ${server === undefined ? "never" : `${server} seconds`} after the status's \`created_at\`, by ${added?.actor?.login ?? "null"}`,
+      )}.`,
+      `- What the open PR read's \`mergeQueueEntry\` reads for an entry GitHub hasn't built yet: ${
+        unbuilt.length
+          ? unbuilt
+              .map(
+                (e) =>
+                  `#${e.pullRequest.number} (the queue listed it ${e.state} at position ${e.position} with no \`headCommit\`) read \`${read(e.pullRequest.number)}\``,
+              )
+              .join("; ")
+          : `every entry was built, so none was unbuilt: ${listed.map((e) => `#${e.pullRequest.number} ${read(e.pullRequest.number)}`).join("; ")}`
+      }. Avoozl's open PR read asks for \`position\` and \`state\`.`,
+      `- How many entries have a \`headCommit\` and how many \`merge_group\` runs are in progress at once with three entries, \`max_entries_to_build\` 1: ${peaks(first)}.`,
+      `- Whether a \`merge_group\` run keeps running after GitHub removes the entry ahead and rebuilds the ref it ran on, \`max_entries_to_build\` 2 with a failing check on the first entry: ${yes(
+        seen.rebuilt !== undefined &&
+          (seen.done ?? 0) > seen.rebuilt &&
+          seen.end !== "cancelled",
+        `#${n.number}'s first CI run ${run.id} on ${short(old)} (group with #${f.number}); #${f.number} left the queue ${seen.removed === undefined ? "never" : `${seen.removed} seconds`} after that run was listed, reason \`${gone?.reason ?? "none"}\`; GitHub rebuilt #${n.number} as ${short(seen.fresh)} ${seen.rebuilt === undefined ? "never" : `at ${seen.rebuilt} seconds`}, when the first run read ${seen.then ?? "unseen"}; the queue refs then were ${seen.refs || "none"}; the first run completed at ${seen.done ?? "never"} seconds as \`${seen.end ?? "none"}\`. Over this step: ${peaks(second2)}`,
+      )}.`,
     );
   };
 
@@ -808,7 +1161,10 @@ export function proof(name: string, log = console.error, jump = false) {
       "!gh auth git-credential",
     );
     mkdirSync(join(dir, ".github/workflows"), { recursive: true });
-    writeFileSync(join(dir, ".github/workflows/ci.yml"), CI);
+    writeFileSync(
+      join(dir, ".github/workflows/ci.yml"),
+      mode === "cap" ? CAP_CI : CI,
+    );
     writeFileSync(join(dir, ".github/workflows/hop.yml"), HOP);
     writeFileSync(join(dir, ".github/workflows/caller.yml"), CALLER);
     if (jump) writeFileSync(join(dir, ".github/workflows/jump.yml"), JUMP);
@@ -827,7 +1183,7 @@ export function proof(name: string, log = console.error, jump = false) {
 
     // Every PR opens from the same base commit, then the base moves, so
     // each is behind.
-    const tags = jump ? JUMP_TAGS : TAGS;
+    const tags = TAGS_OF[mode];
     const p = Object.fromEntries(
       tags.map((t) => [t, open(t, t === "fail")]),
     ) as Record<string, Pr>;
@@ -836,7 +1192,13 @@ export function proof(name: string, log = console.error, jump = false) {
     git("push", "--quiet", "origin", `HEAD:${BASE}`);
     record(`git push origin HEAD:${BASE}`, `${BASE} moved past every PR`);
     const ruleset = must(
-      call("POST", `repos/${repo}/rulesets`, rules(false, jump ? HOLD : 10)),
+      call(
+        "POST",
+        `repos/${repo}/rulesets`,
+        mode === "queue"
+          ? rules(false)
+          : rules(false, HOLD, mode === "cap" ? 1 : 5),
+      ),
       "ruleset",
     ).id as number;
     const read = call("GET", `repos/${repo}/rules/branches/${BASE}`).body as {
@@ -850,10 +1212,12 @@ export function proof(name: string, log = console.error, jump = false) {
     for (const t of tags) {
       const result = ci(p[t].head);
       record(`check run test on #${p[t].number} ${short(p[t].head)}`, result);
-      if (t !== "auto" && t !== "third") status(p[t].head, "success");
+      if (t !== { queue: "auto", jump: "third", cap: "held" }[mode])
+        status(p[t].head, "success");
     }
 
     if (jump) jumps(p, settings);
+    else if (mode === "cap") caps(p, settings, ruleset);
     else {
       // Q: a behind PR with passing checks enters through merge-async, and a
       // commit status on its queued commit holds and releases the merge.
@@ -1170,7 +1534,7 @@ export function proof(name: string, log = console.error, jump = false) {
       `Throwaway repository: ${repo}, base \`${BASE}\`, run ${id}.`,
       ...(stopped ? ["", `**Run stopped:** ${stopped}`] : []),
       "",
-      `### ${jump ? "MQ17.1" : "MQ9.1"} answers`,
+      `### ${{ queue: "MQ9.1", jump: "MQ17.1", cap: "MQ23.1" }[mode]} answers`,
       "",
       ...answers,
       "",
@@ -1202,14 +1566,17 @@ if (
         name: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         jump: { type: "boolean", default: false },
+        cap: { type: "boolean", default: false },
       },
     });
     if (!values.name || !/^[\w.-]+$/.test(values.name))
       throw Error(`Name the new repository with --name NAME (in ${ORG}).`);
+    if (values.jump && values.cap) throw Error("Pick --jump or --cap.");
+    const mode: Mode = values.cap ? "cap" : values.jump ? "jump" : "queue";
     console.log(
       values["dry-run"]
-        ? plan(values.name, values.jump)
-        : proof(values.name, console.error, values.jump),
+        ? plan(values.name, mode)
+        : proof(values.name, console.error, mode),
     );
   } catch (e) {
     console.error((e as Error).message);
