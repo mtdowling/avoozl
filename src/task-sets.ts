@@ -33,25 +33,35 @@ export function pickMembers(
 ) {
   const cap = tasksPerPull(target(policy, lead.id, lead.repo)),
     byId = new Map(plan.tasks.map((t) => [t.id, t])),
-    own = rules(policy, lead),
     members: Leaf[] = [];
   for (let last = lead; members.length + 1 < cap; ) {
     const next = byId.get(plan.next[last.id]);
-    if (
-      // `next` names no group or inclusion. The publication task is a
-      // manual leaf, and a leaf after its sibling in a list waits only for
-      // that sibling, so every other prerequisite has landed.
-      !next ||
-      next.manual ||
-      next.authors ||
-      rules(policy, next) !== own ||
-      target(policy, next.id, next.repo).tasksPerPull === 1 ||
-      !free(next)
-    )
-      break;
+    if (!next || !joins(policy, lead, next, free)) break;
     members.push((last = next));
   }
   return members;
+}
+
+/**
+ * MT1.2, MT7.5: whether `next`, the next sibling leaf of a set led by
+ * `lead`, may be its member. `free` answers its own state tests.
+ */
+export function joins(
+  policy: Policy,
+  lead: Leaf,
+  next: Leaf,
+  free: (t: Leaf) => boolean,
+) {
+  // `next` names no group or inclusion. The publication task is a manual
+  // leaf, and a leaf after its sibling in a list waits only for that
+  // sibling, so every other prerequisite has landed.
+  return (
+    !next.manual &&
+    !next.authors &&
+    rules(policy, next) === rules(policy, lead) &&
+    target(policy, next.id, next.repo).tasksPerPull !== 1 &&
+    free(next)
+  );
 }
 
 const HEADING = /^###\s+`([^`]+)`/;
