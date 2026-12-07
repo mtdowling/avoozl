@@ -80,8 +80,8 @@ One GraphQL query returns everything a turn needs. Issues are read by
 label, not through search, so a new issue shows at once.
 
 ```sh
-gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -f query='
-query($owner: String!, $name: String!, $label: String!, $base: String!) {
+gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -F baseName=BASE -f query='
+query($owner: String!, $name: String!, $label: String!, $base: String!, $baseName: String!) {
   repository(owner: $owner, name: $name) {
     issues(labels: [$label], first: 100, states: [OPEN, CLOSED]) {
       nodes {
@@ -97,7 +97,10 @@ query($owner: String!, $name: String!, $label: String!, $base: String!) {
     claims: refs(refPrefix: "refs/heads/task/", first: 100) {
       nodes { name target { oid ... on Commit { committedDate } } }
     }
-    pullRequests(first: 50, states: [OPEN, MERGED],
+    open: pullRequests(states: [OPEN], first: 100) {
+      nodes { number isDraft baseRefName headRefName headRefOid body }
+    }
+    pullRequests(baseRefName: $baseName, first: 50, states: [OPEN, MERGED],
         orderBy: { field: UPDATED_AT, direction: DESC }) {
       nodes {
         number state isDraft baseRefName headRefName headRefOid mergeable body mergedAt
@@ -114,9 +117,10 @@ query($owner: String!, $name: String!, $label: String!, $base: String!) {
 ```
 
 Only refs named `task/<digits>` are claims. Ignore other `task/` refs.
-The PR list has no base filter, so it also returns a stacked PR, whose
-base is a `task/<n>` branch. Count only PRs whose base is `BASE` or a
-`task/<n>` branch, and ignore the rest.
+`pullRequests` reads only PRs into `BASE`. A stacked PR's base is the
+lower `task/<n>` branch, so find it in `open`, every open PR in the
+repository, by that base. Look there for your own `claimed-by` before you
+pick.
 
 ## Find the ready issues
 
