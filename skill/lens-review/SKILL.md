@@ -24,9 +24,9 @@ for any other file. A PR that changes both gets both lenses, in two
 separate runs. Every PR also gets `doors`, in its own run.
 
 A stacked PR, whose body says `Stacked on #N` and which GitHub shows in
-a stack with that PR, has the lower PR's branch as its `BASE`. Its diff against `BASE` holds only its own change, so
-review that diff and leave the lower PR's change to the lower PR's
-lenses. After the lower PR merges, `BASE` is `exp/minimal` again.
+a stack with that PR, has the lower PR's branch as its `BASE`. Its diff
+against `BASE` holds only its own change, so review that diff and leave
+the lower PR's change to the lower PR's lenses. After the lower PR merges, `BASE` is `exp/minimal` again.
 
 A lens posts two things on the head it reviewed: one COMMENT review with
 its findings, and a `lens/<name>` commit status whose link is that
@@ -84,9 +84,10 @@ gh api repos/REPO/statuses/HEAD -f state=STATE -f context=lens/NAME \
   -f target_url=REVIEW_URL -f description='TEXT'
 ```
 
-7. Delete the review body file, then remove the worktree with `git worktree remove /tmp/lens-PR-NAME`.
-   The lens name in each path keeps the lenses of one push, which run at
-   once, out of each other's files.
+7. Delete the review body file, then remove the worktree with
+   `git worktree remove /tmp/lens-PR-NAME`. The lens name in each path
+   keeps the lenses of one push, which run at once, out of each other's
+   files.
 8. Return the review URL and the verdict to the caller.
 
 ## Run on a local spec file

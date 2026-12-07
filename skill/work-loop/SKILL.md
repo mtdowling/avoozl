@@ -195,6 +195,9 @@ A claim is the branch `task/<n>`, created through the API, which refuses to
 create a ref that exists. Never claim with `git push`: a push accepts any
 fast-forward, so two sessions could both succeed.
 
+A stacked claim uses the lower PR's head and branch in place of `BASE`
+in these steps, as [Native stacks](#native-stacks) says.
+
 1. Make a lease commit on the base tree, so the PR has a commit:
 
 ```sh
@@ -341,8 +344,10 @@ A stacked PR is linked to its lower PR in a GitHub stack, so GitHub shows
 the two as one stack and retargets the upper PR when the lower one merges.
 Install the extension once with `gh extension install github/gh-stack`.
 
-1. Branch the claim from the lower PR's head, not from `BASE`, and open
-   the draft PR with the lower PR's branch as its base.
+1. Branch the claim from the lower PR's head, not from `BASE`: make the
+   lease commit on that head's tree with that head as its parent. Open
+   the draft PR with the lower PR's branch as its base, and say
+   `Stacked on #LOWER` in its body.
 2. Link the two by PR number, bottom first. Always pass `--base BASE`:
    the command's default is the repository's default branch.
 
@@ -368,8 +373,16 @@ gh stack link --base BASE LOWER PR
    skip CI and the lenses.
 6. When the lower PR merges, check that GitHub retargeted this PR to
    `BASE`. When it didn't, set it with
-   `gh pr edit PR --repo REPO --base BASE`. Then read the stack again with
-   the first command above and log what it shows.
+   `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE` into
+   this branch and push, so the head gets the statuses the ruleset
+   needs, and run the lenses again. Then turn on auto-merge, as
+   [Work the task](#work-the-task) step 6 says. A state query that shows
+   your own PR into `BASE`, green and lens-passing, with no
+   `autoMergeRequest`, means this step was missed: do it now.
+7. After every link, push or retarget, read the stack with
+   `gh api "repos/REPO/stacks?pull_request=PR"` and log what it shows. When the stack holds a
+   PR other than the lower one and yours, another session linked at the
+   same time: follow step 2's `needs-human` path.
 
 ## Stale claims
 
