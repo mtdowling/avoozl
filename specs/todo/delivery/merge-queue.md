@@ -1440,7 +1440,7 @@ tasks edit `docs/github-workflow.md`.
           `max_entries_to_build`.
         - The fake GitHub's call log shows no read beyond the existing
           diagnosis reads.
-    - [ ] `mq-cap-docs` Document the queue cap [MQ18.1, MQ19.3, MQ19.4, MQ20.1, MQ20.4, MQ21.2, MQ22.2] (§D14, §D15, §D16, §D17)
+    - [x] `mq-cap-docs` Document the queue cap [MQ18.1, MQ19.3, MQ19.4, MQ20.1, MQ20.4, MQ21.2, MQ22.2] (§D14, §D15, §D16, §D17)
       - `docs/github-workflow.md` gives `queueCap` with its values and
         default, how the `auto` cap is measured and its fallback, the
         `queue-full` row, the order, and that a base with no queue has no
