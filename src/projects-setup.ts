@@ -75,13 +75,19 @@ export type ProjectsDeps = {
   recorded: (p: Policy) => string[];
 };
 
-/** PJ6.1: the boards recorded in the state of each epic `repo` tracks. */
+/**
+ * PJ6.1: the boards recorded in the state of each epic `repo` tracks. A
+ * board the policy names for an epic replaces its recorded one, as in a
+ * pass, so setup doesn't read a board no pass writes.
+ */
 export function recordedBoards(root: string, repo: string, hub: GitHub) {
   return (p: Policy) => {
     hub.labels = p.labels;
     hub.gateApp = p.gateApp;
-    return mergedEpics(root, repo, p, hub).flatMap(
-      (name) => new Ledger(hub, repo, name).read().state.epicBoard ?? [],
+    return mergedEpics(root, repo, p, hub).flatMap((name) =>
+      p.projects?.epics[name]
+        ? []
+        : (new Ledger(hub, repo, name).read().state.epicBoard ?? []),
     );
   };
 }

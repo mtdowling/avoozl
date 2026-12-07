@@ -8,7 +8,7 @@ import {
   type SpecFolder,
 } from "./spec/folders.ts";
 import { specsPath } from "./spec/specs-path.ts";
-import { linkedReader, waitsOf } from "./spec/order.ts";
+import { linkedReader, nextLeaves, waitsOf } from "./spec/order.ts";
 import { specTasks } from "./spec/spec-tasks.ts";
 import { branchDiagnostics } from "./branch.ts";
 import { chainLengths } from "./spec/ranking.ts";
@@ -46,6 +46,8 @@ export interface Plan {
   // Each spec's clauses that no task cites, whether or not it requires
   // coverage (CC2.1).
   uncovered: Record<string, Clause[]>;
+  // MT1.2: each leaf's next sibling leaf in an untagged list.
+  next: Record<string, string>;
 }
 export const hash = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -248,5 +250,13 @@ export function compile(name: string, folders: SpecFolder[]): Plan {
   const edges = waitsOf(name, links.read(name) ?? "", links);
   for (const task of tasks)
     task.requires = edges.filter((e) => e.to === task.id).map((e) => e.from);
-  return { name, tasks, specs, parents, diagnostics, uncovered };
+  return {
+    name,
+    tasks,
+    specs,
+    parents,
+    diagnostics,
+    uncovered,
+    next: nextLeaves(name, links.read(name) ?? "", links),
+  };
 }

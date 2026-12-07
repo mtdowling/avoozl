@@ -57,13 +57,17 @@ export const firstJump = (a: Jump, b: Jump) =>
   order[a.reason] - order[b.reason] ||
   b.waiting - a.waiting ||
   a.number - b.number;
-/** The tasks that wait on `id`, directly or through other tasks, and are open. */
+/**
+ * The tasks that wait on `id`, directly or through other tasks, and are open.
+ * MT9.6: for a set, `id` lists its tasks, and none of them counts.
+ */
 export function waitingOn(
   tasks: { id: string; requires: string[] }[],
-  id: string,
+  id: string | string[],
   open: (id: string) => boolean,
 ) {
-  const seen = new Set([id]);
+  const own = [id].flat(),
+    seen = new Set(own);
   for (let grew = true; grew; ) {
     grew = false;
     for (const t of tasks)
@@ -72,7 +76,7 @@ export function waitingOn(
         grew = true;
       }
   }
-  seen.delete(id);
+  for (const x of own) seen.delete(x);
   return [...seen].filter(open).length;
 }
 const count = (n: number, one: string, many: string) =>

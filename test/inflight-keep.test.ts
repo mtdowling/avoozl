@@ -55,7 +55,12 @@ function revised() {
   const calls: string[] = [];
   let run = 0;
   const { c, hub } = setup(before);
-  c.policy = { ...settings, tasks: {} };
+  // MT2.2: each task runs as its own PR; sets follow revisions under MT8.
+  c.policy = {
+    ...settings,
+    tasks: {},
+    repositories: { sdk: { ...settings.repositories.sdk, tasksPerPull: 1 } },
+  };
   delete c.session;
   c.worker = {
     call(operation, a, r) {

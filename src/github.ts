@@ -123,9 +123,15 @@ interface Review {
 }
 export interface RepairSource {
   comments?: string[];
-  kind: "review" | "check" | "conflict" | "comment";
-  /** For a `comment`, the steering author's login. */
+  kind: "review" | "check" | "conflict" | "comment" | "members";
+  /**
+   * For a `comment` or a steer's `members`, the steering author's login.
+   * For a pass's own `members` round (MT7.5, MT8.1, MT8.4), the first
+   * member it drops.
+   */
   name: string;
+  /** MT6.5, MT7.1: for `members`, the member to drop and each later one. */
+  tasks?: string[];
   head: string;
   url: string;
   /** BU2.1: for a `conflict`, the base head that doesn't merge cleanly. */
@@ -1259,6 +1265,18 @@ export class GitHub extends GitHubApi {
    * The paths `to` changed since its merge base with `from`, with each
    * rename's old path, from one compare read.
    */
+  /**
+   * MT8.4: the messages of the commits `to` has past `from`.
+   * shortcut: a compare lists at most 250 commits; page it if a set's
+   * branch ever holds more.
+   */
+  commitMessages(repo: string, from: string, to: string) {
+    return (
+      this.api<{ commits?: { commit: { message: string } }[] }>(
+        `repos/${repo}/compare/${from}...${to}`,
+      ).commits ?? []
+    ).map((c) => c.commit.message);
+  }
   changedPaths(repo: string, from: string, to: string) {
     return [
       ...new Set(

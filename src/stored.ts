@@ -48,6 +48,7 @@ const repair: Shape = {
       comments: "drop",
       base: "id",
       paths: ["id"],
+      tasks: ["id"],
     },
   ],
   head: "id",
@@ -80,6 +81,8 @@ export const claimShape: Shape = {
   branch: "id",
   reason: "id",
   at: "time",
+  lead: "id",
+  leadGeneration: "number",
 };
 export const taskShape: Shape = {
   issue: "number",
@@ -122,6 +125,7 @@ export const taskShape: Shape = {
         reviewRounds: "number",
         queueJump: "id",
         queueJumpUnblocks: "number",
+        tasksPerPull: "number",
       },
       prerequisites: [evidence],
       stack: { task: "id", branch: "id", head: "id", url: "url" },
@@ -133,6 +137,9 @@ export const taskShape: Shape = {
       attempt: "id",
       issue: "number",
       specIssue: "number",
+      lead: "id",
+      leadGeneration: "number",
+      members: "drop",
     },
     session: "id",
     actor: "login",
@@ -213,7 +220,7 @@ export const taskShape: Shape = {
   incidents: any({ since: "time", published: "time" }),
   finished: evidence,
   handled: any("number"),
-  steers: [{ name: "login", url: "url" }],
+  steers: [{ name: "login", url: "url", task: "id" }],
   stopped: { comment: "number", url: "url", at: "time", sent: "time" },
   held: {
     tasks: ["id"],
@@ -228,6 +235,10 @@ export const taskShape: Shape = {
   removed: "time",
   resumed: "number",
   projects: { pull: "id", boards: items, replaced: ["id"] },
+  members: ["id"],
+  claiming: "time",
+  listed: "time",
+  listing: ["id"],
 };
 type Drops = { [field: string]: true | Drops };
 // `shape` with each field named in `drops` left out of the comment.
@@ -271,6 +282,7 @@ export const landedShape = without(taskShape, {
         reviewRounds: true,
         queueJump: true,
         queueJumpUnblocks: true,
+        tasksPerPull: true,
       },
       prerequisites: true,
       stack: true,

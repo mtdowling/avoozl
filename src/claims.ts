@@ -20,7 +20,8 @@ export type Reason =
   | "revised"
   | "held"
   | "removed"
-  | "vanished";
+  | "vanished"
+  | "dropped";
 export interface ClaimRecord {
   task?: string;
   generation: number;
@@ -37,9 +38,13 @@ export interface ClaimRecord {
    * IS5.3, IS7.1: why a release let the claim go: the holder left the
    * assignees, a person unticked the landed task's box, the task's text
    * changed, a held task's hold ended (IF4.3), a revision removed the task
-   * (RC3.1), or its claim ref vanished (IS5.9).
+   * (RC3.1), its claim ref vanished (IS5.9), or its set's PR body left it
+   * out (MT7.2).
    */
   reason?: Reason;
+  /** MT3.1: a member's lead task and the lead's claim generation. */
+  lead?: string;
+  leadGeneration?: number;
 }
 export interface Claim extends ClaimRecord {
   /** The holder: the PR author of an adopted claim, else the claimer. */
@@ -122,15 +127,19 @@ export function released(
   at: string,
 ) {
   const { task, generation, session, attempt, start, text, login, branch } = c;
+  // MT7.2, §D5: a dropped member's next claim takes its own branch from the
+  // base head, so its release keeps no branch and no start. MT7.4: it keeps
+  // the lead, whose PR the member never stacks on.
+  const dropped = reason === "dropped";
   return {
     task,
     generation,
     session,
     attempt,
-    start,
+    ...(dropped ? {} : { start }),
     text,
     login,
-    branch,
+    ...(!dropped ? { branch } : c.lead ? { lead: c.lead } : {}),
     ...(reason ? { reason } : {}),
     at,
   } as ClaimRecord;
@@ -191,6 +200,17 @@ export class ClaimRefs {
         `repos/${this.repo}/git/ref/${ref.slice(5)}`,
       )?.object.sha ?? null
     );
+  }
+  /**
+   * MT3.2: after a create that failed with no answer, one fresh read of the
+   * ref decides. Returns the claim commit when it records `attempt`, and
+   * keeps the list current; else nothing.
+   */
+  confirm(spec: string, task: string, generation: number, attempt: string) {
+    const sha = this.read(claimRef(spec, task, generation));
+    if (!sha || this.record(sha)?.attempt !== attempt) return undefined;
+    this.live = [...this.all(), { spec, task, generation, sha }];
+    return sha;
   }
   /** IS5.3, IS5.8: deletes one claim ref. */
   remove(l: LiveClaim) {

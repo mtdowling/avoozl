@@ -15,7 +15,12 @@ import { GateForge } from "./gate-fixtures.ts";
 
 // SK1-SK3, §D8: the squash destination blocks force pushes, GitHub answers
 // the stacks list, and gh stack is installed.
-export const sdk = { ...settings.repositories.sdk, method: "squash" },
+export const sdk = {
+    ...settings.repositories.sdk,
+    method: "squash",
+    // MT2.2: each task stacks as its own PR.
+    tasksPerPull: 1,
+  },
   squash = (repo = {}) =>
     policy({
       ...settings,
