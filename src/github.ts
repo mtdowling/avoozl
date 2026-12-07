@@ -21,6 +21,9 @@ import {
   type PullPage,
 } from "./pull-batch.ts";
 import type { LensVerdict } from "./state.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 /** GP1.1: the gate's commit status context, as `GATE` in gate.ts. */
 const GATE = "avoozl/gate";
 /** BU10.3: a carried lens status's description, naming the reviewed head. */
@@ -353,6 +356,78 @@ export class GitHub extends GitHubApi {
     } catch (e) {
       const err = e as Error & { stderr?: string };
       throw Error(String(err.stderr || err.message).trim());
+    }
+  }
+  /**
+   * SI4.1: merges `theirs` into `ours`, both commits on branches of `repo`,
+   * with `git merge --no-ff` in a private clone and pushes the merge to
+   * `target` without force. Returns the merge commit, or null when the
+   * merge conflicts, with nothing pushed. A clone with no Git identity
+   * commits as `login`'s GitHub noreply address.
+   */
+  syncMerge(
+    repo: string,
+    ours: { branch: string; sha: string },
+    theirs: { branch: string; sha: string },
+    target: string,
+    message: string,
+    login: string,
+  ): string | null {
+    const dir = mkdtempSync(join(tmpdir(), "avoozl-sync-")),
+      url = `https://github.com/${repo}.git`;
+    try {
+      git(dir, ["init", "--quiet"]);
+      git(dir, [
+        ...ghAuth,
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        url,
+        `refs/heads/${ours.branch}`,
+        `refs/heads/${theirs.branch}`,
+      ]);
+      git(dir, ["checkout", "--quiet", "--detach", ours.sha]);
+      let who: string[] = [];
+      try {
+        git(dir, ["config", "user.email"]);
+      } catch {
+        who = [
+          "-c",
+          `user.name=${login}`,
+          "-c",
+          `user.email=${login}@users.noreply.github.com`,
+        ];
+      }
+      try {
+        git(dir, [
+          ...who,
+          "merge",
+          "--quiet",
+          "--no-ff",
+          "-m",
+          message,
+          theirs.sha,
+        ]);
+      } catch (e) {
+        if (git(dir, ["ls-files", "--unmerged"]).trim()) return null;
+        throw e;
+      }
+      const merge = git(dir, ["rev-parse", "HEAD"]).trim();
+      try {
+        git(dir, [
+          ...ghAuth,
+          "push",
+          "--quiet",
+          url,
+          `${merge}:refs/heads/${target}`,
+        ]);
+      } catch (e) {
+        const err = e as Error & { stderr?: string };
+        throw Error(String(err.stderr || err.message).trim());
+      }
+      return merge;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   }
   compare(repo: string, ancestor: string, tip: string) {
