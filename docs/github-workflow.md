@@ -1019,12 +1019,53 @@ when the update only merged the base cleanly, as
 leaves the update's merge commit off `main`. An adopted PR with no session gets no update, and
 its row names the PR author.
 
-A pass updates one behind PR for each base at a time, the first in landing
-order. The others show `queued`, naming the PR ahead, until that PR lands
-or drops out. A PR holds its base while its update is under way and while
-it waits only on checks or its merge, so CI reruns only on the PR that
-lands next. A base with a merge queue gets none of these updates, as
+A pass updates one behind PR for each base at a time. The others show
+`queued`, naming the PR ahead, until that PR lands or drops out. The PR
+that gets the update is the one that ranks first, by the same rank a
+[capped merge queue](#cap-the-entries-in-a-queue) lets PRs in by:
+
+1. A PR that passed a required check failing on the base head and holds
+   the base head or changes a file under `.github/workflows/`
+   (`base-red`).
+2. A PR whose task title ends with `(**CI-SPEED**)`.
+3. The PR more unlanded tasks wait on. A set's PR counts the tasks that
+   wait on any of its tasks.
+4. The PR that joined the line first. On a base with no merge queue, a
+   writing pass records when a PR's attempt first had a `base-update` or
+   `queued` row, and the attempt keeps that time across new heads.
+5. The lowest PR number.
+
+```text
+main moves; #41 (epic codec) and #38 (epic parser) are green and behind
+  #38 has 4 tasks waiting on it, #41 has 1
+  -> #38 gets the update: "Waiting for the branch updater on #38."
+  -> #41 is queued:       "Waiting for #38 to land or drop out."
+```
+
+A PR passed over this way waits at most until the PRs ranked ahead of it
+land or drop out, and then gets the update.
+
+A PR holds its base while its update is under way and while it waits only
+on checks or its merge, so CI reruns only on the PR that lands next. An
+up-to-date PR whose CI is still running holds the line. Once its CI
+passed, it holds the line only while auto-merge is on and its row is
+`landing`, `merge-queue`, or `checks` waiting on the destination's CI
+checks alone. A PR with auto-merge on that waits on a lens, a review, a
+repair or a person holds nothing, since that wait can take hours. A behind
+PR gets updates whether or not auto-merge is on. A base with a merge queue
+gets none of these updates, as
 [Land through a merge queue](#land-through-a-merge-queue) describes.
+
+With [`workflowBranchUpdates`](gate.md#update-behind-branches), the
+gate's workflow makes the update and ranks the behind PRs of every epic on
+the base as one line, so the order of the epics' names never matters.
+Each pass keeps every behind PR's row as
+`base-update: Waiting for the branch updater on <url>.`, in its report
+and in `avoozl status --json`. Only the gate's status names the holder:
+on each behind PR it passes over, `avoozl/gate` says
+`queued: Waiting for #<holder> to land or drop out.`, naming the PR that
+holds the line or the one it updates. That text changes only when the
+holder does, so a line that stands still gets no new status.
 
 A person's merge accepts a head that misses the base, so a pass leaves some
 behind PRs as they are. On a `landing: human` destination with

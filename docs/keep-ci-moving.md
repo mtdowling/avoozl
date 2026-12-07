@@ -70,8 +70,10 @@ diagnosis reports the opposite waste as `repeated`.
 ## Rebuild one PR at a time
 
 On a base without a merge queue, a pass updates one behind PR per base
-at a time, the first in landing order. The other behind PRs show `queued`
-and name the PR ahead. CI reruns only on the PR that lands next.
+at a time, the one that ranks first by the queue cap's
+[rank](github-workflow.md#update-a-pr-behind-its-base). The other behind
+PRs show `queued` and name the PR ahead. CI reruns only on the PR that
+lands next.
 
 ```text
 #41 lands next  -> base-update, checks run again

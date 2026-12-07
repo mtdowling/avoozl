@@ -95,9 +95,11 @@ Then add `"workflowBranchUpdates": ["self"]` to the tracker's
 the driver before enabling the setting so it hands the same PRs to Actions.
 
 On a base push or CI result, the workflow updates at most one managed PR
-per opted-in squash base. It shares the gate's read of open epics and uses
-the task's CI results and landing order. Progress PRs come last. A new
-run checks the current PR and base again. Merge-method destinations and
+per opted-in squash base. It shares the gate's read of open epics and
+updates the task PR that ranks first across them, by the rank in
+[Update a PR behind its base](github-workflow.md#update-a-pr-behind-its-base).
+Progress PRs come last. Each PR it passes over gets the `queued` status
+naming the PR ahead. A new run checks the current PR and base again. Merge-method destinations and
 PRs published from forks keep their driver updates. Removing the alias
 returns the base to the driver.
 
