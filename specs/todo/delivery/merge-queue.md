@@ -1253,14 +1253,19 @@ With `merge`, the members' heads become ancestors of the base, and
 GitHub marks a PR merged "if its head branch commits become reachable
 from the base branch outside that pull request"
 ([pull request merges](https://docs.github.com/en/pull-requests/reference/pull-request-merges#indirect-merges)).
-That merge comes from the train, so the per-task landing path leaves the
-member alone and the train's verification writes its receipts. With
-`squash`, the heads aren't reachable, so the pass closes each member PR
-after its receipts are saved. GitHub deletes a merged PR's head branch
-only when the repository asks it to, and never a closed PR's branch, so
-the pass deletes what is left. The train head holds merge commits, and
-GitHub's rebase merge copies commits with new SHAs and documents nothing
-for merge commits, so MQ24.1 refuses `rebase` until MQ26 answers.
+MQ26's proof saw this: both members of a `merge` train read merged, with
+`mergedBy` `github-merge-queue` and the train head as their
+`mergeCommit`. That merge comes from the train, so the per-task landing
+path leaves the member alone and the train's verification writes its
+receipts. With `squash`, the heads aren't reachable, and in the proof
+both members stayed open, so the pass closes each member PR after its
+receipts are saved. GitHub deleted the train's own branch on its merge
+where the repository asks for that, but no member's branch, merged or
+not, so the pass deletes what is left. A `rebase` queue drops the train
+head's merge commits and lands a new copy of each member commit, and in
+the proof its members stayed open too. A rebase train would land like a
+squash one, but it gives a team nothing a squash train doesn't, so
+MQ24.1 refuses `rebase`.
 
 ### D20 Order for named jumps and trains
 

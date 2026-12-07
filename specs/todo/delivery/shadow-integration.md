@@ -226,8 +226,8 @@ base with a merge queue never verifies it.
    `landing: human`, no pass MUST add it.
 2. The integration's `method` MUST match the rule under MQ1.3, and an
    integration with `every` MUST be on a queue whose `merge_method` is
-   `MERGE`. Until MQ26 of the merge-queue spec shows that a `rebase` queue
-   lands a head holding a merge commit, a `rebase` queue MUST NOT take a
+   `MERGE`. A `rebase` queue drops the merge commits of a head that holds
+   them, as MQ26 of the merge-queue spec found, so it MUST NOT take a
    final PR whose head holds one. In each case the integration's row MUST
    be `policy`, naming the rule and the setting, and the pass MUST NOT add
    the PR.
@@ -306,8 +306,10 @@ merge
 ([pull request merges](https://docs.github.com/en/pull-requests/reference/pull-request-merges#squashing-and-merging-a-long-running-branch)).
 A `rebase` copies each commit with a new SHA
 ([about merge methods](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github#rebasing-and-merging-your-commits)),
-which gives the same conflicts, and what it does with merge commits isn't
-documented. So SI5.1 allows only `merge` with `every`. A queue base sets
+which gives the same conflicts. MQ26's proof found that a `rebase` queue
+also drops a head's merge commits: a head that merged its base in landed
+as its one own commit, and a commit that had already landed as a rebased
+copy landed no second time. So SI5.1 allows only `merge` with `every`. A queue base sets
 the method from its rule, so rounds need a `merge` queue.
 
 A round must land only this epic's verified work. Two epics can share an
@@ -343,9 +345,10 @@ commit. On a queue base "you no longer get to choose the merge method"
 so the integration's `method` must match the rule, as a destination's
 must under MQ1.3.
 
-A final PR's head holds merge commits from SI4's syncs. Whether a
-`rebase` queue lands such a head isn't documented, so SI7.2 holds it
-until MQ26's proof answers, and that proof's PR changes SI7.2.
+A final PR's head holds merge commits from SI4's syncs. MQ26's proof
+found that a `rebase` queue lands such a head without its merge commits,
+as new copies of the head's other commits, so the tasks' merge commits
+on the integration branch never reach the base. SI7.2 refuses it.
 
 ### D7 Order
 
