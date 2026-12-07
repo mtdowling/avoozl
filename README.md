@@ -28,7 +28,8 @@ graph LR
 2. **Sessions run the work loop.** Any number of agent sessions run the
    [work-loop](skill/work-loop/SKILL.md) skill. Each turn reads live state,
    claims a ready issue with a create-only `task/<n>` branch, builds it,
-   and turns on auto-merge.
+   and turns on auto-merge. A task may start on its blocker's open PR, as
+   [Stacked PRs](#stacked-prs) says.
 3. **Lenses review in a fresh context.** The
    [lens-review](skill/lens-review/SKILL.md) skill runs each lens as a
    subagent that never saw the work. A lens posts a review and a
@@ -131,6 +132,9 @@ tie issues, PRs and reviews together.
 
 A comment on a task issue without `<!-- minimal-agent -->` is a person
 steering the task. The work-loop skill follows it and replies.
+
+A stacked PR's body also has a plain `Stacked on #N` line, which names its
+lower PR. See [Stacked PRs](#stacked-prs).
 
 ## The ruleset
 
