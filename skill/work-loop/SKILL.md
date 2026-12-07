@@ -126,6 +126,22 @@ An issue is ready when all of these hold:
 - No ref `task/<its number>` exists, or the issue has the `stale` label.
   A stale issue is a takeover.
 
+Serial tasks that fit go in one chunk PR of up to 8 tasks, so they don't
+wait on each other at all. Outside a chunk, one exception lets a task
+start before its blocker lands, one level deep. The issue may start
+stacked when every rule above holds except the blocker one, and its only
+open blocker has an open PR that:
+
+- is not a draft,
+- passes CI on its head,
+- passes every required `lens/*` status on its head,
+- has no `needs-human` label, and
+- is not itself stacked: its base is `BASE`.
+
+Never stack on a PR that is stacked, red, lens-failing, a draft or
+labeled `needs-human`. A task with two or more open blockers waits for
+them to close.
+
 Read the blockers from `blockedBy`, which the state query already
 returns. Issue search's `-is:blocked` filter works only in advanced search
 (GraphQL type `ISSUE_ADVANCED`, or REST `advanced_search=true`). Ordinary
