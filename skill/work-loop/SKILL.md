@@ -359,16 +359,15 @@ Log each request and result, with the kind of push that caused it:
 
 ## Drive a PR
 
-Check your PR at most every 10 minutes, with the state query.
-
-- **Merged.** The `Minimal` workflow closes the issue. Close it yourself
-  if it is still open. Log `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
-  Remove your worktree. Then pick again.
-Do every step you can with your own access, as
+Check your PR at most every 10 minutes, with the state query. Do every
+step you can with your own access, as
 [rules.md](../rules.md#blocked-means-a-person) says. Each case below that
 stops the work posts the one comment that
 [rules.md](../rules.md#comment-before-you-stop) asks for.
 
+- **Merged.** The `Minimal` workflow closes the issue. Close it yourself
+  if it is still open. Log `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
+  Remove your worktree. Then pick again.
 - **The doors lens failed.** It added `needs-human`. Stop working the
   issue until a person answers. Keep the claim. Once a person removes
   `needs-human`, follow their answer, push if it needs a change, and run
@@ -421,7 +420,8 @@ in a native stack, under the rules in [Native stacks](#native-stacks).
    GitHub's, not yours, and it keeps the history linear. Check that the
    base is `BASE`, or set it with
    `gh pr edit PR --repo REPO --base BASE`. Reset your local branch to the
-   new head with `git checkout -B task-N origin/task/N`. When the new head
+   new head with `git fetch origin task/N` and then
+   `git checkout -B task-N origin/task/N`. When the new head
    doesn't contain `origin/BASE`, merge `origin/BASE` in, run the checks
    and push (`kind: base-merge`). Run the lenses again on the new head and
    merge it as [Native stacks](#native-stacks) says once it is clean.
