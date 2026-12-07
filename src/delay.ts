@@ -23,6 +23,7 @@ export interface Delay {
     | "runner-wait"
     | "execution"
     | "rebuilt"
+    | "repeated"
     | "unknown"
     | "missing"
     | "external"
@@ -247,6 +248,24 @@ export function diagnose(input: {
     advice: `${advice} ${verdictText}`,
     evidence: [...new Set(evidence)],
   });
+  // A push run on a commit the merge queue already passed proves nothing new.
+  const passed =
+    run.event === "push" &&
+    input.runs.find(
+      (r) =>
+        r.id !== run.id &&
+        r.name === run.name &&
+        r.head_sha === run.head_sha &&
+        r.event === "merge_group" &&
+        r.status === "completed" &&
+        r.conclusion === "success",
+    );
+  if (passed)
+    return advise(
+      "repeated",
+      `The push run on ${run.head_branch} builds ${commit} again after its merge queue run ${passed.html_url} passed. Skip push runs on commits the merge queue built.`,
+      [run.html_url, passed.html_url],
+    );
   if (superseded.length) {
     const live = superseded.filter((s) => s.status !== "completed");
     return advise(

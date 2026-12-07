@@ -169,6 +169,7 @@ export interface WorkflowRunRead {
   head_sha: string;
   event: string;
   status: string;
+  conclusion?: string | null;
   run_attempt: number;
   created_at: string;
   run_started_at?: string;
