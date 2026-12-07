@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import {
   callerTitle,
+  counts,
   MARK,
   ours,
+  peak,
   plan,
   queueRef,
   rebuilt,
@@ -67,7 +69,7 @@ test("a dry run names the repository, the queue rule and the undo", () => {
 });
 
 test("a jump dry run holds the queue and adds the token workflow", () => {
-  const text = plan("mq-x", true);
+  const text = plan("mq-x", "jump");
   assert.match(text, /"check_response_timeout_minutes":60/);
   assert.match(text, /first, second, third, jump, wrong, token/);
   assert.match(text, /name: Jump\non:\n {2}workflow_dispatch:/);
@@ -83,6 +85,55 @@ test("a jump dry run holds the queue and adds the token workflow", () => {
     rules(false, 60).rules[0].parameters.check_response_timeout_minutes,
     60,
   );
+});
+
+test("a cap dry run builds one entry, then two, with a slow CI", () => {
+  const text = plan("mq-x", "cap");
+  assert.match(text, /"max_entries_to_build":1/);
+  assert.match(text, /"check_response_timeout_minutes":60/);
+  assert.match(text, /held, second, third, fails, next, last/);
+  assert.match(text, /max_entries_to_build 2/);
+  assert.match(text, /sleep 120/);
+  assert.match(text, /grep -q '\^fails-'/);
+  assert.match(text, /10\. PATCH repos\/nupp-lang\/mq-x \{"archived":true\}/);
+  assert.doesNotMatch(plan("mq-x"), /sleep 120/);
+  assert.match(plan("mq-x"), /12\. PATCH/);
+  assert.equal(rules(false, 60, 2).rules[0].parameters.max_entries_to_build, 2);
+  assert.equal(rules(false).rules[0].parameters.max_entries_to_build, 5);
+});
+
+test("build counts take built entries and CI merge_group runs", () => {
+  const run = (name: string, event: string, status: string) => ({
+    id: 1,
+    name,
+    event,
+    status,
+    head_branch: "b",
+    head_sha: sha,
+    conclusion: null,
+  });
+  const c = counts(
+    [{ headCommit: { oid: sha } }, { headCommit: null }, { headCommit: null }],
+    [
+      run("CI", "merge_group", "in_progress"),
+      run("CI", "merge_group", "queued"),
+      run("CI", "merge_group", "completed"),
+      run("Hop", "merge_group", "in_progress"),
+      run("CI", "pull_request", "in_progress"),
+    ],
+  );
+  assert.deepEqual(c, { built: 1, unbuilt: 2, running: 1, waiting: 1 });
+  assert.deepEqual(
+    peak([c, { built: 2, unbuilt: 0, running: 2, waiting: 0 }]),
+    { built: 2, unbuilt: 2, running: 2, waiting: 1, busy: 2 },
+  );
+  assert.deepEqual(peak([]), {
+    built: 0,
+    unbuilt: 0,
+    running: 0,
+    waiting: 0,
+    busy: 0,
+  });
 });
 
 test("the Jump workflow's comment gives the position its jump answered", () => {
