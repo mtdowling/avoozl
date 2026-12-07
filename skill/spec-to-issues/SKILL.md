@@ -66,13 +66,15 @@ Depends on: T1
   line. Copy its text as written, backticks included, without the `- `.
   Join a bullet that wraps over several lines with single spaces.
 - Other text between the heading and the bullets, except the
-  `Depends on:` and `Chunk:` lines, becomes the issue's `notes`: one
+  `Depends on:`, `Door:` and `Chunk:` lines, becomes the issue's `notes`: one
   string, with lines joined by single spaces and paragraphs by a blank
   line.
 - A task may cite requirements in its title, such as `(R2)`. The design
   lens uses the citations for coverage.
 - An optional `Chunk: NAME` line joins tasks into one issue, as
   [Chunks](#chunks) says.
+- A `Door: one-way: <why>` line marks a one-way door, as
+  [doors.md](../doors.md) says. A task without it is two-way.
 
 ## Read a Kiro spec
 
@@ -112,7 +114,8 @@ sub-tasks.
   Kiro: a group's sub-tasks are tasks in a row in one area. A group with
   more than 8 sub-tasks splits into issues of up to 8 sub-tasks in a row,
   each with the ID of its first sub-task, such as `K4.9`, and each waits on
-  the one before.
+  the one before. Each such issue's `"tasks"` lists only its own
+  sub-tasks.
 - A top-level task with no sub-tasks makes one issue `KN`.
 - A top-level task whose title starts with `Checkpoint` makes no issue. A
   task after it depends on what the checkpoint depended on. The work loop
@@ -134,12 +137,15 @@ sub-tasks.
   sub-tasks'). Write a sub-task line as its ID, its title, a colon and
   its detail bullets joined with single spaces, keeping backticks:
   ``K1.1 Add `isSafePath` to `src/paths.ts`: Reject a path outside the
-  root.`` Append ` (optional)` for `[ ]*`. Write a criterion line as
+  root.`` A sub-task with no detail bullets is its ID and title alone,
+  with no colon. Append ` (optional)` for `[ ]*`. Write a criterion line as
   `Requirement 2.3: <the criterion's text>`.
 - A group's JSON entry has `"tasks"`, the list of its sub-task IDs, as a
   chunk does.
-- Leave the `_Requirements:_`, `**Property ...**`, `**Validates: ...**`
-  and `Depends on:` bullets out of the detail text.
+- Leave the `_Requirements:_`, `**Property ...**`, `**Validates: ...**`,
+  `Depends on:` and `Door:` bullets out of the detail text. A
+  `- Door: one-way: <why>` bullet under a top-level task marks its issue
+  one-way.
 
 Refuse the spec, as [Check the graph](#check-the-graph) says, when:
 
@@ -206,9 +212,11 @@ stop.
    comment is the one that counts. Write a node label without backticks
    or double quotes, since Mermaid can't show them. A Kiro ID such as
    `K1.2` becomes the node name `K1_2`.
-5. The required `spec/graph` status passes once the newest graph
-   comment's `blobs` match the head. It reruns on each push and on each
-   review. After a push, post the graph again.
+5. Check that each blob in the comment is the head's blob, then post
+   the required `spec/graph` status on the head, linked to the comment:
+   `gh api repos/REPO/statuses/HEAD -f state=success -f context=spec/graph -f target_url=COMMENT_URL -f description='Graph matches the head'`.
+   A push makes a new head without the status, so after a push, post
+   the graph and the status again.
 
 ````markdown
 <!-- spec-to-issues graph -->
@@ -235,13 +243,16 @@ graph TD
       "id": "T1",
       "title": "Delete the gate workflows (R1)",
       "depends_on": [],
+      "door": "one-way",
+      "door_reason": "Other repositories call avoozl-gate.yml at @v0.",
       "acceptance": [
         "`.github/workflows/avoozl.yml` is gone.",
         "`npm test` passes."
       ],
       "labels": [
         "minimal-test",
-        "spec:minimal-cut"
+        "spec:minimal-cut",
+        "one-way-door"
       ]
     },
     {
@@ -250,6 +261,7 @@ graph TD
       "depends_on": [
         "T1"
       ],
+      "door": "two-way",
       "acceptance": [
         "`src/pass.ts` is gone."
       ],
@@ -264,7 +276,13 @@ graph TD
 ````
 
 `format` is `design` or `kiro`. A chunk's entry also has `"tasks"`, the
-list of its task IDs. On a re-sync, add a `Changes` list under the diagram
+list of its task IDs. Every entry has `"door"`, `one-way` or `two-way`,
+and a one-way entry has `"door_reason"` and the `one-way-door` label. A
+chunk is one-way when any of its tasks is.
+
+Under the diagram, list every one-way door, one line each: what it is,
+why it is one-way, and the issue ID that adds it. Write `No one-way
+doors.` when there are none. On a re-sync, add a `Changes` list under the diagram
 that names each issue to create, edit or close, with its number, and each
 closed issue whose task changed.
 
@@ -304,6 +322,7 @@ gh api repos/REPO/issues/102 --jq .id
 Spec: `design/minimal-cut.md`, task `T2`.
 
 Depends on: #101
+Door: two-way
 
 ## Acceptance
 
@@ -313,8 +332,9 @@ Depends on: #101
 <!-- order:2 -->
 ```
 
-   Write `Depends on: none` for an issue with no dependency. Put `notes`
-   under the `Depends on:` line. A chunk's body adds `## Tasks` with one
+   Write `Depends on: none` for an issue with no dependency. Write
+   `Door: one-way: <door_reason>` for a one-way issue. Put `notes`
+   under the `Door:` line. A chunk's body adds `## Tasks` with one
    line per task ID and title, and its marker names the first task.
 
 5. Add one blocked-by link per dependency, once both issues exist.
@@ -339,7 +359,8 @@ A revision goes through a new spec PR with its own graph comment, whose
 merge, run steps 1 to 3 above, then:
 
 - Create an issue for each new task, in dependency order, as above.
-- For each open issue whose title, acceptance, notes or labels changed,
+- For each open issue whose title, acceptance, notes, door or labels
+  changed,
   write its new body from the JSON as in step 4 and edit it in one call:
   `gh issue edit N --repo REPO --title 'TITLE' --body-file body.md`, plus
   `--add-label` and `--remove-label` for changed labels.
