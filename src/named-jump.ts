@@ -1,6 +1,7 @@
 import { anyTaskBranch, branchTemplate } from "./adopt.ts";
 import { queueMismatch } from "./branch-updates.ts";
 import { GitHubHttpError, type GitHub } from "./github.ts";
+import { BOT_LINE } from "./github-api.ts";
 import { compile, epicRoots } from "./plan.ts";
 import {
   defaultQueueJumpUnblocks,
@@ -88,7 +89,11 @@ export function namedJump(o: NamedJump): NamedJumpResult {
         .list<{
           body?: string | null;
         }>(`repos/${repository}/issues/${number}/comments`)
-        .some((c) => c.body?.startsWith("Jumped the ") && c.body.includes(mark))
+        .some(
+          (c) =>
+            c.body?.startsWith(`${BOT_LINE}\n\nJumped the `) &&
+            c.body.includes(mark),
+        )
     )
       refuse("MQ12.6", `${pr.url} already jumped at ${pr.head}.`);
     // MQ12.1, MQ12.5: an entry that reads `jump` is a jump in flight.
@@ -108,7 +113,9 @@ export function namedJump(o: NamedJump): NamedJumpResult {
         `no entry in the ${dest.base} queue would be behind it.`,
       );
     // MQ12.3: the required checks and, where required, the gate.
-    const own = hub.checks(dest, pr.head, pr.url, null);
+    // No lens reviews a PR that is no task's PR; the destination's checks
+    // are its required checks.
+    const own = hub.checks({ ...dest, lenses: [] }, pr.head, pr.url, null);
     if (own.failed.length || own.missing.length)
       refuse(
         "MQ12.3",

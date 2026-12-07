@@ -769,7 +769,7 @@ without a queue.
 | Base head's checks and whether a head holds it, for the cap's order | The `base-red` reads above, also while a PR into the base is held under MQ20, shared with a jump's reads in the same pass |
 | Build samples for the cap | 0 new reads; 1 state change per slow queued commit, saved with the pass's state |
 | Held PR | 0 writes beyond MQ3.1's auto-merge call; 1 state change per attempt for its first ready time |
-| `avoozl queue jump` | 1 PR read, 1 comments read, 1 queue entries read, 1 `viewerPermission` read, and with `--unblocks` 1 files read and 1 epic state read, then the jump's calls above |
+| `avoozl queue jump` | 1 PR read, holding the base head, 1 comments read, 1 queue entries read, 1 read of the head's required checks, 1 read of whether the base requires `avoozl/gate` and its status on the head where it does, 1 `viewerPermission` read, and with `--unblocks` 1 files read and 1 epic state read, then the queue rule, `base-red` and jump calls above |
 | Train build | 1 fetch of the member heads, 1 auto-merge off per member, 1 push, 1 PR create, then 1 add |
 | Train break | At most 1 dequeue, 1 comment, 1 close and 1 branch delete per train |
 | Train landing | 1 comment and 1 close per member PR GitHub didn't mark merged, and 1 branch delete per branch GitHub didn't delete |
