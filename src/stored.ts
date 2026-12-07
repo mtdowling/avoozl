@@ -3,6 +3,7 @@
 // comment. Any other field, or a value of the wrong kind, fails the write.
 type Kind =
   | "id"
+  | "text"
   | "time"
   | "number"
   | "boolean"
@@ -247,6 +248,14 @@ export const taskShape: Shape = {
   removed: "time",
   resumed: "number",
   projects: { pull: "id", boards: items, replaced: ["id"] },
+  rows: any({
+    item: "id",
+    draft: "id",
+    title: "text",
+    body: "text",
+    values: any("text"),
+    archived: "boolean",
+  }),
   members: ["id"],
   claiming: "time",
   listed: "time",
@@ -379,6 +388,7 @@ export const epicShape: Shape = {
     missing: ["id"],
     unresolved: ["id"],
     checked: "time",
+    swept: "time",
   }),
   capSamples: any([
     {
@@ -399,6 +409,8 @@ export class StoredField extends Error {
   }
 }
 const id = /^[^\p{Cc}]{0,200}$/u,
+  // A task row's title, body and values: a body holds line breaks.
+  text = /^(?:[^\p{Cc}]|\n){0,2000}$/u,
   login = /^[a-z\d](?:[a-z\d-]{0,38})(?:\[bot\])?$/i,
   time = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/;
 // The repositories a stored URL may point into: the tracker and every
@@ -433,6 +445,8 @@ function scalar(kind: Kind, v: unknown, repos: Set<string>) {
         (typeof v === "string" && id.test(v)) ||
         (typeof v === "number" && Number.isFinite(v))
       );
+    case "text":
+      return typeof v === "string" && text.test(v);
     case "login":
       return typeof v === "string" && login.test(v);
     case "time":
@@ -500,6 +514,7 @@ const article = (kind: Kind) =>
   ({
     id: "an ID of at most 200 characters on one line",
     setting: "a word or a number",
+    text: "a text of at most 2000 characters",
     time: "a time",
     number: "a number",
     boolean: "a boolean",
