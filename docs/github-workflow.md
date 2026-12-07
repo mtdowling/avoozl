@@ -2176,8 +2176,18 @@ next round.
 A round lands only this epic's verified work. Each first-parent commit on
 the integration branch after the last verified round must be a verified
 landing of one of the epic's tasks or a sync PR's merge commit, and the
-freeze stops before the first one that isn't. When that leaves too few
-tasks, the row shows `conflict` naming the commit, and no round starts.
+freeze stops before the first one that isn't. A task PR that lands by
+rebase puts one commit per PR commit on the branch, and those count as its
+landing while their messages match the PR's commits in order; a merge
+commit in the PR ends the match. When that leaves too few tasks, the row
+shows `conflict` naming the commit, and no round starts.
+
+A round's branch never takes an update, and a final base without a merge
+queue verifies only a head that holds it. So on such a base a round
+freezes only once the sync PR has brought the final base, and with it the
+last round's merge commit, into the integration branch. Until then the row
+shows `base-update`. A queue base builds the head on top of its base, so
+its rounds don't wait for the sync.
 
 A round's PR verifies as a final PR does, against its frozen head and the
 tasks that head holds. The pass records a verified round on the epic's

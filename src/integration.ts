@@ -567,8 +567,12 @@ function queueFinal(
 /**
  * SI5.3: the newest first-parent commit after `since` up to `head` before
  * the first one no verified landing of the epic or sync merge accounts for,
- * and that commit. shortcut: walks at most 200 commits, one read each; a
- * longer history between rounds reads as unaccounted.
+ * and that commit. A rebase landing puts one commit on the branch per head
+ * commit and records the last, so the commits right below a recorded one
+ * belong to it while their messages match the head's commits, newest
+ * first; a head merge commit ends the match. shortcut: walks at most 200
+ * commits, one read each; a longer history between rounds reads as
+ * unaccounted.
  */
 function freezeAt(
   hub: GitHub,
@@ -576,18 +580,37 @@ function freezeAt(
   since: string,
   head: string,
   accounted: (sha: string) => boolean,
+  landing: (sha: string) => Evidence | undefined,
 ) {
-  const walk: string[] = [];
+  const walk: { sha: string; message: string; parents: number }[] = [];
   for (let at = head; at !== since; ) {
     if (walk.length === 200) return { head: since, stop: at };
-    walk.push(at);
-    const parent = hub.commit(repo, at).parents[0]?.sha;
+    const c = hub.commit(repo, at);
+    walk.push({ sha: at, message: c.message, parents: c.parents.length });
+    const parent = c.parents[0]?.sha;
     if (!parent) return { head: since, stop: at };
     at = parent;
   }
+  const ok = new Set<string>();
+  let rest: string[] = [];
+  for (const c of walk) {
+    if (accounted(c.sha)) {
+      ok.add(c.sha);
+      const e = landing(c.sha);
+      rest =
+        e && c.parents === 1 && e.head !== e.commit
+          ? hub.commitMessages(repo, e.commit, e.head).reverse()
+          : [];
+      if (rest[0] === c.message) rest.shift();
+      else rest = [];
+    } else if (c.parents === 1 && rest[0] === c.message) {
+      ok.add(c.sha);
+      rest.shift();
+    } else rest = [];
+  }
   let frozen = since;
-  for (const sha of walk.reverse()) {
-    if (!accounted(sha)) return { head: frozen, stop: sha };
+  for (const { sha } of walk.reverse()) {
+    if (!ok.has(sha)) return { head: frozen, stop: sha };
     frozen = sha;
   }
   return { head: frozen };
@@ -646,13 +669,14 @@ function rounds(
     const need = all ? 1 : dest.every!;
     if (fresh.length < need) return all;
     const merges = new Set(s.syncMerges?.[alias] ?? []),
-      commits = new Set(landed.map((e) => e.commit)),
+      commits = new Map(landed.map((e) => [e.commit, e])),
       cut = freezeAt(
         hub,
         repo,
         last?.head ?? first.start,
         row.head,
         (sha) => commits.has(sha) || merges.has(sha),
+        (sha) => commits.get(sha),
       ),
       tasks = fresh.filter((e) => hub.compare(repo, e.commit, cut.head));
     if (tasks.length < need) {
@@ -660,9 +684,20 @@ function rounds(
       row.next = `Commit ${short(cut.stop!)} on ${source.base} is no verified landing of ${s.epic} or sync merge, so no round can freeze past it. Reconcile it.`;
       return true;
     }
-    if (!o.write) return all;
     const n = list.length + 1,
-      branch = `avoozl-final/${s.epic}/${alias}/${n}`;
+      // A frozen round branch never takes an update, and a base without a
+      // queue verifies only a head that holds it, so a round freezes only
+      // once SI4's sync brought the final base in.
+      base = hub.queueRule(dest.repository, dest.base)
+        ? null
+        : hub.ref(dest.repository, dest.base);
+    if (base && !hub.compare(repo, base, cut.head)) {
+      row.wait = "base-update";
+      row.next = `Round ${n} freezes once the sync of ${dest.base} at ${short(base)} lands on ${source.base}.`;
+      return true;
+    }
+    if (!o.write) return all;
+    const branch = `avoozl-final/${s.epic}/${alias}/${n}`;
     if (hub.ref(repo, branch) !== cut.head)
       try {
         hub.createRef(repo, branch, cut.head);

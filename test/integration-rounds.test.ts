@@ -74,12 +74,16 @@ function history(p = pe()) {
     created: string[] = [],
     opened: Record<string, string>[] = [];
   let tip = "s0";
+  // The claim start holds the final base, as after a sync.
   hub.commits.set("s0", {
     sha: "s0",
     tree: { sha: "t" },
-    parents: [],
+    parents: [{ sha: "r0" }],
     message: "",
   });
+  /** Each task PR head's commit messages, oldest first. */
+  const messages = new Map<string, string[]>();
+  hub.commitMessages = (_repo, _from, to) => messages.get(to) ?? [];
   hub.branches.set("develop", tip);
   hub.branches.set("release", "r0");
   // Ancestry by every parent.
@@ -156,7 +160,23 @@ function history(p = pe()) {
       commit: `round-${n}`,
       contained: true,
     });
-  return { hub, state, created, opened, land, run, merge };
+  /** Pushes one plain commit per message, then `task`'s rebase landing. */
+  const rebase = (task: string, ...shas: string[]) => {
+    const last = shas.pop()!;
+    for (const sha of shas) {
+      hub.commits.set(sha, {
+        sha,
+        tree: { sha: "t" },
+        parents: [{ sha: tip }],
+        message: sha,
+      });
+      tip = sha;
+    }
+    land(last, task);
+    hub.commits.get(last)!.message = last;
+    messages.set(`head-${task}`, [...shas, last]);
+  };
+  return { hub, state, created, opened, land, rebase, messages, run, merge };
 }
 
 test("two verified landings start round 1 at the integration head, and more landings start no round 2", () => {
@@ -244,6 +264,92 @@ test("a sync merge commit counts toward a round's freeze", () => {
   t.merge(1);
   t.run();
   assert.deepEqual(t.state.syncMerges.pe, []);
+});
+
+test("a rebase landing's commits count toward a round's freeze", () => {
+  let t = history(pe({}, { method: "rebase" }));
+  t.rebase("a", "a1", "a2");
+  t.rebase("b", "b1", "b2", "b3");
+  t.run();
+  assert.deepEqual(t.created, ["avoozl-final/mapping/pe/1@b3"]);
+  assert.deepEqual(t.state.rounds?.pe[0].tasks, ["a", "b"]);
+  // The last round holds a lone multi-commit task too.
+  t = history(pe({}, { method: "rebase" }));
+  t.rebase("a", "a1", "a2", "a3");
+  assert.equal(t.run(true).head, "a3");
+  assert.deepEqual(t.created, ["avoozl-final/mapping/pe/1@a3"]);
+});
+
+test("a commit a rebase landing doesn't account for still stops the freeze", () => {
+  // A commit below the landing whose message the head lacks.
+  let t = history(pe({}, { method: "rebase" }));
+  t.rebase("a", "a1", "a2");
+  t.messages.set("head-a", ["other", "a2"]);
+  t.rebase("b", "b1");
+  let row = t.run();
+  assert.deepEqual([t.created, row.wait], [[], "conflict"]);
+  assert.match(row.next, /Commit a1 on develop is no verified landing/);
+  // A head merge commit ends the match, so the commits below it stop it.
+  t = history(pe({}, { method: "rebase" }));
+  t.rebase("a", "a1", "m", "a2");
+  t.hub.commits.get("m")!.parents.push({ sha: "r0" });
+  t.rebase("b", "b1");
+  row = t.run();
+  assert.deepEqual([t.created, row.wait], [[], "conflict"]);
+  assert.match(row.next, /Commit a1 on develop/);
+  // A squash accounts for its commit alone.
+  t = history();
+  t.land("x");
+  t.hub.commits.get("x")!.parents = [{ sha: "s0" }];
+  t.hub.commits.get("x")!.message = "x";
+  t.land("a2", "a");
+  t.hub.commits.get("a2")!.message = "a2";
+  t.messages.set("head-a", ["x", "a1"]);
+  t.land("b1", "b");
+  row = t.run();
+  assert.deepEqual([t.created, row.wait], [[], "conflict"]);
+  assert.match(row.next, /Commit x on develop/);
+});
+
+test("a round freezes only once the sync brought the last round's landing in", () => {
+  const t = history(pe({}, { method: "merge" }));
+  t.land("t1", "a");
+  t.land("t2", "b");
+  t.run();
+  t.merge(1);
+  t.hub.commits.set("round-1", {
+    sha: "round-1",
+    tree: { sha: "t" },
+    parents: [{ sha: "r0" }, { sha: "t2" }],
+    message: "",
+  });
+  t.hub.branches.set("release", "round-1");
+  t.run();
+  assert.ok(t.state.rounds!.pe[0].receipt);
+  t.land("t3", "c");
+  t.land("t4", "d");
+  let row = t.run();
+  assert.deepEqual(t.created, ["avoozl-final/mapping/pe/1@t2"]);
+  assert.deepEqual([row.state, row.wait], ["waiting", "base-update"]);
+  assert.match(row.next, /Round 2 freezes once the sync of release at round-1/);
+  // The sync merge lands, and round 2 freezes at it, holding round 1.
+  t.land("m1");
+  t.hub.commits.get("m1")!.parents = [{ sha: "t4" }, { sha: "round-1" }];
+  t.state.syncMerges = { pe: ["m1"] };
+  row = t.run();
+  assert.equal(t.created.at(-1), "avoozl-final/mapping/pe/2@m1");
+  assert.deepEqual(t.state.rounds!.pe[1].tasks, ["c", "d"]);
+  assert.equal(row.head, "m1");
+});
+
+test("a round on a queue base freezes without waiting for the sync", () => {
+  const t = history();
+  t.hub.queues.set("release", { type: "merge_queue" } as never);
+  t.hub.branches.set("release", "elsewhere");
+  t.land("t1", "a");
+  t.land("t2", "b");
+  t.run();
+  assert.deepEqual(t.created, ["avoozl-final/mapping/pe/1@t2"]);
 });
 
 test("the epic's final landing waits for the round holding every task", () => {
