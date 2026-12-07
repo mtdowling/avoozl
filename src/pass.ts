@@ -5678,7 +5678,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           stack: u.ws[0].number,
           size: u.size,
           rank,
-          over: f.in && f.over,
+          // MQ21.3: the gate ranks a recorded entry over the cap as one.
+          over: u.over,
         };
         if (f.in) settle(w, w.go, place);
         else
