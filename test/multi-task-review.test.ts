@@ -220,7 +220,7 @@ test("MT6.5: at a set's cap the row names the member steer, and the steer sends 
   assert.equal(members.head, "h2");
   assert.equal(members.url, `${pullUrl}#issuecomment-${steer.id}`);
   assert.match(
-    round.finding,
+    round.finding ?? "",
     /Drop `p-report`, `p-name` from the set as alice steered/,
   );
   // MT8.1: a `members` round selects the lead's steer hook; a lens round
