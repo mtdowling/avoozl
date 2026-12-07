@@ -328,6 +328,21 @@ export interface TaskState {
   /** MT5.5: the tasks the body listed at `listed`. */
   listing?: string[];
 }
+/**
+ * SI4.1: sync `n` merges `base`, the final base head, into `into`, the
+ * integration head. `head` is the merge commit pushed to
+ * `avoozl-sync/<key>/<n>`, unset until the push. `done` is set once the
+ * sync PR's merge holds `head`. `conflict` holds both heads of a merge that
+ * conflicted, which pushed nothing.
+ */
+export interface SyncRecord {
+  n: number;
+  into?: string;
+  base?: string;
+  head?: string;
+  done?: boolean;
+  conflict?: { into: string; base: string };
+}
 export interface Journal {
   version: 1;
   epic: string;
@@ -363,6 +378,8 @@ export interface Journal {
   freeze?: Record<string, string>;
   integrated?: Record<string, Evidence>;
   integrationRequests?: Record<string, string>;
+  /** SI4: each same-repository integration's newest sync, by key. */
+  syncs?: Record<string, SyncRecord>;
   finalWaits?: Record<string, Phase>;
   /** BU5.3: each open spec PR's update pairs, by PR number. */
   specPulls?: Record<string, { updates?: Record<string, string> }>;

@@ -651,6 +651,10 @@ export class Forge extends GitHub {
       ? null
       : p;
   }
+  /** The head of a PR in any state from branch `b`. */
+  override pullFrom(_repo: string, b: string) {
+    return this.pulls.get(b)?.head ?? null;
+  }
   override rebuilds(_d: Destination, b: string) {
     return [...this.pulls.entries()]
       .filter(
