@@ -9,6 +9,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { epicBoardUrl } from "../src/epic-boards.ts";
 import { GitHub } from "../src/github.ts";
 import { repository } from "../src/policy.ts";
 import type { ProjectItem } from "../src/projects-sync.ts";
@@ -110,11 +111,21 @@ export function projectsCheck(
   }
   hub.labels = p.labels;
   hub.gateApp = p.gateApp;
-  const stored = mergedEpics(o.root, o.repo, p, hub).flatMap((name) =>
-    Object.entries(new Ledger(hub, o.repo, name).read().state.specIssues)
-      .filter(([, s]) => s.projects)
-      .map(([spec, s]) => ({ spec, number: s.number, boards: s.projects! })),
-  );
+  const projects = p.projects,
+    stored = mergedEpics(o.root, o.repo, p, hub).flatMap((name) => {
+      const { state } = new Ledger(hub, o.repo, name).read(),
+        // Only the boards a pass writes now; an old board keeps its items.
+        boards = [projects.board, epicBoardUrl(projects, state)];
+      return Object.entries(state.specIssues)
+        .filter(([, s]) => s.projects)
+        .map(([spec, s]) => ({
+          spec,
+          number: s.number,
+          boards: Object.fromEntries(
+            Object.entries(s.projects!).filter(([u]) => boards.includes(u)),
+          ),
+        }));
+    });
   const ids = stored.flatMap((s) => Object.values(s.boards).map((b) => b.item)),
     live: Record<string, string | null> = {};
   // GitHub's `nodes` takes at most 100 IDs a request.
