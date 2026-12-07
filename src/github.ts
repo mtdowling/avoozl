@@ -123,9 +123,11 @@ interface Review {
 }
 export interface RepairSource {
   comments?: string[];
-  kind: "review" | "check" | "conflict" | "comment";
-  /** For a `comment`, the steering author's login. */
+  kind: "review" | "check" | "conflict" | "comment" | "members";
+  /** For a `comment` or a steer's `members`, the steering author's login. */
   name: string;
+  /** MT6.5, MT7.1: for `members`, the member to drop and each later one. */
+  tasks?: string[];
   head: string;
   url: string;
   /** BU2.1: for a `conflict`, the base head that doesn't merge cleanly. */
