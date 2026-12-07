@@ -23,6 +23,6 @@ skills. Tasks 1 and 2 touch different files and run at once.
 
 - [ ] 3. Checkpoint - Ensure all tests pass
 
-- [ ] 4. Add an index of the skills at `skill/README.md`
+- [ ] 4. Add an index of the skills to `README.md`
   - Depends on: 1, 2
   - _Requirements: 3.1, 3.2_

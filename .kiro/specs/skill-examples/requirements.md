@@ -10,7 +10,7 @@ troubleshooting section and an index of the skills.
 
 - **Spec_Skill**: `skill/spec-to-issues/SKILL.md` and its folder.
 - **Loop_Skill**: `skill/work-loop/SKILL.md`.
-- **Skill_Index**: `skill/README.md`.
+- **Skill_Index**: the `## Skills` section of the root `README.md`.
 
 ## Requirements
 
