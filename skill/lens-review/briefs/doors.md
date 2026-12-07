@@ -8,7 +8,8 @@ Apply [doors.md](../../doors.md) to the diff, `git diff origin/BASE...HEAD`.
    `file:line`. A widening is a new parameter, option, field or accepted
    value on an existing surface.
 2. Read the task issue's `Door:` line and `one-way-door` label. A PR
-   with no task issue names no doors.
+   with no task issue, such as a fix a person asked for, names its doors
+   in a `## Doors` section of its body, or names none.
 3. Fail on each of these, as a finding:
    - A one-way door the issue doesn't name.
    - A new export with no consumer outside its module. Search the tree
