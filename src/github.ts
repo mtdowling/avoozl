@@ -124,9 +124,13 @@ interface Review {
 export interface RepairSource {
   comments?: string[];
   kind: "review" | "check" | "conflict" | "comment" | "members";
-  /** For a `comment`, the steering author's login. For `members`, the first member it drops. */
+  /**
+   * For a `comment` or a steer's `members`, the steering author's login.
+   * For a pass's own `members` round (MT7.5, MT8.1, MT8.4), the first
+   * member it drops.
+   */
   name: string;
-  /** MT7.5, MT8.1, MT8.4: for `members`, each member to drop, in list order. */
+  /** MT6.5, MT7.1: for `members`, the member to drop and each later one. */
   tasks?: string[];
   head: string;
   url: string;

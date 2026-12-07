@@ -723,3 +723,107 @@ test("MT8.5: a command naming a member stops or steers the whole set", () => {
   assert.ok(steer);
   assert.equal(calls.at(-1), "repair p-read");
 });
+
+// MT6.5 with MT8.5: the lead's PR #21 fails the adversarial lens, whose
+// one review round the set already used.
+const lensCheck = "avoozl/lens/adversarial";
+function capped() {
+  const set = claimed(
+    parser,
+    policy({
+      ...settings,
+      tasks: {},
+      lenses: { adversarial: "review/adversarial.md" },
+      repositories: {
+        sdk: {
+          ...settings.repositories.sdk,
+          lenses: ["adversarial"],
+          reviewRounds: 1,
+        },
+      },
+    }),
+  );
+  set.hub.files.set("review/adversarial.md", "Try to break it.\n");
+  const fail = (head: string, minute: number) => {
+    Object.assign(set.pr, {
+      head,
+      missing: [],
+      failed: [lensCheck],
+      sources: [
+        {
+          kind: "check",
+          name: lensCheck,
+          head,
+          url: `${set.pr.url}#pullrequestreview-${head}`,
+        },
+      ],
+    });
+    return runPass({ ...set.c, now: atMinute(minute) }, true);
+  };
+  fail("h1", 2);
+  assert.equal(row(fail("h2", 3), "p-read").phase.kind, "review-cap");
+  return { ...set, fail };
+}
+
+test("MT6.5, MT8.5: at the cap, a steer naming a member keeps its ID on the lead and drops it and the later members", () => {
+  const { c, hub, pr, rounds, tasks, fail } = capped();
+  hub.command(1, "/avoozl steer p-out\nDrop p-out too.", "bob");
+  hub.command(1, "/avoozl steer p-name\nDrop p-name.", "alice");
+  // The steers wait on the lead, each with the member it named.
+  runPass({ ...c, now: atMinute(4) }, false);
+  const r = fail("h2", 5);
+  assert.equal(row(r, "p-read").phase.kind, "repair");
+  const round = rounds.at(-1)!;
+  assert.deepEqual(
+    round.sources!.map((s) => [s.kind, s.name, s.tasks]),
+    [
+      ["check", lensCheck, undefined],
+      ["members", "alice", ["p-name", "p-out"]],
+    ],
+  );
+  // Both member steers are spent.
+  assert.equal(tasks()["p-read"].steers, undefined);
+  for (const id of ids) assert.equal(tasks()[id].steers, undefined, id);
+  // The worker drops them, and the pass releases them `dropped`.
+  pr.body = body(["p-read", "p-report"]);
+  Object.assign(pr, { head: "h3", failed: [], sources: [] });
+  runPass({ ...c, now: atMinute(6) }, true);
+  for (const id of ["p-name", "p-out"])
+    assert.equal(tasks()[id].released!.reason, "dropped", id);
+  assert.deepEqual(tasks()["p-read"].members, ["p-report"]);
+});
+
+test("MT8.5, CS5.2: steers naming two members go in one round on the lead, and both are spent", () => {
+  const { c, hub, rounds, tasks } = claimed();
+  hub.command(1, "/avoozl steer p-report\nRename it.", "alice");
+  hub.command(1, "/avoozl steer p-out\nShorten it.", "bob");
+  runPass({ ...c, now: atMinute(2) }, true);
+  assert.deepEqual(
+    rounds.at(-1)!.sources!.map((s) => [s.kind, s.name]),
+    [
+      ["comment", "alice"],
+      ["comment", "bob"],
+    ],
+  );
+  assert.equal(tasks()["p-read"].steers, undefined);
+  // A later pass sends nothing more.
+  runPass({ ...c, now: atMinute(3) }, true);
+  assert.equal(rounds.length, 1);
+});
+
+test("MT6.5, MT8.5: at the cap, a steer of the lead's own with a member steer sends one more round that drops nothing", () => {
+  const { c, hub, rounds, tasks, fail } = capped();
+  hub.command(1, "/avoozl steer p-read\nOne more try.", "alice");
+  hub.command(1, "/avoozl steer p-name\nDrop p-name.", "bob");
+  runPass({ ...c, now: atMinute(4) }, false);
+  fail("h2", 5);
+  assert.deepEqual(
+    rounds.at(-1)!.sources!.map((s) => [s.kind, s.name]),
+    [
+      ["check", lensCheck],
+      ["comment", "alice"],
+      ["comment", "bob"],
+    ],
+  );
+  assert.equal(tasks()["p-read"].steers, undefined);
+});
