@@ -7,6 +7,7 @@ import {
   type UpdateCandidate,
 } from "../src/branch-updates.ts";
 import { Evaluation, type Epic } from "../src/gate.ts";
+import { readEpics } from "../src/gate-epics.ts";
 import type { PullFact } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
@@ -14,10 +15,12 @@ import type { Rank } from "../src/queue-cap.ts";
 import {
   atMinute,
   branch,
+  markdown,
   now,
   pull,
   settings,
   slug,
+  specRepo,
 } from "./epic-fixtures.ts";
 import { gate, green, other } from "./gate-fixtures.ts";
 import { linked, row } from "./stack-fixtures.ts";
@@ -319,6 +322,67 @@ test("UL2.1: while an up-to-date PR holds the line, each behind PR's status name
   assert.equal(
     run.verdict(11)!.reason,
     "queued: Waiting for #12 to land or drop out.",
+  );
+});
+
+test("UL2.1: a behind progress PR the workflow passes over names the task PR it updates", () => {
+  const { c } = behindLine(),
+    base = gate(c);
+  // Epic b's only candidate is its progress PR #12, which no task row binds.
+  const epics = () => {
+    const [a] = base.epics(() => true),
+      b: Epic = structuredClone(a),
+      task = a.updates![0];
+    b.report.rows = [];
+    b.report.progress = { state: "review", url: url(12), wait: "base-update" };
+    b.updates = [
+      {
+        ...task,
+        number: 12,
+        head: "head-b",
+        url: url(12),
+        progress: true,
+        rank: { ...task.rank, waiting: 0, number: 12 },
+      },
+    ];
+    return [b, a];
+  };
+  const run = new Evaluation({ ...base, epics });
+  assert.deepEqual(
+    run.branchUpdates().map((u) => u.number),
+    [11],
+  );
+  const v = run.verdict(12)!;
+  assert.equal(v.state, "pending");
+  assert.equal(v.reason, "queued: Waiting for #11 to land or drop out.");
+});
+
+test("UL1.2, §D3: every epic pass of one gate run ranks an unset lineAt as the run's one time", (t) => {
+  // The spec repository the gate reads, with design's PR #11 behind main.
+  const { root, commit } = specRepo(t, "update-line");
+  const { c, hub } = behindLine(),
+    sha = commit(markdown);
+  hub.login = () => "driver";
+  hub.branches.set("main", sha);
+  hub.commits.set(sha, { ...hub.commits.get("base")!, sha });
+  hub.mergedPull = () => ({
+    sha,
+    at: now,
+    number: 93,
+    merger: { login: "owner", type: "User" },
+    head: sha,
+    commits: 1,
+  });
+  const run = atMinute(-7),
+    [epic] = readEpics(
+      ["mapping"],
+      { root, repo: slug, p: c.policy, hub, now: run },
+      true,
+    );
+  // Not the wall clock: an epic read in its own thread gets the same time.
+  assert.deepEqual(
+    epic.updates?.map((u) => u.rank.since),
+    [run],
   );
 });
 

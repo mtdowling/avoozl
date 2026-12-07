@@ -294,6 +294,10 @@ export class Evaluation {
     if (!found) {
       this.checksOnly(v, d);
       const progress = epics.some((e) => e.report.progress?.url === v.url);
+      // UL2.1: a behind progress PR the workflow passes over names the
+      // holder, as a task PR does.
+      const queued = progress && this.passedOver(epics, v);
+      if (queued) return say("pending", queued);
       if (
         v.state === "success" &&
         progress &&
