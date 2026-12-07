@@ -405,7 +405,7 @@ compiled plan.
     - A workflow that is on prints the clicks and exits 1.
 - [ ] `pj-on` Turn sync on for this repository and Nupp (**PARALLEL**)
   - [ ] `pj-avoozl` Sync this repository
-    - [ ] `pj-avoozl-board` Set up the `mtdowling/avoozl` board (**MANUAL**)
+    - [x] `pj-avoozl-board` Set up the `mtdowling/avoozl` board (**MANUAL**)
       - A person runs `avoozl projects setup --repo mtdowling/avoozl` on
         project 3, confirms each field,
         option, view and the change to public, and turns off each
