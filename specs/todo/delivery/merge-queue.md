@@ -266,7 +266,7 @@ CI runs are waste on a base that has one.
    names when more than one does, and MUST jump only while that
    destination's `queueJump` is `auto`, whatever its `landing`. The
    reason MUST be `base-red` as MQ11.1 defines it, or `unblocks` as
-   MQ11.6 says. It MUST take the same `--workspace` and `--root` flags as
+   MQ11.6 says. It MUST take the same `--repo` and `--root` flags as
    `avoozl advance`.
 6. With `--unblocks <task>`, the named task MUST have a current claim, no
    verified landing and a `conflict`, `configuration` or `held` row, and
@@ -1467,7 +1467,7 @@ tasks edit `docs/github-workflow.md`.
         change its spec.
       - A pass makes no jump while an entry reads `jump` `true`.
       - `avoozl queue jump --help` lists the command, `--destination`,
-        `--unblocks`, `--workspace` and `--root`.
+        `--unblocks`, `--repo` and `--root`.
     - [ ] `mq-more-queue` Prove and build lane trains
       - [ ] `mq-more-proof` Prove rebase queues and train merges live [MQ26.1, MQ26.2] (§D19)
         - `scripts/merge-queue-proof.ts --trains` sets up a throwaway
