@@ -2178,8 +2178,9 @@ the integration branch after the last verified round must be a verified
 landing of one of the epic's tasks or a sync PR's merge commit, and the
 freeze stops before the first one that isn't. A task PR that lands by
 rebase puts one commit per PR commit on the branch, and those count as its
-landing while their messages match the PR's commits in order; a merge
-commit in the PR ends the match. When that leaves too few tasks, the row
+landing while each carries the message of a PR commit not yet matched.
+GitHub's rebase drops the PR's merge commits, such as a base update, and
+its empty commits, so those need no match. When that leaves too few tasks, the row
 shows `conflict` naming the commit, and no round starts.
 
 A round's branch never takes an update, and a final base without a merge

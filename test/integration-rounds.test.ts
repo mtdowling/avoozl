@@ -280,6 +280,69 @@ test("a rebase landing's commits count toward a round's freeze", () => {
   assert.deepEqual(t.created, ["avoozl-final/mapping/pe/1@a3"]);
 });
 
+test("a rebase landing counts whatever merge or empty commits its head dropped", () => {
+  const merge = "Merge branch 'develop' into a";
+  const heads: [string, string[]][] = [
+    // A base update merged into the head, last or between commits.
+    ["merge last", ["a1", "a2", merge]],
+    ["merge between", ["a1", merge, "a2"]],
+    // Two base updates, and an empty commit, all dropped by the rebase.
+    ["two merges", [merge, "a1", merge, "a2"]],
+    ["empty", ["a1", "empty", "a2"]],
+  ];
+  for (const [name, head] of heads) {
+    for (const all of [false, true]) {
+      const t = history(pe({}, { method: "rebase" }));
+      t.rebase("a", "a1", "a2");
+      t.messages.set("head-a", head);
+      if (!all) t.rebase("b", "b1");
+      const row = t.run(all);
+      assert.deepEqual(
+        [name, t.created],
+        [name, [`avoozl-final/mapping/pe/1@${all ? "a2" : "b1"}`]],
+      );
+      assert.notEqual(row.wait, "conflict", name);
+    }
+  }
+  // Two head commits with one message land as two commits that both count.
+  const t = history(pe({}, { method: "rebase" }));
+  t.rebase("a", "a1", "a2");
+  t.hub.commits.get("a1")!.message = "fix";
+  t.hub.commits.get("a2")!.message = "fix";
+  t.messages.set("head-a", ["fix", merge, "fix"]);
+  t.rebase("b", "b1");
+  t.run();
+  assert.deepEqual(t.created, ["avoozl-final/mapping/pe/1@b1"]);
+  // A message used once can't account for a second landed commit.
+  const u = history(pe({}, { method: "rebase" }));
+  u.rebase("a", "a1", "a2");
+  u.hub.commits.get("a1")!.message = "fix";
+  u.hub.commits.get("a2")!.message = "fix";
+  u.messages.set("head-a", ["other", "fix"]);
+  u.rebase("b", "b1");
+  assert.equal(u.run().wait, "conflict");
+});
+
+test("a merge landing's merge commit and a squash count as one commit each", () => {
+  // A merge landing: its own merge commit, with the head as second parent.
+  let t = history(pe({}, { method: "merge" }));
+  t.land("t1", "a");
+  t.hub.commits.get("t1")!.parents.push({ sha: "head-a" });
+  t.land("t2", "b");
+  t.run();
+  assert.deepEqual(t.created, ["avoozl-final/mapping/pe/1@t2"]);
+  // A squash whose message is the head's one commit's takes nothing more.
+  t = history();
+  t.land("x");
+  t.hub.commits.get("x")!.parents = [{ sha: "s0" }];
+  t.hub.commits.get("x")!.message = "x";
+  t.land("a1", "a");
+  t.hub.commits.get("a1")!.message = "a1";
+  t.messages.set("head-a", ["a1"]);
+  t.land("b1", "b");
+  assert.match(t.run().next, /Commit x on develop/);
+});
+
 test("a commit a rebase landing doesn't account for still stops the freeze", () => {
   // A commit below the landing whose message the head lacks.
   let t = history(pe({}, { method: "rebase" }));
@@ -289,7 +352,7 @@ test("a commit a rebase landing doesn't account for still stops the freeze", () 
   let row = t.run();
   assert.deepEqual([t.created, row.wait], [[], "conflict"]);
   assert.match(row.next, /Commit a1 on develop is no verified landing/);
-  // A head merge commit ends the match, so the commits below it stop it.
+  // A rebase never lands a merge commit, so one on develop never belongs.
   t = history(pe({}, { method: "rebase" }));
   t.rebase("a", "a1", "m", "a2");
   t.hub.commits.get("m")!.parents.push({ sha: "r0" });

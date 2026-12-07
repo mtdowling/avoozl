@@ -569,8 +569,12 @@ function queueFinal(
  * the first one no verified landing of the epic or sync merge accounts for,
  * and that commit. A rebase landing puts one commit on the branch per head
  * commit and records the last, so the commits right below a recorded one
- * belong to it while their messages match the head's commits, newest
- * first; a head merge commit ends the match. shortcut: walks at most 200
+ * belong to it while each takes the message of a head commit not taken yet.
+ * GitHub's rebase drops the head's merge and empty commits, so their
+ * messages go unused, and a landed commit with two parents never belongs.
+ * shortcut: messages, not patches, tie a landed commit to the head; a
+ * foreign commit right below with a head commit's message would count, so
+ * match patches if that shows up. shortcut: walks at most 200
  * commits, one read each; a longer history between rounds reads as
  * unaccounted.
  */
@@ -593,20 +597,23 @@ function freezeAt(
   }
   const ok = new Set<string>();
   let rest: string[] = [];
+  /** Takes one head commit with `message` from `rest`, if it has one. */
+  const take = (message: string) => {
+    const i = rest.indexOf(message);
+    if (i >= 0) rest.splice(i, 1);
+    return i >= 0;
+  };
   for (const c of walk) {
     if (accounted(c.sha)) {
       ok.add(c.sha);
       const e = landing(c.sha);
       rest =
         e && c.parents === 1 && e.head !== e.commit
-          ? hub.commitMessages(repo, e.commit, e.head).reverse()
+          ? [...hub.commitMessages(repo, e.commit, e.head)]
           : [];
-      if (rest[0] === c.message) rest.shift();
-      else rest = [];
-    } else if (c.parents === 1 && rest[0] === c.message) {
-      ok.add(c.sha);
-      rest.shift();
-    } else rest = [];
+      if (!take(c.message)) rest = [];
+    } else if (c.parents === 1 && take(c.message)) ok.add(c.sha);
+    else rest = [];
   }
   let frozen = since;
   for (const { sha } of walk.reverse()) {
