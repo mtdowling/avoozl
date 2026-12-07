@@ -89,12 +89,20 @@ class Failed {
     this.error = error;
   }
 }
+// PJ11.9: the error keeps the answer's `data` and each error's path, so a
+// caller can keep what the request's other mutations made.
 function graphqlError(text: string) {
   try {
-    const errors = (JSON.parse(text) as { errors?: { message?: string }[] })
-      .errors;
+    const body = JSON.parse(text) as {
+        data?: unknown;
+        errors?: { message?: string; type?: string; path?: unknown[] }[];
+      },
+      errors = body.errors;
     if (errors?.length)
-      return Error(`GraphQL: ${errors.map((e) => e.message).join("; ")}`);
+      return Object.assign(
+        Error(`GraphQL: ${errors.map((e) => e.message).join("; ")}`),
+        { data: body.data ?? null, errors },
+      );
   } catch {}
 }
 function httpMessage(status: number, endpoint: string, text: string) {

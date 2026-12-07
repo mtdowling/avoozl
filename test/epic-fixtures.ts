@@ -78,6 +78,14 @@ export const settings = policy({
 type Ticket = NonNullable<ReturnType<GitHub["trackingIssue"]>>;
 
 export class Forge extends GitHub {
+  /** PJ11.2: a fake clock, so a spaced mutation waits no real time. */
+  ms = 0;
+  override msNow() {
+    return this.ms;
+  }
+  override pause(ms: number) {
+    this.ms += ms;
+  }
   branches = new Map([["main", "base"]]);
   commits = new Map([
     [
@@ -713,9 +721,8 @@ export class Forge extends GitHub {
   }
 }
 
-export function setup(spec: SpecFolder = folder) {
-  const hub = new Forge(),
-    plan = compile(spec.name, [spec]),
+export function setup(spec: SpecFolder = folder, hub: Forge = new Forge()) {
+  const plan = compile(spec.name, [spec]),
     approval = {
       sha: "approved",
       actor: "owner",
