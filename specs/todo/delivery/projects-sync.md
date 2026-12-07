@@ -414,7 +414,7 @@ compiled plan.
     - [ ] `pj-avoozl-policy` Turn sync on in this tracker [PJ8.1, PJ8.3] (§D5)
       - `.github/avoozl-toolkit.json` names project 3, and
         `avoozl projects setup` exits 0 and reports it public.
-  - [ ] `pj-nupp` Sync Nupp [PJ8.2, PJ8.3] (§D5) (**MANUAL**)
+  - [x] `pj-nupp` Sync Nupp [PJ8.2, PJ8.3] (§D5) (**MANUAL**)
     - A person runs `avoozl projects setup --repo nupp-lang/nupp --create
       nupp-lang`, confirms each field, option and view, and turns off each workflow it names.
     - A merged `nupp-lang/nupp` PR into `core-dev` adds `projects` to its
