@@ -861,8 +861,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       update: () => string;
       emit: (kind: string, next: string) => void;
     }[] = [];
-  // MQ11.1, §D7: each queue base's failing required checks on its head,
-  // read once a pass while a PR into it could jump.
+  // MQ11.1, §D7, UL4.1: each base's failing required checks on its head,
+  // read once a pass while a PR into it could jump or is an update
+  // candidate.
   const reds = new Map<string, string[]>(),
     redOn = (d: Destination, head: string) => {
       const key = `${d.repository}:${d.base}:${head}`.toLowerCase();
