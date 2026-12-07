@@ -18,8 +18,8 @@ Apply [doors.md](../../doors.md) to the diff, `git diff origin/BASE...HEAD`.
    - A public type that exposes an internal type.
 4. Pass when every surface change is one the issue names. A deletion
    that shrinks the surface passes when the issue names it. When the diff
-   changes no public surface, the whole body is `All two-way.` plus the
-   markers.
+   changes no public surface, the body starts with `All two-way.`. A
+   short **Minor** list may follow, then the markers.
 5. On a fail, add `needs-human` to the PR and to its issue after posting
    the review: `gh pr edit PR --repo REPO --add-label needs-human` and
    `gh issue edit N --repo REPO --add-label needs-human`. This is the only
