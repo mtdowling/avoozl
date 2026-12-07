@@ -383,6 +383,86 @@ test("MT3.5: recovery stops at a sibling whose claim names another lead", () => 
   assert.equal(tasks().a.claiming, undefined);
 });
 
+test("MT3.2: a lost answer whose ref read also fails keeps the mark, and the next pass records the member", () => {
+  const { c, hub, tasks } = failing(() => {});
+  hub.beforeClaimRef = (ref) => {
+    hub.lostRef = ref.endsWith("/c/1") ? http(502) : undefined;
+  };
+  // The confirm read of c's ref fails once.
+  const api = hub.api.bind(hub);
+  let fail = true;
+  hub.api = ((endpoint: string, method?: string, input?: unknown) => {
+    if (fail && endpoint.endsWith("/git/ref/avoozl/claims/mapping/c/1")) {
+      fail = false;
+      throw http(502);
+    }
+    return api(endpoint, method, input);
+  }) as Forge["api"];
+  const first = runPass(c, true);
+  assert.deepEqual(hub.liveClaims, ["a/1", "b/1", "c/1"]);
+  assert.deepEqual(tasks().a.members, ["b"]);
+  assert.ok(tasks().a.claiming);
+  assert.ok(first.actions.some((x) => x.startsWith("Ended a's set before c:")));
+  const next = runPass({ ...c, now: atMinute(2) }, true);
+  assert.ok(next.actions.includes("Recorded c in a's set"));
+  assert.deepEqual(tasks().a.members, ["b", "c"]);
+  assert.equal(tasks().a.claiming, undefined);
+  assert.equal(
+    tasks().c.attempt!.claimSha,
+    hub.claimRefs.get("refs/avoozl/claims/mapping/c/1"),
+  );
+  assert.notEqual(row(next, "c").phase.kind, "prerequisites");
+});
+
+test("MT3.3: a member a lost answer's read confirms counts toward maxClaims", () => {
+  const lanes = [
+    "- [ ] `g` Build (**PARALLEL**)",
+    "  - [ ] `l1` Lane one",
+    ...["x1", "x2", "x3"].flatMap((id) => leaf(id).map((l) => `    ${l}`)),
+    ...leaf("y1").map((l) => `  ${l}`),
+  ];
+  const { c, hub } = setup(spec(lanes));
+  c.policy = rules({}, {}, { maxClaims: 2 });
+  hub.beforeClaimRef = (ref) => {
+    hub.lostRef = ref.endsWith("/x2/1") ? http(502) : undefined;
+  };
+  const report = runPass(c, true);
+  assert.deepEqual(c.ledger.read().state.tasks.x1.members, ["x2"]);
+  assert.deepEqual(hub.liveClaims, ["x1/1", "x2/1"]);
+  assert.equal(row(report, "y1").phase.next, "Claim on the next bounded pass.");
+});
+
+test("MT3.2: a read that fails during recovery keeps the mark for the next pass", () => {
+  const { c, hub, tasks } = failing((h) => h.refusals.push(...thrice(limited)));
+  assert.throws(() => runPass(c, true), RateLimited);
+  const b = hub.claimRefs.get("refs/avoozl/claims/mapping/b/1")!,
+    commit = hub.commit.bind(hub);
+  let fail = true;
+  hub.commit = (repo: string, sha: string) => {
+    if (fail && sha === b) {
+      fail = false;
+      throw http(502);
+    }
+    return commit(repo, sha);
+  };
+  runPass({ ...c, now: atMinute(2) }, true);
+  assert.ok(tasks().a.claiming);
+  assert.equal(tasks().a.members, undefined);
+  runPass({ ...c, now: atMinute(3) }, true);
+  assert.deepEqual(tasks().a.members, ["b"]);
+  assert.equal(tasks().a.claiming, undefined);
+});
+
+test("MT3.5: recovery stops at a sibling whose claim names the lead at another generation", () => {
+  const { c, hub, tasks } = failing((h) => h.refusals.push(...thrice(limited)));
+  assert.throws(() => runPass(c, true), RateLimited);
+  hub.dropClaim("b");
+  hub.claimElsewhere("b", 1, { lead: "a", leadGeneration: 9 });
+  runPass({ ...c, now: atMinute(2) }, true);
+  assert.equal(tasks().a.members, undefined);
+  assert.equal(tasks().a.claiming, undefined);
+});
+
 test("MT3.2: a lost answer whose ref another attempt made ends the set before that member", () => {
   const { c, hub, tasks } = failing((h) => {
     h.claimElsewhere("c", 1);

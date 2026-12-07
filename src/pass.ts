@@ -733,6 +733,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
     return parts.length ? parts.join("\n\n") : undefined;
   }
   let claims = 0;
+  // MT3.2: the leads whose members this pass claimed. Their `claiming` mark
+  // waits for a later pass, whose claim ref list holds a lost answer's ref.
+  const claimedSets = new Set<string>();
   // PJ3: the PR each task's row read, so its board item shows a draft.
   // SK2, SK8.2: a dependent decides whether it stacks from these reads, with
   // no read of its prerequisites' PRs.
@@ -1569,6 +1572,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         },
         members: string[] = [];
+      let unsure = false;
+      claimedSets.add(t.id);
       for (const m of pickMembers(plan, policy, t, free)) {
         const r = (state.tasks[m.id] ??= {}),
           generation = refs.current(m.spec, m.id, r).next;
@@ -1596,7 +1601,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
             sha = refs.confirm(m.spec, m.id, generation, a.attempt);
             text = taskText(m);
           } catch {
-            // An unread ref is no claim of this set; its next pass decides.
+            // The ref may hold this claim, so the mark stays for the next pass.
+            unsure = true;
           }
           report.actions.push(
             `Ended ${t.id}'s set ${sha ? "after" : "before"} ${m.id}: ${e instanceof Error ? e.message : String(e)}`,
@@ -1615,10 +1621,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       if (members.length) rec.members = members;
       else delete rec.members;
-      delete rec.claiming;
+      if (!unsure) delete rec.claiming;
       flush();
     }
-    // MT3.2, MT3.5: a pass that stopped while it claimed `a`'s members
+    // MT3.2, MT3.5: a pass that stopped or couldn't read a lost answer's ref while it claimed `a`'s members
     // left the `claiming` mark. Each next sibling whose live claim ref
     // names the lead and its generation is a member, in list order, and
     // the first one that doesn't ends the set.
@@ -2695,7 +2701,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
-      if (rec.claiming && canWrite) recoverMembers(a);
+      if (rec.claiming && canWrite && !claimedSets.has(t.id)) recoverMembers(a);
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {
