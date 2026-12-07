@@ -66,6 +66,7 @@ const flags = {
   yes: { type: "boolean" },
   create: { type: "string" },
   unblocks: { type: "string" },
+  "quiet-chains": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 type Args = ReturnType<typeof argumentsOf>;
@@ -326,9 +327,10 @@ const commands = [
   },
   {
     command: "validate",
-    help: "validate SPEC [--root PATH] [--json]",
+    help: "validate SPEC_NAME [--root PATH] [--json] [--quiet-chains]",
     run: (a: Args) => {
       const plan = validate(rootOf(a), nameOf(a));
+      if (a.values["quiet-chains"]) plan.chains = [];
       if (plan.diagnostics.length) process.exitCode = 1;
       return plan;
     },
