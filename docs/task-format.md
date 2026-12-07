@@ -96,7 +96,11 @@ landed tasks and its claims.
 - A leaf SHALL have at least one indented, plain acceptance bullet. Size a
   worker leaf as one reviewable PR. Put conditions that must land together
   under that leaf, including edge cases the reviewer should check. Split
-  work when a later task needs a separately reviewed result. A group's
+  work when a later task needs a separately reviewed result. The next
+  leaves in the leaf's list may share its PR as a
+  [set](github-workflow.md#land-related-tasks-in-one-pr). End the list
+  with a group or phase, or set `tasks.<id>.tasksPerPull` to 1, to keep a
+  leaf's PR to itself. A group's
   criteria live on its leaves. Tick the group once its children are all
   checked. Checkboxes inside fenced examples are ignored.
 - Siblings run top to bottom, so a task waits for every task above it.

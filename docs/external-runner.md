@@ -71,6 +71,18 @@ approved spec commit (`approval.sha`), prerequisite artifacts, destination,
 task `branch`, claim `generation`, start commit and stable `attempt` ID.
 Later requests may include `run`, the ID returned on acceptance.
 
+A lead's assignment for a
+[set of tasks in one PR](github-workflow.md#land-related-tasks-in-one-pr)
+carries `members`: each member after the lead with its `task` ID,
+`title`, `acceptance` lines and claim `generation`, in list order. Every
+request for the set goes to the lead's assignment, and a member gets no
+request of its own. Have the run make one commit per task in list order,
+naming the task's ID, and list each task in the PR body as a heading
+line `` ### `ID` Title `` followed by its `Acceptance` checklist. Before
+each push, have it check the claim ref of every task in the set as below,
+and stop when one is missing or doesn't name the lead and its claim
+generation.
+
 The claim is the ref `refs/avoozl/claims/<spec>/<task>/<generation>` in
 the tracker named by `assignment.tracking`, as described in
 [Claim a task by ref](github-workflow.md#claim-a-task-by-ref). Before
@@ -113,10 +125,10 @@ gh extension install github/gh-stack
   driver can push for it.
 - `repair` updates the existing PR and run. `feedback` carries the failed
   `head`, the `finding` and the repair `attempt` ID. Each entry in
-  `feedback.sources` gives the `kind` (`check`, `review`, `conflict` or
-  `comment`), `name`, affected `head` and GitHub `url`. Reviews with inline
-  comments also carry their discussion URLs in `comments`. A review can
-  refer to an earlier commit. Keep the assignment, run and PR when applying
+  `feedback.sources` gives the `kind` (`check`, `review`, `conflict`,
+  `comment` or `members`), `name`, affected `head` and GitHub `url`.
+  Reviews with inline comments also carry their discussion URLs in
+  `comments`. A review can refer to an earlier commit. Keep the assignment, run and PR when applying
   a repair. A task past its
   [review round cap](github-workflow.md#cap-review-rounds) gets no further
   `repair` for a failed lens or requested changes until the driver rules.
@@ -170,13 +182,25 @@ gh extension install github/gh-stack
   dispatches a new attempt on the same branch with `existingHead` set to
   the branch head. A `revised` attempt carries the new title and
   acceptance, and its PR stays open.
+- A `repair` source whose `kind` is `members` drops tasks from a set. It
+  names a member and every later member to drop, after a revision gave
+  that member a prerequisite outside the set or removed it, after the
+  member lost a claim the set can't take again, or after the driver's
+  `steer` at the review cap. Have the
+  run revert each commit it made for those members with `git revert`,
+  remove their headings from the PR body, finish the tasks before them
+  and push without force. Avoozl then
+  [releases the dropped members](github-workflow.md#drop-a-task-from-a-set).
 - `publish-branch` and `open-pull` perform the requested publication step
   for the bound run. Report the destination PR when available.
 - `review` asks for one [lens review](github-workflow.md#review-with-lenses)
   of the task PR. `review` carries the same entry as the report's
   `reviews`: `id`, `task`, `spec`, `title`, `acceptance`, `lens`,
   `brief`, `pullUrl`, `head` and the `writer` login and session or run
-  ID. `run` names the writer's run. Start a new agent that isn't the
+  ID. For a set's PR, `task`, `title` and `acceptance` are the lead's,
+  and `members` lists each member's `task`, `title` and `acceptance` in
+  list order. Have the reviewer rule on each line by task ID and number.
+  `run` names the writer's run. Start a new agent that isn't the
   writer. Give it the brief and the acceptance lines, and have it
   run `avoozl review TASK --lens ID --head SHA --start`, then report its
   result with `--verdict approve|changes --body FILE`. Return `accepted`
