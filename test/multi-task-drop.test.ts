@@ -794,3 +794,41 @@ test("MT6.5, MT8.5: at the cap, a steer of the lead's own with a member steer se
   );
   assert.equal(tasks()["p-read"].steers, undefined);
 });
+
+test("MT7.3: after a body drops every member, a body that lists them again gives the lead conflict and no landing", () => {
+  // The si-sync shape: a lead and three members, each waiting on the one
+  // above it. The first body lists only the lead, so all three drop.
+  const { c, hub, pr, tasks } = claimed();
+  pr.body = body(["p-read"]);
+  runPass({ ...c, now: atMinute(2) }, true);
+  assert.equal(tasks()["p-read"].members, undefined);
+  assert.deepEqual(hub.liveClaims, ["p-read/1"]);
+  // The worker then lists the dropped members again.
+  pr.body = body(ids);
+  pr.missing = [];
+  for (const [minute, write] of [
+    [3, false],
+    [4, true],
+    [5, true],
+  ] as const) {
+    const r = runPass({ ...c, now: atMinute(minute) }, write),
+      lead = row(r, "p-read");
+    assert.equal(lead.phase.kind, "conflict", `${minute}`);
+    assert.match(lead.phase.next, /pull\/21/);
+    assert.match(lead.phase.next, /`p-report`/);
+    for (const id of ids.slice(1))
+      assert.equal(row(r, id).phase.kind, "prerequisites", id);
+  }
+  assert.equal(pr.merged, null);
+  assert.deepEqual(hub.liveClaims, ["p-read/1"]);
+  for (const id of ids.slice(1)) {
+    assert.equal(tasks()[id].released!.reason, "dropped", id);
+    assert.equal(tasks()[id].attempt, undefined, id);
+  }
+  // A body that lists only the lead again lands the lead alone.
+  pr.body = body(["p-read"]);
+  land(c, pr, 6);
+  assert.ok(tasks()["p-read"].finished);
+  for (const id of ids.slice(1))
+    assert.equal(tasks()[id].finished, undefined, id);
+});

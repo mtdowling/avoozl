@@ -1806,6 +1806,17 @@ function advance(c: Context, write: boolean, report: Report): Report {
         report.actions.push(`Claimed ${id} again for ${t.id}'s set`);
       }
     }
+    // MT7.2, MT7.3: the members this lead's attempt `a` dropped. A body
+    // that names one again names a task outside the set.
+    const dropped = (a: Assignment) =>
+      Object.entries(state.tasks).flatMap(([id, r]) =>
+        r.released?.reason === "dropped" &&
+        r.released.lead === t.id &&
+        r.released.attempt === a.attempt &&
+        !r.attempt
+          ? [id]
+          : [],
+      );
     // MT8.2, MT8.3: a lead's hold or revision ends with its members' claims,
     // so the lead's next claim takes them again at its own generation.
     function releaseMembers(reason: Reason) {
@@ -3279,8 +3290,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       let landsWith: string[] = [];
       // MT7, MT8, §D5: a set gets shorter only from its end, as its PR body
       // says. A heading that names no task of the plan or the set is no task.
-      if (rec.members?.length && pull && (pull.open || pull.merged)) {
-        if (canWrite && chosen && pull.open) rejoin(a);
+      // A lead whose set dropped every member still checks its body (MT7.3).
+      if (
+        (rec.members?.length || dropped(a).length) &&
+        pull &&
+        (pull.open || pull.merged)
+      ) {
+        if (canWrite && chosen && pull.open && rec.members) rejoin(a);
         const set = [t.id, ...(rec.members ?? [])],
           headings = listedTasks(pull.body, set),
           body = headings.filter((id) => byId.has(id) || set.includes(id));
