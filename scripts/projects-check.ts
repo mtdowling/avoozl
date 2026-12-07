@@ -126,23 +126,49 @@ export function projectsCheck(
           ),
         }));
     });
-  const ids = stored.flatMap((s) => Object.values(s.boards).map((b) => b.item)),
-    live: Record<string, string | null> = {};
+  const ids = stored.flatMap((s) => Object.values(s.boards).map((b) => b.item));
+  return report(compare(stored, liveStatus(hub, ids)), p.projects.board, log);
+}
+
+const MISSING = /Could not resolve to a node with the global id of '([^']+)'/g;
+
+/**
+ * Reads each item's live `Status`. GitHub fails the whole `nodes` request
+ * when an ID is gone, naming each one, so it asks again without them and
+ * leaves them out of the answer.
+ */
+export function liveStatus(hub: GitHub, ids: string[]) {
+  const live: Record<string, string | null> = {};
   // GitHub's `nodes` takes at most 100 IDs a request.
-  for (let i = 0; i < ids.length; i += 100)
-    for (const n of hub.api<{
-      data: {
-        nodes: ({
-          id: string;
-          fieldValueByName: { name?: string } | null;
-        } | null)[];
-      };
-    }>("graphql", "POST", {
-      query: ITEMS,
-      variables: { ids: ids.slice(i, i + 100) },
-    }).data.nodes)
-      if (n) live[n.id] = n.fieldValueByName?.name ?? null;
-  return report(compare(stored, live), p.projects.board, log);
+  for (let i = 0; i < ids.length; i += 100) {
+    let batch = ids.slice(i, i + 100);
+    while (batch.length) {
+      let nodes;
+      try {
+        nodes = hub.api<{
+          data: {
+            nodes: ({
+              id: string;
+              fieldValueByName: { name?: string } | null;
+            } | null)[];
+          };
+        }>("graphql", "POST", { query: ITEMS, variables: { ids: batch } }).data
+          .nodes;
+      } catch (e) {
+        const gone = new Set(
+          [...String((e as Error).message).matchAll(MISSING)].map((m) => m[1]),
+        );
+        const rest = batch.filter((id) => !gone.has(id));
+        if (rest.length === batch.length) throw e;
+        batch = rest;
+        continue;
+      }
+      for (const n of nodes)
+        if (n) live[n.id] = n.fieldValueByName?.name ?? null;
+      break;
+    }
+  }
+  return live;
 }
 
 const argv1 = process.argv[1];

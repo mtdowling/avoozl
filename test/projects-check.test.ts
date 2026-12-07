@@ -2,10 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   compare,
+  liveStatus,
   parseArgs,
   report,
   type Stored,
 } from "../scripts/projects-check.ts";
+import { GitHub } from "../src/github.ts";
+import type { ApiRequest } from "../src/github-api.ts";
 
 // PJ8.4: the check compares each stored spec issue item with the board.
 const shared = "https://github.com/users/alice/projects/3",
@@ -49,6 +52,74 @@ test("a board value that differs exits 1", () => {
 test("an item missing from the board exits 1", () => {
   assert.equal(run({ I1: "In progress" }).code, 1);
   assert.equal(run({ I1: null, I2: "In progress" }).code, 1);
+});
+
+/** GitHub's `nodes` answer, failing with NOT_FOUND for each ID in `gone`. */
+class Board extends GitHub {
+  asked: string[][] = [];
+  gone: Set<string>;
+  constructor(gone: string[]) {
+    super();
+    this.gone = new Set(gone);
+  }
+  override exchange(requests: ApiRequest[]) {
+    return requests.map((r) => {
+      const ids = (r.body as { variables: { ids: string[] } }).variables.ids;
+      this.asked.push(ids);
+      const missing = ids.filter((id) => this.gone.has(id)),
+        nodes = ids.map((id) =>
+          this.gone.has(id)
+            ? null
+            : { id, fieldValueByName: { name: "In progress" } },
+        );
+      return {
+        status: 200,
+        headers: new Map(),
+        text: JSON.stringify({
+          data: { nodes },
+          ...(missing.length && {
+            errors: missing.map((id) => ({
+              type: "NOT_FOUND",
+              path: ["nodes", ids.indexOf(id)],
+              message: `Could not resolve to a node with the global id of '${id}'.`,
+            })),
+          }),
+        }),
+      };
+    });
+  }
+}
+
+test("an item gone from its board still prints every row", () => {
+  const hub = new Board(["I2"]),
+    lines: string[] = [];
+  const code = report(
+    compare(stored, liveStatus(hub, ["I1", "I2"])),
+    shared,
+    (l) => lines.push(l),
+  );
+  assert.equal(code, 1);
+  assert.deepEqual(hub.asked, [["I1", "I2"], ["I1"]]);
+  assert.match(
+    lines[0],
+    /^ok {3}union #12 on .*projects\/3: .*board In progress$/,
+  );
+  assert.match(lines[1], /^DIFF union #12 on .*projects\/7: .*board none$/);
+  assert.equal(lines.at(-1), "1 of 2 items differ.");
+  // Every item gone sends nothing more.
+  assert.deepEqual(liveStatus(new Board(["I1", "I2"]), ["I1", "I2"]), {});
+});
+
+test("another GraphQL error still fails the check", () => {
+  const hub = new Board([]);
+  hub.exchange = () => [
+    {
+      status: 200,
+      headers: new Map(),
+      text: '{"errors":[{"message":"Something went wrong"}]}',
+    },
+  ];
+  assert.throws(() => liveStatus(hub, ["I1"]), /Something went wrong/);
 });
 
 test("no stored Status on the shared board exits 1", () => {
