@@ -602,6 +602,29 @@ export class Forge extends GitHub {
       ),
     ]);
   }
+  /**
+   * MQ18.3: as a snapshot's open PR read, every open PR into the base when
+   * each PR read holds its entry in `queue`; undefined otherwise.
+   */
+  override openQueue() {
+    const open = [...this.pulls.values()].filter((p) => p.open);
+    if (!open.length || open.some((p) => p.queue === undefined))
+      return undefined;
+    return [
+      ...[...this.outsiders.keys()].map((number) => ({
+        number,
+        head: `outsider-${number}`,
+        queued: true,
+        autoMerge: false,
+      })),
+      ...open.map((p) => ({
+        number: p.number,
+        head: p.head,
+        queued: !!p.queue,
+        autoMerge: !!p.autoMerge,
+      })),
+    ];
+  }
   /** MQ14.1: what `viewerPermission` reads, and each repository it was read for. */
   permission: string | null = "ADMIN";
   permissionReads: string[] = [];

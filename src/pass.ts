@@ -72,6 +72,16 @@ import {
   waitingOn,
   type Jump,
 } from "./queue-jump.ts";
+import {
+  admit,
+  capOf,
+  heldText,
+  measured,
+  type Cap,
+  type Place,
+  type QueueLoad,
+  type Rank,
+} from "./queue-cap.ts";
 import { isCiSpeed } from "./spec/order.ts";
 import { joins, listedTasks, pickMembers } from "./task-sets.ts";
 import { type Approval } from "./source.ts";
@@ -150,6 +160,11 @@ export interface Context {
   stackTool?: () => boolean;
   /** SK4.2, SK4.3: rebases and pushes one stack of `repository`. */
   stackRebase?: typeof githubStackRebase;
+  /**
+   * MQ19.4: by lowercase `<repository>:<base>`, the lowest cap an epic
+   * state this run already read measured. A pass adds its own.
+   */
+  measured?: Map<string, number>;
 }
 /** SK5.1: a PR in a stack whose row is `landing`, ready to land with those below. */
 interface StackLanding {
@@ -190,6 +205,8 @@ export interface Row {
   acknowledged?: string;
   /** Where a slow required check spent its time, advisory only. */
   delay?: Delay[];
+  /** MQ21.1: the row's place in its capped queue base's line, for the gate. */
+  line?: Place;
 }
 export interface Report {
   epic: string;
@@ -221,6 +238,8 @@ export interface Report {
   retired: string[];
   /** PJ4.6, PJ5.2: what Projects sync couldn't write. */
   warnings?: Warning[];
+  /** MQ18, MQ21.1: each capped queue base a row waited on, for the gate. */
+  queueCaps?: QueueLoad[];
 }
 const marker = (type: string, key: string) => `<!-- avoozl-${type}:${key} -->`;
 function trackingIssues(state: Journal): Report["trackingIssues"] {
@@ -884,14 +903,71 @@ function advance(c: Context, write: boolean, report: Report): Report {
       string,
       {
         jump: Jump;
-        index: number;
-        before: number;
+        slot: Row;
         inFlight: () => boolean;
         go: () => boolean;
         skip: () => void;
       }[]
     >(),
     ready = new Map<string, Set<number>>();
+  // A row settled after every row is read holds its task's place in
+  // report.rows, and `fill` puts the row it later makes there.
+  const slot = () => {
+      const s = { task: "" } as Row;
+      report.rows.push(s);
+      return s;
+    },
+    fill = (s: Row) => {
+      const made = report.rows.pop()!;
+      report.rows[report.rows.indexOf(s)] = made;
+      return made;
+    };
+  // MQ18.4, MQ19.3, MQ19.4: each queue base's cap, decided once a pass.
+  const lineKey = (d: Pick<Destination, "repository" | "base">) =>
+      `${d.repository}:${d.base}`.toLowerCase(),
+    caps = new Map<string, Cap | undefined>(),
+    capFor = (d: Destination) => {
+      const key = lineKey(d);
+      if (!caps.has(key)) {
+        const rule = queueOf(d);
+        caps.set(
+          key,
+          rule &&
+            capOf(
+              d.queueCap ?? "auto",
+              rule,
+              state.capSamples?.[key] ?? [],
+              now,
+              c.measured?.get(key),
+            ),
+        );
+      }
+      return caps.get(key);
+    };
+  // MQ20, MQ21: the PRs whose rows would land on a capped queue base, by
+  // base, settled after every row is read.
+  interface Waiter {
+    dest: Destination;
+    task: string;
+    number: number;
+    url: string;
+    slot: Row;
+    /** MQ21.2: its place in line, read only when the line matters. */
+    rank: () => Rank;
+    /** MQ21.4: the GitHub stack it is in. */
+    stack?: number;
+    /** MQ21.3: it entered over the cap on this head. */
+    over: boolean;
+    /** The row it would have had, entering as MQ3 or a jump says. */
+    go: () => void;
+    /** MQ20.1, MQ20.2: its `queue-full` row and MQ3.1's auto-merge call. */
+    hold: (text: string) => void;
+    /** MQ21.3: records it as the queue's entry over the cap. */
+    overCap: () => void;
+    /** GP7.4: the gate check its row gets once made. */
+    after?: (shown: Row) => void;
+  }
+  const waiters = new Map<string, Waiter[]>();
   // MT8.1, §D5: a set task's prerequisites outside `set` with no verified
   // landing. A prerequisite after the lead in delivery order has no row
   // yet, so its stored landing counts.
@@ -941,7 +1017,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // BU7: auto-merge stays on only while this pass still lands the PR.
     let keep = false,
       observed: PullFact | null = null,
-      landsAt: Destination | undefined;
+      landsAt: Destination | undefined,
+      // MQ20, MQ21: this task's PR waits for the cap's settlement.
+      waited: Waiter | undefined;
     // DR1.2, DR1.3: an unselected task still holds and stops, but this pass
     // claims, dispatches, repairs, reviews, updates and lands none of it.
     // MT9.8: `--only` or `--land` naming any task of a claimed set selects,
@@ -3748,6 +3826,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // queue base, at `position` when queued. Its own checks pass before
         // it lands (MQ12.3), so a failing base check is one its head fixes
         // when the head holds the base head or changes a workflow.
+        const redFor = (p: PullFact) => {
+          const base = p.baseHead,
+            check = base ? redOn(dest, base)[0] : undefined;
+          return base &&
+            check &&
+            (!p.behind ||
+              hub
+                .changedPaths(repository, base, p.head)
+                .some((f) => f.startsWith(".github/workflows/")))
+            ? { check, baseHead: base }
+            : undefined;
+        };
+        // MT9.6, §D6, MQ21.5: a set's tag and waiting tasks are those of any
+        // of its tasks, leaving out its own.
+        const set = [t.id, ...landsWith],
+          ciSpeed = () => set.some((id) => isCiSpeed(byId.get(id)!.title));
         const jumpCase = (p: PullFact, position?: number) => {
           if (
             dest.queueJump === "off" ||
@@ -3756,25 +3850,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
             !queueOf(dest)
           )
             return;
-          const base = p.baseHead,
-            check = base ? redOn(dest, base)[0] : undefined,
-            red =
-              base &&
-              check &&
-              (!p.behind ||
-                hub
-                  .changedPaths(repository, base, p.head)
-                  .some((f) => f.startsWith(".github/workflows/")))
-                ? { check, baseHead: base }
-                : undefined,
-            // MT9.6, §D6: a set's tag and waiting tasks are those of any of
-            // its tasks, leaving out its own.
-            set = [t.id, ...landsWith],
-            ciSpeed = set.some((id) => isCiSpeed(byId.get(id)!.title)),
+          const red = redFor(p),
+            tagged = ciSpeed(),
             wait = waiting(set),
             threshold = dest.queueJumpUnblocks ?? defaultQueueJumpUnblocks;
           // §D7: a PR with no reason needs no read of the queue's entries.
-          if (!red && !ciSpeed && wait < threshold) return;
+          if (!red && !tagged && wait < threshold) return;
           // MQ11.3: a jump past no entry changes nothing.
           const moved = passed(entriesOf(dest), position);
           if (!moved.ahead) return;
@@ -3782,7 +3863,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             number: p.number,
             ...moved,
             ...(red ? { red } : {}),
-            ciSpeed,
+            ciSpeed: tagged,
             waiting: wait,
             threshold,
           });
@@ -4489,6 +4570,75 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
           continue;
         }
+        // A row made after the loop: a failed read there gives a
+        // `configuration` row, as one in the loop does.
+        const guard =
+          <T, A extends unknown[]>(f: (...a: A) => T, failed: T) =>
+          (...a: A) => {
+            try {
+              return f(...a);
+            } catch (e) {
+              if (
+                e === saveError ||
+                e instanceof Contention ||
+                e instanceof SetupNeeded ||
+                e instanceof RateLimited
+              )
+                throw e;
+              row(
+                "configuration",
+                driver,
+                e instanceof Error ? e.message : String(e),
+              );
+              return failed;
+            }
+          };
+        // MQ20.1, MQ21.1: on a queue base with a cap, a PR whose row would
+        // land waits for every row of the pass, which lets in the first PRs
+        // in line that fit. `go` makes the row it would have had; `held`
+        // makes its `queue-full` row. A pass that lands nothing still
+        // ranks, so the gate's read-only passes hold the same PRs.
+        const capped = queueOf(dest) && chosen ? capFor(dest) : undefined;
+        const wait = (
+          go: () => void,
+          held: (text: string) => void,
+          stack?: number,
+        ) => {
+          note();
+          keep = true;
+          // MQ20.5, §D7: the attempt's place in line, stored once.
+          if (canWrite && !at.lineAt) {
+            at.lineAt = now;
+            flush();
+          }
+          const p = pull,
+            key = lineKey(dest),
+            w: Waiter = {
+              dest,
+              task: t.id,
+              number: p.number,
+              url: p.url,
+              slot: slot(),
+              rank: () => ({
+                red: !!redFor(p),
+                ciSpeed: ciSpeed(),
+                waiting: waiting(set),
+                since: at.lineAt ?? now,
+                number: p.number,
+              }),
+              ...(stack !== undefined ? { stack } : {}),
+              over: at.overCap?.head === p.head,
+              go: guard(go, undefined),
+              hold: guard(held, undefined),
+              overCap: () => {
+                if (!canWrite || at.overCap?.head === p.head) return;
+                at.overCap = { head: p.head, at: now };
+                flush();
+              },
+            };
+          waited = w;
+          waiters.set(key, [...(waiters.get(key) ?? []), w]);
+        };
         // MQ3.4: GitHub's failure shows on the row, and its state comment
         // keeps it within an ID's 200 characters.
         const said = (message?: string) =>
@@ -4503,33 +4653,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // says whether GitHub took it; `skip` is the row without one.
         const defer = (jump: Jump, go: () => boolean, skip: () => void) => {
           note();
-          const guard =
-            <T>(f: () => T, failed: T) =>
-            () => {
-              try {
-                return f();
-              } catch (e) {
-                if (
-                  e === saveError ||
-                  e instanceof Contention ||
-                  e instanceof SetupNeeded ||
-                  e instanceof RateLimited
-                )
-                  throw e;
-                row(
-                  "configuration",
-                  driver,
-                  e instanceof Error ? e.message : String(e),
-                );
-                return failed;
-              }
-            };
           jumps.set(line, [
             ...(jumps.get(line) ?? []),
             {
               jump,
-              index: report.rows.length,
-              before: queued.length + [...jumps.values()].flat().length,
+              slot: slot(),
               inFlight: () => [...entriesOf(dest).values()].some((e) => e.jump),
               go: guard(go, false),
               skip: guard(skip, undefined),
@@ -4717,6 +4845,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // MQ6.3, MQ6.4: a head that left the queue unmerged isn't added again.
         // MQ3.3 allows one request per head, so a new head re-enters it.
         if (queueBase) {
+          // MQ21.3: the entry over the cap ends once its PR left the queue,
+          // or a new head that never entered it.
+          if (
+            canWrite &&
+            at.overCap &&
+            (at.overCap.head !== pull.head || at.queue?.head === pull.head)
+          ) {
+            delete at.overCap;
+            flush();
+          }
           // MQ13.3, MQ13.4: the jump's own dequeue is no removal. A pass that
           // stopped after it, before GitHub's answer or the add back, left
           // the PR out of the queue, so this pass adds it back once. A PR it
@@ -4789,12 +4927,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
         }
         if (!landable) {
-          row(
-            "human-merge",
-            attempt.actor || driver,
-            chosen ? `Merge ${pull.url}.` : skip,
-            pull.head,
-          );
+          const human = () =>
+            row(
+              "human-merge",
+              at.actor || driver,
+              chosen ? `Merge ${pull.url}.` : skip,
+              pull.head,
+            );
+          // MQ20.6: a person's merge waits for room too, as advice: the row
+          // is the owner's, and no call stops Merge when ready.
+          if (capped) {
+            wait(human, (text) =>
+              row("queue-full", at.actor || driver, text, pull.head),
+            );
+            continue;
+          }
+          human();
           continue;
         }
         // SK5.1-SK5.3, SK5.6: a PR in a stack lands only by the stack merge
@@ -4879,16 +5027,31 @@ function advance(c: Context, write: boolean, report: Report): Report {
               );
             },
           });
-          row(
-            "landing",
-            driver,
-            sent?.state === "pending"
-              ? `GitHub is merging the stack up to ${sent.url}.`
-              : sent?.state === "enqueued"
-                ? `GitHub added the stack up to ${sent.url} to the ${dest.base} merge queue; verify the merged commits on the destination.`
-                : "Verify the merged commit on the destination.",
-            p.head,
-          );
+          const stackRow = () =>
+            row(
+              "landing",
+              driver,
+              sent?.state === "pending"
+                ? `GitHub is merging the stack up to ${sent.url}.`
+                : sent?.state === "enqueued"
+                  ? `GitHub added the stack up to ${sent.url} to the ${dest.base} merge queue; verify the merged commits on the destination.`
+                  : "Verify the merged commit on the destination.",
+              p.head,
+            );
+          // MQ21.4: a stack takes one place in line and enters whole, so a
+          // held one sends no request.
+          if (capped && !sent) {
+            wait(
+              stackRow,
+              (text) => {
+                stackReady.delete(t.id);
+                row("queue-full", driver, text, p.head);
+              },
+              p.stack?.number ?? -p.number,
+            );
+            continue;
+          }
+          stackRow();
           continue;
         }
         if (canWrite && lands) {
@@ -4944,17 +5107,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 : sent.state === "enqueued"
                   ? `GitHub added ${pull.url} to the ${dest.base} merge queue; verify the merged commit on the destination.`
                   : "Verify the merged commit on the destination.",
-              pull.head,
-            );
-            continue;
-          }
-          // BU6: GitHub is already merging the head this pass checked.
-          if (at.armed?.head === pull.head && pull.autoMerge) {
-            keep = true;
-            row(
-              "landing",
-              driver,
-              `GitHub auto-merges ${pull.url}; verify the merged commit on the destination.`,
               pull.head,
             );
             continue;
@@ -5049,20 +5201,30 @@ function advance(c: Context, write: boolean, report: Report): Report {
               pull.head,
             );
           };
-          // MQ13.1: a PR that could jump enqueues with `jump` in place of
-          // MQ3's add, once its checks and the gate pass on its head.
-          const jump = pull.id ? jumpCase(pull) : undefined;
-          if (jump && mayJump(repository, false)) {
-            keep = true;
-            if (!gateGreen(pull)) {
+          const land = () => {
+            // BU6: GitHub is already merging the head this pass checked.
+            if (at.armed?.head === pull.head && pull.autoMerge) {
+              keep = true;
               row(
+                "landing",
+                driver,
+                `GitHub auto-merges ${pull.url}; verify the merged commit on the destination.`,
+                pull.head,
+              );
+              return;
+            }
+            // MQ13.1: a PR that could jump enqueues with `jump` in place of
+            // MQ3's add, once its checks and the gate pass on its head.
+            const jump = pull.id ? jumpCase(pull) : undefined;
+            if (!jump || !mayJump(repository, false)) return add();
+            keep = true;
+            if (!gateGreen(pull))
+              return row(
                 "landing",
                 driver,
                 `${pull.url} jumps the ${dest.base} merge queue for ${jump.reason} once avoozl/gate passes on ${pull.head}.`,
                 pull.head,
               );
-              continue;
-            }
             defer(
               jump,
               () => {
@@ -5092,17 +5254,35 @@ function advance(c: Context, write: boolean, report: Report): Report {
               },
               add,
             );
+          };
+          if (capped) {
+            // MQ20.2: no queue request; where the gate holds the PR,
+            // auto-merge stays on, except for a PR MQ13.1 keeps it off for.
+            wait(land, (text) => {
+              if (
+                armable() &&
+                !(pull.id && jumpCase(pull) && mayJump(repository, false))
+              )
+                arm(pull);
+              row("queue-full", driver, text, pull.head);
+            });
             continue;
           }
-          add();
+          land();
           continue;
         }
-        row(
-          "landing",
-          driver,
-          "Verify the merged commit on the destination.",
-          pull.head,
-        );
+        const verify = () =>
+          row(
+            "landing",
+            driver,
+            "Verify the merged commit on the destination.",
+            pull.head,
+          );
+        if (capped) {
+          wait(verify, (text) => row("queue-full", driver, text, pull.head));
+          continue;
+        }
+        verify();
         continue;
       }
       // CS5.1, CS5.3: with no PR, a steer goes on the branch head, or on the
@@ -5301,22 +5481,27 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
       }
       // GP7.4: a task PR whose gate is missing or disagrees with this pass
-      // for longer than one sweep gets one run of the gate workflow.
-      const shown = report.rows.at(-1),
-        head = observed?.open ? observed.head : undefined,
-        seen = at?.gate;
-      // DR1.2: an unselected row may differ from the gate's on purpose.
-      if (
-        canWrite &&
-        chosen &&
-        at &&
-        head &&
-        landsAt &&
-        shown?.task === t.id &&
-        shown.phase.head === head &&
-        covered(hub, landsAt, rules)
-      ) {
-        if (hub.gateStatus(landsAt.repository, head) === fromRow(shown)[0]) {
+      // for longer than one sweep gets one run of the gate workflow. A row
+      // the cap settles after the loop gets the check then.
+      const head = observed?.open ? observed.head : undefined,
+        seen = at?.gate,
+        landing = landsAt;
+      const gateCheck = (shown?: Row) => {
+        // DR1.2: an unselected row may differ from the gate's on purpose.
+        if (
+          !(
+            canWrite &&
+            chosen &&
+            at &&
+            head &&
+            landing &&
+            shown?.task === t.id &&
+            shown.phase.head === head &&
+            covered(hub, landing, rules)
+          )
+        )
+          return;
+        if (hub.gateStatus(landing.repository, head) === fromRow(shown)[0]) {
           if (seen) {
             delete at.gate;
             flush();
@@ -5328,7 +5513,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           seen.sent = now;
           flush();
           try {
-            hub.dispatchGate(landsAt.repository);
+            hub.dispatchGate(landing.repository);
             report.actions.push(
               `Asked GitHub Actions to run the gate for ${t.id}`,
             );
@@ -5339,8 +5524,140 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
           }
         }
+      };
+      if (waited) waited.after = gateCheck;
+      else gateCheck(report.rows.at(-1));
+    }
+  }
+  // MQ18.2, MQ18.3: a queue base's entries: every PR in its queue, each
+  // request from a pass still pending, and each PR GitHub is about to add
+  // because the gate passed its head with auto-merge on.
+  const countOf = (d: Destination) => {
+    const n = new Set<number>(),
+      key = lineKey(d),
+      gated = !!hub.gateRule(d.repository, d.base),
+      green = (head: string) =>
+        gated && hub.gateStatus(d.repository, head) === "success",
+      open = hub.openQueue(d);
+    if (open) {
+      for (const p of open)
+        if (p.queued || (p.autoMerge && green(p.head))) n.add(p.number);
+    } else {
+      for (const k of entriesOf(d).keys()) n.add(k);
+      // shortcut: outside a snapshot the PR list holds no entries, so only
+      // this epic's PRs about to enter count; read every open PR's
+      // auto-merge if another epic's or a person's ever overfills a queue.
+      for (const { pull: p, dest: to } of rowReads.values())
+        if (
+          p?.open &&
+          to &&
+          lineKey(to) === key &&
+          !n.has(p.number) &&
+          p.autoMerge &&
+          green(p.head)
+        )
+          n.add(p.number);
+    }
+    for (const r of Object.values(state.tasks)) {
+      const a = r.attempt,
+        to = a?.assignment.destination;
+      if (r.finished || !a || !to || lineKey(to) !== key) continue;
+      if (a.enqueue?.state === "pending" && a.enqueue.number)
+        n.add(a.enqueue.number);
+      const stack = a.stackMerge;
+      if (stack?.state === "pending")
+        for (const { pull: p } of rowReads.values())
+          if (p && stack.heads.includes(p.head)) n.add(p.number);
+    }
+    return n;
+  };
+  // MQ21: each capped queue base lets in the first PRs in line that fit,
+  // and holds the rest. A PR already counted, or in a stack already sent,
+  // gets its row as it would have had. Each row goes in its task's place.
+  for (const [key, list] of waiters) {
+    const d = list[0].dest,
+      cap = capFor(d)!,
+      counted = countOf(d),
+      mine = new Set(list.map((w) => w.task)),
+      // MQ21.3: an entry over the cap is still in the queue.
+      over = Object.entries(state.tasks).some(
+        ([id, r]) =>
+          !mine.has(id) &&
+          !r.finished &&
+          !!r.attempt?.overCap &&
+          lineKey(r.attempt.assignment.destination) === key,
+      ),
+      sent = new Set(
+        Object.values(state.tasks).flatMap((r) => {
+          const m = r.attempt?.stackMerge;
+          return m && m.state !== "failed" && m.state !== "expired"
+            ? m.heads
+            : [];
+        }),
+      ),
+      head = (w: Waiter) => rowReads.get(w.task)?.pull?.head ?? "",
+      free = list.filter((w) => !counted.has(w.number) && !sent.has(head(w))),
+      groups = new Map<string, Waiter[]>();
+    for (const w of free) {
+      const k = w.stack === undefined ? `#${w.number}` : `stack ${w.stack}`;
+      groups.set(k, [...(groups.get(k) ?? []), w]);
+    }
+    // MQ21.4: a stack's place is its first PR's.
+    const position = (w: Waiter) =>
+        rowReads.get(w.task)?.pull?.stack?.position ?? 1,
+      units = [...groups.values()].map((ws) => {
+        const sorted = ws.sort((a, b) => position(a) - position(b));
+        return { ws: sorted, size: ws.length, over: ws.some((w) => w.over) };
+      }),
+      room = cap.cap - counted.size,
+      // §D7: the order costs reads, so a writing pass reads it only when a
+      // PR can't enter. A read-only pass gives the gate its line.
+      ranked =
+        canWrite &&
+        units.reduce((n, u) => n + u.size, 0) <= room &&
+        !units.some((u) => u.over)
+          ? undefined
+          : units.map((u) => ({ ...u, rank: u.ws[0].rank() })),
+      fates = ranked
+        ? admit(ranked, counted.size, cap.cap, over)
+        : units.map((u) => ({ unit: u, in: true as const, over: false })),
+      settle = (w: Waiter, make: () => void, place?: Place) => {
+        make();
+        const made = fill(w.slot);
+        if (place) made.line = place;
+        w.after?.(made);
+      };
+    for (const w of list) if (!free.includes(w)) settle(w, w.go);
+    for (const f of fates) {
+      const u = f.unit,
+        line = f.in ? 0 : f.place,
+        rank = "rank" in u ? (u.rank as Rank) : undefined;
+      if (f.in && f.over) for (const w of u.ws) w.overCap();
+      for (const w of u.ws) {
+        const place = rank && {
+          base: key,
+          number: w.number,
+          stack: u.ws[0].number,
+          size: u.size,
+          rank,
+          over: f.in && f.over,
+        };
+        if (f.in) settle(w, w.go, place);
+        else
+          settle(
+            w,
+            () => w.hold(heldText(w.url, d.base, counted.size, cap, line)),
+            place,
+          );
       }
     }
+    (report.queueCaps ??= []).push({
+      base: key,
+      cap: cap.cap,
+      source: cap.source,
+      counted: [...counted],
+      over,
+    });
   }
   // SK5.1, SK5.3: one request per stack per set of heads. It names the
   // highest PR whose row, and the row of every unlanded PR below it, is
@@ -5449,19 +5766,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
   queued.forEach((q, i) => report.rows.splice(q.index + i, 0, placed[i]));
   // MQ12.1, MQ12.2: one jump in flight per queue base. The pass tries its
   // PRs in order until GitHub takes one; the rest get their row without a
-  // jump. Each row goes back in its task's place.
-  const late: { at: number; row: (typeof report.rows)[number] }[] = [];
+  // jump. Each row goes in its task's place.
   for (const list of jumps.values()) {
     let taken = list[0].inFlight();
     for (const j of list.sort((x, y) => firstJump(x.jump, y.jump))) {
       if (taken) j.skip();
       else taken = j.go();
-      late.push({ at: j.index + j.before, row: report.rows.pop()! });
+      fill(j.slot);
     }
   }
-  late
-    .sort((x, y) => x.at - y.at)
-    .forEach((l) => report.rows.splice(l.at, 0, l.row));
   for (const follow of followers) follow();
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();

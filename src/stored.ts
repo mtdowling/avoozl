@@ -1,7 +1,16 @@
 // IS3: a state comment holds only the fields listed here. A field marked
 // "drop" is derived text that a pass rebuilds, so it is left out of the
 // comment. Any other field, or a value of the wrong kind, fails the write.
-type Kind = "id" | "time" | "number" | "boolean" | "login" | "url" | "drop";
+type Kind =
+  | "id"
+  | "time"
+  | "number"
+  | "boolean"
+  | "login"
+  | "url"
+  // MQ18.1: a setting that is a word or a number, as `queueCap`.
+  | "setting"
+  | "drop";
 type Shape = Kind | [Shape] | { [field: string]: Shape };
 const any = (shape: Shape) => ({ "*": shape });
 const approval = {
@@ -125,6 +134,7 @@ export const taskShape: Shape = {
         reviewRounds: "number",
         queueJump: "id",
         queueJumpUnblocks: "number",
+        queueCap: "setting",
         tasksPerPull: "number",
       },
       prerequisites: [evidence],
@@ -207,6 +217,8 @@ export const taskShape: Shape = {
       detail: "id",
       back: "id",
     },
+    lineAt: "time",
+    overCap: { head: "id", at: "time" },
     gate: { head: "id", at: "time", sent: "time" },
     merged: evidence,
     reviews: any("time"),
@@ -282,6 +294,7 @@ export const landedShape = without(taskShape, {
         reviewRounds: true,
         queueJump: true,
         queueJumpUnblocks: true,
+        queueCap: true,
         tasksPerPull: true,
       },
       prerequisites: true,
@@ -321,6 +334,8 @@ export const landedShape = without(taskShape, {
     stackMerge: true,
     queue: true,
     jump: true,
+    lineAt: true,
+    overCap: true,
     gate: true,
     merged: true,
     reviews: true,
@@ -365,6 +380,16 @@ export const epicShape: Shape = {
     unresolved: ["id"],
     checked: "time",
   }),
+  capSamples: any([
+    {
+      at: "time",
+      commit: "id",
+      building: "number",
+      cap: "number",
+      runnerWait: "number",
+      execution: "number",
+    },
+  ]),
 };
 export class StoredField extends Error {
   field: string;
@@ -403,6 +428,11 @@ function scalar(kind: Kind, v: unknown, repos: Set<string>) {
       return typeof v === "boolean";
     case "id":
       return typeof v === "string" && id.test(v);
+    case "setting":
+      return (
+        (typeof v === "string" && id.test(v)) ||
+        (typeof v === "number" && Number.isFinite(v))
+      );
     case "login":
       return typeof v === "string" && login.test(v);
     case "time":
@@ -469,6 +499,7 @@ function project(
 const article = (kind: Kind) =>
   ({
     id: "an ID of at most 200 characters on one line",
+    setting: "a word or a number",
     time: "a time",
     number: "a number",
     boolean: "a boolean",

@@ -190,6 +190,9 @@ export interface JobRead {
 export interface QueueRule {
   merge_method: string;
   grouping_strategy: string;
+  /** MQ19.2, MQ19.3: the queue's Build concurrency and merge floor. */
+  max_entries_to_build?: number;
+  min_entries_to_merge?: number;
 }
 /** MQ4.2: one queue entry's PR head and queued commit, for the gate. */
 export interface QueuedCommit {
@@ -861,6 +864,24 @@ export class GitHub extends GitHubApi {
           ]
         : [],
     );
+  }
+  /**
+   * MQ18.2, MQ18.3: every open PR into the base with whether it is in the
+   * merge queue and has auto-merge on, from the open PR read, or undefined
+   * where that read holds no queue entries, as outside a snapshot.
+   */
+  openQueue(d: Pick<Destination, "repository" | "base">) {
+    if (!this.snapshotted) return undefined;
+    const pulls = this.list<Pull>(
+      `repos/${d.repository}/pulls?state=open&base=${encodeURIComponent(d.base)}`,
+    );
+    if (pulls.some((p) => p.merge_queue_entry === undefined)) return undefined;
+    return pulls.map((p) => ({
+      number: p.number,
+      head: p.head.sha,
+      queued: !!p.merge_queue_entry,
+      autoMerge: !!p.auto_merge,
+    }));
   }
   /** IS6.5: the merge base of `head` with the branch `base`. */
   mergeBase(repo: string, base: string, head: string) {

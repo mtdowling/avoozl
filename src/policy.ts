@@ -1,4 +1,5 @@
 import { SPEC_NAME, specsPathProblem } from "./spec/specs-path.ts";
+import type { CapSetting } from "./queue-cap.ts";
 export interface Destination {
   repository: string;
   base: string;
@@ -35,6 +36,11 @@ export interface Destination {
    * means `defaultQueueJumpUnblocks`.
    */
   queueJumpUnblocks?: number;
+  /**
+   * MQ18.1: the most entries a pass lets into the base's merge queue:
+   * `auto` measures it (MQ19), `off` holds nothing. Omitted means `auto`.
+   */
+  queueCap?: CapSetting;
   /**
    * MT2.1: the most tasks one PR lands, the lead included. Omitted means
    * `defaultTasksPerPull`, and 1 turns sets off for the task (MT2.2).
@@ -274,6 +280,7 @@ const destinationKeys = [
   "reviewRounds",
   "queueJump",
   "queueJumpUnblocks",
+  "queueCap",
   "tasksPerPull",
   "prompts",
 ];
@@ -324,6 +331,14 @@ function destination(v: Record<string, unknown>): Destination {
     v.queueJumpUnblocks ?? defaultQueueJumpUnblocks,
     1,
   );
+  // MQ18.1: `auto`, `off` or a positive integer.
+  const queueCap = v.queueCap ?? "auto";
+  if (
+    queueCap !== "auto" &&
+    queueCap !== "off" &&
+    !(Number.isSafeInteger(queueCap) && (queueCap as number) >= 1)
+  )
+    throw Error("Set queueCap to auto, off or a positive integer.");
   // MT2.3: any other value fails to load.
   const tasksPerPull = integer(v.tasksPerPull ?? defaultTasksPerPull, 1);
   const publication = v.publication ?? "human";
@@ -385,6 +400,7 @@ function destination(v: Record<string, unknown>): Destination {
     ...(queueJumpUnblocks !== defaultQueueJumpUnblocks
       ? { queueJumpUnblocks }
       : {}),
+    ...(queueCap !== "auto" ? { queueCap: queueCap as CapSetting } : {}),
     ...(tasksPerPull !== defaultTasksPerPull ? { tasksPerPull } : {}),
   };
 }
