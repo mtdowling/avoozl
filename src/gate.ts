@@ -11,6 +11,7 @@ import {
   capOf,
   heldText,
   lowestMeasured,
+  type Place,
   type Samples,
 } from "./queue-cap.ts";
 
@@ -136,6 +137,18 @@ export function destinationOf(p: Policy, repo: string, base: string) {
     (d) => d.repository.toLowerCase() === repo.toLowerCase() && d.base === base,
   );
 }
+/**
+ * SI7.3: the integration a final PR from `head` into `base` lands under: from
+ * its integration branch, or the branch a shadow's head is pushed to.
+ */
+export function finalOf(p: Policy, repo: string, base: string, head: string) {
+  return Object.entries(p.integrations).find(
+    ([k, d]) =>
+      d.repository.toLowerCase() === repo.toLowerCase() &&
+      d.base === base &&
+      (head === p.repositories[k].base || head.startsWith("avoozl-final/")),
+  )?.[1];
+}
 /** SK3.6: a PR's destination by its base, or a stacked PR's by its stack's base. */
 export function pullDestination(p: Policy, repo: string, pull: Pull) {
   return (
@@ -183,11 +196,11 @@ export class Evaluation {
     if (specs.some((s) => this.specs.has(s))) return true;
     return this.openPulls().some((p) => {
       const d = pullDestination(this.g.policy, this.dest, p);
-      return (
-        !!d &&
-        (p.head.ref.startsWith(progressPrefix(name)) ||
-          specs.some((s) => specBranch(branchTemplate(d), s, p.head.ref)))
-      );
+      return d
+        ? p.head.ref.startsWith(progressPrefix(name)) ||
+            specs.some((s) => specBranch(branchTemplate(d), s, p.head.ref))
+        : // SI7.3: any epic on the integration may hold a final PR.
+          !!finalOf(this.g.policy, this.dest, p.base.ref, p.head.ref);
     });
   }
   epics() {
@@ -212,7 +225,9 @@ export class Evaluation {
     const { hub, policy } = this.g,
       pull = hub.api<Pull>(`repos/${this.dest}/pulls/${number}`);
     if (pull.state !== "open") return null;
-    const d = pullDestination(policy, this.dest, pull);
+    const d =
+      pullDestination(policy, this.dest, pull) ??
+      finalOf(policy, this.dest, pull.base.ref, pull.head.ref);
     if (!d) return null;
     const v: Verdict = {
       repo: this.dest,
@@ -259,6 +274,19 @@ export class Evaluation {
         "pending",
         `Head shared with ${shared.map((p) => `#${p.number}`).join(", ")}.`,
       );
+    // SI7.3: a final PR's integration row decides it, as a task row does.
+    const final = epics
+      .flatMap((e) => e.report.integrations)
+      .find((i) => i.url === v.url);
+    if (final) {
+      v.pass = final.wait;
+      if (final.head !== v.head)
+        return say("failure", `The final PR head isn't ${final.head}.`);
+      return (
+        this.hold(v, epics, final.wait, final.next, final.line, pull) ??
+        say(...fromPhase(final.wait, final.next))
+      );
+    }
     if (!found) {
       this.checksOnly(v, d);
       const progress = epics.some((e) => e.report.progress?.url === v.url);
@@ -286,15 +314,28 @@ export class Evaluation {
       );
     const steer = this.steering(found.epic, found.row, v);
     if (steer) return say(...steer);
-    const row = found.row,
-      held = row.phase.kind === "queue-full" || this.heldBy(epics, row, pull);
+    const row = found.row;
+    return (
+      this.hold(v, epics, row.phase.kind, row.phase.next, row.line, pull) ??
+      say(...fromRow(row))
+    );
+  }
+  /** MQ20.2, MQ21.1: a head the queue's cap holds gets `pending`. */
+  private hold(
+    v: Verdict,
+    epics: Epic[],
+    kind: string,
+    next: string,
+    line: Place | undefined,
+    pull: Pull,
+  ) {
+    const held = kind === "queue-full" || this.heldBy(epics, line, pull);
     if (held)
       return Object.assign(v, {
-        state: "pending",
-        reason: `queue-full: ${held === true ? row.phase.next : held}`,
+        state: "pending" as const,
+        reason: `queue-full: ${held === true ? next : held}`,
         held: true,
       });
-    return say(...fromRow(row));
   }
   private placed = new Map<string, Map<number, number>>();
   private taken = new Map<string, number>();
@@ -304,8 +345,11 @@ export class Evaluation {
    * them as one line, under the lowest cap any epic gave the base and over
    * the entries any of them counted, so a freed slot lets in one PR.
    */
-  private heldBy(epics: Epic[], row: Row, pull: Pull): string | false {
-    const at = row.line;
+  private heldBy(
+    epics: Epic[],
+    at: Place | undefined,
+    pull: Pull,
+  ): string | false {
     if (!at) return false;
     const loads = epics.flatMap((e) =>
       (e.report.queueCaps ?? []).filter((l) => l.base === at.base),
@@ -328,8 +372,9 @@ export class Evaluation {
         number,
         { rank: typeof at.rank; size: number; over: boolean; numbers: number[] }
       >();
+      // SI7.3: a final PR takes one place in the same line.
       for (const e of epics)
-        for (const r of e.report.rows) {
+        for (const r of [...e.report.rows, ...(e.report.integrations ?? [])]) {
           const p = r.line;
           if (!p || p.base !== at.base || counted.has(p.number)) continue;
           const u = units.get(p.stack) ?? {
@@ -538,7 +583,11 @@ export class Evaluation {
       out: (Verdict & { posted: boolean })[] = [],
       bases = new Set(
         this.openPulls()
-          .filter((p) => destinationOf(policy, this.dest, p.base.ref))
+          .filter(
+            (p) =>
+              destinationOf(policy, this.dest, p.base.ref) ||
+              finalOf(policy, this.dest, p.base.ref, p.head.ref),
+          )
           .map((p) => p.base.ref),
       );
     for (const base of bases) {
@@ -628,11 +677,18 @@ export function bind(epics: Epic[], pull: Pull, d: Destination) {
 /** GP2.2: the pass's row for the head, as a gate state. */
 export function fromRow(row: Row): [GateState, string] {
   const { kind, next } = row.phase;
-  if (ready.has(kind)) return ["success", "Every landing condition holds."];
   const steerOnly =
     kind === "repair" &&
     !!row.feedback?.length &&
     row.feedback.every((s) => s.kind === "comment");
+  return fromPhase(kind, next, steerOnly);
+}
+function fromPhase(
+  kind: string,
+  next: string,
+  steerOnly = false,
+): [GateState, string] {
+  if (ready.has(kind)) return ["success", "Every landing condition holds."];
   return [
     waits.has(kind) || steerOnly ? "pending" : "failure",
     `${kind}: ${next}`,

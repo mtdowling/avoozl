@@ -173,6 +173,8 @@ test("GP7.3: a repo with no branch rules keeps the human merge, and final integr
     merged: string[] = [];
   final.gated = () => true;
   final.strictBase = () => true;
+  // SI7.1: main is no queue base.
+  final.queueRule = () => undefined;
   final.forkOf = () => true;
   final.compare = () => true;
   final.ref = (repo) => (repo === "team/sdk-next" ? "shadow-head" : "base");

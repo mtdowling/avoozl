@@ -213,7 +213,12 @@ function underway(
   if (pull.merged && pull.commit) {
     // SI4.5: only a merge that keeps the sync head keeps the final base's
     // commits as ancestors (§D3). A person reconciles by merging it.
-    if (hub.compare(repo, head, pull.commit)) return undefined;
+    if (hub.compare(repo, head, pull.commit)) {
+      // SI5.3: a round may freeze past this sync's merge commit.
+      const merges = ((c.state.syncMerges ??= {})[key] ??= []);
+      if (!merges.includes(pull.commit)) merges.push(pull.commit);
+      return undefined;
+    }
     return {
       kind: "conflict",
       next: `${pull.url} landed as ${short(pull.commit)}, which doesn't hold the sync head ${short(head)}. Merge ${branch} into ${dest.base} with a merge commit; no sync starts until then.`,
