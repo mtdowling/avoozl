@@ -42,6 +42,8 @@ to a worker's entry for each work event, described in
 [Add prompt hooks](#add-prompt-hooks). `queueJump`, default `auto`, and
 `queueJumpUnblocks`, default 3, set when a PR may
 [jump a merge queue](#jump-a-pr-to-the-front-of-the-queue).
+`queueCap`, default `auto`, sets how many entries a
+[merge queue holds](#cap-the-entries-in-a-queue).
 `tasksPerPull`, default 8, caps the tasks that
 [land in one PR](#land-related-tasks-in-one-pr).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
