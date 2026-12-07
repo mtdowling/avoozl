@@ -4,12 +4,13 @@ category: Delivery
 coverage: required
 ---
 
-# Show spec issues and task PRs on GitHub Projects
+# Show spec issues and tasks on GitHub Projects
 
 A tracker can name a shared GitHub Projects board, and each epic gets a
-board of its own. Each writing pass keeps the spec issues and task PRs on
-those boards current. A board shows each item's status, each spec's
-progress and the epic each task PR belongs to.
+board of its own. Each writing pass keeps the spec issues on those boards
+current, and gives each task one draft row on its epic's board. A board
+shows each spec's status and progress, and each task's status, group,
+prerequisites and PR.
 
 ```json
 {
@@ -23,11 +24,14 @@ Alice's tracker repository is public, so her shared board for every spec
 is public too. When a pass
 first drives the `union-mapping` epic, it copies the shared board into a
 public `union-mapping` board and records its URL in the epic's spec
-issue. When the pass claims `union-fixtures`, the `union-mapping` spec
-issue moves to `In progress` on both boards. When the worker opens PR
-#34, the next pass adds it with `Epic` set to `union-mapping`. While its
-checks run it shows `In review`. Once the pass verifies its landing, the
-PR shows `Done` and the spec issue's `Progress` reads `2/5`.
+issue. The same pass adds a draft row for each of the epic's 5 tasks to
+the `union-mapping` board, each `Todo`, with its task ID, group and the
+tasks it waits on. When the pass claims `union-fixtures`, its row and the
+`union-mapping` spec issue move to `In progress`. When the worker opens PR
+#34, the next pass links it in the `union-fixtures` row, which shows
+`In review` while its checks run. PR #34 gets no row of its own. Once the
+pass verifies its landing, the row shows `Done` and the spec issue's
+`Progress` reads `2/5`.
 
 ## Requirements
 
@@ -56,12 +60,14 @@ in GitHub Projects tracks Avoozl's work by hand.
 ### Requirement PJ2: Choose what each board holds
 
 1. The `board` MUST hold the spec issue of each spec a writing pass
-   drives, and each task PR bound to one of its tasks. A spec that no
-   pass drives after sync is turned on MUST NOT be added.
+   drives. A spec that no pass drives after sync is turned on MUST NOT be
+   added.
 2. An epic's board MUST hold the epic's spec issues, its included child
-   specs' issues among them, and the task PRs of all those specs.
+   specs' issues among them, and one task row under PJ9 for each task of
+   those specs.
 3. An item on several boards MUST get the same field values on each.
-4. Avoozl MUST NOT add any other issue or PR, or remove an item.
+4. Avoozl MUST NOT add any other issue, PR or draft, or delete an item. It
+   MUST archive an item only under PJ11 and PJ12.
 5. Unless `epicBoards` is `false`, a writing pass that drives a root epic
    with no board in `epics` and none recorded MUST create the epic's
    board by copying the shared board, owned by the shared board's owner
@@ -74,13 +80,17 @@ in GitHub Projects tracks Avoozl's work by hand.
 
 ### Requirement PJ3: Set the fields
 
-1. Each item MUST carry GitHub's built-in `Status` field. A task PR's
-   `Status` MUST be `In progress` while its row is `running`, `dispatch`,
-   `repair` or `stacked`; `In review` while its row is `checks`,
-   `base-update`, `queued`, `landing`, `review`, `human-review` or
-   `human-merge`; `Blocked` while its row is `conflict`, `configuration`
-   or `held` or its task is stopped; and `Done` once the pass verifies its
-   landing.
+1. Each item MUST carry GitHub's built-in `Status` field. A task row's
+   `Status` MUST be `Todo` while its task's row is `ready`,
+   `prerequisites`, `approval` or `manual`; `In progress` while its row
+   is `claim`, `running`, `dispatch`, `dispatch-unknown`, `repair` or
+   `stacked`, or its PR is a draft; `In review` while its row is `checks`,
+   `base-update`, `queued`, `merge-queue`, `landing`, `review`,
+   `human-review` or `human-merge`; `Blocked` while its row is
+   `conflict`, `configuration`, `held`, `repair-failed`, `review-cap`,
+   `policy` or `paused` or its task is stopped; and `Done` once the pass
+   verifies its landing. A row kind this clause doesn't name MUST get no
+   `Status` write.
 2. A spec issue's `Status` MUST be `Todo` before any of its tasks is
    claimed or landed, `In progress` from then on, and `Done` once the pass
    closes the issue as completed.
@@ -129,10 +139,10 @@ in GitHub Projects tracks Avoozl's work by hand.
 3. `--create OWNER` MUST offer to create a shared board titled after the
    tracker, set it to the board visibility, and then print the policy
    line that names it. Setup MUST NOT edit the policy.
-4. Setup MUST offer to add each missing field and option, and two views:
-   `Specs`, a table of issues, and `Task PRs`, a board of PRs with
-   `Status` columns grouped by `Epic`. Adding an option MUST send each
-   existing option with its ID, so items keep their values.
+4. Setup MUST offer to add each missing field and option, and the views
+   `Specs`, a table of issues, `Tasks` and `Plan` under PJ13. Adding an
+   option MUST send each existing option with its ID, so items keep their
+   values.
 5. Setup MUST offer to set a board to the board visibility when the two
    differ.
 6. Each create, add or visibility change in PJ6.3 to PJ6.5 MUST name the
@@ -170,6 +180,117 @@ in GitHub Projects tracks Avoozl's work by hand.
    statuses.
 4. A writing pass in each tracker MUST set `Status` on a real spec issue,
    and a check MUST show it.
+
+### Requirement PJ9: Give each task one draft row
+
+1. A writing pass MUST give each task of each spec on an epic's board
+   one draft item on that board, a task row, made with
+   `addProjectV2DraftIssue`. Its title MUST be the task's title without
+   its refs and tags.
+2. A task row's body MUST link the task's spec issue and, once the task
+   has a PR, that PR. A pass MUST NOT assign anyone to a task row, write
+   an `@` mention in it, or convert it to an issue.
+3. A pass MUST NOT add a task row to the shared `board`. An epic with no
+   board of its own, because `epicBoards` is `false` and `epics` names
+   none, MUST get no task rows.
+4. A pass MUST write task rows only to a board it may write under PJ1.5,
+   so a task row has the board visibility of PJ1.4.
+5. Each task MUST have at most one task row on a board that a pass
+   stores.
+
+### Requirement PJ10: Set a task row's fields
+
+1. A task row MUST carry `Status` under PJ3.1 and `Epic` under PJ3.4.
+2. A task row MUST carry `Task`, a text field holding the task's ID.
+3. A task row MUST carry `Group`, a text field holding the ID of the
+   innermost group that lists the task, and no value for a task that no
+   group lists.
+4. A task row MUST carry `Waits on`, a text field holding the IDs of the
+   task's prerequisites that lack a verified landing, in plan order and
+   joined by `, `, and no value once none is left.
+5. A task row MUST carry `PR`, a text field holding the URL of the task's
+   current PR, and no value while it has none. A member of a set under
+   MT3 of the multi-task-pr spec MUST show its set's PR, and a stacked
+   task under SK3 of the stacks spec its own PR.
+6. Clearing a value MUST use `clearProjectV2ItemFieldValue`.
+7. When a board lacks `Task`, `Group`, `Waits on` or `PR`, the pass MUST
+   still add the task row, skip that value and report a `projects`
+   warning naming the field, as PJ5.2 does.
+
+### Requirement PJ11: Keep the rows in step with the plan
+
+1. A pass MUST store each task row's board, item ID, draft ID and the
+   title and values it last wrote in the task's own stored state, under
+   PJ4.2. It MUST find a task's row by that stored item ID, and never by
+   a draft's title or body.
+2. A pass MUST write task rows only on a change, in the requests PJ4.3
+   names, through the GitHub layer of PJ4.1, and under PJ4.4 to PJ4.6.
+3. After an approved revision, a pass MUST add a task row for each new
+   task, update the title of a row whose task's title changed with
+   `updateProjectV2DraftIssue`, and archive the row of each task the
+   approved plan no longer has, then drop its stored row.
+4. When a pass is about to add task rows to a board, its read of that
+   board MUST also list the board's draft items with their `Task` value.
+   For a task with no stored row, the pass MUST adopt a draft whose `Task`
+   holds the task's ID and that no stored row names, instead of adding a
+   new one.
+5. When GitHub answers a write to a stored row with an error naming the
+   item as missing, the pass MUST drop that stored row and add or adopt a
+   row for the task in its next writing pass.
+6. A pass MUST keep writing to a row that a person archived and MUST NOT
+   restore it.
+7. `avoozl projects setup` MUST report each stored task row that no
+   longer exists on its board or is archived. For the ones that no longer
+   exist, it MUST ask under PJ6.6 and then drop their stored rows, so the
+   next writing pass adds them.
+8. A stored task state that holds only a task row MUST NOT make its task
+   a removed task under RC2.1 of the refresh-cleanup spec. A pass MUST
+   archive a removed task's row before it drops the task's stored state.
+
+### Requirement PJ12: Take task PRs off the boards
+
+1. A pass MUST NOT add a task PR to any board.
+2. A writing pass MUST archive, with `archiveProjectV2Item`, each task PR
+   item it stored on a board, the shared `board` included, once, and then
+   drop it from the stored state and make no further write for it.
+3. On each board, the first writing pass that runs this change MUST also
+   archive each item of a PR that its tasks name as an earlier PR under
+   PJ3.6, found in the board read of PJ11.4, and record that it did so in
+   the board's stored record.
+
+### Requirement PJ13: Set up the task rows
+
+1. `avoozl projects setup` MUST report `Task`, `Group`, `Waits on` and
+   `PR` as missing fields when a board lacks one, and offer to add them
+   under PJ6.4 and PJ6.6.
+2. Setup MUST offer, on the shared `board` and each recorded epic board,
+   two views: `Tasks`, a board with `Status` columns and the filter
+   `has:Task`, and `Plan`, a table grouped by `Group` with the filter
+   `has:Task`. A view with the same name MUST count as present.
+
+### Requirement PJ14: Check the draft calls live
+
+1. A script MUST run, against a throwaway private board, every call PJ9
+   to PJ13 use, and record: whether 20 aliased `addProjectV2DraftIssue`
+   mutations succeed in one request; whether a draft takes `Status` and
+   text field values; whether a text value of `""` is refused, and whether
+   `clearProjectV2ItemFieldValue` clears one; whether
+   `updateProjectV2DraftIssue` changes a title and a body; whether a
+   field write to an archived item succeeds and leaves it archived; the
+   error a write to a deleted item gets, and whether the other mutations
+   in that request still apply; whether a draft's `Task` value reads in a
+   paged item list; whether `has:Task` filters a view; and whether a copy
+   made with `includeDraftIssues: false` holds no draft.
+2. When an answer differs from §D9, the task MUST change the design and
+   the requirement it affects in the same PR.
+
+### Requirement PJ15: Show task rows on this tracker's boards
+
+1. The `mtdowling/avoozl` shared board and each of its recorded epic
+   boards MUST have the PJ13 fields and views.
+2. A writing pass MUST give every task of a running `mtdowling/avoozl`
+   epic a task row, and a check MUST show each row's `Status`, `Task`,
+   `Waits on` and `PR` beside the pass's values.
 
 ## Design
 
@@ -268,12 +389,11 @@ mutations each.
 | --- | --- |
 | Epic board created | 1 read, then 2: copy, visibility |
 | Spec issue added | 1, then 3 values |
-| Task PR added | 1, then 2 values |
-| Task PR `Status` changes | 1 |
-| Task lands | 2: PR `Done`, spec `Progress` |
+| Task row added | 1, then up to 5 values |
+| Task row `Status` changes | 1 |
+| Task lands | 2: row `Done`, spec `Progress` |
 
-An epic of 10 tasks on its own board and the shared board makes about 150
-mutations over its life, spread over the passes that change something.
+§D10 counts the task rows' writes for a 20-task epic.
 
 ### D4 Built-in workflows and visibility
 
@@ -348,10 +468,10 @@ compiled plan.
 | Second pass, same epic | no board created |
 | Board with the epic's title exists | recorded, none created |
 | `epicBoards` false | only the shared board |
-| Task PR opened | PR added with `Epic`, `In progress` |
+| Task PR opened | row's `PR` set, no PR item added |
 | Checks run | one write, `In review` |
 | Second pass, same rows | no Projects call |
-| Landing verified | PR `Done`, spec `Progress` advances |
+| Landing verified | row `Done`, spec `Progress` advances |
 | Board and epic board | same values on both |
 | Board lacks `Epic` | other values written, warning |
 | Projects error | landing goes on, warning, retry in an hour |
@@ -359,6 +479,190 @@ compiled plan.
 | Setup without `project` scope | names the scope, no other call |
 | Setup without a terminal | no change, prints the command |
 | Setup with a workflow on | prints the clicks, exits 1 |
+
+### D8 One draft row per task
+
+A board that lists only spec issues and task PRs hides every task that
+has no PR yet: unstarted, waiting, blocked and manual tasks. On
+2026-12-06 the `multi-task-pr` epic board,
+[project 14](https://github.com/users/mtdowling/projects/14), held its
+spec issue and 4 PRs and none of the spec's other tasks. A task row puts
+every task on its epic's board from the first pass, with the plan's shape
+in `Group` and `Waits on`.
+
+A task row is a draft issue. A draft lives only in its project, so a row
+makes no repository issue, sends no notification and links to no
+repository. A repository issue per task is what the issue-state spec's
+one issue per spec replaced, and it would notify watchers on each change.
+A draft also belongs to at most one project, so task rows go only on the
+epic's own board, and the shared board holds only spec issues.
+
+Each task appears once. Its PR gets no item: the row's `PR` field and
+body name it, and the row's `Status` follows the PR's row kind under
+PJ3.1. This changes the shared board too: today it gains each task PR,
+and after this change it gains none and archives the ones it has. A
+board's `Specs` view already shows only issues, so it keeps working.
+
+| Task state | `Status` | `Waits on` | `PR` |
+| --- | --- | --- | --- |
+| Prerequisite not landed | `Todo` | its ID | none |
+| Ready, unclaimed | `Todo` | none | none |
+| Manual, unticked | `Todo` | none | none |
+| Claimed, worker running | `In progress` | none | none |
+| Draft PR open | `In progress` | none | URL |
+| Checks, review or queue | `In review` | none | URL |
+| Conflict, stop or held | `Blocked` | none | URL |
+| Landing verified | `Done` | none | URL |
+
+`Status` covers every row kind the pass makes today: PJ3.1 names each
+kind, and an unnamed kind writes nothing rather than a guess. `Blocked`
+stays a row the pass can't move on its own, so a task waiting for a
+prerequisite stays `Todo`, and `Waits on` says what it waits for. As each
+prerequisite lands, `Waits on` drops its ID, so `Todo` with no `Waits on`
+reads as ready.
+
+`Group` holds the innermost group's ID, such as `pj-build`, because that
+group's tag decides the order inside it. A task in no group gets no
+value, so the `Plan` view lists it under GitHub's "No Group".
+
+A set of tasks in one PR under the multi-task-pr spec gives each member
+row the set's PR, since MT9.1 already shows each member's row with the
+lead's phase and the set's PR. A member dropped under MT7 goes back to
+its own row kind and loses its `PR` value. A stacked task under the
+stacks spec has its own PR, shows `In progress` while `stacked`, and
+lists the task below it in `Waits on` until that one lands.
+
+### D9 Draft rows on GitHub
+
+These answers come from GitHub's documentation. PJ14 checks the ones
+marked "proof" on a throwaway private board.
+
+| Question | Answer |
+| --- | --- |
+| Make a row | `addProjectV2DraftIssue`: `projectId`, `title`, `body` |
+| Change its title or body | `updateProjectV2DraftIssue` with the draft's ID |
+| What a draft holds | title, body, assignees, custom fields |
+| Notifications | none unless assigned or mentioned |
+| Projects per draft | one |
+| Archive | `archiveProjectV2Item`; archived items count to 50,000 |
+| Clear a value | `clearProjectV2ItemFieldValue` takes text fields |
+| Copy without drafts | `copyProjectV2` takes `includeDraftIssues` |
+| Filter task rows | `has:Task`; `is:draft` also matches draft PRs |
+| View columns | REST `vertical_group_by`; `group_by` for a table |
+| 20 aliased draft adds | proof |
+| Empty text value | proof |
+| Write to an archived item | proof |
+| Write to a deleted item | proof |
+
+The GraphQL
+[Projects reference](https://docs.github.com/en/graphql/reference/projects)
+lists `addProjectV2DraftIssue` with `projectId`, `title`, `body` and
+`assigneeIds`; `updateProjectV2DraftIssue` with `draftIssueId`, `title`,
+`body` and `assigneeIds`; `archiveProjectV2Item` and
+`deleteProjectV2Item` with `projectId` and `itemId`; and
+`clearProjectV2ItemFieldValue`, which clears text, number, date and
+single select values among others. Its `DraftIssue` object says a draft
+"can be linked to only one project", and `CopyProjectV2Input` has
+`includeDraftIssues`, which `src/epic-boards.ts` already sets to `false`.
+[Adding items to your project](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-items-in-your-project/adding-items-to-your-project)
+says drafts "exist only in your project", hold a title, body, assignees
+and custom fields, and notify nobody unless they are assigned or
+mentioned, so PJ9.2 does neither.
+[Archiving items](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-items-in-your-project/archiving-items-from-your-project)
+says a project holds at most 50,000 items "across both active views and
+the archive page", so an archived PR row still counts.
+[Filtering projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/filtering-projects)
+lists `has:FIELD`, and says `is:draft` "will show draft issues and draft
+pull requests", so the views filter on `has:Task`. The REST
+[views endpoint](https://docs.github.com/en/rest/projects/views) takes
+`filter`, `group_by` and `vertical_group_by`. The fields doc
+[About text and number fields](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-text-and-number-fields)
+says nothing of links in a text value, so the row's body carries a link
+to the PR as well as the `PR` field.
+
+[Managing visibility](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-visibility-of-your-projects)
+says a project item from a private repository shows only to people with
+access to that repository. A draft belongs to no repository, so anyone
+who can see the board sees its rows. A row holds only what the spec file
+holds, the task's title and ID, plus links, so it shows nothing the
+tracker repository doesn't, as long as the board has the tracker's
+visibility under PJ1.4. A private tracker's board stays private, and the
+docs tell its owner that people they share the board with see task
+titles even without access to the repository.
+
+### D10 Calls for task rows
+
+Rows ride the calls a pass already makes. Every read and write goes
+through the GitHub layer under PJ4.1, which waits out GitHub's rate limit
+and records when to resume (`src/poll-cache.ts`, `observeLimit`), and a
+failed board rests an hour under PJ4.6. The board read that adds rows
+also pages the board's items, 100 at a time, for PJ11.4 and PJ12.3.
+
+For a 20-task epic in which every task is in a group and 15 tasks wait on
+another, with no repair round:
+
+| Pass | Reads | Mutations | Requests |
+| --- | --- | --- | --- |
+| First pass | 2 | 20 adds, 95 values | 1 + 5 |
+| Each claim | 0 | 1 `Status` | 1 |
+| Each PR opened | 0 | `PR`, body | 1 |
+| Each move to review | 0 | 1 `Status` | 1 |
+| Each landing | 0 | `Status`, spec `Progress`, dependents' `Waits on` | 1 |
+
+The first pass sends 115 mutations in 6 requests. Over its life the epic
+then makes 20 claim writes, 40 PR and body writes, 20 review moves, 20
+`Done` values and 15 `Waits on` clears, 115 more, for about 230 task row
+mutations on the epic's board. The spec issue's 20 `Progress` writes on
+each board are the same as today. A pass with fewer than 21 changes for
+a board sends one mutation request to it. At 5 points a mutation request
+and 1 a read, the first pass costs 32 points of GitHub's secondary
+limit. Today the same epic's task PRs cost about 6 mutations each, an
+add, 2 values and 3 `Status` moves, on each of two boards, about 240.
+
+Archiving PR items runs once per board: one page of reads and one
+mutation per stored PR item, 20 to a request. Project 14 would archive 4
+items on its own board and 4 on the shared board.
+
+### D11 Test plan for task rows
+
+Each case runs a pass over an isolated fixture with a fake GitHub and a
+compiled plan, and counts the fake's calls.
+
+| Case | Expected |
+| --- | --- |
+| New epic of 20 tasks | 20 drafts in 1 request, values in 5 |
+| Second pass, same rows | no Projects call |
+| Shared board | spec issues only, no draft |
+| `epicBoards` false | no draft anywhere |
+| Task claimed | 1 write, `In progress` |
+| PR opened | `PR` and body in 1 request, no PR item |
+| Prerequisite lands | dependent's `Waits on` drops it |
+| Last prerequisite lands | `Waits on` cleared |
+| Set of 3 tasks | 3 rows, each with the set's PR |
+| Member dropped | its `PR` cleared |
+| Stacked task | `In progress`, waits on the task below |
+| Each PJ3.1 row kind | its `Status`; unnamed kind writes none |
+| Revision adds a task | 1 new row |
+| Revision renames a title | 1 `updateProjectV2DraftIssue` |
+| Revision removes a task | row archived, stored row dropped |
+| Removed task with only a row | not listed by `handoff` |
+| Stored rows lost, drafts on board | drafts adopted, none added |
+| Deleted row | stored row dropped, row added next pass |
+| Archived row | written, not restored |
+| Stored PR items | archived once, never written again |
+| Board lacks `Group` | row added, warning |
+| Public board, private tracker | no draft, one Needs you row |
+| Setup, deleted row | asks, then drops its stored row |
+| Setup views | offers `Tasks` and `Plan` |
+
+### D12 Order for task rows
+
+The task row tasks follow `pj-live` in the task list, since they change
+what the boards hold that `pj-live` checks. The live proof goes first,
+since its answers can change §D9 and the requirements. The pass code,
+setup and docs then build in parallel. A person runs setup on this
+tracker's boards before the live check, which needs the fields and views
+in place.
 
 ## Tasks
 
@@ -427,3 +731,37 @@ compiled plan.
   - The PR body shows it passing for `mtdowling/avoozl` and
     `nupp-lang/nupp`, each with a spec issue whose `Status` a pass set on
     the shared board and its epic's board.
+- [ ] `pj-rows-proof` Check the draft calls live [PJ14.1, PJ14.2] (§D9, §D10)
+  - `scripts/projects-proof.ts --rows --owner LOGIN` asks in the terminal,
+    creates a private throwaway board, runs the calls and prints each
+    PJ14.1 answer. It deletes nothing it didn't create for the check and
+    prints the board URL.
+  - The PR body shows the output and the GitHub docs each answer matches.
+- [ ] `pj-rows-build` Build task rows (**PARALLEL**)
+  - [ ] `pj-rows-docs` Document task rows [PJ2.1, PJ2.2, PJ9.1, PJ9.2, PJ9.3, PJ10.3, PJ10.4, PJ10.5, PJ12.1, PJ13.2] (§D8, §D9)
+    - `docs/github-workflow.md` describes task rows, their fields and
+      `Status` values, the `Tasks` and `Plan` views, that task PRs get no
+      item, and that people who can see a private board see its task
+      titles, and links to GitHub's docs.
+  - [ ] `pj-rows-sync` Keep one draft row per task [PJ2.1, PJ2.2, PJ2.4, PJ3.1, PJ9.1, PJ9.2, PJ9.3, PJ9.4, PJ9.5, PJ10.1, PJ10.2, PJ10.3, PJ10.4, PJ10.5, PJ10.6, PJ10.7, PJ11.1, PJ11.2, PJ11.3, PJ11.4, PJ11.5, PJ11.6, PJ11.8, PJ12.1, PJ12.2, PJ12.3] (§D8, §D10, §D11)
+    - The §D11 pass cases pass, each counting the fake GitHub's calls.
+    - A 20-task epic's first pass sends 20 draft adds in one request and
+      its values in five.
+    - No pass adds a PR to any board, and each stored PR item is archived
+      once.
+  - [ ] `pj-rows-setup` Set up task row fields and views [PJ6.4, PJ11.7, PJ13.1, PJ13.2] (§D9, §D11)
+    - Setup reports a board that lacks `Task`, `Group`, `Waits on` or
+      `PR`, and offers to add each one and the `Tasks` and `Plan` views.
+    - Setup reports deleted and archived task rows, and after a yes drops
+      the stored rows of the deleted ones.
+    - The §D11 setup cases pass.
+- [ ] `pj-rows-boards` Set up this tracker's boards for task rows [PJ15.1] (**MANUAL**)
+  - A person runs `avoozl projects setup --repo mtdowling/avoozl`,
+    confirms each new field and view on project 3 and each recorded epic
+    board, and setup then exits 0.
+- [ ] `pj-rows-live` Show task rows on a live epic board [PJ15.2] (§D12)
+  - `scripts/projects-check.ts --rows --repo mtdowling/avoozl` prints
+    each task row's `Status`, `Task`, `Waits on` and `PR` beside the
+    pass's values, and exits 1 on a difference or a task with no row.
+  - The PR body shows it passing for a running epic with an unclaimed,
+    a waiting and a landed task.
