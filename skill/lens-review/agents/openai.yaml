@@ -1,4 +1,4 @@
 interface:
   display_name: "Lens review"
   short_description: "Review a PR in a fresh context as one lens"
-  default_prompt: "Use $lens-review to review this PR as the code lens."
+  default_prompt: "Use $lens-review to review this PR with each lens it needs."

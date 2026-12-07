@@ -1,7 +1,6 @@
 # Shared session rules
 
-Every skill that works a task follows these rules: the work loop, the
-lenses and the issue writer. They hold for every kind of epic: a design
+The work-loop and issue-writer skills follow these rules. They hold for every kind of epic: a design
 doc or Kiro spec in this repository, an SDK rewrite tracked in another
 repository, or a language project with a merge queue, CI that takes an
 hour and tasks that outlive one session.
@@ -70,5 +69,7 @@ area, as a chunk is. When an issue won't fit:
   add a blocked-by link from `N` to each part, and from each part to the
   part before it when they must run in order. Before you create a part,
   read the open and closed issues for its `split-of` marker and create
-  only the missing ones, so a second run writes nothing. The parent
-  waits on its parts and closes when the last one lands.
+  only the missing ones, so a second run writes nothing. Then close
+  your draft PR for `N` with one marked comment that names the parts, so
+  your claim no longer holds you: the parent waits on its parts and
+  closes when the last one lands.

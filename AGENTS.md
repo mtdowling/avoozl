@@ -23,5 +23,5 @@ Windows. Run them before you push:
 - `git diff --check` against the base, for whitespace errors.
 - A check that every `skill/*/SKILL.md` starts with front matter naming
   `name` and `description`.
-- A check that every skill folder has an `agents/openai.yaml` naming
-  `display_name`, `short_description` and `default_prompt`.
+- A check that every skill folder has an `agents/openai.yaml` with
+  exactly `display_name`, `short_description` and `default_prompt`.

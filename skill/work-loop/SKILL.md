@@ -86,7 +86,7 @@ label, not through search, so a new issue shows at once.
 ```sh
 gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -F baseName=BASE -f query='
 fragment pr on PullRequest {
-  number state isDraft baseRefName headRefName headRefOid mergeable body mergedAt
+  number state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt
   autoMergeRequest { enabledAt }
   labels(first: 10) { nodes { name } }
   reviews(last: 30) { nodes { body commit { oid } } }
@@ -470,10 +470,14 @@ gh api -X PUT repos/REPO/pulls/PR/merge-async -H 'X-GitHub-Api-Version: 2026-03-
 gh api repos/REPO/pulls/PR/merge-async/UUID -H 'X-GitHub-Api-Version: 2026-03-10' --jq .status
 ```
 
-   Read the status at your next check: `merged` or `failed`, with a
-   message. A push between the request and the merge cancels it. The
-   lower PR's session merges the lower PR this way as soon as it is
-   clean.
+   Read the status at your next check. `pending` means wait. `merged`
+   means it landed. `enqueued` means `BASE` has a merge queue and the PR
+   is in it: wait for the PR to merge. `failed` comes with a message:
+   when the head moved or a check went red, handle it as
+   [Drive a PR](#drive-a-pr) says and request the merge again once the
+   PR is clean; otherwise post the stop comment with the message. A push
+   between the request and the merge cancels it. The lower PR's session
+   merges the lower PR this way as soon as it is clean.
 4. After every link, push, merge or retarget, read the stack with
    `gh api "repos/REPO/stacks?pull_request=PR"` and log what it shows.
    When the stack holds a PR other than the lower one and yours, another

@@ -93,5 +93,9 @@ jobs:
             for k in display_name short_description default_prompt; do
               grep -q "^  $k: \"" "$m" || { echo "$m: no $k"; fail=1; }
             done
+            # The manifest is a one-way door: any other key widens it.
+            if grep -vqE '^(interface:|  (display_name|short_description|default_prompt): ".*")$' "$m"; then
+              echo "$m: a key beyond the three"; fail=1
+            fi
           done
           exit $fail
