@@ -430,14 +430,20 @@ export class GitHub extends GitHubApi {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  /** SI4.1: whether any PR, open, closed or merged, came from `branch`. */
-  pulledFrom(repo: string, branch: string) {
-    return this.list<Pull>(
-      `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}`,
-    ).some(
-      (p) =>
-        p.head.ref === branch &&
-        p.head.repo?.full_name.toLowerCase() === repo.toLowerCase(),
+  /**
+   * SI4.1, SI4.5: the head of the newest PR, open, closed or merged, from
+   * `branch` into `base` of `repo`, or null when no PR came from it.
+   */
+  pullFrom(repo: string, branch: string, base: string) {
+    return (
+      this.list<Pull>(
+        `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}&base=${encodeURIComponent(base)}`,
+      ).find(
+        (p) =>
+          p.head.ref === branch &&
+          p.head.repo?.full_name.toLowerCase() === repo.toLowerCase() &&
+          p.base.ref === base,
+      )?.head.sha ?? null
     );
   }
   compare(repo: string, ancestor: string, tip: string) {

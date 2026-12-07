@@ -195,27 +195,89 @@ test("a sync merges with a merge commit at its pushed head over any destination 
   }
 });
 
-test("a second epic on the integration syncs past another epic's merged or closed sync PR", () => {
-  for (const left of [
-    { open: false, merged: now, commit: "merge-other", contained: true },
-    { open: false },
-  ]) {
-    const f = forge(),
-      state = journal();
-    // Another epic's sync 1 landed or closed, and its branch was deleted.
-    f.hub.pulls.set(
+test("a second epic syncs past another epic's merged sync PR whose branch was deleted", () => {
+  const f = forge(),
+    state = journal();
+  f.hub.pulls.set(
+    branch,
+    pull("sync", {
+      number: 39,
       branch,
-      pull("sync", { number: 39, branch, head: "old-sync", ...left }),
-    );
-    let { row } = run(f, state);
-    assert.equal(row.kind, "checks");
-    assert.equal(f.merges[0][3], "avoozl-sync/sdk/2");
-    assert.equal(f.opened[0].head, "avoozl-sync/sdk/2");
-    f.hub.pulls.get("avoozl-sync/sdk/2")!.missing = [];
-    row = run(f, state).row;
-    assert.equal(row.kind, "landing");
-    assert.deepEqual(f.landed, ["merge sync-1"]);
+      head: "old-sync",
+      open: false,
+      merged: now,
+      commit: "merge-other",
+      contained: true,
+    }),
+  );
+  let { row } = run(f, state);
+  assert.equal(row.kind, "checks");
+  assert.equal(f.merges[0][3], "avoozl-sync/sdk/2");
+  assert.equal(f.opened[0].head, "avoozl-sync/sdk/2");
+  f.hub.pulls.get("avoozl-sync/sdk/2")!.missing = [];
+  row = run(f, state).row;
+  assert.equal(row.kind, "landing");
+  assert.deepEqual(f.landed, ["merge sync-1"]);
+});
+
+test("a person's close of another epic's sync PR pauses every epic on the integration until it reopens", () => {
+  for (const kept of [true, false]) {
+    const f = forge(),
+      state = journal(),
+      theirs = pull("sync", {
+        number: 39,
+        url: `https://github.com/${slug}/pull/39`,
+        branch,
+        head: "old-sync",
+        open: false,
+      });
+    f.hub.pulls.set(branch, theirs);
+    // The closed PR's branch is kept, or deleted.
+    if (kept) f.hub.branches.set(branch, "old-sync");
+    for (let i = 0; i < 2; i++) {
+      const { row } = run(f, state);
+      assert.deepEqual([row.task, row.kind], ["sync/sdk", "paused"]);
+      assert.match(row.next, /pull\/39 was closed without a merge/);
+    }
+    assert.deepEqual([f.merges, f.opened, f.landed], [[], [], []]);
+    theirs.open = true;
+    assert.equal(run(f, state).row.kind, "landing");
+    assert.deepEqual(f.landed, ["merge old-sync"]);
   }
+});
+
+test("a person's squash of another epic's sync PR stops every epic until the branch holds its head", () => {
+  const f = forge(),
+    state = journal();
+  f.hub.pulls.set(
+    branch,
+    pull("sync", {
+      number: 39,
+      url: `https://github.com/${slug}/pull/39`,
+      branch,
+      head: "old-sync",
+      open: false,
+      merged: now,
+      commit: "squash-other",
+      contained: true,
+    }),
+  );
+  f.hub.rewritten.add("old-sync..squash-other");
+  f.hub.rewritten.add("old-sync..int-1");
+  for (let i = 0; i < 2; i++) {
+    const { row } = run(f, state);
+    assert.equal(row.kind, "conflict");
+    assert.match(
+      row.next,
+      /landed as squash-ot, which doesn't hold the sync head old-sync/,
+    );
+  }
+  assert.deepEqual([f.merges, f.opened], [[], []]);
+  // A person merges the sync head into the branch; the next sync is 2.
+  f.hub.branches.set("develop", "fixed");
+  f.hub.rewritten.add("final-1..fixed");
+  assert.equal(run(f, state).row.kind, "checks");
+  assert.equal(f.merges[0][3], "avoozl-sync/sdk/2");
 });
 
 test("a sync number whose branch is left takes the next one", () => {

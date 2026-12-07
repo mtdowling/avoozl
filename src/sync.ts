@@ -96,33 +96,35 @@ function syncOne(c: SyncContext, key: string): SyncRow | undefined {
   // SI4.5: no pass writes again until one of the conflicting heads moves.
   if (rec?.conflict?.into === into && rec.conflict.base === base)
     return conflict(rec.conflict);
-  // §D3: one open sync PR per integration, whichever epic or person opened
-  // it, so another epic's open sync PR is this epic's sync too.
+  // §D3, SI4.5: the newest sync PR on the key belongs to the integration,
+  // whichever epic or person opened it, so its state holds every epic that
+  // shares the integration: open, it is the one sync PR; closed, it pauses
+  // them; squashed, it stops them. State is per epic, so the key's branches
+  // and PRs on GitHub say which numbers are used.
   const prefix = `avoozl-sync/${key}/`,
-    shared = hub
-      .taskPulls(dest)
-      .find(
-        (p) =>
-          p.branch.startsWith(prefix) &&
-          /^[1-9]\d*$/.test(p.branch.slice(prefix.length)),
-      );
-  if (shared) {
-    rec = (state.syncs ??= {})[key] = {
-      n: Number(shared.branch.slice(prefix.length)),
-      into,
-      base,
-      head: shared.head,
+    branches = leaseRefs(hub, repo, prefix).map((r) => r.generation),
+    seen = new Map<number, string | null>(),
+    pulled = (n: number) => {
+      if (!seen.has(n)) seen.set(n, hub.pullFrom(repo, branchOf(n), dest.base));
+      return seen.get(n)!;
     };
+  let top = Math.max(0, rec?.n ?? 0, ...branches);
+  while (pulled(top + 1)) top++;
+  const newest = top ? pulled(top) : null;
+  if (newest && !(rec?.n === top && rec.done)) {
+    const shared: SyncRecord = { n: top, into, base, head: newest },
+      r = underway(c, key, shared, newest, into);
+    (state.syncs ??= {})[key] = r ? shared : { ...shared, done: true };
     if (write) c.save();
-    return named(underway(c, key, rec, shared.head, into));
+    if (r) return named(r);
   }
   if (!write) return;
-  // An unpushed sync keeps its number. A number another epic or a person
-  // used, as a branch or a PR, stays theirs, since state is per epic.
-  const used = leaseRefs(hub, repo, prefix)[0]?.generation ?? 0;
-  let n = Math.max(rec ? (rec.head ? rec.n + 1 : rec.n) : 1, used + 1);
-  while (hub.pulledFrom(repo, branchOf(n))) n++;
-  const branch = branchOf(n);
+  // An unpushed sync keeps its number.
+  const n =
+      rec && !rec.head && rec.n === top && !newest && !branches.includes(top)
+        ? top
+        : top + 1,
+    branch = branchOf(n);
   rec = (state.syncs ??= {})[key] = { n, into, base };
   c.save();
   let head: string | null;
