@@ -634,3 +634,154 @@ test("PJ11.9: a GraphQL answer with errors keeps its data and each error's path"
   assert.deepEqual(e.data, answer.data);
   assert.deepEqual(e.errors, answer.errors);
 });
+
+// PJ11.4, PJ10: every way a row can hold a value its task no longer has.
+// An adopted row starts with the values its board shows; a stored row
+// with the values a pass last wrote. Either way a pass sets or clears each
+// one that differs.
+
+/** The fixture with its rows on EPIC and the stored rows forgotten. */
+function lost() {
+  const { c, hub } = epic();
+  c.only = ["release"];
+  hub.pass(c);
+  forget(c);
+  return { c, hub };
+}
+
+test("PJ10.4, PJ11.4: an adopted row's Waits on is cleared once its prerequisite lands", () => {
+  const { c, hub } = epic();
+  hub.pass(c);
+  assert.equal(hub.row(EPIC, "generate")!.values.get("Waits on"), "design");
+  forget(c);
+  hub.pulls.set(branch("design"), landed());
+  hub.pass(c);
+  assert.equal(hub.row(EPIC, "generate")!.values.has("Waits on"), false);
+  assert.equal(rowOf(c, "generate")?.values["Waits on"], undefined);
+});
+
+test("PJ10.5, PJ11.4: an adopted row's PR is cleared when its task has none", () => {
+  const { c, hub } = lost();
+  hub.row(EPIC, "design")!.values.set("PR", url(9));
+  const r = hub.pass(c);
+  assert.ok(
+    on(r.calls, "12").some((x) => x.includes("clear")),
+    r.calls.join(),
+  );
+  assert.equal(hub.row(EPIC, "design")!.values.has("PR"), false);
+});
+
+test("PJ10.3, PJ11.4: an adopted row's Group is cleared when no group lists its task", () => {
+  const { c, hub } = lost();
+  hub.row(EPIC, "design")!.values.set("Group", "old");
+  hub.pass(c);
+  assert.equal(hub.row(EPIC, "design")!.values.has("Group"), false);
+});
+
+test("PJ3.1, PJ11.4: an adopted row's Status is set again, and a title a person changed is put back", () => {
+  const { c, hub } = lost(),
+    row = hub.row(EPIC, "release")!;
+  row.values.set("Status", "Done");
+  row.draft!.title = "Someone's title";
+  const r = hub.pass(c);
+  assert.deepEqual(on(r.calls, "12"), ["read 12 0", "edit+set 12 2"]);
+  assert.equal(row.values.get("Status"), "Todo");
+  assert.equal(row.draft!.title, "Authorize release");
+});
+
+test("PJ11.4: adopting rows that show the right values writes nothing", () => {
+  const { c, hub } = epic();
+  hub.pass(c);
+  forget(c);
+  // Status options match ignoring case, so design's "In Progress" reads as
+  // the "In progress" a pass writes.
+  assert.equal(hub.row(EPIC, "design")!.values.get("Status"), "In Progress");
+  assert.deepEqual(on(hub.pass(c).calls, "12"), ["read 12 0"]);
+  assert.deepEqual(hub.pass(c).calls, []);
+});
+
+test("PJ11.4, PJ11.10: an adopted converted row gets its fields and no draft update", () => {
+  const { c, hub } = lost(),
+    item = hub.row(EPIC, "design")!;
+  delete item.draft;
+  item.type = "ISSUE";
+  delete c.only;
+  hub.pass(c);
+  hub.pulls.set(branch("design"), open());
+  hub.pass(c);
+  assert.equal(rowOf(c, "design")?.draft, undefined);
+  assert.equal(item.values.get("PR"), pr11);
+  assert.ok(!hub.calls.some((x) => x.kind.includes("edit")));
+});
+
+test("PJ10.3: a stored row's Group is cleared when a revision takes its task out of the group", () => {
+  const { c, hub } = epic();
+  c.only = ["release"];
+  hub.pass(c);
+  assert.equal(hub.row(EPIC, "generate")!.values.get("Group"), "build");
+  const flat = revise(c, (t) =>
+    t
+      .replace("- [ ] `build` Build the mapping (**PARALLEL**)\n", "")
+      .replace("  - [ ] `generate`", "- [ ] `generate`")
+      .replace("    - The generator", "  - The generator")
+      .replace("  - [ ] `fixtures`", "- [ ] `fixtures`")
+      .replace("    - Fixtures compile", "  - Fixtures compile"),
+  );
+  assert.equal(
+    flat.plan.tasks.find((t) => t.id === "generate")?.group,
+    undefined,
+  );
+  hub.pass(flat);
+  for (const id of ["generate", "fixtures"])
+    assert.equal(hub.row(EPIC, id)!.values.has("Group"), false, id);
+});
+
+test("PJ10.7: a value a board lacked is written once a person adds the field", () => {
+  const { c, hub } = epic();
+  hub.board(
+    EPIC,
+    fields().filter((f) => f.name !== "Group"),
+  );
+  c.only = ["release"];
+  hub.pass(c);
+  hub.of(EPIC).fields = fields();
+  c.now = atMinute(59);
+  assert.deepEqual(hub.pass(c).calls, []);
+  c.now = atMinute(60);
+  hub.pass(c);
+  assert.equal(hub.row(EPIC, "generate")!.values.get("Group"), "build");
+});
+
+test("PJ4.4, PJ11.6: an archived row whose task changes causes no board read", () => {
+  const { c, hub } = epic();
+  c.only = ["release"];
+  hub.pass(c);
+  hub.row(EPIC, "design")!.archived = true;
+  delete c.only;
+  hub.pass(c);
+  assert.equal(rowOf(c, "design")?.archived, true);
+  // Only design's row changes, and it is archived.
+  hub.pulls.set(branch("design"), open());
+  assert.deepEqual(on(hub.pass(c).calls, "12"), []);
+});
+
+test("PJ12.3: a PR item a person already archived gets no archive", () => {
+  const { c, hub } = fixture();
+  hub.pass(c);
+  const b = hub.of(SHARED),
+    id = `I:${b.id}:N:${pr11}`;
+  b.items.set(id, {
+    id,
+    content: pr11,
+    type: "PULL_REQUEST",
+    archived: true,
+    values: new Map(),
+  });
+  const snap = c.ledger.read();
+  delete snap.state.boards![SHARED].swept;
+  snap.state.tasks.design.projects = { pull: pr11, boards: {} };
+  c.ledger.save(snap, snap.state, "base");
+  // The is:pr read lists the archived item, as a filter may.
+  hub.listArchived = true;
+  assert.deepEqual(hub.pass(c).calls, ["read 4 0", "prs 4 0"]);
+});

@@ -90,6 +90,8 @@ export class Boards extends Forge {
   unreadable = new Set<string>();
   /** The board the shared board's owner has titled after the epic, if any. */
   titled?: string;
+  /** Whether the is:pr list holds archived items too. */
+  listArchived = false;
   private made = 0;
   constructor() {
     super();
@@ -134,7 +136,7 @@ export class Boards extends Forge {
     const nodes = [...b.items.values()]
       .filter((i) =>
         q === "is:pr"
-          ? i.type === "PULL_REQUEST" && !i.archived
+          ? i.type === "PULL_REQUEST" && (this.listArchived || !i.archived)
           : i.values.has("Task"),
       )
       .map((i) => ({
@@ -142,8 +144,13 @@ export class Boards extends Forge {
         isArchived: i.archived,
         type: i.type,
         content: i.draft ?? (i.content ? { url: i.content } : null),
-        task: i.values.has("Task") ? { text: i.values.get("Task") } : null,
-        epic: i.values.has("Epic") ? { text: i.values.get("Epic") } : null,
+        fieldValues: {
+          nodes: [...i.values].map(([name, value]) =>
+            name === "Status"
+              ? { name: value, field: { name } }
+              : { text: value, field: { name } },
+          ),
+        },
       }));
     return { pageInfo: { hasNextPage: false, endCursor: null }, nodes };
   }

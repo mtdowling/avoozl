@@ -189,14 +189,37 @@ interface Listed {
   isArchived: boolean;
   type: string;
   content: { id?: string; title?: string; body?: string; url?: string } | null;
-  task: { text?: string } | null;
-  epic: { text?: string } | null;
+  fieldValues: {
+    nodes: ({
+      text?: string;
+      name?: string;
+      field?: { name?: string };
+    } | null)[];
+  };
 }
 interface Page {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
   nodes: Listed[];
 }
-const LISTED = `pageInfo { hasNextPage endCursor } nodes { id isArchived type content { ... on DraftIssue { id title body } ... on PullRequest { url } } task: fieldValueByName(name: "Task") { ... on ProjectV2ItemFieldTextValue { text } } epic: fieldValueByName(name: "Epic") { ... on ProjectV2ItemFieldTextValue { text } } }`,
+const ROW_FIELDS = ["Status", "Epic", ...ROW_TEXT];
+/**
+ * PJ11.4: the row values a listed item shows, by the names sync writes, so
+ * an adopted row's old values are set or cleared like a stored row's.
+ */
+function shown(n: Listed) {
+  const values: Record<string, string> = {};
+  for (const v of n.fieldValues.nodes) {
+    const name = ROW_FIELDS.find((f) => same(f, v?.field?.name ?? "")),
+      value = v?.text ?? v?.name;
+    if (!name || value === undefined) continue;
+    values[name] =
+      name === "Status"
+        ? (STATUSES.find((s) => same(s, value)) ?? value)
+        : value;
+  }
+  return values;
+}
+const LISTED = `pageInfo { hasNextPage endCursor } nodes { id isArchived type content { ... on DraftIssue { id title body } ... on PullRequest { url } } fieldValues(first: 20) { nodes { ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { name } } } ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } } } } }`,
   // PJ11.4: task rows, archived ones included.
   TASK_ROWS = `items(first: 100, after: $after, query: "has:Task", archivedStates: [ARCHIVED, NOT_ARCHIVED]) { ${LISTED} }`;
 /**
@@ -471,12 +494,10 @@ export function keepItems(
         ),
         canAdd = !!field(board.fields, "Task");
       for (const r of adding) {
-        const found = board.rows.find(
-          (n) =>
-            n.task?.text === r.task &&
-            n.epic?.text === rows!.epic &&
-            !named.has(n.id),
-        );
+        const found = board.rows.find((n) => {
+          const v = shown(n);
+          return v.Task === r.task && v.Epic === rows!.epic && !named.has(n.id);
+        });
         if (!found) continue;
         named.add(found.id);
         hold(r, {
@@ -485,7 +506,7 @@ export function keepItems(
             found.content?.id && { draft: found.content.id }),
           title: found.content?.title ?? r.title,
           body: found.content?.body ?? r.body,
-          values: { Task: r.task, Epic: rows!.epic },
+          values: shown(found),
           ...(found.isArchived && { archived: true }),
         });
       }
