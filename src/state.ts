@@ -316,6 +316,8 @@ export interface TaskState {
   };
   /** MT3.4: a lead's members, in list order. */
   members?: string[];
+  /** MT3.2: when a lead's claim began to claim its members, until a pass recorded them. */
+  claiming?: string;
   /** MT5.5: when a pass first read a changed list of tasks from the set's PR body. */
   listed?: string;
   /** MT5.5: the tasks the body listed at `listed`. */

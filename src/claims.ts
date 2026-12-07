@@ -195,6 +195,17 @@ export class ClaimRefs {
       )?.object.sha ?? null
     );
   }
+  /**
+   * MT3.2: after a create that failed with no answer, one fresh read of the
+   * ref decides. Returns the claim commit when it records `attempt`, and
+   * keeps the list current; else nothing.
+   */
+  confirm(spec: string, task: string, generation: number, attempt: string) {
+    const sha = this.read(claimRef(spec, task, generation));
+    if (!sha || this.record(sha)?.attempt !== attempt) return undefined;
+    this.live = [...this.all(), { spec, task, generation, sha }];
+    return sha;
+  }
   /** IS5.3, IS5.8: deletes one claim ref. */
   remove(l: LiveClaim) {
     try {

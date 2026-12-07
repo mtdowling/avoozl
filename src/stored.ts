@@ -235,6 +235,7 @@ export const taskShape: Shape = {
   resumed: "number",
   projects: { pull: "id", boards: items, replaced: ["id"] },
   members: ["id"],
+  claiming: "time",
   listed: "time",
   listing: ["id"],
 };

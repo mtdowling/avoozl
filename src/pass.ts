@@ -1504,15 +1504,57 @@ function advance(c: Context, write: boolean, report: Report): Report {
           "The spec revision or pause status changed during the pass. Reconcile the latest facts.",
         );
     }
-    // MT3.1-MT3.4, MT3.7, §D2: claims each member after the lead `a` in
-    // list order. Each claim record names the lead's branch, start, ID and
-    // generation with the member's own text digest, and each member's state
-    // holds a passive attempt on the lead's attempt. A member another
-    // attempt holds ends the set before it (MT3.2). Each counts toward
-    // `maxClaims`, and the set that reaches it still finishes (MT3.3).
+    // MT3.7, §D2: a member's passive attempt on the lead `a`'s branch,
+    // start and attempt ID, at its own generation and claim commit.
+    function memberAttempt(
+      a: Assignment,
+      m: Leaf,
+      generation: number,
+      sha: string,
+      text?: string,
+    ): Attempt {
+      const lead = attempt!;
+      return {
+        assignment: {
+          epic: plan.name,
+          task: m.id,
+          title: m.title,
+          acceptance: m.acceptance,
+          commentRule,
+          spec: m.spec,
+          tracking: repo,
+          approval: c.approvals[m.spec]!,
+          authorities: Object.fromEntries(
+            authority(m.spec).map((n) => [n, c.approvals[n]!]),
+          ),
+          prerequisites: m.requires.flatMap((id) => done.get(id) ?? []),
+          destination: target(policy, m.id, m.repo),
+          branch: a.branch,
+          generation,
+          start: a.start,
+          attempt: a.attempt,
+          specIssue: specIssues.get(m.spec)?.number ?? a.specIssue,
+          lead: t.id,
+          leadGeneration: a.generation,
+        },
+        ...(lead.session ? { session: lead.session } : {}),
+        ...(lead.actor ? { actor: lead.actor } : {}),
+        host: lead.host,
+        claimSha: sha,
+        ...(text ? { text } : {}),
+      };
+    }
+    // MT3.1-MT3.4, §D2: claims each member after the lead `a` in list
+    // order. Each claim record names the lead's branch, start, ID and
+    // generation with the member's own text digest. A member another
+    // attempt holds ends the set before it (MT3.2), and so does any other
+    // failed create: one fresh read of its ref decides whether the create
+    // made it. Each counts toward `maxClaims`, and the set that reaches it
+    // still finishes (MT3.3). The lead's `claiming` mark, saved with its
+    // claim, stays when a pass stops part way, so the next pass records
+    // the members it claimed (`recoverMembers`).
     function claimMembers(a: Assignment) {
-      const lead = attempt!,
-        free = (m: Leaf) => {
+      const free = (m: Leaf) => {
           const r = state.tasks[m.id],
             gone = r?.released?.generation ?? 0,
             at = r?.attempt,
@@ -1529,8 +1571,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
         members: string[] = [];
       for (const m of pickMembers(plan, policy, t, free)) {
         const r = (state.tasks[m.id] ??= {}),
-          generation = refs.current(m.spec, m.id, r).next,
-          won = refs.claim(m.spec, {
+          generation = refs.current(m.spec, m.id, r).next;
+        let sha: string | undefined, text: string | undefined;
+        try {
+          const won = refs.claim(m.spec, {
             task: m.id,
             generation,
             ...(c.session ? { session: c.session } : {}),
@@ -1543,42 +1587,62 @@ function advance(c: Context, write: boolean, report: Report): Report {
             leadGeneration: a.generation,
             at: now,
           });
-        if ("holder" in won) break;
-        r.attempt = {
-          assignment: {
-            epic: plan.name,
-            task: m.id,
-            title: m.title,
-            acceptance: m.acceptance,
-            commentRule,
-            spec: m.spec,
-            tracking: repo,
-            approval: c.approvals[m.spec]!,
-            authorities: Object.fromEntries(
-              authority(m.spec).map((n) => [n, c.approvals[n]!]),
-            ),
-            prerequisites: m.requires.flatMap((id) => done.get(id) ?? []),
-            destination: target(policy, m.id, m.repo),
-            branch: a.branch,
-            generation,
-            start: a.start,
-            attempt: a.attempt,
-            specIssue: specIssues.get(m.spec)?.number ?? a.specIssue,
-            lead: t.id,
-            leadGeneration: a.generation,
-          },
-          ...(lead.session ? { session: lead.session } : {}),
-          ...(lead.actor ? { actor: lead.actor } : {}),
-          host: lead.host,
-          claimSha: won.claim.sha,
-          text: won.claim.text,
-        };
+          if ("holder" in won) break;
+          ({ sha, text } = won.claim);
+        } catch (e) {
+          // A rate limit stops the pass, and the mark keeps the set.
+          if (e instanceof RateLimited) throw e;
+          try {
+            sha = refs.confirm(m.spec, m.id, generation, a.attempt);
+            text = taskText(m);
+          } catch {
+            // An unread ref is no claim of this set; its next pass decides.
+          }
+          report.actions.push(
+            `Ended ${t.id}'s set ${sha ? "after" : "before"} ${m.id}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          if (sha) {
+            r.attempt = memberAttempt(a, m, generation, sha, text);
+            members.push(m.id);
+            claims++;
+          }
+          break;
+        }
+        r.attempt = memberAttempt(a, m, generation, sha!, text);
         members.push(m.id);
         claims++;
         report.actions.push(`Claimed ${m.id} with ${t.id}`);
       }
       if (members.length) rec.members = members;
       else delete rec.members;
+      delete rec.claiming;
+      flush();
+    }
+    // MT3.2, MT3.5: a pass that stopped while it claimed `a`'s members
+    // left the `claiming` mark. Each next sibling whose live claim ref
+    // names the lead and its generation is a member, in list order, and
+    // the first one that doesn't ends the set.
+    function recoverMembers(a: Assignment) {
+      const members = [...(rec.members ?? [])];
+      for (let last = members.at(-1) ?? t.id; ; ) {
+        const m = byId.get(plan.next[last]);
+        if (!m) break;
+        const gone = state.tasks[m.id]?.released?.generation ?? 0,
+          live = refs.of(m.spec, m.id).find((l) => l.generation > gone),
+          r = live && refs.record(live.sha);
+        if (!r || r.lead !== t.id || r.leadGeneration !== a.generation) break;
+        (state.tasks[m.id] ??= {}).attempt = memberAttempt(
+          a,
+          m,
+          live.generation,
+          live.sha,
+          r.text,
+        );
+        members.push((last = m.id));
+        report.actions.push(`Recorded ${m.id} in ${t.id}'s set`);
+      }
+      if (members.length) rec.members = members;
+      delete rec.claiming;
       flush();
     }
     try {
@@ -2593,6 +2657,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           delete rec.held;
           delete rec.revised;
         }
+        // MT3.2: saved with the claim, so a pass that stops while it claims
+        // the members leaves the set for the next pass to record.
+        if (!adopted) rec.claiming = now;
         flush();
         report.actions.push(
           adopted
@@ -2628,6 +2695,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
         continue;
       }
+      if (rec.claiming && canWrite) recoverMembers(a);
       // CS7.5, §D4: a stopped run has ended, so a resumed task gets a new
       // attempt on the same branch and claim, which keeps its PR.
       if (attempt.restart && canWrite && controlsAttempt) {

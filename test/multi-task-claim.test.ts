@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runPass, type Context } from "../src/pass.ts";
+import { GitHubHttpError } from "../src/github.ts";
+import { RateLimited } from "../src/poll-cache.ts";
 import { compile, revision } from "../src/plan.ts";
 import { policy, target } from "../src/policy.ts";
 import { taskText } from "../src/claims.ts";
@@ -264,6 +266,173 @@ test("MT3.2: a member whose ref create finds another attempt ends the set there,
   assert.ok(!hub.refCalls.some((x) => x.includes("/p-out/")));
 });
 
+/**
+ * MT3.2: four serial leaves, where `fail` answers each create of c/1 with an
+ * error once. The set claims a and b, then c's create fails.
+ */
+function failing(fail: (hub: Forge) => void) {
+  const { c, hub } = setup(
+    spec(["a", "b", "c", "d"].flatMap((id) => leaf(id))),
+  );
+  c.policy = rules();
+  let once = false;
+  hub.beforeClaimRef = (ref) => {
+    if (ref.endsWith("/c/1") && !once) (once = true), fail(hub);
+  };
+  return { c, hub, tasks: () => c.ledger.read().state.tasks };
+}
+const http = (status: number) =>
+  new GitHubHttpError(status, `Refused (HTTP ${status})`);
+// ClaimRefs.claim retries a create with no answer twice.
+const thrice = (e: () => Error) => [e(), e(), e()],
+  limited = () => new RateLimited(Date.parse(atMinute(30)));
+
+test("MT3.2: a member's create that fails with a 4xx, a 5xx or no answer ends the set there, and the members before it are recorded", () => {
+  for (const [name, fail] of [
+    ["502", (h: Forge) => h.refusals.push(http(502))],
+    ["403", (h: Forge) => h.refusals.push(http(403))],
+    ["429", (h: Forge) => h.refusals.push(http(429))],
+    // A 422 or no answer with no ref is retried, and the third one fails.
+    ["422", (h: Forge) => h.refusals.push(http(422), http(422), http(422))],
+    [
+      "timeout",
+      (h: Forge) =>
+        h.refusals.push(
+          ...thrice(() => Error("GitHub did not answer in time.")),
+        ),
+    ],
+  ] as const) {
+    const { c, hub, tasks } = failing(fail);
+    const first = runPass(c, true);
+    assert.deepEqual(hub.liveClaims, ["a/1", "b/1"], name);
+    assert.deepEqual(tasks().a.members, ["b"], name);
+    assert.equal(tasks().a.claiming, undefined, name);
+    assert.ok(
+      first.actions.some((x) => x.startsWith("Ended a's set before c:")),
+      name,
+    );
+    // The lead is dispatched with b on the same pass.
+    assert.deepEqual(
+      first.assignments
+        .find((x) => x.task === "a")!
+        .members!.map((m) => m.task),
+      ["b"],
+      name,
+    );
+    const next = runPass({ ...c, now: atMinute(2) }, true);
+    assert.notEqual(row(next, "b").phase.kind, "prerequisites", name);
+    assert.equal(tasks().b.held, undefined, name);
+    // No later pass grows the set (MT3.5).
+    assert.deepEqual(tasks().a.members, ["b"], name);
+    assert.equal(tasks().c?.attempt, undefined, name);
+  }
+});
+
+test("MT3.2: a member's create whose answer was lost after GitHub made the ref stays in the set, which ends after it", () => {
+  const { c, hub, tasks } = failing((h) => {
+    h.lostRef = http(502);
+  });
+  hub.beforeClaimRef = (ref) => {
+    hub.lostRef = ref.endsWith("/c/1") ? http(502) : undefined;
+  };
+  const first = runPass(c, true);
+  assert.deepEqual(hub.liveClaims, ["a/1", "b/1", "c/1"]);
+  assert.deepEqual(tasks().a.members, ["b", "c"]);
+  assert.ok(first.actions.some((x) => x.startsWith("Ended a's set after c:")));
+  // d was never tried, and c's state holds the claim commit its ref names.
+  assert.ok(!hub.refCalls.some((x) => x.includes("/d/")));
+  assert.equal(
+    tasks().c.attempt!.claimSha,
+    hub.claimRefs.get("refs/avoozl/claims/mapping/c/1"),
+  );
+  const next = runPass({ ...c, now: atMinute(2) }, true);
+  assert.notEqual(row(next, "c").phase.kind, "prerequisites");
+  assert.deepEqual(hub.liveClaims, ["a/1", "b/1", "c/1"]);
+});
+
+test("MT3.2: a pass a rate limit stops while it claims members leaves the set for the next pass to record", () => {
+  const { c, hub, tasks } = failing((h) => h.refusals.push(...thrice(limited)));
+  assert.throws(() => runPass(c, true), RateLimited);
+  // The lead's claim and its mark were saved, and b's claim ref is live.
+  assert.deepEqual(hub.liveClaims, ["a/1", "b/1"]);
+  assert.ok(tasks().a.claiming);
+  assert.equal(tasks().b?.attempt, undefined);
+  const next = runPass({ ...c, now: atMinute(2) }, true);
+  assert.deepEqual(tasks().a.members, ["b"]);
+  assert.equal(tasks().a.claiming, undefined);
+  assert.ok(next.actions.includes("Recorded b in a's set"));
+  assert.deepEqual(
+    next.assignments.find((x) => x.task === "a")!.members!.map((m) => m.task),
+    ["b"],
+  );
+  assert.equal(tasks().b.attempt!.assignment.lead, "a");
+  assert.notEqual(row(next, "b").phase.kind, "prerequisites");
+  // c was never claimed, so the set doesn't grow.
+  assert.equal(tasks().c?.attempt, undefined);
+  assert.deepEqual(hub.liveClaims, ["a/1", "b/1"]);
+});
+
+test("MT3.5: recovery stops at a sibling whose claim names another lead", () => {
+  const { c, hub, tasks } = failing((h) => h.refusals.push(...thrice(limited)));
+  assert.throws(() => runPass(c, true), RateLimited);
+  // Another set's claim on b, in place of a's.
+  hub.dropClaim("b");
+  hub.claimElsewhere("b", 1, { lead: "z", leadGeneration: 1 });
+  runPass({ ...c, now: atMinute(2) }, true);
+  assert.equal(tasks().a.members, undefined);
+  assert.equal(tasks().a.claiming, undefined);
+});
+
+test("MT3.2: a lost answer whose ref another attempt made ends the set before that member", () => {
+  const { c, hub, tasks } = failing((h) => {
+    h.claimElsewhere("c", 1);
+    h.refusals.push(http(502));
+  });
+  const first = runPass(c, true);
+  assert.deepEqual(tasks().a.members, ["b"]);
+  assert.equal(hub.liveClaim("c")!.attempt, "other-1");
+  assert.ok(first.actions.some((x) => x.startsWith("Ended a's set before c:")));
+});
+
+test("MT1.2: a stored attempt whose claim a release covers doesn't end the set", () => {
+  const abcd = ["a", "b", "c", "d"].flatMap((id) => leaf(id));
+  const { c } = setup(spec(abcd));
+  c.policy = rules({ tasksPerPull: 2 });
+  runPass(c, true);
+  const old = structuredClone(c.ledger.read().state.tasks.b.attempt!);
+  const released = seeded(abcd, (tasks) => {
+    tasks.c = {
+      attempt: {
+        ...old,
+        assignment: { ...old.assignment, task: "c", generation: 1 },
+      },
+      released: {
+        task: "c",
+        generation: 1,
+        attempt: old.assignment.attempt,
+        reason: "vanished",
+        at: atMinute(0),
+      },
+    };
+  });
+  runPass(released.c, true);
+  assert.deepEqual(released.c.ledger.read().state.tasks.a.members, [
+    "b",
+    "c",
+    "d",
+  ]);
+  assert.deepEqual(released.hub.liveClaims, ["a/1", "b/1", "c/2", "d/1"]);
+});
+
+test("MT1.2: a task whose earlier claims were released joins a set again", () => {
+  const { c, hub, state } = claimed(["a", "b", "c"].flatMap((id) => leaf(id)));
+  for (const id of ["a", "b", "c"]) hub.dropClaim(id);
+  runPass({ ...c, now: atMinute(2) }, true);
+  runPass({ ...c, now: atMinute(3) }, true);
+  assert.deepEqual(hub.liveClaims, ["a/2", "b/2", "c/2"]);
+  assert.deepEqual(state().a.members, ["b", "c"]);
+});
+
 test("MT3.3: each claimed task counts toward maxClaims, the set that reaches it finishes, and no task is claimed after it", () => {
   const lanes = [
     "- [ ] `g` Build (**PARALLEL**)",
@@ -387,6 +556,21 @@ test("MT4.1: the lead's assignment lists only the members still in its set and i
   );
 });
 
+test("MT3.7: a read-only pass doesn't save a member following the lead's attempt", () => {
+  const { c, state } = claimed(parser, rules({ tasksPerPull: 2 }));
+  const snap = c.ledger.read(),
+    next = structuredClone(snap.state);
+  next.tasks["p-report"].attempt!.assignment.attempt = "stale";
+  c.ledger.save(snap, next);
+  runPass({ ...c, now: atMinute(2) }, false);
+  assert.equal(state()["p-report"].attempt!.assignment.attempt, "stale");
+  runPass({ ...c, now: atMinute(3) }, true);
+  assert.equal(
+    state()["p-report"].attempt!.assignment.attempt,
+    state()["p-read"].attempt!.assignment.attempt,
+  );
+});
+
 test("MT5.4, MT5.5: the pass reads the listed tasks from the open PR body, and a changed list records the lead's listed time", () => {
   const { c, hub, state } = claimed(parser, rules({ tasksPerPull: 3 }));
   const pr = pull("p-read", {
@@ -425,8 +609,11 @@ test("MT5.3, MT5.4: listed tasks come from the body's headings, and none lists t
     set,
   );
   assert.deepEqual(
-    listedTasks("### `a` A\r\n- [x] Done\r\n###  `b` B\n### `a` Again", set),
-    ["a", "b"],
+    listedTasks(
+      "### `a` A\r\n- [x] Done\r\n###  `b` B\n  ### `c` C\n### `a` Again",
+      set,
+    ),
+    ["a", "b", "c"],
   );
 });
 
@@ -459,9 +646,11 @@ test("MT10.1, §D7: a set's claim calls per task equal those of a set of one", (
     const { c, hub } = setup(spec(lines));
     c.policy = p;
     const commits = hub.serial,
+      writes = hub.writes,
       before = new Map(hub.branches);
     runPass(c, true);
     return {
+      writes: hub.writes - writes,
       claims: hub.liveClaims.length,
       commits: hub.serial - commits,
       refs: hub.refCalls.filter((x) => !x.startsWith("list")).length,
@@ -472,6 +661,7 @@ test("MT10.1, §D7: a set's claim calls per task equal those of a set of one", (
   const one = calls(leaf("p-read"), rules()),
     set = calls(parser, rules({ tasksPerPull: 4 }));
   assert.deepEqual(one, {
+    writes: one.writes,
     claims: 1,
     commits: 1,
     refs: 1,
@@ -479,7 +669,9 @@ test("MT10.1, §D7: a set's claim calls per task equal those of a set of one", (
     branches: 1,
   });
   // Two calls to claim each task, one list per pass and one branch per set.
+  // The members ride on one more state save, whatever their number.
   assert.deepEqual(set, {
+    writes: one.writes + 1,
     claims: 4,
     commits: 4,
     refs: 4,
