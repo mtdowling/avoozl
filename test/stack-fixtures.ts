@@ -77,9 +77,9 @@ export const chains = (lines: string[]) => ({
 export function linked(
   fact: Partial<PullFact> = {},
   top: Partial<PullFact> = {},
+  hub = new StackForge(),
 ) {
-  const { c } = setup(),
-    hub = new StackForge();
+  const { c } = setup();
   Object.assign(c, { hub, ledger: new Ledger(hub, slug, c.plan.name) });
   c.policy = squash();
   stackable(c, hub);

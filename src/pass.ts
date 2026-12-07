@@ -103,14 +103,19 @@ import {
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
 import { diagnoseRows, type Delay } from "./delay.ts";
-import { epicBoard, syncBoards } from "./epic-boards.ts";
+import { epicBoard, epicBoardUrl, syncBoards } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
 import {
   keepItems,
+  rowBody,
+  rowTitle,
   specStatus,
   taskStatus,
+  type PullItem,
+  type TaskRow,
   type Wanted,
+  type WantedRow,
   type Warning,
 } from "./projects-sync.ts";
 import { fromRow } from "./gate.ts";
@@ -5615,8 +5620,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
     read,
     pullsInto,
   ).filter((r) => !inSets.has(r.task))) {
+    // PJ11.8: a task row a pass can still archive keeps the task's state
+    // until a later pass archives it.
+    const rows = Object.keys(state.tasks[r.task]?.rows ?? {}),
+      archiving =
+        !!policy.projects &&
+        syncBoards(policy.projects, state, !!isPrivate(repo)).some((u) =>
+          rows.includes(u),
+        );
     if (canWrite)
-      report.actions.push(...settleRemoved(c, refs, state, r, !r.work, flush));
+      report.actions.push(
+        ...settleRemoved(c, refs, state, r, !r.work && !archiving, flush),
+      );
     if (r.work) wait(r.task, "conflict", driver, removedNotice(r));
   }
   // BU5: an open spec PR is kept current as a task PR is. It has no worker,
@@ -5731,41 +5746,106 @@ function advance(c: Context, write: boolean, report: Report): Report {
         keep: (items) => (slot.projects = items),
       });
     }
-    for (const r of new Map(report.rows.map((r) => [r.task, r])).values()) {
-      const url = r.pullUrl,
-        rec = state.tasks[r.task];
-      if (!url || !live(r.spec)) continue;
-      const read = rowReads.get(r.task)?.pull,
+    const boards = syncBoards(p, state, !!isPrivate(repo)),
+      own = epicBoardUrl(p, state),
+      // PJ9.3, PJ9.4: only the epic's own board, when a pass may write it,
+      // gets task rows.
+      board = own && own !== p.board && boards.includes(own) ? own : undefined,
+      place = new Map(ordered.map((t, i) => [t.id, i])),
+      rows: WantedRow[] = [],
+      keep = (id: string, url: string) => (row: TaskRow | undefined) => {
+        const rec = (state.tasks[id] ??= {}),
+          kept = { ...rec.rows };
+        if (row) kept[url] = row;
+        else delete kept[url];
+        if (Object.keys(kept).length) rec.rows = kept;
+        else delete rec.rows;
+      };
+    // PJ9, PJ10: each task's row, with its `Status` from its row kind.
+    for (const r of board
+      ? new Map(report.rows.map((r) => [r.task, r])).values()
+      : []) {
+      const rec = state.tasks[r.task];
+      if (!live(r.spec)) continue;
+      const t = r.definition,
         status = taskStatus(
           r.phase.kind,
           !!rec.stopped,
           done.has(r.task),
-          !!read?.draft,
-        );
-      // PJ3.6: a PR that stopped being its task's PR keeps its item, which
-      // no pass writes again, even when it comes back as the row's PR.
-      const prior = rec.projects;
-      if (prior?.replaced?.includes(url)) continue;
-      const replaced =
-        prior && prior.pull !== url
-          ? [...(prior.replaced ?? []), prior.pull]
-          : prior?.replaced;
-      wanted.push({
-        url,
-        values: { ...(status && { Status: status }), Epic: plan.name },
-        items: prior?.pull === url ? prior.boards : undefined,
-        keep: (boards) =>
-          (rec.projects = { pull: url, boards, ...(replaced && { replaced }) }),
+          !!rowReads.get(r.task)?.pull?.draft,
+        ),
+        waits = t.requires
+          .filter((id) => !done.has(id))
+          .sort((a, b) => (place.get(a) ?? 0) - (place.get(b) ?? 0)),
+        // MT9.1, SK3: a member's row shows its set's PR, a stacked task
+        // its own.
+        pull = r.pullUrl;
+      rows.push({
+        task: r.task,
+        title: rowTitle(t.title),
+        body: rowBody(r.task, specIssues.get(r.spec)?.html_url, pull),
+        values: {
+          ...(status && { Status: status }),
+          Epic: plan.name,
+          Task: r.task,
+          ...(t.group && { Group: t.group }),
+          ...(waits.length && { "Waits on": waits.join(", ") }),
+          ...(pull && { PR: pull }),
+        },
+        row: rec.rows?.[board!],
+        keep: keep(r.task, board!),
       });
+    }
+    // PJ11.3, PJ11.8: a task the plan no longer has loses its row.
+    for (const [id, rec] of Object.entries(state.tasks))
+      if (board && rec.rows?.[board] && !place.has(id))
+        rows.push({
+          task: id,
+          title: "",
+          body: "",
+          values: {},
+          row: rec.rows[board],
+          removed: true,
+          keep: keep(id, board),
+        });
+    // PJ12: no task PR goes on a board, and each one stored or named is
+    // archived once.
+    const pulls: PullItem[] = [],
+      named = new Set<string>();
+    for (const r of report.rows) if (r.pullUrl) named.add(r.pullUrl);
+    for (const rec of Object.values(state.tasks)) {
+      const prior = rec.projects;
+      if (rec.finished?.url) named.add(rec.finished.url);
+      if (!prior) continue;
+      for (const u of [prior.pull, ...(prior.replaced ?? [])]) named.add(u);
+      for (const [url, item] of Object.entries(prior.boards))
+        pulls.push({
+          board: url,
+          item: item.item,
+          drop: () => {
+            const left = { ...rec.projects!.boards };
+            delete left[url];
+            // shortcut: the earlier PRs go with the last stored item, so a
+            // board swept later misses them; keep them until every board
+            // is swept if that matters.
+            if (Object.keys(left).length)
+              rec.projects = { ...rec.projects!, boards: left };
+            else delete rec.projects;
+          },
+        });
     }
     const records = { ...state.boards };
     report.warnings = keepItems(
       hub,
-      syncBoards(p, state, !!isPrivate(repo)),
+      boards,
       wanted,
       records,
       now,
       write,
+      // A pass whose specs are all paused archives nothing either.
+      [...specIssues.keys()].some(live)
+        ? { board, epic: plan.name, wanted: rows, pulls, named }
+        : undefined,
     );
     state.boards = records;
   }
