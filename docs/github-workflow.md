@@ -1541,6 +1541,7 @@ included. It is an integer of at least 1 and defaults to 8, and
 `tasks.<id>.tasksPerPull` overrides it for that task. The lead's value
 caps its set. A task with 1 leads a set of only itself and joins none. A
 policy with any other value, such as `0` or `2.5`, fails to load.
+Changing `tasksPerPull` keeps an existing claim.
 
 ```json
 {
