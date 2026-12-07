@@ -2,7 +2,7 @@
 
 ## Overview
 
-Three small documentation changes under `skill/`. Each task touches its own
+Three small documentation changes, under `skill/` and in `README.md`. Each task touches its own
 files, so the examples and the troubleshooting section can land in
 parallel. The index lands last, since it links both.
 
@@ -13,9 +13,11 @@ parallel. The index lands last, since it links both.
 - `skill/spec-to-issues/examples/kiro/`: a Kiro spec with one group of two
   sub-tasks and one plain task.
 - A `## Troubleshooting` section at the end of `skill/work-loop/SKILL.md`.
-- `skill/README.md`: one line per skill.
+- A `## Skills` section in the root `README.md`: one line per skill,
+  since all docs live in that one file.
 
 ## Testing Strategy
 
-`npm test` runs `test/docs-json.test.ts`, which checks every JSON block in
-`skill/`. A reader checks the rest against the acceptance criteria.
+The `Test Avoozl` workflow checks whitespace, each skill's front matter
+and each skill's manifest. A reader checks the rest against the
+acceptance criteria.
