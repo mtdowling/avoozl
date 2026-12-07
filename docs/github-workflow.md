@@ -55,8 +55,8 @@ a task's PR on its prerequisite's open PR. The SDK example requires a
 human merge for the design and permits automatic implementation merges.
 See the [example policy](../pilot/.github/avoozl-toolkit.json).
 
-`projects` shows the tracker's spec issues and task PRs on GitHub
-Projects boards, described in
+`projects` shows the tracker's spec issues and a row for each task on
+GitHub Projects boards, described in
 [Show work on GitHub Projects](#show-work-on-github-projects).
 
 For a private tracker with a public destination, set `shareTaskText` on
@@ -333,8 +333,8 @@ PR leaves the spec issue open.
 
 `projects` in the tracker policy names a shared
 [GitHub Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects/about-projects)
-board. Each writing pass then keeps the spec issues and task PRs on it
-current, and gives each root epic a board of its own.
+board. Each writing pass then keeps the spec issues on it current, and
+gives each root epic a board of its own with one row for each task.
 
 ```json
 {
@@ -366,12 +366,18 @@ the board would show private specs.
 
 ### What each board holds
 
-The shared board holds the spec issue of each spec a writing pass drives,
-and each task PR bound to one of its tasks. A spec that no pass drives
-after sync is turned on isn't added. An epic's board holds the epic's
-spec issues, its included child specs' issues among them, and the task
-PRs of all those specs. An item on several boards gets the same values on
-each. Avoozl adds no other issue or PR and removes no item.
+The shared board holds the spec issue of each spec a writing pass
+drives. A spec that no pass drives after sync is turned on isn't added.
+An epic's board holds the epic's spec issues, its included child specs'
+issues among them, and one task row for each task of those specs. An
+item on several boards gets the same values on each.
+
+A task PR gets no item on any board. Its task row's `PR` field and body
+name it instead. A writing pass archives each item already on a board,
+the shared board included, whose PR a task names as its current or an
+earlier PR. It does so once and then makes no more writes for that item. Avoozl adds no other issue, PR or draft and
+deletes no item. It archives only those PR items and the row of a task
+that an approved revision removes from the plan.
 
 When a writing pass first drives a root epic with no board in `epics` and
 none recorded, it looks for a board titled exactly after the epic and
@@ -383,39 +389,106 @@ tracker's visibility. The pass records the board's URL in the state
 comment of the epic's spec issue in the same pass, so an epic gets at
 most one created board. A copy keeps the shared board's fields, views and
 workflow settings, so an epic's board needs no setup. With `epicBoards`
-set to `false`, items go on the shared board only. A read-only or paused
-pass creates no board and writes no item.
+set to `false`, spec issues go on the shared board only, and an epic that
+`epics` doesn't name gets no task rows. A read-only or paused pass
+creates no board and writes no item.
+
+### Task rows
+
+A task row is a
+[draft issue](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-items-in-your-project/adding-items-to-your-project#creating-draft-issues).
+A draft lives only in its project, belongs to no repository and notifies
+nobody, so a task row makes no repository issue and sends no
+notification. A draft belongs to one project, so task rows go only on
+the epic's own board, never on the shared board.
+
+The row's title is the task's title without its refs and tags. Its body
+links the task's spec issue and, once the task has a PR, that PR. A pass
+assigns nobody to a row, writes no `@` mention in it and never converts
+it to an issue.
+
+For example, `union-fixtures` in the `union-mapping` epic moves through
+these values.
+
+| Task state | `Status` | `Waits on` | `PR` |
+| --- | --- | --- | --- |
+| Prerequisite not landed | `Todo` | `union-schema` | none |
+| Ready, unclaimed | `Todo` | none | none |
+| Claimed, worker running | `In progress` | none | none |
+| Draft PR open | `In progress` | none | PR #34's URL |
+| Checks, review or queue | `In review` | none | PR #34's URL |
+| Conflict, stop or held | `Blocked` | none | PR #34's URL |
+| Landing verified | `Done` | none | PR #34's URL |
+
+A task waiting for a prerequisite stays `Todo`, and `Waits on` names
+what it waits for. As each prerequisite lands, `Waits on` drops its ID,
+so `Todo` with no `Waits on` reads as ready. A manual task stays `Todo`
+until a person ticks it.
+
+Each member of a [set of tasks in one PR](#land-related-tasks-in-one-pr)
+shows the set's PR in `PR`. A member dropped from the set goes back to
+its own `Status` and loses its `PR` value. A
+[stacked task](#stack-a-task-on-its-prerequisites-pr) shows its own PR.
 
 ### Field values
 
-Avoozl writes three fields on each item. A
+Avoozl writes these fields. A
 [single select](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-single-select-fields)
-option matches a board's option by name, ignoring case.
+option matches a board's option by name, ignoring case, and the other
+fields are
+[text](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-text-and-number-fields).
 
-| Field | Type | Value |
-| --- | --- | --- |
-| `Status` | built-in single select | from the table below |
-| `Progress` | [text](https://docs.github.com/en/issues/planning-and-tracking-with-projects/understanding-fields/about-text-and-number-fields) | spec issue only: verified landed tasks of all, such as `2/5` |
-| `Epic` | text | the item's root epic name |
+| Field | Type | Item | Value |
+| --- | --- | --- | --- |
+| `Status` | built-in single select | both | from the tables below |
+| `Epic` | text | both | the item's root epic name |
+| `Progress` | text | spec issue | verified landed tasks of all, such as `2/5` |
+| `Task` | text | task row | the task's ID |
+| `Group` | text | task row | the ID of the innermost group that lists the task |
+| `Waits on` | text | task row | the IDs of prerequisites without a verified landing, in plan order, joined by `, ` |
+| `PR` | text | task row | the URL of the task's current PR |
 
-| Item | `Status` | When |
-| --- | --- | --- |
-| Task PR | `In progress` | row `running`, `dispatch`, `repair` or `stacked` |
-| Task PR | `In review` | row `checks`, `base-update`, `queued`, `landing`, `review`, `human-review` or `human-merge` |
-| Task PR | `Blocked` | row `conflict`, `configuration` or `held`, or the task is stopped |
-| Task PR | `Done` | the pass verified its landing |
-| Spec issue | `Todo` | no task claimed or landed yet |
-| Spec issue | `In progress` | a task was claimed or landed |
-| Spec issue | `Done` | the pass closed the issue as completed |
+`Group` is empty for a task that no group lists, `Waits on` once every
+prerequisite has landed, and `PR` while the task has no PR.
+
+| Task row `Status` | When |
+| --- | --- |
+| `Todo` | row `ready`, `prerequisites`, `approval` or `manual` |
+| `In progress` | row `claim`, `running`, `dispatch`, `dispatch-unknown`, `repair` or `stacked`, or the PR is a draft |
+| `In review` | row `checks`, `base-update`, `queued`, `merge-queue`, `landing`, `review`, `human-review` or `human-merge` |
+| `Blocked` | row `conflict`, `configuration`, `held`, `human-host`, `repair-failed`, `review-cap`, `policy` or `paused`, or the task is stopped |
+| `Done` | the pass verified its landing |
+
+When more than one value applies, `Done` wins, then `Blocked`, then
+`In progress` for a draft PR. A row kind the table doesn't name gets no
+`Status` write.
+
+| Spec issue `Status` | When |
+| --- | --- |
+| `Todo` | no task claimed or landed yet |
+| `In progress` | a task was claimed or landed |
+| `Done` | the pass closed the issue as completed |
 
 A pass writes a value only when it differs from the one it last wrote,
 which it keeps in the spec issue's state comments. A value a person sets
-by hand stays until the item's next change. Once a PR stops being its
-task's PR, its item gets no more writes. When a board lacks a field or a
-`Status` option, the pass skips that value and `status` shows a
-`projects` warning naming it. A Projects error never stops a claim,
-dispatch or landing: `status` shows a `projects` warning and the pass
-retries that board no sooner than an hour later.
+by hand stays until the item's next change. When a board lacks `Task`,
+the pass adds no task row to it and `status` shows a `projects` warning
+naming the field, since a row without `Task` can't be found again after
+a lost state. When a board lacks another field or a `Status` option, the
+pass skips that value and `status` shows a `projects` warning naming it.
+A Projects error never stops a claim, dispatch or landing: `status`
+shows a `projects` warning and the pass retries that board no sooner
+than an hour later.
+
+### Who sees task rows
+
+GitHub shows an item from a private repository only to people with
+access to that repository. A draft belongs to no repository, so anyone
+who can see a board sees its task rows. A row holds the task's title, ID
+and links, all from the spec file. On a private tracker's private board,
+each person you share the board with sees every task title on it, even
+without access to the tracker repository. See
+[Managing visibility of your projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-visibility-of-your-projects).
 
 ### Turn off the built-in workflows
 
@@ -455,13 +528,28 @@ owner, visibility, item count, missing fields and options, whether
 is on. It needs the `project` scope, and without it setup names the scope
 and `gh auth refresh -s project` and makes no other call.
 
-Setup offers to add each missing field and option, and two views:
-`Specs`, a table of issues, and `Task PRs`, a board of PRs with `Status`
-columns grouped by `Epic`. It offers to set a board to the tracker's
-visibility when they differ. With `--create OWNER`, it offers to create a
-shared board titled after the tracker under that owner, sets its
-visibility, and prints the policy line that names it. Setup never edits
-the policy.
+Setup offers to add each missing field and option, `Task`, `Group`,
+`Waits on` and `PR` among them, and three
+[views](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/changing-the-layout-of-a-view)
+on the shared board and each recorded epic board. A view with the same
+name counts as present.
+
+| View | Layout | Shows |
+| --- | --- | --- |
+| `Specs` | table | spec issues |
+| `Tasks` | board with `Status` columns | task rows, filtered by `has:Task` |
+| `Plan` | table grouped by `Group` | task rows, filtered by `has:Task` |
+
+The shared board holds no task rows, but it gets the task row fields and
+views so that each epic board copied from it starts set up. The views
+[filter](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/filtering-projects)
+on `has:Task` because `is:draft` also matches draft PRs. A task in no
+group shows under "No Group" in `Plan`.
+
+Setup offers to set a board to the tracker's visibility when they
+differ. With `--create OWNER`, it offers to create a shared board titled
+after the tracker under that owner, sets its visibility, and prints the
+policy line that names it. Setup never edits the policy.
 
 Each create, add or visibility change names the owner, board and change
 and asks in the terminal. `--yes` skips only that question. Without a
