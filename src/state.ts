@@ -275,7 +275,8 @@ export interface TaskState {
   /** CS3.2: the highest comment ID a pass handled on each task PR, by number. */
   handled?: Record<string, number>;
   /** CS5.1: handled `steer` commands not yet sent in a round. */
-  steers?: { name: string; url: string }[];
+  /** MT8.5: a lead's steers; `task` names the member a steer named. */
+  steers?: { name: string; url: string; task?: string }[];
   /** CS7: the `stop` comment holding this task, and when its worker was told. */
   stopped?: { comment: number; url: string; at: string; sent?: string };
   /** IF1.3, IF4.3: the waiting tasks holding this claimed task, since when, when its worker was told, and when its claim gave way. */

@@ -220,7 +220,7 @@ export const taskShape: Shape = {
   incidents: any({ since: "time", published: "time" }),
   finished: evidence,
   handled: any("number"),
-  steers: [{ name: "login", url: "url" }],
+  steers: [{ name: "login", url: "url", task: "id" }],
   stopped: { comment: "number", url: "url", at: "time", sent: "time" },
   held: {
     tasks: ["id"],

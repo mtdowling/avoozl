@@ -20,7 +20,8 @@ export type Reason =
   | "revised"
   | "held"
   | "removed"
-  | "vanished";
+  | "vanished"
+  | "dropped";
 export interface ClaimRecord {
   task?: string;
   generation: number;
@@ -37,7 +38,8 @@ export interface ClaimRecord {
    * IS5.3, IS7.1: why a release let the claim go: the holder left the
    * assignees, a person unticked the landed task's box, the task's text
    * changed, a held task's hold ended (IF4.3), a revision removed the task
-   * (RC3.1), or its claim ref vanished (IS5.9).
+   * (RC3.1), its claim ref vanished (IS5.9), or its set's PR body left it
+   * out (MT7.2).
    */
   reason?: Reason;
   /** MT3.1: a member's lead task and the lead's claim generation. */
@@ -125,15 +127,19 @@ export function released(
   at: string,
 ) {
   const { task, generation, session, attempt, start, text, login, branch } = c;
+  // MT7.2, §D5: a dropped member's next claim takes its own branch from the
+  // base head, so its release keeps no branch and no start. MT7.4: it keeps
+  // the lead, whose PR the member never stacks on.
+  const dropped = reason === "dropped";
   return {
     task,
     generation,
     session,
     attempt,
-    start,
+    ...(dropped ? {} : { start }),
     text,
     login,
-    branch,
+    ...(!dropped ? { branch } : c.lead ? { lead: c.lead } : {}),
     ...(reason ? { reason } : {}),
     at,
   } as ClaimRecord;
