@@ -327,11 +327,13 @@ function updateBase(
 // condition holds on the head. Each destination's answer is read once a pass.
 /**
  * A destination with the fields a claim may change under: GP4.2's check
- * sources and RL4.1's `reviewRounds`, read from the policy on each pass.
+ * sources, RL4.1's `reviewRounds` and MT2.1's `tasksPerPull`, read from
+ * the policy on each pass.
  */
 function verifiedBy({
   checkSources: _sources,
   reviewRounds: _rounds,
+  tasksPerPull: _cap,
   ...rest
 }: Destination) {
   return JSON.stringify(rest);
