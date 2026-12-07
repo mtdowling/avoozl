@@ -8,6 +8,7 @@ import {
   type StackPlan,
 } from "./stack-rebase.ts";
 import {
+  covered,
   queueMismatch,
   updateCandidate,
   workflowUpdates,
@@ -24,6 +25,7 @@ import {
   verifyLanding,
   receipt,
   integrate,
+  type FinalLine,
   type Integration,
 } from "./integration.ts";
 import {
@@ -76,6 +78,7 @@ import {
   admit,
   build,
   capOf,
+  finalFate,
   heldText,
   lowestMeasured,
   type Cap,
@@ -83,6 +86,7 @@ import {
   type QueueLoad,
   type Rank,
   type Samples,
+  type Unit,
 } from "./queue-cap.ts";
 import { isCiSpeed } from "./spec/order.ts";
 import { joins, listedTasks, pickMembers } from "./task-sets.ts";
@@ -365,23 +369,6 @@ function verifiedBy({
   ...rest
 }: Destination) {
   return JSON.stringify(rest);
-}
-function covered(hub: GitHub, d: Destination, cache: Map<string, boolean>) {
-  const key = `${d.repository}:${d.base}`.toLowerCase();
-  if (!cache.has(key)) {
-    // MQ4.1: a queue base's rules cover it in place of GP7.1's strict checks.
-    // A rule MQ1.3 refuses keeps GP7.1, and the landing's policy row holds it.
-    const gate = hub.gateRule(d.repository, d.base),
-      queue = gate && hub.queueRule(d.repository, d.base);
-    cache.set(
-      key,
-      !!gate &&
-        (queue && !queueMismatch(queue, d)
-          ? hub.queueBypassFree(d.repository, d.base)
-          : gate === "strict" && hub.strictBase(d.repository, d.base)),
-    );
-  }
-  return cache.get(key)!;
 }
 // GP2.6: the destination a spec or progress PR lands under. Lenses review
 // task PRs only, so it needs only the destination's checks.
@@ -725,6 +712,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       Boolean(canWrite && issue && active(issue)),
       flush,
       finals,
+      now,
+      true,
+      finalLine,
     );
     return report.integrations.every((i) => i.state === "merged");
   }
@@ -965,6 +955,105 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       return caps.get(key);
     };
+  // MQ18.2, MQ18.3: a queue base's entries: every PR in its queue, each
+  // request from a pass still pending, and each PR GitHub is about to add
+  // because the gate passed its head with auto-merge on.
+  const countOf = (d: Destination) => {
+    const n = new Set<number>(),
+      key = lineKey(d),
+      gated = !!hub.gateRule(d.repository, d.base),
+      green = (head: string) =>
+        gated && hub.gateStatus(d.repository, head) === "success",
+      open = hub.openQueue(d);
+    if (open) {
+      for (const p of open)
+        if (p.queued || (p.autoMerge && green(p.head))) n.add(p.number);
+    } else {
+      for (const k of entriesOf(d).keys()) n.add(k);
+      // shortcut: outside a snapshot the PR list holds no entries, so only
+      // this epic's PRs about to enter count; read every open PR's
+      // auto-merge if another epic's or a person's ever overfills a queue.
+      for (const { pull: p, dest: to } of rowReads.values())
+        if (
+          p?.open &&
+          to &&
+          lineKey(to) === key &&
+          !n.has(p.number) &&
+          p.autoMerge &&
+          green(p.head)
+        )
+          n.add(p.number);
+    }
+    for (const r of Object.values(state.tasks)) {
+      const a = r.attempt,
+        to = a?.assignment.destination;
+      if (r.finished || !a || !to || lineKey(to) !== key) continue;
+      if (a.enqueue?.state === "pending" && a.enqueue.number)
+        n.add(a.enqueue.number);
+      const stack = a.stackMerge;
+      if (stack?.state === "pending")
+        for (const { pull: p } of rowReads.values())
+          if (p && stack.heads.includes(p.head)) n.add(p.number);
+    }
+    // SI7.3: a final PR's pending queue request, by integration or round
+    // key.
+    for (const [k, r] of Object.entries(state.finalQueue ?? {})) {
+      const to = policy.integrations[k.split("/")[0]];
+      if (r.state === "pending" && r.number && to && lineKey(to) === key)
+        n.add(r.number);
+    }
+    return n;
+  };
+  // SI7.3: each capped base's entries a pass let in and the units its
+  // line held, which a final PR ranks among.
+  const heldUnits = new Map<string, { taken: number; held: Unit[] }>();
+  // SI7.3, MQ21.1: a final PR takes one place in its base's line, ranked
+  // after `base-red` PRs with no waiting tasks. shortcut: integrations
+  // settle after the task rows, so a final PR never takes a slot a task PR
+  // ranked below it took in the same pass; rank it among them if that
+  // ever keeps a final PR waiting.
+  const finalLine: FinalLine = (d, number, url, since) => {
+    const cap = queueOf(d) && capFor(d);
+    if (!cap) return;
+    const key = lineKey(d),
+      counted = countOf(d);
+    if (counted.has(number)) return;
+    // MQ21.1: the gate reads the line of a base only a final PR waits on.
+    if (!heldUnits.has(key))
+      (report.queueCaps ??= []).push({
+        base: key,
+        cap: cap.cap,
+        source: cap.source,
+        counted: [...counted],
+        over: false,
+        ...(cap.unmeasured ? { unmeasured: cap.unmeasured } : {}),
+      });
+    const load = heldUnits.get(key) ?? { taken: counted.size, held: [] },
+      { unit, place } = finalFate(
+        load.held,
+        load.taken,
+        cap.cap,
+        number,
+        since,
+      );
+    heldUnits.set(key, load);
+    if (!place) {
+      load.taken++;
+      return;
+    }
+    load.held.push(unit);
+    return {
+      text: heldText(url, d.base, load.taken, cap, place),
+      line: {
+        base: key,
+        number,
+        stack: number,
+        size: 1,
+        rank: unit.rank,
+        over: false,
+      },
+    };
+  };
   // MQ20, MQ21: the PRs whose rows would land on a capped queue base, by
   // base, settled after every row is read.
   interface Waiter {
@@ -5567,48 +5656,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
       else gateCheck(report.rows.at(-1));
     }
   }
-  // MQ18.2, MQ18.3: a queue base's entries: every PR in its queue, each
-  // request from a pass still pending, and each PR GitHub is about to add
-  // because the gate passed its head with auto-merge on.
-  const countOf = (d: Destination) => {
-    const n = new Set<number>(),
-      key = lineKey(d),
-      gated = !!hub.gateRule(d.repository, d.base),
-      green = (head: string) =>
-        gated && hub.gateStatus(d.repository, head) === "success",
-      open = hub.openQueue(d);
-    if (open) {
-      for (const p of open)
-        if (p.queued || (p.autoMerge && green(p.head))) n.add(p.number);
-    } else {
-      for (const k of entriesOf(d).keys()) n.add(k);
-      // shortcut: outside a snapshot the PR list holds no entries, so only
-      // this epic's PRs about to enter count; read every open PR's
-      // auto-merge if another epic's or a person's ever overfills a queue.
-      for (const { pull: p, dest: to } of rowReads.values())
-        if (
-          p?.open &&
-          to &&
-          lineKey(to) === key &&
-          !n.has(p.number) &&
-          p.autoMerge &&
-          green(p.head)
-        )
-          n.add(p.number);
-    }
-    for (const r of Object.values(state.tasks)) {
-      const a = r.attempt,
-        to = a?.assignment.destination;
-      if (r.finished || !a || !to || lineKey(to) !== key) continue;
-      if (a.enqueue?.state === "pending" && a.enqueue.number)
-        n.add(a.enqueue.number);
-      const stack = a.stackMerge;
-      if (stack?.state === "pending")
-        for (const { pull: p } of rowReads.values())
-          if (p && stack.heads.includes(p.head)) n.add(p.number);
-    }
-    return n;
-  };
   // MQ21: each capped queue base lets in the first PRs in line that fit,
   // and holds the rest. A PR already counted, or in a stack already sent,
   // gets its row as it would have had. Each row goes in its task's place.
@@ -5693,6 +5740,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
       }
     }
+    heldUnits.set(key, {
+      taken,
+      held: fates.flatMap((f) => (f.in ? [] : [f.unit as Unit])),
+    });
     (report.queueCaps ??= []).push({
       base: key,
       cap: cap.cap,
@@ -5823,8 +5874,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
   if (!publicationTask) integrated = verifyIntegration();
   // SI4: after the task rows, so a task PR about to land goes first (SI4.8).
   const issue = specIssues.get(plan.name),
-    syncing = Boolean(canWrite && issue && active(issue)),
-    phases = new Map(report.rows.map((r) => [r.task, r.phase.kind]));
+    syncing = Boolean(canWrite && issue && active(issue));
+  // SI5.4: rounds land while tasks still do.
+  if (!implementation.every((t) => done.has(t.id)))
+    report.integrations = integrate(
+      hub,
+      policy,
+      state,
+      done,
+      syncing,
+      flush,
+      finals,
+      now,
+      false,
+      finalLine,
+    );
+  const phases = new Map(report.rows.map((r) => [r.task, r.phase.kind]));
   const syncRows = syncIntegrations(
     {
       hub,

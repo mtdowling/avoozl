@@ -47,6 +47,11 @@ export interface Destination {
    */
   tasksPerPull?: number;
 }
+/** An integration's final destination. */
+export interface FinalDestination extends Destination {
+  /** SI5.1: the verified task landings that start a round. */
+  every?: number;
+}
 export const defaultReviewRounds = 3,
   defaultQueueJumpUnblocks = 3,
   defaultTasksPerPull = 8;
@@ -209,7 +214,7 @@ export interface Policy {
   /** GP9.2: the workflow, not the pass, opens spec issues. */
   workflowSpecIssues?: boolean;
   tasks: Record<string, TaskPolicy>;
-  integrations: Record<string, Destination>;
+  integrations: Record<string, FinalDestination>;
   publicationTask?: string;
   sweepMinutes: number;
   maxClaims: number;
@@ -482,15 +487,22 @@ export function policy(input: unknown): Policy {
         throw Error(
           `Set prompts on repositories.${k}, not on its integration.`,
         );
-      const final = destination({
-        ...record(record(p.repositories)[k]),
-        ...record(value),
-      });
-      if (
-        final.repository.toLowerCase() === repos[k].repository.toLowerCase() &&
-        final.base === repos[k].base
-      )
+      const { every, ...fields } = record(value),
+        final: FinalDestination = destination({
+          ...record(record(p.repositories)[k]),
+          ...fields,
+        });
+      const same =
+        final.repository.toLowerCase() === repos[k].repository.toLowerCase();
+      if (same && final.base === repos[k].base)
         throw Error("The final and integration branches must differ.");
+      // SI5.1: rounds land a same-repository integration by merge commits.
+      if (every !== undefined) {
+        final.every = integer(every, 1);
+        if (!same) throw Error(`Remove every from shadow integration ${k}.`);
+        if (final.method !== "merge")
+          throw Error(`Set integrations.${k}.method to merge to use every.`);
+      }
       return [k, final];
     }),
   );
