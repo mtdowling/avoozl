@@ -37,7 +37,8 @@ Follow the repository's AGENTS.md for commits, checks and pushes. Commit as
 the repository's normal Git identity with a short imperative message and no
 attribution. Name the remote and branch in every push. Never force push,
 never rebase a pushed branch, and never merge the default branch into
-`BASE`.
+`BASE`. Follow [rules.md](../rules.md): what counts as blocked, the one
+comment before you stop, sorting follow-ups and splitting a big issue.
 
 ## Markers
 
@@ -47,12 +48,14 @@ a person steering the task. Comments on PRs never steer.
 
 | Marker | Where | Meaning |
 |---|---|---|
-| `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds |
+| `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
 | `<!-- order:N -->` | issue body | its place in the spec's file order |
 | `<!-- task-issue: N -->` | PR body | the issue the PR works |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment ID handled |
+| `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
+| `<!-- split-of: N part:K -->` | issue body | part `K` of a loose issue `N` too big for one PR |
 
 ## Each turn
 
@@ -61,11 +64,12 @@ a person steering the task. Comments on PRs never steer.
 2. **Fix a red base first.** When the newest commit on `BASE` has a
    failing check, follow [Red base](#red-base) before anything else.
 3. **Tidy.** Close each open issue whose `task/<n>` PR has merged, with a
-   marked comment naming the PR. Label each stale claim, as
+   marked comment naming the PR, and each split parent whose
+   `split-of` parts are all closed. Label each stale claim, as
    [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
-   `claimed-by: SESSION`, work on it, as [Drive a PR](#drive-a-pr) says.
-   Hold at most one claim.
+   `claimed-by: SESSION`, resume it, as [Resume](#resume) says. Hold at
+   most one claim.
 5. **Pick and claim.** Otherwise, find the ready issues, pick one and
    claim it, as below. Then work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
@@ -214,7 +218,8 @@ lease=$(gh api repos/REPO/git/commits -f message="Claim #N for SESSION" \
 gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=$lease
 ```
 
-3. Open a draft PR at once, titled with the issue's title:
+3. Open a draft PR at once, titled with the issue's title, whose body
+   holds the plan:
 
 ```sh
 gh pr create --repo REPO --base BASE --head task/N --draft \
@@ -224,18 +229,59 @@ gh pr create --repo REPO --base BASE --head task/N --draft \
 ```markdown
 Task #N.
 
+## Plan
+
+- [ ] `design/minimal-cut.md` `T3` Delete the Projects sync
+  - [ ] `src/projects.ts` is gone.
+  - [ ] Checks pass.
+- [ ] `design/minimal-cut.md` `T4` Delete the Projects docs
+  - [ ] `docs/projects.md` is gone.
+
 <!-- task-issue: N -->
 <!-- claimed-by: SESSION -->
 <!-- minimal-agent -->
 ```
 
+   The plan lists each task the issue holds, a chunk's tasks in order,
+   by the spec path and task ID from its marker (`spec:none` and the
+   task's name for a loose issue). Under each task, list its steps: one
+   per acceptance line, plus any step the work needs, such as a long CI
+   run. Tick a step in the same turn as the push that meets it, with
+   `gh pr edit PR --repo REPO --body-file pr.md`, and tick the task when
+   every step is ticked. [Resume](#resume) reads the plan.
+
 Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
 
-## Take over a stale claim
+## Resume
+
+A session finds work already started in two cases: its own claim after a
+restart, since a restarted session keeps its `SESSION` name, or a stale
+claim it takes over. Either way, adopt the branch and the PR. Never
+redo a ticked step, never open a second PR and never force push.
+
+1. Make the worktree from the remote branch, as
+   [Work the task](#work-the-task) step 1 says. When a worktree for the
+   task already exists, fetch and fast-forward it to `origin/task/<n>`.
+   Commits there that were never pushed survived the restart: push them
+   first. A change that was never committed is gone: redo it.
+2. Read the PR's plan, its comments, every comment on the issue, and the
+   head's checks and `lens/*` statuses from the state query.
+3. Go on from the first unticked step. A check still running on the head
+   is not a reason to push again: wait for it. A failed check or lens
+   goes to [Drive a PR](#drive-a-pr).
+
+Log `{"event":"resume","issue":N,"head":"SHA","next_step":"..."}`.
+
+A task with long checks, such as an hour of CI or a merge queue, must
+survive a restart of the session or the machine it runs on. Push before
+every wait longer than a few minutes, and tick the plan before you sleep,
+so a restart loses at most the work since the last push.
+
+### Take over a stale claim
 
 A ready issue with the `stale` label already has `task/<n>` and a PR.
 
-1. Fetch `task/<n>`, work on top of its head and keep its commits.
+1. Resume it as above, on top of its head, keeping its commits.
 2. Before your first push, edit the PR body to `claimed-by: SESSION`, and
    remove the `stale` label from the issue and the PR.
 3. Post a marked comment on the issue:
@@ -251,8 +297,9 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    `git -C CHECKOUT fetch origin task/N && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/task/N`.
 2. Read the issue's acceptance list, its `Door:` line, its
    `one-way-door` label and every steering comment. Read the spec file
-   named in the marker for context. Never edit a Kiro `tasks.md`
-   checkbox.
+   named in the marker for context; `spec:none` names none. Never edit a
+   Kiro `tasks.md` checkbox. When the issue won't fit one PR, split it, as
+   [rules.md](../rules.md#split-a-big-issue) says.
 3. Apply [doors.md](../doors.md). Build only the public surface the
    issue names, at its smallest size: no new export, flag or config key
    unless the issue names it. When the work needs a surface the issue
@@ -260,11 +307,12 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    proposal, add `needs-human`, log
    `{"event":"door","issue":N,"surface":"..."}` and push nothing for it.
 4. Make the smallest change that meets every acceptance line. Run the
-   checks AGENTS.md names.
+   checks AGENTS.md names. Sort anything you find outside the acceptance
+   as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
+   of this PR.
 5. Commit and push: `git push origin HEAD:task/N`. Push at least every
    `STALE_HOURS / 2` hours while working, so the claim stays fresh.
-6. Mark the PR ready, then turn on auto-merge. Skip auto-merge while the
-   PR is stacked, as [Shallow stacks](#shallow-stacks) says.
+6. Mark the PR ready, then turn on auto-merge:
 
 ```sh
 gh pr ready PR --repo REPO
@@ -273,8 +321,9 @@ gh pr merge PR --repo REPO --squash --auto
 
    When `--auto` errors because the PR is already in clean status, every
    required check has passed: merge it at once with
-   `gh pr merge PR --repo REPO --squash`. The ruleset still guards that
-   merge.
+   `gh pr merge PR --repo REPO --squash`. When it errors because the PR is
+   part of a stack, merge it as [Native stacks](#native-stacks) says. The
+   ruleset guards every one of these merges.
 
 7. Request the lenses, as [Lenses](#lenses) says.
 
@@ -315,6 +364,11 @@ Check your PR at most every 10 minutes, with the state query.
 - **Merged.** The `Minimal` workflow closes the issue. Close it yourself
   if it is still open. Log `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
   Remove your worktree. Then pick again.
+Do every step you can with your own access, as
+[rules.md](../rules.md#blocked-means-a-person) says. Each case below that
+stops the work posts the one comment that
+[rules.md](../rules.md#comment-before-you-stop) asks for.
+
 - **The doors lens failed.** It added `needs-human`. Stop working the
   issue until a person answers. Keep the claim. Once a person removes
   `needs-human`, follow their answer, push if it needs a change, and run
@@ -322,10 +376,12 @@ Check your PR at most every 10 minutes, with the state query.
 - **Another lens failed.** Read its review, fix each finding, push
   (`kind: fix`) and request the lenses again. Count the failing reviews
   with your marker head on this PR. When the count reaches `ROUNDS`, add
-  `needs-human` to the issue, post a marked comment that lists the open
-  findings, log it, and stop working the issue. Keep the claim.
-- **A check failed.** Read the log, fix, push (`kind: fix`) and request
-  the lenses again.
+  `needs-human` to the issue, post the stop comment on the PR with the
+  open findings, log it, and stop working the issue. Keep the claim.
+- **A check failed.** Read the log. When it failed for a reason outside
+  the change, such as a runner that died, rerun it once with
+  `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix, push
+  (`kind: fix`) and request the lenses again.
 - **Conflict.** Only when `mergeable` is `CONFLICTING`: merge `origin/BASE`
   into the branch, resolve, run the checks, push (`kind: base-merge`) and
   request the lenses again. A PR that is only behind `BASE` needs nothing:
@@ -351,54 +407,74 @@ in a native stack, under the rules in [Native stacks](#native-stacks).
    says. Log
    `{"event":"stack","issue":N,"on_pr":LOWER,"lower_head":"SHA","stack":S}`.
 2. **Work** as usual. The lenses review only this PR's diff against its
-   base. Mark it ready, but don't turn on auto-merge while its base is the
-   lower branch: no ruleset guards that branch, so auto-merge would land
-   the PR there at once, without the ruleset's checks.
+   base. Mark it ready, but never merge it while its base is the lower
+   branch: no ruleset guards that branch, so the merge would land without
+   the ruleset's checks. GitHub refuses auto-merge on a PR in a stack, so
+   neither PR gets it.
 3. **The lower PR gets a push.** Merge the lower branch into this branch,
    with no rebase and no force push, run the checks, push
    (`kind: merge-down`) and run this PR's lenses again. Log
    `{"event":"merge-down","issue":N,"lower_head":"SHA"}`.
-4. **The lower PR merges.** GitHub retargets this PR to `BASE`. Check
-   that the base is `BASE`, or set it with
-   `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE` into this
-   branch, with no force push, run the checks and push
-   (`kind: base-merge`). The push gives the head the statuses the ruleset
-   needs. Run the lenses again, turn on auto-merge as
-   [Work the task](#work-the-task) step 6 says, and check that the issue
-   closes after the merge. Log
-   `{"event":"retarget","issue":N,"pr":PR,"conflict":false}`, with
-   `conflict` true when the merge had conflicts. A state query that shows
-   your own PR into `BASE`, green and lens-passing, with no
-   `autoMergeRequest`, means this step was missed: do it now.
+4. **The lower PR merges.** GitHub retargets this PR to `BASE` and
+   rewrites its branch itself: it replays this PR's own change on top of
+   the lower PR's squash commit and force pushes `task/<n>`. That push is
+   GitHub's, not yours, and it keeps the history linear. Check that the
+   base is `BASE`, or set it with
+   `gh pr edit PR --repo REPO --base BASE`. Reset your local branch to the
+   new head with `git checkout -B task-N origin/task/N`. When the new head
+   doesn't contain `origin/BASE`, merge `origin/BASE` in, run the checks
+   and push (`kind: base-merge`). Run the lenses again on the new head and
+   merge it as [Native stacks](#native-stacks) says once it is clean.
+   Check that the issue closes after the merge. Log
+   `{"event":"retarget","issue":N,"pr":PR,"rewritten":true,"conflict":false}`,
+   with `rewritten` false when GitHub left the head alone and `conflict`
+   true when your merge had conflicts. A state query that shows your own
+   PR into `BASE`, green and lens-passing, and still open, means this step
+   was missed: do it now.
 5. **The lower PR fails a lens or goes red.** Stop pushing and wait for
    its fix, then merge it down as in step 3. When it closes unmerged, add
    `needs-human` to this task's issue and stop: a person decides.
 
 ## Native stacks
 
-GitHub shows a stacked PR and its lower PR as one stack. Install the
-extension once with `gh extension install github/gh-stack`.
+GitHub shows a stacked PR and its lower PR as one stack, and retargets
+and rewrites the upper PR when the lower one merges. Drive stacks with
+`gh api` alone. The `gh stack` extension's 0.3.0 release can't create a
+stack here (its request answers 404), and its rebase, sync, push, submit
+and merge commands rebase and force push or land PRs without this loop's
+checks.
 
-1. Link the two by PR number, bottom first. Always pass `--base BASE`:
-   the command's default is the repository's default branch.
+1. Link the two by PR number, bottom first, once the stacked PR is open:
 
 ```sh
 gh api "repos/REPO/stacks?pull_request=LOWER" --jq length
-gh stack link --base BASE LOWER PR
+printf '{"pull_requests":[%s,%s]}' LOWER PR > /tmp/stack-PR.json
+gh api -X POST repos/REPO/stacks -H 'X-GitHub-Api-Version: 2026-03-10' --input /tmp/stack-PR.json --jq .number
 ```
 
-   The ready rule checked that the first command printed `0`. When it
-   prints more now, another session stacked on the same lower PR first.
-   Don't link: add `needs-human` to the issue, post a marked comment that
-   names both PRs, and stop working it. Pass PR numbers, never branch
-   names: `gh stack link` pushes any branch it is given.
+   The create call needs that API version header; without it, GitHub
+   answers 404. The ready rule checked that the first command printed
+   `0`. When it prints more now, another session stacked on the same
+   lower PR first. Don't link: add `needs-human` to the issue, post the
+   stop comment naming both PRs, and stop working it.
 2. Never commit to, push or merge the lower PR's branch. Update this
    branch only by merging into it and pushing normally. Never force push.
-3. Never run `gh stack rebase`, `gh stack sync`, `gh stack push`,
-   `gh stack submit` or `gh stack merge`. They rebase and force push, or
-   land PRs without this loop's checks.
-4. Never merge a PR whose base is not `BASE`.
-5. After every link, push or retarget, read the stack with
+3. Merge a PR in a stack, lower or upper, only when its base is `BASE`
+   and `mergeStateStatus` is `CLEAN`, through the asynchronous merge,
+   pinned to the head the checks and lenses passed on. GitHub refuses
+   auto-merge and the ordinary merge for it:
+
+```sh
+gh api -X PUT repos/REPO/pulls/PR/merge-async -H 'X-GitHub-Api-Version: 2026-03-10' \
+  -f sha=HEAD -f merge_method=squash --jq .details.uuid
+gh api repos/REPO/pulls/PR/merge-async/UUID -H 'X-GitHub-Api-Version: 2026-03-10' --jq .status
+```
+
+   Read the status at your next check: `merged` or `failed`, with a
+   message. A push between the request and the merge cancels it. The
+   lower PR's session merges the lower PR this way as soon as it is
+   clean.
+4. After every link, push, merge or retarget, read the stack with
    `gh api "repos/REPO/stacks?pull_request=PR"` and log what it shows.
    When the stack holds a PR other than the lower one and yours, another
    session linked at the same time: follow step 1's `needs-human` path.
@@ -436,7 +512,7 @@ Append one JSON object per line to `LOG`. Give each line `t`, the time in
 ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
 pick or a sleep. The stack events are `stack`, `merge-down` and
-`retarget`.
+`retarget`. A restart adds `resume`.
 
 ## Troubleshooting
 

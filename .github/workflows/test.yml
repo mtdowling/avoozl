@@ -83,3 +83,15 @@ jobs:
             grep -q '^description: ' <<< "$front" || { echo "$f: no description"; fail=1; }
           done
           exit $fail
+      - name: Check each skill's harness manifest
+        shell: bash
+        run: |
+          fail=0
+          for d in skill/*/; do
+            m="${d}agents/openai.yaml"
+            [ -f "$m" ] || { echo "$m: missing"; fail=1; continue; }
+            for k in display_name short_description default_prompt; do
+              grep -q "^  $k: \"" "$m" || { echo "$m: no $k"; fail=1; }
+            done
+          done
+          exit $fail

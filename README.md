@@ -3,7 +3,8 @@
 Avoozl turns a reviewed spec into GitHub issues that agent sessions work
 through on their own. GitHub holds every piece of state, and a ruleset
 blocks each merge until CI and fresh reviews pass. There is no Avoozl code:
-three agent skills do the work.
+four agent skills do the work, under the shared
+[session rules](skill/rules.md).
 
 ```sh
 gh issue list --repo mtdowling/avoozl --label minimal-test
@@ -16,7 +17,7 @@ graph LR
   issues --> claim["task/n claim"]
   claim --> pr["Task PR"]
   pr --> checks["CI and lens statuses"]
-  checks --> merge["Auto-merge"]
+  checks --> merge["Merge"]
   merge --> closed["Issue closed"]
 ```
 
@@ -38,6 +39,28 @@ graph LR
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `exp/minimal` requires CI on three systems and every `lens/*` status.
 
+A small goal with no spec becomes one issue through the
+[issue-writer](skill/issue-writer/SKILL.md) skill.
+
+## Install the skills
+
+Each skill is a folder under `skill/` with a `SKILL.md` and an
+`agents/openai.yaml`. Link or copy the folders into the harness's skills
+folder: `.agents/skills/` for Codex, `.claude/skills/` for Claude Code and
+`.kiro/skills/` for Kiro. Claude Code and Kiro list a skill by the `name`
+and `description` in its `SKILL.md`. Codex also reads
+`agents/openai.yaml` for its display name, short line and default prompt:
+
+```yaml
+interface:
+  display_name: "Work loop"
+  short_description: "Claim, build and land task issues unattended"
+  default_prompt: "Use $work-loop to work this repository's task issues until every one is closed."
+```
+
+The shared files `skill/doors.md` and `skill/rules.md` sit beside the
+folders, so link the whole `skill/` folder when the harness allows it.
+
 ## Stacked PRs
 
 A task whose only open blocker has a green, lens-passing PR may start on
@@ -45,13 +68,17 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
 
 - Its base is the lower PR's `task/<n>` branch, so its diff holds only its
   own change, and its body says `Stacked on #N`.
-- GitHub shows the two PRs in one native stack, linked with
-  `gh stack link`. When the lower PR merges, GitHub retargets the upper PR
-  to `exp/minimal`. When it doesn't, the session sets the base itself.
-- The upper PR gets auto-merge only after its base is `exp/minimal`: no
-  ruleset guards a `task/<n>` branch.
-- It is updated by merging the lower branch, or `exp/minimal` after the
-  retarget, into it. It is never rebased or force pushed.
+- GitHub shows the two PRs in one native stack, created through its
+  stacks API. When the lower PR merges, GitHub retargets the upper PR to
+  `exp/minimal` and replays its change on the lower PR's squash commit.
+  When it doesn't retarget, the session sets the base itself.
+- GitHub refuses auto-merge on a PR in a stack. A session merges each one
+  through the asynchronous merge, pinned to its tested head, once its base
+  is `exp/minimal` and its checks pass: no ruleset guards a `task/<n>`
+  branch.
+- While the lower PR is open, a session updates the upper PR by merging
+  the lower branch into it. Sessions never rebase or force push; the one
+  rewrite is GitHub's own, on the retarget.
 
 The work-loop skill's [Shallow stacks](skill/work-loop/SKILL.md#shallow-stacks)
 and [Native stacks](skill/work-loop/SKILL.md#native-stacks) sections have
