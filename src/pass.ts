@@ -5621,6 +5621,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
       fates = ranked
         ? admit(ranked, counted.size, cap.cap, over)
         : units.map((u) => ({ unit: u, in: true as const, over: false })),
+      // §D14: a held row counts the entries this pass let in too.
+      taken =
+        counted.size + fates.reduce((n, f) => n + (f.in ? f.unit.size : 0), 0),
       settle = (w: Waiter, make: () => void, place?: Place) => {
         make();
         const made = fill(w.slot);
@@ -5646,7 +5649,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         else
           settle(
             w,
-            () => w.hold(heldText(w.url, d.base, counted.size, cap, line)),
+            () => w.hold(heldText(w.url, d.base, taken, cap, line)),
             place,
           );
       }
