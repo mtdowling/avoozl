@@ -27,6 +27,31 @@ group commit, and the gate passes each group commit once its PR still
 lands. A `/avoozl stop` on #42 before it merges takes it out of the queue,
 and #41 still lands.
 
+A pass moves a PR to the front of the queue only when that clearly pays
+for the rebuilds it causes, and says why on the PR.
+
+```text
+main's required check "test" fails on its head; #41 and #42 wait in the queue
+  PR #43 passes "test" on a head that holds main's head
+  -> a pass enqueues #43 with jump
+  -> #43 comment: "Jumped the main queue: base-red, test fails on 5d1c2e9,
+     2 PRs held, 2 entries rebuilt"
+  -> #43 lands first, and #41 and #42 rebuild on top of it
+```
+
+A pass lets a PR into the queue only while the queue holds fewer entries
+than its cap, sized to what the base's CI measured it can build. A PR
+over the cap waits outside, where its worker can still push to it.
+
+```text
+core-dev's queue builds 2 entries at once; slow queue builds waited
+about as long for runners as they ran -> measured cap 1
+  #51 in the queue; #52 and #53 pass every check on their heads
+  -> #52 and #53 show queue-full, 1 of 1 entries, 1st and 2nd in line
+  -> a review on #53 goes to its worker, who pushes a fix; no dequeue
+  -> #51 lands -> #52 is let in next
+```
+
 ## Requirements
 
 Today a base whose rules require up-to-date branches lands N task PRs in
@@ -78,8 +103,8 @@ CI runs are waste on a base that has one.
    with `PUT repos/{repo}/pulls/{number}/merge-async`, `merge_action`
    `merge_queue` and `sha` set to the head it checked, and no
    `merge_method`, `commit_title` or `bypass_rules`.
-3. A pass MUST NOT set `jump`, and MUST make at most one queue request
-   per head.
+3. A pass MUST NOT set `jump` except for a jump under MQ11, and MUST make
+   at most one queue request per head apart from MQ13's jump requests.
 4. A pass MUST store a `merge-async` request's UUID and read its result
    on the next pass, as SK5.3 of the stacks spec does. `enqueued` MUST
    NOT count as a landing, and `failed` MUST show GitHub's message on the
@@ -137,7 +162,8 @@ CI runs are waste on a base that has one.
 2. A pass MUST turn auto-merge off as BU7 does for a PR that waits to
    enter the queue.
 3. A pass MUST make no call for a PR that already left the queue, merged
-   or closed, and at most one dequeue per PR head.
+   or closed, and at most one dequeue per PR head apart from a jump's
+   dequeue under MQ13.2.
 4. When GitHub removes a PR from the queue, the next pass MUST show the
    removal's reason on the row, read from the PR's newest
    `RemovedFromMergeQueueEvent`, and MUST NOT add it again for the same
@@ -210,6 +236,241 @@ CI runs are waste on a base that has one.
    `gh api -X DELETE repos/nupp-lang/nupp/rulesets/{id}`, then restore
    any changed ruleset from the saved JSON.
 
+### Requirement MQ11: Jump only for a reason that pays off
+
+1. A pass MAY jump a PR, asking GitHub to put it at the front of its
+   base's queue, only when the PR's row would be `landing` or
+   `merge-queue`, its destination's `queueJump` is `auto`, and one of
+   these reasons holds:
+   - `base-red`: a required check of the destination failed on the base
+     head, and the PR's head passed that check and either holds the base
+     head or changes a file under `.github/workflows/`;
+   - `unblocks`: the tasks that wait on the PR's task, directly or
+     through other tasks, and haven't landed number at least the
+     destination's `queueJumpUnblocks`;
+   - `ci-speed`: the PR's task title ends with `(**CI-SPEED**)`.
+2. A pass MUST NOT judge a PR's effect on build time from its diff, its
+   files or past runs. Only the task's `(**CI-SPEED**)` tag gives
+   `ci-speed`.
+3. A pass MUST jump only when at least one queue entry would end up
+   behind the PR. For `unblocks`, the waiting tasks MUST also outnumber
+   the entries ahead of the PR that GitHub has started to build, which
+   are the entries with a `headCommit`. `base-red` and `ci-speed` pay
+   for any rebuild, as §D10 explains.
+4. A leaf task title MAY end with `(**CI-SPEED**)` after its references.
+   `avoozl validate` MUST refuse the tag on a group.
+
+### Requirement MQ12: Limit jumps
+
+1. A queue base MUST have at most one jump in flight: from a jump's
+   request until its PR merges or leaves the queue, no pass jumps
+   another PR into that queue.
+2. When several PRs into one base could jump in a pass, the pass MUST
+   pick `base-red` first, then `ci-speed`, then `unblocks` with the most
+   waiting tasks, then the lowest PR number.
+3. A pass MUST NOT jump a PR whose required checks, and `avoozl/gate`
+   where the base requires it, haven't all passed on its head.
+4. A pass MUST make at most one jump per PR head, whether GitHub
+   accepted it or not, and MUST record it on the attempt.
+
+### Requirement MQ13: Make the jump
+
+1. For a PR not in the queue, the pass MUST jump with the GraphQL
+   `enqueuePullRequest` mutation, `jump` `true` and `expectedHeadOid` set
+   to the head it checked, in place of MQ3's add. The pass MUST NOT turn
+   on auto-merge for a PR that has a reason under MQ11.1 while MQ12 and
+   MQ14 allow it a jump.
+2. For a queued PR behind position 1, the pass MUST call
+   `dequeuePullRequest` and then that `enqueuePullRequest` in the same
+   pass, since GitHub refuses `jump` for a PR already in the queue.
+3. When the enqueue fails after MQ13.2's dequeue, the pass MUST add the
+   PR back once with `enqueuePullRequest` and no `jump`, and show both of
+   GitHub's answers on the row.
+4. A jump's dequeue MUST NOT count as MQ6.1's dequeue or as a removal
+   under MQ6.4, and the re-added entry MUST get the gate under MQ4.2 like
+   any entry.
+
+### Requirement MQ14: Fall back when the login can't jump
+
+1. Before any jump, the pass MUST read the repository's
+   `viewerPermission`, at most once per repository per pass. When it
+   reads null, as it does for a workflow's `GITHUB_TOKEN`, the pass MUST
+   NOT jump. Before a jump's dequeue under MQ13.2, the pass MUST also know
+   that its login may jump in that repository: `viewerPermission` reads
+   `ADMIN`, or GitHub accepted an earlier jump from that login there.
+   Otherwise the pass MUST NOT jump a queued PR.
+2. When GitHub refuses a jump because the login lacks the permission,
+   the pass MUST add the PR as MQ3 says, record the refusal for that
+   login and repository, and show one notice owned by the owner that
+   names the login, the repository, the missing permission and
+   `queueJump` `off`.
+3. After such a refusal, no pass MUST try a jump in that repository again
+   until its login changes or `viewerPermission` reads `ADMIN`.
+
+### Requirement MQ15: Show why a PR jumped
+
+1. Each jump GitHub accepts MUST get one PR comment from the bot naming
+   the reason and its counts: the failing check, the base head and the
+   other landing-ready PRs into the base for `base-red`, the waiting
+   tasks for `unblocks`, the tag for `ci-speed`, and for each reason the
+   entries it moved ahead of and those GitHub had started to build.
+2. The pass's `actions` MUST hold the same reason and counts, and the
+   row's next step MUST name the jump while the PR is in the queue.
+
+### Requirement MQ16: Set jumps per destination
+
+1. A destination's `queueJump` MUST be `auto` or `off`, and MUST default
+   to `auto`. With `off`, no pass jumps a PR into that destination and
+   no pass reads its `viewerPermission`.
+2. A destination's `queueJumpUnblocks` MUST be a positive integer, and
+   MUST default to 3.
+
+### Requirement MQ17: Prove jumps live
+
+1. A live check MUST use a throwaway public repository in the
+   `nupp-lang` organization set up as MQ9.1 says, with at least three
+   PRs in the queue and archive the repository at the end, never delete
+   it. It MUST record each command, each answer from GitHub, and:
+   - where `enqueuePullRequest` with `jump` puts a PR not in the queue,
+     and which entries get a new `headCommit` and `merge_group` run;
+   - GitHub's answer to `jump` for a PR already in the queue;
+   - where `dequeuePullRequest` and then `enqueuePullRequest` with
+     `jump` put a queued PR, how long the new position takes to show,
+     and whether auto-merge is still on after the dequeue;
+   - what `MergeQueueEntry.jump` reads after each jump;
+   - GitHub's answer to `jump` with an `expectedHeadOid` that isn't the
+     head;
+   - GitHub's answer to `jump` from the `GITHUB_TOKEN` of a workflow in
+     that repository, and the `viewerPermission` that token reads.
+2. When an answer contradicts a requirement here, the proof's PR MUST
+   change the requirement and its design in this spec.
+
+### Requirement MQ18: Cap the entries in a queue
+
+1. A destination's `queueCap` MUST be `auto`, `off` or a positive
+   integer, and MUST default to `auto`. On a base with no `merge_queue`
+   rule it MUST change nothing, including when a pass turns on auto-merge
+   or merges.
+2. A pass MUST count a queue base's entries as every PR in that base's
+   merge queue, whoever added it, plus each PR into that base whose
+   `merge-async` request from a pass is still `pending`, plus each open
+   PR into that base not in the queue with auto-merge on whose head has
+   `avoozl/gate` `success` from the App.
+3. The count MUST come from reads a pass already makes: the open PR
+   read's `mergeQueueEntry`, or §D7's one entries read per queue base per
+   pass when the pass has no batched PR read.
+4. With an integer, the cap MUST be that number. With `auto`, it MUST be
+   the cap MQ19 measures. With `off`, no PR MUST be held under MQ20.
+
+### Requirement MQ19: Measure the cap
+
+1. When a writing pass diagnoses a `merge-queue` row's queued commit as
+   §D15 says and the diagnosis has `minutes`, the pass MUST record a
+   build sample for the destination base on the epic's state: the time,
+   the queued commit, the number of the base's entries that had a queued
+   commit in that diagnosis's queue read, the cap in force, and the
+   runner wait and execution minutes of the diagnosis with the largest
+   `minutes.elapsed`. A queued commit MUST get one sample, at its first
+   diagnosis with `minutes`; a later diagnosis MUST NOT change it. The
+   state MUST keep only the newest 10 samples per base.
+2. A sample's capacity MUST be its building entries times its execution
+   minutes divided by its execution plus runner wait minutes. When its
+   runner wait is less than a tenth of its execution plus runner wait,
+   its capacity MUST be the larger of its building entries and the cap
+   in force when it was recorded, plus 1, and no more than the rule's
+   `max_entries_to_build`.
+3. With at least 3 samples from the last 24 hours, the `auto` cap MUST be
+   the median of their capacities rounded up, no lower than the rule's
+   `min_entries_to_merge` or 1, and no higher than its
+   `max_entries_to_build`; when the floor exceeds the ceiling, the
+   ceiling wins.
+4. With fewer such samples on its own state, the `auto` cap MUST be the
+   lowest cap measured from 3 or more samples on any epic state the
+   reader holds in that run, or the rule's `max_entries_to_build` when
+   none has 3.
+5. Measuring MUST add no GitHub read beyond those §D15 names.
+
+### Requirement MQ20: Hold a PR out of a full queue
+
+1. When a PR's row on a queue base would be `landing` and MQ21 leaves it
+   no room, the row MUST instead be `queue-full`, owned by
+   the driver, naming the count, the cap, where the cap came from and
+   the PR's place in line. Its text MUST change only when one of those
+   changes.
+2. No pass MUST send a `merge-async` request or an `enqueuePullRequest`
+   for a held PR. Where the base's rules cover the destination under
+   MQ4.1, the pass MUST still turn on auto-merge as MQ3.1 says, except
+   for a PR MQ13.1 keeps it off for, and the
+   gate MUST post `pending` on the head of a PR whose row is
+   `queue-full`.
+3. A held PR MUST get no PR comment, notice or other write beyond MQ3.1's
+   auto-merge call.
+4. The cap MUST NOT take a PR out of the queue. A PR in the queue MUST
+   keep its `merge-queue` row while the count is above the cap. The gate
+   MUST treat a queued entry whose PR's verdict is `queue-full` on the
+   head it entered with as landing under MQ4.2.
+5. A held PR MUST take review, steering, repair and conflict rounds as a
+   PR outside the queue does, with no dequeue. Its attempt MUST keep its
+   place in line across new heads.
+6. With `landing: human`, a PR that MQ21 leaves no room MUST show
+   `queue-full` in place of `human-merge`, owned by the owner, naming the
+   same facts as MQ20.1, and no list of PRs ready for the owner to merge
+   MUST name it. The pass MUST make no call to stop a person's **Merge
+   when ready**.
+
+### Requirement MQ21: Let held PRs in by order
+
+1. Each pass MUST rank its epic's PRs into a queue base that aren't in
+   the queue and whose rows would be `landing` or `human-merge`, and let
+   in the first of them, as many as the cap minus the count. A PR let in
+   MUST get the row it would have had and enter as MQ3 says, or by a
+   jump where MQ11 to MQ14 allow one. On a base that requires the gate,
+   the gate MUST rank the held PRs of every epic it reads as one line
+   and post `success` on at most the cap minus the count of them.
+2. The order MUST be a PR that meets MQ11.1's `base-red` test, whatever
+   its `queueJump`, first, then `ci-speed`, then
+   more waiting tasks as MQ11.1 counts them, then the earliest time the
+   attempt's PR first had a row that would land, then the lowest PR
+   number.
+3. A PR with `base-red` MUST be let in when the queue is full, as one
+   entry over the cap, while no other PR let in over the cap is in that
+   queue. The pass MUST record the over-cap entry on the attempt and
+   clear it when the PR leaves the queue.
+4. A stack MUST take one place in line, from its first PR, and MUST be
+   let in whole: every PR in it gets `landing` together, or none does.
+   While a stack is first in line and doesn't fit, no PR behind it MUST
+   be let in, so the queue drains until it fits or is empty.
+
+### Requirement MQ22: Keep workers working
+
+1. A held PR MUST NOT delay a claim, an assignment, a dispatch or a round
+   for any task, its own included. The cap MUST NOT slow task starts.
+2. The driver skill MUST say that a `queue-full` row needs no action,
+   and that workers keep building, testing locally, answering reviews and
+   claiming the next task while their PRs wait. A `queue-full` row alone
+   never triggers the driver skill's deep-queue rule, which still applies
+   to the Actions queue.
+
+### Requirement MQ23: Prove the cap live
+
+1. A live check MUST use a throwaway public repository in the
+   `nupp-lang` organization set up as MQ9.1 says, with
+   `max_entries_to_build` 1 for the first three questions and 2 for the
+   last, a required commit status from the check, and
+   at least three PRs, and archive the repository at the end, never
+   delete it. It MUST record each command, each answer from GitHub, and:
+   - whether a PR with auto-merge on, its CI passed and the required
+     status `pending`, stays out of the queue, and how many seconds after
+     the status turns `success` GitHub adds it;
+   - what the open PR read's `mergeQueueEntry` reads for an entry GitHub
+     hasn't built yet;
+   - how many entries have a `headCommit` and how many `merge_group` runs
+     are in progress at once with three entries;
+   - whether a `merge_group` run keeps running after GitHub removes the
+     entry ahead and rebuilds the ref it ran on.
+2. When an answer contradicts a requirement here, the proof's PR MUST
+   change the requirement and its design in this spec.
+
 ## Design
 
 ### D1 What GitHub's queue does
@@ -273,7 +534,8 @@ required, as on Nupp today, auto-merge would add the PR as soon as CI
 passed, ahead of its lenses and holds. MQ3.2 has the pass add it only
 from a `landing` row instead, through `merge-async`, the call the stacks
 spec already uses for stacked PRs. Its `sha` pins the head. `jump`
-rebuilds every group behind it, so Avoozl never sets it.
+rebuilds every group behind it, so this add never sets it, and §D10 says
+when a jump pays for that.
 
 `dequeuePullRequest` takes the PR's node ID and removes it, and the
 removal's reason reads `manual`. GitHub refuses a push to a queued PR's
@@ -374,6 +636,15 @@ without a queue.
 | Dequeue | 1 per head |
 | Removal reason | 1 per PR GitHub removed |
 | Enqueuer, on `landing: human` | 1 per merged PR |
+| Base head's checks, for `base-red` | 1 per queue base per pass, only while a PR into it could jump |
+| Whether a head holds the base head | 1 per `base-red` candidate head and base head |
+| `viewerPermission` | At most 1 per repository per pass, only while a PR could jump |
+| Jump | 1 `enqueuePullRequest` per head, after at most 1 dequeue, and at most 1 add back |
+| Jump comment | 1 per accepted jump |
+| Entry count for the cap | 0 new: the open PR read, or the queue state read above |
+| Base head's checks and whether a head holds it, for the cap's order | The `base-red` reads above, also while a PR into the base is held under MQ20, shared with a jump's reads in the same pass |
+| Build samples for the cap | 0 new reads; 1 state change per slow queued commit, saved with the pass's state |
+| Held PR | 0 writes beyond MQ3.1's auto-merge call; 1 state change per attempt for its first ready time |
 
 ### D8 Order
 
@@ -385,6 +656,21 @@ workflows run on `merge_group` and after a release carries this code to
 its runner, so no Nupp PR waits on a queue nothing feeds. The longest
 chain, `mq-proof`, `mq-read`, `mq-land`, `mq-hold`, `mq-release`,
 `mq-nupp-on`, is six long for that reason.
+
+Jumps run beside Nupp's queue, after the release, since their proof uses
+its own throwaway repository and needs nothing from Nupp. Their proof
+runs first, since GitHub's answers on permission and timing set details
+of §D11 and §D12. The jump code and its docs then run side by side, so
+jumps add three tasks and a chain of two. The next Avoozl
+release carries jumps to Nupp's runner with no task of its own, since
+nothing waits on it.
+
+The cap comes after jumps and Nupp's queue. Its order reuses the jump
+reasons, and its hold changes the same landing code in `src/pass.ts` as
+`mq-jump-land`. Its proof runs first, since GitHub's answers on a held
+auto-merge and on build counts set details of §D14 and §D15. The hold
+then lands before the measurement, which only feeds it a number, and the
+docs run beside both. The cap adds four tasks and a chain of three.
 
 ### D9 Test plan
 
@@ -409,6 +695,342 @@ GitHub, a fake host and a compiled plan, as the existing tests do.
 | Queue merge of another head | not verified |
 | Human landing, bot merger | enqueuer counts |
 | `merge_group` `workflow_run` | caller runs the gate |
+| Base red, PR holds base head and passes the check | one jump, `base-red` comment |
+| Base red, PR behind base head, no workflow change | no jump |
+| Waiting tasks below `queueJumpUnblocks` | no jump |
+| Waiting tasks not above entries building ahead | no jump |
+| `(**CI-SPEED**)` task, queue not empty | one jump, `ci-speed` comment |
+| Empty queue, or PR at position 1 | no jump |
+| Second candidate while a jump is in flight | no jump |
+| Required check pending on the head | no jump |
+| Same head after a jump | no second jump |
+| Queued PR, `viewerPermission` `ADMIN` | one dequeue, one jump enqueue |
+| Queued PR, no `ADMIN` and no accepted jump | no dequeue |
+| `viewerPermission` null | no jump |
+| Jump refused for permission | MQ3 add, one notice, no later try |
+| Jump enqueue fails after the dequeue | one add back without `jump` |
+| `queueJump` `off` | no jump, no permission read |
+| `(**CI-SPEED**)` on a group | `avoozl validate` error |
+| Queue at its cap, PR would land | `queue-full` row, no queue request |
+| Gated base, PR held | auto-merge on, gate `pending` on the head |
+| Held PR, second pass with the same count | same row text, no write |
+| Entry leaves a full queue | first PR in order gets `landing` and one add |
+| Two held PRs, one slot | `base-red`, then `ci-speed`, then waiting tasks, then oldest |
+| Queue full, `base-red` PR | let in as one entry over the cap |
+| Count above a lowered cap | no dequeue, `merge-queue` rows stay |
+| Review on a held PR | round to the worker, no dequeue, place kept |
+| Stack larger than the free room | held until the room or an empty queue |
+| Stack of 3 first in line, room 1, single PR behind | both held until room 3 or an empty queue |
+| `landing: human`, queue full | `queue-full` owned by the owner, not listed as ready to merge, no call |
+| Entry added between the gate's PR read and queue read | `success` on its queued commit |
+| Gated base, PR at gate `success` with auto-merge on, not yet queued | counted |
+| Two epics' held PRs, gated base, one slot | gate `success` on one PR |
+| Epic with no samples, another epic measured cap 1 | `auto` cap 1 |
+| Jumps `off`, base red, two held PRs | `base-red` PR first |
+| Full queue, next task ready | assignment as usual |
+| `queueCap` `off` or no queue rule | no hold |
+| `queueCap` 2 | cap 2 whatever the samples |
+| 3 samples, 2 building, wait equals execution | `auto` cap 1 |
+| 3 samples, runner wait under a tenth, cap 1, limit 5 | `auto` cap 2 |
+| 2 samples in 24 hours, no other epic measured | `auto` cap `max_entries_to_build` |
+| Same queued commit diagnosed twice | one sample, the first one |
+| `min_entries_to_merge` 3, `max_entries_to_build` 2 | cap 2 |
+
+### D10 When a jump pays off
+
+A jump puts a PR at the front of the queue, and GitHub rebuilds every
+in-progress group, because the new order breaks the commit graph
+([managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue#jumping-to-the-top-of-the-queue)).
+The rebuilt groups' CI runs are the cost, so a pass jumps only for a
+reason it can show, and never from a guess.
+
+- `base-red`: while a required check fails on the base head, every group
+  holds that failure, so each group's run fails and GitHub removes its PR.
+  The rebuilds a jump causes replace runs that would fail anyway, so a fix
+  always pays. A head that holds the red base head and passes the check
+  shows the fix on the failing code itself. A head that changes a
+  workflow file and passes it covers a failure in CI itself, such as a
+  runner label or a missing tool, where the base's code isn't the cause.
+  The comment counts the other landing-ready PRs held behind the red
+  base, but they don't decide the jump.
+- `unblocks`: a task that many tasks wait on holds their claims until it
+  lands. The waits come from the plan's order, the same ones the ready
+  rule reads. A jump pays when more tasks wait than groups GitHub has
+  started to build ahead of the PR, since each such group runs once more.
+  An entry with no `headCommit` hasn't started, so passing it costs
+  nothing. `queueJumpUnblocks` keeps a task with one or two dependents
+  from jumping at all.
+- `ci-speed`: a task the spec author tagged `(**CI-SPEED**)` makes CI
+  faster. Every group it moves ahead of rebuilds on top of it and runs
+  with the faster CI, so its rebuilds pay as they run. Build time from a
+  diff is a guess, so the tag, a person's call in a reviewed spec, is the
+  only source.
+
+One jump in flight keeps two jumps from rebuilding each other's groups.
+A jump that GitHub refused, or one already made, isn't repeated for that
+head, so a pass never loops on it.
+
+`queueJump` defaults to `auto` because the owner asked for jumps, and
+MQ11 to MQ14 make each one rare and plain: a red base, a task with three
+or more waiting tasks, or a tagged task. A team that shares the queue
+with people who order it by hand sets `off`. The default of 3 for
+`queueJumpUnblocks` passes over the common case of one or two dependents.
+
+### D11 How a jump runs
+
+`enqueuePullRequest` takes `jump` and `expectedHeadOid`
+([pull request mutations](https://docs.github.com/en/graphql/reference/pulls#mutation-enqueuepullrequest)),
+and its entry has a `jump` field. In the proof, a jump for a PR not in
+the queue answered an entry at the back, `QUEUED` with `jump` `true`,
+and GitHub moved it to the front about 16 seconds later. A PR that jumps lands behind any
+entry that jumped before it. GitHub rebuilt every entry the PR moved
+ahead of, and each new queued commit got its own `merge_group` runs. A
+jumped entry's `jump` stays `true`, and every other entry reads `false`.
+
+A jump for a PR already in the queue answers "Pull request is already in
+the queue". `dequeuePullRequest` and then `enqueuePullRequest` with
+`jump` works, and the PR moved to the front about 15 seconds later. So MQ13.2 dequeues
+first, and MQ13.3 adds the PR back when the second call fails, so a
+failed jump costs the PR its place and nothing more. Auto-merge ends when
+GitHub adds a PR: its `autoMergeRequest` reads null once the PR is in the
+queue, so after the dequeue nothing adds the PR again but the jump or
+MQ13.3's add back. An `expectedHeadOid` that isn't the head answers
+"Failed to add PR #N: expected head oid does not match the current head
+oid" and adds nothing, so a head that moved costs only MQ12.4's one try.
+
+On a gated base, MQ3.1 turns on auto-merge, and GitHub adds the PR at the
+back once the gate is green. A PR that could jump gets no auto-merge, and
+the pass enqueues it with `jump` once its checks and the gate pass on its
+head. A PR that GitHub added before it could jump, for example because a
+task started to wait on it, jumps under MQ13.2.
+
+Avoozl records its own jump dequeue on the attempt, apart from MQ6's
+records, so the PR doesn't show `human-merge` and isn't held out of the
+queue for that head.
+
+### D12 Who may jump
+
+GitHub lists "Jump to the front of the queue" as a merge queue permission
+that a custom repository role may add
+([about custom repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/about-custom-repository-roles#merge-queue)).
+A custom role may add only permissions its inherited role lacks (same
+page), and Maintain is an inherited role, so Write and Maintain don't
+hold it. The Admin role holds every permission.
+
+`viewerPermission` names only the base role, so a login with a custom
+role that adds the permission reads as `WRITE` or `MAINTAIN`. MQ14 jumps
+a queued PR only after `ADMIN` or an earlier accepted jump, since a
+refusal there would cost the PR its place. A PR not in the queue risks
+nothing, so it may jump on any role, and GitHub's answer settles what the
+login may do.
+
+A workflow's `GITHUB_TOKEN`, even with `contents`, `pull-requests` and
+`issues` write, reads `viewerPermission` null, and GitHub accepted its
+jump. Its entry got no `merge_group` run, since an event that token
+causes starts no workflow
+([GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)),
+so it would hold every entry behind it until
+`check_response_timeout_minutes`. MQ14.1 therefore makes no jump when
+`viewerPermission` reads null. The owner's login read `ADMIN` in the
+proof's organization repository. One refusal gives one notice and no retry, and the PR
+lands through MQ3 as if jumps were off.
+
+### D13 Why the queue needs a cap
+
+Little's law says the mean number of PRs in a queue equals the rate they
+land times the mean time each spends there. CI capacity sets the landing
+rate, so more PRs in line only make each wait longer. A queue's
+**Build concurrency**, the rule's `max_entries_to_build`, limits the
+`merge_group` events GitHub sends at once
+([managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue#managing-a-merge-queue)),
+so an entry past that limit waits unbuilt. It still costs its PR: GitHub
+refuses a push to a queued PR's branch, so a review round or a steer
+must dequeue it first and send it to the back. When an entry ahead
+fails, GitHub rebuilds every group behind it (same page, "Failing CI"),
+and each rebuilt run is CI time spent again.
+
+GitHub Team allows 60 concurrent jobs on standard hosted runners, 5 of
+them macOS
+([Actions limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners)).
+On 2026-12-06 at about 21:00 UTC, `nupp-lang/nupp` had all 60 running
+(5 macOS, 39 Linux, 16 Windows) and about 170 waiting, about 160 of them
+Windows. One full CI run is about 108 jobs, 48 to 57 of them Windows, so
+one run alone fills the pool. Five queue runs and two task-branch runs
+were building at once, with ruleset 28870237 set to `ALLGREEN`,
+`max_entries_to_build` 2, `max_entries_to_merge` 5 and `REBASE`. Queue
+runs created at 19:56 hadn't finished an hour later, and each failed
+entry restarted the runs behind it. Five queue runs is more than the
+build limit of 2. MQ23's proof checks whether a run on a queue ref that
+GitHub rebuilt keeps running, which the slow-check diagnosis reports as
+`rebuilt`.
+
+The cap keeps the queue at the number of entries the runners can build
+at full speed, so each entry in it is being built and every other ready
+PR waits where its worker can still push.
+
+### D14 Counting and holding
+
+The open PR read already holds each PR's `mergeQueueEntry` and
+`autoMergeRequest`, for every open PR of the repository, so the count
+needs no read. It includes a person's PR, since that entry takes the
+same runners. A `merge-async` request that is still `pending` counts too,
+since GitHub may add the PR before the next read shows it. So does a PR
+on a gated base with auto-merge on and `avoozl/gate` `success` on its
+head: GitHub is about to add it, and the same open PR read holds its
+statuses.
+
+Each pass ranks the PRs that would land and gives `landing` to the first
+ones that fit. A PR let in on a gated base counts from the moment the
+gate posts `success`, so a PR that later ranks higher doesn't take its
+slot. If reranking still turns its row to `queue-full` after GitHub
+added it, the gate passes its queued commit under MQ20.4, since failing
+it would rebuild every group behind it.
+
+On a base with no gate, MQ3.2 adds a PR only from a
+`landing` row, so a `queue-full` row is enough to hold it. On a gated
+base, MQ3.1 turns on auto-merge while checks run, and GitHub adds the PR
+once every required check passes, `avoozl/gate` included. `queue-full`
+sits in the gate's waiting kinds, so the gate posts `pending` on the
+head and GitHub holds the PR. When room frees, the next gate run posts
+`success`, and GitHub adds the PR with no pass in between. The gate
+ranks and counts from the same reads as a pass, so it lets in the same
+PRs. A person's **Merge when ready** on a held PR also waits for the
+gate; a person who wants it in sets `queueCap` to `off` or a larger
+number.
+
+On `landing: human`, as on Nupp, a person's **Merge when ready** adds
+the PR, and on a base with no gate nothing stops that click. There the
+hold is advice to the person: the row is `queue-full` in place of
+`human-merge`, owned by the owner, and the PR drops off the list of PRs
+ready for the owner to merge. The row turns back to `human-merge` when
+room frees.
+
+The row's text names the count, the cap, the cap's source and the PR's
+place, for example "Waiting for room in the core-dev merge queue: 1 of 1
+entries, cap measured from 4 builds, 2nd in line." It changes only when
+one of those changes, so a held PR causes no state write per pass. Its
+attempt stores the time it first had a row that would land, once, so it
+keeps its place in line. There
+is no PR comment: the row, `avoozl status` and the gate's description
+show it. A held PR isn't stalled, so it raises no notice, and its
+project status is `In review`, like `landing`.
+
+The cap only gates entry. A PR already in the queue stays when the cap
+falls, since dequeuing it would rebuild every group behind it and throw
+away the runs it already used.
+
+A pass ranks only its own epic's PRs, but the gate reads every epic, in
+parallel, from one snapshot. If each epic's verdict let in its own first
+PR, a freed slot would let in one PR per epic. So the gate ranks the
+held PRs of all the epics it read as one line and posts `success` on
+only as many as there is room. What is left is writing passes of two
+epics into one base: each can fill a slot once before GitHub shows the
+entry, and the next passes then hold every PR until the count falls
+below the cap again.
+
+### D15 Measuring the cap
+
+The slow-check diagnosis already reads where each slow queued build
+spent its time: once a PR has waited in the queue for 30 minutes plus
+one sweep, the pass reads the queued commit's check runs, workflow runs
+and the jobs behind each slow check, and splits the path's minutes into
+runner wait and execution. Its queue read names the entries that have a
+queued commit, which are the ones GitHub is building. A sample keeps
+those numbers, so measuring costs no read. A queued commit gets one
+sample, at its first diagnosis, so a diagnosis that runs again each
+pass doesn't change the state each pass. Where a commit has several slow
+checks, the sample takes the slowest one.
+
+If `k` builds share the runners and each spent `execution / (execution
++ runner wait)` of its time running, the runners gave about
+`k * execution / (execution + runner wait)` builds' worth of full-speed
+work. That is the sample's capacity. On Nupp's numbers, 2 building
+entries that waited as long as they ran give a capacity of 1. While the
+cap is `c`, at most `c` entries build, so the formula alone never gives
+more than `c`. A build whose runner wait was under a tenth of its time
+wasn't held back by runners, so its sample allows one entry more than it
+had, and the cap climbs one step at a time.
+
+The cap is the median of the samples from the last 24 hours, rounded up.
+It never exceeds `max_entries_to_build`, since an entry past it isn't
+built, and never goes below `min_entries_to_merge`, since a smaller cap
+would make the queue wait out its merge timer. When the rule's
+`min_entries_to_merge` is above its `max_entries_to_build`, the ceiling
+wins, since entries past it aren't built. With fewer than 3 samples
+there is too little data, so the cap falls back as below and the row
+says so. A queue whose builds finish within 30 minutes plus
+a sweep gets no diagnosis and no sample, which is the case where the
+runners keep up.
+
+Samples live on each epic's state, newest 10 per base. Each epic
+measures base-wide quantities, the building entries and the runner wait,
+so epics that share a base reach about the same cap. An epic with too
+few samples uses the lowest cap another epic state in the same run
+measured, since the gate holds every epic's state and a runner run reads
+each in turn, and `max_entries_to_build` only when none has measured.
+Nupp's toolkit is not `unattended`, so only session passes take
+samples there, and fewer than 3 in a day is common; the fallback then
+applies.
+The 24-hour window lets a cap that fell recover within a day once the
+queue stops waiting on runners.
+
+`queueCap` set to a number replaces the measurement. `off` holds
+nothing, as before this requirement.
+
+### D16 Order, jumps, stacks and holds
+
+The order reuses the jump reasons, since they rank the PRs whose landing
+pays most: a fix for a red base, a task tagged to make CI faster, and a
+task that many tasks wait on. Every waiting task counts for order, not
+only a count of `queueJumpUnblocks`, since letting a PR in rebuilds
+nothing. The oldest ready PR goes next, and the PR number breaks ties.
+A PR keeps its place across new heads of its attempt, so answering a
+review doesn't cost it the line.
+
+A PR let in with a jump reason enters with `jump` when MQ11 to MQ14 allow
+it, and otherwise as MQ3 says. MQ13.1 keeps auto-merge off for such a PR
+while it is held, so GitHub doesn't add it at the back before a pass can
+jump it. While the base is red, every group holds
+the failing check and fails anyway, so a `base-red` PR enters even when
+the queue is full. One such entry at a time keeps a second fix from
+rebuilding the first, and the attempt records it so the pass knows which
+entry is over the cap. The order uses MQ11.1's `base-red` test even with
+`queueJump` `off`, so the base head's checks and the holds-the-base
+compare run while a PR into the base is held, as §D7 lists.
+
+A stack enters whole, and GitHub removes every PR above one it removes
+([stacked pull requests](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merging-through-a-merge-queue)),
+so it needs room for each of its PRs. SK5.1 of the stacks spec sends one
+request for the highest PR whose row and every row below it is
+`landing`, so a stack gets `landing` whole or not at all, else part of
+it would enter. While a stack is first in line and doesn't fit, no PR
+behind it enters, so single PRs can't keep taking the room. A stack
+larger than the cap enters when the queue is empty, so it still lands.
+
+A held PR isn't in the queue, so a stop, a paused spec, a review-cap
+hold or a steer needs no dequeue under MQ6.1, and MQ6.2 turns its
+auto-merge off as it does for any PR waiting to enter. A PR at
+`review-cap` has no row that would land, so it neither counts nor
+waits for room. The gate on a queued commit still checks only the
+entry's own PR under MQ4.2, and MQ20.4 counts a `queue-full` verdict on
+the head it entered with as landing, so the cap never fails a queued
+commit.
+
+### D17 What the cap leaves alone
+
+The cap holds only entry into the queue. Claims, assignments, rounds and
+task starts go on as before, and workers keep building, committing,
+testing on their local VM, answering reviews and claiming the next task.
+Slowing task starts would idle workers and leave fewer PRs ready when
+room frees, and it wouldn't shorten the queue, which the cap already
+bounds. Task-branch CI runs share the same runners, and the driver
+skill's queue rule already handles a runner pool that floods.
+
+A base with no `merge_queue` rule gets no cap. BU8 updates one behind
+PR per base at a time and the strict-check rule lets only an up-to-date
+head merge, so at most one PR per base is in its final CI run. Turning
+on auto-merge starts no CI run there, so holding it would save no runner
+time and only delay landings. `mtdowling/avoozl` lands this way.
 
 ## Tasks
 
@@ -483,14 +1105,104 @@ GitHub, a fake host and a compiled plan, as the existing tests do.
   - A published Avoozl release holds `mq-read` through `mq-verify`.
   - Nupp's runner reports that release's version, and the PR body quotes
     it.
-- [ ] `mq-nupp-on` Turn on the merge queue for Nupp's `core-dev` [MQ10.3, MQ10.4] (§D8)
-  - The saved ruleset JSON exists outside Git before the change, and the
-    PR body names its path.
-  - `GET repos/nupp-lang/nupp/rules/branches/core-dev` lists a
-    `merge_queue` rule with Nupp's method and `ALLGREEN`, and a required
-    check for each of Nupp's `checks`.
-  - The next Nupp task PR lands through the queue with no branch update,
-    and the PR body links it.
-  - The PR body gives the undo:
-    `gh api -X DELETE repos/nupp-lang/nupp/rulesets/<id>`, then restore
-    any changed ruleset from the saved JSON.
+- [ ] `mq-after` Turn on Nupp's queue and build queue jumps (**PARALLEL**)
+  - [ ] `mq-nupp-on` Turn on the merge queue for Nupp's `core-dev` [MQ10.3, MQ10.4] (§D8)
+    - The saved ruleset JSON exists outside Git before the change, and the
+      PR body names its path.
+    - `GET repos/nupp-lang/nupp/rules/branches/core-dev` lists a
+      `merge_queue` rule with Nupp's method and `ALLGREEN`, and a required
+      check for each of Nupp's `checks`.
+    - The next Nupp task PR lands through the queue with no branch update,
+      and the PR body links it.
+    - The PR body gives the undo:
+      `gh api -X DELETE repos/nupp-lang/nupp/rulesets/<id>`, then restore
+      any changed ruleset from the saved JSON.
+  - [ ] `mq-jump` Prove and build queue jumps
+    - [ ] `mq-jump-proof` Prove queue jumps live on a throwaway repository [MQ17.1, MQ17.2] (§D10, §D11, §D12)
+      - `scripts/merge-queue-proof.ts --jump` sets up a throwaway public
+        repository in `nupp-lang` as MQ9.1 says, queues at least three PRs,
+        runs each step in MQ17.1, and archives the repository at the end, also
+        after a failure. It never deletes a repository.
+      - The PR body lists each command, GitHub's answer and the scratch
+        `main` log, and answers each question in MQ17.1.
+      - Any answer that contradicts this spec changes the requirement and its
+        design section in the same PR.
+    - [ ] `mq-jump-build` Build queue jumps (**PARALLEL**)
+      - [ ] `mq-jump-land` Jump a PR to the front of the queue [MQ3.3, MQ6.3, MQ8.2, MQ11.1, MQ11.2, MQ11.3, MQ11.4, MQ12.1, MQ12.2, MQ12.3, MQ12.4, MQ13.1, MQ13.2, MQ13.3, MQ13.4, MQ14.1, MQ14.2, MQ14.3, MQ15.1, MQ15.2, MQ16.1, MQ16.2] (§D7, §D9, §D10, §D11, §D12)
+        - Each jump case in §D9 passes over a fake GitHub: a red base, enough
+          waiting tasks and a `(**CI-SPEED**)` task each give one jump with
+          its reason, and every limit case gives none.
+        - A queued PR gets one dequeue and one `enqueuePullRequest` with
+          `jump` and its head only after `viewerPermission` reads `ADMIN` or a
+          jump was accepted, and a failed enqueue gives one add back.
+        - A `viewerPermission` that reads null gives no jump.
+        - A refused jump gives one notice owned by the owner, an MQ3 add and
+          no later jump in that repository.
+        - An accepted jump gives one PR comment and one `actions` line with
+          the reason and counts.
+        - `queueJump` defaults to `auto` and `queueJumpUnblocks` to 3, and
+          `off` makes no jump and no permission read.
+        - `avoozl validate` refuses `(**CI-SPEED**)` on a group.
+      - [ ] `mq-jump-docs` Document queue jumps [MQ11.1, MQ11.4, MQ12.1, MQ14.2, MQ15.1, MQ16.1, MQ16.2] (§D10, §D12)
+        - `docs/github-workflow.md` gives each jump reason, the limits, the
+          fallback and its notice, the PR comment, and `queueJump` and
+          `queueJumpUnblocks` with their defaults.
+        - `docs/task-format.md` describes the `(**CI-SPEED**)` tag.
+- [ ] `mq-cap` Cap the entries in each merge queue
+  - [ ] `mq-cap-proof` Prove a held auto-merge and queue build counts live [MQ23.1, MQ23.2] (§D13, §D14, §D15)
+    - `scripts/merge-queue-proof.ts --cap` sets up a throwaway public
+      repository in `nupp-lang` as MQ23.1 says, runs each step, and
+      archives the repository at the end, also after a failure. It never
+      deletes a repository.
+    - The PR body lists each command, GitHub's answer and the scratch
+      `main` log, and answers each question in MQ23.1 with the seconds
+      and counts it measured. The last question runs with
+      `max_entries_to_build` 2 and a failing check on the first entry.
+    - Any answer that contradicts this spec changes the requirement and
+      its design section in the same PR.
+  - [ ] `mq-cap-build` Build the queue cap (**PARALLEL**)
+    - [ ] `mq-cap-code` Hold and measure
+      - [ ] `mq-cap-hold` Hold PRs out of a full queue [MQ8.2, MQ18.1, MQ18.2, MQ18.3, MQ18.4, MQ19.4, MQ20.1, MQ20.2, MQ20.3, MQ20.4, MQ20.5, MQ20.6, MQ21.1, MQ21.2, MQ21.3, MQ21.4, MQ22.1] (§D7, §D9, §D14, §D16, §D17)
+        - Each cap case in §D9 that names no sample passes over a fake
+          GitHub with its expected row and calls.
+        - A full queue gives `queue-full` rows naming the count, the cap,
+          its source and the place in line, no `merge-async` and no
+          `enqueuePullRequest`, and a second pass with the same count
+          writes nothing.
+        - On a gated base a held PR keeps auto-merge on and the gate posts
+          `pending` on its head; the first PR in order gets `success` once
+          the count falls below the cap.
+        - Two held PRs and one free slot let in `base-red`, then
+          `ci-speed`, then more waiting tasks, then the oldest; a full
+          queue still lets in one `base-red` PR.
+        - A lowered cap dequeues nothing, a review on a held PR goes to
+          its worker with no dequeue and keeps its place, and the next
+          ready task gets its assignment while the queue is full.
+        - `queueCap` `off` and a base with no `merge_queue` rule hold
+          nothing; `landing: human` at a full queue shows `queue-full`
+          owned by the owner and makes no call; `queueCap` 2 caps at 2;
+          `auto` with no samples caps at `max_entries_to_build`.
+        - A `queue-full` row shows `In review` on the project board.
+      - [ ] `mq-cap-measure` Measure the cap from slow queue builds [MQ8.2, MQ19.1, MQ19.2, MQ19.3, MQ19.4, MQ19.5] (§D7, §D9, §D15)
+        - A diagnosed `merge-queue` row with `minutes` records one sample
+          with its time, queued commit, building entries, runner wait and
+          execution; a second diagnosis of that commit leaves it, and
+          the state keeps the newest 10 per base.
+        - Three samples with 2 building entries and runner wait equal to
+          execution give an `auto` cap of 1, and three with runner wait
+          under a tenth at cap 1 and limit 5 give 2.
+        - Two samples from the last 24 hours, or older samples only, give
+          `max_entries_to_build` when no other epic state measured a cap,
+          and the lowest measured cap when one did; the cap never falls
+          below `min_entries_to_merge` unless that exceeds
+          `max_entries_to_build`.
+        - The fake GitHub's call log shows no read beyond the existing
+          diagnosis reads.
+    - [ ] `mq-cap-docs` Document the queue cap [MQ18.1, MQ19.3, MQ19.4, MQ20.1, MQ20.4, MQ21.2, MQ22.2] (§D14, §D15, §D16, §D17)
+      - `docs/github-workflow.md` gives `queueCap` with its values and
+        default, how the `auto` cap is measured and its fallback, the
+        `queue-full` row, the order, and that a base with no queue has no
+        cap.
+      - `skill/avoozl-epic/SKILL.md` says a `queue-full` row needs no
+        action and workers keep building, testing locally, answering
+        reviews and claiming the next task while their PRs wait.

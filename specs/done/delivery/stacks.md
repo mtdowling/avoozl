@@ -398,14 +398,14 @@ host and a compiled plan, as the existing epic tests do.
 
 ## Tasks
 
-- [ ] `st-proof` Prove stacks live on a scratch repository [SK9.1] (§D4, §D5)
+- [x] `st-proof` Prove stacks live on a scratch repository [SK9.1] (§D4, §D5)
   - `scripts/stack-proof.ts` runs the SK9.1 check on a scratch repository
     named by a flag, with `gh stack` installed by the script's own
     instructions.
   - The PR body lists each command, GitHub's answer and the scratch
     repository's `main` log, and answers each question in SK9.1.
-- [ ] `st-work` Replace early start with stacks (**PARALLEL**)
-  - [ ] `st-docs` Document stacks [SK1.1, SK1.3, SK2.1, SK2.2, SK3.3, SK4.2, SK4.3, SK5.1, SK6.1, SK10.3] (§D1, §D2, §D3, §D4)
+- [x] `st-work` Replace early start with stacks (**PARALLEL**)
+  - [x] `st-docs` Document stacks [SK1.1, SK1.3, SK2.1, SK2.2, SK3.3, SK4.2, SK4.3, SK5.1, SK6.1, SK10.3] (§D1, §D2, §D3, §D4)
     - `docs/github-workflow.md` describes when a task stacks, the stacked
       PR, the stack rebase with `gh stack`, the stack merge, the review a
       rebased head needs again, and the hold, and has no early-start
@@ -413,8 +413,8 @@ host and a compiled plan, as the existing epic tests do.
     - `docs/external-runner.md` and the driver skill list the
       assignment's `stack` field, the PR base, the `gh stack` install
       step, and a conflict round's rebase push.
-  - [ ] `st-code` Build stacks in the pass
-    - [ ] `st-remove` Remove early start [SK10.1, SK10.2, SK10.3, SK10.4] (§D7, §D8)
+  - [x] `st-code` Build stacks in the pass
+    - [x] `st-remove` Remove early start [SK10.1, SK10.2, SK10.3, SK10.4] (§D7, §D8)
       - A policy with `earlyStart` or `earlyClaims` fails to load, and
         `git grep -n -E "earlyStart|earlyClaims|ES[0-9]"` in `src`, `test`,
         `docs` and `skill` finds nothing.
@@ -423,7 +423,7 @@ host and a compiled plan, as the existing epic tests do.
         early-start spec is gone.
       - On a fixture with the landed early-start state, a pass reopens no
         task and `avoozl status --list` doesn't list `early-start`.
-    - [ ] `st-stack` Claim and link stacked tasks [SK1.1, SK1.2, SK1.3, SK2.1, SK2.2, SK2.3, SK2.4, SK2.5, SK2.6, SK2.7, SK3.1, SK3.2, SK3.3, SK3.4, SK3.5, SK3.6, SK8.1, SK8.2] (§D1, §D2, §D3, §D5, §D6, §D8)
+    - [x] `st-stack` Claim and link stacked tasks [SK1.1, SK1.2, SK1.3, SK2.1, SK2.2, SK2.3, SK2.4, SK2.5, SK2.6, SK2.7, SK3.1, SK3.2, SK3.3, SK3.4, SK3.5, SK3.6, SK8.1, SK8.2] (§D1, §D2, §D3, §D5, §D6, §D8)
       - With one prerequisite PR open and ready, the dependent is claimed
         at its head on a writing pass and shows as stacking on a
         read-only pass. Its assignment carries `stack`.
@@ -437,8 +437,8 @@ host and a compiled plan, as the existing epic tests do.
         `stacked`, and gate `success` once its own checks pass and its
         head holds the head below. A head that doesn't hold it gets no
         `success`, even where the base requires up-to-date branches.
-    - [ ] `st-after` Follow and land the stack (**PARALLEL**)
-      - [ ] `st-rebase` Rebase a stack when the PR below or the base moves [SK4.1, SK4.2, SK4.3, SK4.4, SK4.5, SK4.6, SK4.7, SK4.8, SK4.9] (§D4, §D8)
+    - [x] `st-after` Follow and land the stack (**PARALLEL**)
+      - [x] `st-rebase` Rebase a stack when the PR below or the base moves [SK4.1, SK4.2, SK4.3, SK4.4, SK4.5, SK4.6, SK4.7, SK4.8, SK4.9] (§D4, §D8)
         - A new green head below, or a base past the bottom, gives one
           `gh stack rebase --no-trunk` in a private clone that fetched
           only the read heads, and no `gh stack push`. The pass's one
@@ -458,7 +458,7 @@ host and a compiled plan, as the existing epic tests do.
           rebased task names its new head.
         - No pass calls `update-branch` on a stacked PR or offers one to
           BU1, BU6 or BU8.
-      - [ ] `st-land` Land a stack with the stack merge [SK5.1, SK5.2, SK5.3, SK5.4, SK5.5, SK5.6, SK5.7] (§D5, §D6, §D8)
+      - [x] `st-land` Land a stack with the stack merge [SK5.1, SK5.2, SK5.3, SK5.4, SK5.5, SK5.6, SK5.7] (§D5, §D6, §D8)
         - With the gate required and the bottom and middle `landing`, one
           `merge-async` names the middle PR with its tested head as `sha`,
           `squash` and `direct_merge`, and the next pass reads its result
@@ -468,7 +468,7 @@ host and a compiled plan, as the existing epic tests do.
           the row.
         - No pass merges a stacked PR with `PUT .../merge`, sets
           `bypass_rules`, or turns on auto-merge for any PR in a stack.
-      - [ ] `st-hold` Keep working through a fallback mid-stack [SK6.1, SK6.2, SK6.3, SK6.4, SK6.5, SK7.1, SK7.2, SK7.3, SK7.4, SK7.5, SK7.6, SK7.7] (§D2, §D8)
+      - [x] `st-hold` Keep working through a fallback mid-stack [SK6.1, SK6.2, SK6.3, SK6.4, SK6.5, SK7.1, SK7.2, SK7.3, SK7.4, SK7.5, SK7.6, SK7.7] (§D2, §D8)
         - A review requesting changes on the PR below neither holds nor
           stops the task above, and the PR below still lands.
         - A PR below that closes unmerged holds the tasks above with one

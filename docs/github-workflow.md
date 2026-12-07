@@ -39,7 +39,9 @@ defaults to `merge`. Choose one the repository's merge settings allow.
 the review rounds a task gets, both described in
 [Review with lenses](#review-with-lenses). `prompts` adds tracker text
 to a worker's entry for each work event, described in
-[Add prompt hooks](#add-prompt-hooks).
+[Add prompt hooks](#add-prompt-hooks). `queueJump`, default `auto`, and
+`queueJumpUnblocks`, default 3, set when a PR may
+[jump a merge queue](#jump-a-pr-to-the-front-of-the-queue).
 Use `reviewers` for eligible logins and `reviewRoles` to require an approval
 from each named group. `tasks` overrides `checks`, `reviews`, `reviewers`,
 `reviewRoles`, `landing`, `reviewRounds` and `prompts` by task ID. A
@@ -1040,8 +1042,10 @@ it in one of two ways.
   in the queue, not that it landed. `failed` puts GitHub's message on the
   row, for example `Required status check "test" is failing.`
 
-A pass never asks to jump the queue and makes at most one queue request
-for each head. With `landing: human`, no pass adds a PR. A person's
+A pass makes at most one queue request for each head, and a PR with a
+reason to jump enters as
+[Jump a PR to the front of the queue](#jump-a-pr-to-the-front-of-the-queue)
+describes. With `landing: human`, no pass adds a PR. A person's
 **Merge when ready** adds it.
 
 While a PR is in the queue, its row is `merge-queue`, naming its position
@@ -1064,6 +1068,119 @@ The gate carries the head's lenses and reviews to the queued commit.
 
 A stacked PR enters the queue with every PR below it, in order, and
 GitHub removes every PR above one it removes.
+
+### Jump a PR to the front of the queue
+
+A pass can ask GitHub to put a PR at the front of its base's queue. GitHub
+then rebuilds every group the PR moves ahead of, so a pass jumps only for
+a reason it can show.
+
+```text
+main is red on test; queue holds #50 (building) and #51 (not built)
+  PR #52 passes test on its head, which holds main's head
+  -> the pass enqueues #52 with jump -> #52 is first, #50 rebuilds on it
+  -> #52 gets one comment: base-red, test failed on main's head, 2 behind
+```
+
+A PR may jump when its row would be `landing` or `merge-queue`, its
+destination's `queueJump` is `auto`, and one of these reasons holds.
+
+| Reason | When | Why it pays |
+| --- | --- | --- |
+| `base-red` | A required check of the destination failed on the base head, and the PR's head passed it and either holds the base head or changes a file under `.github/workflows/` | Every group holds the failure, so its runs fail anyway |
+| `unblocks` | At least `queueJumpUnblocks` tasks that haven't landed wait on the PR's task, directly or through other tasks | The waiting tasks outnumber the groups that rebuild |
+| `ci-speed` | The PR's task title ends with [`(**CI-SPEED**)`](task-format.md#tasks-and-order) | Each rebuilt group runs with the faster CI |
+
+A PR changing a workflow file covers a failure in CI itself, such as a
+runner label or a missing tool. The waits behind `unblocks` come from the
+plan's order, the same ones the ready rule reads. Only the tag gives
+`ci-speed`. No pass judges a PR's effect on build time from its diff, its
+files or past runs.
+
+These limits keep jumps rare.
+
+- A pass jumps only when at least one queue entry would end up behind the
+  PR. For `unblocks`, the waiting tasks must also outnumber the entries
+  ahead of the PR that GitHub has started to build, the ones with a
+  `headCommit`. An entry GitHub hasn't built costs nothing to pass.
+- A queue base has at most one jump in flight. From a jump's request until
+  its PR merges or leaves the queue, no pass jumps another PR into that
+  queue, so two jumps never rebuild each other's groups.
+- When several PRs into one base could jump in a pass, the pass picks
+  `base-red` first, then `ci-speed`, then `unblocks` with the most waiting
+  tasks, then the lowest PR number.
+- A pass jumps a PR only after its required checks, and `avoozl/gate`
+  where the base requires it, pass on its head.
+- A pass makes at most one jump per PR head, whether GitHub accepted it or
+  not, and records it on the attempt.
+
+A PR not in the queue jumps with the GraphQL `enqueuePullRequest`
+mutation, `jump` set to `true` and `expectedHeadOid` set to the head the
+pass checked. It takes the place of the add above, and a PR with a reason
+to jump gets no auto-merge. GitHub refuses `jump` for a PR already in the
+queue, so a queued PR behind position 1 gets `dequeuePullRequest` and then
+that `enqueuePullRequest` in the same pass. When the enqueue fails after
+the dequeue, the pass adds the PR back once with no `jump` and shows both
+of GitHub's answers on the row. A jump's dequeue isn't a removal for
+[Take a PR out of the queue](#take-a-pr-out-of-the-queue), and the
+re-added entry gets the gate like any entry.
+
+GitHub lets only a login with the **Jump to the front of the queue**
+permission jump. The Admin role holds it, and a custom repository role can
+add it. Before any jump, a pass reads the repository's `viewerPermission`,
+at most once per repository per pass.
+
+- When it reads null, as it does for a workflow's `GITHUB_TOKEN`, the pass
+  doesn't jump. That token's jump would start no `merge_group` run and
+  hold every entry behind it.
+- A queued PR jumps only when `viewerPermission` reads `ADMIN` or GitHub
+  accepted an earlier jump from that login in that repository, since a
+  refusal after the dequeue costs the PR its place.
+- A PR not in the queue may jump on any role, and GitHub's answer settles
+  what the login may do.
+
+When GitHub refuses a jump because the login lacks the permission, the
+pass adds the PR as [Add a PR to the queue](#add-a-pr-to-the-queue)
+describes and records the refusal for that login and repository. It shows
+one notice, owned by the owner, that names the login, the repository, the
+missing permission and `queueJump` `off`. No pass tries a jump in that
+repository again until its login changes or `viewerPermission` reads
+`ADMIN`, so the PR lands as if jumps were off.
+
+Each jump GitHub accepts gets one PR comment from the bot. It names the
+reason and its counts, and for each reason the entries the PR moved ahead
+of and those GitHub had started to build.
+
+| Reason | The comment also names |
+| --- | --- |
+| `base-red` | The failing check, the base head and the other landing-ready PRs into the base |
+| `unblocks` | The waiting tasks |
+| `ci-speed` | The tag |
+
+The pass's `actions` hold the same reason and counts, and the row's next
+step names the jump while the PR is in the queue.
+
+Set jumps on each destination. `queueJump` is `auto` or `off` and defaults
+to `auto`. With `off`, no pass jumps a PR into that destination or reads
+its `viewerPermission`. Set `off` when people order the queue by hand.
+`queueJumpUnblocks` is a positive integer and defaults to 3, so a task
+with one or two waiting tasks doesn't jump for `unblocks`.
+
+```json
+{
+  "repositories": {
+    "sdk": {
+      "repository": "example/widget-sdk",
+      "base": "main",
+      "checks": [
+        "test"
+      ],
+      "queueJump": "auto",
+      "queueJumpUnblocks": 5
+    }
+  }
+}
+```
 
 ### Take a PR out of the queue
 
@@ -1787,6 +1904,46 @@ task PR. Each check names its head and its `runs` give the check URLs and
 start and finish times when available. Verified merges retain those entries
 in `rows[].artifact.checks`. A status context has no timed run. Older
 receipts can omit `runs`. Use the PR or worker logs for step-level evidence.
+
+When a `checks` row raises a stall notice, or a PR has waited in the merge
+queue for 30 minutes plus one sweep, the pass reads where each unfinished
+required check spent its time. A `checks` row reads the PR head. A
+`merge-queue` row reads the commit GitHub built for the queue entry.
+
+```sh
+avoozl status union-mapping --json | jq '.rows[] | {task, delay}'
+```
+
+Each `delay` entry names the check, the commit and the branch or queue ref
+the measured run built. It includes the run's queue entry time and attempt
+count. Each `path` job records its creation, runner start, completion and
+runner labels. The path walks back from the required verdict through the
+job that finished last before each job was created. A queued job's start
+time comes from its status, because GitHub can report a placeholder start.
+`minutes` splits the elapsed time into runner wait, execution, scheduling
+gaps and unknown time. These parts add up to `elapsed`, so no wait counts
+twice. Jobs off the path don't count.
+
+| `kind` | Evidence | Advice |
+| --- | --- | --- |
+| `runner-wait` | Path jobs waited longest for runners | Build fewer speculative merge candidates or cancel jobs for dead queue refs |
+| `execution` | Path jobs spent longest running | Inspect the build or test steps of the slowest job |
+| `rebuilt` | The workflow built the same commit on an earlier ref | Cancel jobs for replaced queue refs |
+| `unknown` | Time before the first path job can't be tied to a job | Inspect the run |
+| `missing` | No check run reports yet | Check the workflow's triggers |
+| `external` | The check isn't a GitHub Actions job | Inspect the check's own page |
+| `unavailable` | GitHub refused the read | Inspect the PR's checks |
+
+A `rebuilt` entry counts time only from the current run and lists the
+earlier runs in `superseded`. `baselineMinutes` gives the check's median
+run time on the epic's verified landings. Each entry's `evidence` links to
+the job or run behind its advice. The advice changes nothing a pass does.
+
+A diagnosed commit costs two REST reads, its check runs and its workflow
+runs, plus one jobs read for each workflow run behind a slow check. GraphQL
+has no job creation times, runner labels or attempts. A `merge-queue` row
+adds one GraphQL queue read for each base. Each read happens once a pass,
+and unchanged reads answer from the ETag cache. Gate runs don't diagnose.
 
 The driver compares equivalent runs before quoting savings. A team's yes
 delegates the proposed fix. When the change needs new scope, the driver

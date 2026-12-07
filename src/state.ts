@@ -133,6 +133,16 @@ export interface Attempt {
   published?: { number: number; repo: string; branch: string; head: string };
   /** SK3.4: the stacked PR a pass linked into the stack, once per PR. */
   linked?: { number: number; at: string };
+  /** SK6.3: the generation of the claim below when this attempt stacked on it. */
+  under?: number;
+  /** SK7.7: the head a pass last asked dismissed reviewers to review again. */
+  rerequested?: string;
+  /** SK6.5: the new base a PR moved onto after a hold, until its rebase. */
+  moved?: string;
+  /** SK7.4, SK7.7: the PR head a pass last read in a stack, and the start it was built on. */
+  seen?: { head: string; start: string };
+  /** SK7.4, SK7.7: the head before `seen`, and the start it was built on. */
+  prior?: { head: string; start: string };
   /** SK4.1: the set of stack heads and base head a pass last rebased. */
   rebase?: string;
   /**
@@ -200,6 +210,23 @@ export interface Attempt {
     dequeued?: string;
     removed?: { reason: string; at: string };
   };
+  /**
+   * MQ12.4, MQ13: the head a pass jumped to the front of the merge queue,
+   * when, its reason, and GitHub's answer: `pending` until it answers, then
+   * `accepted`, `refused` for a login without the permission, or `failed`.
+   * `dequeued` is when a queued PR left the queue for the jump, `detail` is
+   * GitHub's refusal, and `back` its answer to the add back: `added`, or
+   * its refusal.
+   */
+  jump?: {
+    head: string;
+    at: string;
+    reason: string;
+    state: string;
+    dequeued?: string;
+    detail?: string;
+    back?: string;
+  };
   /** GP7.4: the head whose gate first disagreed, when, and when it was rerun. */
   gate?: { head: string; at: string; sent?: string };
   merged?: Evidence;
@@ -234,7 +261,16 @@ export interface TaskState {
   /** CS7: the `stop` comment holding this task, and when its worker was told. */
   stopped?: { comment: number; url: string; at: string; sent?: string };
   /** IF1.3, IF4.3: the waiting tasks holding this claimed task, since when, when its worker was told, and when its claim gave way. */
-  held?: { tasks: string[]; at: string; sent?: string; ended?: string };
+  held?: {
+    tasks: string[];
+    at: string;
+    sent?: string;
+    ended?: string;
+    /** SK6.5: a held stacked task's PR and the base it had, for the base change after the hold. */
+    pull?: { number: number; base: string };
+    /** SK6.4: the stack a pass unstacked for this hold. */
+    unstack?: number;
+  };
   /** IS5.6: when a pass told the worker of a claim with pushed work that its task text changed, and when that claim gave way. */
   revised?: { sent?: string; ended?: string };
   /** IS5.6: the newest `revised` release. Lens statuses posted before it judged older task text, whatever claim follows. */
@@ -316,6 +352,14 @@ export interface Journal {
   epicBoardUnset?: boolean;
   /** PJ1.5: in a private tracker, whether each board URL read as public. */
   boardChecks?: Record<string, boolean>;
+  /**
+   * MQ14.1-MQ14.3: by lowercase repository, the login that last jumped a PR
+   * there, and when GitHub accepted or refused that login's jump.
+   */
+  jumps?: Record<
+    string,
+    { login: string; accepted?: string; refused?: string }
+  >;
   /** PJ4.6, PJ5.2: each board's rest after an error and missing fields. */
   boards?: Record<string, BoardRecord>;
 }

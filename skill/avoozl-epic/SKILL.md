@@ -314,6 +314,10 @@ including event wakes and status retries. Resume with the same cursors.
 - Inspect the affected PR, head, check run or bound worker. For a PR
   cycling between CI and base updates, compare the heads and the job
   timestamps. Distinguish time queued from time spent executing. For a
+  slow check, read the row's `delay` first: its `kind`, `minutes` and
+  `evidence` tell runner contention from a slow build or test step, and
+  `rebuilt` names runs left on replaced queue refs. Open its evidence
+  links before you propose a change; the advice is a lead. For a
   performance alert, compare `waitWindows.recent` with `previous`, read
   their sample counts, and inspect the PR behind `longestWait`. A long
   wait is a lead. Confirm the cause before acting.

@@ -7,8 +7,10 @@ import {
   ours,
   plan,
   queueRef,
+  rebuilt,
   rules,
   scrub,
+  tokenPosition,
 } from "../scripts/merge-queue-proof.ts";
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
@@ -62,6 +64,47 @@ test("a dry run names the repository, the queue rule and the undo", () => {
     rules(false).rules[1].parameters.strict_required_status_checks_policy,
     false,
   );
+});
+
+test("a jump dry run holds the queue and adds the token workflow", () => {
+  const text = plan("mq-x", true);
+  assert.match(text, /"check_response_timeout_minutes":60/);
+  assert.match(text, /first, second, third, jump, wrong, token/);
+  assert.match(text, /name: Jump\non:\n {2}workflow_dispatch:/);
+  assert.match(text, /PATCH repos\/nupp-lang\/mq-x \{"archived":true\}/);
+  // The inputs reach the shell through env only, never inline.
+  const run = text.slice(text.indexOf("run: |"));
+  assert.doesNotMatch(run.slice(0, run.indexOf("```")), /\$\{\{/);
+  assert.match(text, /PR: \$\{\{ inputs\.pr \}\}/);
+  const plain = plan("mq-x");
+  assert.doesNotMatch(plain, /name: Jump/);
+  assert.match(plain, /"check_response_timeout_minutes":10/);
+  assert.equal(
+    rules(false, 60).rules[0].parameters.check_response_timeout_minutes,
+    60,
+  );
+});
+
+test("the Jump workflow's comment gives the position its jump answered", () => {
+  const body = `viewerPermission: {"data":{"repository":{"viewerPermission":null}}}
+jump: {"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":15,"jump":true}}}}`;
+  assert.equal(tokenPosition(body), 15);
+  assert.equal(tokenPosition('jump: {"errors":[{"message":"no"}]}'), 0);
+});
+
+test("a rebuilt entry is one whose queued commit changed", () => {
+  const e = (number: number, oid?: string) => ({
+    pullRequest: { number },
+    headCommit: oid ? { oid } : null,
+  });
+  assert.deepEqual(
+    rebuilt(
+      [e(1, "a"), e(2, "b"), e(3)],
+      [e(4, "d"), e(1, "a2"), e(2, "b"), e(3, "c")],
+    ),
+    [1, 3],
+  );
+  assert.deepEqual(rebuilt([e(1, "a")], [e(2, "b")]), []);
 });
 
 test("a rerun reuses only a public repository this script made", () => {

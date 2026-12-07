@@ -109,6 +109,11 @@ const REMOVAL = lastEvent(
   "RemovedFromMergeQueueEvent",
   "createdAt reason",
 );
+const FORCE_PUSH = lastEvent(
+  "HEAD_REF_FORCE_PUSHED_EVENT",
+  "HeadRefForcePushedEvent",
+  "beforeCommit { oid } afterCommit { oid }",
+);
 interface Review {
   user: { login: string };
   state: string;
@@ -138,6 +143,42 @@ export interface CheckEvidence {
     completedAt: string | null;
   }[];
 }
+/** A check run on a commit, as a slow check's diagnosis reads it. */
+export interface CheckRunRead {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  details_url: string | null;
+  html_url: string;
+  app?: { slug: string } | null;
+}
+/** A workflow run's latest attempt on a commit. */
+export interface WorkflowRunRead {
+  id: number;
+  name: string;
+  head_branch: string;
+  head_sha: string;
+  event: string;
+  status: string;
+  run_attempt: number;
+  created_at: string;
+  run_started_at?: string;
+  html_url: string;
+}
+/** A job of a workflow run's latest attempt. */
+export interface JobRead {
+  id: number;
+  name: string;
+  status: string;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  labels: string[];
+  html_url: string;
+}
 /** MQ1.3: the `merge_queue` rule's parameters Avoozl checks. */
 export interface QueueRule {
   merge_method: string;
@@ -164,6 +205,10 @@ const MERGE_QUEUE = `query($owner: String!, $name: String!, $branch: String!) {
 export interface QueueEntry {
   position: number;
   state: string;
+  /** MQ12.1: the entry jumped the queue. Only the base's entries read holds it. */
+  jump?: boolean;
+  /** MQ11.3: GitHub started to build the entry's queued commit. */
+  built?: boolean;
 }
 /** MQ3.4: GitHub's answer to a `merge-async` request. */
 export interface MergeAsync {
@@ -215,6 +260,8 @@ export interface PullFact {
   /** IS5.6: when each required lens's latest status was posted. */
   lensAt?: Record<string, string>;
   reviewed: boolean;
+  /** SK7.7: each reviewer whose latest review approved, or was dismissed, on another head. */
+  stale?: { login: string; head: string }[];
   reviewers: string[];
   author?: string;
   /** IS6.7: the PR body, read for closing keywords. */
@@ -814,6 +861,29 @@ export class GitHub extends GitHubApi {
       `repos/${repo}/compare/${encodeURIComponent(base)}...${head}`,
     ).merge_base_commit.sha;
   }
+  // A slow check's diagnosis reads these REST lists, because GraphQL has no
+  // job creation time, runner labels or run attempt.
+  /** The latest check runs on `sha`. */
+  commitCheckRuns(repo: string, sha: string) {
+    return this.list<CheckRunRead>(
+      `repos/${repo}/commits/${sha}/check-runs?filter=latest`,
+      "check_runs",
+    );
+  }
+  /** Every workflow run on `sha`, on any branch or queue ref. */
+  workflowRuns(repo: string, sha: string) {
+    return this.list<WorkflowRunRead>(
+      `repos/${repo}/actions/runs?head_sha=${sha}`,
+      "workflow_runs",
+    );
+  }
+  /** The jobs of run `id`'s latest attempt. */
+  runJobs(repo: string, id: number) {
+    return this.list<JobRead>(
+      `repos/${repo}/actions/runs/${id}/jobs?filter=latest`,
+      "jobs",
+    );
+  }
   /** Required check results on one commit; any finished after `before` count as missing. */
   checks(d: Destination, head: string, link: string, before: string | null) {
     const path = `repos/${d.repository}`,
@@ -927,6 +997,19 @@ export class GitHub extends GitHubApi {
       number,
     );
     return e?.createdAt ? { reason: e.reason ?? "", at: e.createdAt } : null;
+  }
+  /**
+   * SK7.4, SK7.7: the heads before and after PR `number`'s newest force
+   * push, which only a stack rebase or its conflict round makes.
+   */
+  forcePushed(repo: string, number: number) {
+    const e = this.lastEvent<{
+      beforeCommit?: { oid: string } | null;
+      afterCommit?: { oid: string } | null;
+    }>(FORCE_PUSH, repo, number);
+    return e?.beforeCommit && e.afterCommit
+      ? { before: e.beforeCommit.oid, after: e.afterCommit.oid }
+      : null;
   }
   private lastEvent<T>(query: string, repo: string, number: number) {
     const [owner, name] = repo.split("/");
@@ -1136,6 +1219,11 @@ export class GitHub extends GitHubApi {
         Object.values(d.reviewRoles).every((names) =>
           eligible.some((r) => names.includes(r.user.login.toLowerCase())),
         ),
+      stale: [...latest.values()].flatMap((r) =>
+        ["APPROVED", "DISMISSED"].includes(r.state) && r.commit_id !== head
+          ? [{ login: r.user.login, head: r.commit_id }]
+          : [],
+      ),
       sources,
       changes: requests.length > 0,
       reviewers: p.requested_reviewers.map((r) => r.login),
@@ -1162,8 +1250,18 @@ export class GitHub extends GitHubApi {
    * locally if a conflict ever touches more.
    */
   conflictPaths(repo: string, base: string, head: string) {
-    const changed = (from: string, to: string) =>
-      new Set(
+    const theirs = new Set(this.changedPaths(repo, head, base));
+    return this.changedPaths(repo, base, head)
+      .filter((p) => theirs.has(p))
+      .sort();
+  }
+  /**
+   * The paths `to` changed since its merge base with `from`, with each
+   * rename's old path, from one compare read.
+   */
+  changedPaths(repo: string, from: string, to: string) {
+    return [
+      ...new Set(
         (
           this.api<{
             files?: { filename: string; previous_filename?: string }[];
@@ -1172,9 +1270,8 @@ export class GitHub extends GitHubApi {
           f.filename,
           ...(f.previous_filename ? [f.previous_filename] : []),
         ]),
-      );
-    const theirs = changed(head, base);
-    return [...changed(base, head)].filter((p) => theirs.has(p)).sort();
+      ),
+    ];
   }
   /**
    * BU3.2: whether `login` commented on PR `number` after pushing work on
@@ -1333,6 +1430,7 @@ export class GitHub extends GitHubApi {
               entries: {
                 nodes: (QueueEntry & {
                   pullRequest: { number: number } | null;
+                  headCommit?: { oid: string } | null;
                 })[];
               };
             } | null;
@@ -1340,12 +1438,24 @@ export class GitHub extends GitHubApi {
         };
       }>("graphql", "POST", {
         query:
-          "query($owner: String!, $name: String!, $base: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $base) { entries(first: 100) { nodes { position state pullRequest { number } } } } } }",
+          "query($owner: String!, $name: String!, $base: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $base) { entries(first: 100) { nodes { position state jump headCommit { oid } pullRequest { number } } } } } }",
         variables: { owner, name, base },
       }).data.repository?.mergeQueue?.entries.nodes ?? [];
     return new Map(
-      nodes.flatMap(({ pullRequest, position, state }) =>
-        pullRequest ? [[pullRequest.number, { position, state }]] : [],
+      nodes.flatMap(({ pullRequest, position, state, jump, headCommit }) =>
+        pullRequest
+          ? [
+              [
+                pullRequest.number,
+                {
+                  position,
+                  state,
+                  ...(jump ? { jump } : {}),
+                  ...(headCommit ? { built: true } : {}),
+                },
+              ],
+            ]
+          : [],
       ),
     );
   }
@@ -1424,39 +1534,56 @@ export class GitHub extends GitHubApi {
    */
   lensHistory(d: Destination, pull: number, lens: string, head: string) {
     const path = `repos/${d.repository}`,
-      context = lensCheck(lens),
-      source = d.checkSources?.[context],
       previous: LensVerdict[] = [],
       commits = this.list<{ sha: string }>(`${path}/pulls/${pull}/commits`)
         .map((c) => c.sha)
         .reverse();
     for (const sha of commits.slice(commits.indexOf(head) + 1)) {
       if (previous.length === 5) break;
-      const s = this.list<{
-        context: string;
-        state: string;
-        created_at: string;
-        target_url?: string | null;
-        description?: string | null;
-        creator?: { login: string } | null;
-      }>(`${path}/commits/${sha}/statuses`).find(
-        (s) =>
-          s.context === context &&
-          (!source ||
-            ("creator" in source &&
-              s.creator?.login.toLowerCase() === source.creator)),
-      );
-      const carried = carriedFrom(s?.description);
-      if ((s?.state === "success" || s?.state === "failure") && s.target_url)
-        previous.push({
-          head: sha,
-          state: s.state,
-          reviewUrl: s.target_url,
-          at: s.created_at,
-          ...(carried ? { carried } : {}),
-        });
+      const v = this.lensVerdict(d, lens, sha);
+      if (v) previous.push(v);
     }
     return previous;
+  }
+  /** LH1.1: lens `lens`'s newest verdict on commit `sha`, if it has one. */
+  lensVerdict(
+    d: Destination,
+    lens: string,
+    sha: string,
+  ): LensVerdict | undefined {
+    const context = lensCheck(lens),
+      source = d.checkSources?.[context];
+    const s = this.list<{
+      context: string;
+      state: string;
+      created_at: string;
+      target_url?: string | null;
+      description?: string | null;
+      creator?: { login: string } | null;
+    }>(`repos/${d.repository}/commits/${sha}/statuses`).find(
+      (s) =>
+        s.context === context &&
+        (!source ||
+          ("creator" in source &&
+            s.creator?.login.toLowerCase() === source.creator)),
+    );
+    const carried = carriedFrom(s?.description);
+    if ((s?.state === "success" || s?.state === "failure") && s.target_url)
+      return {
+        head: sha,
+        state: s.state,
+        reviewUrl: s.target_url,
+        at: s.created_at,
+        ...(carried ? { carried } : {}),
+      };
+  }
+  /**
+   * SK7.4: whether head `to[1]` against base `to[0]` holds the change head
+   * `from[1]` held against base `from[0]`, with no ancestry or merge
+   * condition.
+   */
+  sameDiff(repo: string, from: [string, string], to: [string, string]) {
+    return this.change(repo, ...from).same(this.change(repo, ...to));
   }
   /**
    * BU10.2: whether `to` holds exactly the change `from` held, measured
@@ -1551,7 +1678,7 @@ export class GitHub extends GitHubApi {
       ref,
     });
   }
-  private mutate(query: string, variables: Record<string, string>) {
+  private mutate(query: string, variables: Record<string, string | boolean>) {
     try {
       this.api("graphql", "POST", { query, variables });
     } catch (e) {
@@ -1587,6 +1714,32 @@ export class GitHub extends GitHubApi {
     this.mutate(
       "mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }",
       { id },
+    );
+  }
+  /**
+   * MQ14.1: the login's base role on the repository, such as `ADMIN` or
+   * `WRITE`, or null, as a workflow's `GITHUB_TOKEN` reads it.
+   */
+  viewerPermission(repo: string) {
+    const [owner, name] = repo.split("/");
+    return (
+      this.api<{
+        data: { repository: { viewerPermission: string | null } | null };
+      }>("graphql", "POST", {
+        query:
+          "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { viewerPermission } }",
+        variables: { owner, name },
+      }).data.repository?.viewerPermission ?? null
+    );
+  }
+  /**
+   * MQ13: adds the PR at `head` to its base's merge queue, at the front
+   * with `jump`. GitHub's refusal throws a GitHubHttpError with its message.
+   */
+  queueAdd(id: string, head: string, jump: boolean) {
+    this.mutate(
+      "mutation($id: ID!, $head: GitObjectID!, $jump: Boolean!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head, jump: $jump }) { clientMutationId } }",
+      { id, head, jump },
     );
   }
 }

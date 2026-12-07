@@ -15,6 +15,7 @@ import { introduction, setup, setupText, type SetupReport } from "./setup.ts";
 import { Contention, Ledger } from "./state.ts";
 import { runPass, type Context, type Report } from "./pass.ts";
 import { heartbeat, performanceNotices } from "./health.ts";
+import { delayNotices } from "./delay.ts";
 import { externalWorker } from "./host.ts";
 import { specName } from "./spec/folders.ts";
 import { reportLens, reviewText } from "./review.ts";
@@ -594,6 +595,7 @@ function human(value: unknown) {
         : []),
       ...r.reviews.map(reviewText),
       ...performanceNotices(r.performance),
+      ...delayNotices(r.rows),
       ...r.assignments.map((a) => JSON.stringify(a, null, 2)),
       `Next wake: ${r.wake}`,
     ].join("\n");

@@ -5,6 +5,7 @@ import {
   rebaseBelowConflicts,
   stacksToRebase,
   type StackMember,
+  type StackPlan,
 } from "./stack-rebase.ts";
 import {
   queueMismatch,
@@ -55,12 +56,23 @@ import { hash, type Leaf, type Plan } from "./plan.ts";
 import {
   type Destination,
   type Policy,
+  defaultQueueJumpUnblocks,
   defaultReviewRounds,
   lensCheck,
   promptPaths,
   target,
   type PromptEvent,
 } from "./policy.ts";
+import {
+  firstJump,
+  jumpReason,
+  jumpText,
+  passed,
+  permissionRefusal,
+  waitingOn,
+  type Jump,
+} from "./queue-jump.ts";
+import { isCiSpeed } from "./spec/order.ts";
 import { type Approval } from "./source.ts";
 import {
   alarm,
@@ -78,6 +90,7 @@ import {
   type Evidence,
   type Journal,
   type LensReview,
+  type LensVerdict,
   type Ledger,
   type Phase,
   type Repair,
@@ -87,6 +100,7 @@ import {
   Contention,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { diagnoseRows, type Delay } from "./delay.ts";
 import { epicBoard, syncBoards } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
 import { StoredField } from "./stored.ts";
@@ -172,6 +186,8 @@ export interface Row {
   events?: TaskState["events"];
   dispatch?: string;
   acknowledged?: string;
+  /** Where a slow required check spent its time, advisory only. */
+  delay?: Delay[];
 }
 export interface Report {
   epic: string;
@@ -400,12 +416,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
     },
     // MQ3.6, §D7: each queue base's entries, read once a pass.
     entries = new Map<string, Map<number, QueueEntry>>(),
-    entryOf = (d: Pick<Destination, "repository" | "base">, n: number) => {
+    entriesOf = (d: Pick<Destination, "repository" | "base">) => {
       const key = `${d.repository}:${d.base}`.toLowerCase();
       if (!entries.has(key))
         entries.set(key, hub.queueEntries(d.repository, d.base));
-      return entries.get(key)!.get(n) ?? null;
+      return entries.get(key)!;
     },
+    entryOf = (d: Pick<Destination, "repository" | "base">, n: number) =>
+      entriesOf(d).get(n) ?? null,
     // MQ1.3: the setting a queue rule Avoozl can't land through differs on.
     refusedBy = (d: Destination) => {
       const q = queueOf(d);
@@ -725,9 +743,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
   const stacking = new Map<string, boolean>(),
     // §D3: the top PRs a task stacks on in this pass.
     tops = new Set<string>(),
+    // SK6.3: the tasks held in this pass, so the tasks above them hold too.
+    sinking = new Set<string>(),
     stackTool = c.stackTool ?? ghStack,
     // SK4.1: the open stacked PRs this pass read and controls.
-    stackMembers: StackMember[] = [];
+    stackMembers: StackMember[] = [],
+    // SK6.5: the one-PR stacks of PRs moved onto a new base after a hold.
+    moves: StackPlan[] = [];
   // SK5.1: each PR in a stack whose row is `landing` on this pass, by task,
   // with the heads from the bottom up to it. The stack merges after the loop.
   const stackReady = new Map<string, StackLanding>(),
@@ -780,6 +802,58 @@ function advance(c: Context, write: boolean, report: Report): Report {
       update: () => string;
       emit: (kind: string, next: string) => void;
     }[] = [];
+  // MQ11.1, §D7: each queue base's failing required checks on its head,
+  // read once a pass while a PR into it could jump.
+  const reds = new Map<string, string[]>(),
+    redOn = (d: Destination, head: string) => {
+      const key = `${d.repository}:${d.base}:${head}`.toLowerCase();
+      if (!reds.has(key))
+        reds.set(
+          key,
+          hub
+            .checks(
+              d,
+              head,
+              `https://github.com/${d.repository}/commit/${head}`,
+              null,
+            )
+            .failed.filter((n) => d.checks.includes(n)),
+        );
+      return reds.get(key)!;
+    };
+  // MQ14.1: each repository's viewerPermission, read at most once a pass.
+  const permissions = new Map<string, string | null>();
+  // MQ14.1-MQ14.3: whether this pass's login may jump a PR in `repo`; a
+  // queued PR needs ADMIN or an accepted jump, since a refusal costs it its
+  // place.
+  function mayJump(repo: string, queued: boolean) {
+    const key = repo.toLowerCase();
+    if (!permissions.has(key)) permissions.set(key, hub.viewerPermission(repo));
+    const role = permissions.get(key),
+      seen = state.jumps?.[key],
+      mine = seen && same(seen.login, c.login) ? seen : undefined;
+    if (role === null) return false;
+    if (role === "ADMIN") return true;
+    if (mine?.refused) return false;
+    return !queued || !!mine?.accepted;
+  }
+  // MQ11.1: the unlanded tasks that wait on each task.
+  const waiting = (id: string) =>
+    waitingOn(plan.tasks, id, (x) => !done.has(x) && !state.tasks[x]?.finished);
+  // MQ12.2: the PRs that could jump on this pass, by queue base, settled
+  // after every row is read. MQ15.1: the landing-ready PRs into each base.
+  const jumps = new Map<
+      string,
+      {
+        jump: Jump;
+        index: number;
+        before: number;
+        inFlight: () => boolean;
+        go: () => boolean;
+        skip: () => void;
+      }[]
+    >(),
+    ready = new Map<string, Set<number>>();
   for (const t of deliveryOrder) {
     const rec = (state.tasks[t.id] ??= {});
     state.tasks[t.id] = rec;
@@ -899,8 +973,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // SK2, §D2, §D3: the top PR an unclaimed task stacks on, from the rows
     // its unlanded prerequisites read on this pass. A read-only pass reads
     // the same rows and records, so it reaches the same answer (SK2.7).
-    function stackOn(dest: Destination) {
-      if (attempt || !waits.length) return;
+    // SK6.5: with `held`, the top a held stacked task's new claim stacks on.
+    function stackOn(dest: Destination, held = false) {
+      if ((attempt && !held) || !waits.length) return;
       const reads = waits.map((id) => ({ id, ...rowReads.get(id) }));
       // SK2.1: every unlanded prerequisite has an open PR in this repository.
       if (
@@ -932,6 +1007,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
           dest.repository,
         ) &&
         // SK2.4: a stack is one linear chain.
+        // shortcut: a released claim whose own PR still sits above the top
+        // waits until the top lands or a hold above unstacks it (SK6.4);
+        // read the task's own PR here if that wait ever matters.
         (!s || s.position === s.size) &&
         // SK2.5
         (s?.size ?? 1) < 3 &&
@@ -943,13 +1021,15 @@ function advance(c: Context, write: boolean, report: Report): Report {
         !t.authors &&
         // A manual prerequisite has no PR.
         reads.every(({ id }) => !byId.get(id)!.authors && quiet(id)) &&
-        quiet(t.id);
+        (held || quiet(t.id));
       // §D3: one task stacks on a top. The claim order picks it, and a
       // read-only pass picks the same one.
       const taken =
         tops.has(p.url) ||
         plan.tasks.some(
-          (o) => state.tasks[o.id]?.attempt?.assignment.stack?.url === p.url,
+          (o) =>
+            o.id !== t.id &&
+            state.tasks[o.id]?.attempt?.assignment.stack?.url === p.url,
         );
       // SK1.2: the stacks list is read only for a task that could stack.
       if (ok && !taken && stacks(dest)) {
@@ -1053,6 +1133,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
         ),
         notice = alarm(p, now, policy);
       note();
+      // MQ15.1: a `base-red` jump counts the other landing-ready PRs.
+      const read = rowReads.get(t.id);
+      if (
+        (kind === "landing" || kind === "merge-queue") &&
+        read?.pull &&
+        read.dest
+      ) {
+        const key = `${read.dest.repository}:${read.dest.base}`.toLowerCase();
+        ready.set(key, (ready.get(key) ?? new Set()).add(read.pull.number));
+      }
       report.rows.push({
         task: t.id,
         spec: t.spec,
@@ -1125,10 +1215,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // IF1-IF3, §D1, §D3: a claimed task that gained a prerequisite with no
     // verified landing keeps its claim, branch and PR. Its running worker
     // gets one stop request, and its PR waits on a pending gate.
-    function park(dest: Destination) {
+    // SK6.3: `tasks` names a removed prerequisite a stacked task held for.
+    function park(dest: Destination, tasks = waits, fell = false) {
       const at = attempt!,
         a = at.assignment,
-        list = waits.join(", ");
+        list = tasks.join(", ");
+      // SK6.3: the tasks above a held task hold too.
+      sinking.add(t.id);
       // IF6.2: the held task's one PR read. BU7 below turns its auto-merge off.
       observed = hub.observe(
         pullInto(dest, a),
@@ -1152,9 +1245,41 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       if (observed?.open) pullCommands(rec, dest.repository, observed);
       // IF1.3: the hold rides on the state comment, changed only with its tasks.
-      if (canWrite && rec.held?.tasks.join() !== waits.join()) {
-        rec.held = { ...rec.held, tasks: [...waits], at: rec.held?.at ?? now };
+      // SK6.5: a stacked PR's number and base go with it, for the base change.
+      if (canWrite && rec.held?.tasks.join() !== tasks.join()) {
+        rec.held = {
+          ...rec.held,
+          tasks: [...tasks],
+          at: rec.held?.at ?? now,
+          ...(a.stack && observed?.open && observed.base
+            ? { pull: { number: observed.number, base: observed.base } }
+            : {}),
+        };
         flush();
+      }
+      // SK6.4: a writing pass unstacks the stack a PR fell out of, once.
+      const s = observed?.open ? observed.stack : undefined;
+      if (
+        canWrite &&
+        fell &&
+        s &&
+        rec.held &&
+        !plan.tasks.some((o) => state.tasks[o.id]?.held?.unstack === s.number)
+      ) {
+        rec.held.unstack = s.number;
+        flush();
+        try {
+          hub.api(
+            `repos/${dest.repository}/stacks/${s.number}/unstack`,
+            "POST",
+          );
+          report.actions.push(`Unstacked stack ${s.number} for ${t.id}`);
+        } catch (e) {
+          if (!(e instanceof GitHubHttpError)) throw e;
+          report.actions.push(
+            `GitHub refused to unstack stack ${s.number}: ${e.message}`,
+          );
+        }
       }
       // IF2.1, IF2.5: one stop per hold, to a run this pass controls.
       const running = !!at.ack,
@@ -1172,7 +1297,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         if (remote) {
           said = c.worker!.call("stop", a, at.run, undefined, undefined, {
             reason: "prerequisite",
-            waiting: [...waits],
+            waiting: [...tasks],
           }).detail;
           report.actions.push(`Requested stop for ${t.id}`);
         }
@@ -1234,8 +1359,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       // IF4.5: the branch takes the base by merge update before the new
       // attempt builds. A conflict or failed check goes to the new attempt.
+      // SK6.5: a stacked branch is rebased after the new claim instead.
       if (
         at.host !== "adopted" &&
+        !at.assignment.stack &&
         p?.open &&
         p.behind &&
         p.mergeable !== false &&
@@ -1585,22 +1712,48 @@ function advance(c: Context, write: boolean, report: Report): Report {
       // SK2, SK3.1: an unclaimed task with an unlanded prerequisite starts on
       // the top PR of its prerequisites' chain, claimed below.
       const startOn = stackOn(dest);
-      // A stacked claim isn't held for a prerequisite whose open PR is below
-      // its own in the stack.
-      const on = attempt?.assignment.stack,
-        under = on && rowReads.get(on.task)?.pull?.stack?.number,
+      // SK6.1, SK6.2: a stacked claim isn't held for a prerequisite whose
+      // open PR is below its own in the stack, whatever its reviews, checks
+      // and lenses say. SK6.3: it is held once the PR below falls out of the
+      // stack: it closes unmerged, its claim gives way, its task is reopened
+      // or removed, or its task is held.
+      const on =
+          attempt?.assignment.stack && !done.has(attempt.assignment.stack.task)
+            ? attempt.assignment.stack
+            : undefined,
+        under = on && rowReads.get(on.task)?.pull,
+        fell =
+          !!on &&
+          (!byId.has(on.task) ||
+            storedGeneration(state.tasks[on.task]?.attempt) !==
+              attempt!.under ||
+            (!!under && !under.open && !under.merged) ||
+            sinking.has(on.task)),
         below = (id: string) => {
           const p = rowReads.get(id)?.pull;
-          // shortcut: only a PR below that closed unmerged holds the task;
-          // st-hold (SK6) refines the rest.
-          return id === on?.task
-            ? !(p && !p.open && !p.merged)
-            : !!p?.open && !!under && p.stack?.number === under;
-        };
-      if (!startOn && waits.some((id) => !on || !below(id))) {
+          return (
+            id === on?.task ||
+            (!!p?.open &&
+              !!under?.stack &&
+              p.stack?.number === under.stack.number)
+          );
+        },
+        // SK6.5: a held stacked task's hold ends once its prerequisites
+        // landed, or once it can stack on their new top PR.
+        stackHeld =
+          !!attempt?.assignment.stack &&
+          !!attempt.claimSha &&
+          !!rec.held &&
+          !rec.held.ended,
+        restack = stackHeld ? stackOn(dest, true) : undefined;
+      if (
+        stackHeld
+          ? !!waits.length && !restack
+          : !startOn && (fell || waits.some((id) => !on || !below(id)))
+      ) {
         // IF1.1, IF1.2: only a current claim with no landing is held.
         if (attempt && (attempt.claimSha || attempt.leaseSha) && !rec.finished)
-          park(dest);
+          park(dest, waits.length ? waits : [on!.task], fell);
         else row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
         continue;
       }
@@ -1960,10 +2113,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // A claim names its branch when it could not reuse the task's own.
         let branch = posted.current?.branch ?? named,
           existingHead = hub.ref(dest.repository, branch);
-        // shortcut: a task with an earlier claim or a branch already waits
-        // for its prerequisites' landings; stack it again under SK6.5 when
-        // st-hold lands.
-        if (startOn && (old || existingHead)) {
+        // SK6.5, SK7.5: a released claim stacks again on its kept branch,
+        // checked below as any kept branch is. A live earlier claim, or a
+        // branch no claim made, waits for the prerequisites' landings.
+        const stackTop = startOn ?? restack;
+        if (stackTop && !old?.released && (old || existingHead)) {
           row("prerequisites", driver, `Verify ${waits.join(", ")}.`);
           continue;
         }
@@ -2174,7 +2328,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           }
         }
         // SK3.1, SK3.2: a stacked claim starts at the top PR's head.
-        const top = startOn?.pull,
+        const top = stackTop?.pull,
           start = (!fresh && old?.start) || top?.head || baseHead;
         const assignment = assign({
           branch,
@@ -2185,7 +2339,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           start,
           ...(top && {
             stack: {
-              task: startOn.task,
+              task: stackTop.task,
               branch: top.branch,
               head: top.head,
               url: top.url,
@@ -2197,6 +2351,10 @@ function advance(c: Context, write: boolean, report: Report): Report {
           session: c.session ?? "external runner",
           actor: c.login,
           host: c.worker ? "remote" : "local",
+          // SK6.3: the claim below, whose release holds this task.
+          ...(top && {
+            under: storedGeneration(state.tasks[stackTop.task]?.attempt),
+          }),
         };
         rec.attempt = attempt;
         claims++;
@@ -2285,6 +2443,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
         // IF4.4, CS7.5: the claim after a hold starts a new attempt from the
         // branch head, on the same branch and PR.
         // IS5.6: so does the claim after a `revised` release.
+        const moved = rec.held?.ended ? rec.held.pull : undefined;
         if (rec.held?.ended || rec.revised?.ended) {
           attempt.restart = now;
           delete rec.held;
@@ -2296,6 +2455,25 @@ function advance(c: Context, write: boolean, report: Report): Report {
             ? `Adopted PR #${attempt.published!.number} for ${t.id}`
             : `Claimed ${t.id}`,
         );
+        // SK6.5: a stacked PR moves to its new base once, after its hold,
+        // and its own commits are rebased onto it below.
+        if (moved && moved.base !== into.base) {
+          attempt.moved = into.base;
+          flush();
+          try {
+            hub.api(`repos/${repository}/pulls/${moved.number}`, "PATCH", {
+              base: into.base,
+            });
+            report.actions.push(
+              `Changed the base of PR #${moved.number} to ${into.base} for ${t.id}`,
+            );
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            report.actions.push(
+              `GitHub refused to change the base of PR #${moved.number}: ${e.message}`,
+            );
+          }
+        }
       }
       if (!held(attempt)) {
         row("conflict", driver, "Inspect the newer claim or explicit handoff.");
@@ -2364,11 +2542,14 @@ function advance(c: Context, write: boolean, report: Report): Report {
         pull = hub.observe(into, prBranch, a.start, attempt.published);
       // SK4.7, SK4.8: a branch GitHub rebased after the PR below landed, or a
       // stack conflict round rebased, no longer holds the claim start, so an
-      // unbound PR is found from the head it was rebased onto.
+      // unbound PR is found from the head it was rebased onto. A PR a pass
+      // saw before may sit on the head of the branch below it, which GitHub
+      // rebased too.
       const sent = attempt.repair?.sources?.[0],
         onto =
           (a.stack && done.get(a.stack.task)?.commit) ||
-          (attempt.rebaseConflict && sent?.kind === "conflict" && sent.base);
+          (attempt.rebaseConflict && sent?.kind === "conflict" && sent.base) ||
+          (!pull && attempt.seen && hub.ref(repository, into.base));
       if (!pull && onto) pull = hub.observe(into, prBranch, onto);
       // BU8.6: a person may close the claim branch's PR and rebuild it on
       // `<branch>-<n>`. A merged rebuild is the landing, and one open rebuild
@@ -2529,11 +2710,64 @@ function advance(c: Context, write: boolean, report: Report): Report {
         }
       }
       // SK4.5: a PR in a stack, the bottom included, moves only by rebase.
-      const inStack = stacked || !!pull?.stack;
+      // SK6.5: so does a PR whose base changed after a hold.
+      const inStack = stacked || !!pull?.stack || !!attempt.moved;
+      // SK6.5: a PR moved onto a new base after a hold rebases its own
+      // commits, from its start, onto that base alone, as a one-PR stack,
+      // once per pair of heads. Its next pass finds it holding the base.
+      if (
+        attempt.moved &&
+        pull?.open &&
+        pull.baseHead &&
+        canWrite &&
+        chosen &&
+        controlsAttempt
+      ) {
+        const key = hash(`${pull.baseHead} ${pull.branch}@${pull.head}`),
+          open = attempt.repair?.head === pull.head && !attempt.repair.closed;
+        if (!pull.behind) {
+          delete attempt.moved;
+          flush();
+        } else if (!open && attempt.rebase !== key)
+          moves.push({
+            key,
+            repository,
+            members: [
+              {
+                task: t.id,
+                repository,
+                attempt,
+                pull: {
+                  ...pull,
+                  stack: pull.stack ?? {
+                    number: 0,
+                    position: 1,
+                    size: 1,
+                    base: into.base,
+                  },
+                },
+              },
+            ],
+            rebase: {
+              base: into.base,
+              baseHead: pull.baseHead,
+              bottom: true,
+              from: a.start,
+              branches: [{ branch: pull.branch, head: pull.head }],
+            },
+          });
+      }
       // SK4.8: a branch GitHub rebased after the PR below landed, or a stack
       // conflict round rebased, starts at the head it was rebased onto, read
-      // from GitHub.
-      if (inStack && pull?.open && !pull.incorporated && canWrite) {
+      // from GitHub. Any other rewritten head that holds its base, such as
+      // one GitHub rebased onto a PR below that didn't land, or a PR GitHub
+      // left in no stack, starts at the base head it holds.
+      if (
+        (inStack || !!a.stack) &&
+        pull?.open &&
+        !pull.incorporated &&
+        canWrite
+      ) {
         const landed = a.stack && done.get(a.stack.task)?.commit,
           round = attempt.repair,
           sent = round?.sources?.[0],
@@ -2546,7 +2780,11 @@ function advance(c: Context, write: boolean, report: Report): Report {
                   sent.base &&
                   hub.compare(repository, sent.base, pull.head)
                 ? sent.base
-                : undefined;
+                : // Not incorporated, yet holding its base and past its start,
+                  // so the head no longer contains its start.
+                  pull.baseHead && !pull.behind && pull.head !== a.start
+                  ? pull.baseHead
+                  : undefined;
         if (onto) {
           a.start = onto;
           pull.incorporated = !pull.behind && pull.head !== onto;
@@ -2556,8 +2794,76 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         }
       }
+      // SK7.4, SK7.7: the head before this one and the start it was built
+      // on, whoever replaced it: Avoozl's stack rebase (SK4.3), a conflict
+      // round (SK4.4) or GitHub after the PR below landed (SK4.7). A
+      // rewritten head's own change is measured against that start.
+      if (
+        (inStack || !!a.stack) &&
+        pull?.open &&
+        canWrite &&
+        attempt.seen?.head !== pull.head
+      ) {
+        if (attempt.seen) attempt.prior = attempt.seen;
+        attempt.seen = { head: pull.head, start: a.start };
+        flush();
+      }
+      // SK7.4, SK7.7: the PR's newest force push, read once a row. Only a
+      // stack rebase, its conflict round or GitHub's rebase after a landing
+      // force pushes.
+      let forced: ReturnType<GitHub["forcePushed"]> | undefined;
+      // SK7.7: a writing pass asks each reviewer whose approval of the head
+      // the push replaced was dismissed to review again, once per head.
+      // Only a PR in a stack, once stacked, or moved after a hold has a
+      // prior head.
+      const stale = pull?.open && attempt.prior ? pull.stale : [];
+      if (
+        canWrite &&
+        chosen &&
+        stale?.length &&
+        attempt.rerequested !== pull!.head
+      ) {
+        const p = pull!;
+        attempt.rerequested = p.head;
+        flush();
+        forced = hub.forcePushed(repository, p.number);
+        const again = [
+          ...new Set(
+            stale.flatMap((r) =>
+              forced?.after === p.head &&
+              r.head === forced.before &&
+              !p.reviewers.includes(r.login)
+                ? [r.login]
+                : [],
+            ),
+          ),
+        ];
+        if (again.length)
+          try {
+            hub.api(
+              `repos/${repository}/pulls/${p.number}/requested_reviewers`,
+              "POST",
+              { reviewers: again },
+            );
+            report.actions.push(
+              `Requested review again from ${again.join(", ")} on ${p.url}`,
+            );
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            report.actions.push(
+              `GitHub refused to request review on ${p.url}: ${e.message}`,
+            );
+          }
+      }
       // SK4.1: the stack step after every PR read sees this PR.
-      if (inStack && pull?.open && pull.stack && chosen && controlsAttempt)
+      if (
+        inStack &&
+        pull?.open &&
+        pull.stack &&
+        chosen &&
+        controlsAttempt &&
+        !attempt.moved
+      )
         stackMembers.push({
           task: t.id,
           repository,
@@ -2823,6 +3129,50 @@ function advance(c: Context, write: boolean, report: Report): Report {
           report.actions.push(`Turned on auto-merge for ${t.id}`);
           return true;
         };
+        // MQ11.1-MQ11.3, MQ12.4, MQ16.1: the jump `p` could make into its
+        // queue base, at `position` when queued. Its own checks pass before
+        // it lands (MQ12.3), so a failing base check is one its head fixes
+        // when the head holds the base head or changes a workflow.
+        const jumpCase = (p: PullFact, position?: number) => {
+          if (
+            dest.queueJump === "off" ||
+            at.jump?.head === p.head ||
+            inStack ||
+            !queueOf(dest)
+          )
+            return;
+          const base = p.baseHead,
+            check = base ? redOn(dest, base)[0] : undefined,
+            red =
+              base &&
+              check &&
+              (!p.behind ||
+                hub
+                  .changedPaths(repository, base, p.head)
+                  .some((f) => f.startsWith(".github/workflows/")))
+                ? { check, baseHead: base }
+                : undefined,
+            ciSpeed = isCiSpeed(t.title),
+            wait = waiting(t.id),
+            threshold = dest.queueJumpUnblocks ?? defaultQueueJumpUnblocks;
+          // §D7: a PR with no reason needs no read of the queue's entries.
+          if (!red && !ciSpeed && wait < threshold) return;
+          // MQ11.3: a jump past no entry changes nothing.
+          const moved = passed(entriesOf(dest), position);
+          if (!moved.ahead) return;
+          return jumpReason({
+            number: p.number,
+            ...moved,
+            ...(red ? { red } : {}),
+            ciSpeed,
+            waiting: wait,
+            threshold,
+          });
+        };
+        // MQ12.3: the gate, where the base requires it, passed on the head.
+        const gateGreen = (p: PullFact) =>
+          !hub.gateRule(repository, dest.base) ||
+          hub.gateStatus(repository, p.head) === "success";
         // CS1.1, CS8.3: one paged read of each open task PR's conversation.
         pullCommands(rec, dest.repository, pull);
         // CS7.2: a stop posted on the task's own PR holds it from here.
@@ -3263,16 +3613,18 @@ function advance(c: Context, write: boolean, report: Report): Report {
                 );
               // BU10: an approval carries over clean merges of the base, as
               // a status on the new head, and no review starts.
-              const last = previous[0],
-                revisedAt = rec.revisedAt;
-              if (
-                last?.state === "success" &&
+              const revisedAt = rec.revisedAt,
                 // IS5.6: an approval of the old text doesn't carry.
-                !(revisedAt && Date.parse(last.at) < Date.parse(revisedAt)) &&
-                pull.baseHead &&
+                approves = (v?: LensVerdict) =>
+                  v?.state === "success" &&
+                  !(revisedAt && Date.parse(v.at) < Date.parse(revisedAt)) &&
+                  !!pull.baseHead;
+              const last = previous[0];
+              let carry =
+                approves(last) &&
                 c.hub.sameChange(
                   repository,
-                  pull.baseHead,
+                  pull.baseHead!,
                   last.head,
                   pull.head,
                   new Set(
@@ -3283,7 +3635,30 @@ function advance(c: Context, write: boolean, report: Report): Report {
                     ),
                   ),
                 )
-              ) {
+                  ? last
+                  : undefined;
+              // SK7.4: a stack rebase replaced the head, so the PR's commits
+              // no longer hold the head it replaced. Its approval carries when
+              // that head's change against the start it was built on is the
+              // new head's change against the branch below.
+              const from = attempt.prior;
+              if (!carry && from) {
+                forced ??= c.hub.forcePushed(repository, pull.number);
+                const before =
+                  forced?.after === pull.head && forced.before === from.head
+                    ? c.hub.lensVerdict(dest, lens, from.head)
+                    : undefined;
+                if (
+                  approves(before) &&
+                  c.hub.sameDiff(
+                    repository,
+                    [from.start, from.head],
+                    [pull.baseHead!, pull.head],
+                  )
+                )
+                  carry = before;
+              }
+              if (carry) {
                 if (canWrite) {
                   c.hub.api(
                     `repos/${repository}/statuses/${pull.head}`,
@@ -3291,12 +3666,12 @@ function advance(c: Context, write: boolean, report: Report): Report {
                     {
                       state: "success",
                       context: name,
-                      target_url: last.reviewUrl,
-                      description: carriedText(last.carried ?? last.head),
+                      target_url: carry.reviewUrl,
+                      description: carriedText(carry.carried ?? carry.head),
                     },
                   );
                   report.actions.push(
-                    `Carried ${lens} approval for ${t.id} from ${last.carried ?? last.head}`,
+                    `Carried ${lens} approval for ${t.id} from ${carry.carried ?? carry.head}`,
                   );
                 }
                 continue;
@@ -3360,7 +3735,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
               continue;
             }
             hold(line, pull.url);
-            armed = arm(pull);
+            // MQ13.1, §D11: a PR that could jump gets no auto-merge, so
+            // GitHub doesn't add it at the back before the pass jumps it.
+            const jump =
+              armable() && jumpCase(pull) && mayJump(repository, false);
+            if (jump)
+              refusal = ` Avoozl jumps it to the front of the ${dest.base} merge queue once they pass.`;
+            else armed = arm(pull);
             keep = armed !== false;
           }
           row(
@@ -3442,6 +3823,145 @@ function advance(c: Context, write: boolean, report: Report): Report {
             .slice(0, 200) || undefined;
         const queueFailed = (message?: string) =>
           `GitHub didn't add ${pull.url} at ${pull.head} to the ${dest.base} merge queue${message ? `: ${message}` : ""}. Add it with Merge when ready, or push a new head.`;
+        // MQ12.1, MQ12.2: a PR that could jump waits for every row of the
+        // pass, which picks one jump per queue base. `go` makes the jump and
+        // says whether GitHub took it; `skip` is the row without one.
+        const defer = (jump: Jump, go: () => boolean, skip: () => void) => {
+          note();
+          const guard =
+            <T>(f: () => T, failed: T) =>
+            () => {
+              try {
+                return f();
+              } catch (e) {
+                if (
+                  e === saveError ||
+                  e instanceof Contention ||
+                  e instanceof SetupNeeded ||
+                  e instanceof RateLimited
+                )
+                  throw e;
+                row(
+                  "configuration",
+                  driver,
+                  e instanceof Error ? e.message : String(e),
+                );
+                return failed;
+              }
+            };
+          jumps.set(line, [
+            ...(jumps.get(line) ?? []),
+            {
+              jump,
+              index: report.rows.length,
+              before: queued.length + [...jumps.values()].flat().length,
+              inFlight: () => [...entriesOf(dest).values()].some((e) => e.jump),
+              go: guard(go, false),
+              skip: guard(skip, undefined),
+            },
+          ]);
+        };
+        // MQ13, MQ14.2, MQ15.1: one jump of `p`, recorded on the attempt
+        // before GitHub answers. A queued PR leaves the queue first and goes
+        // back once when the jump fails.
+        // MQ13.3: the dequeued PR goes back once, at the back.
+        const addBack = (
+          p: Pick<PullFact, "id" | "head">,
+          jumped: NonNullable<Attempt["jump"]>,
+        ) => {
+          try {
+            hub.queueAdd(p.id!, p.head, false);
+            jumped.back = "added";
+          } catch (e) {
+            if (!(e instanceof GitHubHttpError)) throw e;
+            jumped.back = said(e.message) ?? "refused";
+          }
+        };
+        const tryJump = (p: PullFact, j: Jump, queued: boolean) => {
+          authorized();
+          // IS5.4: one fresh read of the claim ref before the jump.
+          if (!refs.check(t.spec, t.id, generationOf(a), at.claimSha)) return;
+          const key = repository.toLowerCase(),
+            jumped: NonNullable<Attempt["jump"]> = {
+              head: p.head,
+              at: now,
+              reason: j.reason,
+              state: "pending",
+            },
+            answer = (e: unknown) => {
+              if (!(e instanceof GitHubHttpError)) throw e;
+              return said(e.message) ?? "refused";
+            };
+          at.jump = jumped;
+          flush();
+          if (queued)
+            try {
+              // MQ13.3: saved before the call, so a pass that stops after
+              // GitHub took the PR out, whatever it heard, adds it back.
+              jumped.dequeued = now;
+              flush();
+              hub.dequeue(p.id!);
+            } catch (e) {
+              jumped.state = "failed";
+              jumped.detail = answer(e);
+              delete jumped.dequeued;
+              flush();
+              report.actions.push(
+                `GitHub refused to take ${p.url} out of the ${dest.base} merge queue for a jump: ${jumped.detail}`,
+              );
+              return jumped;
+            }
+          try {
+            hub.queueAdd(p.id!, p.head, true);
+          } catch (e) {
+            jumped.detail = answer(e);
+            // MQ14.2: a refusal holds for this login in this repository.
+            if (permissionRefusal(jumped.detail)) {
+              jumped.state = "refused";
+              (state.jumps ??= {})[key] = { login: c.login, refused: now };
+            } else jumped.state = "failed";
+            // MQ14.3: GitHub's answer and any refusal are saved before the
+            // add back, so a pass that stops there keeps them.
+            flush();
+            if (queued) {
+              addBack(p, jumped);
+              flush();
+            }
+            report.actions.push(
+              `GitHub refused to jump ${p.url} to the front of the ${dest.base} merge queue: ${jumped.detail}`,
+            );
+            return jumped;
+          }
+          jumped.state = "accepted";
+          (state.jumps ??= {})[key] = { login: c.login, accepted: now };
+          at.queue = {
+            head: p.head,
+            at: now,
+            number: p.number,
+            url: p.url,
+            ...(p.id ? { id: p.id } : {}),
+          };
+          const others = new Set([
+            ...(ready.get(line) ?? []),
+            ...entriesOf(dest).keys(),
+            // MQ15.1: the other candidates' rows come after this jump.
+            ...(jumps.get(line) ?? []).map((x) => x.jump.number),
+          ]);
+          others.delete(p.number);
+          const text = jumpText(dest.base, t.id, j, others.size);
+          // MQ12.4, MQ15.1: the accepted jump is saved before its one comment.
+          flush();
+          hub.api(`repos/${repository}/issues/${p.number}/comments`, "POST", {
+            body: `${text}.`,
+          });
+          report.actions.push(`${text}: ${p.url}`);
+          return jumped;
+        };
+        // MQ13.3: a jump whose add back failed leaves the PR out of the queue.
+        const lostJump = (j?: Attempt["jump"]) =>
+          j?.back && j.back !== "added"
+            ? `GitHub refused to jump ${pull.url} at ${pull.head} to the front of the ${dest.base} merge queue: ${j.detail}. It refused to add it back: ${j.back}. Add it with Merge when ready, or push a new head.`
+            : undefined;
         // MQ3.6: a PR in its base's merge queue, whoever added it, lands.
         const queueBase = queueOf(dest),
           inQueue = queueBase
@@ -3463,17 +3983,103 @@ function advance(c: Context, write: boolean, report: Report): Report {
             };
             flush();
           }
-          row(
-            "merge-queue",
-            driver,
-            `${pull.url} is at position ${inQueue.position} in the ${dest.base} merge queue, ${inQueue.state}. Verify the merged commit on the destination.`,
-            pull.head,
-          );
+          // MQ13.3: a jump a stopped pass left unsettled needs no add back
+          // once the PR shows in the queue, so a later removal stays GitHub's.
+          const unsettled = at.jump?.head === pull.head ? at.jump : undefined;
+          if (canWrite && unsettled) {
+            delete unsettled.dequeued;
+            flush();
+          }
+          // MQ15.2: while the PR is in the queue, its row names its jump.
+          const queuedRow = (said = "") => {
+            const j = at.jump?.head === pull.head ? at.jump : undefined;
+            row(
+              "merge-queue",
+              driver,
+              `${pull.url} is at position ${inQueue.position} in the ${dest.base} merge queue, ${inQueue.state}.${
+                said ||
+                (j?.state === "accepted"
+                  ? ` It jumped the queue for ${j.reason}.`
+                  : j?.detail
+                    ? ` GitHub refused its jump: ${j.detail}.`
+                    : "")
+              } Verify the merged commit on the destination.`,
+              pull.head,
+            );
+          };
+          // MQ13.2, MQ14.1: a queued PR behind other entries jumps only where
+          // this login may, since a refusal costs it its place.
+          const jump =
+            canWrite && lands && landable && pull.id
+              ? jumpCase(pull, inQueue.position)
+              : undefined;
+          if (jump && gateGreen(pull) && mayJump(repository, true)) {
+            defer(
+              jump,
+              () => {
+                const j = tryJump(pull, jump, true),
+                  lost = lostJump(j);
+                if (!j) queuedRow();
+                else if (lost)
+                  row("human-merge", at.actor || driver, lost, pull.head);
+                else
+                  queuedRow(
+                    j.state === "accepted"
+                      ? ` Avoozl jumped it to the front for ${j.reason}.`
+                      : j.back === "added"
+                        ? ` GitHub refused its jump: ${j.detail}. Avoozl added it back.`
+                        : "",
+                  );
+                return j?.state === "accepted" || j?.state === "refused";
+              },
+              () => queuedRow(),
+            );
+            continue;
+          }
+          queuedRow();
           continue;
         }
         // MQ6.3, MQ6.4: a head that left the queue unmerged isn't added again.
         // MQ3.3 allows one request per head, so a new head re-enters it.
         if (queueBase) {
+          // MQ13.3, MQ13.4: the jump's own dequeue is no removal. A pass that
+          // stopped after it, before GitHub's answer or the add back, left
+          // the PR out of the queue, so this pass adds it back once. A PR it
+          // couldn't add back waits for a person.
+          const mine = at.jump?.head === pull.head ? at.jump : undefined;
+          if (
+            mine?.dequeued &&
+            !mine.back &&
+            mine.state !== "accepted" &&
+            canWrite &&
+            lands &&
+            pull.id
+          ) {
+            if (mine.state === "pending") {
+              mine.state = "failed";
+              mine.detail = "the pass stopped before GitHub answered";
+            }
+            addBack(pull, mine);
+            flush();
+            if (mine.back === "added") {
+              keep = true;
+              report.actions.push(
+                `Added ${pull.url} back to the ${dest.base} merge queue after its jump`,
+              );
+              row(
+                "landing",
+                driver,
+                `GitHub didn't jump ${pull.url} at ${pull.head}: ${mine.detail}. Avoozl added it back to the ${dest.base} merge queue; verify the merged commit on the destination.`,
+                pull.head,
+              );
+              continue;
+            }
+          }
+          const lost = lostJump(mine);
+          if (lost) {
+            row("human-merge", attempt.actor || driver, lost, pull.head);
+            continue;
+          }
           const seen = at.queue?.head === pull.head ? at.queue : undefined,
             left =
               seen ??
@@ -3678,87 +4284,143 @@ function advance(c: Context, write: boolean, report: Report): Report {
             );
             continue;
           }
-          // GP7.2: where the rules require the gate, GitHub merges the head
-          // once the gate is green, and the pass only turns auto-merge on.
-          if (armable()) {
-            const on = arm(pull);
-            if (on === "off") {
-              row(
-                "human-merge",
-                attempt.actor || driver,
-                `Merge ${pull.url}; auto-merge was turned off on ${pull.head}.`,
-                pull.head,
-              );
-              continue;
+          // MQ3.1, MQ3.2: the add a PR gets when it doesn't jump.
+          const add = () => {
+            // GP7.2: where the rules require the gate, GitHub merges the head
+            // once the gate is green, and the pass only turns auto-merge on.
+            if (armable()) {
+              const on = arm(pull);
+              if (on === "off") {
+                row(
+                  "human-merge",
+                  at.actor || driver,
+                  `Merge ${pull.url}; auto-merge was turned off on ${pull.head}.`,
+                  pull.head,
+                );
+                return;
+              }
+              // shortcut: GitHub refuses auto-merge on a PR it could merge now,
+              // so a head whose gate is already green gets the SHA-pinned merge,
+              // which the same rules hold. Drop it if GitHub arms clean PRs.
+              // MQ3.1: a repository that allows no auto-merge gets MQ3.2's
+              // request on a queue base.
+              if (
+                on ||
+                !(
+                  /clean status/i.test(refusal) ||
+                  (queueBase && /auto merge is not allowed/i.test(refusal))
+                )
+              ) {
+                keep = on;
+                row(
+                  "landing",
+                  driver,
+                  on
+                    ? `GitHub auto-merges ${pull.url} once avoozl/gate is green; verify the merged commit on the destination.`
+                    : `Verify the merged commit on the destination.${refusal}`,
+                  pull.head,
+                );
+                return;
+              }
             }
-            // shortcut: GitHub refuses auto-merge on a PR it could merge now,
-            // so a head whose gate is already green gets the SHA-pinned merge,
-            // which the same rules hold. Drop it if GitHub arms clean PRs.
-            // MQ3.1: a repository that allows no auto-merge gets MQ3.2's
-            // request on a queue base.
+            authorized();
+            const fresh = hub.observe(into, prBranch, a.start, at.published);
             if (
-              on ||
-              !(
-                /clean status/i.test(refusal) ||
-                (queueBase && /auto merge is not allowed/i.test(refusal))
-              )
+              fresh?.open &&
+              fresh.head === pull.head &&
+              verified(fresh) &&
+              !fresh.draft &&
+              // IS5.4, §D3: one fresh read of the claim ref before the merge.
+              refs.check(t.spec, t.id, generationOf(a), at.claimSha)
             ) {
-              keep = on;
+              if (queueBase) {
+                // MQ3.2: the queue merges by its own rule, so the request names
+                // only the head this pass checked.
+                const answer = hub.enqueue(dest, fresh);
+                at.enqueue = {
+                  head: fresh.head,
+                  at: now,
+                  number: fresh.number,
+                  url: fresh.url,
+                  ...(fresh.id ? { id: fresh.id } : {}),
+                  ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
+                  state: answer.status,
+                  ...(said(answer.details.message)
+                    ? { detail: said(answer.details.message) }
+                    : {}),
+                };
+                flush();
+                report.actions.push(
+                  `Asked GitHub to add ${pull.url} to the merge queue`,
+                );
+                if (answer.status === "failed") {
+                  row(
+                    "human-merge",
+                    at.actor || driver,
+                    queueFailed(at.enqueue.detail),
+                    pull.head,
+                  );
+                  return;
+                }
+              } else {
+                hub.merge(dest, fresh);
+                report.actions.push(`Requested merge of ${pull.url}`);
+              }
+            }
+            row(
+              "landing",
+              driver,
+              "Verify the merged commit on the destination.",
+              pull.head,
+            );
+          };
+          // MQ13.1: a PR that could jump enqueues with `jump` in place of
+          // MQ3's add, once its checks and the gate pass on its head.
+          const jump = pull.id ? jumpCase(pull) : undefined;
+          if (jump && mayJump(repository, false)) {
+            keep = true;
+            if (!gateGreen(pull)) {
               row(
                 "landing",
                 driver,
-                on
-                  ? `GitHub auto-merges ${pull.url} once avoozl/gate is green; verify the merged commit on the destination.`
-                  : `Verify the merged commit on the destination.${refusal}`,
+                `${pull.url} jumps the ${dest.base} merge queue for ${jump.reason} once avoozl/gate passes on ${pull.head}.`,
                 pull.head,
               );
               continue;
             }
+            defer(
+              jump,
+              () => {
+                const j = tryJump(pull, jump, false);
+                if (!j) {
+                  row(
+                    "landing",
+                    driver,
+                    "Verify the merged commit on the destination.",
+                    pull.head,
+                  );
+                  return false;
+                }
+                if (j.state === "accepted") {
+                  row(
+                    "merge-queue",
+                    driver,
+                    `Avoozl jumped ${pull.url} to the front of the ${dest.base} merge queue for ${j.reason}. Verify the merged commit on the destination.`,
+                    pull.head,
+                  );
+                  return true;
+                }
+                // MQ14.2: a PR whose jump GitHub refused lands as MQ3 says,
+                // and MQ14.3: no other PR tries in this repository.
+                add();
+                return j.state === "refused";
+              },
+              add,
+            );
+            continue;
           }
-          authorized();
-          const fresh = hub.observe(into, prBranch, a.start, attempt.published);
-          if (
-            fresh?.open &&
-            fresh.head === pull.head &&
-            verified(fresh) &&
-            !fresh.draft &&
-            // IS5.4, §D3: one fresh read of the claim ref before the merge.
-            refs.check(t.spec, t.id, generationOf(a), attempt.claimSha)
-          ) {
-            if (queueBase) {
-              // MQ3.2: the queue merges by its own rule, so the request names
-              // only the head this pass checked.
-              const answer = hub.enqueue(dest, fresh);
-              at.enqueue = {
-                head: fresh.head,
-                at: now,
-                number: fresh.number,
-                url: fresh.url,
-                ...(fresh.id ? { id: fresh.id } : {}),
-                ...(answer.details.uuid ? { uuid: answer.details.uuid } : {}),
-                state: answer.status,
-                ...(said(answer.details.message)
-                  ? { detail: said(answer.details.message) }
-                  : {}),
-              };
-              flush();
-              report.actions.push(
-                `Asked GitHub to add ${pull.url} to the merge queue`,
-              );
-              if (answer.status === "failed") {
-                row(
-                  "human-merge",
-                  attempt.actor || driver,
-                  queueFailed(at.enqueue.detail),
-                  pull.head,
-                );
-                continue;
-              }
-            } else {
-              hub.merge(dest, fresh);
-              report.actions.push(`Requested merge of ${pull.url}`);
-            }
-          }
+          add();
+          continue;
         }
         row(
           "landing",
@@ -4029,7 +4691,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // SK4.1-SK4.4, SK4.8: once every PR is read, a stack that misses a head
   // it must hold rebases once per set of heads.
   if (canWrite)
-    for (const s of stacksToRebase(stackMembers)) {
+    for (const s of [...stacksToRebase(stackMembers), ...moves]) {
       const tasks = s.members.map((m) => m.task).join(", ");
       for (const m of s.members) m.attempt.rebase = s.key;
       flush();
@@ -4110,6 +4772,21 @@ function advance(c: Context, write: boolean, report: Report): Report {
     placed.push(report.rows.pop()!);
   }
   queued.forEach((q, i) => report.rows.splice(q.index + i, 0, placed[i]));
+  // MQ12.1, MQ12.2: one jump in flight per queue base. The pass tries its
+  // PRs in order until GitHub takes one; the rest get their row without a
+  // jump. Each row goes back in its task's place.
+  const late: { at: number; row: (typeof report.rows)[number] }[] = [];
+  for (const list of jumps.values()) {
+    let taken = list[0].inFlight();
+    for (const j of list.sort((x, y) => firstJump(x.jump, y.jump))) {
+      if (taken) j.skip();
+      else taken = j.go();
+      late.push({ at: j.index + j.before, row: report.rows.pop()! });
+    }
+  }
+  late
+    .sort((x, y) => x.at - y.at)
+    .forEach((l) => report.rows.splice(l.at, 0, l.row));
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
   report.done =
@@ -4148,6 +4825,8 @@ function advance(c: Context, write: boolean, report: Report): Report {
     if (report.progress.state !== "recorded") report.done = false;
   }
   report.performance = performance(state, policy);
+  // A gate snapshot judges checks and needs no diagnosis.
+  if (!hub.snapshotted) diagnoseRows(hub, report.rows, state, now, policy);
   const finalWaits: Record<string, Phase> = {};
   function wait(
     task: string,
@@ -4183,6 +4862,22 @@ function advance(c: Context, write: boolean, report: Report): Report {
         i.next,
         i.head,
         i.source,
+      );
+  // MQ14.2: one notice for a login GitHub refused a jump, while a
+  // destination in that repository still jumps.
+  for (const [repository, j] of Object.entries(state.jumps ?? {}))
+    if (
+      j.refused &&
+      same(j.login, c.login) &&
+      Object.values(policy.repositories).some(
+        (d) => same(d.repository, repository) && d.queueJump !== "off",
+      )
+    )
+      wait(
+        `queue jumps in ${repository}`,
+        "configuration",
+        driver,
+        `GitHub refused ${j.login}'s jump to the front of the merge queue in ${repository}: the login lacks the "Jump to the front of the queue" permission. Give ${j.login} the Admin role or a role with that permission, or set queueJump to off for ${repository}.`,
       );
   if (report.progress && report.progress.state !== "recorded") {
     const { state: status, url } = report.progress,
