@@ -33,6 +33,7 @@ test("a behind final PR into a queue base gets one queue add from its frozen hea
   assert.deepEqual(t.state.finalQueue?.sdk, {
     head: "frozen",
     at: t.state.finalQueue?.sdk.at,
+    number: 30,
     state: "pending",
     uuid: "uuid-1",
   });

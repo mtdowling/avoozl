@@ -373,10 +373,12 @@ export const epicShape: Shape = {
   finalQueue: any({
     head: "id",
     at: "time",
+    number: "number",
     uuid: "id",
     state: "id",
     detail: "id",
   }),
+  finalLineAt: any("time"),
   rounds: any([{ n: "number", head: "id", tasks: ["id"], receipt: evidence }]),
   syncMerges: any(["id"]),
   syncs: any({

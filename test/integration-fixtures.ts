@@ -1,4 +1,4 @@
-import { integrate } from "../src/integration.ts";
+import { integrate, type FinalLine } from "../src/integration.ts";
 import { policy, type Destination } from "../src/policy.ts";
 import type { PullFact } from "../src/github.ts";
 import type { Journal } from "../src/state.ts";
@@ -64,8 +64,19 @@ export function final(over: Record<string, unknown> = {}, task = {}) {
   hub.merge = (d: Destination, q: PullFact) => {
     merged.push(`${d.method} ${q.head}`);
   };
-  const run = () =>
-    integrate(hub, p, state, new Map([["design", proof]]), true, () => {})[0];
+  const run = (o: { at?: string; line?: FinalLine } = {}) =>
+    integrate(
+      hub,
+      p,
+      state,
+      new Map([["design", proof]]),
+      true,
+      () => {},
+      true,
+      o.at ?? now,
+      true,
+      o.line,
+    )[0];
   return { hub, state, facts, merged, run };
 }
 

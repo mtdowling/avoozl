@@ -5,6 +5,7 @@ import {
   type QueueRule,
 } from "./github.ts";
 import { covered, queueMismatch } from "./branch-updates.ts";
+import type { Place } from "./queue-cap.ts";
 import { fetched, ghAuth, git } from "./github-api.ts";
 import type { Evidence, Journal } from "./state.ts";
 import { lensCheck, type Destination, type Policy } from "./policy.ts";
@@ -407,7 +408,20 @@ export interface Integration {
   artifact?: Evidence;
   /** The final PR, once a pass found it. */
   url?: string;
+  /** SI7.3: the final PR's place in its capped queue base's line. */
+  line?: Place;
 }
+/**
+ * SI7.3: whether a capped queue base's line lets in final PR `number`,
+ * which first had a row that would land at `since`: nothing lets it in,
+ * else its `queue-full` text and place.
+ */
+export type FinalLine = (
+  d: Destination,
+  number: number,
+  url: string,
+  since: string,
+) => { text: string; line: Place } | undefined;
 function refused(row: Integration, e: unknown) {
   row.wait = "configuration";
   row.next = `GitHub refused the final PR: ${(e as Error).message}`;
@@ -427,7 +441,7 @@ function queueFinal(
   s: Journal,
   alias: string,
   now: string,
-  { send, save }: { send: boolean; save: () => void },
+  { send, save, line }: { send: boolean; save: () => void; line?: FinalLine },
 ) {
   const policy = (why: string) => {
     row.state = "waiting";
@@ -450,19 +464,39 @@ function queueFinal(
     row.next = `${pull.url} is at position ${pull.queue.position} of the ${dest.base} merge queue (${pull.queue.state}).`;
     return;
   }
+  // SI7.3, MQ20.1, MQ20.6: a full queue holds the final PR in MQ21's line,
+  // in place of its `landing` or `human-merge` row.
+  let held: ReturnType<FinalLine>;
+  if (line) {
+    const since = (s.finalLineAt ??= {})[alias];
+    if (!since && send) {
+      s.finalLineAt[alias] = now;
+      save();
+    }
+    held = line(dest, pull.number, pull.url, since ?? now);
+  }
+  if (held)
+    Object.assign(row, {
+      wait: "queue-full",
+      next: held.text,
+      line: held.line,
+    });
   // MQ3.5: a person's Merge when ready adds it.
   if (dest.landing === "human" || !send) {
+    if (held) return;
     row.wait = "human-merge";
     row.next = `Add ${pull.url} to the ${dest.base} merge queue with Merge when ready.`;
     return;
   }
-  row.wait = "landing";
+  if (!held) row.wait = "landing";
   const sent = s.finalQueue?.[alias];
   // MQ3.1: where the rules cover the base, auto-merge pinned to the head is
   // the landing decision, and GitHub adds the PR once avoozl/gate passes.
-  if (sent?.head === pull.head && sent.state === "armed") {
-    if (pull.autoMerge) {
-      row.next = `GitHub adds ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue once avoozl/gate is green; verify the merged commit on the destination.`;
+  // MQ20.2: a held PR still gets it, and the gate holds its head.
+  if (sent?.head === pull.head && sent?.state === "armed") {
+    if (pull.autoMerge || held) {
+      if (!held)
+        row.next = `GitHub adds ${pull.url} at ${short(pull.head)} to the ${dest.base} merge queue once avoozl/gate is green; verify the merged commit on the destination.`;
       return;
     }
     row.wait = "human-merge";
@@ -478,7 +512,8 @@ function queueFinal(
     save();
     try {
       hub.armMerge(dest, pull);
-      row.next = `Turned on auto-merge for ${pull.url} at ${short(pull.head)}; GitHub adds it to the ${dest.base} merge queue once avoozl/gate is green.`;
+      if (!held)
+        row.next = `Turned on auto-merge for ${pull.url} at ${short(pull.head)}; GitHub adds it to the ${dest.base} merge queue once avoozl/gate is green.`;
       return;
     } catch (e) {
       if (!(e instanceof GitHubHttpError)) throw e;
@@ -487,6 +522,7 @@ function queueFinal(
       if (!/auto merge is not allowed|clean status/i.test(e.message)) {
         Object.assign(armed, { state: "failed", detail: e.message });
         save();
+        if (held) return;
         row.wait = "human-merge";
         row.next = `GitHub refused auto-merge on ${pull.url}: ${e.message}. Add it with Merge when ready.`;
         return;
@@ -495,6 +531,8 @@ function queueFinal(
       save();
     }
   }
+  // MQ20.2: a held PR gets no queue request.
+  if (held) return;
   // MQ3.3, MQ3.4: one request per head, whose pending result is read once.
   if (sent?.head === pull.head) {
     if (sent.state === "pending" && sent.uuid) {
@@ -515,6 +553,7 @@ function queueFinal(
   const request = ((s.finalQueue ??= {})[alias] = {
     head: pull.head,
     at: now,
+    number: pull.number,
     state: "pending",
   } as NonNullable<Journal["finalQueue"]>[string]);
   save();
@@ -566,7 +605,13 @@ function rounds(
   row: Integration,
   done: Map<string, Evidence>,
   all: boolean,
-  o: { write: boolean; save: () => void; autoLand: boolean; now: string },
+  o: {
+    write: boolean;
+    save: () => void;
+    autoLand: boolean;
+    now: string;
+    line?: FinalLine;
+  },
 ) {
   const dest = p.integrations[alias],
     source = p.repositories[alias],
@@ -646,6 +691,7 @@ function rounds(
       title: `Integrate ${s.epic}, round ${open.n}`,
       tasks: landed.filter((e) => open.tasks.includes(e.task)),
       followed: false,
+      line: o.line,
     },
     o.write,
     o.save,
@@ -692,6 +738,8 @@ interface FinalPull {
   /** The task PRs and merge commits the head carries. */
   tasks: Evidence[];
   followed: boolean;
+  /** SI7.3: the line of a capped queue base. */
+  line?: FinalLine;
 }
 /**
  * SI2, SI3, SI6, SI7: opens the final PR, judges its head and lands it,
@@ -816,6 +864,7 @@ function finalPull(
   if (queue) {
     queueFinal(hub, dest, queue, pull, row, s, key, now, {
       send: write && autoLand,
+      line: f.line,
       save,
     });
     return;
@@ -842,6 +891,7 @@ export function integrate(
   now = new Date().toISOString(),
   /** Whether every implementation task landed; else only rounds move. */
   all = true,
+  line?: FinalLine,
 ) {
   const entries = Object.entries(p.integrations).filter(
     ([alias, d]) =>
@@ -916,6 +966,7 @@ export function integrate(
         save,
         autoLand,
         now,
+        line,
       });
       if (!r) rows.pop();
       continue;
@@ -987,6 +1038,7 @@ export function integrate(
         title: `Integrate ${s.epic}`,
         tasks: members.map((t) => t.finished!),
         followed,
+        line,
       },
       write,
       save,

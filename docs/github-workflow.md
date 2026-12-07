@@ -1468,7 +1468,13 @@ The queue's rule sets the merge method, so the integration's `method` must
 match the rule's `merge_method`. A `REBASE` queue doesn't take a final PR
 whose head holds a merge commit, such as a sync's, since GitHub doesn't
 document how it rebases one. In both cases the integration's row shows
-`policy`, naming the setting, and Avoozl adds nothing. A queue merge of the
+`policy`, naming the setting, and Avoozl adds nothing.
+
+On a base with a queue cap, a final PR takes one place in the line of held
+PRs. It ranks after `base-red` PRs and counts no waiting tasks, so PRs that
+unblock tasks go first. While the queue is full, its row shows
+`queue-full` and Avoozl sends no queue request for it; where auto-merge is
+on, the gate holds its head as it holds a task PR's. A queue merge of the
 recorded head verifies as above, and its receipt names the merge commit and
 the queued commit.
 

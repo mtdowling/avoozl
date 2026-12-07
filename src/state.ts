@@ -388,12 +388,21 @@ export interface Journal {
   integrationRequests?: Record<string, string>;
   /**
    * SI7.1: each final PR's landing decision on a queue base, by key: the
-   * head the pass recorded and its MQ3.2 queue request.
+   * head the pass recorded and its MQ3.1 auto-merge or MQ3.2 queue request.
    */
   finalQueue?: Record<
     string,
-    { head: string; at: string; uuid?: string; state: string; detail?: string }
+    {
+      head: string;
+      at: string;
+      number?: number;
+      uuid?: string;
+      state: string;
+      detail?: string;
+    }
   >;
+  /** SI7.3, MQ20.5: when each final PR first had a row that would land. */
+  finalLineAt?: Record<string, string>;
   /**
    * SI5: each integration's rounds, by key: its number, frozen head, the
    * tasks that head holds and, once verified, its receipt.

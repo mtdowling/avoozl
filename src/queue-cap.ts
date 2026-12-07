@@ -204,6 +204,29 @@ export function admit<U extends Unit>(
       return { unit: u, in: false as const, place: ++place };
     });
 }
+/**
+ * SI7.3: final PR `number`'s fate in a line that holds `held` once `taken`
+ * of `cap` entries are in. It takes one place, ranked after `base-red`
+ * with an `unblocks` count of 0, since its PR first had a row that would
+ * land at `since`.
+ */
+export function finalFate(
+  held: Unit[],
+  taken: number,
+  cap: number,
+  number: number,
+  since: string,
+) {
+  const unit: Unit = {
+    rank: { red: false, ciSpeed: false, waiting: 0, since, number },
+    size: 1,
+  };
+  // A PR the line held went in over the cap already if it could.
+  const fate = admit([...held, unit], taken, cap, true).find(
+    (f) => f.unit === unit,
+  )!;
+  return { unit, place: fate.in ? 0 : fate.place };
+}
 const nth = (n: number) => {
   const tail = n % 100 >= 11 && n % 100 <= 13 ? 0 : n % 10;
   return `${n}${["th", "st", "nd", "rd"][tail] ?? "th"}`;

@@ -11,6 +11,7 @@ import {
   capOf,
   heldText,
   lowestMeasured,
+  type Place,
   type Samples,
 } from "./queue-cap.ts";
 
@@ -279,9 +280,12 @@ export class Evaluation {
       .find((i) => i.url === v.url);
     if (final) {
       v.pass = final.wait;
-      return final.head === v.head
-        ? say(...fromPhase(final.wait, final.next))
-        : say("failure", `The final PR head isn't ${final.head}.`);
+      if (final.head !== v.head)
+        return say("failure", `The final PR head isn't ${final.head}.`);
+      return (
+        this.hold(v, epics, final.wait, final.next, final.line, pull) ??
+        say(...fromPhase(final.wait, final.next))
+      );
     }
     if (!found) {
       this.checksOnly(v, d);
@@ -310,15 +314,28 @@ export class Evaluation {
       );
     const steer = this.steering(found.epic, found.row, v);
     if (steer) return say(...steer);
-    const row = found.row,
-      held = row.phase.kind === "queue-full" || this.heldBy(epics, row, pull);
+    const row = found.row;
+    return (
+      this.hold(v, epics, row.phase.kind, row.phase.next, row.line, pull) ??
+      say(...fromRow(row))
+    );
+  }
+  /** MQ20.2, MQ21.1: a head the queue's cap holds gets `pending`. */
+  private hold(
+    v: Verdict,
+    epics: Epic[],
+    kind: string,
+    next: string,
+    line: Place | undefined,
+    pull: Pull,
+  ) {
+    const held = kind === "queue-full" || this.heldBy(epics, line, pull);
     if (held)
       return Object.assign(v, {
-        state: "pending",
-        reason: `queue-full: ${held === true ? row.phase.next : held}`,
+        state: "pending" as const,
+        reason: `queue-full: ${held === true ? next : held}`,
         held: true,
       });
-    return say(...fromRow(row));
   }
   private placed = new Map<string, Map<number, number>>();
   private taken = new Map<string, number>();
@@ -328,8 +345,11 @@ export class Evaluation {
    * them as one line, under the lowest cap any epic gave the base and over
    * the entries any of them counted, so a freed slot lets in one PR.
    */
-  private heldBy(epics: Epic[], row: Row, pull: Pull): string | false {
-    const at = row.line;
+  private heldBy(
+    epics: Epic[],
+    at: Place | undefined,
+    pull: Pull,
+  ): string | false {
     if (!at) return false;
     const loads = epics.flatMap((e) =>
       (e.report.queueCaps ?? []).filter((l) => l.base === at.base),
@@ -352,8 +372,9 @@ export class Evaluation {
         number,
         { rank: typeof at.rank; size: number; over: boolean; numbers: number[] }
       >();
+      // SI7.3: a final PR takes one place in the same line.
       for (const e of epics)
-        for (const r of e.report.rows) {
+        for (const r of [...e.report.rows, ...(e.report.integrations ?? [])]) {
           const p = r.line;
           if (!p || p.base !== at.base || counted.has(p.number)) continue;
           const u = units.get(p.stack) ?? {
