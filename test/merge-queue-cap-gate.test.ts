@@ -67,12 +67,10 @@ test("MQ20.4: an entry GitHub added between the gate's PR read and its queue rea
   assert.equal(moved.state, "failure");
 });
 
-test("MQ21.1, §D14: with one slot, the gate ranks two epics' held PRs as one line and passes one", () => {
-  const { c, hub } = held(0);
-  hub.others.push(other(12, "head-b"));
-  const base = gate(c);
-  // A second epic whose own pass also lets its PR #12 in.
-  const epics = () => {
+// The epic `base` reads, and a copy of it whose PR is #12, which `change`
+// may edit further.
+function pair(base: ReturnType<typeof gate>, change = (_b: Epic) => {}) {
+  return () => {
     const [a] = base.epics(() => true);
     const b: Epic = structuredClone(a);
     for (const r of b.report.rows)
@@ -85,8 +83,17 @@ test("MQ21.1, §D14: with one slot, the gate ranks two epics' held PRs as one li
           rank: { ...r.line.rank, number: 12 },
         };
       }
+    change(b);
     return [a, b];
   };
+}
+
+test("MQ21.1, §D14: with one slot, the gate ranks two epics' held PRs as one line and passes one", () => {
+  const { c, hub } = held(0);
+  hub.others.push(other(12, "head-b"));
+  const base = gate(c);
+  // A second epic whose own pass also lets its PR #12 in.
+  const epics = pair(base);
   const [own] = epics();
   assert.equal(
     own.report.rows.find((r) => r.task === "design")?.phase.kind,
@@ -115,18 +122,10 @@ test("MQ18.2, MQ21.1: a PR any epic counted takes no place in the gate's line", 
   const { c, hub } = held(0);
   hub.others.push(other(12, "head-b"));
   const base = gate(c);
-  const epics = () => {
-    const [a] = base.epics(() => true);
-    const b: Epic = structuredClone(a);
-    for (const r of b.report.rows)
-      if (r.line) {
-        r.pullUrl = `https://github.com/${slug}/pull/12`;
-        r.line = { ...r.line, number: 12, stack: 12 };
-      }
-    // Epic b's pass counted its own PR #12, which GitHub is about to add.
+  // Epic b's pass counted its own PR #12, which GitHub is about to add.
+  const epics = pair(base, (b) => {
     for (const q of b.report.queueCaps ?? []) q.counted = [12];
-    return [a, b];
-  };
+  });
   const run = new Evaluation({ ...base, epics });
   assert.equal(run.verdict(12)!.state, "success");
   assert.equal(run.verdict(11)!.state, "pending");

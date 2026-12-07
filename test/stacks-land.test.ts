@@ -8,6 +8,7 @@ import {
   type PullStack,
 } from "../src/github.ts";
 import { branch, pull, settings, setup, slug } from "./epic-fixtures.ts";
+import { designBelow } from "./stack-fixtures.ts";
 
 // SK5, §D5, §D8: design's PR #11 is the bottom of a stack, and generate's
 // PR #12 is stacked on it. Both pass their own checks.
@@ -49,20 +50,7 @@ function stack({ gate = true, repo = {}, remote = false } = {}) {
   });
   hub.rules = [{ type: "non_fast_forward" }];
   c.stackTool = () => true;
-  runPass(c, true);
-  const design = pull("design", {
-    number: 11,
-    url: url(11),
-    base: "main",
-    stack: null,
-    missing: ["test"],
-  });
-  hub.pulls.set(branch("design"), design);
-  runPass(c, true);
-  assert.equal(
-    c.ledger.read().state.tasks.generate!.attempt!.assignment.stack?.task,
-    "design",
-  );
+  const design = designBelow(c, hub);
   const pr = pull("generate", {
     number: 12,
     url: url(12),
