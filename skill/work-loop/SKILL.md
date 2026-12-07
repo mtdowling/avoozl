@@ -80,8 +80,8 @@ One GraphQL query returns everything a turn needs. Issues are read by
 label, not through search, so a new issue shows at once.
 
 ```sh
-gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -F baseName=BASE -f query='
-query($owner: String!, $name: String!, $label: String!, $base: String!, $baseName: String!) {
+gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -f query='
+query($owner: String!, $name: String!, $label: String!, $base: String!) {
   repository(owner: $owner, name: $name) {
     issues(labels: [$label], first: 100, states: [OPEN, CLOSED]) {
       nodes {
@@ -97,10 +97,10 @@ query($owner: String!, $name: String!, $label: String!, $base: String!, $baseNam
     claims: refs(refPrefix: "refs/heads/task/", first: 100) {
       nodes { name target { oid ... on Commit { committedDate } } }
     }
-    pullRequests(baseRefName: $baseName, first: 50, states: [OPEN, MERGED],
+    pullRequests(first: 50, states: [OPEN, MERGED],
         orderBy: { field: UPDATED_AT, direction: DESC }) {
       nodes {
-        number state isDraft headRefName headRefOid mergeable body mergedAt
+        number state isDraft baseRefName headRefName headRefOid mergeable body mergedAt
         labels(first: 10) { nodes { name } }
         reviews(last: 30) { nodes { body commit { oid } } }
         commits(last: 1) { nodes { commit { committedDate
@@ -114,6 +114,9 @@ query($owner: String!, $name: String!, $label: String!, $base: String!, $baseNam
 ```
 
 Only refs named `task/<digits>` are claims. Ignore other `task/` refs.
+The PR list has no base filter, so it also returns a stacked PR, whose
+base is a `task/<n>` branch. Count only PRs whose base is `BASE` or a
+`task/<n>` branch, and ignore the rest.
 
 ## Find the ready issues
 
@@ -257,7 +260,7 @@ gh pr merge PR --repo REPO --squash --auto
 7. Request the lenses, as [Lenses](#lenses) says.
 
 Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
-`kind` is `work`, `fix`, `base-merge` or `takeover`.
+`kind` is `work`, `fix`, `base-merge`, `merge-down` or `takeover`.
 
 ## Lenses
 
