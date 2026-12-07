@@ -166,13 +166,17 @@ Chunk: docs
 Depends on: T9
 Chunk: docs
 
-- `specs/`, `pilot/`, `skill/avoozl-epic/`, `.avoozl.json`,
-  `.github/avoozl-toolkit.json` and `docs/images/` are gone.
+- `specs/`, `pilot/`, `templates/`, `skill/avoozl-epic/`,
+  `.agents/skills/avoozl-epic`, `.claude/skills/avoozl-epic`,
+  `.avoozl.json`, `.github/avoozl-toolkit.json` and `docs/images/` are
+  gone.
+- The code lens brief lives only in `skill/lens-review/SKILL.md`.
 - No file links to a deleted path.
 
-### T11 Delete the lens template (R9)
+### T12 Describe the minimal tree in AGENTS.md (R9)
 
-Depends on: T10
+Depends on: T8
 
-- `templates/` is gone. The code lens brief lives only in
-  `skill/lens-review/SKILL.md`.
+- `AGENTS.md` names no deleted file, command or check.
+- `AGENTS.md` lists the checks the `Test Avoozl` workflow still runs and
+  keeps the commit and push rules.
