@@ -81,6 +81,16 @@ label, not through search, so a new issue shows at once.
 
 ```sh
 gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -F baseName=BASE -f query='
+fragment pr on PullRequest {
+  number state isDraft baseRefName headRefName headRefOid mergeable body mergedAt
+  autoMergeRequest { enabledAt }
+  labels(first: 10) { nodes { name } }
+  reviews(last: 30) { nodes { body commit { oid } } }
+  commits(last: 1) { nodes { commit { committedDate
+    statusCheckRollup { contexts(first: 30) { nodes {
+      ... on StatusContext { context state targetUrl }
+      ... on CheckRun { name conclusion status } } } } } } }
+}
 query($owner: String!, $name: String!, $label: String!, $base: String!, $baseName: String!) {
   repository(owner: $owner, name: $name) {
     issues(labels: [$label], first: 100, states: [OPEN, CLOSED]) {
@@ -98,22 +108,25 @@ query($owner: String!, $name: String!, $label: String!, $base: String!, $baseNam
       nodes { name target { oid ... on Commit { committedDate } } }
     }
     pullRequests(baseRefName: $baseName, first: 50, states: [OPEN, MERGED],
-        orderBy: { field: UPDATED_AT, direction: DESC }) {
-      nodes {
-        number state isDraft headRefName headRefOid mergeable body mergedAt
-        labels(first: 10) { nodes { name } }
-        reviews(last: 30) { nodes { body commit { oid } } }
-        commits(last: 1) { nodes { commit { committedDate
-          statusCheckRollup { contexts(first: 30) { nodes {
-            ... on StatusContext { context state targetUrl }
-            ... on CheckRun { name conclusion status } } } } } } }
-      }
-    }
+        orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...pr } }
+    stacked: pullRequests(states: [OPEN], first: 100,
+        orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...pr } }
   }
 }'
 ```
 
 Only refs named `task/<digits>` are claims. Ignore other `task/` refs.
+
+`pullRequests` holds the PRs into `BASE`. A stacked PR's base is its lower
+PR's `task/<n>` branch, so read stacked PRs from `stacked`: keep its nodes
+whose `baseRefName` starts with `task/`. Both lists carry the same checks,
+reviews, labels and `mergeable`, so drive a stacked PR the same way. Look
+in both for your own `claimed-by` before you pick. A ref's
+`associatedPullRequests` returns nothing for `task/` branches, so don't
+read PRs that way.
+
+Shortcut: `stacked` reads the 100 most recently updated open PRs; page it
+when the repository has more open PRs than that.
 
 ## Find the ready issues
 
@@ -129,14 +142,16 @@ An issue is ready when all of these hold:
 Serial tasks that fit go in one chunk PR of up to 8 tasks, so they don't
 wait on each other at all. Outside a chunk, one exception lets a task
 start before its blocker lands, one level deep. The issue may start
-stacked when every rule above holds except the blocker one, and its only
-open blocker has an open PR that:
+stacked when every rule above holds except the blocker one, it has
+exactly one open blocker, and that blocker has an open PR that:
 
 - is not a draft,
 - passes CI on its head,
 - passes every required `lens/*` status on its head,
-- has no `needs-human` label, and
-- is not itself stacked: its base is `BASE`.
+- has no `needs-human` label,
+- is not itself stacked: its base is `BASE`, and
+- has no PR stacked on it yet: `repos/REPO/stacks?pull_request=LOWER`
+  returns no stack (see [Native stacks](#native-stacks)).
 
 Never stack on a PR that is stacked, red, lens-failing, a draft or
 labeled `needs-human`. A task with two or more open blockers waits for
@@ -242,17 +257,21 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    proposal, add `needs-human`, log
    `{"event":"door","issue":N,"surface":"..."}` and push nothing for it.
 4. Make the smallest change that meets every acceptance line. Run the
-   checks AGENTS.md names that still exist in the tree. For npm checks,
-   run `npm ci` in the worktree or link `node_modules` from `CHECKOUT`,
-   and delete the link before removing the worktree.
+   checks AGENTS.md names.
 5. Commit and push: `git push origin HEAD:task/N`. Push at least every
    `STALE_HOURS / 2` hours while working, so the claim stays fresh.
-6. Mark the PR ready, then turn on auto-merge:
+6. Mark the PR ready, then turn on auto-merge. Skip auto-merge while the
+   PR is stacked, as [Native stacks](#native-stacks) says.
 
 ```sh
 gh pr ready PR --repo REPO
 gh pr merge PR --repo REPO --squash --auto
 ```
+
+   When `--auto` errors because the PR is already in clean status, every
+   required check has passed: merge it at once with
+   `gh pr merge PR --repo REPO --squash`. The ruleset still guards that
+   merge.
 
 7. Request the lenses, as [Lenses](#lenses) says.
 
@@ -315,6 +334,42 @@ Check your PR at most every 10 minutes, with the state query.
 - **Hold.** While the issue has `hold`, push nothing. Keep the claim and
   check again later.
 - **Waiting** for checks or lenses: sleep.
+
+## Native stacks
+
+A stacked PR is linked to its lower PR in a GitHub stack, so GitHub shows
+the two as one stack and retargets the upper PR when the lower one merges.
+Install the extension once with `gh extension install github/gh-stack`.
+
+1. Branch the claim from the lower PR's head, not from `BASE`, and open
+   the draft PR with the lower PR's branch as its base.
+2. Link the two by PR number, bottom first. Always pass `--base BASE`:
+   the command's default is the repository's default branch.
+
+```sh
+gh api "repos/REPO/stacks?pull_request=LOWER" --jq length
+gh stack link --base BASE LOWER PR
+```
+
+   The ready rule checked that the first command printed `0`. When it
+   prints more now, another session stacked on the same lower PR first.
+   Don't link: add `needs-human` to the issue, post a marked comment that
+   names both PRs, and stop working it. Pass PR numbers, never branch
+   names: `gh stack link` pushes any branch it is given.
+3. Never commit to, push or merge the lower PR's branch. Update this
+   branch by merging into it and pushing normally: merge the lower branch
+   after the lower PR gets a push, or `origin/BASE` after the lower PR
+   merges. Never force push.
+4. Never run `gh stack rebase`, `gh stack sync`, `gh stack push`,
+   `gh stack submit` or `gh stack merge`. They rebase and force push, or
+   land PRs without this loop's checks.
+5. Don't turn on auto-merge, and never merge, while the PR's base is not
+   `BASE`. No ruleset guards a `task/<n>` branch, so a merge there would
+   skip CI and the lenses.
+6. When the lower PR merges, check that GitHub retargeted this PR to
+   `BASE`. When it didn't, set it with
+   `gh pr edit PR --repo REPO --base BASE`. Then read the stack again with
+   the first command above and log what it shows.
 
 ## Stale claims
 

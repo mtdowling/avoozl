@@ -23,8 +23,8 @@ design doc under `design/` or a Kiro spec under `.kiro/specs/`, and `code`
 for any other file. A PR that changes both gets both lenses, in two
 separate runs. Every PR also gets `doors`, in its own run.
 
-A stacked PR, whose body says `Stacked on #N`, has the lower PR's branch
-as its `BASE`. Its diff against `BASE` holds only its own change, so
+A stacked PR, whose body says `Stacked on #N` and which GitHub shows in
+a stack with that PR, has the lower PR's branch as its `BASE`. Its diff against `BASE` holds only its own change, so
 review that diff and leave the lower PR's change to the lower PR's
 lenses. After the lower PR merges, `BASE` is `exp/minimal` again.
 
@@ -40,8 +40,7 @@ posted a status. The fresh context is for review quality.
 1. Review `HEAD` only. Check out a private worktree at it, outside every
    other session's worktree:
    `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/lens-PR-NAME HEAD`.
-   To run checks there, run `npm ci`, or link `node_modules` from a
-   checkout that has it.
+   Run the checks AGENTS.md names there.
 2. Read what the PR must meet. For `code` and `doors`, that is the task
    issue named in the body marker `<!-- task-issue: N -->`: its
    acceptance list, its `Door:` line and each comment on it without the
@@ -85,8 +84,7 @@ gh api repos/REPO/statuses/HEAD -f state=STATE -f context=lens/NAME \
   -f target_url=REVIEW_URL -f description='TEXT'
 ```
 
-7. Delete any `node_modules` link you made and the review body file,
-   then remove the worktree with `git worktree remove /tmp/lens-PR-NAME`.
+7. Delete the review body file, then remove the worktree with `git worktree remove /tmp/lens-PR-NAME`.
    The lens name in each path keeps the lenses of one push, which run at
    once, out of each other's files.
 8. Return the review URL and the verdict to the caller.
