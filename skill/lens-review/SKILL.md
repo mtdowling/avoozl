@@ -23,10 +23,15 @@ design doc under `design/` or a Kiro spec under `.kiro/specs/`, and `code`
 for any other file. A PR that changes both gets both lenses, in two
 separate runs. Every PR also gets `doors`, in its own run.
 
+A stacked PR, whose body says `Stacked on #N`, has the lower PR's branch
+as its `BASE`. Its diff against `BASE` holds only its own change, so
+review that diff and leave the lower PR's change to the lower PR's
+lenses.
+
 A lens posts two things on the head it reviewed: one COMMENT review with
 its findings, and a `lens/<name>` commit status whose link is that
-review. The ruleset on `BASE` requires `lens/design`, `lens/code` and
-`lens/doors`. The `Minimal` workflow marks the ones a PR doesn't need as
+review. The ruleset on `exp/minimal` requires `lens/design`, `lens/code`
+and `lens/doors`. The `Minimal` workflow marks the ones a PR doesn't need as
 passed. Everyone with write access is trusted, so nothing checks who
 posted a status. The fresh context is for review quality.
 
