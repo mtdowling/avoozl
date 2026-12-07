@@ -46,7 +46,7 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
   own change, and its body says `Stacked on #N`.
 - GitHub shows the two PRs in one native stack, linked with
   `gh stack link`. When the lower PR merges, GitHub retargets the upper PR
-  to `exp/minimal`.
+  to `exp/minimal`. When it doesn't, the session sets the base itself.
 - The upper PR gets auto-merge only after its base is `exp/minimal`: no
   ruleset guards a `task/<n>` branch.
 - It is updated by merging the lower branch, or `exp/minimal` after the
