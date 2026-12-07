@@ -16,8 +16,8 @@ avoozl validate union-mapping --root pilot --json
 - Describe the current behavior in active voice. Name the command, file,
   Git ref or actor that performs each action. Use the installed `avoozl`
   command in examples.
-- Give each page one subject. Link related concepts using relative Markdown
-  links. Include each page under `docs/` in `docs/README.md`.
+- Give each section one subject. Link related concepts using relative Markdown
+  links. Keep all docs in the root `README.md`, one section per subject.
 - Use imperative instructions in skills, SHALL for spec requirements and
   observable acceptance criteria for tasks. Use fictitious public names.
 - Tag fenced blocks with their language. Pretty-print every JSON block with
