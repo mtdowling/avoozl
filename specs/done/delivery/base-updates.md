@@ -149,7 +149,7 @@ An open spec PR that falls behind or conflicts gets no row at all.
 ### Requirement BU8: Update one PR at a time
 
 1. For each destination base, a pass MUST request at most one update, for
-   the first behind PR in the pass's landing order.
+   the behind PR that ranks first by UL1 of the update-line spec.
 2. A pass MUST NOT request an update while another PR into that base has
    an update under way or waits only on checks or its merge.
 3. Each other behind PR MUST show `queued`, naming the PR it waits for.
@@ -180,8 +180,8 @@ An open spec PR that falls behind or conflicts gets no row at all.
    sign-off hold, and no change request, unresolved conflict or closing
    keyword stands.
 2. A pass MUST NOT offer such a PR to the workflow's branch updater, and
-   the PR MUST NOT hold its base's line under BU8. The next behind PR in
-   landing order MUST get the line's update.
+   the PR MUST NOT hold its base's line under BU8. The next behind PR by
+   that rank MUST get the line's update.
 3. The PR's row MUST be `human-merge`, naming the PR, its head and the
    base head it misses, and saying that the person's merge accepts the
    missing base.
@@ -294,8 +294,8 @@ when it is.
 ### D6 One line for each base
 
 Updating every behind PR at once reruns CI on PRs that fall behind again
-as soon as one lands. A pass collects the behind PRs in landing order and,
-after reading every task, updates the first one in each line that nothing
+as soon as one lands. A pass collects the behind PRs and, after reading
+every task, updates the one that ranks first in each line that nothing
 holds. A PR holds its line while its update is under way, and while it
 waits only on checks or its merge. Rows keep their task order.
 

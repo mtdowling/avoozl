@@ -1440,18 +1440,68 @@ export class GitHub extends GitHubApi {
     ).map((c) => c.commit.message);
   }
   changedPaths(repo: string, from: string, to: string) {
-    return [
-      ...new Set(
-        (
-          this.api<{
-            files?: { filename: string; previous_filename?: string }[];
-          }>(`repos/${repo}/compare/${from}...${to}`).files ?? []
-        ).flatMap((f) => [
-          f.filename,
-          ...(f.previous_filename ? [f.previous_filename] : []),
-        ]),
-      ),
-    ];
+    return this.heldPaths(repo, from, to).paths;
+  }
+  /**
+   * MQ11.1, §D7: whether `to` holds `from`, and the paths `changedPaths`
+   * names, from one compare read.
+   */
+  heldPaths(repo: string, from: string, to: string) {
+    const c = this.api<{
+      status?: string;
+      files?: { filename: string; previous_filename?: string }[];
+    }>(`repos/${repo}/compare/${from}...${to}`);
+    return {
+      holds: c.status === "ahead" || c.status === "identical",
+      paths: [
+        ...new Set(
+          (c.files ?? []).flatMap((f) => [
+            f.filename,
+            ...(f.previous_filename ? [f.previous_filename] : []),
+          ]),
+        ),
+      ],
+    };
+  }
+  /**
+   * MQ11.5, §D7: one PR with its node ID, head, base and the base's head,
+   * from one GraphQL read, or null when GitHub has no such PR.
+   */
+  namedPull(repo: string, number: number) {
+    const [owner, name] = repo.split("/");
+    const p = this.api<{
+      data: {
+        repository: {
+          pullRequest: {
+            id: string;
+            url: string;
+            state: string;
+            isDraft: boolean;
+            headRefName: string;
+            headRefOid: string;
+            baseRefName: string;
+            baseRef: { target: { oid: string } | null } | null;
+          } | null;
+        } | null;
+      };
+    }>("graphql", "POST", {
+      query:
+        "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id url state isDraft headRefName headRefOid baseRefName baseRef { target { oid } } } } }",
+      variables: { owner, name, number },
+    }).data.repository?.pullRequest;
+    if (!p) return null;
+    return {
+      repository: repo,
+      number,
+      id: p.id,
+      url: p.url,
+      state: p.state,
+      draft: p.isDraft,
+      branch: p.headRefName,
+      head: p.headRefOid,
+      base: p.baseRefName,
+      baseHead: p.baseRef?.target?.oid,
+    };
   }
   /**
    * BU3.2: whether `login` commented on PR `number` after pushing work on
@@ -1803,6 +1853,20 @@ export class GitHub extends GitHubApi {
       b = this.change(repo, base, landed);
     return (
       b.commits.length === 1 && b.commits[0].parents.length === 1 && a.same(b)
+    );
+  }
+  /**
+   * SI7.2: whether `head` holds a merge commit that branch `base` lacks. A
+   * compare GitHub cut short counts as holding one.
+   */
+  holdsMerge(repo: string, base: string, head: string) {
+    const c = this.api<{
+      total_commits: number;
+      commits: { parents: { sha: string }[] }[];
+    }>(`repos/${repo}/compare/${encodeURIComponent(base)}...${head}`);
+    return (
+      c.commits.length < c.total_commits ||
+      c.commits.some((x) => x.parents.length > 1)
     );
   }
   /** BU10.2: a head's change against `base`, and whether it matches another's. */
