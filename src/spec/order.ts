@@ -328,6 +328,31 @@ export function waitsOf(
   return own;
 }
 
+// MT1.2, MT1.3: each leaf's next sibling in the same untagged list, when
+// that sibling is a leaf too: the top-level items of one phase, or the
+// children of one group without the parallel tag. A group, an inclusion
+// or a phase's end has no entry, and a parallel group's children are not
+// siblings.
+export function nextLeaves(
+  name: string,
+  text: string,
+  linked: LinkedReader | null = null,
+) {
+  const next: Record<string, string> = {},
+    leaf = (n: TreeNode) => !n.children.length && !n.spec && !!n.id,
+    walk = (list: TreeNode[], parallel: boolean) => {
+      if (!parallel)
+        for (let i = 1; i < list.length; i++)
+          if (leaf(list[i - 1]) && leaf(list[i]))
+            next[String(list[i - 1].id)] = String(list[i].id);
+      for (const node of list)
+        if (node.children.length)
+          walk(node.children, node.parallel ?? isParallel(node.item?.title));
+    };
+  for (const list of taskTree(name, text, linked).phases) walk(list, false);
+  return next;
+}
+
 function treeWaits(name: string, text: string, linked: LinkedReader | null) {
   const { phases } = taskTree(name, text, linked),
     edges = new Map<string, Wait>(),
