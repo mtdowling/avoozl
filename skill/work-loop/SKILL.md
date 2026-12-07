@@ -478,6 +478,12 @@ gh api repos/REPO/pulls/PR/merge-async/UUID -H 'X-GitHub-Api-Version: 2026-03-10
    PR is clean; otherwise post the stop comment with the message. A push
    between the request and the merge cancels it. The lower PR's session
    merges the lower PR this way as soon as it is clean.
+
+   Log each merge request:
+   `{"event":"merge-async","issue":N,"pr":PR,"sha":"...","uuid":"..."}`.
+   Log each status read:
+   `{"event":"merge-async-status","issue":N,"pr":PR,"uuid":"...","status":"pending"}`.
+   When the status is `failed`, add the message as `"message":"..."`.
 4. After every link, push, merge or retarget, read the stack with
    `gh api "repos/REPO/stacks?pull_request=PR"` and log what it shows.
    When the stack holds a PR other than the lower one and yours, another
@@ -515,8 +521,8 @@ another session's claim. Log each sleep with its reason:
 Append one JSON object per line to `LOG`. Give each line `t`, the time in
 ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
-pick or a sleep. The stack events are `stack`, `merge-down` and
-`retarget`. A restart adds `resume`.
+pick or a sleep. The stack events are `stack`, `merge-down`,
+`retarget`, `merge-async` and `merge-async-status`. A restart adds `resume`.
 
 ## Troubleshooting
 
