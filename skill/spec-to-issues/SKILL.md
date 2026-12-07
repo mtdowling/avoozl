@@ -38,7 +38,8 @@ state from GitHub and the spec files. Keep nothing between runs.
 
 A design doc is a Markdown file under `design/` with a `## Tasks` section.
 Each task is a level-3 heading with a stable ID and a title, a
-`Depends on:` line and one or more acceptance bullets.
+`Depends on:` line and one or more acceptance bullets. See the
+[design doc example](examples/design.md), in which T1 and T2 run at once.
 
 ```markdown
 ## Tasks
@@ -74,7 +75,10 @@ Depends on: T1
 
 A Kiro spec is a folder `.kiro/specs/SPEC/` with `requirements.md`,
 `design.md` and `tasks.md`. Kiro writes `tasks.md` as a checklist with
-numbered items.
+numbered items. See the Kiro example's
+[requirements.md](examples/kiro/requirements.md) and
+[tasks.md](examples/kiro/tasks.md), whose task 1 is a group of two
+sub-tasks.
 
 ```markdown
 ## Tasks
