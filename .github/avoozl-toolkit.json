@@ -31,5 +31,8 @@
       }
     }
   },
-  "workflowBranchUpdates": ["self"]
+  "workflowBranchUpdates": ["self"],
+  "projects": {
+    "board": "https://github.com/users/mtdowling/projects/3"
+  }
 }
