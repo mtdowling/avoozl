@@ -56,7 +56,10 @@ const refuse = (check: string, detail: string): never => {
 const said = (e: unknown) =>
   (e instanceof Error ? e.message : String(e))
     .replace(/\p{Cc}+/gu, " ")
-    .trim() || "refused";
+    .trim()
+    .replace(/\.$/, "") || "refused";
+// A call whose answer never came may have taken effect.
+const lost = (e: unknown) => said(e).startsWith("GitHub could not be reached");
 /**
  * MQ11.5-MQ11.7, MQ12.5, MQ12.6, §D18: jumps a PR that is no task's PR to
  * the front of its base's merge queue, for `base-red`, or for `unblocks`
@@ -201,7 +204,9 @@ export function namedJump(o: NamedJump): NamedJumpResult {
         hub.dequeue(pr.id);
       } catch (e) {
         throw Error(
-          `GitHub refused to take ${pr.url} out of ${queue} for a jump: ${said(e)}.`,
+          lost(e)
+            ? `Taking ${pr.url} out of ${queue} for a jump got no answer: ${said(e)}. Check that it is still in ${queue}, and add it back if it isn't.`
+            : `GitHub refused to take ${pr.url} out of ${queue} for a jump: ${said(e)}.`,
         );
       }
     try {
@@ -210,14 +215,15 @@ export function namedJump(o: NamedJump): NamedJumpResult {
       if (!mine) {
         if (e instanceof RateLimited) throw e;
         throw Error(
-          `GitHub refused to jump ${pr.url} to the front of ${queue}: ${said(e)}`,
+          `GitHub refused to jump ${pr.url} to the front of ${queue}: ${said(e)}.`,
         );
       }
       // MQ13.3: the dequeued PR goes back once, at the back, whatever
-      // stopped the jump; when that fails too, the message says it's out.
+      // stopped the jump, past the rate limit a refused jump recorded; when
+      // that fails too, the message says it's out.
       let back = "GitHub added it back at the back";
       try {
-        hub.queueAdd(pr.id, pr.head, false);
+        hub.despiteLimit(() => hub.queueAdd(pr.id, pr.head, false));
       } catch (e2) {
         back = `Adding it back failed: ${said(e2)}. ${pr.url} is out of ${queue} and needs adding back`;
       }

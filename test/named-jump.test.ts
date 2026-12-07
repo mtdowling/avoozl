@@ -1,13 +1,16 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GitHub } from "../src/github.ts";
 import type { ApiRequest } from "../src/github-api.ts";
 import { JumpRefused, namedJump, type NamedJump } from "../src/named-jump.ts";
 import { policy } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
-import { RateLimited } from "../src/poll-cache.ts";
+import { PollCache, RateLimited } from "../src/poll-cache.ts";
 import { Ledger, type Journal } from "../src/state.ts";
 import {
   branch,
@@ -27,7 +30,14 @@ const repo = "o/r",
 type Answer = { status?: number; body: unknown };
 // A GitHub that answers each call from `routes` and logs it, so a test
 // sees every call the command makes through the real GitHub layer.
+// Each Hub keeps its rate limits in its own folder, so a 429 one test
+// answers limits only that test's calls.
+const caches = mkdtempSync(join(tmpdir(), "avoozl-named-jump-"));
+after(() => rmSync(caches, { recursive: true, force: true }));
 class Hub extends GitHub {
+  constructor() {
+    super(new PollCache(mkdtempSync(join(caches, "hub-"))));
+  }
   calls: string[] = [];
   posted: unknown[] = [];
   routes = new Map<string, Answer | (() => Answer)>();
@@ -476,8 +486,11 @@ test("MQ13.2, MQ13.3: a refused jump adds a dequeued PR back once, and a PR outs
 
 // GitHub's three ways to fail a call: an answer refusing it, a rate limit,
 // and a lost answer.
-const limited = (): Answer => {
-  throw new RateLimited(Date.parse("2026-01-01T01:00:00Z"));
+// A 429 goes through the real poll cache, which records the limit in the
+// hub's limits folder and throws RateLimited.
+const limited: Answer = {
+  status: 429,
+  body: { message: "You have exceeded a secondary rate limit." },
 };
 const failures: [string, Answer | (() => Answer), RegExp][] = [
   ["refusal", graphqlError("busy"), /busy/],
@@ -485,11 +498,13 @@ const failures: [string, Answer | (() => Answer), RegExp][] = [
   [
     "lost answer",
     () => {
-      throw Error("socket hang up");
+      throw Error("GitHub could not be reached: socket hang up");
     },
     /socket hang up/,
   ],
 ];
+const limits = (hub: Hub) =>
+  readdirSync(join(hub.pollCache.directory, "limits"));
 const queuedAdmin = () => {
   const hub = world({ entries: [entry(41, 1), entry(7, 2)] });
   hub.routes.set(
@@ -550,11 +565,39 @@ test("MQ13.2: every failure of the dequeue makes no jump and says so", () => {
       () => jumpWith(hub),
       (e: Error) =>
         /out of the main merge queue for a jump/.test(e.message) &&
-        says.test(e.message),
+        says.test(e.message) &&
+        // A lost answer may have taken the PR out.
+        e.message.includes("Check that it is still in the main merge queue") ===
+          (kind === "lost answer"),
       kind,
     );
     assert.deepEqual(writes(hub), ["graphql dequeuePullRequest"], kind);
   }
+});
+
+test("MQ13.3: a 429 on the jump records the limit, and the one add back still goes out past it", () => {
+  const hub = queuedAdmin();
+  hub.routes.set("graphql enqueuePullRequest jump", limited);
+  assert.throws(() => jumpWith(hub), /GitHub added it back at the back\.$/);
+  assert.deepEqual(writes(hub), [
+    "graphql dequeuePullRequest",
+    "graphql enqueuePullRequest jump",
+    "graphql enqueuePullRequest add",
+  ]);
+  // The limit file stays, and checkLimit still stops every other call.
+  assert.equal(limits(hub).length, 1);
+  const sent = hub.calls.length;
+  assert.throws(() => hub.viewerPermission(repo), RateLimited);
+  assert.equal(hub.calls.length, sent);
+  // Under the same limit, a 429 on the add back too says the PR is out.
+  const twice = queuedAdmin();
+  twice.routes.set("graphql enqueuePullRequest jump", limited);
+  twice.routes.set("graphql enqueuePullRequest add", limited);
+  assert.throws(
+    () => jumpWith(twice),
+    /Adding it back failed: GitHub rate limit reached.* is out of the main merge queue and needs adding back\.$/,
+  );
+  assert.equal(writes(twice).length, 3);
 });
 
 test("MQ12.6: a jump whose comment fails says not to jump the head again", () => {
