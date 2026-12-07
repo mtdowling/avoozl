@@ -1837,6 +1837,52 @@ A counted final reviewer needs write access to the final repository. For
 automatic landing, configure strict required checks on the final base as
 described in [Verify a landing](#verify-a-landing).
 
+## Sync an integration branch
+
+An integration in its destination's repository keeps its branch current
+with its final base. Task PRs into the integration branch then build on the
+final base's newest code.
+
+```text
+release moves to 9c1e2f0, which widget-integration lacks
+  -> pass pushes avoozl-sync/pe/1, a merge of release into widget-integration
+  -> sync PR #79 into widget-integration, checks run on the merge commit
+  -> pass merges #79 with a merge commit at that head
+```
+
+When the integration branch head doesn't contain the final base head, a
+writing pass merges the final base head into the integration head with
+`git merge --no-ff` in a temporary clone. It pushes the merge commit without
+force to `avoozl-sync/<key>/<n>`, where `n` counts the integration's syncs
+from 1, and opens one sync PR from that branch into the integration branch,
+titled `Sync <final base> into <integration branch>`. The PR comes from a
+pushed merge commit, so its checks test the merged code and never show on
+the final base's own head.
+
+The sync PR waits for the destination's checks on its head. It gets no
+lens, worker, repair or review round. Once they pass, the pass merges the
+PR with `merge_method` `merge` and `sha` set to the head it pushed, whatever
+the `method` of the destination or the integration. A merge commit keeps
+the final base's commits as ancestors of the integration branch, so task
+receipts stay valid and the final PR carries only the epic's own changes.
+No pass rebases, squashes or force pushes the integration branch.
+
+An open sync PR keeps its head while the final base moves. The next sync
+starts after it merges. The `waits` row `sync/<key>` shows each step:
+
+| Phase | When |
+| --- | --- |
+| `checks` | The destination's checks are running or failed on the sync head. Avoozl doesn't merge a failed head. |
+| `queued` | A task PR into the integration branch has a `landing` row, or has required checks running on a head that holds the integration head. It lands first, and the row names it. |
+| `human-merge` | The destination has `landing: "human"`. Merge the named PR with a merge commit. |
+| `conflict` | The merge conflicts in the clone, and nothing is pushed until the integration head or the final base head moves. Or a person squashed or rebased the sync PR, and no sync starts until the integration branch holds the sync head. |
+| `paused` | A person closed the sync PR without a merge. No sync starts until the PR is reopened. |
+| `configuration` | GitHub refused the push, the PR or the merge. The row gives GitHub's message. |
+
+A shadow integration gets no sync PR, since it follows its shadow's base.
+No sync PR is built, opened or merged while the integration's head is frozen
+for its final PR, as `advance` freezes it once implementation lands.
+
 ## Review with lenses
 
 A lens is an agent review with a named focus that reports a required status
