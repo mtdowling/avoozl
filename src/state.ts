@@ -384,6 +384,16 @@ export interface Journal {
     string,
     { head: string; at: string; uuid?: string; state: string; detail?: string }
   >;
+  /**
+   * SI5: each integration's rounds, by key: its number, frozen head, the
+   * tasks that head holds and, once verified, its receipt.
+   */
+  rounds?: Record<
+    string,
+    { n: number; head: string; tasks: string[]; receipt?: Evidence }[]
+  >;
+  /** SI5.3: sync PR merge commits a verified round doesn't hold yet. */
+  syncMerges?: Record<string, string[]>;
   /** SI4: each same-repository integration's newest sync, by key. */
   syncs?: Record<string, SyncRecord>;
   finalWaits?: Record<string, Phase>;
