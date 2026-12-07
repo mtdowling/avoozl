@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runPass, type Context } from "../src/pass.ts";
-import { compile } from "../src/plan.ts";
+import { compile, revision } from "../src/plan.ts";
 import { policy, target } from "../src/policy.ts";
 import { taskText } from "../src/claims.ts";
 import { listedTasks, tasksPerPull } from "../src/task-sets.ts";
+import type { Journal } from "../src/state.ts";
 import {
+  type Forge,
   atMinute,
   branch,
   pull,
@@ -158,7 +160,7 @@ test("MT1.2, MT1.3: a group, a phase end, a manual task and an authoring task ea
     ["b"],
   );
   // A phase's end.
-  assert.deepEqual(membersOf([...ab, "## Phase 2", ...leaf("c")]), ["b"]);
+  assert.deepEqual(membersOf([...ab, "### Phase 2", ...leaf("c")]), ["b"]);
   // A manual task.
   assert.deepEqual(
     membersOf([...ab, ...leaf("c", "Sign it (**MANUAL**)"), ...leaf("d")]),
@@ -345,6 +347,46 @@ test("MT3.5, MT3.7: a stop and resume of the set keeps every member, and members
   assert.deepEqual(hub.liveClaims, ["p-name/1", "p-read/1", "p-report/1"]);
 });
 
+test("MT4.1: the lead's assignment lists only the members still in its set and in the plan", () => {
+  const restart = (edit: (c: Context, hub: Forge) => Context) => {
+    const { c, hub } = claimed(parser, rules({ tasksPerPull: 3 }));
+    hub.command(1, "/avoozl stop p-read", "alice");
+    runPass(c, true);
+    const next = edit(c, hub);
+    hub.command(1, "/avoozl resume p-read", "alice");
+    const [a] = runPass({ ...next, now: atMinute(2) }, true).assignments;
+    return a.members?.map((m) => m.task);
+  };
+  assert.deepEqual(
+    restart((c) => c),
+    ["p-report", "p-name"],
+  );
+  // p-name's claim ref vanished, and a pass let its claim go.
+  assert.deepEqual(
+    restart((c, hub) => (hub.dropClaim("p-name"), runPass(c, true), c)),
+    ["p-report"],
+  );
+  // A revision removed p-name.
+  assert.deepEqual(
+    restart((c) => {
+      const less = spec(parser.filter((l) => !l.includes("p-name")));
+      return {
+        ...c,
+        plan: compile("mapping", [less]),
+        approvals: {
+          mapping: {
+            ...c.approvals.mapping!,
+            sha: "revised",
+            revision: revision(less),
+            at: atMinute(1),
+          },
+        },
+      };
+    }),
+    ["p-report"],
+  );
+});
+
 test("MT5.4, MT5.5: the pass reads the listed tasks from the open PR body, and a changed list records the lead's listed time", () => {
   const { c, hub, state } = claimed(parser, rules({ tasksPerPull: 3 }));
   const pr = pull("p-read", {
@@ -446,6 +488,116 @@ test("MT10.1, §D7: a set's claim calls per task equal those of a set of one", (
   });
 });
 
+/** A spec issue opened by a pass that claims nothing, then `edit` of its state. */
+function seeded(lines: string[], edit: (tasks: Journal["tasks"]) => void) {
+  const { c, hub } = setup(spec(lines));
+  c.policy = rules();
+  runPass({ ...c, only: ["d"] }, true);
+  const snap = c.ledger.read(),
+    next = structuredClone(snap.state);
+  edit(next.tasks);
+  c.ledger.save(snap, next);
+  return { c, hub };
+}
+
+test("MT1.2: a landed task or one with a stored attempt and no release ends the set before it", () => {
+  const abcd = ["a", "b", "c", "d"].flatMap((id) => leaf(id));
+  const landed = seeded(abcd, (tasks) => {
+    tasks.c = {
+      finished: {
+        task: "c",
+        repository: slug,
+        head: "h",
+        commit: "base",
+        url: `https://github.com/${slug}/pull/9`,
+        at: atMinute(0),
+      },
+    };
+  });
+  runPass(landed.c, true);
+  assert.deepEqual(landed.c.ledger.read().state.tasks.a.members, ["b"]);
+  // c's stored claim has no ref and no release.
+  const { c } = setup(spec(abcd));
+  c.policy = rules({ tasksPerPull: 2 });
+  runPass(c, true);
+  const kept = structuredClone(c.ledger.read().state.tasks.b.attempt!);
+  const stale = seeded(abcd, (tasks) => {
+    tasks.c = {
+      attempt: {
+        ...kept,
+        assignment: { ...kept.assignment, task: "c", generation: 1 },
+      },
+    };
+  });
+  runPass(stale.c, true);
+  assert.deepEqual(stale.c.ledger.read().state.tasks.a.members, ["b"]);
+});
+
+test("MT3.5: a member counts only while the lead's state lists it at the lead's claim generation", () => {
+  const set = (edit: (c: Context, hub: Forge) => void) => {
+    const { c, hub } = claimed(parser, rules({ tasksPerPull: 2 }));
+    edit(c, hub);
+    return row(runPass({ ...c, now: atMinute(2) }, true), "p-report");
+  };
+  // As claimed, p-report is in p-read's set.
+  assert.notEqual(set(() => {}).phase.kind, "prerequisites");
+  // The lead's state no longer lists it.
+  const unlisted = set((c) => {
+    const snap = c.ledger.read(),
+      next = structuredClone(snap.state);
+    delete next.tasks["p-read"].members;
+    c.ledger.save(snap, next);
+  });
+  assert.equal(unlisted.phase.kind, "prerequisites");
+  // The lead holds a later generation.
+  const later = set((c, hub) => {
+    const snap = c.ledger.read(),
+      next = structuredClone(snap.state),
+      at = next.tasks["p-read"].attempt!;
+    at.assignment.generation = 2;
+    hub.claimRefs.set("refs/avoozl/claims/mapping/p-read/2", at.claimSha!);
+    hub.claimRefs.delete("refs/avoozl/claims/mapping/p-read/1");
+    c.ledger.save(snap, next);
+  });
+  assert.equal(later.phase.kind, "prerequisites");
+  // The lead's claim ref vanished, so the lead let go.
+  const gone = set((_c, hub) => hub.dropClaim("p-read"));
+  assert.equal(gone.phase.kind, "prerequisites");
+});
+
+test("MT1.2, MT3.5: a lead claimed again takes no member another claim holds, and lists none", () => {
+  const { c, hub, state } = claimed(parser, rules({ tasksPerPull: 2 }));
+  hub.dropClaim("p-read");
+  runPass({ ...c, now: atMinute(2) }, true);
+  runPass({ ...c, now: atMinute(3) }, true);
+  assert.deepEqual(hub.liveClaims, ["p-read/2", "p-report/1"]);
+  assert.equal(state()["p-read"].members, undefined);
+});
+
+test("MT1.1: an adopted PR leads no set", () => {
+  const { c, hub } = setup(spec(parser));
+  c.policy = rules();
+  hub.pulls.set(
+    branch("p-read"),
+    pull("p-read", { author: "erin", body: "Built by hand." }),
+  );
+  hub.open = [
+    {
+      number: 11,
+      url: `https://github.com/${slug}/pull/11`,
+      branch: branch("p-read"),
+      repo: slug,
+      head: "head-p-read",
+      author: "erin",
+    },
+  ];
+  runPass(c, true);
+  const tasks = c.ledger.read().state.tasks;
+  assert.equal(tasks["p-read"].attempt?.host, "adopted");
+  assert.equal(tasks["p-read"].members, undefined);
+  assert.deepEqual(hub.liveClaims, ["p-read/1"]);
+});
+
 test("MT1.2: nextLeaves links only leaves in one untagged list", () => {
   const plan = compile("mapping", [
     spec([
@@ -454,9 +606,13 @@ test("MT1.2: nextLeaves links only leaves in one untagged list", () => {
       "- [ ] `g` Group",
       ...leaf("c").map((l) => `  ${l}`),
       ...leaf("d").map((l) => `  ${l}`),
-      "## Phase 2",
+      "### Phase 2",
       ...leaf("e"),
+      "- [ ] `inc` Include the [cache](cache.md)",
+      ...leaf("f"),
+      ...leaf("h"),
     ]),
   ]);
-  assert.deepEqual(plan.next, { a: "b", c: "d" });
+  assert.ok(plan.tasks.find((t) => t.id === "inc")?.linked);
+  assert.deepEqual(plan.next, { a: "b", c: "d", f: "h" });
 });

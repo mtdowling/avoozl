@@ -22,15 +22,13 @@ function rules(policy: Policy, t: Leaf) {
  * MT1.1-MT1.3, §D1: the members a lead takes, in list order. Each is the
  * next sibling leaf of the set's last task while the set holds fewer than
  * the lead's `tasksPerPull`. `free` answers the task's own state tests:
- * its landing, its claims and attempts, a stop and a selection. The first
+ * its verified landing, its claims and attempts, a stop and a selection. The first
  * leaf that fails ends the set.
  */
 export function pickMembers(
   plan: Plan,
   policy: Policy,
   lead: Leaf,
-  publicationTask: string | undefined,
-  landed: (id: string) => boolean,
   free: (t: Leaf) => boolean,
 ) {
   const cap = tasksPerPull(target(policy, lead.id, lead.repo)),
@@ -40,13 +38,12 @@ export function pickMembers(
   for (let last = lead; members.length + 1 < cap; ) {
     const next = byId.get(plan.next[last.id]);
     if (
+      // `next` names no group or inclusion. The publication task is a
+      // manual leaf, and a leaf after its sibling in a list waits only for
+      // that sibling, so every other prerequisite has landed.
       !next ||
-      next.linked ||
       next.manual ||
       next.authors ||
-      next.id === publicationTask ||
-      landed(next.id) ||
-      !next.requires.every((id) => id === last.id || landed(id)) ||
       rules(policy, next) !== own ||
       target(policy, next.id, next.repo).tasksPerPull === 1 ||
       !free(next)

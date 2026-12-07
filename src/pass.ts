@@ -926,20 +926,16 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // MT4.1: a lead's copy also lists its members, rebuilt from the plan.
     const entry = (a: Assignment, start: boolean, round?: Repair) => {
       const text = prompt(t, start, round?.sources),
-        members = (rec.members ?? []).flatMap((id): SetMember[] => {
-          const m = byId.get(id),
-            at = state.tasks[id]?.attempt;
-          return m && at && leadOf(id) === t.id
-            ? [
-                {
-                  task: id,
-                  title: m.title,
-                  acceptance: m.acceptance,
-                  generation: generationOf(at.assignment),
-                },
-              ]
-            : [];
-        });
+        members = (rec.members ?? [])
+          .filter((id) => byId.has(id) && leadOf(id) === t.id)
+          .map(
+            (id): SetMember => ({
+              task: id,
+              title: byId.get(id)!.title,
+              acceptance: byId.get(id)!.acceptance,
+              generation: generationOf(state.tasks[id].attempt!.assignment),
+            }),
+          );
       return text === undefined && !members.length
         ? a
         : {
@@ -1516,7 +1512,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
     // `maxClaims`, and the set that reaches it still finishes (MT3.3).
     function claimMembers(a: Assignment) {
       const lead = attempt!,
-        landed = (id: string) => done.has(id) || !!state.tasks[id]?.finished,
         free = (m: Leaf) => {
           const r = state.tasks[m.id],
             gone = r?.released?.generation ?? 0,
@@ -1524,6 +1519,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
             kept =
               at && !(storedGeneration(at) && gone >= storedGeneration(at));
           return (
+            !r?.finished &&
             !kept &&
             !r?.stopped &&
             !refs.of(m.spec, m.id).some((l) => l.generation > gone) &&
@@ -1531,14 +1527,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
           );
         },
         members: string[] = [];
-      for (const m of pickMembers(
-        plan,
-        policy,
-        t,
-        publicationTask,
-        landed,
-        free,
-      )) {
+      for (const m of pickMembers(plan, policy, t, free)) {
         const r = (state.tasks[m.id] ??= {}),
           generation = refs.current(m.spec, m.id, r).next,
           won = refs.claim(m.spec, {
@@ -1590,8 +1579,6 @@ function advance(c: Context, write: boolean, report: Report): Report {
       }
       if (members.length) rec.members = members;
       else delete rec.members;
-      delete rec.listed;
-      delete rec.listing;
       flush();
     }
     try {
