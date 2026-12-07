@@ -5,7 +5,8 @@
 type Edge = { from: string; to: string };
 type Open = (id: string) => boolean;
 
-const successors = (edges: Edge[]) => {
+// Each task mapped to the tasks that wait on it directly.
+export const successors = (edges: Edge[]) => {
   const next = new Map<string, string[]>();
   for (const edge of edges)
     next.set(edge.from, [...(next.get(edge.from) ?? []), edge.to]);
