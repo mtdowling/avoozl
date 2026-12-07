@@ -117,3 +117,28 @@ test("MQ21.4: a stack larger than the cap enters once the queue is empty", () =>
   ]);
   assert.deepEqual(puts(hub), [`repos/${slug}/pulls/12/merge-async`]);
 });
+
+test("MQ21.4, MQ18.2: a stack whose request GitHub is still answering counts and keeps landing in a full queue", () => {
+  const { c, hub } = stack(0);
+  hub.asyncAnswer = { status: "pending", details: { uuid: "uuid-1" } };
+  hub.asyncResults.set("uuid-1", { status: "pending", details: {} });
+  assert.deepEqual(kinds(runPass(c, true)), [
+    "landing",
+    "landing",
+    "queue-full",
+  ]);
+  hub.outsiders.set(41, { position: 1, state: "QUEUED" });
+  const r = runPass(c, true);
+  assert.deepEqual(kinds(r), ["landing", "landing", "queue-full"]);
+  assert.match(row(r, "docs").phase.next, /3 of 2 entries/);
+  assert.deepEqual(puts(hub), [`repos/${slug}/pulls/12/merge-async`]);
+  // GitHub added the stack, and the PR reads don't show it yet.
+  hub.asyncResults.set("uuid-1", { status: "enqueued", details: {} });
+  hub.outsiders.set(42, { position: 2, state: "QUEUED" });
+  assert.deepEqual(kinds(runPass(c, true)), [
+    "landing",
+    "landing",
+    "queue-full",
+  ]);
+  assert.equal(puts(hub).length, 1);
+});

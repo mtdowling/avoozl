@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { JobRead, QueuedCommit } from "../src/github.ts";
+import {
+  GitHubHttpError,
+  type JobRead,
+  type QueuedCommit,
+} from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import {
@@ -169,6 +173,15 @@ test("MQ19.2, MQ19.3, MQ19.4: three samples with 2 building entries and runner w
   );
   // MQ19.4: the run's later epics fall back on it.
   assert.deepEqual([...c.measured], [[key, 1]]);
+  // An epic that measures a higher cap leaves the run's lowest.
+  const higher = slow({ max_entries_to_build: 4 });
+  higher.c.measured = new Map([[key, 1]]);
+  for (let i = 1; i <= 3; i++) higher.build(`q${i}`, i, { wait: 1 });
+  assert.equal(
+    measured(higher.samples(), { max_entries_to_build: 4 }, atMinute(40))?.cap,
+    3,
+  );
+  assert.deepEqual([...higher.c.measured], [[key, 1]]);
   // A new head of the PR waits outside a queue holding one entry.
   Object.assign(hub.pulls.get(branch("design"))!, {
     queue: undefined,
@@ -198,6 +211,11 @@ const now = atMinute(60);
 
 test("MQ19.2, MQ19.3: capacities and their median, rounded up", () => {
   assert.equal(capacity(sample(), {}), 1);
+  // A sample with no minutes at all counts its building entries.
+  assert.equal(
+    capacity(sample({ runnerWait: 0, execution: 0, cap: 5 }), {}),
+    2,
+  );
   assert.equal(measured(three(), { max_entries_to_build: 4 }, now)?.cap, 1);
   // Runner wait under a tenth at cap 1 and limit 5: one entry more.
   assert.equal(
@@ -280,4 +298,27 @@ test("MQ19.4: an epic with no samples takes the cap another epic of the run meas
     designRow(r).phase.next,
     /1 of 1 entries, cap measured by another epic, too few builds here,/,
   );
+});
+
+test("MQ19.1: a refused job read on a queued commit, and a slow check on a PR head, give no sample", () => {
+  const { hub, build, samples } = slow();
+  hub.runJobs = () => {
+    throw new GitHubHttpError(403, "Resource not accessible (HTTP 403)");
+  };
+  build("q1", 7);
+  assert.deepEqual(samples(), []);
+  // design waits 40 minutes on `test` on its head.
+  const { c, hub: h } = setup();
+  const [a] = runPass(c, true).assignments;
+  h.pulls.set(a.branch, pull("design", { missing: ["test"] }));
+  h.queues.set("main", {
+    merge_method: "MERGE",
+    grouping_strategy: "ALLGREEN",
+  });
+  runPass(c, true);
+  c.now = atMinute(40);
+  const r = runPass(c, true);
+  assert.equal(designRow(r).phase.kind, "checks");
+  assert.equal(designRow(r).notice, "checks stalled");
+  assert.equal(c.ledger.read().state.capSamples, undefined);
 });

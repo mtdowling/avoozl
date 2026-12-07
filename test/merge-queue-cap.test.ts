@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { PullFact } from "../src/github.ts";
+import { GitHub, type PullFact } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { fromRow } from "../src/gate.ts";
@@ -205,25 +205,31 @@ test("MQ20.2: on a gated base a held PR keeps auto-merge on and the gate's row i
   assert.equal(hub.autoMerges.length, 2);
 });
 
-test("MQ18.2: a PR on a gated base with auto-merge on and the gate green on its head counts before GitHub adds it", () => {
+test("MQ18.2, MQ18.3: a PR on a gated base with auto-merge on and the gate green on its head counts before GitHub adds it, from either PR read", () => {
   // fixtures outranks generate, so generate holds a slot only by counting.
-  const run = (autoMerge: boolean) => {
+  // `queue` null is a PR read that holds its entry, as a snapshot's does.
+  const run = (autoMerge: boolean, queue?: null) => {
     const { c, hub } = capBase({
       spec: lanes(" (**CI-SPEED**)"),
       gate: true,
       dest: { queueCap: 2 },
-      over: { generate: { autoMerge } },
+      over: { generate: { autoMerge, queue }, fixtures: { queue } },
     });
     fill(hub);
     hub.gates.set("head-generate", "success");
     return kinds(runPass(c, true));
   };
-  assert.deepEqual(run(true), { generate: "landing", fixtures: "queue-full" });
-  // A green head with auto-merge off isn't about to enter.
-  assert.deepEqual(run(false), {
-    generate: "queue-full",
-    fixtures: "landing",
-  });
+  for (const queue of [undefined, null]) {
+    assert.deepEqual(run(true, queue), {
+      generate: "landing",
+      fixtures: "queue-full",
+    });
+    // A green head with auto-merge off isn't about to enter.
+    assert.deepEqual(run(false, queue), {
+      generate: "queue-full",
+      fixtures: "landing",
+    });
+  }
 });
 
 test("MQ21.2: two held PRs and one slot let in base-red, then ci-speed, then more waiting tasks, then the oldest, then the lowest number", () => {
@@ -349,6 +355,34 @@ test("MQ21.3: a full queue still lets in one base-red PR over the cap, and no se
   );
   assert.equal(rowOf(next, "fixtures").phase.kind, "landing");
   assert.deepEqual(puts(hub), [put(21), put(22)]);
+});
+
+test("MQ21.3: the entry over the cap ends when its PR moves to a new head", () => {
+  const { c, hub } = capBase({ spec: lanesTwin() });
+  fill(hub);
+  hub.pushed.set("base", { failed: ["test"], missing: [] });
+  hub.asyncResults.set("uuid-1", { status: "pending", details: {} });
+  runPass(c, true);
+  const at = () => c.ledger.read().state.tasks.generate.attempt!;
+  assert.equal(at().overCap?.head, "head-generate");
+  hub.pulls.get(branch("generate"))!.head = "head-generate-2";
+  runPass(c, true);
+  assert.notEqual(at().overCap?.head, "head-generate");
+});
+
+test("MQ20.2, MQ13.1: a held PR that could jump keeps auto-merge off on a gated base", () => {
+  const { c, hub } = capBase({
+    gate: true,
+    spec: lanes(" (**CI-SPEED**)"),
+    dest: { queueCap: 1, queueJump: "auto" },
+  });
+  fill(hub);
+  assert.deepEqual(kinds(runPass(c, true)), {
+    generate: "queue-full",
+    fixtures: "queue-full",
+  });
+  // fixtures' tag gives it a jump, so only generate is armed.
+  assert.deepEqual(hub.autoMerges, ["arm PR_generate head-generate"]);
 });
 
 test("MQ20.4: a count above the cap, as after the cap fell, dequeues nothing, and the queued PRs keep their merge-queue rows", () => {
@@ -507,6 +541,70 @@ test("MQ21.5: a held set's PR ranks by the tasks waiting on any of its tasks, no
   assert.match(rowOf(three, "check").phase.next, /2nd in line/);
 });
 
+test("MQ18.1: queueCap is auto, off or a positive integer, and defaults to auto", () => {
+  const load = (queueCap?: unknown) =>
+    policy({
+      ...settings,
+      repositories: {
+        sdk: {
+          ...settings.repositories.sdk,
+          ...(queueCap === undefined ? {} : { queueCap }),
+        },
+      },
+    }).repositories.sdk.queueCap;
+  assert.equal(load(), undefined);
+  assert.equal(load("auto"), undefined);
+  assert.equal(load("off"), "off");
+  assert.equal(load(2), 2);
+  for (const bad of ["fast", 0, 1.5, -1])
+    assert.throws(
+      () => load(bad),
+      /Set queueCap to auto, off or a positive integer\./,
+    );
+});
+
+test("MQ18.3: GitHub.openQueue reads the queue entries and auto-merge from a snapshot's open PR read, and nothing outside one", () => {
+  const read: string[] = [];
+  class Hub extends GitHub {
+    snap = true;
+    entries = true;
+    override get snapshotted() {
+      return this.snap;
+    }
+    override list<T>(endpoint: string): T[] {
+      read.push(endpoint);
+      if (!this.entries) return [{ number: 3, head: { sha: "c" } }] as T[];
+      return [
+        {
+          number: 1,
+          head: { sha: "a" },
+          merge_queue_entry: { position: 1, state: "QUEUED" },
+          auto_merge: null,
+        },
+        {
+          number: 2,
+          head: { sha: "b" },
+          merge_queue_entry: null,
+          auto_merge: { enabledAt: now },
+        },
+      ] as T[];
+    }
+  }
+  const hub = new Hub(),
+    d = { repository: slug, base: "core dev" };
+  assert.deepEqual(hub.openQueue(d), [
+    { number: 1, head: "a", queued: true, autoMerge: false },
+    { number: 2, head: "b", queued: false, autoMerge: true },
+  ]);
+  assert.deepEqual(read, [`repos/${slug}/pulls?state=open&base=core%20dev`]);
+  // A read that holds no entries, as GitHub's REST list, gives none.
+  hub.entries = false;
+  assert.equal(hub.openQueue(d), undefined);
+  hub.snap = false;
+  assert.equal(hub.openQueue(d), undefined);
+  assert.equal(read.length, 2);
+});
+
 test("PJ3.1: a queue-full row shows In review on the project board", () => {
   assert.equal(taskStatus("queue-full", false, false), "In review");
 });
@@ -539,6 +637,41 @@ test("MQ21.4: a stack takes one place and enters whole, holding the PRs behind i
   // A stack larger than the free room holds while entries remain.
   assert.deepEqual(
     admit([{ rank: rank(1), size: 2 }], 1, 2, false).map((f) => f.in),
+    [false],
+  );
+  // MQ21.3: the entry already over the cap keeps its slot, ahead of a PR
+  // that ranks higher, even once the base is green again.
+  assert.deepEqual(
+    admit(
+      [
+        { rank: rank(1, true), size: 1 },
+        { rank: rank(2), size: 1, over: true },
+      ],
+      2,
+      2,
+      false,
+    ).map((f) => [f.unit.rank.number, f.in]),
+    [
+      [2, true],
+      [1, false],
+    ],
+  );
+  // MQ21.4: no PR enters behind a stack first in line, base-red or not,
+  // and a base-red stack gets no entry over the cap.
+  assert.deepEqual(
+    admit(
+      [
+        { rank: rank(1, true), size: 2 },
+        { rank: rank(2, true), size: 1 },
+      ],
+      1,
+      2,
+      false,
+    ).map((f) => f.in),
+    [false, false],
+  );
+  assert.deepEqual(
+    admit([{ rank: rank(1, true), size: 2 }], 2, 2, false).map((f) => f.in),
     [false],
   );
   // MQ21.3: one base-red PR over the cap, and none while one is in.

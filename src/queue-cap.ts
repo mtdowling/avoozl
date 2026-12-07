@@ -160,7 +160,7 @@ export function admit<U extends Unit>(
         return { unit: u, in: true as const, over: false };
       }
       // MQ21.3: one `base-red` PR enters a full queue.
-      if (!blocked && u.rank.red && u.size === 1 && !used && room <= 0) {
+      if (!blocked && u.rank.red && u.size === 1 && !used) {
         used = true;
         return { unit: u, in: true as const, over: true };
       }

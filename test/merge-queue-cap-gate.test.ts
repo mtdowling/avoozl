@@ -93,6 +93,14 @@ test("MQ21.1, §D14: with one slot, the gate ranks two epics' held PRs as one li
     "landing",
     "each epic alone lets its PR in",
   );
+  // The lowest cap any epic gave the base holds: epic a's own says 2.
+  const capped = () => {
+    const [a, b] = epics();
+    for (const q of a.report.queueCaps ?? []) q.cap = 2;
+    return [a, b];
+  };
+  const low = new Evaluation({ ...base, epics: capped });
+  assert.equal(low.verdict(12)!.state, "pending");
   const run = new Evaluation({ ...base, epics });
   assert.equal(run.verdict(11)!.state, "success");
   const second = run.verdict(12)!;
@@ -101,4 +109,25 @@ test("MQ21.1, §D14: with one slot, the gate ranks two epics' held PRs as one li
     second.reason,
     /^queue-full: Waiting for room in the main merge queue: 1 of 1 entries, cap set to 1, 1st in line./,
   );
+});
+
+test("MQ18.2, MQ21.1: a PR any epic counted takes no place in the gate's line", () => {
+  const { c, hub } = held(0);
+  hub.others.push(other(12, "head-b"));
+  const base = gate(c);
+  const epics = () => {
+    const [a] = base.epics(() => true);
+    const b: Epic = structuredClone(a);
+    for (const r of b.report.rows)
+      if (r.line) {
+        r.pullUrl = `https://github.com/${slug}/pull/12`;
+        r.line = { ...r.line, number: 12, stack: 12 };
+      }
+    // Epic b's pass counted its own PR #12, which GitHub is about to add.
+    for (const q of b.report.queueCaps ?? []) q.counted = [12];
+    return [a, b];
+  };
+  const run = new Evaluation({ ...base, epics });
+  assert.equal(run.verdict(12)!.state, "success");
+  assert.equal(run.verdict(11)!.state, "pending");
 });

@@ -298,7 +298,7 @@ export class Evaluation {
     const loads = epics.flatMap((e) =>
       (e.report.queueCaps ?? []).filter((l) => l.base === at.base),
     );
-    if (!loads.length) return false;
+    // A row with a place comes from a pass that gave its base's load.
     const load = loads.reduce((a, b) => (b.cap < a.cap ? b : a)),
       counted = new Set(loads.flatMap((l) => l.counted));
     if (!this.placed.has(at.base)) {

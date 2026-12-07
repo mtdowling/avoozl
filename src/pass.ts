@@ -5040,8 +5040,9 @@ function advance(c: Context, write: boolean, report: Report): Report {
               p.head,
             );
           // MQ21.4: a stack takes one place in line and enters whole, so a
-          // held one sends no request.
-          if (capped && !sent) {
+          // held one sends no request. One already sent goes on after the
+          // loop, which knows every PR the request names.
+          if (capped) {
             wait(
               stackRow,
               (text) => {
@@ -5603,13 +5604,13 @@ function advance(c: Context, write: boolean, report: Report): Report {
       const k = w.stack === undefined ? `#${w.number}` : `stack ${w.stack}`;
       groups.set(k, [...(groups.get(k) ?? []), w]);
     }
-    // MQ21.4: a stack's place is its first PR's.
-    const position = (w: Waiter) =>
-        rowReads.get(w.task)?.pull?.stack?.position ?? 1,
-      units = [...groups.values()].map((ws) => {
-        const sorted = ws.sort((a, b) => position(a) - position(b));
-        return { ws: sorted, size: ws.length, over: ws.some((w) => w.over) };
-      }),
+    // MQ21.4: a stack's place is its first PR's, which delivery order
+    // reads first, since each PR above waits on the one below.
+    const units = [...groups.values()].map((ws) => ({
+        ws,
+        size: ws.length,
+        over: ws.some((w) => w.over),
+      })),
       room = cap.cap - counted.size,
       // §D7: the order costs reads, so a writing pass reads it only when a
       // PR can't enter. A read-only pass gives the gate its line.
