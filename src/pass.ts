@@ -933,17 +933,19 @@ function advance(c: Context, write: boolean, report: Report): Report {
   // MQ18.4, MQ19.3, MQ19.4: each queue base's cap, decided once a pass.
   const lineKey = (d: Pick<Destination, "repository" | "base">) =>
       `${d.repository}:${d.base}`.toLowerCase(),
-    caps = new Map<string, Cap | undefined>();
-  let measuredByOthers: Map<string, number> | undefined;
-  const // MQ19.4: the lowest cap the run's epic states measured, each base under
-    // the rule this pass reads anyway.
-    othersMeasured = () =>
-      (measuredByOthers ??= lowestMeasured(
-        [...(c.samples?.values() ?? [])],
+    caps = new Map<string, Cap | undefined>(),
+    // MQ19.4, MQ19.5: the lowest cap the run's epic states measured for
+    // base `key`, under the rule this pass already read for it. Bases this
+    // pass doesn't use cost nothing.
+    othersMeasured = (key: string, rule: QueueRule) =>
+      lowestMeasured(
+        [...(c.samples?.values() ?? [])].map((s) =>
+          s?.[key] ? { [key]: s[key] } : undefined,
+        ),
         policy,
-        { queueRule: (repository, base) => queueOf({ repository, base }) },
+        { queueRule: () => rule },
         now,
-      )),
+      ).get(key),
     capFor = (d: Destination) => {
       const key = lineKey(d);
       if (!caps.has(key)) {
@@ -956,7 +958,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
               rule,
               state.capSamples?.[key] ?? [],
               now,
-              othersMeasured().get(key),
+              othersMeasured(key, rule),
             ),
         );
       }

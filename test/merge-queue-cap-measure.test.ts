@@ -6,6 +6,7 @@ import {
   type QueuedCommit,
 } from "../src/github.ts";
 import { runPass } from "../src/pass.ts";
+import { policy } from "../src/policy.ts";
 import {
   capOf,
   capacity,
@@ -363,3 +364,31 @@ function measuringOne() {
     })),
   };
 }
+
+test("MQ19.5: another epic's samples on a base this pass doesn't use cost no rules read", () => {
+  // The policy names a second destination, docs on base release, that no
+  // task of this epic uses; another epic of the run has samples there.
+  const run = (others: Record<string, unknown>) => {
+    const { c, hub } = queuedDesign({}, { max_entries_to_build: 4 });
+    c.policy = policy({
+      ...c.policy,
+      repositories: {
+        ...c.policy.repositories,
+        docs: { ...c.policy.repositories.sdk, base: "release" },
+      },
+    });
+    hub.queues.set("release", {
+      merge_method: "SQUASH",
+      grouping_strategy: "ALLGREEN",
+    });
+    const reads: string[] = [],
+      rule = hub.queueRule.bind(hub);
+    hub.queueRule = (repo, base) => (reads.push(base), rule(repo, base));
+    c.samples = new Map([["other", others as never]]);
+    runPass(c, true);
+    return reads;
+  };
+  const alone = run({});
+  assert.ok(!alone.includes("release"));
+  assert.deepEqual(run({ [`${slug}:release`]: measuringOne()[key] }), alone);
+});
