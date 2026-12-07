@@ -22,12 +22,21 @@ export function taskBranch(
 /** Whether `ref` is under the template for `spec` with any task name. */
 export const specBranch = (template: string, spec: string, ref: string) =>
   branchPattern(template, spec, ".+").test(ref);
-function branchPattern(template: string, spec: string, task: string) {
+/** MQ11.5: whether `ref` is under the template for any spec and task. */
+export const anyTaskBranch = (template: string, ref: string) =>
+  branchPattern(template, undefined, ".+").test(ref);
+function branchPattern(
+  template: string,
+  spec: string | undefined,
+  task: string,
+) {
   const pattern = template
     .split(/(\{spec\}|\{task\}|\{login\})/)
     .map((part) =>
       part === "{spec}"
-        ? escape(spec)
+        ? spec === undefined
+          ? ".+"
+          : escape(spec)
         : part === "{task}"
           ? task
           : part === "{login}"
