@@ -369,6 +369,8 @@ export const epicShape: Shape = {
     state: "id",
     detail: "id",
   }),
+  rounds: any([{ n: "number", head: "id", tasks: ["id"], receipt: evidence }]),
+  syncMerges: any(["id"]),
   syncs: any({
     n: "number",
     into: "id",
