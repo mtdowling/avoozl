@@ -316,6 +316,36 @@ Check your PR at most every 10 minutes, with the state query.
   check again later.
 - **Waiting** for checks or lenses: sleep.
 
+## Shallow stacks
+
+A task that may start stacked, as [Find the ready issues](#find-the-ready-issues)
+says, builds on its blocker's open PR, the lower PR.
+
+1. **Claim.** Make the lease commit on the lower PR's head commit instead
+   of `BASE`, then create `task/<n>` as usual. Open the draft PR with the
+   lower PR's branch as its base, and say `Stacked on #LOWER` in the body.
+   Log `{"event":"stack","issue":N,"on_pr":LOWER,"lower_head":"SHA"}`.
+2. **Work** as usual. The lenses review only this PR's diff against its
+   base. Mark it ready, but don't turn on auto-merge while its base is the
+   lower branch: no ruleset guards that branch, so auto-merge would land
+   the PR there at once, without the ruleset's checks.
+3. **The lower PR gets a push.** Merge the lower branch into this branch,
+   with no rebase and no force push, run the checks, push
+   (`kind: merge-down`) and run this PR's lenses again. Log
+   `{"event":"merge-down","issue":N,"lower_head":"SHA"}`.
+4. **The lower PR merges.** GitHub deletes its branch and retargets this
+   PR to `BASE`. Check that the base is `BASE`, or set it with
+   `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE` into this
+   branch, with no force push, run the checks and push
+   (`kind: base-merge`). The push gives the head the statuses the ruleset
+   needs. Run the lenses again, turn on auto-merge, and check that the
+   issue closes after the merge. Log
+   `{"event":"retarget","issue":N,"pr":PR,"conflict":false}`, with
+   `conflict` true when the merge had conflicts.
+5. **The lower PR fails a lens or goes red.** Stop pushing and wait for
+   its fix, then merge it down as in step 3. When it closes unmerged, add
+   `needs-human` to this task's issue and stop: a person decides.
+
 ## Stale claims
 
 A claim is stale when its branch's newest commit is older than
@@ -348,7 +378,8 @@ another session's claim. Log each sleep with its reason:
 Append one JSON object per line to `LOG`. Give each line `t`, the time in
 ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
-pick or a sleep.
+pick or a sleep. The stack events are `stack`, `merge-down` and
+`retarget`.
 
 ## Troubleshooting
 
