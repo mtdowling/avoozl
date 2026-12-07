@@ -266,15 +266,16 @@ CI runs are waste on a base that has one.
    names when more than one does, and MUST jump only while that
    destination's `queueJump` is `auto`, whatever its `landing`. The
    reason MUST be `base-red` as MQ11.1 defines it, or `unblocks` as
-   MQ11.6 says.
+   MQ11.6 says. It MUST take the same `--workspace` and `--root` flags as
+   `avoozl advance`.
 6. With `--unblocks <task>`, the named task MUST have a current claim, no
-   verified landing and a `conflict`, `configuration` or `held` row or a
-   stop, and the PR MUST change its spec's file. The PR's `unblocks` count
-   MUST be the count MQ11.1 gives that task's own PR, and MQ11.3 MUST
-   apply to it.
+   verified landing and a `conflict`, `configuration` or `held` row, and
+   the PR MUST change its spec's file. The PR's `unblocks` count MUST be
+   the count MQ11.1 gives that task's own PR, and MQ11.3 MUST apply to it.
 7. The command MUST make MQ12.3's and MQ14's checks, MQ13's calls and
-   MQ15.1's comment, which MUST name the PR head. It MUST exit with status
-   1 and make no write when any check refuses, naming the check.
+   MQ15.1's comment, which MUST name the PR head, and MUST make at most
+   the calls §D7 lists for it. It MUST exit with status 1 and make no
+   write when any check refuses, naming the check.
 
 ### Requirement MQ12: Limit jumps
 
@@ -494,27 +495,7 @@ CI runs are waste on a base that has one.
 2. When an answer contradicts a requirement here, the proof's PR MUST
    change the requirement and its design in this spec.
 
-### Requirement MQ24: Land a final integration PR through the queue
-
-1. When an integration's final base is a queue base, a pass MUST NOT
-   wait for the final PR's head to hold its base, MUST NOT update its
-   branch and MUST NOT merge it with `PUT .../merge`. Once the final PR's
-   head is the head SI2 or SI5 of the shadow-integration spec gives it,
-   and its checks and reviews pass, the pass MUST record that head as its
-   landing decision and add the PR as MQ3.1 or MQ3.2 says. With
-   `landing: human`, no pass MUST add it.
-2. The integration's `method` MUST match the rule under MQ1.3. When it
-   doesn't, the integration's row MUST be `policy`, naming the rule and
-   the method, and the pass MUST NOT add the PR.
-3. While the final PR is in the queue, the integration's row MUST be
-   `merge-queue`, and where the base requires the gate, the gate MUST
-   treat that row as one that lands under MQ4.2.
-4. A final PR the queue merged MUST verify as MQ7 says, against the head
-   the pass recorded, or with the person who added it as its merger on
-   `landing: human`. Its receipt MUST name the merge commit and the
-   queued commit.
-
-### Requirement MQ25: Fold sibling lanes into a train
+### Requirement MQ24: Fold sibling lanes into a train
 
 1. A destination's `queueTrain` MUST be `off` or an integer of at least
    2, and MUST default to `off`. A policy with any other value, or with
@@ -529,57 +510,73 @@ CI runs are waste on a base that has one.
    of one epic into one queue base are pairwise sibling lanes, and each
    has a row that would be `landing`, isn't in the queue, has no pending
    `merge-async` request, isn't stacked and isn't a final PR. The train
-   MUST take every such PR, in PR number order.
+   MUST take every such PR, in PR number order. No member MUST be in the
+   queue when the train PR is added. A member found in the queue breaks
+   the train under MQ25.2.
 4. The pass MUST build the train head in its cache clone: it MUST start
    from the first member's head and merge each other member's head in
    order with `--no-ff`, changing no member branch. When a merge
    conflicts, the pass MUST build no train from those heads and MUST add
    each member as MQ3 says.
-5. The pass MUST push the train head without force to
+5. The pass MUST turn auto-merge off on each member before it pushes the
+   train head. It MUST then push the train head without force to
    `avoozl-train/<spec>/<group>/<n>`, where `n` counts the group's trains
    from 1, and open a PR from it into the base, titled
    `Land <group> lanes: <spec title>`, whose body lists each member PR
    and its tasks.
-6. The pass MUST turn auto-merge off on each member and add only the
-   train PR to the queue, as MQ3 says, from the head it pushed. Each
-   member's row MUST be `train`, naming the train PR, and the gate MUST
-   treat it as a row that lands.
+6. The pass MUST add only the train PR to the queue, as MQ3 says, from
+   the head it pushed, once MQ21 lets it in. Each member's row, and each
+   set member's row as MQ21.5 says, MUST be `train`, naming the train PR.
+   The gate MUST post `pending` on the head of a PR whose row is `train`,
+   as MQ20.2 does for `queue-full`, and MUST count a member as landing
+   only through MQ25.1.
 7. GitHub's required checks and reviews MUST apply to the train PR's own
    head before it enters the queue, and while they don't pass the train's
    row MUST name what is missing. No lens and no review that Avoozl
    requires MUST run on the train head: they count on each member's head
    under MQ5.1.
 
-### Requirement MQ26: Land or break a train
+### Requirement MQ25: Land or break a train
 
 1. The gate MUST post `success` on the train PR's head and on its queued
    commit only while every member's row would land on the head the train
    holds for it.
-2. When a member's head moves, or a member is stopped, paused, steered,
-   held or sent a round, the pass MUST take a queued train out of the
-   queue under MQ6.1, close the train PR with one comment naming the
-   member and the reason, delete the train branch, and give each member
-   its own row again. No pass MUST build a train again from the same set
-   of member heads.
+2. A pass MUST break a train when a member's head moves; a member is
+   stopped, paused, steered, held or sent a round; a member is found in
+   the queue; a person closes the train PR; a required check fails on the
+   train head; or the queue removes the train for any reason but MQ13.2's
+   jump. To break it, the pass MUST take a queued train out of the queue
+   under MQ6.1, close the train PR when it is open with one comment naming
+   the member or event and the reason, and delete the train branch with
+   one `DELETE git/refs/heads/<branch>` call. Each member MUST then get
+   its own row again, and no pass MUST build a train again from the same
+   set of member heads.
 3. A train PR the queue merged MUST verify as MQ7 says against the head
    the pass pushed. In one state write, each task of each member PR MUST
    get a landing receipt from that verified landing, naming the train PR,
    its merge commit and queued commit, and the member PR and its head.
-   A member's lenses and reviews MUST count from its own head.
+   A member that is a set's PR MUST give its tasks receipts as MT9 of the
+   multi-task-pr spec says, MQ7's descent check MUST use each member's own
+   claim start, and a member's lenses and reviews MUST count from its own
+   head. The per-task landing path MUST skip a member PR whose row is
+   `train` when GitHub marks it merged, so only the train's verification
+   writes its receipts.
 4. After the receipts are saved, the pass MUST close each member PR that
    GitHub didn't mark merged, with one comment naming the train PR and
-   its merge commit, and delete the member branches as a landing does.
+   its merge commit, and delete each member branch and the train branch
+   that GitHub didn't delete, with one `DELETE git/refs/heads/<branch>`
+   call each.
 5. A train MUST count as one entry under MQ18.2 and take one place in
    line under MQ21. Its jump reasons MUST be any member's `base-red` or
    `ci-speed`, and `unblocks` counting the unlanded tasks that wait on
    any member's task, not counting the members' own tasks.
 6. With `landing: human`, the pass MUST build the train and no pass MUST
    add it. A person's **Merge when ready** adds it, and a person's merge
-   of a member PR breaks the train as MQ26.2 says.
+   of a member PR breaks the train as MQ25.2 says.
 7. The spec issue checklist MUST name the train PR on each member task's
    line.
 
-### Requirement MQ27: Prove integration and train merges live
+### Requirement MQ26: Prove integration and train merges live
 
 1. A live check MUST use a throwaway public repository in the
    `nupp-lang` organization set up as MQ9.1 says, and archive the
@@ -590,15 +587,13 @@ CI runs are waste on a base that has one.
      land on the base;
    - the same for a head that holds commits whose changes already landed
      on the base as rebased copies;
-   - whether a PR whose head is the queue base branch opens into another
-     branch and merges there with `merge_method` `merge` and its `sha`;
    - for a PR whose head merges the heads of two other open PRs, landed
      through a `squash`, a `rebase` and a `merge` queue in turn, whether
-     GitHub marks each of the two PRs merged, and what their `mergedBy`
-     and `mergeCommit` read.
-2. When an answer contradicts a requirement here or SI4 or SI5 of the
-   shadow-integration spec, the proof's PR MUST change the requirement
-   and its design section.
+     GitHub marks each of the two PRs merged, what their `mergedBy` and
+     `mergeCommit` read, and whether GitHub deletes their branches.
+2. When an answer contradicts a requirement here or SI4, SI5 or SI7 of
+   the shadow-integration spec, the proof's PR MUST change the
+   requirement and its design section.
 
 ## Design
 
@@ -774,11 +769,10 @@ without a queue.
 | Base head's checks and whether a head holds it, for the cap's order | The `base-red` reads above, also while a PR into the base is held under MQ20, shared with a jump's reads in the same pass |
 | Build samples for the cap | 0 new reads; 1 state change per slow queued commit, saved with the pass's state |
 | Held PR | 0 writes beyond MQ3.1's auto-merge call; 1 state change per attempt for its first ready time |
-| `avoozl queue jump` | 1 PR read, 1 comments read, 1 files read with `--unblocks`, then a jump's reads and calls above |
-| Final PR on a queue base | The add, dequeue and verification calls above, once per final PR head |
-| Train build | 1 fetch of the member heads, 1 push, 1 PR create, 1 auto-merge off per member, then 1 add |
+| `avoozl queue jump` | 1 PR read, 1 comments read, 1 queue entries read, 1 `viewerPermission` read, and with `--unblocks` 1 files read and 1 epic state read, then the jump's calls above |
+| Train build | 1 fetch of the member heads, 1 auto-merge off per member, 1 push, 1 PR create, then 1 add |
 | Train break | At most 1 dequeue, 1 comment, 1 close and 1 branch delete per train |
-| Train landing | 1 comment and 1 close per member PR GitHub didn't mark merged, then the usual branch deletes |
+| Train landing | 1 comment and 1 close per member PR GitHub didn't mark merged, and 1 branch delete per branch GitHub didn't delete |
 
 ### D8 Order
 
@@ -874,16 +868,19 @@ GitHub, a fake host and a compiled plan, as the existing tests do.
 | `queue jump` while an entry reads `jump` `true` | exit 1, no write |
 | `queue jump --unblocks` on a spec PR, task `held`, 3 waiting | one `unblocks` jump |
 | `queue jump --unblocks`, PR doesn't change the task's spec | exit 1, no write |
+| `queue jump --unblocks`, task stopped by a person | exit 1, no write |
 | Pass, entry jumped by the command | no pass jump into that queue |
-| Final PR into a queue base, head behind | no update, one add, `merge-queue` row |
-| Final PR, integration method differs from the rule | `policy` row, no add |
-| Queue merges the final PR's recorded head | verified, receipt names both commits |
-| Two green sibling lane PRs, `queueTrain` 2 | one train PR, one add, members `train` |
+| Two green sibling lane PRs, `queueTrain` 2 | auto-merge off, one train PR, one add, members `train`, gate `pending` on member heads |
 | Two lane PRs, `queueTrain` 3 | no train, each added alone |
 | Lane heads conflict | no train, each added alone |
 | `queueTrain` on a `rebase` destination | policy fails to load |
 | Member pushes a new head | train dequeued and closed, members' own rows |
+| Member found in the queue | train broken, members' own rows |
+| Person closes the train PR | train broken, no new train from the same heads |
+| Train head check fails | train closed, members alone |
+| Queue removes the train | train closed, members alone |
 | Queue merges the train | one receipt per task, member PRs closed |
+| `merge` queue marks members merged | receipts only from the train, no receipt from a member PR |
 | Full queue, train first in line | one entry for the train |
 
 ### D10 When a jump pays off
@@ -1209,27 +1206,15 @@ A spec PR can be what a claimed task waits for, as Nupp's #269 was for
 `residual-shipped-handlers`. No pass can tell which spec PR a blocked
 task needs, so the driver names the task. The task must be blocked on
 its row and the PR must change its spec's file, so the count can't be
-borrowed by an unrelated PR. The PR gets the count the task's own PR
-would get, since the waiting tasks start once both land.
+borrowed by an unrelated PR. A task a person stopped stays stopped when
+the PR lands, so a stop is no reason. The PR gets the count the task's
+own PR would get, since the waiting tasks start once both land.
 
-### D19 Final PRs on a queue base
+A final integration PR into a queue base lands as SI7 of the
+shadow-integration spec says, through the add, line, gate and
+verification this spec gives task PRs.
 
-GitHub's merge endpoint "does not support stacked pull requests or
-merging with a merge queue"
-([pull requests REST](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)),
-and a pass updates no behind PR on a queue base (MQ2). A final PR there
-waits for a head that holds its base, which never comes, and a direct
-merge would fail. MQ24 gives it the task PR's queue path instead: the
-queue builds the head on top of the base, and MQ7 verifies the merge
-commit. On a queue base "you no longer get to choose the merge method"
-([about merge methods](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github)),
-so the integration's `method` must match the rule, as a destination's
-must under MQ1.3.
-
-A final PR's head can hold merge commits from SI4's sync. Whether a
-`rebase` queue lands such a head is not documented, so MQ27 asks.
-
-### D20 Trains
+### D19 Trains
 
 GitHub builds every queue entry on its own: "Merge limits do not combine
 `merge_group` builds"
@@ -1243,10 +1228,10 @@ it once. `ALLGREEN` still tests each entry, and the train is one entry.
 green one, and MQ1.3 still refuses it.
 
 The train costs one run of its own. A writer can add a PR only "once a
-pull request has passed all required branch protection checks" (same page),
-so CI runs on the train head before the queue run. A train of `k` lanes
-spends `k` branch runs on the lanes, one on the train and one in the
-queue, against `k` branch runs and `k` queue runs alone. It pays from
+pull request has passed all required branch protection checks" (same
+page), so CI runs on the train head before the queue run. A train of `k`
+lanes spends `k` branch runs on the lanes, one on the train and one in
+the queue, against `k` branch runs and `k` queue runs alone. It pays from
 three lanes up, or from two where the branch checks are cheaper than the
 queue's. `queueTrain` is the fewest lanes a train takes, so a team picks
 that point, and `off` keeps each lane alone.
@@ -1255,25 +1240,36 @@ Each member's lenses and reviews passed on its own head, and the train
 head adds only merges of those heads, so nothing new needs a lens. A
 member that changes voids the train, since the train holds its old head.
 Closing the train and rebuilding from new heads keeps every train tied
-to heads that each passed on their own.
+to heads that each passed on their own. A train has no worker, so a
+failed check on its head or a removal from the queue can't be repaired.
+The pass breaks it instead, and the members land alone.
+
+A member must never enter the queue beside its train. With `squash`, that
+would land the member's change twice. So auto-merge goes off before the
+train head exists, and the gate holds each member's head at `pending`
+while its row is `train`, as it holds a `queue-full` PR.
 
 With `merge`, the members' heads become ancestors of the base, and
 GitHub marks a PR merged "if its head branch commits become reachable
 from the base branch outside that pull request"
 ([pull request merges](https://docs.github.com/en/pull-requests/reference/pull-request-merges#indirect-merges)).
-With `squash`, they aren't reachable, so the pass closes each member PR
-after its receipts are saved. The train head holds merge commits, and
+That merge comes from the train, so the per-task landing path leaves the
+member alone and the train's verification writes its receipts. With
+`squash`, the heads aren't reachable, so the pass closes each member PR
+after its receipts are saved. GitHub deletes a merged PR's head branch
+only when the repository asks it to, and never a closed PR's branch, so
+the pass deletes what is left. The train head holds merge commits, and
 GitHub's rebase merge copies commits with new SHAs and documents nothing
-for merge commits, so MQ25.1 refuses `rebase` until MQ27 answers.
+for merge commits, so MQ24.1 refuses `rebase` until MQ26 answers.
 
-### D21 Order for integrations, named jumps and trains
+### D20 Order for named jumps and trains
 
-These tasks come after the cap. Trains count and rank in the cap's
-line, and the final PR's queue path and the named jump reuse the landing
-and jump code the cap changes. The named jump needs no proof and runs
-beside the rest. The final PR and trains wait for MQ27's proof, since
-its answers on `rebase` and on member PR states set MQ24, MQ25 and MQ26.
-The final PR and trains then run side by side.
+These tasks come after the cap. Trains count and rank in the cap's line,
+and the named jump reuses the jump code the cap changes. The named jump
+needs no proof and runs beside the train chain. Trains wait for MQ26's
+proof, since its answers on `rebase` and on member PR states set MQ24
+and MQ25. The docs for both come last, in one task, so no two parallel
+tasks edit `docs/github-workflow.md`.
 
 ## Tasks
 
@@ -1452,57 +1448,58 @@ The final PR and trains then run side by side.
       - `skill/avoozl-epic/SKILL.md` says a `queue-full` row needs no
         action and workers keep building, testing locally, answering
         reviews and claiming the next task while their PRs wait.
-- [ ] `mq-more` Land final PRs, named jumps and lane trains (**PARALLEL**)
-  - [ ] `mq-named-jump` Jump a PR the driver names [MQ8.2, MQ11.5, MQ11.6, MQ11.7, MQ12.5, MQ12.6] (§D7, §D9, §D18)
-    - Each `queue jump` case in §D9 passes over a fake GitHub with its
-      expected exit status, calls and comment.
-    - A CI fix PR that changes a workflow file on a red base jumps under
-      `landing: human`, and `queueJump` `off` refuses it with no
-      permission read.
-    - `--unblocks` counts the named task's waiting tasks and refuses a
-      task that isn't blocked or a PR that doesn't change its spec.
-    - A pass makes no jump while an entry reads `jump` `true`.
-    - `docs/github-workflow.md` gives the command, its reasons and its
-      refusals, and the driver skill says when to run it.
-  - [ ] `mq-more-queue` Prove and build final PRs and trains on the queue
-    - [ ] `mq-more-proof` Prove rebase queues, base-branch PRs and train merges live [MQ27.1, MQ27.2] (§D19, §D20)
-      - `scripts/merge-queue-proof.ts --trains` sets up a throwaway public
-        repository in `nupp-lang` as MQ9.1 says, runs each step in
-        MQ27.1, and archives the repository at the end, also after a
-        failure. It never deletes a repository.
-      - The PR body lists each command, GitHub's answer and the scratch
-        `main` log, and answers each question in MQ27.1.
-      - Any answer that contradicts this spec or SI4 or SI5 of the
-        shadow-integration spec changes the requirement and its design
-        section in the same PR.
-    - [ ] `mq-more-build` Build final PRs and trains on the queue (**PARALLEL**)
-      - [ ] `mq-final` Land a final integration PR through the queue [MQ24.1, MQ24.2, MQ24.3, MQ24.4] (§D7, §D9, §D19, §D21)
-        - A final PR into a queue base whose head misses the base gets no
-          update, no direct merge and one queue add from its frozen
-          head, and shows `merge-queue` while queued.
-        - An integration whose `method` differs from the rule gets a
-          `policy` row naming both and no add.
-        - A queue merge of the recorded head verifies with a receipt that
-          names the merge commit and the queued commit, and on
-          `landing: human` the enqueuer is the merger.
-        - `docs/github-workflow.md` says how a final PR lands on a queue
-          base.
-      - [ ] `mq-train` Fold sibling lanes into one queue entry [MQ8.2, MQ25.1, MQ25.2, MQ25.3, MQ25.4, MQ25.5, MQ25.6, MQ25.7, MQ26.1, MQ26.2, MQ26.3, MQ26.4, MQ26.5, MQ26.6, MQ26.7] (§D7, §D9, §D20, §D21)
+- [ ] `mq-more` Land named jumps and lane trains
+  - [ ] `mq-more-code` Build named jumps and trains (**PARALLEL**)
+    - [ ] `mq-named-jump` Jump a PR the driver names [MQ11.5, MQ11.6, MQ11.7, MQ12.5, MQ12.6] (§D7, §D9, §D18)
+      - Each `queue jump` case in §D9 passes over a fake GitHub with its
+        expected exit status, calls and comment, and the call log shows
+        no call beyond the `avoozl queue jump` row in §D7.
+      - A CI fix PR that changes a workflow file on a red base jumps under
+        `landing: human`, and `queueJump` `off` refuses it with no
+        permission read.
+      - `--unblocks` counts the named task's waiting tasks and refuses a
+        task that isn't blocked, a stopped task, or a PR that doesn't
+        change its spec.
+      - A pass makes no jump while an entry reads `jump` `true`.
+      - `avoozl queue jump --help` lists the command, `--destination`,
+        `--unblocks`, `--workspace` and `--root`.
+    - [ ] `mq-more-queue` Prove and build lane trains
+      - [ ] `mq-more-proof` Prove rebase queues and train merges live [MQ26.1, MQ26.2] (§D19)
+        - `scripts/merge-queue-proof.ts --trains` sets up a throwaway
+          public repository in `nupp-lang` as MQ9.1 says, runs each step
+          in MQ26.1, and archives the repository at the end, also after a
+          failure. It never deletes a repository.
+        - The PR body lists each command, GitHub's answer and the scratch
+          `main` log, and answers each question in MQ26.1.
+        - Any answer that contradicts this spec or SI4, SI5 or SI7 of the
+          shadow-integration spec changes the requirement and its design
+          section in the same PR.
+      - [ ] `mq-train` Fold sibling lanes into one queue entry [MQ8.2, MQ24.1, MQ24.2, MQ24.3, MQ24.4, MQ24.5, MQ24.6, MQ24.7, MQ25.1, MQ25.2, MQ25.3, MQ25.4, MQ25.5, MQ25.6, MQ25.7] (§D7, §D9, §D19, §D20)
         - Each train case in §D9 passes over a fake GitHub with its
           expected rows and calls.
         - `queueTrain` defaults to `off`, takes `off` or an integer of at
           least 2, and fails to load on a `rebase` destination.
-        - Two green sibling lane PRs with `queueTrain` 2 give one pushed
+        - Two green sibling lane PRs with `queueTrain` 2 turn auto-merge
+          off on both, then give one pushed
           `avoozl-train/<spec>/<group>/1` branch, one train PR and one
-          queue add, and each member shows `train`.
-        - A member's new head, stop or round dequeues and closes the
-          train with one comment, and no train is built again from the
-          same set of heads.
+          queue add. Each member shows `train`, and the gate posts
+          `pending` on each member head.
+        - A member's new head, stop or round, a member found in the
+          queue, a person's close of the train PR, a failed check on the
+          train head and a queue removal each break the train with one
+          comment and one branch delete, and no train is built again from
+          the same set of heads.
         - A queue merge of the train gives every member task a receipt
-          from one verified landing in one state write, closes each
-          member PR GitHub didn't mark merged, and names the train PR on
-          each task's checklist line.
-        - A train is one entry for the cap and ranks by the tasks waiting
+          from one verified landing in one state write, with a set
+          member's tasks under MT9 and each member's own claim start. A
+          member GitHub marks merged gets no receipt from its own PR, and
+          each member PR GitHub didn't mark merged is closed.
+        - The train PR is named on each task's checklist line, and the
+          train is one entry for the cap that ranks by the tasks waiting
           on any member's task.
-        - `docs/github-workflow.md` describes trains, `queueTrain` and
-          when a train pays.
+  - [ ] `mq-more-docs` Document named jumps and trains [MQ11.5, MQ11.6, MQ24.1, MQ25.6] (§D18, §D19)
+    - `docs/github-workflow.md` gives `avoozl queue jump`, its reasons and
+      its refusals.
+    - `docs/github-workflow.md` describes trains, `queueTrain`, when a
+      train pays and what breaks one.
+    - The driver skill says when to run `avoozl queue jump`.
