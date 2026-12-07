@@ -9,6 +9,7 @@ import { minutes } from "./health.ts";
 import { requiredChecks, type Policy } from "./policy.ts";
 import type { Row } from "./pass.ts";
 import type { Journal } from "./state.ts";
+import { keptSamples } from "./queue-cap.ts";
 
 /**
  * Where a slow required check spent its time on one commit. Advisory only:
@@ -301,7 +302,9 @@ export function diagnose(input: {
 
 /**
  * Adds a delay diagnosis to each row whose checks are flagged slow. Reads
- * jobs only for those rows, each commit's reads once a pass.
+ * jobs only for those rows, each commit's reads once a pass. MQ19.1: with
+ * `capOf`, which gives a queue base's cap in force, a slow queued commit's
+ * first diagnosis with minutes becomes a build sample on `state`.
  */
 export function diagnoseRows(
   hub: GitHub,
@@ -309,6 +312,7 @@ export function diagnoseRows(
   state: Journal,
   now: string,
   policy: Policy,
+  capOf?: (d: NonNullable<Row["claim"]>["destination"]) => number | undefined,
 ) {
   const reads = new Map<
       string,
@@ -330,7 +334,8 @@ export function diagnoseRows(
           : p.kind === "merge-queue" &&
             minutes(p.since, now) >= 30 + policy.sweepMinutes;
     if (!d || !p.head || !slow) continue;
-    let commit = p.head;
+    let commit = p.head,
+      building = 0;
     if (p.kind === "merge-queue") {
       const key = `${d.repository}:${d.base}`.toLowerCase(),
         number = +(row.pullUrl?.split("/").at(-1) ?? NaN);
@@ -344,6 +349,8 @@ export function diagnoseRows(
       const entry = queues.get(key)!.find((e) => e.number === number);
       if (!entry?.commit) continue;
       commit = entry.commit;
+      // MQ19.1: the entries GitHub was building in this queue read.
+      building = queues.get(key)!.filter((e) => e.commit).length;
     }
     // A queued commit's checks are its own, so none of the PR's count.
     const passed = new Set(
@@ -413,7 +420,29 @@ export function diagnoseRows(
       return [read.delays.get(check)!];
     });
     if (delays.length) row.delay = delays;
+    // MQ19.1, MQ19.5: the slowest check's minutes, from reads made above.
+    const cap = p.kind === "merge-queue" ? capOf?.(d) : undefined,
+      slowest = delays
+        .filter((x) => x.minutes)
+        .sort((a, b) => b.minutes!.elapsed - a.minutes!.elapsed)[0]?.minutes,
+      base = `${d.repository}:${d.base}`.toLowerCase(),
+      kept = (state.capSamples ??= {})[base] ?? [];
+    if (cap === undefined || !slowest || kept.some((x) => x.commit === commit))
+      continue;
+    state.capSamples[base] = [
+      ...kept,
+      {
+        at: now,
+        commit,
+        building,
+        cap,
+        runnerWait: slowest.runnerWait,
+        execution: slowest.execution,
+      },
+    ].slice(-keptSamples);
   }
+  if (state.capSamples && !Object.keys(state.capSamples).length)
+    delete state.capSamples;
 }
 
 /** One line per diagnosed delay, for the text report. */

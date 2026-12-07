@@ -74,6 +74,7 @@ import {
 } from "./queue-jump.ts";
 import {
   admit,
+  build,
   capOf,
   heldText,
   measured,
@@ -5818,7 +5819,24 @@ function advance(c: Context, write: boolean, report: Report): Report {
   }
   report.performance = performance(state, policy);
   // A gate snapshot judges checks and needs no diagnosis.
-  if (!hub.snapshotted) diagnoseRows(hub, report.rows, state, now, policy);
+  // MQ19.1: a pass samples its slow queued commits under the cap in force,
+  // or the build limit where the cap is off. Only a writing pass saves them.
+  if (!hub.snapshotted)
+    diagnoseRows(hub, report.rows, state, now, policy, (d) => {
+      const rule = queueOf(d);
+      return rule && (capFor(d)?.cap ?? build(rule));
+    });
+  // MQ19.4: later epics of this run fall back on the lowest cap measured.
+  if (c.measured)
+    for (const [key, samples] of Object.entries(state.capSamples ?? {})) {
+      const d = Object.values(policy.repositories).find(
+          (x) => lineKey(x) === key,
+        ),
+        rule = d && queueOf(d),
+        own = rule && measured(samples, rule, now)?.cap;
+      if (own !== undefined)
+        c.measured.set(key, Math.min(own, c.measured.get(key) ?? own));
+    }
   const finalWaits: Record<string, Phase> = {};
   function wait(
     task: string,

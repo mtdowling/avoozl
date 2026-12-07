@@ -19,7 +19,7 @@ export const keptSamples = 10;
 /** GitHub's default Build concurrency, for a rule that names none. */
 const defaultBuild = 5;
 const day = 24 * 60 * 60000;
-const build = (rule: Partial<QueueRule>) =>
+export const build = (rule: Partial<QueueRule>) =>
   rule.max_entries_to_build ?? defaultBuild;
 /** MQ19.3: no lower than `min_entries_to_merge` or 1, no higher than the build limit. */
 const clamp = (n: number, rule: Partial<QueueRule>) =>

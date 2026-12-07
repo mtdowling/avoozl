@@ -135,6 +135,7 @@ function pass(
     onUpdateCandidate,
   }: Remote & Pick<Context, "onUpdateCandidate">,
   transfer = false,
+  measured?: Context["measured"],
 ) {
   const ledger = new Ledger(hub, repo, name);
   if (args.values.runner && !p.unattended)
@@ -165,6 +166,7 @@ function pass(
     session: args.values.session,
     scheduled: !!args.values.runner,
     onUpdateCandidate,
+    measured,
   };
   for (let tries = 0; ; tries++) {
     try {
@@ -365,9 +367,11 @@ const commands = [
         if (!r.p.unattended) return [];
         const epics = mergedEpics(r.root, r.repo, r.p, r.hub);
         const results = [];
+        // MQ19.4: each epic falls back on the caps the earlier ones measured.
+        const measured = new Map<string, number>();
         for (const name of epics) {
           try {
-            results.push(pass(a, true, name, r));
+            results.push(pass(a, true, name, r, false, measured));
           } catch (error) {
             process.exitCode = 1;
             if (error instanceof RateLimited) {
