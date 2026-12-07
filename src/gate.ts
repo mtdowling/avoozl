@@ -6,7 +6,7 @@ import type { GitHub, QueuedCommit } from "./github.ts";
 import type { Report, Row } from "./pass.ts";
 import type { Destination, Policy } from "./policy.ts";
 import type { Journal } from "./state.ts";
-import { admit, heldText } from "./queue-cap.ts";
+import { admit, capOf, heldText, measured } from "./queue-cap.ts";
 
 /** GP1.1: the one commit status context the gate posts. */
 export const GATE = "avoozl/gate";
@@ -298,8 +298,18 @@ export class Evaluation {
     const loads = epics.flatMap((e) =>
       (e.report.queueCaps ?? []).filter((l) => l.base === at.base),
     );
-    // A row with a place comes from a pass that gave its base's load.
-    const load = loads.reduce((a, b) => (b.cap < a.cap ? b : a)),
+    // MQ19.4, §D15: the gate holds every epic's state, so a pass that knew
+    // of no measured cap takes the lowest one any epic state measured, as
+    // the runner's pass would. A row with a place comes from a pass that
+    // gave its base's load.
+    const other = this.measuredCap(epics, at.base, pull.base.ref),
+      load = loads
+        .map((l) =>
+          l.unmeasured && other
+            ? { ...l, cap: other.cap, source: other.source }
+            : l,
+        )
+        .reduce((a, b) => (b.cap < a.cap ? b : a)),
       counted = new Set(loads.flatMap((l) => l.counted));
     if (!this.placed.has(at.base)) {
       const units = new Map<
@@ -345,6 +355,18 @@ export class Evaluation {
           place,
         )
       : false;
+  }
+  /** MQ19.4: the lowest cap 3 or more samples on any epic state measured. */
+  private measuredCap(epics: Epic[], key: string, base: string) {
+    const rule = this.g.hub.queueRule(this.dest, base),
+      now = new Date().toISOString(),
+      caps = epics.flatMap((e) => {
+        const m = rule && measured(e.state.capSamples?.[key] ?? [], rule, now);
+        return m ? [m.cap] : [];
+      });
+    return caps.length && rule
+      ? capOf("auto", rule, [], now, Math.min(...caps))
+      : undefined;
   }
   // GP2.6: a destination's checks alone decide a spec, progress or other PR.
   private checksOnly(v: Verdict, d: Destination) {

@@ -279,6 +279,7 @@ test("MQ19.3, MQ19.4: two recent samples, or older ones only, fall back on anoth
     assert.deepEqual(capOf("auto", rule, samples, now), {
       cap: 4,
       source: "cap is the build limit, too few builds measured",
+      unmeasured: true,
     });
     assert.deepEqual(capOf("auto", rule, samples, now, 1), {
       cap: 1,

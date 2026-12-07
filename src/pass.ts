@@ -5678,6 +5678,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       source: cap.source,
       counted: [...counted],
       over,
+      ...(cap.unmeasured ? { unmeasured: cap.unmeasured } : {}),
     });
   }
   // SK5.1, SK5.3: one request per stack per set of heads. It names the

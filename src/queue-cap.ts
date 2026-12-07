@@ -53,6 +53,8 @@ export function measured(
 export interface Cap {
   cap: number;
   source: string;
+  /** MQ19.4: the build limit stood in, as no epic state measured a cap. */
+  unmeasured?: true;
 }
 export function capOf(
   setting: CapSetting,
@@ -79,6 +81,7 @@ export function capOf(
   return {
     cap: build(rule),
     source: "cap is the build limit, too few builds measured",
+    unmeasured: true,
   };
 }
 /**
@@ -118,6 +121,8 @@ export interface QueueLoad {
   counted: number[];
   /** MQ21.3: an entry let in over the cap is still in the queue. */
   over: boolean;
+  /** MQ19.4: the pass knew of no measured cap, so the build limit stood in. */
+  unmeasured?: true;
 }
 /** MQ21.1: one place in line, a PR or a whole stack (MQ21.4). */
 export interface Unit {

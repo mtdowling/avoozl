@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Evaluation, type Epic } from "../src/gate.ts";
+import { runPass } from "../src/pass.ts";
 import { policy } from "../src/policy.ts";
 import { settings, slug } from "./epic-fixtures.ts";
 import { gate, green, other } from "./gate-fixtures.ts";
 
 // MQ20.2, MQ20.4, MQ21.1: design's PR #11 passes every check into a gated
-// squash queue base on `main` with a cap of 1, and `entries` PRs no task
-// owns fill the queue.
-function held(entries = 1) {
+// squash queue base on `main` with a cap of `queueCap`, and `entries` PRs no
+// task owns fill the queue. `rule` adds to the queue rule.
+function held(entries = 1, queueCap: unknown = 1, rule = {}) {
   const { c, hub } = green(
     policy({
       ...settings,
@@ -18,7 +19,7 @@ function held(entries = 1) {
           ...settings.repositories.sdk,
           method: "squash",
           queueJump: "off",
-          queueCap: 1,
+          queueCap,
         },
       },
     }),
@@ -28,6 +29,7 @@ function held(entries = 1) {
   hub.queues.set("main", {
     merge_method: "SQUASH",
     grouping_strategy: "ALLGREEN",
+    ...rule,
   });
   for (let i = 0; i < entries; i++)
     hub.outsiders.set(41 + i, { position: i + 1, state: "QUEUED" });
@@ -129,4 +131,48 @@ test("MQ18.2, MQ21.1: a PR any epic counted takes no place in the gate's line", 
   const run = new Evaluation({ ...base, epics });
   assert.equal(run.verdict(12)!.state, "success");
   assert.equal(run.verdict(11)!.state, "pending");
+});
+
+test("MQ19.4, §D15: the gate holds a PR under the cap another epic's state measured, as the runner's pass does", () => {
+  // auto cap, a build limit of 5, and one entry in the queue.
+  const { c } = held(1, "auto", { max_entries_to_build: 5 });
+  const base = gate(c),
+    key = `${slug}:main`;
+  // Epics a and c have no PR on main. Each has 3 fresh samples: a's
+  // measure a cap of 1 and c's a cap of 2, so the lowest, 1, holds.
+  const epics = () => {
+    const [b] = base.epics(() => true),
+      at = new Date().toISOString(),
+      measuring = (building: number) => {
+        const e: Epic = structuredClone(b);
+        e.report.rows = [];
+        e.report.queueCaps = [];
+        e.state.capSamples = {
+          [key]: [1, 2, 3].map((i) => ({
+            at,
+            commit: `q${i}`,
+            building,
+            cap: 2,
+            runnerWait: 10,
+            execution: 10,
+          })),
+        };
+        return e;
+      };
+    return [measuring(4), measuring(2), b];
+  };
+  const v = new Evaluation({ ...base, epics }).verdict(11)!;
+  assert.equal(v.state, "pending");
+  assert.match(
+    v.reason,
+    /^queue-full: Waiting for room in the main merge queue: 1 of 1 entries, cap measured by another epic, too few builds here, 1st in line\./,
+  );
+  // The runner's pass, which read epic a first, gives the same row.
+  const row = runPass({ ...c, measured: new Map([[key, 1]]) }, false).rows.find(
+    (r) => r.task === "design",
+  )!;
+  assert.equal(row.phase.kind, "queue-full");
+  // With no epic measuring, the build limit holds and the PR enters.
+  const alone = new Evaluation(base).verdict(11)!;
+  assert.equal(alone.state, "success");
 });
