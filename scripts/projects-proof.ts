@@ -8,12 +8,19 @@
 //     [--other OWNER/REPO#N]
 //
 // `--other` names an issue from another owner for the board to accept.
+// `--rows` runs the PJ14.1 draft row checks instead; see
+// scripts/projects-rows-proof.ts.
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { GitHubApi } from "../src/github-api.ts";
 import { repository } from "../src/policy.ts";
+import {
+  type RowsDeps,
+  type RowsOptions,
+  rowsProof,
+} from "./projects-rows-proof.ts";
 
 /** One GitHub API call through Avoozl's GitHub layer; tests pass a fake. */
 export type Call = (endpoint: string, method?: string, body?: unknown) => any;
@@ -76,18 +83,30 @@ type Board = {
   workflows: { nodes: { name: string; enabled: boolean }[] };
 };
 
-export function parseArgs(argv: string[]): Options {
-  const flags = new Map<string, string>();
+export function parseArgs(argv: string[]): Options | RowsOptions {
+  const rows = argv.includes("--rows"),
+    flags = new Map<string, string>();
+  argv = argv.filter((a) => a !== "--rows");
   for (let i = 0; i < argv.length; i += 2) {
-    if (!/^--(owner|repo|other)$/.test(argv[i]) || argv[i + 1] === undefined)
+    if (
+      !(rows ? /^--(owner|repo)$/ : /^--(owner|repo|other)$/).test(argv[i]) ||
+      argv[i + 1] === undefined
+    )
       throw Error(
-        "Usage: node scripts/projects-proof.ts --owner LOGIN --repo OWNER/SCRATCH [--other OWNER/REPO#N]",
+        "Usage: node scripts/projects-proof.ts --owner LOGIN --repo OWNER/SCRATCH [--other OWNER/REPO#N]\n" +
+          "       node scripts/projects-proof.ts --rows --owner LOGIN [--repo OWNER/SCRATCH]",
       );
     flags.set(argv[i].slice(2), argv[i + 1]);
   }
   const owner = flags.get("owner") ?? "",
     other = flags.get("other");
   if (!/^[A-Za-z0-9-]+$/.test(owner)) throw Error("Expected --owner LOGIN.");
+  if (rows) {
+    const repo = flags.get("repo");
+    return repo === undefined
+      ? { rows, owner }
+      : { rows, owner, repo: repository(repo) };
+  }
   if (other !== undefined && !/^[^/#]+\/[^/#]+#\d+$/.test(other))
     throw Error("Expected --other OWNER/REPO#N.");
   return { owner, repo: repository(flags.get("repo")), other };
@@ -536,14 +555,31 @@ if (
   const hub = new GitHubApi(),
     rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    await projectsProof(parseArgs(process.argv.slice(2)), {
-      call: (endpoint, method, body) => hub.api(endpoint, method, body),
-      log: console.log,
-      terminal: !!process.stdin.isTTY && !!process.stdout.isTTY,
-      ask: (q) => rl.question(q),
-      sleep: delay,
-      stamp: new Date().toISOString().replace(/\D/g, "").slice(0, 14),
-    });
+    const o = parseArgs(process.argv.slice(2)),
+      d: RowsDeps = {
+        call: (endpoint, method, body) => hub.api(endpoint, method, body),
+        // shortcut: sends straight to GitHub and skips the limit
+        // bookkeeping of `api`, which a one-off proof doesn't need.
+        raw: (query, variables) => {
+          const [r] = hub.exchange([
+            { method: "POST", endpoint: "graphql", body: { query, variables } },
+          ]);
+          if (r instanceof Error) throw r;
+          if (r.status !== 200)
+            return {
+              errors: [
+                { message: `HTTP ${r.status}: ${r.text.slice(0, 300)}` },
+              ],
+            };
+          return JSON.parse(r.text);
+        },
+        log: console.log,
+        terminal: !!process.stdin.isTTY && !!process.stdout.isTTY,
+        ask: (q) => rl.question(q),
+        sleep: delay,
+        stamp: new Date().toISOString().replace(/\D/g, "").slice(0, 14),
+      };
+    await ("rows" in o ? rowsProof(o, d) : projectsProof(o, d));
   } catch (e) {
     console.error((e as Error).message);
     process.exitCode = 1;
