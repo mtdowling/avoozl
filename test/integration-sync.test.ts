@@ -10,6 +10,7 @@ import { runPass } from "../src/pass.ts";
 import { syncIntegrations } from "../src/sync.ts";
 import type { Journal } from "../src/state.ts";
 import { Forge, now, pull, settings, setup, slug } from "./epic-fixtures.ts";
+import { onPullCreate } from "./integration-fixtures.ts";
 
 const branch = "avoozl-sync/sdk/1";
 
@@ -33,11 +34,7 @@ function forge(hub = new Forge(), final = "final-1") {
     if (answer) hub.branches.set(target, answer);
     return answer;
   };
-  const api = hub.api.bind(hub);
-  hub.api = <T>(endpoint: string, method = "GET", body?: unknown): T => {
-    if (endpoint !== `repos/${slug}/pulls` || method !== "POST")
-      return api<T>(endpoint, method, body);
-    const b = body as Record<string, string>;
+  onPullCreate(hub, (b) => {
     opened.push(b);
     hub.pulls.set(
       b.head,
@@ -49,8 +46,7 @@ function forge(hub = new Forge(), final = "final-1") {
         missing: ["test"],
       }),
     );
-    return null as T;
-  };
+  });
   const merge = hub.merge.bind(hub);
   hub.merge = (d: Destination, p: PullFact) => {
     landed.push(`${d.method} ${p.head}`);
