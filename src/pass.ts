@@ -114,6 +114,7 @@ import {
   Contention,
 } from "./state.ts";
 import { updateNotices } from "./notice.ts";
+import { syncIntegrations } from "./sync.ts";
 import { diagnoseRows, type Delay } from "./delay.ts";
 import { epicBoard, epicBoardUrl, syncBoards } from "./epic-boards.ts";
 import { branchTemplate, closedIssues, taskBranch } from "./adopt.ts";
@@ -5820,6 +5821,38 @@ function advance(c: Context, write: boolean, report: Report): Report {
   for (const follow of followers) follow();
   report.done = plan.tasks.length > 0 && done.size === plan.tasks.length;
   if (!publicationTask) integrated = verifyIntegration();
+  // SI4: after the task rows, so a task PR about to land goes first (SI4.8).
+  const issue = specIssues.get(plan.name),
+    syncing = Boolean(canWrite && issue && active(issue)),
+    phases = new Map(report.rows.map((r) => [r.task, r.phase.kind]));
+  const syncRows = syncIntegrations(
+    {
+      hub,
+      policy,
+      state,
+      write: syncing,
+      land: syncing && finals,
+      save: flush,
+      login: c.login,
+      blocker: (d) =>
+        [...rowReads].find(
+          ([id, { pull, dest }]) =>
+            pull?.open &&
+            dest &&
+            same(dest.repository, d.repository) &&
+            dest.base === d.base &&
+            (phases.get(id) === "landing" ||
+              (pull.incorporated && !!pull.pending?.length)),
+        )?.[1].pull?.url,
+    },
+    Object.keys(policy.integrations).filter((k) =>
+      implementation.some((t) => {
+        const d = target(policy, t.id, t.repo),
+          from = policy.repositories[k];
+        return same(d.repository, from.repository) && d.base === from.base;
+      }),
+    ),
+  );
   report.done =
     report.done && integrated && (report.publication?.authorized ?? true);
   if (
@@ -5892,6 +5925,7 @@ function advance(c: Context, write: boolean, report: Report): Report {
       ...(source ? { source } : {}),
     });
   }
+  for (const s of syncRows) wait(s.task, s.kind, s.owner, s.next, s.head);
   for (const i of report.integrations)
     if (i.state !== "merged")
       wait(

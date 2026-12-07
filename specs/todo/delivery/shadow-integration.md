@@ -417,7 +417,7 @@ existing tests do.
   - `docs/github-workflow.md` covers shadow setup, the final repository and
     required permissions.
   - The README links that section.
-- [ ] `si-sync` Sync an integration branch with its final base [SI4.1, SI4.2, SI4.3, SI4.4, SI4.5, SI4.6, SI4.7, SI4.8] (§D3, §D8, §D9)
+- [x] `si-sync` Sync an integration branch with its final base [SI4.1, SI4.2, SI4.3, SI4.4, SI4.5, SI4.6, SI4.7, SI4.8] (§D3, §D8, §D9)
   - With the final base ahead, a pass pushes `avoozl-sync/<key>/1` at a
     merge of the final base into the integration head, opens one sync PR
     from it, and merges it with `merge_method` `merge` and that head once
