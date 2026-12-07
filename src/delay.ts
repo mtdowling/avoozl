@@ -426,10 +426,10 @@ export function diagnoseRows(
         .filter((x) => x.minutes)
         .sort((a, b) => b.minutes!.elapsed - a.minutes!.elapsed)[0]?.minutes,
       base = `${d.repository}:${d.base}`.toLowerCase(),
-      kept = (state.capSamples ??= {})[base] ?? [];
+      kept = state.capSamples?.[base] ?? [];
     if (cap === undefined || !slowest || kept.some((x) => x.commit === commit))
       continue;
-    state.capSamples[base] = [
+    (state.capSamples ??= {})[base] = [
       ...kept,
       {
         at: now,
@@ -441,8 +441,6 @@ export function diagnoseRows(
       },
     ].slice(-keptSamples);
   }
-  if (state.capSamples && !Object.keys(state.capSamples).length)
-    delete state.capSamples;
 }
 
 /** One line per diagnosed delay, for the text report. */

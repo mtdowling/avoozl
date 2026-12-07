@@ -150,6 +150,56 @@ test("MQ19.1, MQ19.5: a diagnosed merge-queue row records one sample of its queu
   );
 });
 
+test("MQ19.1: a queued commit with two slow checks samples the one with the most elapsed minutes", () => {
+  const { hub, build, samples } = slow({}, { checks: ["lint", "test"] });
+  // lint's run started at minute 25 and its job at 30; test's ran from 20.
+  const lintRun = (commit: string) => ({
+    ...hub.workflowRunReads.get(commit)![0],
+    id: 9,
+    name: "Lint",
+    created_at: atMinute(25),
+    run_started_at: atMinute(25),
+    html_url: runUrl(9),
+  });
+  hub.runJobs = (_repo, id) =>
+    id === 9
+      ? [
+          {
+            id: 90,
+            name: "lint",
+            status: "in_progress",
+            created_at: atMinute(25),
+            started_at: atMinute(30),
+            completed_at: null,
+            labels: ["ubuntu-latest"],
+            html_url: `${runUrl(9)}/job/90`,
+          },
+        ]
+      : (hub.jobReads.get(id) ?? []);
+  const commitRuns = hub.commitCheckRuns.bind(hub),
+    runs = hub.workflowRuns.bind(hub);
+  hub.commitCheckRuns = (repo, sha) => [
+    ...commitRuns(repo, sha),
+    {
+      id: 90,
+      name: "lint",
+      status: "in_progress",
+      conclusion: null,
+      started_at: atMinute(30),
+      completed_at: null,
+      details_url: `${runUrl(9)}/job/90`,
+      html_url: `https://github.com/${slug}/runs/90`,
+      app: { slug: "github-actions" },
+    },
+  ];
+  hub.workflowRuns = (repo, sha) => [...runs(repo, sha), lintRun(sha)];
+  build("q1", 7);
+  assert.deepEqual(
+    samples().map((s) => [s.runnerWait, s.execution]),
+    [[20, 20]],
+  );
+});
+
 test("MQ19.1: the state keeps the newest 10 samples per base", () => {
   const { build, samples } = slow();
   for (let i = 1; i <= 11; i++) build(`q${i}`, i, { now: 40 + i });
@@ -307,18 +357,21 @@ test("MQ19.1: a refused job read on a queued commit, and a slow check on a PR he
   };
   build("q1", 7);
   assert.deepEqual(samples(), []);
-  // design waits 40 minutes on `test` on its head.
-  const { c, hub: h } = setup();
-  const [a] = runPass(c, true).assignments;
-  h.pulls.set(a.branch, pull("design", { missing: ["test"] }));
-  h.queues.set("main", {
-    merge_method: "MERGE",
-    grouping_strategy: "ALLGREEN",
-  });
-  runPass(c, true);
-  c.now = atMinute(40);
-  const r = runPass(c, true);
+  // design's PR, outside the queue, waits 40 minutes on `test` on its
+  // head, which a runner started at minute 20.
+  const head = slow();
+  const p = head.hub.pulls.get(branch("design"))!;
+  Object.assign(p, { queue: null, missing: ["test"], pending: ["test"] });
+  head.c.now = atMinute(0);
+  runPass(head.c, true);
+  head.hub.mergeQueue = () => [];
+  head.build("q1", 7);
+  head.hub.checkRunReads.set(p.head, head.hub.checkRunReads.get("q1")!);
+  head.hub.workflowRunReads.set(p.head, [
+    { ...head.hub.workflowRunReads.get("q1")![0], head_sha: p.head },
+  ]);
+  const r = runPass(head.c, true);
   assert.equal(designRow(r).phase.kind, "checks");
-  assert.equal(designRow(r).notice, "checks stalled");
-  assert.equal(c.ledger.read().state.capSamples, undefined);
+  assert.equal(designRow(r).delay?.[0].minutes?.execution, 20);
+  assert.deepEqual(head.samples(), []);
 });
