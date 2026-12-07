@@ -2215,6 +2215,7 @@ twice. Jobs off the path don't count.
 | `runner-wait` | Path jobs waited longest for runners | Build fewer speculative merge candidates or cancel jobs for dead queue refs |
 | `execution` | Path jobs spent longest running | Inspect the build or test steps of the slowest job |
 | `rebuilt` | The workflow built the same commit on an earlier ref | Cancel jobs for replaced queue refs |
+| `repeated` | A push run builds a commit whose `merge_group` run of the same workflow passed | Skip push runs on commits the merge queue built |
 | `unknown` | Time before the first path job can't be tied to a job | Inspect the run |
 | `missing` | No check run reports yet | Check the workflow's triggers |
 | `external` | The check isn't a GitHub Actions job | Inspect the check's own page |

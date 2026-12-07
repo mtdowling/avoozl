@@ -477,6 +477,41 @@ test("PJ2.6: a copy is saved before its visibility write, so a crash there keeps
   assert.equal(saved.epicBoardUnset, true);
 });
 
+/** An epic whose copy was recorded, lost its visibility write, then deleted. */
+function deletedCopy() {
+  const { c, hub } = boards();
+  hub.failing = ["updateProjectV2", Error("socket hang up")];
+  assert.throws(() => runPass(c, true), /socket hang up/);
+  hub.owners.alice.boards = hub.owners.alice.boards.filter(
+    (b) => b.url !== copy,
+  );
+  hub.calls = [];
+  return { c, hub };
+}
+
+test("PJ2.5: an epics entry stops the retry on a deleted copy", () => {
+  const { c, hub } = deletedCopy();
+  c.policy = {
+    ...c.policy,
+    projects: projectsOf({ board: shared, epics: { mapping: team } }),
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    const report = runPass(c, true);
+    assert.ok(!hub.calls.some(([, v]) => v.n0 === 5), "reads no old board");
+    assert.ok(!report.actions.some((a) => a.includes("refused")));
+  }
+});
+
+test("PJ2.6: a deleted copy is forgotten instead of failing each pass", () => {
+  const { c, hub } = deletedCopy();
+  const report = runPass(c, true);
+  assert.deepEqual(ops(hub), ["BoardVisibility"]);
+  assert.ok(report.actions.includes(`Forgot the deleted board ${copy}`));
+  const state = c.ledger.read().state;
+  assert.equal(state.epicBoard, undefined);
+  assert.equal(state.epicBoardUnset, undefined);
+});
+
 test("PJ2.5: a shared board GitHub doesn't have gets no copy", () => {
   const { c, hub } = boards({
     board: "https://github.com/users/alice/projects/7",
