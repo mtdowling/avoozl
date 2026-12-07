@@ -22,8 +22,13 @@ and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
 
 ## Steps
 
-1. **Size it.** Read the files the ask touches. Write a spec instead,
-   and stop with a one-line reply that says so, when the work:
+1. **Size it.** Read the files the ask touches. When the work belongs
+   to a spec, such as a change to what an open spec task builds, make it
+   a proposed spec edit as [rules.md](../rules.md#sort-a-follow-up-first)
+   case 1 says, and create no issue. Text that a closed spec task wrote
+   is ordinary repository content: a fix to it is a loose issue. Write a
+   spec instead, and stop with a one-line reply that says so, when the
+   work:
    - needs more than one PR, or more than 8 tasks in a row,
    - needs a design choice the ask doesn't settle, or
    - adds, changes or removes a public surface: a one-way door needs a
