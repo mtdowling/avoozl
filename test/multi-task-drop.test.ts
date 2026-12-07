@@ -16,73 +16,18 @@ import {
 } from "./epic-fixtures.ts";
 import { stackable } from "./stack-fixtures.ts";
 
-// MT7, MT8, §D3, §D5: `p-read` leads a set of the four leaves of one list,
-// each with one acceptance line, and its worker opens PR #21.
-const leaf = (id: string, title = `Do ${id}`) => [
-  `- [ ] \`${id}\` ${title}`,
-  `  - ${id} works.`,
-];
-const ids = ["p-read", "p-report", "p-name", "p-out"];
-const spec = (lines: string[]) => ({
-  name: "mapping",
-  exists: true,
-  flat: true,
-  files: {
-    "mapping.md": ["---", "repo: sdk", "---", "# Mapping", "## Tasks"]
-      .concat(lines)
-      .join("\n"),
-  },
-});
-const parser = ids.flatMap((id) => leaf(id));
-const rules = (sdk: Record<string, unknown> = {}) =>
-  policy({
-    ...settings,
-    tasks: {},
-    repositories: { sdk: { ...settings.repositories.sdk, ...sdk } },
-  });
-const heading = (id: string) => `### \`${id}\` Do ${id}\n\n- [x] ${id} works.`;
-/** A body that lists `tasks` as the worker writes it. */
-const body = (tasks: string[]) =>
-  ["Part of #1", ...tasks.map(heading)].join("\n\n");
-const row = (r: ReturnType<typeof runPass>, task: string) =>
-  r.rows.find((x) => x.task === task)!;
-
-/** A remote worker that records each call, and the set's PR #21. */
-function claimed(lines = parser, p = rules()) {
-  const { c, hub } = setup(spec(lines));
-  c.policy = p;
-  delete c.session;
-  const calls: string[] = [],
-    rounds: Parameters<NonNullable<Context["worker"]>["call"]>[3][] = [],
-    sent: Parameters<NonNullable<Context["worker"]>["call"]>[1][] = [];
-  c.worker = {
-    call(operation, a, r, round) {
-      if (operation !== "lookup") calls.push(`${operation} ${a.task}`);
-      if (operation === "repair") rounds.push(round), sent.push(a);
-      return {
-        state: "accepted",
-        id: operation === "dispatch" ? `run-${a.task}` : r!,
-      };
-    },
-  };
-  runPass(c, true);
-  const pr = pull("p-read", {
-    number: 21,
-    url: `https://github.com/${slug}/pull/21`,
-    missing: ["test"],
-    body: body(ids),
-  });
-  hub.pulls.set(branch("p-read"), pr);
-  const tasks = () => c.ledger.read().state.tasks;
-  return { c, hub, pr, calls, rounds, sent, tasks };
-}
-/** Passes until the PR's checks pass, it merges and the pass verifies it. */
-function land(c: Context, pr: PullFact, minute: number) {
-  pr.missing = [];
-  runPass({ ...c, now: atMinute(minute) }, true);
-  assert.ok(pr.merged, "merged");
-  return runPass({ ...c, now: atMinute(minute + 1) }, true);
-}
+import {
+  body,
+  claimed,
+  heading,
+  ids,
+  land,
+  leaf,
+  parser,
+  row,
+  rules,
+  spec,
+} from "./set-fixtures.ts";
 
 test("MT7.2: a body that leaves out the last two members releases both dropped with no branch or start, and the set lands the rest", () => {
   const { c, hub, pr, tasks } = claimed();
