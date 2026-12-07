@@ -2,6 +2,7 @@ import { anyTaskBranch, branchTemplate } from "./adopt.ts";
 import { queueMismatch } from "./branch-updates.ts";
 import { GitHubHttpError, type GitHub } from "./github.ts";
 import { BOT_LINE } from "./github-api.ts";
+import { RateLimited } from "./poll-cache.ts";
 import { compile, epicRoots } from "./plan.ts";
 import {
   defaultQueueJumpUnblocks,
@@ -21,8 +22,12 @@ import type { Journal } from "./state.ts";
 
 /** MQ11.7: a check that refused the jump, before any write. */
 export class JumpRefused extends Error {}
-/** MQ11.6: the row kinds of a task that a spec PR may unblock. */
-const BLOCKED = ["conflict", "configuration", "held"];
+/**
+ * MQ11.6: the row kinds of a task that a spec PR may unblock. A held task
+ * has no row kind of its own: IF1.3 stores `held` on it with a
+ * `prerequisites` row.
+ */
+const BLOCKED = ["conflict", "configuration"];
 export interface NamedJump {
   hub: GitHub;
   policy: Policy;
@@ -47,10 +52,11 @@ export interface NamedJumpResult {
 const refuse = (check: string, detail: string): never => {
   throw new JumpRefused(`Refused by ${check}: ${detail}`);
 };
-const said = (e: unknown) => {
-  if (!(e instanceof GitHubHttpError)) throw e;
-  return e.message.replace(/\p{Cc}+/gu, " ").trim() || "refused";
-};
+// GitHub's answer, or the rate limit or network error that stood for one.
+const said = (e: unknown) =>
+  (e instanceof Error ? e.message : String(e))
+    .replace(/\p{Cc}+/gu, " ")
+    .trim() || "refused";
 /**
  * MQ11.5-MQ11.7, MQ12.5, MQ12.6, §D18: jumps a PR that is no task's PR to
  * the front of its base's merge queue, for `base-red`, or for `unblocks`
@@ -189,39 +195,49 @@ export function namedJump(o: NamedJump): NamedJumpResult {
         `${pr.url} is in the queue, and viewerPermission reads ${role}, not ADMIN.`,
       );
     // MQ13.2: a queued PR leaves the queue first.
+    const queue = `the ${dest.base} merge queue`;
     if (mine)
       try {
         hub.dequeue(pr.id);
       } catch (e) {
         throw Error(
-          `GitHub refused to take ${pr.url} out of the ${dest.base} merge queue for a jump: ${said(e)}`,
+          `GitHub refused to take ${pr.url} out of ${queue} for a jump: ${said(e)}.`,
         );
       }
     try {
       hub.queueAdd(pr.id, pr.head, true);
     } catch (e) {
-      const jumpAnswer = said(e);
-      if (!mine)
+      if (!mine) {
+        if (e instanceof RateLimited) throw e;
         throw Error(
-          `GitHub refused to jump ${pr.url} to the front of the ${dest.base} merge queue: ${jumpAnswer}`,
+          `GitHub refused to jump ${pr.url} to the front of ${queue}: ${said(e)}`,
         );
-      // MQ13.3: the dequeued PR goes back once, at the back.
-      let back = "added it back";
+      }
+      // MQ13.3: the dequeued PR goes back once, at the back, whatever
+      // stopped the jump; when that fails too, the message says it's out.
+      let back = "GitHub added it back at the back";
       try {
         hub.queueAdd(pr.id, pr.head, false);
       } catch (e2) {
-        back = `refused to add it back: ${said(e2)}`;
+        back = `Adding it back failed: ${said(e2)}. ${pr.url} is out of ${queue} and needs adding back`;
       }
       throw Error(
-        `GitHub refused to jump ${pr.url} to the front of the ${dest.base} merge queue: ${jumpAnswer}. It ${back}.`,
+        `GitHub refused to jump ${pr.url} to the front of ${queue} after taking it out: ${said(e)}. ${back}.`,
       );
     }
     // MQ15.1, MQ11.7: the comment names the head, so MQ12.6 finds it.
     const held = [...entries.keys()].filter((n) => n !== number).length,
       comment = `${jumpText(dest.base, task, jump!, held)}. ${mark}`;
-    hub.api(`repos/${repository}/issues/${number}/comments`, "POST", {
-      body: comment,
-    });
+    try {
+      hub.api(`repos/${repository}/issues/${number}/comments`, "POST", {
+        body: comment,
+      });
+    } catch (e) {
+      // MQ12.6 finds a jump only by its comment, so say not to run again.
+      throw Error(
+        `Jumped ${pr.url} to the front of ${queue} at ${pr.head}, but the jump comment failed: ${said(e)}. Don't jump this head again.`,
+      );
+    }
     return {
       url: pr.url,
       head: pr.head,
@@ -307,10 +323,13 @@ function unblocked(
   if (rec!.stopped)
     refuse("MQ11.6", `a person stopped ${u.task} at ${rec!.stopped.url}.`);
   const kind = rec!.phase?.kind ?? "none";
-  if (!BLOCKED.includes(kind))
+  if (
+    !BLOCKED.includes(kind) &&
+    !(kind === "prerequisites" && rec!.held && !rec!.held.ended)
+  )
     refuse(
       "MQ11.6",
-      `${u.task}'s row is ${kind}, not ${BLOCKED.join(", ")} or held.`,
+      `${u.task}'s row is ${kind}, and it isn't held, in conflict or waiting on configuration.`,
     );
   const checked = new Set(plan.tasks.filter((t) => t.checked).map((t) => t.id));
   // MT9.6: a set's lead counts the tasks waiting on any of its tasks.

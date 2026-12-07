@@ -7,8 +7,19 @@ import type { ApiRequest } from "../src/github-api.ts";
 import { JumpRefused, namedJump, type NamedJump } from "../src/named-jump.ts";
 import { policy } from "../src/policy.ts";
 import { runPass } from "../src/pass.ts";
-import type { Journal } from "../src/state.ts";
-import { branch, folder, pull, settings, setup } from "./epic-fixtures.ts";
+import { RateLimited } from "../src/poll-cache.ts";
+import { Ledger, type Journal } from "../src/state.ts";
+import {
+  branch,
+  folder,
+  mergeLater,
+  openTask,
+  pull,
+  settings,
+  setup,
+  slug,
+} from "./epic-fixtures.ts";
+import { GateForge } from "./gate-fixtures.ts";
 
 const repo = "o/r",
   head = "1".repeat(40),
@@ -456,39 +467,110 @@ test("MQ13.2, MQ13.3: a refused jump adds a dequeued PR back once, and a PR outs
   );
   assert.throws(() => jumpWith(outside), /refused to jump .*not allowed/);
   assert.deepEqual(writes(outside), ["graphql enqueuePullRequest jump"]);
-  const queued = world({ entries: [entry(41, 1), entry(7, 2)] });
-  queued.routes.set(
-    "graphql viewerPermission",
-    ok({ data: { repository: { viewerPermission: "ADMIN" } } }),
-  );
-  queued.routes.set("graphql enqueuePullRequest jump", graphqlError("busy"));
-  assert.throws(() => jumpWith(queued), /busy\. It added it back\./);
-  assert.deepEqual(writes(queued), [
-    "graphql dequeuePullRequest",
-    "graphql enqueuePullRequest jump",
-    "graphql enqueuePullRequest add",
-  ]);
-  const lost = world({ entries: [entry(41, 1), entry(7, 2)] });
-  lost.routes.set(
-    "graphql viewerPermission",
-    ok({ data: { repository: { viewerPermission: "ADMIN" } } }),
-  );
-  lost.routes.set("graphql enqueuePullRequest jump", graphqlError("busy"));
-  lost.routes.set("graphql enqueuePullRequest add", graphqlError("closed"));
-  assert.throws(() => jumpWith(lost), /refused to add it back: .*closed/);
-  // A refused dequeue makes no jump.
-  const stuck = world({ entries: [entry(41, 1), entry(7, 2)] });
-  stuck.routes.set(
-    "graphql viewerPermission",
-    ok({ data: { repository: { viewerPermission: "ADMIN" } } }),
-  );
-  stuck.routes.set("graphql dequeuePullRequest", graphqlError("locked"));
-  assert.throws(() => jumpWith(stuck), /out of the main merge queue.*locked/);
-  assert.deepEqual(writes(stuck), ["graphql dequeuePullRequest"]);
+  // A rate limit on a PR outside the queue reaches the CLI as it is.
+  const limitedOutside = world();
+  limitedOutside.routes.set("graphql enqueuePullRequest jump", limited);
+  assert.throws(() => jumpWith(limitedOutside), RateLimited);
+  assert.deepEqual(writes(limitedOutside), ["graphql enqueuePullRequest jump"]);
 });
 
-// MQ11.6: `design` is claimed and `held`; generate, fixtures and release
-// wait on it. Spec PR #7 changes the mapping spec.
+// GitHub's three ways to fail a call: an answer refusing it, a rate limit,
+// and a lost answer.
+const limited = (): Answer => {
+  throw new RateLimited(Date.parse("2026-01-01T01:00:00Z"));
+};
+const failures: [string, Answer | (() => Answer), RegExp][] = [
+  ["refusal", graphqlError("busy"), /busy/],
+  ["rate limit", limited, /GitHub rate limit reached/],
+  [
+    "lost answer",
+    () => {
+      throw Error("socket hang up");
+    },
+    /socket hang up/,
+  ],
+];
+const queuedAdmin = () => {
+  const hub = world({ entries: [entry(41, 1), entry(7, 2)] });
+  hub.routes.set(
+    "graphql viewerPermission",
+    ok({ data: { repository: { viewerPermission: "ADMIN" } } }),
+  );
+  return hub;
+};
+
+test("MQ13.3: every failure of the jump after the dequeue adds the PR back once", () => {
+  for (const [kind, answer, says] of failures) {
+    const hub = queuedAdmin();
+    hub.routes.set("graphql enqueuePullRequest jump", answer);
+    assert.throws(
+      () => jumpWith(hub),
+      (e: Error) =>
+        says.test(e.message) &&
+        /after taking it out: .*GitHub added it back at the back\.$/.test(
+          e.message,
+        ),
+      kind,
+    );
+    assert.deepEqual(
+      writes(hub),
+      [
+        "graphql dequeuePullRequest",
+        "graphql enqueuePullRequest jump",
+        "graphql enqueuePullRequest add",
+      ],
+      kind,
+    );
+  }
+});
+
+test("MQ13.3: every failure of the add back says the PR is out of the queue", () => {
+  for (const [kind, answer, says] of failures) {
+    const hub = queuedAdmin();
+    hub.routes.set("graphql enqueuePullRequest jump", graphqlError("busy"));
+    hub.routes.set("graphql enqueuePullRequest add", answer);
+    assert.throws(
+      () => jumpWith(hub),
+      (e: Error) =>
+        says.test(e.message.split("Adding it back failed: ")[1] ?? "") &&
+        e.message.endsWith(
+          `https://github.com/${repo}/pull/7 is out of the main merge queue and needs adding back.`,
+        ),
+      kind,
+    );
+    assert.equal(writes(hub).length, 3, kind);
+  }
+});
+
+test("MQ13.2: every failure of the dequeue makes no jump and says so", () => {
+  for (const [kind, answer, says] of failures) {
+    const hub = queuedAdmin();
+    hub.routes.set("graphql dequeuePullRequest", answer);
+    assert.throws(
+      () => jumpWith(hub),
+      (e: Error) =>
+        /out of the main merge queue for a jump/.test(e.message) &&
+        says.test(e.message),
+      kind,
+    );
+    assert.deepEqual(writes(hub), ["graphql dequeuePullRequest"], kind);
+  }
+});
+
+test("MQ12.6: a jump whose comment fails says not to jump the head again", () => {
+  const hub = world();
+  hub.routes.set(`POST repos/${repo}/issues/7/comments`, {
+    status: 500,
+    body: { message: "oops" },
+  });
+  assert.throws(
+    () => jumpWith(hub),
+    /Jumped .* at 1{40}, but the jump comment failed: .*Don't jump this head again\.$/,
+  );
+});
+
+// MQ11.6: `design` is claimed and in `conflict`; generate, fixtures and
+// release wait on it. Spec PR #7 changes the mapping spec.
 const specFolder = { ...folder, dir: "todo/delivery" };
 const blocked = (
   task: Record<string, unknown> = {},
@@ -498,7 +580,7 @@ const blocked = (
     tasks: {
       design: {
         attempt: { claimSha: "c" },
-        phase: { kind: "held", since: "", last: "" },
+        phase: { kind: "conflict", since: "", last: "" },
         ...task,
       },
       ...tasks,
@@ -531,8 +613,43 @@ function unblocksWorld(state: Journal) {
   };
 }
 
+// IF1.3: the record a real pass stores for a claimed task it holds, here
+// `fixtures` once a revision includes the `cache` spec above it.
+function heldByPass() {
+  const one = (name: string, lines: string[]) => ({
+    name,
+    exists: true,
+    flat: true,
+    files: {
+      [`${name}.md`]: ["---", "repo: sdk", "---", `# ${name}`, "## Tasks"]
+        .concat(lines)
+        .join("\n"),
+    },
+  });
+  const fixtures = ["- [ ] `fixtures` Write fixtures", "  - Fixtures compile."];
+  const { c } = setup(one("mapping", fixtures)),
+    forge = new GateForge();
+  Object.assign(c, { hub: forge, ledger: new Ledger(forge, slug, "mapping") });
+  c.policy = policy({ ...settings, tasks: {} });
+  openTask(c, forge, pull("fixtures", { missing: ["test"] }), false);
+  runPass(
+    mergeLater(c, [
+      one("mapping", [
+        "- [ ] `cache` Include the [cache design](cache.md)",
+        ...fixtures,
+      ]),
+      one("cache", ["- [ ] `cache-build` Build the cache", "  - It caches."]),
+    ]),
+    true,
+  );
+  const rec = c.ledger.read().state.tasks.fixtures;
+  assert.equal(rec.phase?.kind, "prerequisites");
+  assert.deepEqual(rec.held?.tasks, ["cache-build"]);
+  return rec;
+}
+
 test("MQ11.6, §D7: --unblocks on a spec PR for a held task with 3 waiting gives one unblocks jump", () => {
-  const { hub, over } = unblocksWorld(blocked());
+  const { hub, over } = unblocksWorld(blocked({ ...heldByPass() }));
   const out = jumpWith(hub, over);
   assert.equal(out.reason, "unblocks");
   assert.equal(
@@ -608,8 +725,16 @@ test("MQ11.3, MQ11.6: --unblocks needs more waiting tasks than entries built ahe
 });
 
 test("MQ11.6: --unblocks refuses a task that isn't blocked, a stopped, unclaimed or landed task, an unknown task, and a PR that doesn't change its spec", () => {
+  const waits = { phase: { kind: "prerequisites", since: "", last: "" } };
   for (const state of [
     blocked({ phase: { kind: "running", since: "", last: "" } }),
+    // A row a pass shows while the task waits, with no hold on it, or a
+    // hold whose claim gave way.
+    blocked(waits),
+    blocked({
+      ...waits,
+      held: { tasks: ["x"], at: "", ended: "2026-01-01T00:00:00Z" },
+    }),
     blocked({ stopped: { comment: 1, url: "u", at: "" } }),
     blocked({ attempt: undefined }),
     blocked({ finished: { commit: "x" } }),
