@@ -29,8 +29,7 @@ or from the landing of minimal Avoozl on `main`.
   reaches the base, and no session rebases or force pushes.
 - R5. A claim SHALL count as fresh from the newest of its PR head's commit
   date and its PR's `updatedAt`, which a push or a plan tick moves, and
-  SHALL never go stale while its PR sits in a merge queue, or has
-  auto-merge on and every required context passed on its head.
+  SHALL never go stale while its PR sits in a merge queue.
 - R6. The work loop SHALL read open issues only, and page when more than
   100 are open.
 - R7. The largest chunk SHALL be a repository setting, `CHUNK_MAX`.
@@ -343,9 +342,7 @@ Chunk: loop
 - The state query reads each PR's `updatedAt` and
   `mergeQueueEntry { state }`.
 - Stale claims count from the newer of the PR head's commit date and the
-  PR's `updatedAt`. They never mark a PR with a merge queue entry, or one
-  with auto-merge on whose head has passed every context `BASE`'s rules
-  require. A missing or pending context doesn't count as passed.
+  PR's `updatedAt`, and never mark a PR with a merge queue entry.
 - "Push at least every `STALE_HOURS / 2` hours" becomes "push or tick
   the plan", and `STALE_HOURS` comes from the AGENTS.md settings.
 - The ready rules' chunk line says `CHUNK_MAX` where it says 8 tasks.
