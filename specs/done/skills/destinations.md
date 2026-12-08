@@ -146,15 +146,15 @@ it.
 
 ## Tasks
 
-- [ ] `dest-format` Read `repo` and `share` in spec-to-issues (R1) (R2)
+- [x] `dest-format` Read `repo` and `share` in spec-to-issues (R1) (R2)
   - Depends on spec: `child-specs`
   - Door: one-way: adds the `repo` and `share` front matter keys, the graph JSON's `repo` and `share` keys and the `repo` issue marker, which specs and sessions use.
   - `skill/spec-to-issues/SKILL.md` reads both keys, writes `"repo"` and `"share"` after `"prs"` only for a spec with `repo`, and writes the `Repo:` line and marker in each destination task's issue body where the design puts them.
   - It writes no `Repo:` line or marker for a leaf with a `Writes spec:` bullet.
   - Its old PR read lists the destination's PRs for a projected destination spec.
   - A spec without `repo` makes the same graph JSON and issue bodies as before, byte for byte.
-- [ ] `dest-uses` Use destinations in the loop, lenses and docs (**PARALLEL**)
-  - [ ] `dest-loop` Claim, open and close destination tasks in the loop (R3) (R4) (R5) (R6)
+- [x] `dest-uses` Use destinations in the loop, lenses and docs (**PARALLEL**)
+  - [x] `dest-loop` Claim, open and close destination tasks in the loop (R3) (R4) (R5) (R6)
     - Door: one-way: adds the `task/OWNER/TRACKER/N` claim branch and the `OWNER/TRACKER#N` form of the `task-issue` marker, which every session reads.
     - `skill/work-loop/SKILL.md` claims a destination task with a create-only `task/OWNER/TRACKER/N` branch through the destination's API, and opens the PR there with the design's markers and no `Closes #` line.
     - Its state query reads each destination's PRs, `task/OWNER/TRACKER/` refs and base checks, and its ready rule reads the claim in the destination.
@@ -164,9 +164,9 @@ it.
     - A one-PR destination spec's PR doesn't move the spec, and the done move runs in the tracker.
     - Without `share: true`, its PR title, plan, commits and comments follow the design's sharing rules.
     - A leaf with a `Writes spec:` bullet claims and opens its PR in the tracker.
-  - [ ] `dest-lens` Review destination PRs in the lens-review skill (R4) (R5)
+  - [x] `dest-lens` Review destination PRs in the lens-review skill (R4) (R5)
     - `skill/lens-review/SKILL.md` runs with `REPO` set to the destination, reads the task issue and the spec from the tracker by the `task-issue` marker, and posts its review and status in the destination.
     - It reads a lens addendum at the destination's `BASE`, and adds `needs-human` to the destination PR and the tracker issue.
     - Without `share: true`, its review lists pass and fail lines by number only.
-  - [ ] `dest-docs` Describe destinations in the README (R7)
+  - [x] `dest-docs` Describe destinations in the README (R7)
     - `README.md` has a section on destinations with the two front matter keys, the claim branch, where the gate runs, the sharing rules, and a note that repo-setup runs on each destination.
