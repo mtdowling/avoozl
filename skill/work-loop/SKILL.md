@@ -36,7 +36,7 @@ limits the turn's issues to that spec's: the ones whose title starts with
 `[release-notes]`, which are the sub-issues of its
 [parent issue](../spec-to-issues/SKILL.md#parent-issue).
 
-Read three more from the `## Avoozl settings` section of AGENTS.md on
+Read four more from the `## Avoozl settings` section of AGENTS.md on
 `BASE`. A missing key or section takes the default, and a value from the
 session's seed wins over the file:
 
@@ -44,9 +44,11 @@ session's seed wins over the file:
   is stale. Default 6.
 - `CHUNK_MAX`: the most issues one [set](#sets) holds. Default 8.
 - `SMALL_PR_LINES`: the small-PR floor of a [set](#sets). Default 100.
+- `BOARD`: the `OWNER/NUMBER` of the [board](#board) whose cards the
+  loop moves. Default `off`. The loop reads `off` and `new` as no board.
 
 ```sh
-git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES)`:'
+git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|BOARD)`:'
 ```
 
 Read `BASE`'s rules once per session, before the first turn:
@@ -364,6 +366,9 @@ Closes #N
    as text, not with a pattern that matches only top-level boxes.
    [Resume](#resume) reads the plan. An issue with a `writes-spec`
    marker gets no `Closes #N` line, as [Child specs](#child-specs) says.
+
+4. With a `BOARD`, move each issue the body has no `Closes` line for to
+   In progress, as [Board](#board) says.
 
 Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
 
@@ -795,6 +800,9 @@ gh pr ready PR --repo REPO
 gh pr merge PR --repo REPO --squash --auto
 ```
 
+   With a `BOARD`, move each issue the PR works, and the PR, to In
+   review right after `gh pr ready`, as [Board](#board) says.
+
    When `--auto` errors because the PR is already in clean status, every
    required check has passed: merge it at once with the same command
    without `--auto`. When it errors because the PR is
@@ -1030,6 +1038,42 @@ gh api repos/REPO/pulls/PR/merge-async/UUID -H 'X-GitHub-Api-Version: 2026-03-10
    `gh api "repos/REPO/stacks?pull_request=PR"` and log what it shows.
    When the stack holds a PR other than the lower one and yours, another
    session linked at the same time: follow step 1's `needs-human` path.
+
+## Board
+
+With `BOARD` set to `OWNER/NUMBER`, the loop moves the cards that no
+built-in workflow moves, as repo-setup's
+[board](../repo-setup/SKILL.md#the-board) says. Read the board's IDs
+once per session:
+
+```sh
+gh project view NUMBER --owner OWNER --format json --jq .id
+gh project field-list NUMBER --owner OWNER --format json --jq '.fields[] | select(.name == "Status")'
+```
+
+The first gives `PROJECT`. The second gives the Status field's `id`,
+`FIELD`, and each lane's option `id`. Move an issue or PR at `URL` to
+the lane whose option is `OPTION`:
+
+```sh
+item=$(gh project item-add NUMBER --owner OWNER --url URL --format json --jq .id)
+gh project item-edit --id "$item" --project-id PROJECT --field-id FIELD --single-select-option-id OPTION
+```
+
+`item-add` returns the card already on the board, or adds one.
+
+- **Claim.** A PR whose body says `Closes #N` links issue `N`, and the
+  board's `Pull request linked to issue` workflow moves its card to In
+  progress. A destination PR and a writing task's PR have no `Closes`
+  line, so move those issues to In progress after the draft PR opens.
+- **Ready.** No workflow fires when a draft becomes ready. Move each
+  issue the PR works, and the PR, to In review right after
+  `gh pr ready`.
+
+The board only shows state: the issues and PRs hold it. A board write
+that fails, such as on a token with no `project` scope, never stops the
+turn. Log `{"event":"board","issue":N,"lane":"In review","result":"error"}`
+and go on, or `"result":"ok"` when it works.
 
 ## Stale claims
 
