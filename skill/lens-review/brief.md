@@ -95,7 +95,11 @@ review's own verdict covers them.
   closed. Check with the closed sub-issues of the spec's parent issue,
   found as the spec-to-issues skill's
   [Parent issue](../spec-to-issues/SKILL.md#parent-issue) section says:
-  `gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" --jq '.[] | select(.state == "closed") | [.number, .title] | @tsv'`.
+
+```sh
+gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" \
+  --jq '.[] | select(.state == "closed") | [.number, .title] | @tsv'
+```
 
 ## Code PR
 

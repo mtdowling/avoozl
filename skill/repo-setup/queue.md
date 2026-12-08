@@ -5,9 +5,13 @@ Part of the [repo-setup](SKILL.md) skill. Its names, such as `REPO`,
 
 ## Queue tests
 
-Run both while the ruleset doesn't require `review` yet. Read
-the check runs on a group commit with
-`gh api repos/REPO/commits/SHA/check-runs --jq '.check_runs[] | [.name, .conclusion] | @tsv'`.
+Run both while the ruleset doesn't require `review` yet. Read the check runs on
+a group commit with:
+
+```sh
+gh api repos/REPO/commits/SHA/check-runs \
+  --jq '.check_runs[] | [.name, .conclusion] | @tsv'
+```
 
 1. A queued PR whose `review` status is `success` gets a passing `review` check
    run on its group commit. The setup PR is this test's PR when it lands through

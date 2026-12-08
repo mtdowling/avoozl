@@ -88,7 +88,11 @@ sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Log the sleep ti
 gh api repos/REPO/issues/NEW --jq .id
 ```
 
-7. **Link the blockers.** For each `Depends on:` issue, read its REST
-   `id` and add one link:
-   `gh api -X POST repos/REPO/issues/NEW/dependencies/blocked_by -F issue_id=ID`.
+7. **Link the blockers.** For each `Depends on:` issue, read its REST `id` and
+   add one link:
+
+```sh
+gh api -X POST repos/REPO/issues/NEW/dependencies/blocked_by -F issue_id=ID
+```
+
 8. Delete the body file and reply with the issue's link.

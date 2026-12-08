@@ -86,11 +86,15 @@ quote of the issue's title, its acceptance or the spec.
 
 ## Steps
 
-1. Review `HEAD` only. Check out a private worktree at it, outside every
-   other session's worktree:
-   `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/review-PR HEAD`.
-   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on
-   `BASE`.
+1. Review `HEAD` only. Check out a private worktree at it, outside every other
+   session's worktree:
+
+```sh
+git fetch origin HEAD_BRANCH BASE
+git worktree add --detach /tmp/review-PR HEAD
+```
+
+   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on `BASE`.
 
 ```sh
 git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
@@ -212,9 +216,9 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("<!-- review head:HEAD"))) | last | .html_url'
 ```
 
-   `post` runs `gh pr review`, which posts on the PR's current head, so the second read is
-   the guard. When the head moved, post nothing and review the new head.
-   Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
+   `post` runs `gh pr review`, which posts on the PR's current head, so the
+   second read is the guard. When the head moved, post nothing and review the
+   new head. Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
 6. On a fail that the brief's [Doors](brief.md#doors) section names, add
    `hold` to the PR and to each task issue, after posting the review:
    `gh pr edit PR --repo REPO --add-label hold` and

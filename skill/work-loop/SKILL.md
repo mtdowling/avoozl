@@ -124,10 +124,10 @@ Resume, stale claims and takeover all use it.
    2. Close each split parent whose `blockedBy` issues are all closed.
    3. Log each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
-   `claimed-by: SESSION`, a task's PR or a
-   [no-issue fix](no-issue-fixes.md) PR, resume it, as [Resume](#resume)
-   says. A claim whose `session` is yours and whose `pr` is `null` is
-   yours too: resume it the same way. Hold the claims of at most one PR in all, fix PRs included.
+   `claimed-by: SESSION`, a task's PR or a [no-issue fix](no-issue-fixes.md) PR,
+   resume it, as [Resume](#resume) says. A claim whose `session` is yours and
+   whose `pr` is `null` is yours too: resume it the same way. Hold the claims of
+   at most one PR in all, fix PRs included.
 5. **Pick and claim.** Otherwise, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
    pick one, check its spec and claim it, as below. Take in its siblings, as
@@ -369,10 +369,14 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/red-SHA7 -f sha=$lease
 
 1. Make a worktree at the PR's head branch, `HEAD_BRANCH`, its
    `headRefName`. For a new claim it is `task/N`. For a resumed PR it may
-   be a `task/N-K` branch or a grown fix's `fix/<slug>` branch:
-   `git -C CHECKOUT fetch origin HEAD_BRANCH && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH`.
-   A no-issue fix, new or resumed, uses `fix-<slug>` in place of
-   `task-N`.
+   be a `task/N-K` branch or a grown fix's `fix/<slug>` branch. A
+   no-issue fix, new or resumed, uses `fix-<slug>` in place of `task-N`:
+
+```sh
+git -C CHECKOUT fetch origin HEAD_BRANCH
+git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
+```
+
 2. Read the issue's acceptance list, its `Door:` line and every
    steering comment. Read the spec file
    named in the marker for context; `spec:none` names none. When the
@@ -588,7 +592,8 @@ lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
 gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 ```
 
-  On a 422, leave it out, as [Other create-only refs](#other-create-only-refs) says. Log `set`.
+  On a 422, leave it out, as [Other create-only refs](#other-create-only-refs)
+  says. Log `set`.
 - **Body.** Add a `Closes #M` line, a plan entry and a
   `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
   line for a member with a `writes-spec` marker, then
@@ -646,11 +651,12 @@ task keeps its own issue.
 - **Claim the spec.** After you claim your pick, claim every other open issue
   whose `spec:PATH` marker names the same spec, blocked or not, by creating its
   `task/M` ref at your pick's lease commit, as a set takes a member in. A 422 on
-  any of them, as [Other create-only refs](#other-create-only-refs) says, means another session holds part of the
-  spec. Then release the claim: delete every ref you made, your pick's included,
-  close your draft PR with a marked comment, and pick again. The draft PR opens
-  first, with your pick's body alone, since the members' refs point at its first
-  commit. Add the members to the body once every ref exists.
+  any of them, as [Other create-only refs](#other-create-only-refs) says, means
+  another session holds part of the spec. Then release the claim: delete every
+  ref you made, your pick's included, close your draft PR with a marked comment,
+  and pick again. The draft PR opens first, with your pick's body alone, since
+  the members' refs point at its first commit. Add the members to the body once
+  every ref exists.
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
@@ -758,11 +764,10 @@ work. Before any other work:
 
 1. Log `red-base` once per SHA.
 2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
-3. Otherwise claim the fix with a create-only ref
-   `task/red-SHA7`, as in [Other create-only refs](#other-create-only-refs), and open a PR with that title.
-   A 422 means another session took it, as Claim says.
-   Fix the failure, push, request the review as [Review](#review) says
-   and turn on auto-merge.
+3. Otherwise claim the fix with a create-only ref `task/red-SHA7`, as in
+   [Other create-only refs](#other-create-only-refs), and open a PR with that
+   title. A 422 means another session took it. Fix the failure,
+   push, request the review as [Review](#review) says and turn on auto-merge.
 4. Log `green-base` when you first see `BASE`
    green again.
 

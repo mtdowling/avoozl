@@ -206,12 +206,27 @@ gh api -X PUT repos/REPO/rulesets/ID --input ruleset.json
 gh api -X POST repos/REPO/rulesets --input ruleset.json
 ```
 
-   Use `PUT` for an existing ruleset and `POST` for a new one, whose JSON
-   names `"target": "branch"`, `"enforcement": "active"` and
-   `"conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}`.
-   Read the ruleset back and compare its rules with what you wrote. On
-   any difference, `PUT` the saved JSON back and stop with a comment that
-   names the difference.
+   Use `PUT` for an existing ruleset and `POST` for a new one, whose JSON names
+   these keys:
+
+```json
+{
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "exclude": []
+    }
+  }
+}
+```
+
+   Read the ruleset back and compare its rules with what you wrote. On any
+   difference, `PUT` the saved JSON back and stop with a comment that names the
+   difference.
 
    On a queue repository, this write leaves out `review`. Add it in a
    second ruleset write, the same way, only after both

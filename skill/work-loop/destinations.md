@@ -41,18 +41,17 @@ gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
   `task/<its number>`.
 - **Claim and open.** Make the lease commit and the ref as
   [Other create-only refs](SKILL.md#other-create-only-refs) says, through
-  `DEST`'s API: `DEST` for `REPO`, `DEST_BASE` for `BASE` and `task/OWNER/TRACKER/N`
-  for `task/N`, so a 422 means another session holds it. The lease
-  commit's message is `Claim OWNER/TRACKER#N for SESSION`, since a bare
-  `#N` would name the destination's own issue. Open the draft
-  PR in `DEST` from that branch. Its body has
-  `<!-- task-issue: OWNER/TRACKER#N -->` in place of `task-issue: N`, the
-  `claimed-by` and `minimal-agent` markers, and no `Closes #` line. A
-  one-PR destination spec claims each member as `task/OWNER/TRACKER/M` in
-  `DEST`, at its pick's lease commit. Make the worktree from the
-  destination's clone, at `WORKTREES/NAME-task-N` with the local branch
-  `NAME-task-N`, and push to `task/OWNER/TRACKER/N`. A conflict on a rebase
-  base uses `task/OWNER/TRACKER/N-K`.
+  `DEST`'s API: `DEST` for `REPO`, `DEST_BASE` for `BASE` and
+  `task/OWNER/TRACKER/N` for `task/N`, so a 422 means another session holds it.
+  The lease commit's message is `Claim OWNER/TRACKER#N for SESSION`, since a
+  bare `#N` would name the destination's own issue. Open the draft PR in `DEST`
+  from that branch. Its body has `<!-- task-issue: OWNER/TRACKER#N -->` in place
+  of `task-issue: N`, the `claimed-by` and `minimal-agent` markers, and no
+  `Closes #` line. A one-PR destination spec claims each member as
+  `task/OWNER/TRACKER/M` in `DEST`, at its pick's lease commit. Make the
+  worktree from the destination's clone, at `WORKTREES/NAME-task-N` with the
+  local branch `NAME-task-N`, and push to `task/OWNER/TRACKER/N`. A conflict on
+  a rebase base uses `task/OWNER/TRACKER/N-K`.
 - **Sets and stacks.** A set takes in only issues whose `repo` marker
   names the same destination, or that have none when the pick has none.
   A stack stays in one repository: a destination issue stacks only on a

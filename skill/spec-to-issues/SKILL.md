@@ -206,9 +206,9 @@ A leaf with a parent item has `"group"`, its parent's slug, so
 `union-generator` and `union-fixtures` have `"group": "union-build"`. A
 top-level leaf has no `"group"`: it belongs to the spec's top level.
 
-A `(**MANUAL**)` leaf is a task a person does. Its issue gets the
-`hold` label, so no work-loop session picks it up. The person closes the issue, and the tasks after it wait on
-it through blocked-by links.
+A `(**MANUAL**)` leaf is a task a person does. Its issue gets the `hold` label,
+so no work-loop session picks it up. The person closes the issue, and the tasks
+after it wait on it through blocked-by links.
 
 The Mermaid node name of a leaf is its slug with each character other than
 a letter, digit or `_` replaced by `_`, such as `union_design`.
@@ -512,9 +512,9 @@ for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above,
   with `--parent` naming the spec's parent issue.
-- For each open issue whose title, acceptance, door, labels,
-  `Writes spec:` or `Depends on spec:` bullets or `repo` front matter
-  changed, write its new body from the parse as in step 4 and edit it in one call:
+- For each open issue whose title, acceptance, door, labels, `Writes spec:` or
+  `Depends on spec:` bullets or `repo` front matter changed, write its new body
+  from the parse as in step 4 and edit it in one call:
   `sh SCRIPTS/post REPO issue-edit N body.md --title 'TITLE'`, plus
   `--add-label` and `--remove-label` for changed labels.
 - Add each blocked-by link the new graph has and the issue lacks. Delete
