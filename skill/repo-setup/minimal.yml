@@ -2,7 +2,8 @@
 # event, a status for every context the ruleset requires that this PR
 # doesn't need, so one ruleset fits spec PRs and code PRs. Lenses and the
 # spec-to-issues skill post the statuses a PR does need. Also closes each
-# task issue that a merged PR's `<!-- task-issue: N -->` body marker names.
+# task issue that a merged PR's `<!-- task-issue: N -->` body marker names,
+# except one whose body has a `<!-- writes-spec: PATH -->` marker.
 name: Minimal
 on:
   pull_request:
@@ -94,6 +95,10 @@ jobs:
           for n in $(grep -oE '<!-- task-issue: [0-9]+ -->' <<< "$BODY" | grep -oE '[0-9]+' || true); do
             state=$(gh issue view "$n" -R "$REPO" --json state --jq .state)
             [ "$state" = OPEN ] || continue
+            # A task that writes a child spec stays open until a work-loop
+            # session makes the child's issues.
+            body=$(gh issue view "$n" -R "$REPO" --json body --jq .body)
+            if grep -qF '<!-- writes-spec: ' <<< "$body"; then continue; fi
             gh issue close "$n" -R "$REPO" --reason completed \
               --comment "$(printf '<!-- minimal-agent -->\nLanded in #%s as %s.' "$PR" "$SHA")"
           done
