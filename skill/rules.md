@@ -192,13 +192,15 @@ set. When an issue won't fit:
   real path. Propose a spec edit that splits it, as
   [Sort a follow-up first](#sort-a-follow-up-first) case 1 says, and stop
   with one comment.
-- **It is a loose issue**, with `spec:none`. Split it into sub-issues of
-  at most one PR each with the issue-writer skill. Give each sub-issue
-  body `<!-- split-of: N part:K -->`, make each a sub-issue of `N` and
-  add a blocked-by link from `N` to each part, and from each part to the
-  part before it when they must run in order. Before you create a part,
-  read the open and closed issues for its `split-of` marker and create
-  only the missing ones, so a second run writes nothing. Then close
-  your draft PR for `N` with one marked comment that names the parts, so
-  your claim no longer holds you: the parent waits on its parts and
-  closes when the last one lands.
+- **It is a loose issue**, with `spec:none`. Split it into parts of at
+  most one PR each:
+  1. Read the open and closed issues for each part's
+     `<!-- split-of: N part:K -->` marker. Create only the missing parts,
+     so a second run writes nothing.
+  2. Create each missing part with the issue-writer skill, with that
+     marker in its body, as a sub-issue of `N`.
+  3. Add a blocked-by link from `N` to each part, and from each part to
+     the part before it when they must run in order.
+  4. Close your draft PR for `N` with one marked comment that names the
+     parts, so your claim no longer holds you. The parent waits on its
+     parts and closes when the last one lands.

@@ -109,17 +109,19 @@ Resume, stale claims and takeover all use it.
    A red destination base stops only that destination's tasks, as
    [Destinations](destinations.md) says. Other failing checks don't stop
    work.
-3. **Tidy.** Close each open issue for which a PR whose body has
-   `task-issue: <its number>` has merged, with a marked comment naming
-   the PR, then close its spec's parent issue when it was the last open
-   task, as the [Merged](#drive-a-pr) step says. Close a destination
-   issue the same way, as
-   [Destinations](destinations.md) says. For an issue with a
-   `writes-spec` marker, make the child spec's issues first, as
-   [Child specs](child-specs.md) says. Close each split parent whose
-   `blockedBy` issues are all closed. Settle each held issue, as
-   [Held issues](#held-issues) says. Label each stale claim, as
-   [Stale claims](#stale-claims) says.
+3. **Tidy**, in this order:
+   1. Close each open issue for which a PR whose body has
+      `task-issue: <its number>` has merged, with a marked comment
+      naming the PR, then close its spec's parent issue when it was the
+      last open task, as the [Merged](#drive-a-pr) step says. Close a
+      destination issue the same way, as
+      [Destinations](destinations.md) says. For an issue with a
+      `writes-spec` marker, make the child spec's issues first, as
+      [Child specs](child-specs.md) says.
+   2. Close each split parent whose `blockedBy` issues are all closed.
+   3. Settle each issue with an old PR, as
+      [Held issues](#held-issues) says.
+   4. Label each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, a task's PR or a
    [no-issue fix](no-issue-fixes.md) PR, resume it, as [Resume](#resume)
@@ -131,12 +133,12 @@ Resume, stale claims and takeover all use it.
    work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
 7. **Log** the turn:
-   `{"event":"turn","api_calls":N,"core_left":N,"graphql_left":N}`,
+   `turn`,
    with the numbers from `gh api rate_limit`. The state query counts
    against the `graphql` bucket and REST calls against `core`.
 
 Stop when the state query returns no open issue with `LABEL`. Log
-`{"event":"done"}`.
+`done`.
 
 ## Read the state
 
@@ -242,23 +244,7 @@ In `deterministic` mode, sort by that count, highest first, then by the
 with no `order:` marker, such as one the issue writer made, sorts after
 those with one.
 
-Log every pick, with the candidates and the reason:
-
-```json
-{
-  "event": "pick",
-  "mode": "judgment",
-  "candidates": [
-    {
-      "issue": 101,
-      "unblocks": 4,
-      "order": 2
-    }
-  ],
-  "chosen": 101,
-  "reason": "Unblocks four tasks."
-}
-```
+Log `pick`, with the candidates and the reason.
 
 ## Claim
 
@@ -282,7 +268,7 @@ lease=$(gh api repos/REPO/git/commits -f message="Claim #N for SESSION" \
    first. This holds for every create-only ref in this skill: `task/<n>`,
    a set or one-PR spec member's `task/<m>`, a `fix/<slug>` and a
    `task/red-SHA7`. Don't retry the same issue and don't push to its
-   branch. Log `{"event":"claim","issue":N,"result":"422"}`, drop the
+   branch. Log `claim`, drop the
    issue from this turn's list and pick again.
 
 ```sh
@@ -329,7 +315,7 @@ Closes #N
 4. With a `BOARD`, move each issue the body has no `Closes` line for to
    In progress, as [Board](board.md) says.
 
-Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
+Log `claim`.
 
 ## Work the task
 
@@ -349,12 +335,12 @@ Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
    unless the issue names it. When the work needs a surface the issue
    doesn't name, stop: post a marked comment on the issue with the
    proposal, add `needs-human`, log
-   `{"event":"door","issue":N,"surface":"..."}` and push nothing for it.
+   `door` and push nothing for it.
 4. Make the smallest change that meets every acceptance line. Run the
    checks AGENTS.md names. Sort anything you find outside the acceptance
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
    of this PR. You hold one PR's claims at a time, so a small bug that
-   rules.md would open as a no-issue fix waits: note it in your log and
+   rules.md would open as a no-issue fix waits: log `follow-up` and
    open the fix after this PR merges, or file it with the issue writer as
    an issue when it can't wait.
 5. Commit and push to the PR's head branch:
@@ -387,7 +373,7 @@ gh pr merge PR --repo REPO --squash --auto
    post the child's graph and `spec/graph` status first, as
    [Child specs](child-specs.md) says.
 
-Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
+Log each push: `push`.
 `kind` is `work`, `fix`, `base-merge`, `merge-down` or `takeover`.
 
 ## Lenses
@@ -439,7 +425,7 @@ on the head it reviewed, linked to the review. A new push needs new lens
 passes, since statuses belong to one commit.
 
 Log each request and result, with the kind of push that caused it:
-`{"event":"lens","lens":"code","head":"...","push_kind":"work","verdict":"pass"}`.
+`lens`.
 
 ## Drive a PR
 
@@ -452,7 +438,7 @@ stops the work posts the one comment that
 - **Merged.** The body's `Closes #N` and the `Minimal` workflow close the
   issue. Close it yourself if it is still open, except a writing task,
   which stays open for Tidy, as [Child specs](child-specs.md) says. Log
-  `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
+  `merge`.
   The merge released every claim the PR held: delete each `task/M` ref
   of a set member or a one-PR spec member, which GitHub leaves behind,
   with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`. A PR that
@@ -497,7 +483,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   into the branch, resolve, run the checks, push (`kind: base-merge`) and
   request the lenses again. A PR that is only behind `BASE` needs nothing:
   the ruleset doesn't require an up-to-date branch. Log
-  `{"event":"conflict","issue":N,"files":["..."]}`.
+  `conflict`.
 - **Conflict on a rebase base.** A rebase merge refuses a merge commit
   that resolves a conflict, so don't merge `BASE` in. A clean merge of
   `BASE`, with no conflict, stays as above. On a conflict:
@@ -514,7 +500,7 @@ query($owner: String!, $name: String!, $number: Int!) {
      `task/N`: it stays the claim. A `task/N-K` branch is never a claim.
 
   No rebase and no force push. Log
-  `{"event":"conflict-branch","issue":N,"old_pr":OLD,"new_pr":PR,"branch":"task/N-K"}`.
+  `conflict-branch`.
 - **Steering.** For each unmarked comment on the issue with no
   `steer-ack` reply, do what it asks, then reply with a marked comment
   that contains `<!-- steer-ack: COMMENT_ID -->` and what you did.
@@ -523,15 +509,15 @@ query($owner: String!, $name: String!, $number: Int!) {
 - **A `lens/*` status stays pending for more than 30 minutes.** The lens
   run died or never posted. Check that the head hasn't moved, then run
   that lens again in a fresh subagent. Log
-  `{"event":"lens-retry","lens":"NAME","head":"SHA","pending_minutes":M}`.
+  `lens-retry`.
   After a second retry with no status, add `needs-human` to the issue and
-  log `{"event":"needs-human","issue":N,"reason":"lens pending"}`.
+  log `needs-human`.
 - **A push is refused.** Never force push. Fetch the PR's head branch.
   When the remote head has commits you don't have, another session
   pushed, so read the PR body: when `claimed-by` names another session,
   stop working the issue and pick again. When it names yours, merge the
   remote branch into yours, run the checks and push again. Log
-  `{"event":"push-refused","issue":N,"claimed_by":"SESSION"}`.
+  `push-refused`.
 - **Waiting** for checks or lenses: sleep.
 
 ## Sets
@@ -559,7 +545,7 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 ```
 
   On a 422, leave it out, as [Claim](#claim) says. Log
-  `{"event":"set","pr":PR,"issue":M,"result":"ok"}` or `"result":"422"`.
+  `set`.
 - **Body.** Add a `Closes #M` line, a plan entry and a
   `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
   line for a member with a `writes-spec` marker, then
@@ -596,7 +582,7 @@ gh api -X DELETE repos/REPO/git/refs/heads/task/M
 gh pr edit PR --repo REPO --body-file pr.md
 ```
 
-  Log `{"event":"release","pr":PR,"issue":M}`.
+  Log `release`.
 - **Small-PR floor.** Before you mark the PR ready, read its size:
 
 ```sh
@@ -629,8 +615,7 @@ gh api -X DELETE repos/REPO/git/refs/heads/task/M
 gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds part of the spec.\n<!-- minimal-agent -->')"
 ```
 
-  Log `{"event":"spec-claim","pr":PR,"issues":[N,M],"result":"ok"}`, or
-  `"result":"422"` with `"released":[N,M]`.
+  Log `spec-claim`.
 - **Blockers.** A blocker inside the spec doesn't hold the claim, since
   the PR builds the tasks in dependency order. A blocker outside it does:
   claim the spec only when every such blocker of every member is closed.
@@ -669,7 +654,7 @@ gh pr view P --repo REPO --json state,mergeCommit
   marker, with `gh issue edit N --repo REPO --body-file body.md`. The
   issue is then ready like any other.
 
-Log `{"event":"held","issue":N,"old_pr":P,"state":"OPEN"}`.
+Log `held`.
 
 ## Resume
 
@@ -695,7 +680,7 @@ force push.
    is not a reason to push again: wait for it. A failed check or lens
    goes to [Drive a PR](#drive-a-pr).
 
-Log `{"event":"resume","issue":N,"head":"SHA","next_step":"..."}`.
+Log `resume`.
 
 A task with long checks, such as an hour of CI or a merge queue, must
 survive a restart of the session or the machine it runs on. Push before
@@ -716,9 +701,9 @@ PR.
    `Taken over by SESSION from OLD after H hours without a push or a plan tick.`
 4. Push to the PR's head branch as a fast-forward:
    `git push origin HEAD:HEAD_BRANCH`. When the push is refused,
-   another session took over first: log it and pick again.
+   another session took over first: log `push-refused` and pick again.
 
-Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
+Log `takeover`.
 
 ## Stale claims
 
@@ -728,9 +713,9 @@ moves. It is stale when that time is older than `STALE_HOURS` and the PR
 hasn't merged. A PR with a `mergeQueueEntry` is never stale. Add the
 `stale` label to each issue the PR's `task-issue` markers name and to the
 PR, and log
-`{"event":"stale","issue":N,"idle_hours":H}`. A
+`stale`. A
 [no-issue fix](no-issue-fixes.md) PR has no issue, so only the PR gets the
-label; log `{"event":"stale","pr":PR,"idle_hours":H}`. Never delete a claim
+label; log `stale`. Never delete a claim
 branch: it stays until its holder or a person releases it.
 
 ## Red base
@@ -740,14 +725,14 @@ When a context that `BASE`'s rules require fails on the newest commit of
 landing could build on a broken tree. Other failing checks don't stop
 work. Before any other work:
 
-1. Log `{"event":"red-base","sha":"...","seen":"..."}` once per SHA.
+1. Log `red-base` once per SHA.
 2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
 3. Otherwise claim the fix with a create-only ref
    `task/red-SHA7`, as in [Claim](#claim), and open a PR with that title.
    A 422 means another session took it, as Claim says.
    Fix the failure, push, request the lenses as [Lenses](#lenses) says
    and turn on auto-merge.
-4. Log `{"event":"green-base","sha":"..."}` when you first see `BASE`
+4. Log `green-base` when you first see `BASE`
    green again.
 
 ## Sleep
@@ -758,15 +743,57 @@ command with `run_in_background: true`. Take the next turn when the command
 ends. If you use a poll loop, wait at least 10 minutes between checks.
 
 Log each sleep with its reason:
-`{"event":"sleep","seconds":600,"reason":"lens/code pending on #PR"}`.
+`sleep`.
 
 ## The log
 
 Append one JSON object per line to `LOG`. Give each line `t`, the time in
-ISO 8601 UTC, and `session`. Log every event the sections above name. A
-measuring session reads these files, so never skip a 422, a takeover, a
-pick or a sleep. The stack events are `stack`, `merge-down`,
-`retarget`, `merge-async` and `merge-async-status`. A restart adds `resume`.
-A rebase base adds `conflict-branch`, a held issue adds `held`, a
-one-PR spec adds `spec-claim`, a no-issue fix adds `fix-claim` and
-`fix-grew`, and a writing task adds `child-spec`.
+ISO 8601 UTC, `session` and `event`, then the event's fields. A measuring
+session reads these files, so never skip an event, a 422 included.
+
+```json
+{
+  "t": "2026-01-05T14:03:00Z",
+  "session": "loop-a",
+  "event": "claim",
+  "issue": 101,
+  "result": "ok"
+}
+```
+
+| Event | Fields | When |
+|---|---|---|
+| `turn` | `api_calls`, `core_left`, `graphql_left` | the end of each turn, with the numbers from `gh api rate_limit` |
+| `done` | `reason`: `no issues` or `all wait on a person` | the loop stops |
+| `pick` | `mode`, `candidates` (each `issue`, `unblocks`, `order`), `chosen`, `reason` | every pick |
+| `claim` | `issue`, `result`: `ok` or `422` | each `task/<n>` claim |
+| `set` | `pr`, `issue`, `result`: `ok` or `422` | each set member taken in |
+| `release` | `pr`, `issue` | a set member dropped |
+| `spec-claim` | `pr`, `issues`, `result`: `ok` or `422`, and `released` on a 422 | a one-PR spec claim |
+| `door` | `issue`, `surface` | the work needs a surface the issue doesn't name |
+| `push` | `issue`, `kind`: `work`, `fix`, `base-merge`, `merge-down` or `takeover`, `sha` | each push |
+| `push-refused` | `issue`, `claimed_by` | a push is refused |
+| `lens` | `lens`, `head`, `push_kind`, `verdict`: `requested`, `pass` or `fail` | each lens request, then its result |
+| `lens-retry` | `lens`, `head`, `pending_minutes` | a lens status stays pending over 30 minutes |
+| `needs-human` | `issue`, `reason` | the loop adds `needs-human` |
+| `merge` | `issue` or `pr`, `pr`, `merged_at` | a PR merged |
+| `conflict` | `issue`, `files` | a conflict merge of `BASE` |
+| `conflict-branch` | `issue`, `old_pr`, `new_pr`, `branch` | a conflict on a rebase base |
+| `held` | `issue`, `old_pr`, `state` | Tidy reads an issue's old PR |
+| `resume` | `issue`, `head`, `next_step` | work already started is adopted |
+| `takeover` | `issue` or `pr`, `from`, `idle_hours` | a stale claim is taken over |
+| `stale` | `issue` or `pr`, `idle_hours` | a claim is labeled stale |
+| `red-base` | `sha`, `seen` | once per red `BASE` commit |
+| `green-base` | `sha` | `BASE` is first seen green again |
+| `sleep` | `seconds`, `reason` | each sleep |
+| `follow-up` | `issue`, `note` | a small bug waits for the current PR |
+| `fix-claim` | `branch`, `result`: `ok` or `422` | a no-issue fix claim |
+| `fix-grew` | `pr`, `issue` | a no-issue fix becomes a task |
+| `child-spec` | `issue`, `path`, `result`: `created` or `stopped` | Tidy makes a child spec's issues |
+| `board` | `issue`, `lane`, `result`: `ok` or `error` | each board write |
+| `stack` | `issue`, `on_pr`, `lower_head`, `stack` | a stacked claim |
+| `stack-read` | `pr`, `prs` | the stack read after a link, push, merge or retarget |
+| `merge-down` | `issue`, `lower_head` | the lower branch is merged in |
+| `retarget` | `issue`, `pr`, `rewritten`, `conflict` | the lower PR merged and this PR moved to `BASE` |
+| `merge-async` | `issue`, `pr`, `sha`, `uuid` | each asynchronous merge request |
+| `merge-async-status` | `issue`, `pr`, `uuid`, `status`, and `message` when `failed` | each read of its status |

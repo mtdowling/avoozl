@@ -23,8 +23,7 @@ gh pr create --repo REPO --base BASE --head fix/SLUG --draft \
   --title 'Log the sleep time' --body-file pr.md
 ```
 
-  Log `{"event":"fix-claim","branch":"fix/SLUG","result":"ok"}` or
-  `"result":"422"`.
+  Log `fix-claim`.
 - **Body.** Write it from the
   [no-issue PR body](../rules.md#no-issue-pr-body) template.
 - **Work.** Follow [Work the task](SKILL.md#work-the-task) steps 1 to 7
@@ -43,9 +42,9 @@ gh pr create --repo REPO --base BASE --head fix/SLUG --draft \
   the PR in place of the issues: edit `claimed-by`, remove `stale` from
   the PR, post the `Taken over by` comment on the PR and push to
   `fix/<slug>` as a fast-forward. Log
-  `{"event":"takeover","pr":PR,"from":"OLD","idle_hours":H}`.
+  `takeover`.
 - **Merged.** There is no issue to close. Remove your worktree and pick
-  again. Log `{"event":"merge","pr":PR,"merged_at":"..."}`.
+  again. Log `merge`.
 
 ## Grow into a task
 
@@ -66,4 +65,4 @@ gh issue edit N --repo REPO --remove-label hold
 The PR keeps its `fix/<slug>` branch and is now the task's PR, since a
 task's PR is the open PR whose body names its issue, whatever its branch.
 Resume, takeover and every push work on that head branch, not on
-`task/N`. Log `{"event":"fix-grew","pr":PR,"issue":N}`.
+`task/N`. Log `fix-grew`.

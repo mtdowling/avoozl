@@ -20,17 +20,6 @@ Inputs: `REPO`, the PR number `PR` and the lens: `design`, `code` or
 `doors`. Read `HEAD` (`headRefOid`), `HEAD_BRANCH` (`headRefName`) and
 `BASE` (`baseRefName`) from that command.
 
-## Which lenses a PR needs
-
-Each lens runs in its own session or subagent:
-
-- `design`, when the PR changes a spec. A spec is a `.md` file under
-  `specs/`.
-- `code`, when the PR changes any file that is not a spec.
-- `doors`, on every PR.
-
-A PR that changes a spec and another file gets all three.
-
 The caller may also pass `remaining automatic repair rounds: N`, the fix
 rounds the work loop has left if this review fails, or `unlimited`. With
 no such line, take `unlimited`. The count never changes the standard:
@@ -49,6 +38,17 @@ its findings, and a `lens/<name>` commit status whose link is that
 review. The review is body-only: it opens no line threads, so a
 repository that requires conversation resolution never waits on a lens.
 Name each finding's file and line in the body instead.
+
+## Which lenses a PR needs
+
+Each lens runs in its own session or subagent:
+
+- `design`, when the PR changes a spec. A spec is a `.md` file under
+  `specs/`.
+- `code`, when the PR changes any file that is not a spec.
+- `doors`, on every PR.
+
+A PR that changes a spec and another file gets all three.
 
 The ruleset on the default branch requires `lens/design`, `lens/code` and
 `lens/doors`. The `Minimal` workflow marks the ones a PR doesn't need as
@@ -97,20 +97,23 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      `gh run view RUN_ID --repo REPO --log-failed`. Only the code lens
      may then run a focused command from AGENTS.md, and only when it needs
      evidence for a finding.
-2. Read what the PR must meet. For `code` and `doors`, that is every
-   task issue the body names with a `<!-- task-issue: N -->` marker, or
-   an `OWNER/TRACKER#N` one read from the tracker as
-   [Destination PRs](#destination-prs) says, one
-   per member of a set or one-PR spec: each one's acceptance list,
-   its `Door:` line and each comment on it without the
-   `<!-- minimal-agent -->` marker, which is a person steering the task.
-   The code lens checks every member's acceptance. A no-issue fix, whose
-   body has `<!-- no-issue-fix -->` and no `task-issue` marker, has no
-   issue: read its acceptance from the plan checklist in its body, one
-   line per plan step, and its doors from its `## Doors` section. For
-   `design`, it is the rules in its brief, plus the acceptance list of
-   each task issue the body names whose body has a
-   `<!-- writes-spec: PATH -->` marker.
+2. Read what the PR must meet, by the PR's kind. A task issue is one the
+   body names with a `<!-- task-issue: N -->` marker, or an
+   `OWNER/TRACKER#N` one read from the tracker as
+   [Destination PRs](#destination-prs) says, one per member of a set or
+   one-PR spec. A steering comment is a comment on the issue without the
+   `<!-- minimal-agent -->` marker.
+
+   | PR kind | Acceptance | Doors |
+   |---|---|---|
+   | Task PR, `code` and `doors` | each task issue's acceptance list and steering comments; the code lens checks every member | each task issue's `Door:` line and `one-way-door` label |
+   | Spec PR, `design` | the rules in the brief | the PR adds no file outside the spec |
+   | Writing task, `design` | the brief's rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line |
+   | No-issue fix, with `<!-- no-issue-fix -->` | its plan checklist, one line per plan step | its `## Doors` section |
+   | PR with no task issue, such as a fix a person asked for | its body | its `## Doors` section, or none named |
+
+   Every kind also takes the caller's `remaining automatic repair
+   rounds: N`, as the [opening section](#review-a-pr-as-a-lens) says.
 
    Then read the lens's addendum, the repository's own rules for it, at
    `BASE` with `git show`, never from the worktree at `HEAD`, so a PR

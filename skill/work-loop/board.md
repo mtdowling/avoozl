@@ -34,5 +34,4 @@ gh project item-edit --id "$item" --project-id PROJECT --field-id FIELD --single
 
 The board only shows state: the issues and PRs hold it. A board write
 that fails, such as on a token with no `project` scope, never stops the
-turn. Log `{"event":"board","issue":N,"lane":"In review","result":"error"}`
-and go on, or `"result":"ok"` when it works.
+turn. Log `board` and go on.
