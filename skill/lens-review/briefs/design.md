@@ -74,5 +74,8 @@ under **Minor**.
 
 When the PR has earlier lens reviews, fail the head only on an earlier
 finding still present, a real finding in text changed since the newest
-reviewed head, or a rule still unmet. List any other new finding under
-**Minor**.
+reviewed head, a rule still unmet, or a regression: a rule the spec
+meets at `origin/BASE` and fails at `HEAD`, such as a requirement no
+task covers any more, shown with the same evidence as any finding. A
+regression fails the head on any round. List any other new finding
+under **Minor**.

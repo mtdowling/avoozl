@@ -840,6 +840,17 @@ sleep. Start each one with a fresh context:
   prompt, through the harness's own flag, so it can post its review and
   status.
 
+Pass each lens `remaining automatic repair rounds: N` too. `N` is
+`ROUNDS` minus the failing lens reviews already on this PR, minus one,
+and never below 0: the fix rounds left if this review fails, counted as
+[Drive a PR](#drive-a-pr) counts them. At 0, a fail sends the task to a
+person. Count the failing reviews from their verdict markers:
+
+```sh
+gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
+  jq -rs 'add | map(select(.body | test("<!-- lens:[a-z]+ head:[0-9a-f]{40} verdict:fail -->"))) | length'
+```
+
 Or leave the request for a parent session that runs the lenses for you.
 Log a request before its result, with `"verdict":"requested"`.
 

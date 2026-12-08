@@ -22,6 +22,13 @@ Inputs: `REPO`, the PR number `PR` and the lens: `design`, `code` or
 a spec, a `.md` file under `specs/`, and `code` for any other file. A PR that changes both gets both lenses, in two
 separate runs. Every PR also gets `doors`, in its own run.
 
+The caller may also pass `remaining automatic repair rounds: N`, the fix
+rounds the work loop has left if this review fails, or `unlimited`. With
+no such line, take `unlimited`. The count never changes the standard:
+apply the same brief and the same evidence bar at any count. At `0`, this
+is the final automatic review, and a fail ends the loop's repairs and
+sends the task to a person.
+
 A stacked PR, whose body says `Stacked on #N` and which GitHub shows in
 a stack with that PR, has the lower PR's branch as its `BASE`. Its diff
 against `BASE` holds only its own change, so review that diff and leave
@@ -114,7 +121,24 @@ git rev-parse origin/BASE
    each addendum rule as a brief rule: a real finding fails the lens. An
    addendum only adds rules. When one conflicts with the brief, such as a
    rule that would relax a brief rule, follow the brief and list the
-   conflict under **Minor**.
+   conflict under **Minor**. Review in two passes, in this order:
+   1. **Independent pass.** Review the full diff,
+      `git diff origin/BASE...HEAD`, against what step 2 read. Write
+      down your findings and the cases you checked in your draft before
+      you read any earlier lens review, any PR comment or the writer's
+      explanation in the PR body. From the body, read only what step 2
+      names: its markers, a no-issue fix's plan checklist and its
+      `## Doors` section.
+   2. **Recheck.** When this lens has reviewed earlier heads of the PR,
+      read each of its earlier reviews, found by the `lens:NAME head:`
+      marker, and the diff from the newest reviewed head to `HEAD`. Run
+      each earlier failing case again, and the nearby cases that could
+      fail for the same reason.
+
+```sh
+gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
+  jq -rs 'add | map(select(.body | contains("lens:NAME head:"))) | .[] | .html_url'
+```
 4. Write the review body to a file under `/tmp` whose name holds the PR
    and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
    says the body starts with `All two-way.`, start with one line per
@@ -129,9 +153,18 @@ git rev-parse origin/BASE
 Addendum: `.github/lenses/code.md` at 0123456789abcdef0123456789abcdef01234567
 ```
 
-   List each real finding under **Findings** with its evidence. Put
-   smaller notes under **Minor**. End with the two markers on their own
-   lines:
+   When the caller passed `remaining automatic repair rounds: 0`, add
+   this line next:
+
+```markdown
+Final automatic review: a fail sends this task to a person.
+```
+
+   List each real finding under **Findings** with its evidence. Group
+   findings that share a root cause under it, and put the most severe
+   group first. One body and one verdict cover both passes of step 3.
+   Put smaller notes under **Minor**. End with the two markers on their
+   own lines:
 
 ```markdown
 <!-- minimal-agent -->
