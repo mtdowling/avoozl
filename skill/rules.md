@@ -1,9 +1,13 @@
 # Shared session rules
 
-The work-loop and issue-writer skills follow these rules. They hold for
-every kind of epic: a spec in this repository, an SDK rewrite tracked
-in another repository, or a language project with a
-merge queue, CI that takes an hour and tasks that outlive one session.
+Every Avoozl skill follows these rules. They hold for every kind of
+epic: a spec in this repository, an SDK rewrite tracked in another
+repository, or a language project with a merge queue, CI that takes an
+hour and tasks that outlive one session.
+
+The session is the agent that runs a skill. The caller is whoever
+started it: a person, or a session that runs a skill in a subagent, such
+as a work-loop session that starts a lens.
 
 ## Settings
 
@@ -121,15 +125,15 @@ PR. Sort it before you write anything:
 3. **It is a small bug that stands alone.** When it meets the
    [no-issue bar](#no-issue-fixes), open a no-issue fix PR for it. A
    work-loop session holds one PR's claims at a time, so it opens the fix
-   once its current PR has merged, or files an issue when the fix can't
-   wait. Otherwise file it with the [issue-writer](issue-writer/SKILL.md)
-   skill.
+   once its current PR has merged. When that fix can't wait, file it as
+   an issue with the [issue-writer](issue-writer/SKILL.md) skill. When it
+   doesn't meet the bar, file it the same way.
 
 ## No-issue fixes
 
-A small fix may go straight to a PR with no task issue. The ruleset's
-gate, CI and the `lens/*` and `spec/graph` statuses, never needs one.
-Every spec task keeps its issue.
+A small fix may go straight to a PR with no task issue. The ruleset
+gates it with CI and the `lens/*` and `spec/graph` statuses, and none of
+them needs an issue. Every spec task keeps its issue.
 
 ```sh
 gh pr view 42 --repo mtdowling/avoozl --json additions,deletions
@@ -184,8 +188,8 @@ lens.
 
 ## Split a big issue
 
-An issue fits one PR when its work is one task a reviewer can read in
-one PR. Up to [`CHUNK_MAX`](#settings) such issues may share a PR as a
+An issue fits one PR when its work is one task that one lens round can
+review. Up to [`CHUNK_MAX`](#settings) such issues may share a PR as a
 set. When an issue won't fit:
 
 - **It came from a spec**, so its body has a `spec:PATH` marker with a

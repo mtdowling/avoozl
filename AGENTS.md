@@ -20,6 +20,10 @@ when it meets the bar in
 [`skill/rules.md`](skill/rules.md#no-issue-fixes); every spec task keeps
 its issue.
 
+The name `minimal` in `<!-- minimal-agent -->`, the `Minimal` workflow
+and `minimal.yml` is a legacy name from the rewrite that cut Avoozl down
+to skills; markers and workflow names are one-way doors, so it stays.
+
 A claim stays until its holder releases it. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 

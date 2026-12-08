@@ -32,5 +32,6 @@ For a stacked PR, `BASE` is its base branch, the lower PR's branch, not
    the review: `gh pr edit PR --repo REPO --add-label needs-human` and
    `gh issue edit N --repo REPO --add-label needs-human`, with the
    tracker in place of `REPO` for a `task-issue: OWNER/TRACKER#N` marker.
-   A no-issue fix has no issue, so add the label to the PR alone. This is
-   the only write a lens makes besides its review.
+   A no-issue fix has no issue, so add the label to the PR alone. Besides
+   its review and its `lens/doors` status, this label is the only thing a
+   lens writes.

@@ -40,7 +40,7 @@ one-way door.
 Read a reference file beside this one when its trigger holds:
 
 - [board.md](board.md): the settings section's `BOARD` is not `off`. It
-  plans and applies the board between the labels and the setup PR.
+  holds step 2, the board.
 - [queue.md](queue.md): the default branch's rules have a `merge_queue`
   rule. It holds the queue tests and the trigger guard.
 
@@ -48,24 +48,28 @@ Read a reference file beside this one when its trigger holds:
 
 Read the live state and print each write the apply steps would make, one
 line each, marked `one-way` or `two-way`. Write nothing. When no write is
-left, print `No writes planned.`
+left, print `No writes planned.` Plan and Apply share one order of
+steps, so step N of each covers the same writes.
 
-1. **Queue.** Read the default branch's rules once:
+First read the default branch's rules once:
 
 ```sh
 gh api repos/REPO/rules/branches/DEFAULT
 ```
 
-   A rule of type `merge_queue` makes `REPO` a queue repository. Its
-   `parameters.merge_method` is the queue's method.
+A rule of type `merge_queue` makes `REPO` a queue repository. Its
+`parameters.merge_method` is the queue's method.
 
-2. **Labels.** Read them with
+1. **Labels.** Read them with
    `gh label list --repo REPO --limit 500 --json name`. Plan a two-way
    write for each of `LABEL`, `hold`, `needs-human`, `stale` and
    `one-way-door` that is missing.
 
-3. **Setup PR files.** Compare each file at `DEFAULT` with its source by
-   blob SHA:
+2. **Board.** When `BOARD` is not `off`, plan it as
+   [board.md](board.md#plan-the-board) says.
+
+3. **Setup PR.** Compare each file at `DEFAULT` with its source by blob
+   SHA:
 
 ```sh
 gh api "repos/REPO/contents/.github/workflows/minimal.yml?ref=DEFAULT" --jq .sha
@@ -74,8 +78,11 @@ git hash-object skill/repo-setup/minimal.yml
 
    Plan a one-way write when `.github/workflows/minimal.yml` is missing
    or differs. On a queue repository, do the same for
-   `.github/workflows/lens-gate.yml` against `lens-gate.yml`. Read
-   `AGENTS.md` at `DEFAULT`:
+   `.github/workflows/lens-gate.yml` against `lens-gate.yml`, and plan
+   the [trigger guard](queue.md#the-trigger-guard) on a CI job that the
+   ruleset requires on every PR. When no such job exists, add a plan
+   line that says a person must add the guard. Read `AGENTS.md` at
+   `DEFAULT`:
 
 ```sh
 gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.github.raw'
@@ -93,8 +100,13 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    `ready_for_review`, or each checkpoint push of a one-PR spec pays a CI
    run.
 
-4. **Ruleset.** Find the active branch ruleset whose `conditions` include
-   `DEFAULT` or `~DEFAULT_BRANCH`:
+4. **Old PRs.** Minimal posts statuses only on a new head, so a PR
+   opened before the setup PR landed has no `lens/*` status until its
+   next push. When step 5 adds the four contexts, plan a two-way write
+   for each open PR into `DEFAULT` whose head lacks any of them.
+
+5. **Ruleset.** Find the active branch ruleset whose `conditions`
+   include `DEFAULT` or `~DEFAULT_BRANCH`:
 
 ```sh
 gh api repos/REPO/rulesets --jq '.[] | select(.target == "branch") | .id'
@@ -123,37 +135,29 @@ gh pr list --repo REPO --base DEFAULT --state open --limit 500 --json number,hea
 
    When any is open, mark those two writes `waits for open PRs`, with the
    PR numbers. When they share one ruleset write with other rules, that
-   whole write waits. They apply once every PR on that list has merged or
-   closed, or earlier when the caller says to go on.
-
-5. **Old PRs.** Minimal posts statuses only on a new head, so a PR
-   opened before the setup PR landed has no `lens/*` status until its
-   next push. When the plan adds the four contexts, plan a two-way write
-   for each open PR into `DEFAULT` whose head lacks any of them.
+   whole write waits.
 
 ## Apply
 
-Apply the plan in this order. Before each one-way write, stop and ask a
-person for a yes that names the write, unless `APPROVED` is yes. Skip
+Apply the plan in the same order. Before each one-way write, stop and ask
+a person for a yes that names the write, unless `APPROVED` is yes. Skip
 every write the plan didn't list.
 
 1. **Labels.** Create each missing one:
    `gh label create NAME --repo REPO --color 0E8A16`.
-2. **Setup PR.** Make one branch from `DEFAULT`, such as
+2. **Board.** Make or fix the board, as
+   [board.md](board.md#apply-the-board) says.
+3. **Setup PR.** Make one branch from `DEFAULT`, such as
    `repo-setup/minimal`, that copies `minimal.yml` to
    `.github/workflows/minimal.yml`, on a queue repository copies
-   `lens-gate.yml` to `.github/workflows/lens-gate.yml`, and adds the
-   settings section to `AGENTS.md`. When [board.md](board.md) made or found a
-   board, the setup PR writes `BOARD: OWNER/NUMBER`, in place of a
-   `BOARD: new` line when there is one. Open one PR into `DEFAULT` and land it
-   by the work loop's PR rules: CI and the lenses pass, then it merges
-   with the ruleset's method.
-
-   On a queue repository, the setup PR also adds the
-   [trigger guard](queue.md#the-trigger-guard) to a CI job that the ruleset
-   requires on every PR. When no such job exists, add a plan line that
-   says a person must add the guard.
-3. **Old PRs.** Run this step right before the write that adds the four
+   `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
+   [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
+   named, and adds the settings section to `AGENTS.md`. When step 2 made
+   or found a board, the setup PR writes `BOARD: OWNER/NUMBER`, in place
+   of a `BOARD: new` line when there is one. Open one PR into `DEFAULT`
+   and land it by the work loop's PR rules: CI and the lenses pass, then
+   it merges with the ruleset's method.
+4. **Old PRs.** Run this step right before the write that adds the four
    contexts. For each open PR into `DEFAULT`, read its changed files and
    its head's combined status as the `defaults` job in `minimal.yml`
    does. Post each status that job would post and that the head lacks,
@@ -165,7 +169,9 @@ gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]
 gh api repos/REPO/statuses/HEAD -f state=success -f context=lens/design -f description='Not needed: no spec files'
 ```
 
-4. **Ruleset.** Save the current ruleset JSON outside Git as the undo,
+5. **Ruleset.** Apply a write marked `waits for open PRs` only once
+   every PR on its list has merged or closed, or earlier when the caller
+   says to go on. Save the current ruleset JSON outside Git as the undo,
    such as `/tmp/repo-setup-REPO-ruleset.json`, with
    `gh api repos/REPO/rulesets/ID`. Write the new rules and keep every
    existing rule and context. Keep each existing check's
@@ -183,11 +189,9 @@ gh api -X POST repos/REPO/rulesets --input ruleset.json
    any difference, `PUT` the saved JSON back and stop with a comment that
    names the difference.
 
-Apply a write marked `waits for open PRs` only once its PRs have merged
-or closed, or the caller says to go on. On a queue repository, the
-ruleset write leaves out the four lens contexts. Add them in a second
-ruleset write, the same way, only after both queue tests pass and the
-old PRs step has run.
+   On a queue repository, this write leaves out the four lens contexts.
+   Add them in a second ruleset write, the same way, only after both
+   [queue tests](queue.md#queue-tests) pass and step 4 has run.
 
 ## The settings section
 

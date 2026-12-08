@@ -1,8 +1,8 @@
 # One-way and two-way doors
 
 Every task and every PR says which kind of change it makes. A one-way door
-needs a person's approval in the spec before any loop builds it. The
-spec-to-issues, lens-review and work-loop skills all follow this file.
+needs a person's approval in the spec before any loop builds it. Every
+Avoozl skill follows this file.
 
 ## Tell them apart
 

@@ -120,17 +120,16 @@ Resume, stale claims and takeover all use it.
       [Child specs](child-specs.md) says.
    2. Close each split parent whose `blockedBy` issues are all closed.
    3. Settle each issue with an old PR, as
-      [Held issues](#held-issues) says.
+      [Issues with an old PR](#issues-with-an-old-pr) says.
    4. Label each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, a task's PR or a
    [no-issue fix](no-issue-fixes.md) PR, resume it, as [Resume](#resume)
    says. Hold the claims of at most one PR in all, fix PRs included.
 5. **Pick and claim.** Otherwise, take over a stale fix PR first, as
-   [No-issue fixes](no-issue-fixes.md) says. With none, find the ready
-   issues, pick one and claim it, as below. Take in its siblings, as [Sets](#sets) says, or
-   its whole spec, as [One PR per spec](#one-pr-per-spec) says. Then
-   work it.
+   [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
+   pick one and claim it, as below. Take in its siblings, as [Sets](#sets) says,
+   or its whole spec, as [One PR per spec](#one-pr-per-spec) says. Then work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
 7. **Log** the turn:
    `turn`,
@@ -214,7 +213,7 @@ An issue is ready when all of these hold:
 - Every issue in `blockedBy` is closed. Tidy closes an issue whose PR
   merged, so a landed blocker counts at once.
 - Its body has no `old-pr` marker that names an open PR, as
-  [Held issues](#held-issues) says.
+  [Issues with an old PR](#issues-with-an-old-pr) says.
 - No ref `task/<its number>` exists, or the issue has the `stale` label.
   A stale issue is a takeover. A destination issue reads its claim in
   its destination, as [Destinations](destinations.md) says.
@@ -299,18 +298,18 @@ Closes #N
 <!-- minimal-agent -->
 ```
 
-   The plan lists the issue's task, then each set member's task, by the
-   spec path and task ID from its marker (`spec:none` and the task's name for a loose issue). Under each
-   task, list its steps: one per acceptance line, plus any step the work
-   needs, such as a long CI run. Tick a step in the same turn as the push
-   that meets it, with `gh pr edit PR --repo REPO --body-file pr.md`.
-   Tick a step about checks when they pass on the head, and tick the task
-   when every step under it is ticked. A step that only the merge made
-   true, such as checks that passed while auto-merge landed the PR, needs
-   no tick after the merge. Steps are nested, so edit the body
-   as text, not with a pattern that matches only top-level boxes.
-   [Resume](#resume) reads the plan. An issue with a `writes-spec`
-   marker gets no `Closes #N` line, as [Child specs](child-specs.md) says.
+   The plan lists the issue's task, then each set member's task, by the spec
+   path and task ID from its marker (`spec:none` and the task's name for a loose
+   issue). Under each task, list its steps: one per acceptance line, plus any
+   step the work needs, such as a long CI run. Tick a step in the same turn as
+   the push that meets it, with `gh pr edit PR --repo REPO --body-file pr.md`.
+   Tick a step about checks when they pass on the head, and tick the task when
+   every step under it is ticked. A step that only the merge made true, such as
+   checks that passed while auto-merge landed the PR, needs no tick after the
+   merge. Steps are nested, so edit the body as text, not with a pattern that
+   matches only top-level boxes. [Resume](#resume) reads the plan. An issue with
+   a `writes-spec` marker gets no `Closes #N` line, as
+   [Child specs](child-specs.md) says.
 
 4. With a `BOARD`, move each issue the body has no `Closes` line for to
    In progress, as [Board](board.md) says.
@@ -362,12 +361,11 @@ gh pr merge PR --repo REPO --squash --auto
    review right after `gh pr ready`, as [Board](board.md) says.
 
    When `--auto` errors because the PR is already in clean status, every
-   required check has passed: merge it at once with the same command
-   without `--auto`. When it errors because the PR is
-   part of a stack, merge it as [Native stacks](stacks.md#native-stacks) says. The
-   ruleset guards every one of these merges. A writing task whose child
-   spec has a one-way door gets `needs-human` instead of auto-merge, as
-   [Child specs](child-specs.md) says.
+   required check has passed: merge it at once with the same command without
+   `--auto`. When it errors because the PR is part of a stack, merge it as
+   [Native stacks](stacks.md#native-stacks) says. The ruleset guards every one
+   of these merges. A writing task whose child spec has a one-way door gets
+   `needs-human` instead of auto-merge, as [Child specs](child-specs.md) says.
 
 7. Request the lenses, as [Lenses](#lenses) says. For a writing task,
    post the child's graph and `spec/graph` status first, as
@@ -408,7 +406,7 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | test("<!-- lens:[a-z]+ head:[0-9a-f]{40} verdict:fail -->"))) | length'
 ```
 
-Or leave the request for a parent session that runs the lenses for you.
+Or leave the request for the caller, when it runs the lenses for you.
 Log a request before its result, with `"verdict":"requested"`.
 
 Auto-merge may be on before the lenses run: the ruleset requires every
@@ -600,15 +598,14 @@ An issue whose body has `<!-- spec-pr:one -->` belongs to a one-PR spec:
 the whole spec lands in one PR, with one CI run and one lens round. Each
 task keeps its own issue.
 
-- **Claim the spec.** After you claim your pick, claim every other open
-  issue whose `spec:PATH` marker names the same spec, blocked or not, by
-  creating its `task/M` ref at your pick's lease commit, as a set takes a
-  member in. A 422 on any of them, as [Claim](#claim) says, means another
-  session holds part of the spec. Then release the claim: delete every ref you made, your
-  pick's included, close your draft PR with a marked comment, and pick
-  again. The draft PR opens first, with your pick's body alone, since
-  the members' refs point at its first commit. Add the members to the
-  body once every ref exists.
+- **Claim the spec.** After you claim your pick, claim every other open issue
+  whose `spec:PATH` marker names the same spec, blocked or not, by creating its
+  `task/M` ref at your pick's lease commit, as a set takes a member in. A 422 on
+  any of them, as [Claim](#claim) says, means another session holds part of the
+  spec. Then release the claim: delete every ref you made, your pick's included,
+  close your draft PR with a marked comment, and pick again. The draft PR opens
+  first, with your pick's body alone, since the members' refs point at its first
+  commit. Add the members to the body once every ref exists.
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
@@ -636,18 +633,18 @@ gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds 
   mark the PR ready, request the lenses once on that head and turn on
   auto-merge, as [Work the task](#work-the-task) steps 6 and 7 say.
 
-## Held issues
+## Issues with an old PR
 
-The spec-to-issues skill holds the issue of a task that an old PR already
+The spec-to-issues skill marks the issue of a task that an old PR already
 works: its body has the line `Old PR: #P works this task.` and the marker
-`<!-- old-pr: P -->`. In Tidy, read each held issue's old PR, one call per
-held issue per turn:
+`<!-- old-pr: P -->`. In Tidy, read each such issue's old PR, one call
+per issue per turn:
 
 ```sh
 gh pr view P --repo REPO --json state,mergeCommit
 ```
 
-- `OPEN`: the issue stays held. Don't claim it.
+- `OPEN`: the issue waits. Don't claim it.
 - `MERGED`: close the issue with a marked comment that names the PR and
   its merge commit: `Landed in #P as SHA.`
 - `CLOSED`: edit the issue body to drop the `Old PR:` line and the

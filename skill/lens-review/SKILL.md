@@ -125,8 +125,8 @@ git show "origin/BASE:.github/lenses/NAME.md" 2>/dev/null
 git rev-parse origin/BASE
 ```
 
-   Give the addendum to the reviewer after the brief. When it names files
-   to read, such as an architecture document, read each one at `BASE` too,
+   Read the addendum right after the brief. When it names files to
+   read, such as an architecture document, read each one at `BASE` too,
    with `git show "origin/BASE:PATH"`, never from the worktree.
 3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says. Apply
    each addendum rule as a brief rule: a real finding fails the lens. An
@@ -241,9 +241,9 @@ git rev-parse origin/main
 
 ## Lens briefs
 
-Each lens has a plain prompt file. Give the reviewer the brief, then the
-lens's addendum from step 2 when there is one, then the PR's diff, its
-task issue and the spec, and nothing else. Only
+Each lens has a plain prompt file. The session reads the brief, then
+the lens's addendum from step 2 when there is one, then the PR's diff,
+its task issue and the spec, and nothing else. Only
 `.github/lenses/design.md`, `.github/lenses/code.md` and
 `.github/lenses/doors.md` are addenda. A file there for any other lens
 name changes nothing: an addendum never adds a lens.

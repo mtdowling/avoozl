@@ -72,8 +72,8 @@ Door: two-way
 
    Start with one to three sentences on the problem. Write
    `Depends on: #N, #M` when the work needs other open issues first, or
-   `Depends on: none`. Each acceptance line is one check a reviewer can
-   run against the PR. The marker is the one spec-to-issues writes, with
+   `Depends on: none`. Each acceptance line is one check a lens can run
+   against the PR. The marker is the one spec-to-issues writes, with
    `spec:none` for an issue that no spec holds. Add a Mermaid diagram
    only when the ask has an order or flow of three or more steps that
    prose makes hard to follow.
