@@ -543,6 +543,8 @@ for a spec with no issues. Then:
   a spec link only when its blocker is no longer a last task of its
   spec, or when the waiting issue no longer names that spec. Delete no
   other spec link.
+- A leaf ticked in this revision is landed work, not a removed task:
+  leave its open issue alone, and the work loop closes it.
 - Close the open issue of each removed task as not planned:
   `gh issue close N --repo REPO --reason "not planned" --comment "Removed from the spec in #PR."`
   Start the comment with `<!-- minimal-agent -->`.

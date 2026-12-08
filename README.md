@@ -264,16 +264,15 @@ under `specs/done/` makes no issues and no graph.
 
 ### List form
 
-The file's `## Tasks` section is a list of nested checkbox items, each
-starting with a backtick slug. The slug is the task ID, which never
-changes, so a re-sync can match issues to tasks. Each leaf item becomes
-one issue titled `[name] Title`, with the spec's name, and its plain
-bullets are its acceptance. A ticked leaf makes no issue, since its work
-already landed. The spec's task issues are the sub-issues of
-one parent issue, `Spec name`, so no label names the spec. The file may
-also have front matter and `## Requirements` and `## Design` sections. A
-leaf title may cite requirements, such as `(R2)`, and the review checks
-that every requirement has a task.
+The file's `## Tasks` section is a list of nested checkbox items, each starting
+with a backtick slug. The slug is the task ID, which never changes, so a re-sync
+can match issues to tasks. Each leaf item becomes one issue titled
+`[name] Title`, with the spec's name, and its plain bullets are its acceptance.
+A ticked leaf, or a leaf under a ticked group, makes no issue, since its work
+already landed. The spec's task issues are the sub-issues of one parent issue,
+`Spec name`, so no label names the spec. The file may also have front matter and
+`## Requirements` and `## Design` sections. A leaf title may cite requirements,
+such as `(R2)`, and the review checks that every requirement has a task.
 
 ```markdown
 ## Tasks
