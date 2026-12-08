@@ -19,6 +19,11 @@ its base branch, the lower PR's branch, not `main`.
   ordering, retries and concurrent runs.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
+- For a no-issue fix, whose body has `<!-- no-issue-fix -->`, check each
+  part of the bar in [rules.md](../../rules.md#no-issue-fixes): one area,
+  only two-way doors, no spec task covering it, and at most 200 changed
+  lines (`gh pr view PR --repo REPO --json additions,deletions`). Each
+  part it fails is a real finding.
 
 Read the code the change touches, not only the diff. With
 `LENS_CHECKS: run`, run the checks AGENTS.md names, on this machine's OS.

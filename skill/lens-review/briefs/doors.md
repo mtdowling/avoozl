@@ -12,10 +12,11 @@ For a stacked PR, `BASE` is its base branch, the lower PR's branch, not
 2. Read the `Door:` line and `one-way-door` label of every task issue
    the body names with a `task-issue` marker. A surface that any one of
    them names passes. A PR with no task issue, such as a fix a person
-   asked for, names its doors in a `## Doors` section of its body, or
-   names none.
+   asked for or a no-issue fix with `<!-- no-issue-fix -->`, names its
+   doors in a `## Doors` section of its body, or names none.
 3. Fail on each of these, as a finding:
-   - A one-way door none of the issues names.
+   - A one-way door none of the issues names. A no-issue fix may have
+     only two-way doors, so any one-way door in it is a finding.
    - A new export with no consumer outside its module. Search the tree
      for importers.
    - A parameter, option or field beyond what the issue asks for.
@@ -26,5 +27,6 @@ For a stacked PR, `BASE` is its base branch, the lower PR's branch, not
    short **Minor** list may follow, then the markers.
 5. On a fail, add `needs-human` to the PR and to its issue after posting
    the review: `gh pr edit PR --repo REPO --add-label needs-human` and
-   `gh issue edit N --repo REPO --add-label needs-human`. This is the only
+   `gh issue edit N --repo REPO --add-label needs-human`. A no-issue fix
+   has no issue, so add the label to the PR alone. This is the only
    write a lens makes besides its review.
