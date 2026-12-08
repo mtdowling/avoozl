@@ -128,8 +128,9 @@ Resume, stale claims and takeover all use it.
    says. Hold the claims of at most one PR in all, fix PRs included.
 5. **Pick and claim.** Otherwise, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
-   pick one and claim it, as below. Take in its siblings, as [Sets](#sets) says,
-   or its whole spec, as [One PR per spec](#one-pr-per-spec) says. Then work it.
+   pick one, check its spec and claim it, as below. Take in its siblings, as
+   [Sets](#sets) says, or its whole spec, as [One PR per spec](#one-pr-per-spec)
+   says. Then work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
 7. **Log** the turn as `turn`, with the numbers from
    `gh api rate_limit`. The state query counts
@@ -137,7 +138,8 @@ Resume, stale claims and takeover all use it.
 
 Stop when the state query returns no open issue with `LABEL`, and log `done`
 with `"reason":"no issues"`. Also stop when every open issue with `LABEL` has
-the `hold` label, since only a person can move any of them,
+the `hold` label, or its spec's parent issue has it, since only a person
+can move any of them,
 and no open PR whose body says `claimed-by: SESSION` is a no-issue fix or a red
 base fix. Before that stop, post the
 [stop comment](../rules.md#comment-before-you-stop) on each open PR whose body
@@ -171,6 +173,7 @@ query($owner: String!, $name: String!, $label: String!, $base: String!, $baseNam
       nodes {
         number title state stateReason body
         labels(first: 20) { nodes { name } }
+        parent { number labels(first: 10) { nodes { name } } }
         blockedBy(first: 50) { nodes { number state } }
         comments(last: 30) { nodes { databaseId author { login } body createdAt } }
       }
@@ -214,7 +217,8 @@ when the repository has more open PRs than that.
 An issue is ready when all of these hold:
 
 - It is open and has `LABEL`.
-- It has no `hold` label.
+- It has no `hold` label, and its spec's parent issue, its `parent`,
+  has none either.
 - Every issue in `blockedBy` is closed. Tidy closes an issue whose PR
   merged, so a landed blocker counts at once.
 - Its body has no `old-pr` marker that names an open PR, as
@@ -249,6 +253,51 @@ issue number, and take the first. The spec-to-issues skill creates a
 spec's issues in its file order, so the number keeps that order.
 
 Log `pick`, with the candidates and the reason.
+
+### Check the spec
+
+Before you claim an issue whose `spec:PATH` marker names a real spec,
+check that the spec still holds. A loose issue, with `spec:none`, skips
+this step. Read the spec at `origin/BASE`, and list the specs that landed
+since it was last changed:
+
+```sh
+since=$(git -C CHECKOUT log -1 --format=%cI origin/BASE -- PATH)
+git -C CHECKOUT log --since="$since" --name-only --format= origin/BASE -- specs/ | sort -u
+```
+
+1. **First task of a spec.** No task of the spec has landed or is
+   claimed yet: every sub-issue of its parent is open, and no
+   `task/<n>` ref exists for any of them. Make a consistency and
+   coherence pass over the whole spec. Read it against `origin/BASE`
+   and every spec the command above lists, and check that each task:
+   - is still needed, and no other work already did it,
+   - still fits the designs that landed since,
+   - has acceptance that can still be met, and
+   - doesn't clash with another open spec under `specs/todo/`.
+2. **Any later task.** Check only that this task and its acceptance
+   still hold after what landed since.
+
+Then act on what you found:
+
+- **Nothing wrong.** Claim the issue, as [Claim](#claim) says.
+- **A wording or task fix that keeps the spec's goal.** Don't claim the
+  issue. Edit the spec in a spec PR: claim `fix/spec-SPEC` through the
+  API on a lease commit, as a [no-issue fix](no-issue-fixes.md) claims
+  its branch, and open the PR with a plan line per fix and a `## Doors`
+  section. It lands through the review like any spec PR, and it is your
+  one PR. After it merges, re-sync the spec's issues with the
+  [spec-to-issues](../spec-to-issues/SKILL.md#re-sync-after-a-revision)
+  skill, then pick again.
+- **A task to delete or split, or a change to the spec's goal or
+  design.** Don't claim the issue and don't edit the spec. Add `hold`
+  to the spec's parent issue, post the
+  [stop comment](../rules.md#comment-before-you-stop) on it naming the
+  problem and the proposed fix (delete, change or split), log `hold`
+  with `"reason":"spec check"`, tell the caller, and pick again. No
+  session claims a task of that spec until a person removes `hold`.
+
+Log `spec-check` for each check.
 
 ## Claim
 
@@ -758,6 +807,7 @@ session reads these files, so never skip an event, a 422 included.
 | `turn` | `api_calls`, `core_left`, `graphql_left` | the end of each turn, with the numbers from `gh api rate_limit` |
 | `done` | `reason`: `no issues` or `all wait on a person` | the loop stops |
 | `pick` | `mode`, `candidates` (each `issue`, `unblocks`), `chosen`, `reason` | every pick |
+| `spec-check` | `issue`, `spec`, `kind`: `first` or `later`, `result`: `ok`, `fix` or `hold`, `problems` | each spec check before a claim |
 | `claim` | `issue`, `result`: `ok` or `422` | each `task/<n>` claim |
 | `set` | `pr`, `issue`, `result`: `ok` or `422` | each set member taken in |
 | `release` | `pr`, `issue` | a set member dropped |
@@ -767,7 +817,7 @@ session reads these files, so never skip an event, a 422 included.
 | `push-refused` | `issue`, `claimed_by` | a push is refused |
 | `review` | `head`, `push_kind`, `verdict`: `requested`, `pass` or `fail` | each review request, then its result |
 | `review-retry` | `head`, `missing_minutes` | no `review` status 30 minutes after the request |
-| `hold` | `issue` or `pr`, `reason`: `rounds`, `second stack`, `review missing`, `child spec one-way door` or `lower PR closed` | the loop adds `hold` |
+| `hold` | `issue` or `pr`, `reason`: `rounds`, `second stack`, `review missing`, `child spec one-way door`, `lower PR closed` or `spec check` | the loop adds `hold` |
 | `merge` | `issue` or `pr`, `pr`, `merged_at` | a PR merged |
 | `conflict` | `issue`, `files` | a conflict merge of `BASE` |
 | `conflict-branch` | `issue`, `old_pr`, `new_pr`, `branch` | a conflict on a rebase base |

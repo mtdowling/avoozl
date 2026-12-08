@@ -159,6 +159,25 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
 The work-loop skill's [stacks.md](skill/work-loop/stacks.md) has the
 full rules.
 
+## Check the spec before you start it
+
+A session checks a task's spec before it claims the task. Before the
+first task of a spec, it reads the whole spec against the default branch
+and every spec that landed since, and checks each task is still needed,
+fits what landed, can still meet its acceptance and doesn't clash with
+another open spec. Before a later task, it checks only that task.
+
+- A wording or task fix that keeps the spec's goal goes in a spec PR,
+  then spec-to-issues re-syncs the issues and work goes on.
+- A task to delete or split, or a change to the spec's goal or design,
+  puts `hold` on the spec's parent issue with a stop comment that names
+  the problem and the fix, and no task of the spec starts until a person
+  removes it.
+
+The work-loop skill's
+[Check the spec](skill/work-loop/SKILL.md#check-the-spec) section has the
+full rules.
+
 ## Sets and one PR per spec
 
 Small parallel siblings would each pay a full CI run and review, so a
