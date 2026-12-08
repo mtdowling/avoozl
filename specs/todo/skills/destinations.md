@@ -20,8 +20,9 @@ repo: example/widget-sdk
 
 - R1. A spec SHALL be able to name a destination with a `repo:` front
   matter key. A spec without the key SHALL keep its PRs in the tracker.
-- R2. Every issue of a spec with a destination SHALL name that
-  destination, and the graph JSON SHALL carry it.
+- R2. Every issue of a spec with a destination, except one for a leaf
+  that writes a spec, SHALL name that destination, and the graph JSON
+  SHALL carry it.
 - R3. A session SHALL claim a destination task with a create-only branch
   in the destination, open its PR there, and close the tracker issue once
   that PR merges.
@@ -70,8 +71,10 @@ destination.
 The claim is the branch `task/OWNER/TRACKER/N` in the destination,
 where `OWNER/TRACKER` is the tracker's full name and `N` the issue
 number. A repository name has no `/`, so the branch names one tracker
-issue. Only refs of that exact form are destination claims, and a
-conflict branch on a rebase base adds `-K` to `N`, as `task/N-K` does.
+issue. Only refs of that exact form are destination claims. A
+conflict branch on a rebase base adds `-K` to `N`, as `task/N-K` does,
+and is never a claim. A one-PR destination spec claims each member as
+`task/OWNER/TRACKER/M` at its pick's lease commit.
 The session creates the claim through the destination's API, as it
 creates a `task/<n>` claim today, so a 422 means another session holds
 it. The work loop's own claims in the destination are only
@@ -110,8 +113,8 @@ beside `CHECKOUT` when it has none.
 
 The repo-setup skill sets the destination up like any repository, with
 its labels, workflows, ruleset and `## Avoozl settings`. Lenses run with
-`REPO` set to the destination and read the task issue and the spec from
-the tracker. A lens addendum, by the lens addenda spec, comes from the
+`REPO` set to the destination and read the task issue, and the spec at
+the tracker's default branch, from the tracker. A lens addendum, by the lens addenda spec, comes from the
 destination's `BASE`, since that is the PR's `BASE`. A lens that adds
 `needs-human` adds it to the destination PR and to the tracker issue.
 
@@ -144,6 +147,7 @@ it.
 ## Tasks
 
 - [ ] `dest-format` Read `repo` and `share` in spec-to-issues (R1) (R2)
+  - Depends on spec: `child-specs`
   - Door: one-way: adds the `repo` and `share` front matter keys, the graph JSON's `repo` and `share` keys and the `repo` issue marker, which specs and sessions use.
   - `skill/spec-to-issues/SKILL.md` reads both keys, writes `"repo"` and `"share"` after `"prs"` only for a spec with `repo`, and writes the `Repo:` line and marker in each destination task's issue body where the design puts them.
   - It writes no `Repo:` line or marker for a leaf with a `Writes spec:` bullet.
