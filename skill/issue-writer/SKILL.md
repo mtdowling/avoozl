@@ -18,8 +18,10 @@ gh repo view mtdowling/avoozl --json visibility,nameWithOwner
 ```
 
 Inputs: `REPO`, `LABEL` (the work loop's label, such as `task`)
-and the ask. Follow [rules.md](../rules.md), and its
-[Doors](../rules.md#doors) section.
+and the ask. Follow [rules.md](../rules.md), its
+[Doors](../rules.md#doors) section and its
+[Tag every post](../rules.md#tag-every-post) rule, with `BOT_TAG` read
+from the [settings](../rules.md#settings).
 
 ## Steps
 
@@ -71,7 +73,7 @@ Door: two-way
 <!-- minimal-agent -->
 ```
 
-   Start with one to three sentences on the problem. Write
+   After the tag, start with one to three sentences on the problem. Write
    `Depends on: #N, #M` when the work needs other open issues first, or
    `Depends on: none`. Each acceptance line is one check the review can run
    against the PR. The marker is the one spec-to-issues writes, with
