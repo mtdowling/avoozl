@@ -10,16 +10,15 @@ five agent skills do the work, under the shared
 gh issue list --repo mtdowling/avoozl --label task
 ```
 
-```mermaid
-graph LR
-  spec["Spec PR"] --> graph_comment["Graph comment"]
-  graph_comment --> issues["Task issues"]
-  issues --> claim["task/n claim"]
-  claim --> pr["Task PR"]
-  pr --> checks["CI and lens statuses"]
-  checks --> merge["Merge"]
-  merge --> closed["Issue closed"]
-```
+1) A person opens a spec PR.
+2) [spec-to-issues](skill/spec-to-issues/SKILL.md) posts the graph comment.
+3) A person merges the spec PR, and spec-to-issues opens the task issues.
+4) A [work-loop](skill/work-loop/SKILL.md) session claims a `task/<n>` branch.
+5) The work-loop session opens the task PR.
+6) GitHub Actions runs CI, and [lens-review](skill/lens-review/SKILL.md)
+   posts the `lens/*` statuses.
+7) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes.
+8) GitHub closes the issue.
 
 1. **Specs become issues.** A spec PR carries a list form spec, as
    [Spec formats](#spec-formats) says. The
