@@ -33,9 +33,11 @@ A lens posts two things on the head it reviewed: one COMMENT review with
 its findings, and a `lens/<name>` commit status whose link is that
 review. The review is body-only: it opens no line threads, so a
 repository that requires conversation resolution never waits on a lens.
-Name each finding's file and line in the body instead. The ruleset on the default branch requires `lens/design`,
-`lens/code` and `lens/doors`. The `Minimal` workflow marks the ones a PR
-doesn't need as passed. Everyone with write access is trusted, so nothing checks who
+Name each finding's file and line in the body instead.
+
+The ruleset on the default branch requires `lens/design`, `lens/code` and
+`lens/doors`. The `Minimal` workflow marks the ones a PR doesn't need as
+passed. Everyone with write access is trusted, so nothing checks who
 posted a status. The fresh context is for review quality.
 
 ## Steps
