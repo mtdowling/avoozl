@@ -112,7 +112,8 @@ gh pr list --repo REPO --base DEFAULT --state open --limit 500 --json number,hea
 ```
 
    When any is open, mark those two writes `waits for open PRs`, with the
-   PR numbers. They apply once every PR on that list has merged or
+   PR numbers. When they share one ruleset write with other rules, that
+   whole write waits. They apply once every PR on that list has merged or
    closed, or earlier when the caller says to go on.
 
 5. **Old PRs.** Minimal posts statuses only on a new head, so a PR
@@ -207,7 +208,7 @@ trigger:
 
 ```sh
 f=.github/workflows/lens-gate.yml
-triggers=$(awk '/^on:/ { on = 1; sub(/^on:[ \t]*/, ""); if ($0 != "") print "inline " $0; next }
+triggers=$(awk '/^on:/ { on = 1; sub(/^on:[ \t]*/, ""); sub(/[ \t]*#.*/, ""); if ($0 != "") print $0 ":"; next }
   on && /^[^ #]/ { on = 0 }
   on && /^  [^ #]/ { print $1 }' "$f")
 if [ "$triggers" != "merge_group:" ]; then

@@ -246,7 +246,8 @@ and makes the front matter when the file has none. The design lens
 judges an old spec's task text as it judges a new one's, so the PR may
 also revise the tasks to fix what that lens finds, such as a missing
 door, an acceptance line no one can check, an order given only in prose
-or a task too big for one PR. It changes nothing else.
+or a task too big for one PR, and it may tick boxes as the
+shortcut below says. It changes nothing else in the spec.
 
 ```markdown
 ---

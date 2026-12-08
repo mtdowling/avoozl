@@ -295,8 +295,8 @@ person does and closes. See the
 ### Projection
 
 A spec that merged before it had a graph gets one through a
-projection PR, which only adds `projected: true` to the spec's front
-matter. Its graph then skips each task whose box is ticked or whose old PR
+projection PR, which adds `projected: true` to the spec's front matter
+and may revise the tasks to fix what the design lens finds. Its graph then skips each task whose box is ticked or whose old PR
 on an `avoozl/SPEC/ID` branch merged. A task whose old PR is still open
 gets a held issue with an `old-pr` marker: the work loop doesn't claim it,
 closes it when that PR merges and frees it when the PR closes unmerged.
