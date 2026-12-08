@@ -74,8 +74,35 @@ interface:
   default_prompt: "Use $work-loop to work this repository's task issues until every one is closed."
 ```
 
-The shared files `skill/doors.md` and `skill/rules.md` sit beside the
-folders, so link the whole `skill/` folder when the harness allows it.
+Each harness looks for skill folders directly inside its skills folder, so
+never link `skill/` one level down, such as `.claude/skills/avoozl`. The
+skills read the shared files `rules.md` and `doors.md` from beside their
+own folders, so those go in the same folder. Set `AVOOZL` to the absolute
+path of an Avoozl clone and run the commands from the project that gets
+the skills.
+
+When the harness's skills folder doesn't exist yet, link the folder itself
+to `skill/`:
+
+```sh
+AVOOZL=/path/to/avoozl
+mkdir -p .agents && ln -s "$AVOOZL/skill" .agents/skills    # Codex
+mkdir -p .claude && ln -s "$AVOOZL/skill" .claude/skills    # Claude Code
+mkdir -p .kiro && ln -s "$AVOOZL/skill" .kiro/skills        # Kiro
+```
+
+When it already exists, keep its entries and link each skill folder and
+shared file into it. Set `SKILLS` to `.agents/skills` for Codex,
+`.claude/skills` for Claude Code or `.kiro/skills` for Kiro:
+
+```sh
+AVOOZL=/path/to/avoozl
+SKILLS=.claude/skills
+for f in work-loop spec-to-issues lens-review issue-writer repo-setup rules.md doors.md; do
+  ln -s "$AVOOZL/skill/$f" "$SKILLS/$f"
+done
+```
+
 The repo-setup folder also holds the two workflow files it copies into a
 repository, `minimal.yml` and `lens-gate.yml`, so install that folder
 whole.
