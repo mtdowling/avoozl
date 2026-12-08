@@ -3,7 +3,8 @@ name: spec-to-issues
 description: Turn a spec into GitHub issues with blocked-by links. On the
   spec PR, post the issue graph for review. After the merge, create or
   re-sync exactly the issues that graph shows. Reads design docs with a
-  `## Tasks` section and Kiro specs (`.kiro/specs/<name>/tasks.md`).
+  `## Tasks` section, Kiro specs (`.kiro/specs/<name>/tasks.md`) and list
+  form specs under `specs/`.
 ---
 
 # Turn a spec into issues
@@ -22,13 +23,25 @@ values of these names in every command:
 - `REPO`: the repository, such as `mtdowling/avoozl`.
 - `BASE`: the branch specs merge into, such as `main`.
 - `LABEL`: the label every task issue gets, such as `task`.
-- `SPEC`: the spec's name. For a design doc it is the file name without
-  `.md`. For a Kiro spec it is the folder name under `.kiro/specs/`.
-- `PATH`: the file the tasks come from, such as `design/minimal-cut.md`
-  or `.kiro/specs/skill-examples/tasks.md`.
+- `SPEC`: the spec's name. For a design doc or a list form spec it is the
+  file name without `.md`. For a Kiro spec it is the folder name under
+  `.kiro/specs/`.
+- `PATH`: the file the tasks come from, such as `design/minimal-cut.md`,
+  `.kiro/specs/skill-examples/tasks.md` or
+  `specs/todo/runtime/nupp-native-runtime/nupp-native-runtime.md`.
 
 Every issue gets `LABEL` and `spec:SPEC`. Create a missing label first with
 `gh label create NAME --repo REPO --color 0E8A16`.
+
+`CHUNK_MAX`, the most tasks one issue holds, comes from the
+`## Avoozl settings` section of AGENTS.md at the spec's head:
+
+```sh
+git show HEAD:AGENTS.md | grep -E '^- `CHUNK_MAX`:'
+```
+
+A missing key or section means 8. A value in the runner's seed wins over
+the file.
 
 The skill has three steps: post the graph on the spec PR, create the issues
 after the merge, and re-sync after a later revision. Each step reads live
@@ -112,8 +125,8 @@ sub-tasks.
   issue's acceptance checklist, in order. Sub-tasks run in order inside
   their group, so one PR covers them. This is the chunk rule applied to
   Kiro: a group's sub-tasks are tasks in a row in one area. A group with
-  more than 8 sub-tasks splits into issues of up to 8 sub-tasks in a row,
-  each with the ID of its first sub-task, such as `K4.9`, and each waits on
+  more than `CHUNK_MAX` sub-tasks splits into issues of up to `CHUNK_MAX`
+  sub-tasks in a row, each with the ID of its first sub-task, such as `K4.9`, and each waits on
   the one before. Each such issue's `"tasks"` lists only its own
   sub-tasks.
 - A top-level task with no sub-tasks makes one issue `KN`.
@@ -164,10 +177,86 @@ Kiro renumbers tasks when a person inserts one in the middle. A renumbered
 task gets a new `K` ID, so its old issue closes and a new one opens. Add
 new tasks and criteria at the end.
 
+## Read a list form spec
+
+A list form spec is a Markdown file under `specs/` whose `## Tasks`
+section is a list of checkbox items that each start with a backtick slug.
+See the [list form example](examples/list.md), in which `page-check` waits
+on both `page-route` and `page-feed`.
+
+```markdown
+## Tasks
+
+- [ ] `union-design` Define how the SDK represents an unknown variant
+  - The design gives the generated type and an example decoded value.
+- [ ] `union-build` Implement the design and fixtures (**PARALLEL**)
+  - [ ] `union-generator` Generate the union type
+    - The generated decoder keeps an unknown variant's name and value.
+  - [ ] `union-fixtures` Add compatibility fixtures
+    - The fixtures hold one known variant and one unknown variant.
+- [ ] `union-accept` Test the decoder against both fixtures
+  - The compatibility test passes for both variants.
+```
+
+- Read nesting from the indent: an item belongs to the nearest item above
+  it with a smaller indent. An item is a group when checkbox items sit
+  under it, and a leaf otherwise.
+- Each leaf makes one issue. Its slug is the ID, and its issue title is
+  `[slug] Title`. Groups make no issue.
+- A leaf's plain bullets, at any depth under it, are its acceptance, one
+  line each in file order. Copy each as written, backticks included,
+  without the `- `. Join a line that continues a bullet with single
+  spaces.
+- A `- Door: one-way: <why>` bullet marks the leaf one-way. It is not an
+  acceptance line.
+- The tags `(**PARALLEL**)`, `(**MANUAL**)` and `(**CI-SPEED**)` sit at
+  the end of a title, in any order, each at most once. Leave them out of
+  the title text. `CI-SPEED` changes nothing.
+- Headings, prose and fenced blocks inside `## Tasks` but outside an item
+  change nothing.
+- A box is ` ` (open), or `x` or `X` (ticked). The skill reads boxes only
+  to project a spec that merged before it had a graph.
+- No chunks: each leaf is its own issue, whatever `CHUNK_MAX` says.
+
+Order comes from the list alone:
+
+- Top-level items, and the children of a group without `(**PARALLEL**)`,
+  run in order. The first waits on what its parent waits on, and on
+  nothing at the top. Each next one waits on `done(previous)`.
+- Every child of a `(**PARALLEL**)` group waits on what the group waits
+  on.
+- `done(leaf)` is the leaf. `done(group)` is `done(last child)` for an
+  ordered group, and the union of its children's `done` for a parallel
+  one.
+- A leaf's `depends_on` lists those leaves once each, in file order. In
+  the snippet above, `union-generator` and `union-fixtures` each wait on
+  `union-design`, and `union-accept` waits on `union-generator` and
+  `union-fixtures`.
+
+A `(**MANUAL**)` leaf is a task a person does. Its entry has
+`"manual": true` and the `needs-human` label, so no work-loop session
+picks it up. The person closes the issue, and the tasks after it wait on
+it through blocked-by links.
+
+The Mermaid node name of a leaf is its slug with each character other than
+a letter, digit or `_` replaced by `_`, such as `union_design`.
+
+Refuse the spec, as [Check the graph](#check-the-graph) says, when it has:
+
+- a leaf with no acceptance line,
+- a group with a plain bullet,
+- a checkbox item with no backtick slug,
+- a duplicate slug,
+- a box other than ` `, `x` or `X`,
+- a `Depends on:` bullet,
+- `(**PARALLEL**)` on a leaf,
+- `(**MANUAL**)` or `(**CI-SPEED**)` on a group, or
+- two slugs with the same Mermaid node name.
+
 ## Chunks
 
-An issue normally holds one task. Up to 8 tasks may share one issue, and
-then one claim and one PR, when all of these hold:
+An issue normally holds one task. Up to `CHUNK_MAX` tasks may share one
+issue, and then one claim and one PR, when all of these hold:
 
 - They are in a row in the file and carry the same `Chunk: NAME` line in
   a design doc, or they are the sub-tasks of one Kiro group.
@@ -193,14 +282,14 @@ stop.
   reach again on the same path is a loop. Name the tasks on it.
 - Every issue has at least one acceptance line.
 - No Kiro sub-task has a `Depends on:` bullet.
-- The Kiro refusals above.
+- The Kiro and list form refusals above.
 
 ## Post the graph on the spec PR
 
 1. Read the spec files at the PR head and the blob SHA of each file the
-   issues come from: for a design doc the doc, and for a Kiro spec
-   `tasks.md` and `requirements.md`. In a checkout of the head, use
-   `git hash-object PATH`.
+   issues come from: for a design doc or a list form spec the file, and
+   for a Kiro spec `tasks.md` and `requirements.md`. In a checkout of the
+   head, use `git hash-object PATH`.
 2. Build one JSON object with every issue in file order. `depends_on`
    lists issue IDs. Keep `notes` only when the task has notes.
 3. Draw the Mermaid diagram from the JSON, never from the spec: one node
@@ -211,12 +300,18 @@ stop.
    comment from an earlier push exists, post a new one: the newest
    comment is the one that counts. Write a node label without backticks
    or double quotes, since Mermaid can't show them. A Kiro ID such as
-   `K1.2` becomes the node name `K1_2`.
+   `K1.2` becomes the node name `K1_2`, and a list form slug becomes its
+   node name.
 5. Check that each blob in the comment is the head's blob, then post
    the required `spec/graph` status on the head, linked to the comment:
    `gh api repos/REPO/statuses/HEAD -f state=success -f context=spec/graph -f target_url=COMMENT_URL -f description='Graph matches the head'`.
    A push makes a new head without the status, so after a push, post
    the graph and the status again.
+
+A PR that changes several spec files, such as a branch merge, gets one
+graph comment per spec. Each has its own JSON, Mermaid diagram and
+one-way door list. Post `spec/graph` once every spec has a comment whose
+blobs match the head.
 
 ````markdown
 <!-- spec-to-issues graph -->
@@ -275,10 +370,32 @@ graph TD
 ```
 ````
 
-`format` is `design` or `kiro`. A chunk's entry also has `"tasks"`, the
-list of its task IDs. Every entry has `"door"`, `one-way` or `two-way`,
-and a one-way entry has `"door_reason"` and the `one-way-door` label. A
-chunk is one-way when any of its tasks is.
+`format` is `design`, `kiro` or `list`. A chunk's entry also has
+`"tasks"`, the list of its task IDs. Every entry has `"door"`, `one-way`
+or `two-way`, and a one-way entry has `"door_reason"` and the
+`one-way-door` label. A chunk is one-way when any of its tasks is. A
+manual entry has `"manual": true` and the `needs-human` label:
+
+```json
+{
+  "id": "page-check",
+  "title": "Read the page on a phone",
+  "depends_on": [
+    "page-route",
+    "page-feed"
+  ],
+  "door": "two-way",
+  "manual": true,
+  "acceptance": [
+    "The page reads without sideways scrolling on a phone screen."
+  ],
+  "labels": [
+    "task",
+    "spec:list",
+    "needs-human"
+  ]
+}
+```
 
 Under the diagram, list every one-way door, one line each: what it is,
 why it is one-way, and the issue ID that adds it. Write `No one-way
@@ -290,7 +407,9 @@ closed issue whose task changed.
 
 Run this once the spec PR has merged into `BASE`.
 
-1. Read the newest graph comment on the merged PR.
+1. Read the newest graph comment on the merged PR that names the spec.
+   A PR with several specs has one per spec: run these steps once for
+   each.
 2. Fetch `BASE` and parse the merged spec again by the rules above. Diff
    that result against the comment's JSON, field by field. Check each
    blob SHA too. On any difference, create nothing: post a comment on the
@@ -356,7 +475,9 @@ create content.
 
 A revision goes through a new spec PR with its own graph comment, whose
 `Changes` list compares the new graph with the live issues. After the
-merge, run steps 1 to 3 above, then:
+merge, run steps 1 to 3 above, then take `LABEL` from the spec's existing
+issues when they all carry one loop label. Use the runner's `LABEL` only
+for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above.
 - For each open issue whose title, acceptance, notes, door or labels

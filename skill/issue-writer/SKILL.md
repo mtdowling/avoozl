@@ -29,7 +29,8 @@ and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
    is ordinary repository content: a fix to it is a loose issue. Write a
    spec instead, and stop with a one-line reply that says so, when the
    work:
-   - needs more than one PR, or more than 8 tasks in a row,
+   - needs more than one PR, or more than `CHUNK_MAX` tasks in a row
+     (the AGENTS.md setting, default 8),
    - needs a design choice the ask doesn't settle, or
    - adds, changes or removes a public surface: a one-way door needs a
      person's approval in a spec.
