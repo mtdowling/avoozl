@@ -27,6 +27,7 @@ For a stacked PR, `BASE` is its base branch, the lower PR's branch, not
    short **Minor** list may follow, then the markers.
 5. On a fail, add `needs-human` to the PR and to its issue after posting
    the review: `gh pr edit PR --repo REPO --add-label needs-human` and
-   `gh issue edit N --repo REPO --add-label needs-human`. A no-issue fix
-   has no issue, so add the label to the PR alone. This is the only
-   write a lens makes besides its review.
+   `gh issue edit N --repo REPO --add-label needs-human`, with the
+   tracker in place of `REPO` for a `task-issue: OWNER/TRACKER#N` marker.
+   A no-issue fix has no issue, so add the label to the PR alone. This is
+   the only write a lens makes besides its review.
