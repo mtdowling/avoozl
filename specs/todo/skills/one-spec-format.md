@@ -49,17 +49,13 @@ work through sets and a small one through one PR per spec, both set by
   `design/stack-docs.md` are done. Each goes to
   `specs/done/skills/<name>.md` in list form, every box ticked. A done
   spec makes no issues, so their closed issues stay as they are.
-- `design/nupp-ready.md` goes to `specs/done/skills/nupp-ready.md` when
-  all its issues are closed at the move. Otherwise it goes to
-  `specs/todo/skills/nupp-ready.md` with `projected: true` in its front
-  matter. Every task whose issue closed as completed has its box ticked,
-  each task of a chunk issue included, so the projection skips it.
-- For each open issue, the move PR's graph comment `Changes` list names
-  its old ID and new slug. Right after the merge, before the re-sync, the
-  session edits that issue's `<!-- spec:PATH task:ID -->` marker to the
-  new path and slug. The re-sync then matches every open issue, edits its
-  title, body and blocked-by links to the new graph, and creates nothing.
-  A second re-sync writes nothing.
+- `design/nupp-ready.md` goes to `specs/done/skills/nupp-ready.md` the
+  same way. This spec's issues are made only once every `spec:nupp-ready`
+  issue has closed, so no open issue names a `design/` path when the move
+  runs, and no re-sync is needed.
+- Every task whose issue closed as completed has its box ticked, each
+  task of a chunk issue included. A task whose issue closed as not
+  planned is left out of the moved file.
 - Each task keeps its requirement citations in its title. Slugs are new,
   short and kebab-case, unique in the spec.
 - `.kiro/specs/skill-examples/` is deleted. Its issues are closed.
@@ -82,7 +78,7 @@ work through sets and a small one through one PR per spec, both set by
     - `AGENTS.md` says a proposed spec goes at `specs/todo/<category>/<name>.md` on a `spec/<name>` branch.
     - `skill/rules.md`, `skill/doors.md`, `skill/issue-writer/SKILL.md` and `README.md` name no design doc, Kiro spec or chunk issue, and `CHUNK_MAX` reads as the cap on a set. `skill/doors.md` shows the `Door:` line as a list form bullet.
 - [ ] `move-specs` Move Avoozl's specs into list form (R5)
-  - `design/` is gone, and each of its four specs is a list form file under `specs/todo/skills/` or `specs/done/skills/`, as the design's "Moving Avoozl's specs" says.
-  - Each task whose issue closed as completed, chunk members included, has its box ticked.
+  - `design/` is gone, and each of its four specs is a list form file under `specs/done/skills/`, as the design's "Moving Avoozl's specs" says.
+  - Each task whose issue closed as completed, chunk members included, has its box ticked, and no task whose issue closed as not planned is in the file.
   - Each moved spec parses with no refusal by the skill at the PR's head.
-  - When `nupp-ready` stays under `specs/todo/`, the PR has its graph comment, whose `Changes` list names each open issue's old ID and new slug. After the merge, every open issue's marker names the new path and slug, the re-sync creates no issue, and a second re-sync writes nothing.
+  - No open issue's marker names a path under `design/` or `.kiro/specs/`.
