@@ -365,7 +365,11 @@ kept twice.
   `group` for a leaf with a parent item. `door` is `one-way` or
   `two-way`. No label marks a door.
 
-The [Child specs](#child-specs) snippet draws this way:
+Two worked examples set a task list beside its graph comment:
+[a ticked task](examples/ticked.md) whose dependencies pass through to
+a later task, and [a checkpoint](examples/child-spec.md) that waits on a
+child spec's work. The [Child specs](#child-specs) snippet draws this
+way:
 
 ```mermaid
 graph TD
