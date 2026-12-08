@@ -12,8 +12,9 @@ Earlier reviews limit the findings as the skill's step 3 says.
 
 ## Spec PR
 
-Read the spec at the head, the spec-to-issues skill
-(`skill/spec-to-issues/SKILL.md`) and the newest graph comment on the PR,
+Read the spec at the head, the
+[spec-to-issues](../spec-to-issues/SKILL.md) skill and the newest graph
+comment on the PR,
 the one starting `<!-- spec-to-issues graph -->`. A spec is a `.md` file
 under `specs/`. Fail on each of these:
 

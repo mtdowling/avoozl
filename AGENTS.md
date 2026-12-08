@@ -26,7 +26,8 @@ The name `minimal` in `<!-- minimal-agent -->`, the `Minimal` workflow
 and `minimal.yml` is a legacy name from the rewrite that cut Avoozl down
 to skills; markers and workflow names are one-way doors, so it stays.
 
-A claim stays until its holder releases it. Keep credentials, real
+A claim branch stays until its holder or a person releases it, and
+another session may take over a stale one. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 
 The `Test Avoozl` workflow runs four checks on Linux, macOS and Windows.
