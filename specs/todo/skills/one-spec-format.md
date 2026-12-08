@@ -77,7 +77,8 @@ work through sets and a small one through one PR per spec, both set by
   - [ ] `list-only-checks` Count only specs under specs/ as spec files (R3)
     - Door: one-way: narrows which files the `Minimal` workflow, which other repositories install, counts as specs.
     - `skill/lens-review/SKILL.md`, `skill/lens-review/briefs/design.md` and `skill/work-loop/SKILL.md` pick and check only `.md` files under `specs/` as specs, with no design doc, Kiro or chunk issue rule left.
-    - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml` count only a `.md` file under `specs/` as a spec file, mark `spec/graph` as not needed when every spec file is under `specs/done/`, and are equal.
+    - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml` count only a `.md` file under `specs/` as a spec file, mark `spec/graph` as not needed when every changed spec file is under `specs/done/` or removed, and are equal.
+    - `skill/lens-review/briefs/design.md` skips its graph rules for a spec under `specs/done/` and for a removed spec file, and still checks the rest.
   - [ ] `list-only-docs` Describe list form only in the docs (R4)
     - `README.md`'s `## Spec formats` describes list form only, with its example, and no link points at a deleted file.
     - `AGENTS.md` says a proposed spec goes at `specs/todo/<category>/<name>.md` on a `spec/<name>` branch.
