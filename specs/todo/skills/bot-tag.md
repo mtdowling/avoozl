@@ -42,9 +42,11 @@ other wrapping.
 
 ### Where it goes
 
-- The rule lives in `skill/rules.md`'s `Post with gh subcommands`
-  section, renamed `Post to GitHub`, since that section already covers
-  how every post is made. The settings table gains the `BOT_TAG` row.
+- The rule lives in a new `Tag every post` section of
+  `skill/rules.md`, right after `Post with gh subcommands`, which keeps
+  its name and anchor. The settings table gains the `BOT_TAG` row.
+- Text that says where a body starts, such as the review body's first
+  line, says that it starts after the tag.
 - The skills' examples leave the tag out. The rule says to add it to
   every post, examples included, so the examples don't restate it.
 - Each skill that reads settings reads `BOT_TAG` with the others. Each
