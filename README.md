@@ -155,9 +155,8 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
   the lower branch into it. Sessions never rebase or force push; the one
   rewrite is GitHub's own, on the retarget.
 
-The work-loop skill's [Shallow stacks](skill/work-loop/SKILL.md#shallow-stacks)
-and [Native stacks](skill/work-loop/SKILL.md#native-stacks) sections have
-the full rules.
+The work-loop skill's [stacks.md](skill/work-loop/stacks.md) has the
+full rules.
 
 ## Sets and one PR per spec
 
@@ -186,37 +185,35 @@ the full rules.
 
 ## No-issue fixes
 
-A small fix goes straight to a PR with no task issue. The ruleset's gate,
-CI and the `lens/*` and `spec/graph` statuses, never needs an issue.
-Every spec task always keeps its issue.
+A small fix goes straight to a PR with no task issue. The ruleset gates
+it with CI and the `lens/*` and `spec/graph` statuses, and none of them
+needs an issue. Every spec task always keeps its issue.
 
 ```sh
 gh pr list --repo mtdowling/avoozl --json number,body \
   --jq '.[] | select(.body | contains("<!-- no-issue-fix -->")) | .number'
 ```
 
-- **The bar.** Every changed file is in one area, the change has only
-  two-way doors, no spec task covers it and the PR has at most 200
-  changed lines. Anything else gets an issue.
+- **The bar.** The fix meets the four-part bar in
+  [skill/rules.md](skill/rules.md#no-issue-fixes). Anything else gets an
+  issue.
 - **The claim.** A session creates a `fix/<slug>` branch through the API,
   as it creates a `task/<n>` claim, so a second session with the same
   fix gets a 422 and picks again.
-- **The body.** It starts with a `No issue:` line that says why the fix
-  meets the bar, then has the plan checklist, a `## Doors` section and
-  the `<!-- no-issue-fix -->` marker. It has no `Closes #` line and no
-  `task-issue` marker.
+- **The body.** It follows the
+  [no-issue PR body](skill/rules.md#no-issue-pr-body) template.
 - **Review and merge.** The lenses read the fix's acceptance from its
   plan, and the code lens fails a fix that misses the bar. It merges
   through the ruleset like a task PR.
 - **Resume and takeover.** A session resumes its own fix PR before it
   picks an issue, and a stale one is taken over like a stale task PR.
-- **Growth.** A fix that grows past the bar gets an issue and a
-  `task/<n>` claim, and its PR body names the issue.
+- **Growth.** A fix that grows past the bar becomes a task, as
+  [Grow into a task](skill/work-loop/no-issue-fixes.md#grow-into-a-task)
+  says.
 
-[skill/rules.md](skill/rules.md#no-issue-fixes) has the bar, and the
-work-loop skill's
-[No-issue fixes](skill/work-loop/SKILL.md#no-issue-fixes) section has the
-full rules.
+The work-loop skill's
+[no-issue-fixes.md](skill/work-loop/no-issue-fixes.md) has the full
+rules.
 
 ## Destinations
 
@@ -254,8 +251,7 @@ share: true
   in the tracker, since specs live there.
 
 The work-loop skill's
-[Destinations](skill/work-loop/SKILL.md#destinations) section has the
-full rules.
+[destinations.md](skill/work-loop/destinations.md) has the full rules.
 
 ## Spec formats
 
@@ -296,12 +292,13 @@ person does and closes. See the
 
 ### Projection
 
-A spec that merged before it had a graph gets one through a
-projection PR, which adds `projected: true` to the spec's front matter
-and may revise the tasks to fix what the design lens finds. Its graph then skips each task whose box is ticked or whose old PR
-on an `avoozl/SPEC/ID` branch merged. A task whose old PR is still open
-gets a held issue with an `old-pr` marker: the work loop doesn't claim it,
-closes it when that PR merges and frees it when the PR closes unmerged.
+A spec that merged before it had a graph gets one through a projection
+PR, which adds `projected: true` to the spec's front matter and may
+revise the tasks to fix what the design lens finds. Its graph then skips
+each task whose box is ticked or whose old PR on an `avoozl/SPEC/ID`
+branch merged. A task whose old PR is still open gets an issue with an
+`old-pr` marker: the work loop doesn't claim it, closes it when that PR
+merges and frees it when the PR closes unmerged.
 The spec-to-issues skill's
 [Project a merged spec](skill/spec-to-issues/SKILL.md#project-a-merged-spec)
 section has the full rules.
@@ -333,9 +330,9 @@ full rules.
 ### One-way doors
 
 A `- Door: one-way: <why>` bullet under a leaf marks a task that adds,
-changes or removes a public surface, such as a CLI flag, an export or a config key. Its issue
-gets the `one-way-door` label. [skill/doors.md](skill/doors.md) has the
-rules.
+changes or removes a public surface, such as a CLI flag, an export or a
+config key. Its issue gets the `one-way-door` label.
+[skill/doors.md](skill/doors.md) has the rules.
 
 ## Labels and markers
 
@@ -350,28 +347,10 @@ tie issues, PRs and reviews together.
 | `needs-human` | A person must decide before work goes on. |
 | `stale` | Its claim's PR had no push or plan tick for `STALE_HOURS`, so another session may take it over. Fresh counts from the newer of the PR head's commit date and the PR's `updatedAt`. A PR in a merge queue is never stale. |
 
-| Marker | Where | Meaning |
-|---|---|---|
-| `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds |
-| `<!-- order:N -->` | issue body | its place in the spec's file order |
-| `<!-- spec-parent:NAME -->` | issue body | the parent issue of spec `NAME`, whose sub-issues are its tasks |
-| `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
-| `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works, as [Destinations](#destinations) says |
-| `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
-| `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
-| `<!-- old-pr: N -->` | issue body | an old PR `N` works the task, so no session claims it while `N` is open |
-| `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in that [destination](#destinations) |
-| `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the [child spec](#child-specs) `PATH` |
-| `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
-| `<!-- no-issue-fix -->` | PR body | a [no-issue fix](#no-issue-fixes) PR, claimed by its `fix/<slug>` branch |
-| `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graph |
-| `<!-- minimal-agent -->` | any | written by a session or a lens |
-
-A comment on a task issue without `<!-- minimal-agent -->` is a person
-steering the task. The work-loop skill follows it and replies.
-
-A stacked PR's body also has a plain `Stacked on #N` line, which names its
-lower PR. See [Stacked PRs](#stacked-prs).
+The marker table, with the rule to copy each marker exactly, is in
+[skill/rules.md](skill/rules.md#markers). A comment on a task issue
+without `<!-- minimal-agent -->` is a person steering the task. The
+work-loop skill follows it and replies.
 
 ## The ruleset
 
@@ -382,9 +361,7 @@ merges and refuses force pushes and deletion.
 | Status | Posted by |
 |---|---|
 | `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | the `Test Avoozl` workflow |
-| `lens/design` | the design lens, on a spec PR |
-| `lens/code` | the code lens, on a PR that changes anything but specs |
-| `lens/doors` | the doors lens, on every PR |
+| `lens/design`, `lens/code`, `lens/doors` | each lens a PR needs, as [lens-review](skill/lens-review/SKILL.md#which-lenses-a-pr-needs) lists them |
 | `spec/graph` | the spec-to-issues skill, once the graph comment matches the head |
 
 The `Minimal` workflow (`.github/workflows/minimal.yml`) marks the
@@ -440,8 +417,7 @@ Addendum: `.github/lenses/code.md` at 0123456789abcdef0123456789abcdef01234567
 ## Settings
 
 Every repository setting lives in one place, the `## Avoozl settings`
-section of the repository's `AGENTS.md`. A missing key or section takes
-the default, and a value in a session's seed wins over the file.
+section of the repository's `AGENTS.md`:
 
 ```markdown
 ## Avoozl settings
@@ -454,13 +430,7 @@ the default, and a value in a session's seed wins over the file.
 - `BOARD`: off
 ```
 
-| Key | Default | Meaning |
-|---|---|---|
-| `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. |
-| `CHUNK_MAX` | `8` | The cap on a set: the most issues one PR holds. |
-| `LENS_CHECKS` | `run` | `run` makes a lens run the checks AGENTS.md names. `ci` makes it read the head's CI results instead. |
-| `SMALL_PR_LINES` | `100` | The small-PR floor: a PR under this many changed lines takes in another ready sibling before it is marked ready. |
-| `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. |
-| `BOARD` | `off` | `off` shows no project board. `new` makes repo-setup create a board and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names a board whose lanes GitHub's built-in project workflows and the work loop keep current, as [the board](skill/repo-setup/SKILL.md#the-board) says. |
+[skill/rules.md](skill/rules.md#settings) has the table of keys, their
+defaults, what each means and which skill reads it.
 
 The repo-setup skill adds the section when it is missing.

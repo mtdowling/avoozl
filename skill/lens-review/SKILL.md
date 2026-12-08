@@ -18,9 +18,7 @@ gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,
 
 Inputs: `REPO`, the PR number `PR` and the lens: `design`, `code` or
 `doors`. Read `HEAD` (`headRefOid`), `HEAD_BRANCH` (`headRefName`) and
-`BASE` (`baseRefName`) from that command. Pick `design` when the PR changes
-a spec, a `.md` file under `specs/`, and `code` for any other file. A PR that changes both gets both lenses, in two
-separate runs. Every PR also gets `doors`, in its own run.
+`BASE` (`baseRefName`) from that command.
 
 The caller may also pass `remaining automatic repair rounds: N`, the fix
 rounds the work loop has left if this review fails, or `unlimited`. With
@@ -40,6 +38,17 @@ its findings, and a `lens/<name>` commit status whose link is that
 review. The review is body-only: it opens no line threads, so a
 repository that requires conversation resolution never waits on a lens.
 Name each finding's file and line in the body instead.
+
+## Which lenses a PR needs
+
+Each lens runs in its own session or subagent:
+
+- `design`, when the PR changes a spec. A spec is a `.md` file under
+  `specs/`.
+- `code`, when the PR changes any file that is not a spec.
+- `doors`, on every PR.
+
+A PR that changes a spec and another file gets all three.
 
 The ruleset on the default branch requires `lens/design`, `lens/code` and
 `lens/doors`. The `Minimal` workflow marks the ones a PR doesn't need as
@@ -75,9 +84,8 @@ alone, with no quote of the issue's title, its acceptance or the spec.
 1. Review `HEAD` only. Check out a private worktree at it, outside every
    other session's worktree:
    `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/lens-PR-NAME HEAD`.
-   Read `LENS_CHECKS` from the `## Avoozl settings` section of AGENTS.md
-   on `BASE`: `run` when the key or the section is missing, and a value
-   from your seed wins over the file.
+   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on
+   `BASE`.
 
 ```sh
 git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
@@ -89,20 +97,23 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      `gh run view RUN_ID --repo REPO --log-failed`. Only the code lens
      may then run a focused command from AGENTS.md, and only when it needs
      evidence for a finding.
-2. Read what the PR must meet. For `code` and `doors`, that is every
-   task issue the body names with a `<!-- task-issue: N -->` marker, or
-   an `OWNER/TRACKER#N` one read from the tracker as
-   [Destination PRs](#destination-prs) says, one
-   per member of a set or one-PR spec: each one's acceptance list,
-   its `Door:` line and each comment on it without the
-   `<!-- minimal-agent -->` marker, which is a person steering the task.
-   The code lens checks every member's acceptance. A no-issue fix, whose
-   body has `<!-- no-issue-fix -->` and no `task-issue` marker, has no
-   issue: read its acceptance from the plan checklist in its body, one
-   line per plan step, and its doors from its `## Doors` section. For
-   `design`, it is the rules in its brief, plus the acceptance list of
-   each task issue the body names whose body has a
-   `<!-- writes-spec: PATH -->` marker.
+2. Read what the PR must meet, by the PR's kind. A task issue is one the
+   body names with a `<!-- task-issue: N -->` marker, or an
+   `OWNER/TRACKER#N` one read from the tracker as
+   [Destination PRs](#destination-prs) says, one per member of a set or
+   one-PR spec. A steering comment is a comment on the issue without the
+   `<!-- minimal-agent -->` marker.
+
+   | PR kind | Acceptance | Doors |
+   |---|---|---|
+   | Task PR, `code` and `doors` | each task issue's acceptance list and steering comments; the code lens checks every member | each task issue's `Door:` line and `one-way-door` label |
+   | Spec PR, `design` | the rules in the brief | the PR adds no file outside the spec |
+   | Writing task, `design` | the brief's rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line |
+   | No-issue fix, with `<!-- no-issue-fix -->` | its plan checklist, one line per plan step | its `## Doors` section |
+   | PR with no task issue, such as a fix a person asked for | its body | its `## Doors` section, or none named |
+
+   Every kind also takes the caller's `remaining automatic repair
+   rounds: N`, as the [opening section](#review-a-pr-as-a-lens) says.
 
    Then read the lens's addendum, the repository's own rules for it, at
    `BASE` with `git show`, never from the worktree at `HEAD`, so a PR
@@ -114,8 +125,8 @@ git show "origin/BASE:.github/lenses/NAME.md" 2>/dev/null
 git rev-parse origin/BASE
 ```
 
-   Give the addendum to the reviewer after the brief. When it names files
-   to read, such as an architecture document, read each one at `BASE` too,
+   Read the addendum right after the brief. When it names files to
+   read, such as an architecture document, read each one at `BASE` too,
    with `git show "origin/BASE:PATH"`, never from the worktree.
 3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says. Apply
    each addendum rule as a brief rule: a real finding fails the lens. An
@@ -134,6 +145,18 @@ git rev-parse origin/BASE
       marker, and the diff from the newest reviewed head to `HEAD`. Run
       each earlier failing case again, and the nearby cases that could
       fail for the same reason.
+
+   With earlier reviews from this lens, every lens fails the head only
+   on one of these, each shown with the same evidence as any finding:
+
+   - an earlier finding still present,
+   - a real finding in text or code changed since the newest reviewed
+     head,
+   - an acceptance line or brief rule still unmet, or
+   - a regression: something that works at `origin/BASE` and breaks at
+     `HEAD`, even in text or code no recent push touched.
+
+   List any other new finding under **Minor**.
 
 ```sh
 gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
@@ -185,8 +208,7 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
 
    `gh pr review` posts on the PR's current head, so the second read is
    the guard. When the head moved, post nothing and review the new head.
-   Don't post with `gh api ... -F body=@FILE`: some harness safety
-   policies refuse that shape.
+   Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
 6. Post the status on `HEAD`, linked to the review. For `pass`, `STATE`
    is `success` and `TEXT` is `Passed`. For `fail`, they are `failure`
    and `Findings to fix`:
@@ -219,9 +241,9 @@ git rev-parse origin/main
 
 ## Lens briefs
 
-Each lens has a plain prompt file. Give the reviewer the brief, then the
-lens's addendum from step 2 when there is one, then the PR's diff, its
-task issue and the spec, and nothing else. Only
+Each lens has a plain prompt file. The session reads the brief, then
+the lens's addendum from step 2 when there is one, then the PR's diff,
+its task issue and the spec, and nothing else. Only
 `.github/lenses/design.md`, `.github/lenses/code.md` and
 `.github/lenses/doors.md` are addenda. A file there for any other lens
 name changes nothing: an addendum never adds a lens.

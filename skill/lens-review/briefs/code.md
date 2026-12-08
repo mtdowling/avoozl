@@ -25,10 +25,8 @@ its base branch, the lower PR's branch, not `main`.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
 - For a no-issue fix, whose body has `<!-- no-issue-fix -->`, check each
-  part of the bar in [rules.md](../../rules.md#no-issue-fixes): one area,
-  only two-way doors, no spec task covering it, and at most 200 changed
-  lines (`gh pr view PR --repo REPO --json additions,deletions`). Each
-  part it fails is a real finding.
+  part of the bar in [rules.md](../../rules.md#no-issue-fixes). Each part
+  it fails is a real finding.
 
 Read the code the change touches, not only the diff. With
 `LENS_CHECKS: run`, run the checks AGENTS.md names, on this machine's OS.
@@ -46,10 +44,5 @@ A real finding is one of these, each with evidence:
 3. A test gap that would let a bug land, with `file:line` and the test
    that would fail on a broken change but passes here.
 
-Style, naming, wording and taste are never a finding. When the PR has
-earlier lens reviews, fail the head only on an earlier finding still
-present, a real finding in code changed since the newest reviewed head,
-an acceptance line still unmet, or a regression: behavior that works at
-`origin/BASE` and breaks at `HEAD`, shown with the same evidence as any
-finding. A regression fails the head on any round, even in code no
-recent push touched. List any other new finding under **Minor**.
+Style, naming, wording and taste are never a finding. Earlier reviews
+limit the findings as the skill's step 3 says.

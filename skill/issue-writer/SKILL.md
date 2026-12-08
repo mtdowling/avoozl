@@ -29,14 +29,14 @@ and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
    is ordinary repository content: a fix to it is a loose issue. When
    the fix meets the [no-issue bar](../rules.md#no-issue-fixes), open a
    no-issue fix PR, as rules.md and the work-loop skill's
-   [No-issue fixes](../work-loop/SKILL.md#no-issue-fixes) section say,
+   [no-issue-fixes.md](../work-loop/no-issue-fixes.md) say,
    create no issue, and reply with the PR's link. Anything bigger, any
    one-way door and anything a spec task covers never gets a fix PR: it
    gets an issue, or the spec edit or spec this step names. Write a spec
    instead, and stop with a one-line reply that says so,
    when the work:
    - needs more than one PR, or more tasks than one set holds
-     (`CHUNK_MAX`, the AGENTS.md setting, default 8),
+     ([`CHUNK_MAX`](../rules.md#settings)),
    - needs a design choice the ask doesn't settle, or
    - adds, changes or removes a public surface: a one-way door needs a
      person's approval in a spec.
@@ -72,8 +72,8 @@ Door: two-way
 
    Start with one to three sentences on the problem. Write
    `Depends on: #N, #M` when the work needs other open issues first, or
-   `Depends on: none`. Each acceptance line is one check a reviewer can
-   run against the PR. The marker is the one spec-to-issues writes, with
+   `Depends on: none`. Each acceptance line is one check a lens can run
+   against the PR. The marker is the one spec-to-issues writes, with
    `spec:none` for an issue that no spec holds. Add a Mermaid diagram
    only when the ask has an order or flow of three or more steps that
    prose makes hard to follow.

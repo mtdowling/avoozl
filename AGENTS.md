@@ -20,16 +20,23 @@ when it meets the bar in
 [`skill/rules.md`](skill/rules.md#no-issue-fixes); every spec task keeps
 its issue.
 
+The name `minimal` in `<!-- minimal-agent -->`, the `Minimal` workflow
+and `minimal.yml` is a legacy name from the rewrite that cut Avoozl down
+to skills; markers and workflow names are one-way doors, so it stays.
+
 A claim stays until its holder releases it. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 
-The `Test Avoozl` workflow runs three checks on Linux, macOS and Windows.
+The `Test Avoozl` workflow runs four checks on Linux, macOS and Windows.
 Before you push, run the exact Bash commands in these steps of the `test` job
 in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 
 - **Check whitespace in the change** runs `git diff --check` against the base.
   When running this step locally, set `BASE_REF` to the PR's base branch name
   (for example, `main`).
+- **Check the two Minimal workflow copies match** checks that
+  `skill/repo-setup/minimal.yml` and `.github/workflows/minimal.yml` are
+  identical.
 - **Check each skill's front matter** checks that every `skill/*/SKILL.md`
   starts with front matter naming `name` and `description`.
 - **Check each skill's harness manifest** checks that every skill folder has an
