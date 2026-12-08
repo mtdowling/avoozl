@@ -54,6 +54,11 @@ with the same default and seed rules:
   skipped leaves are left out.
 - `off`: `split`.
 
+A spec with a `Writes spec:` leaf, as
+[Child specs](#child-specs) says, is always `split`, whatever `SPEC_PR`
+says. A one-PR spec's claim isn't held by blockers inside the spec, so
+one PR would build a waiting leaf before its child spec had issues.
+
 Write the result as the graph JSON's top-level `"prs"`, `one` or
 `split`, after `format`. In a one-PR spec every issue body has the marker
 `<!-- spec-pr:one -->`, and each task keeps its own issue.
@@ -68,7 +73,8 @@ A list form spec is a Markdown file under `specs/` whose `## Tasks`
 section is a list of checkbox items that each start with a backtick slug.
 It may also have front matter and `## Requirements` and `## Design`
 sections. See the [list form example](examples/list.md), in which
-`page-check` waits on both `page-route` and `page-feed`.
+`page-check` waits on both `page-route` and `page-feed`, and
+`archive-check` waits on every task of the spec `archive-spec` writes.
 
 ```markdown
 ## Tasks
@@ -103,6 +109,9 @@ sections. See the [list form example](examples/list.md), in which
 - A `- Door: one-way: <why>` bullet marks the leaf one-way, as
   [doors.md](../doors.md) says. It is not an acceptance line. A leaf
   without it is two-way.
+- A ``- Writes spec: `PATH` `` bullet and each
+  ``- Depends on spec: `NAME` `` bullet link the leaf to another spec, as
+  [Child specs](#child-specs) says. They are not acceptance lines.
 - The tags `(**PARALLEL**)`, `(**MANUAL**)` and `(**CI-SPEED**)` sit at
   the end of a title, in any order, each at most once. Leave them out of
   the title text. `CI-SPEED` changes nothing.
@@ -148,10 +157,56 @@ Refuse the spec, as [Check the graph](#check-the-graph) says, when it has:
 - a checkbox item with no backtick slug,
 - a duplicate slug,
 - a box other than ` `, `x` or `X`,
-- a `Depends on:` bullet,
+- a `Depends on:` bullet, other than a `Depends on spec:` bullet,
 - `(**PARALLEL**)` on a leaf,
-- `(**MANUAL**)` or `(**CI-SPEED**)` on a group, or
-- two slugs with the same Mermaid node name.
+- `(**MANUAL**)` or `(**CI-SPEED**)` on a group,
+- two slugs, or a slug and a spec node, with the same Mermaid node name,
+  or
+- a case refused under [Child specs](#child-specs).
+
+## Child specs
+
+A leaf may write another spec, and a later leaf may wait for every task
+of a spec to land:
+
+```markdown
+- [ ] `segment-design` Write the segment design spec
+  - Writes spec: `specs/todo/rewrite/segment.md`
+  - The spec has `## Requirements`, `## Design` and `## Tasks`.
+- [ ] `segment-check` Check the landed segment
+  - Depends on spec: `segment`
+  - `docs/validation/segment.md` records each check and its result.
+```
+
+- ``- Writes spec: `PATH` `` names one file under `specs/todo/` that the
+  leaf's PR adds as a list form spec. A leaf has at most one. The file's
+  name without `.md` is the child spec's name.
+- ``- Depends on spec: `NAME` `` names a spec under `specs/`, or the
+  child of a leaf in the same spec. A leaf may have several, kept in
+  file order.
+
+Refuse the spec, as [Check the graph](#check-the-graph) says, when it
+has:
+
+- a `Writes spec:` path outside `specs/todo/`, or one whose path or name
+  another leaf already uses, or whose name a spec under `specs/` already
+  uses at a path other than the bullet's own path and its place under
+  `specs/done/`, since the child itself exists once its leaf lands,
+- a `Depends on spec:` name that is no spec under `specs/` and no leaf's
+  child,
+- a waiting leaf that doesn't depend on its child's writing leaf,
+  directly or through other leaves, when the named spec is the child of
+  a leaf in the same spec,
+- a spec that depends on itself, directly or through the specs it names:
+  follow each `Depends on spec:` name to that spec's file and read its
+  `Depends on spec:` bullets, and a spec you reach again is a loop, or
+- a `PRs: one` line in a spec that has a `Writes spec:` leaf.
+
+A spec's last tasks are its issues that no other issue of the spec
+depends on. A spec link is a blocked-by link from each last task of a
+named spec to an issue whose `needs-spec` marker names that spec. Spec
+links are not in the graph JSON: the create and re-sync steps make them
+from the issue markers.
 
 ## Project a merged spec
 
@@ -290,7 +345,12 @@ stop.
    lists issue IDs.
 3. Draw the Mermaid diagram from the JSON, never from the spec: one node
    per issue, named by its slug's node name, and one arrow from each
-   `depends_on` ID to the issue that waits on it.
+   `depends_on` ID to the issue that waits on it. Draw each spec that a
+   `writes_spec` or `depends_on_specs` names as one node,
+   `spec_NAME[["spec NAME"]]`, with `NAME` the spec's name and the node
+   name following the leaf rule on `spec_NAME`. Draw one arrow from the
+   issue that writes it to the node, and one from the node to each issue
+   that waits on it.
 4. Post both as ONE comment with
    `gh pr comment PR --repo REPO --body-file graph.md`. When a graph
    comment from an earlier push exists, post a new one: the newest
@@ -365,8 +425,21 @@ graph TD
 ````
 
 Keys come in this order, and a key an entry doesn't have is left out:
-`id`, `title`, `depends_on`, `door`, `door_reason`, `manual`, `old_pr`,
-`group`, `acceptance`, `labels`. At the top: `spec`, `path`, `format`,
+`id`, `title`, `depends_on`, `writes_spec`, `depends_on_specs`, `door`,
+`door_reason`, `manual`, `old_pr`, `group`, `acceptance`, `labels`.
+`writes_spec` is the `Writes spec:` path, and `depends_on_specs` lists
+the `Depends on spec:` names in file order. The
+[Child specs](#child-specs) snippet draws this way:
+
+```mermaid
+graph TD
+  segment_design["segment-design Write the segment design spec"]
+  segment_check["segment-check Check the landed segment"]
+  spec_segment[["spec segment"]]
+  segment_design --> segment_check
+  segment_design --> spec_segment
+  spec_segment --> segment_check
+``` At the top: `spec`, `path`, `format`,
 `prs`, `blobs`, `skipped`, `issues`. Labels come in this order: `LABEL`,
 `spec:SPEC`, `one-way-door`, `needs-human`.
 
@@ -459,7 +532,25 @@ Door: one-way: Readers link to `/releases`.
    `Door:` line and the marker `<!-- old-pr: N -->` after the `order:`
    marker. An entry with `"group": "SLUG"` adds the marker
    `<!-- group:SLUG -->` after the `order:` marker and any `old-pr`
-   marker. In a spec whose `"prs"` is `one`, every body ends its markers
+   marker. An entry with `"writes_spec"` adds the line
+   ``Writes spec: `PATH` `` and an entry with `"depends_on_specs"` adds
+   one ``Depends on spec: `NAME` `` line per name, in that order, under
+   the `Depends on:` line and before the `Door:` line. Each adds its
+   marker, `<!-- writes-spec: PATH -->` or `<!-- needs-spec: NAME -->`,
+   after the `order:`, `old-pr` and `group` markers:
+
+```markdown
+Depends on: #101
+Writes spec: `specs/todo/rewrite/segment.md`
+Depends on spec: `segment`
+Door: two-way
+
+<!-- order:3 -->
+<!-- writes-spec: specs/todo/rewrite/segment.md -->
+<!-- needs-spec: segment -->
+```
+
+   In a spec whose `"prs"` is `one`, every body ends its markers
    with `<!-- spec-pr:one -->`.
 
 5. Add one blocked-by link per dependency, once both issues exist.
@@ -469,10 +560,25 @@ Door: one-way: Readers link to `/releases`.
 gh api -X POST repos/REPO/issues/102/dependencies/blocked_by -F issue_id=3812345678
 ```
 
+   Then add the [spec links](#child-specs), for both orders of creation.
+   Read the open issues with `LABEL` once, with their bodies and
+   blockers:
+
+   - Link each new issue with a `needs-spec: NAME` marker to the last
+     tasks of spec `NAME`, read from its issues' `spec:` markers and
+     blockers, when it has issues.
+   - Link each open issue whose `needs-spec` marker names `SPEC` to this
+     spec's new last tasks.
+
+   A spec whose issues all closed adds no link, since the waiting issue
+   is already free.
+
 6. Check the result in one query: each issue in the JSON has exactly one
-   issue with that title, those labels and those blockers. Comment on the
-   merged PR with the issue numbers in creation order, starting the
-   comment with `<!-- minimal-agent -->`.
+   issue with that title, those labels and those blockers, its
+   `depends_on` issues plus its spec links. Check each open issue that
+   waits on `SPEC` for its spec links too. Comment on the merged PR with
+   the issue numbers in creation order, starting the comment with
+   `<!-- minimal-agent -->`.
 
 Wait about a second between writes. GitHub limits how fast one login may
 create content.
@@ -486,13 +592,21 @@ issues when they all carry one loop label. Use the runner's `LABEL` only
 for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above.
-- For each open issue whose title, acceptance, door or labels changed,
+- For each open issue whose title, acceptance, door, labels,
+  `writes_spec` or `depends_on_specs` changed,
   write its new body from the JSON as in step 4 and edit it in one call:
   `gh issue edit N --repo REPO --title 'TITLE' --body-file body.md`, plus
   `--add-label` and `--remove-label` for changed labels.
 - Add each blocked-by link the new graph has and the issue lacks. Delete
   each one it no longer has with
   `gh api -X DELETE repos/REPO/issues/N/dependencies/blocked_by/BLOCKER_ID`.
+  A spec link is never a link the new graph lacks: leave it to the next
+  step.
+- Add each missing [spec link](#child-specs), for both orders, as step 5
+  of [Create the issues](#create-the-issues-after-the-merge) says. Delete
+  a spec link only when its blocker is no longer a last task of its
+  spec, or when the waiting issue no longer names that spec. Delete no
+  other spec link.
 - Close the open issue of each removed task as not planned:
   `gh issue close N --repo REPO --reason "not planned" --comment "Removed from the spec in #PR."`
   Start the comment with `<!-- minimal-agent -->`.
