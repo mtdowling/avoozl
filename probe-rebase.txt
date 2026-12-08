@@ -1,2 +1,2 @@
 line one
-line two
+line two changed by base
