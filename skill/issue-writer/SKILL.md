@@ -36,7 +36,7 @@ and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
    instead, and stop with a one-line reply that says so,
    when the work:
    - needs more than one PR, or more tasks than one set holds
-     (`CHUNK_MAX`, the AGENTS.md setting, default 8),
+     ([`CHUNK_MAX`](../rules.md#settings)),
    - needs a design choice the ask doesn't settle, or
    - adds, changes or removes a public surface: a one-way door needs a
      person's approval in a spec.

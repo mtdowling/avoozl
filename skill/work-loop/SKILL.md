@@ -36,16 +36,8 @@ limits the turn's issues to that spec's: the ones whose title starts with
 `[release-notes]`, which are the sub-issues of its
 [parent issue](../spec-to-issues/SKILL.md#parent-issue).
 
-Read four more from the `## Avoozl settings` section of AGENTS.md on
-`BASE`. A missing key or section takes the default, and a value from the
-session's seed wins over the file:
-
-- `STALE_HOURS`: hours without a push or a plan tick after which a claim
-  is stale. Default 6.
-- `CHUNK_MAX`: the most issues one [set](#sets) holds. Default 8.
-- `SMALL_PR_LINES`: the small-PR floor of a [set](#sets). Default 100.
-- `BOARD`: the `OWNER/NUMBER` of the [board](board.md) whose cards the
-  loop moves. Default `off`. The loop reads `off` and `new` as no board.
+Read `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `BOARD` from the
+[settings](../rules.md#settings) on `BASE`:
 
 ```sh
 git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|BOARD)`:'
@@ -74,9 +66,9 @@ gh api repos/REPO/rules/branches/BASE
 Follow the repository's AGENTS.md for commits, checks and pushes. Commit as
 the repository's normal Git identity with a short imperative message and no
 attribution. Name the remote and branch in every push. Never force push,
-and never rebase a pushed branch. Follow [rules.md](../rules.md): what
-counts as blocked, the one comment before you stop, sorting follow-ups and
-splitting a big issue.
+and never rebase a pushed branch. Follow [rules.md](../rules.md): the
+settings, the markers, what counts as blocked, the one comment before you
+stop, sorting follow-ups and splitting a big issue.
 
 ## Rare paths
 
@@ -96,27 +88,9 @@ trigger holds:
 
 ## Markers
 
-Every comment, review and PR body this loop or a lens writes contains
-`<!-- minimal-agent -->`. A comment on a task ISSUE without that marker is
-a person steering the task. Comments on PRs never steer.
-
-| Marker | Where | Meaning |
-|---|---|---|
-| `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
-| `<!-- order:N -->` | issue body | its place in the spec's file order |
-| `<!-- spec-parent:NAME -->` | issue body | the parent issue of spec `NAME`, whose sub-issues are its tasks |
-| `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
-| `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works, as [Destinations](destinations.md) says |
-| `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in the destination `OWNER/NAME` |
-| `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
-| `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
-| `<!-- steer-ack: ID -->` | issue comment | steering comment ID handled |
-| `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
-| `<!-- split-of: N part:K -->` | issue body | part `K` of a loose issue `N` too big for one PR |
-| `<!-- old-pr: N -->` | issue body | an old PR `N` works the task; no session claims it while `N` is open |
-| `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the child spec `PATH`, as [Child specs](child-specs.md) says |
-| `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
-| `<!-- no-issue-fix -->` | PR body | a [no-issue fix](no-issue-fixes.md) PR, claimed by its `fix/<slug>` branch |
+Write and read every marker as the
+[marker table](../rules.md#markers) says: every comment, review and body
+this loop writes is a marked one.
 
 The task's PR is the open PR whose body has `task-issue: N`, whatever its
 branch: `task/N`, a `task/N-K` branch from a conflict on a rebase base,
@@ -304,8 +278,10 @@ lease=$(gh api repos/REPO/git/commits -f message="Claim #N for SESSION" \
   -f tree=$tree -f "parents[]=$base" --jq .sha)
 ```
 
-2. Create the ref. A 422 answer means another session created
-   `task/<n>` first. Don't retry the same issue and don't push to its
+2. Create the ref. A 422 answer means another session created that ref
+   first. This holds for every create-only ref in this skill: `task/<n>`,
+   a set or one-PR spec member's `task/<m>`, a `fix/<slug>` and a
+   `task/red-SHA7`. Don't retry the same issue and don't push to its
    branch. Log `{"event":"claim","issue":N,"result":"422"}`, drop the
    issue from this turn's list and pick again.
 
@@ -416,14 +392,13 @@ Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
 
 ## Lenses
 
-Run each lens the PR needs as a subagent inside this session, with a
-fresh context that gets only the [lens-review](../lens-review/SKILL.md)
-skill, the lens's brief, the PR's diff, its issue and the spec. Pass
-`REPO`, the PR number and the lens name:
-`design` when the PR changes a spec, a `.md` file under `specs/`, `code`
-for any other file, and `doors` for every PR. Start all the lenses for one push
-at once, as parallel subagents, and wait for every verdict before you
-sleep. Start each one with a fresh context:
+Run each lens the PR needs, as the
+[lens-review](../lens-review/SKILL.md#which-lenses-a-pr-needs) skill
+lists them, as a subagent inside this session, with a fresh context that
+gets only the lens-review skill, the lens's brief, the PR's diff, its
+issue and the spec. Pass `REPO`, the PR number and the lens name. Start
+all the lenses for one push at once, as parallel subagents, and wait for
+every verdict before you sleep. Start each one with a fresh context:
 
 - **Claude Code:** the `Agent` tool with any agent type but `fork`, since
   a fork copies the session's history.
@@ -456,10 +431,8 @@ Auto-merge may be on before the lenses run: the ruleset requires every
 Never review your own work. Don't add lens checks to your own prompt as
 a self-check: the author would grade its own work.
 
-Post every comment, review and PR body through `gh` subcommands such as
-`gh pr comment`, `gh issue comment`, `gh pr review` and `gh pr create`
-with `--body` or `--body-file`. Some harness safety policies refuse
-`gh api ... -F body=@FILE`.
+Post every comment, review and PR body as
+[rules.md](../rules.md#post-with-gh-subcommands) says.
 
 Each lens posts a COMMENT review and the required `lens/<name>` status
 on the head it reviewed, linked to the review. A new push needs new lens
@@ -585,7 +558,7 @@ lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
 gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 ```
 
-  A 422 answer means another session holds it: leave it out. Log
+  On a 422, leave it out, as [Claim](#claim) says. Log
   `{"event":"set","pr":PR,"issue":M,"result":"ok"}` or `"result":"422"`.
 - **Body.** Add a `Closes #M` line, a plan entry and a
   `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
@@ -644,8 +617,8 @@ task keeps its own issue.
 - **Claim the spec.** After you claim your pick, claim every other open
   issue whose `spec:PATH` marker names the same spec, blocked or not, by
   creating its `task/M` ref at your pick's lease commit, as a set takes a
-  member in. A 422 on any of them means another session holds part of
-  the spec. Then release the claim: delete every ref you made, your
+  member in. A 422 on any of them, as [Claim](#claim) says, means another
+  session holds part of the spec. Then release the claim: delete every ref you made, your
   pick's included, close your draft PR with a marked comment, and pick
   again. The draft PR opens first, with your pick's body alone, since
   the members' refs point at its first commit. Add the members to the
@@ -771,6 +744,7 @@ work. Before any other work:
 2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
 3. Otherwise claim the fix with a create-only ref
    `task/red-SHA7`, as in [Claim](#claim), and open a PR with that title.
+   A 422 means another session took it, as Claim says.
    Fix the failure, push, request the lenses as [Lenses](#lenses) says
    and turn on auto-merge.
 4. Log `{"event":"green-base","sha":"..."}` when you first see `BASE`

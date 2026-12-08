@@ -20,9 +20,7 @@ has an open PR that:
 - has no PR stacked on it yet: `repos/REPO/stacks?pull_request=LOWER`
   returns no stack (see [Native stacks](#native-stacks)).
 
-Never stack on a PR that is stacked, red, lens-failing, a draft,
-labeled `needs-human` or writing a child spec. A task with two or more
-open blockers waits for them to close.
+A task with two or more open blockers waits for them to close.
 
 ## Shallow stacks
 

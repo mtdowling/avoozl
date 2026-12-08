@@ -13,7 +13,6 @@ until the child's issues exist.
 - **No close on merge.** No PR body has a `Closes #N` line for a writing
   task, alone or as a set member, and the `Minimal` workflow's close job
   skips it. The [Merged](SKILL.md#drive-a-pr) step leaves it open for Tidy.
-- **No stack.** No task stacks on a PR that works a writing task.
 - **Build.** Write `PATH` as a list form spec. Before you request the
   lenses on a head, post the child's graph comment and the `spec/graph`
   status on the PR, as the spec-to-issues skill's

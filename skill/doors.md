@@ -68,40 +68,15 @@ issue gets the `one-way-door` label and a `Door:` line in its body.
 
 ## At spec review
 
-The design lens checks that:
-
-- Every task that adds, changes or removes a public surface has a
-  `Door: one-way` bullet, and no two-way task does.
-- For each one-way door, the spec answers "could this stay internal, or
-  be smaller?" Flag a door with no stated consumer, one that duplicates an
-  existing surface, and options nobody asked for.
+The design lens checks each task's door, as
+[briefs/design.md](lens-review/briefs/design.md) says.
 
 ## While building
 
-The work loop reads the issue's `one-way-door` label and `Door:` line
-before it writes code.
-
-- Build only the public surface the issue names.
-- When the work needs a public surface the issue doesn't name, stop. Post
-  a marked comment on the issue that proposes the surface, its smallest
-  shape and why the task needs it. Add `needs-human` and push nothing for
-  it. A person revises the spec or answers the comment.
+The work loop builds only the public surface the issue names, as its
+[Work the task](work-loop/SKILL.md#work-the-task) step 3 says.
 
 ## At PR review
 
-The doors lens runs on every PR. It reads the diff against `BASE` and
-lists the net change in public surface: each surface added, removed or
-widened, with its file and line. It passes when every one-way door in the
-diff is named by any of the task issues the PR's body names. A PR with
-no task issue names its doors in a `## Doors` section of its body. A PR
-with only two-way changes says `All two-way.` in one line.
-
-It fails, and adds `needs-human` to the PR and its issue, on:
-
-- A public surface none of the PR's task issues names.
-- A new export with no consumer outside its module.
-- A parameter, option or field beyond what the issue asks for.
-- A public type that exposes an internal type.
-
-A spec PR changes no public surface itself. Its doors lens checks only
-that the PR adds no file outside the spec.
+The doors lens checks the PR's net change in public surface, as
+[briefs/doors.md](lens-review/briefs/doors.md) says.

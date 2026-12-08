@@ -22,13 +22,9 @@ under `specs/`. Fail on each of these:
   edit the same file, so their PRs would conflict. Name the file.
 - A task too large for one reviewable PR, or an acceptance line no test,
   command or reading of the tree can check.
-- A child spec bullet the skill's
-  [Child specs](../../spec-to-issues/SKILL.md#child-specs) rules refuse:
-  a `Writes spec:` path outside `specs/todo/` or one already used, a
-  `Depends on spec:` name that is no spec and no leaf's child, a waiting
-  leaf that doesn't depend on its child's writing leaf, a spec that
-  depends on itself through the specs it names, and a `PRs: one` line in
-  a spec with a `Writes spec:` leaf.
+- A spec the skill's
+  [Check the graph](../../spec-to-issues/SKILL.md#check-the-graph) step
+  refuses. Name each refusal with its file and line.
 - On a task PR whose task issue has a `<!-- writes-spec: PATH -->`
   marker: an acceptance line of that issue the spec at `PATH` doesn't
   meet. Check each line, as the code lens does for a code task.
@@ -72,10 +68,6 @@ graph, and still check every other rule.
 A design choice you would make differently is never a finding. Say it
 under **Minor**.
 
-When the PR has earlier lens reviews, fail the head only on an earlier
-finding still present, a real finding in text changed since the newest
-reviewed head, a rule still unmet, or a regression: a rule the spec
-meets at `origin/BASE` and fails at `HEAD`, such as a requirement no
-task covers any more, shown with the same evidence as any finding. A
-regression fails the head on any round. List any other new finding
-under **Minor**.
+A regression here is a rule the spec meets at `origin/BASE` and fails at
+`HEAD`, such as a requirement no task covers any more. Earlier reviews
+limit the findings as the skill's step 3 says.
