@@ -451,6 +451,7 @@ the default, and a value in a session's seed wins over the file.
 - `LENS_CHECKS`: run
 - `SMALL_PR_LINES`: 100
 - `SPEC_PR`: auto
+- `BOARD`: off
 ```
 
 | Key | Default | Meaning |
@@ -460,5 +461,6 @@ the default, and a value in a session's seed wins over the file.
 | `LENS_CHECKS` | `run` | `run` makes a lens run the checks AGENTS.md names. `ci` makes it read the head's CI results instead. |
 | `SMALL_PR_LINES` | `100` | The small-PR floor: a PR under this many changed lines takes in another ready sibling before it is marked ready. |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. |
+| `BOARD` | `off` | `off` shows no project board. `new` makes repo-setup create a board and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names a board whose lanes GitHub's built-in project workflows and the work loop keep current, as [the board](skill/repo-setup/SKILL.md#the-board) says. |
 
 The repo-setup skill adds the section when it is missing.
