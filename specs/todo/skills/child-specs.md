@@ -120,8 +120,9 @@ the writing task's issue closes. The work loop closes that issue only
 after the child's issues exist, so the waiting issue can never become
 ready in between.
 
-- **No close on merge.** The writing task's PR body has no `Closes #N`
-  line for its issue, and the `Minimal` workflow's close job skips an
+- **No close on merge.** No PR body has a `Closes #N` line for an issue
+  with a `writes-spec` marker, whether the PR holds it alone or as a set
+  member, and the `Minimal` workflow's close job skips an
   issue whose body has a `writes-spec` marker, in
   `.github/workflows/minimal.yml` and in the copy under
   `skill/repo-setup/`. The work loop's Merged step leaves that issue
@@ -164,7 +165,7 @@ as the code lens does for a code task.
 - [ ] `child-uses` Use child specs in the loop, lens and docs (**PARALLEL**)
   - [ ] `child-loop` Write, merge and project child specs in the loop (R5) (R6)
     - `skill/work-loop/SKILL.md` lists the `writes-spec` and `needs-spec` markers in its markers table.
-    - Its claim step writes no `Closes #N` line for an issue with a `writes-spec` marker, and its Merged step leaves that issue open for Tidy.
+    - Its claim and set body steps write no `Closes #N` line for an issue with a `writes-spec` marker, and its Merged step leaves that issue open for Tidy.
     - Its ready rule lets no task stack on the PR of an issue with a `writes-spec` marker.
     - The close job in `.github/workflows/minimal.yml` and in `skill/repo-setup/minimal.yml` skips an issue whose body has a `writes-spec` marker.
     - Its build step posts the graph and `spec/graph` status for a `writes-spec` task before it requests the lenses.
