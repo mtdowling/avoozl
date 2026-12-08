@@ -125,9 +125,10 @@ Resume, stale claims and takeover all use it.
    3. Log each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, a task's PR or a [no-issue fix](no-issue-fixes.md) PR,
-   resume it, as [Resume](#resume) says. A claim whose `session` is yours and
-   whose `pr` is `null` is yours too: resume it the same way. Hold the claims of
-   at most one PR in all, fix PRs included.
+   resume it, as [Resume](#resume) says. A claim whose `session` is yours,
+   whose `pr` is `null` and whose `issue` is in `issues` is yours too: resume
+   it the same way. Hold the claims of at most one PR in all, fix PRs
+   included.
 5. **Pick and claim.** Otherwise, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
    pick one, check its spec and claim it, as below. Take in its siblings, as
@@ -308,6 +309,7 @@ sh SCRIPTS/claim REPO BASE N SESSION
    - `taken`: another session holds `task/N`. Don't retry the same issue
      and don't push to its branch. Log `claim` with `"result":"422"`,
      drop the issue from this turn's list and pick again.
+   - `closed`: the issue closed since the state query. Pick again.
    - `resumed URL` or `takeover URL`: `task/N` existed with no PR, as
      [Stale claims](#stale-claims) says, and the new PR is now yours.
      A takeover also follows

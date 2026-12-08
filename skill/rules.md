@@ -360,5 +360,7 @@ set. When an issue won't fit:
   3. Add a blocked-by link from `N` to each part, and from each part to
      the part before it when they must run in order.
   4. Close your draft PR for `N` with one marked comment that names the
-     parts, so your claim no longer holds you. The parent waits on its
-     parts and closes when the last one lands.
+     parts, then release the claim with
+     `gh api -X DELETE repos/REPO/git/refs/heads/task/N`, so no session
+     resumes a claim with no PR for it. The parent waits on its parts
+     through their blocked-by links and closes when the last one lands.

@@ -4,7 +4,8 @@
 # commit, then open its draft PR. When task/N exists with no PR, open the
 # PR from it when the branch holds only SESSION's lease or its head is older
 # than STALE_HOURS. Prints one line: "claimed URL", "resumed URL",
-# "takeover URL" or "taken". Never deletes or force pushes a branch.
+# "takeover URL", "taken" or "closed". Never deletes or force pushes a
+# branch.
 set -eu
 usage() { echo 'usage: claim REPO BASE N SESSION'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
@@ -13,6 +14,11 @@ repo=$1 base=$2 n=$3 session=$4
 case $n in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
 case $session in '' | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
+if [ "$(gh issue view "$n" --repo "$repo" --json state --jq .state)" != OPEN ]
+then
+  echo closed
+  exit 0
+fi
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
@@ -34,7 +40,8 @@ lease=$(gh api "repos/$repo/git/commits" -f message="Claim #$n for $session" \
   -f tree="$tree" -f "parents[]=$sha" --jq .sha)
 if out=$(gh api "repos/$repo/git/refs" -f ref="refs/heads/task/$n" \
   -f sha="$lease" --jq .ref 2>&1); then
-  echo "claimed $(open_pr)"
+  url=$(open_pr)
+  echo "claimed $url"
   exit 0
 fi
 case $out in *'HTTP 422'*) ;; *) echo "$out" >&2; exit 1 ;; esac
