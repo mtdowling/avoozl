@@ -36,8 +36,9 @@ Set these before the first turn:
 Follow the repository's AGENTS.md for commits, checks and pushes. Commit as
 the repository's normal Git identity with a short imperative message and no
 attribution. Name the remote and branch in every push. Never force push,
-and never rebase a pushed branch. Follow [rules.md](../rules.md): what counts as blocked, the one
-comment before you stop, sorting follow-ups and splitting a big issue.
+and never rebase a pushed branch. Follow [rules.md](../rules.md): what
+counts as blocked, the one comment before you stop, sorting follow-ups and
+splitting a big issue.
 
 ## Markers
 
