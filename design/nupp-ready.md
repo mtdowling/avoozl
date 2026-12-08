@@ -639,7 +639,7 @@ once made, so none can change later.
 
 ### T23 Land a one-PR spec in the loop (R19)
 
-Depends on: T19, T22
+Depends on: T19, T22, T24
 
 - `skill/work-loop/SKILL.md` has a `## One PR per spec` section: the
   whole-spec claim with its 422 release, blockers inside the spec that
