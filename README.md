@@ -283,15 +283,15 @@ under `specs/done/` makes no issues and no graph.
 
 ### List form
 
-The file's `## Tasks` section is a list of nested checkbox items, each
-starting with a backtick slug. The slug is the task ID, which never
-changes, so a re-sync can match issues to tasks. Each leaf item becomes
-one issue titled `[name] Title`, with the spec's name, and its plain
-bullets are its acceptance. The spec's task issues are the sub-issues of
-one parent issue, `Spec name`, so no label names the spec. The file may
-also have front matter and `## Requirements` and `## Design` sections. A
-leaf title may cite requirements, such as `(R2)`, and the review checks
-that every requirement has a task.
+The file's `## Tasks` section is a list of nested checkbox items, each starting
+with a backtick slug. The slug is the task ID, which never changes, so a re-sync
+can match issues to tasks. Each leaf item becomes one issue titled
+`[name] Title`, with the spec's name, and its plain bullets are its acceptance.
+A ticked leaf, or a leaf under a ticked group, makes no issue, since its work
+already landed. The spec's task issues are the sub-issues of one parent issue,
+`Spec name`, so no label names the spec. The file may also have front matter and
+`## Requirements` and `## Design` sections. A leaf title may cite requirements,
+such as `(R2)`, and the review checks that every requirement has a task.
 
 ```markdown
 ## Tasks
@@ -310,18 +310,6 @@ the children of a group that ends in `(**PARALLEL**)` run at once. A
 `(**MANUAL**)` leaf becomes an issue with the `hold` label, which a
 person does and closes. See the
 [list form example](skill/spec-to-issues/examples/list.md).
-
-### Projection
-
-A spec that merged before it had a graph gets one through a projection
-PR, which adds `projected: true` to the spec's front matter and may
-revise the tasks to fix what the review finds. Its graph then skips
-each task whose box is ticked or whose old PR on an `avoozl/SPEC/ID`
-branch merged. A task whose old PR is still open gets an issue with an
-`old-pr` marker: the work loop doesn't claim it, closes it when that PR
-merges and frees it when the PR closes unmerged.
-The spec-to-issues skill's
-[projection.md](skill/spec-to-issues/projection.md) has the full rules.
 
 ### Child specs
 

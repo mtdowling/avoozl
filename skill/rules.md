@@ -54,7 +54,6 @@ that marker is a person steering the task. Comments on PRs never steer.
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
 | `<!-- group:SLUG -->` | issue body | the group the task belongs to, its parent item's slug |
 | `<!-- spec-pr:one -->` | issue body | the task's spec lands as one PR |
-| `<!-- old-pr: N -->` | issue body | an old PR `N` works the task; no session claims it while `N` is open |
 | `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in the destination `OWNER/NAME` |
 | `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the child spec `PATH` |
 | `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
@@ -69,8 +68,10 @@ that marker is a person steering the task. Comments on PRs never steer.
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
 
 A stacked PR's body also has a plain `Stacked on #N` line, which names its
-lower PR. Older issues may still carry `<!-- order:N -->` or
-`<!-- spec-parent:NAME -->` markers. No skill reads them: leave them.
+lower PR. Older issues may still carry `<!-- order:N -->`,
+`<!-- spec-parent:NAME -->` or `<!-- old-pr: N -->` markers, and older
+specs a `projected: true` front matter key. No skill reads them: leave
+them.
 
 ## Post with gh subcommands
 
