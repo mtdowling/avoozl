@@ -97,8 +97,8 @@ Resume, stale claims and takeover all use it.
 
 ## Each turn
 
-1. **Read.** Run the state query below, once. Count every `gh` call you
-   make this turn.
+1. **Read.** Run the state query below, once, with every page it needs.
+   Count every `gh` call you make this turn.
 2. **Fix a red base first.** When a required context fails on the newest
    commit of `BASE`, follow [Red base](#red-base) before anything else.
    Other failing checks don't stop work.
@@ -335,7 +335,9 @@ Closes #N
    needs, such as a long CI run. Tick a step in the same turn as the push
    that meets it, with `gh pr edit PR --repo REPO --body-file pr.md`.
    Tick a step about checks when they pass on the head, and tick the task
-   when every step under it is ticked. Steps are nested, so edit the body
+   when every step under it is ticked. A step that only the merge made
+   true, such as checks that passed while auto-merge landed the PR, needs
+   no tick after the merge. Steps are nested, so edit the body
    as text, not with a pattern that matches only top-level boxes.
    [Resume](#resume) reads the plan.
 
@@ -353,7 +355,8 @@ never forces separate PRs.
   level. Issues with `spec:none` form no group.
 - **Take in.** After you claim your pick, take in each other ready issue
   whose `spec:PATH` marker names the same spec and whose group is the
-  same, in pick order, while the set holds at most `CHUNK_MAX` issues.
+  same, while the set holds at most `CHUNK_MAX` issues. Take them in the
+  order the `deterministic` sort in [Pick](#pick) gives, in either `MODE`.
   A one-PR spec takes the whole spec
   instead, as [One PR per spec](#one-pr-per-spec) says. Take one in by
   creating its ref at your pick's lease commit, the PR's first commit,
@@ -425,7 +428,9 @@ task keeps its own issue.
   member in. A 422 on any of them means another session holds part of
   the spec. Then release the claim: delete every ref you made, your
   pick's included, close your draft PR with a marked comment, and pick
-  again.
+  again. The draft PR opens first, with your pick's body alone, since
+  the members' refs point at its first commit. Add the members to the
+  body once every ref exists.
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
@@ -604,7 +609,9 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
    of this PR.
 5. Commit and push to the PR's head branch:
-   `git push origin HEAD:HEAD_BRANCH`. Push or tick the plan
+   `git push origin HEAD:HEAD_BRANCH`. Run each `git push` as its own
+   command, since some harness safety policies refuse a push chained
+   with other commands. Push or tick the plan
    at least every `STALE_HOURS / 2` hours while working, so the claim
    stays fresh.
 6. Apply the [small-PR floor](#sets). Then mark the PR ready and turn
@@ -645,6 +652,9 @@ sleep. Start each one with a fresh context:
 - **A separate session:** when the harness has no subagents or refuses
   them, run each lens as its own non-interactive session with only that
   context: `claude -p`, `codex exec` or `kiro-cli chat --no-interactive`.
+  Give that session the permission to run `gh` and `git` with no
+  prompt, through the harness's own flag, so it can post its review and
+  status.
 
 Or leave the request for a parent session that runs the lenses for you.
 Log a request before its result, with `"verdict":"requested"`.
@@ -678,6 +688,9 @@ stops the work posts the one comment that
 - **Merged.** The body's `Closes #N` and the `Minimal` workflow close the
   issue. Close it yourself if it is still open. Log
   `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
+  The merge released every claim the PR held: delete each `task/M` ref
+  of a set member or a one-PR spec member, which GitHub leaves behind,
+  with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`.
   Remove your worktree. Then pick again.
 - **The doors lens failed.** It added `needs-human`. Stop working the
   issue until a person answers. Keep the claim. Once a person removes
@@ -688,6 +701,9 @@ stops the work posts the one comment that
   with your marker head on this PR. When the count reaches `ROUNDS`, add
   `needs-human` to the issue, post the stop comment on the PR with the
   open findings, log it, and stop working the issue. Keep the claim.
+- **No checks yet.** CI runs can show a few minutes after a push. A head
+  with no check runs is waiting, not failed: push nothing and look again
+  at your next check.
 - **A check failed.** Read the log. When it failed for a reason outside
   the change, such as a runner that died, rerun it once with
   `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix, push
