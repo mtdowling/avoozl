@@ -37,8 +37,7 @@ session's seed wins over the file:
 
 - `STALE_HOURS`: hours without a push or a plan tick after which a claim
   is stale. Default 6.
-- `CHUNK_MAX`: the most tasks one chunk issue, or one [set](#sets),
-  holds. Default 8.
+- `CHUNK_MAX`: the most issues one [set](#sets) holds. Default 8.
 - `SMALL_PR_LINES`: the small-PR floor of a [set](#sets). Default 100.
 
 ```sh
@@ -203,10 +202,8 @@ An issue is ready when all of these hold:
 For an issue with `<!-- spec-pr:one -->`, only blockers outside its spec
 count, as [One PR per spec](#one-pr-per-spec) says.
 
-Serial tasks that fit go in one chunk PR of up to `CHUNK_MAX` tasks, so
-they don't wait on each other at all. Outside a chunk, one exception lets
-a task start before its blocker lands, one level deep, and never on a
-rebase base. The issue may start stacked when every rule above holds
+One exception lets a task start before its blocker lands, one level
+deep, and never on a rebase base. The issue may start stacked when every rule above holds
 except the blocker one, it has exactly one open blocker, and that blocker
 has an open PR that:
 
@@ -306,7 +303,7 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=$lease
 
 ```sh
 gh pr create --repo REPO --base BASE --head task/N --draft \
-  --title '[T3] Delete the Projects sync' --body-file pr.md
+  --title '[projects-sync] Delete the Projects sync' --body-file pr.md
 ```
 
 ```markdown
@@ -316,20 +313,17 @@ Closes #N
 
 ## Plan
 
-- [ ] `design/minimal-cut.md` `T3` Delete the Projects sync
+- [ ] `specs/todo/skills/minimal-cut.md` `projects-sync` Delete the Projects sync
   - [ ] `src/projects.ts` is gone.
   - [ ] Checks pass.
-- [ ] `design/minimal-cut.md` `T4` Delete the Projects docs
-  - [ ] `docs/projects.md` is gone.
 
 <!-- task-issue: N -->
 <!-- claimed-by: SESSION -->
 <!-- minimal-agent -->
 ```
 
-   The plan lists each task the issue holds, a chunk's tasks in order,
-   then each set member's tasks, by the spec path and task ID from its
-   marker (`spec:none` and the task's name for a loose issue). Under each
+   The plan lists the issue's task, then each set member's task, by the
+   spec path and task ID from its marker (`spec:none` and the task's name for a loose issue). Under each
    task, list its steps: one per acceptance line, plus any step the work
    needs, such as a long CI run. Tick a step in the same turn as the push
    that meets it, with `gh pr edit PR --repo REPO --body-file pr.md`.
@@ -347,14 +341,13 @@ siblings share one CI run and one lens round. A `(**PARALLEL**)` mark, or
 no `Depends on:` path between two tasks, allows side-by-side work. It
 never forces separate PRs.
 
-- **Group.** A design doc's or a Kiro spec's whole task list is one
-  group. A list form issue's group is the slug in its
-  `<!-- group:SLUG -->` marker, and an issue with no such marker belongs
-  to the spec's top level. Issues with `spec:none` form no group.
+- **Group.** An issue's group is the slug in its `<!-- group:SLUG -->`
+  marker, and an issue with no such marker belongs to the spec's top
+  level. Issues with `spec:none` form no group.
 - **Take in.** After you claim your pick, take in each other ready issue
   whose `spec:PATH` marker names the same spec and whose group is the
-  same, in pick order, while the set holds at most `CHUNK_MAX` tasks. A
-  chunk issue counts its tasks. A one-PR spec takes the whole spec
+  same, in pick order, while the set holds at most `CHUNK_MAX` issues.
+  A one-PR spec takes the whole spec
   instead, as [One PR per spec](#one-pr-per-spec) says. Take one in by
   creating its ref at your pick's lease commit, the PR's first commit,
   which a later turn reads again:
@@ -378,9 +371,9 @@ Closes #M
 
 ## Plan
 
-- [ ] `design/minimal-cut.md` `T3` Delete the Projects sync
+- [ ] `specs/todo/skills/minimal-cut.md` `projects-sync` Delete the Projects sync
   - [ ] `src/projects.ts` is gone.
-- [ ] `design/minimal-cut.md` `T5` Delete the Projects badge
+- [ ] `specs/todo/skills/minimal-cut.md` `projects-badge` Delete the Projects badge
   - [ ] `docs/badge.svg` is gone.
 
 <!-- task-issue: N -->
@@ -503,8 +496,8 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    `git -C CHECKOUT fetch origin task/N && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/task/N`.
 2. Read the issue's acceptance list, its `Door:` line, its
    `one-way-door` label and every steering comment. Read the spec file
-   named in the marker for context; `spec:none` names none. Never edit a
-   Kiro `tasks.md` checkbox. When the issue won't fit one PR, split it, as
+   named in the marker for context; `spec:none` names none. When the
+   issue won't fit one PR, split it, as
    [rules.md](../rules.md#split-a-big-issue) says.
 3. Apply [doors.md](../doors.md). Build only the public surface the
    issue names, at its smallest size: no new export, flag or config key
@@ -545,9 +538,8 @@ Run each lens the PR needs as a subagent inside this session, with a
 fresh context that gets only the [lens-review](../lens-review/SKILL.md)
 skill, the lens's brief, the PR's diff, its issue and the spec. Pass
 `REPO`, the PR number and the lens name:
-`design` when the PR changes a `.md` file under `design/` or `specs/`, or
-a file under `.kiro/specs/`, `code` for any other file, and `doors` for
-every PR. Start all the lenses for one push
+`design` when the PR changes a spec, a `.md` file under `specs/`, `code`
+for any other file, and `doors` for every PR. Start all the lenses for one push
 at once, as parallel subagents, and wait for every verdict before you
 sleep. Start each one with a fresh context:
 
