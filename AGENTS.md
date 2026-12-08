@@ -13,7 +13,9 @@ push. Write a proposed spec as a design doc under `design/` or a Kiro spec
 under `.kiro/specs/<name>/`, on a `spec/<name>` branch, and open its PR
 into `main`. Read `.kiro/skills/writing-documentation/SKILL.md`
 before writing docs, specs, prompts or skills. Follow `skill/doors.md`
-before adding or removing anything public.
+before adding or removing anything public. A PR with no task issue has a
+`## Doors` section in its body that names each one-way door it adds, or
+says `All two-way.`
 
 A claim stays until its holder releases it. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
