@@ -3,7 +3,7 @@
 Avoozl turns a reviewed spec into GitHub issues that agent sessions work
 through on their own. GitHub holds every piece of state, and a ruleset
 blocks each merge until CI and fresh reviews pass. There is no Avoozl code:
-four agent skills do the work, under the shared
+five agent skills do the work, under the shared
 [session rules](skill/rules.md).
 
 ```sh
@@ -21,8 +21,8 @@ graph LR
   merge --> closed["Issue closed"]
 ```
 
-1. **Specs become issues.** A spec PR carries a design doc or a Kiro spec,
-   as [Spec formats](#spec-formats) says. The
+1. **Specs become issues.** A spec PR carries a design doc, a Kiro spec
+   or a list form spec, as [Spec formats](#spec-formats) says. The
    [spec-to-issues](skill/spec-to-issues/SKILL.md) skill posts its issue
    graph on the PR, and after the merge creates one issue per task, with
    blocked-by links.
@@ -40,12 +40,15 @@ graph LR
    `main` requires CI on three systems and every `lens/*` status.
 
 A small goal with no spec becomes one issue through the
-[issue-writer](skill/issue-writer/SKILL.md) skill.
+[issue-writer](skill/issue-writer/SKILL.md) skill. The
+[repo-setup](skill/repo-setup/SKILL.md) skill readies a repository for all
+of this once.
 
 ## Skills
 
 A new loop session starts with the work-loop skill. A spec author runs the
-spec-to-issues skill on the spec PR.
+spec-to-issues skill on the spec PR. A repository admin runs the
+repo-setup skill once, before the first spec.
 
 | Skill | Path | Purpose |
 |---|---|---|
@@ -53,6 +56,7 @@ spec-to-issues skill on the spec PR.
 | [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
 | [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR as a design, code or doors lens. |
 | [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
+| [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the labels, workflows, settings and ruleset a repository needs. |
 
 ## Install the skills
 
@@ -72,6 +76,14 @@ interface:
 
 The shared files `skill/doors.md` and `skill/rules.md` sit beside the
 folders, so link the whole `skill/` folder when the harness allows it.
+The repo-setup folder also holds the two workflow files it copies into a
+repository, `minimal.yml` and `lens-gate.yml`, so install that folder
+whole.
+
+Run repo-setup's plan step first. It prints each write it would make and
+marks the one-way ones, and the skill stops for a person's yes before each
+one-way write unless its caller says the owner approved setup for that
+repository. A second run on a repository it set up plans nothing.
 
 ## Stacked PRs
 
@@ -98,8 +110,8 @@ the full rules.
 
 ## Spec formats
 
-The spec-to-issues skill reads two formats. Both name each task with a
-stable ID that never changes, so a re-sync can match issues to tasks.
+The spec-to-issues skill reads three formats. Each names every task with
+a stable ID that never changes, so a re-sync can match issues to tasks.
 
 ### Design doc
 
@@ -138,6 +150,43 @@ text becomes part of the issue's acceptance. The issue tracks progress:
 the skill never ticks `tasks.md`. See the
 [Kiro example](skill/spec-to-issues/examples/kiro/tasks.md).
 
+### List form
+
+A Markdown file under `specs/` whose `## Tasks` section is a list of
+nested checkbox items, each starting with a backtick slug. The slug is
+the task ID, and each leaf item becomes one issue titled `[slug] Title`.
+Its plain bullets are its acceptance.
+
+```markdown
+## Tasks
+
+- [ ] `union-design` Define how the SDK represents an unknown variant
+  - The design gives the generated type and an example decoded value.
+- [ ] `union-build` Implement the design and fixtures (**PARALLEL**)
+  - [ ] `union-generator` Generate the union type
+    - The generated decoder keeps an unknown variant's name and value.
+  - [ ] `union-fixtures` Add compatibility fixtures
+    - The fixtures hold one known variant and one unknown variant.
+```
+
+Nesting is the only order. Items in a list run one after another, and
+the children of a group that ends in `(**PARALLEL**)` run at once. A
+`(**MANUAL**)` leaf becomes an issue with the `needs-human` label, which a
+person does and closes. See the
+[list form example](skill/spec-to-issues/examples/list.md).
+
+### Projection
+
+A list form spec that merged before it had a graph gets one through a
+projection PR, which only adds `projected: true` to the spec's front
+matter. Its graph then skips each task whose box is ticked or whose old PR
+on an `avoozl/SPEC/ID` branch merged. A task whose old PR is still open
+gets a held issue with an `old-pr` marker: the work loop doesn't claim it,
+closes it when that PR merges and frees it when the PR closes unmerged.
+The spec-to-issues skill's
+[Project a merged spec](skill/spec-to-issues/SKILL.md#project-a-merged-spec)
+section has the full rules.
+
 ### One-way doors
 
 A `Door: one-way: <why>` line marks a task that adds, changes or removes a
@@ -157,7 +206,7 @@ tie issues, PRs and reviews together.
 | `one-way-door` | The task changes a public surface. |
 | `hold` | Sessions push nothing for the issue until a person removes it. |
 | `needs-human` | A person must decide before work goes on. |
-| `stale` | Its claim had no push for `STALE_HOURS`, so another session may take it over. |
+| `stale` | Its claim's PR had no push or plan tick for `STALE_HOURS`, so another session may take it over. Fresh counts from the newer of the PR head's commit date and the PR's `updatedAt`. A PR in a merge queue is never stale. |
 
 | Marker | Where | Meaning |
 |---|---|---|
@@ -166,6 +215,7 @@ tie issues, PRs and reviews together.
 | `<!-- task-issue: N -->` | PR body | the issue the PR works |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
+| `<!-- old-pr: N -->` | issue body | an old PR `N` works the task, so no session claims it while `N` is open |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graph |
 | `<!-- minimal-agent -->` | any | written by a session or a lens |
 
@@ -202,3 +252,25 @@ pass.
 ```sh
 gh api repos/mtdowling/avoozl/rulesets --jq '.[] | [.id, .name] | @tsv'
 ```
+
+## Settings
+
+Every repository setting lives in one place, the `## Avoozl settings`
+section of the repository's `AGENTS.md`. A missing key or section takes
+the default, and a value in a session's seed wins over the file.
+
+```markdown
+## Avoozl settings
+
+- `STALE_HOURS`: 6
+- `CHUNK_MAX`: 8
+- `LENS_CHECKS`: run
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. |
+| `CHUNK_MAX` | `8` | The most tasks one chunk issue, and one PR, holds. |
+| `LENS_CHECKS` | `run` | `run` makes a lens run the checks AGENTS.md names. `ci` makes it read the head's CI results instead. |
+
+The repo-setup skill adds the section when it is missing.
