@@ -104,6 +104,22 @@ gh api repos/REPO/rulesets/ID
 
    Extra rules and extra contexts stay: the skill only adds.
 
+   Narrowing `allowed_merge_methods` and adding contexts change the rules
+   for PRs already open. List the open PRs into `DEFAULT`:
+
+```sh
+gh pr list --repo REPO --base DEFAULT --state open --limit 500 --json number,headRefOid
+```
+
+   When any is open, mark those two writes `waits for open PRs`, with the
+   PR numbers. They apply once every PR on that list has merged or
+   closed, or earlier when the caller says to go on.
+
+5. **Old PRs.** Minimal posts statuses only on a new head, so a PR
+   opened before the setup PR landed has no `lens/*` status until its
+   next push. When the plan adds the four contexts, plan a two-way write
+   for each open PR into `DEFAULT` whose head lacks any of them.
+
 ## Apply
 
 Apply the plan in this order. Before each one-way write, stop and ask a
@@ -119,7 +135,24 @@ every write the plan didn't list.
    settings section to `AGENTS.md`. Open one PR into `DEFAULT` and land it
    by the work loop's PR rules: CI and the lenses pass, then it merges
    with the ruleset's method.
-3. **Ruleset.** Save the current ruleset JSON outside Git as the undo,
+
+   On a queue repository, the setup PR also adds the
+   [trigger guard](#the-trigger-guard) to a CI job that the ruleset
+   requires on every PR. When no such job exists, add a plan line that
+   says a person must add the guard.
+3. **Old PRs.** Run this step right before the write that adds the four
+   contexts. For each open PR into `DEFAULT`, read its changed files and
+   its head's combined status as the `defaults` job in `minimal.yml`
+   does. Post each status that job would post and that the head lacks,
+   with the same state and description, with `HEAD` the PR's
+   `headRefOid`. Never replace a status a lens already posted.
+
+```sh
+gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]'
+gh api repos/REPO/statuses/HEAD -f state=success -f context=lens/design -f description='Not needed: no spec files'
+```
+
+4. **Ruleset.** Save the current ruleset JSON outside Git as the undo,
    such as `/tmp/repo-setup-REPO-ruleset.json`, with
    `gh api repos/REPO/rulesets/ID`. Write the new rules and keep every
    existing rule and context. Keep each existing check's
@@ -137,9 +170,11 @@ gh api -X POST repos/REPO/rulesets --input ruleset.json
    any difference, `PUT` the saved JSON back and stop with a comment that
    names the difference.
 
-On a queue repository, the ruleset write leaves out the four lens
-contexts. Add them in a second ruleset write, the same way, only after
-both queue tests pass.
+Apply a write marked `waits for open PRs` only once its PRs have merged
+or closed, or the caller says to go on. On a queue repository, the
+ruleset write leaves out the four lens contexts. Add them in a second
+ruleset write, the same way, only after both queue tests pass and the
+old PRs step has run.
 
 ## Queue tests
 
@@ -152,14 +187,34 @@ the check runs on a group commit with
    its group commit. The setup PR is this test's PR when it lands
    through the queue.
 2. A queued PR with one lens status `pending` gets a failing check run of
-   that name on its group commit within a minute. Use a test PR that
-   changes no file a reader sees, post `pending` for one lens on its
-   head, queue it, read the runs, then remove it from the queue and close
-   it.
+   that name on its group commit as soon as the job runs. The job waits
+   for a runner like any other, so time the test from the job's start,
+   not from the queue entry. Use a test PR that changes no file a reader
+   sees, post `pending` for one lens on its head, queue it, read the
+   runs, then remove it from the queue and close it.
 
 When either test fails, add no context and stop with a comment that
 names the failing run. Undo, after the contexts are in, is to drop them
 from the ruleset.
+
+## The trigger guard
+
+Each lens gate job is named for a required context. On any trigger but
+`merge_group`, a later edit could post check runs by those names on PR
+heads, and a check run by that name could stand in for, or block, the
+lens status. This Bash step fails when `lens-gate.yml` names any other
+trigger:
+
+```sh
+f=.github/workflows/lens-gate.yml
+triggers=$(awk '/^on:/ { on = 1; sub(/^on:[ \t]*/, ""); if ($0 != "") print "inline " $0; next }
+  on && /^[^ #]/ { on = 0 }
+  on && /^  [^ #]/ { print $1 }' "$f")
+if [ "$triggers" != "merge_group:" ]; then
+  echo "$f: lens-gate.yml may run on merge_group only, not: $triggers"
+  exit 1
+fi
+```
 
 ## The settings section
 

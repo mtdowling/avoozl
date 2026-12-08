@@ -135,7 +135,10 @@ sections. See the [list form example](examples/list.md), in which
   it.
 - A `- Door: one-way: <why>` bullet marks the leaf one-way, as
   [doors.md](../doors.md) says. It is not an acceptance line. A leaf
-  without it is two-way.
+  without it is two-way. So parses that agree prove only that the text
+  reads one way: a leaf whose author left out its door parses as
+  two-way every time. Only the design lens judges whether each door is
+  right.
 - A ``- Writes spec: `PATH` `` bullet and each
   ``- Depends on spec: `NAME` `` bullet link the leaf to another spec, as
   [Child specs](#child-specs) says. They are not acceptance lines.
@@ -238,8 +241,12 @@ from the issue markers.
 ## Project a merged spec
 
 A spec that merged before it had a graph gets one through a projection PR
-into `BASE`. The PR changes only the spec's front matter: it adds
-`projected: true`, and makes the front matter when the file has none.
+into `BASE`. The PR adds `projected: true` to the spec's front matter,
+and makes the front matter when the file has none. The design lens
+judges an old spec's task text as it judges a new one's, so the PR may
+also revise the tasks to fix what that lens finds, such as a missing
+door, an acceptance line no one can check, an order given only in prose
+or a task too big for one PR. It changes nothing else.
 
 ```markdown
 ---
