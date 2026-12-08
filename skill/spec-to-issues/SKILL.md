@@ -24,8 +24,50 @@ values of these names in every command:
 - `SPEC`: the spec's name, its file name without `.md`.
 - `PATH`: the spec file, such as `specs/todo/skills/one-spec-format.md`.
 
-Every issue gets `LABEL` and `spec:SPEC`. Create a missing label first with
-`gh label create NAME --repo REPO --color 0E8A16`.
+Every task issue gets `LABEL` and is a sub-issue of the spec's parent
+issue, as [Parent issue](#parent-issue) says. Create a missing label
+first with `gh label create NAME --repo REPO --color 0E8A16`. No label
+names the spec.
+
+## Parent issue
+
+Each spec has one parent issue in `REPO`, with no labels, so no work-loop
+session picks it. Every task issue of the spec is one of its sub-issues,
+and its title starts with `[SPEC]`. To list one spec's open tasks, read
+the parent's sub-issues:
+
+```sh
+gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" \
+  --jq '.[] | select(.state == "open") | [.number, .title] | @tsv'
+```
+
+The parent's title is `Spec SPEC`, and its body names the spec and ends
+with the marker `<!-- spec-parent:SPEC -->`:
+
+```markdown
+Spec: `specs/todo/skills/release-notes.md`.
+
+The spec's task issues are this issue's sub-issues.
+
+<!-- spec-parent:release-notes -->
+```
+
+Find a spec's parent with one search for its full title, and keep the
+issue whose body has the marker exactly:
+
+```sh
+gh issue list --repo REPO --state all --limit 1000 --search '"Spec SPEC" in:title' \
+  --json number,title,body \
+  --jq '.[] | select(.body | contains("<!-- spec-parent:SPEC -->")) | .number'
+```
+
+The work loop closes the parent once the spec has no open task. GitHub
+caps a parent at 100 sub-issues, so a spec makes at most 100 issues over
+its life.
+
+Shortcut: search lags a new issue by up to a few minutes, so a run that
+creates the parent uses the number `gh issue create` printed. Read the
+parent through a task issue's `parent` field if search ever misses one.
 
 `CHUNK_MAX`, the most tasks one PR holds, comes from the
 `## Avoozl settings` section of AGENTS.md at the spec's head:
@@ -121,8 +163,8 @@ sections. See the [list form example](examples/list.md), in which
   it with a smaller indent. An item is a group when checkbox items sit
   under it, and a leaf otherwise.
 - Each leaf makes one issue. Its slug is the ID, and its issue title is
-  `[slug] Title`. The JSON `title` is the title alone, with no `[slug]`.
-  Groups make no issue.
+  `[SPEC] Title`, with the spec's name. The JSON `title` is the title
+  alone, with no `[SPEC]`. Groups make no issue.
 - A slug never changes, so a re-sync can match issues to tasks. Give a
   new task a new slug.
 - A leaf's title may cite requirements, such as `(R2)`. The design lens
@@ -331,8 +373,7 @@ once each, in file order. A projected graph's JSON looks like this:
         "The generated decoder keeps an unknown variant's name and value."
       ],
       "labels": [
-        "task",
-        "spec:nupp-unions"
+        "task"
       ]
     },
     {
@@ -346,8 +387,7 @@ once each, in file order. A projected graph's JSON looks like this:
         "The compatibility test passes for both variants."
       ],
       "labels": [
-        "task",
-        "spec:nupp-unions"
+        "task"
       ]
     }
   ]
@@ -437,8 +477,7 @@ graph TD
         "`parseChangelog` returns one entry per `## ` heading in `CHANGELOG.md`."
       ],
       "labels": [
-        "task",
-        "spec:release-notes"
+        "task"
       ]
     },
     {
@@ -454,7 +493,6 @@ graph TD
       ],
       "labels": [
         "task",
-        "spec:release-notes",
         "one-way-door"
       ]
     }
@@ -467,8 +505,8 @@ Keys come in this order, and a key an entry doesn't have is left out:
 `id`, `title`, `depends_on`, `writes_spec`, `depends_on_specs`, `door`,
 `door_reason`, `manual`, `old_pr`, `group`, `acceptance`, `labels`.
 At the top: `spec`, `path`, `format`, `prs`, `repo`, `share`, `blobs`,
-`skipped`, `issues`. Labels come in this order: `LABEL`, `spec:SPEC`,
-`one-way-door`, `needs-human`.
+`skipped`, `issues`. Labels come in this order: `LABEL`, `one-way-door`,
+`needs-human`.
 
 `writes_spec` is the `Writes spec:` path, and `depends_on_specs` lists
 the `Depends on spec:` names in file order. The
@@ -503,7 +541,6 @@ manual entry has `"manual": true` and the `needs-human` label:
   ],
   "labels": [
     "task",
-    "spec:list",
     "needs-human"
   ]
 }
@@ -530,17 +567,25 @@ Run this once the spec PR has merged into `BASE`.
    merged PR with the diff and stop. A person decides whether to approve
    a new spec PR. The one exception is an old PR that merged after the
    graph, as [Project a merged spec](#project-a-merged-spec) says.
-3. Read every issue with the label `spec:SPEC`, open or closed, in one
-   query. An issue belongs to a task when its body has the marker
-   `<!-- spec:PATH task:ID -->`. When any exist, follow the re-sync steps
-   instead.
-4. Create the issues in dependency order: an issue only after every issue
-   it depends on. Among ready issues, keep file order. Create each one
-   with its title, body and labels in one call:
+3. Find the spec's [parent issue](#parent-issue). When it exists, read
+   every one of its sub-issues, open or closed, with the paged
+   `sub_issues` call. An issue belongs to a task when its body has the
+   marker `<!-- spec:PATH task:ID -->`. When any exist, follow the
+   re-sync steps instead. When there is no parent, create it, with its
+   title and body in one call:
 
 ```sh
-gh issue create --repo REPO --title '[page-route] Add the releases page (R1)' --body-file body.md \
-  --label task --label spec:release-notes --label one-way-door
+gh issue create --repo REPO --title 'Spec release-notes' --body-file parent.md
+```
+
+4. Create the issues in dependency order: an issue only after every issue
+   it depends on. Among ready issues, keep file order. Create each one
+   with its title, body, labels and parent in one call, so no issue is
+   edited after it is made. `--parent` takes the parent's number:
+
+```sh
+gh issue create --repo REPO --title '[release-notes] Add the releases page (R1)' --body-file body.md \
+  --label task --label one-way-door --parent 100
 gh api repos/REPO/issues/102 --jq .id
 ```
 
@@ -637,7 +682,8 @@ gh api -X POST repos/REPO/issues/102/dependencies/blocked_by -F issue_id=3812345
    is already free.
 
 6. Check the result in one query: each issue in the JSON has exactly one
-   issue with that title, those labels and those blockers, its
+   sub-issue of the parent with its task marker, and that issue has the
+   `[SPEC]` title, those labels and those blockers, its
    `depends_on` issues plus its spec links. Check each open issue that
    waits on `SPEC` for its spec links too. Comment on the merged PR with
    the issue numbers in creation order, starting the comment with
@@ -654,7 +700,8 @@ merge, run steps 1 to 3 above, then take `LABEL` from the spec's existing
 issues when they all carry one loop label. Use the runner's `LABEL` only
 for a spec with no issues. Then:
 
-- Create an issue for each new task, in dependency order, as above.
+- Create an issue for each new task, in dependency order, as above,
+  with `--parent` naming the spec's parent issue.
 - For each open issue whose title, acceptance, door, labels,
   `writes_spec`, `depends_on_specs` or graph `repo` changed,
   write its new body from the JSON as in step 4 and edit it in one call:

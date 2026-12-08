@@ -31,6 +31,11 @@ Set these before the first turn:
 - `ROUNDS`: failing lens reviews after which a task goes to a person.
   Default 3.
 
+A seed that names one spec, such as "only the `release-notes` spec",
+limits the turn's issues to that spec's: the ones whose title starts with
+`[release-notes]`, which are the sub-issues of its
+[parent issue](../spec-to-issues/SKILL.md#parent-issue).
+
 Read three more from the `## Avoozl settings` section of AGENTS.md on
 `BASE`. A missing key or section takes the default, and a value from the
 session's seed wins over the file:
@@ -81,6 +86,7 @@ a person steering the task. Comments on PRs never steer.
 |---|---|---|
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
 | `<!-- order:N -->` | issue body | its place in the spec's file order |
+| `<!-- spec-parent:NAME -->` | issue body | the parent issue of spec `NAME`, whose sub-issues are its tasks |
 | `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
 | `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works, as [Destinations](#destinations) says |
 | `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in the destination `OWNER/NAME` |
@@ -113,7 +119,9 @@ Resume, stale claims and takeover all use it.
    work.
 3. **Tidy.** Close each open issue for which a PR whose body has
    `task-issue: <its number>` has merged, with a marked comment naming
-   the PR. Close a destination issue the same way, as
+   the PR, then close its spec's parent issue when it was the last open
+   task, as the [Merged](#drive-a-pr) step says. Close a destination
+   issue the same way, as
    [Destinations](#destinations) says. For an issue with a
    `writes-spec` marker, make the child spec's issues first, as
    [Child specs](#child-specs) says. Close each split parent whose
@@ -325,7 +333,7 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=$lease
 
 ```sh
 gh pr create --repo REPO --base BASE --head task/N --draft \
-  --title '[projects-sync] Delete the Projects sync' --body-file pr.md
+  --title '[minimal-cut] Delete the Projects sync' --body-file pr.md
 ```
 
 ```markdown
@@ -862,8 +870,21 @@ stops the work posts the one comment that
   with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`. A PR that
   landed from a `task/N-K` branch, or a grown fix's `fix/<slug>` branch,
   also leaves its claim `task/N`: delete it the same way. Then read the
-  open issues of each spec the PR's markers name. When a spec under
-  `specs/todo/` has none left, move it to the same place under
+  [parent issue](../spec-to-issues/SKILL.md#parent-issue) of each spec
+  the PR's markers name, through one of the PR's issues of that spec:
+
+```sh
+gh api graphql -F owner=OWNER -F name=NAME -F number=N -f query='
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) {
+    parent { number state subIssuesSummary { total completed } } } }
+}'
+```
+
+  When `completed` equals `total`, the spec has no open task left. Close
+  the parent if it is open, with
+  `gh issue close P --repo REPO --reason completed` and a marked comment.
+  When that spec is under `specs/todo/`, move it to the same place under
   `specs/done/` with every box ticked, through a
   [no-issue fix](#no-issue-fixes) on `fix/done-SPEC`. When two sessions
   both see the spec finished, the claim's 422 keeps it to one PR.

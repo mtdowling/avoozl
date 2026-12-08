@@ -269,10 +269,12 @@ under `specs/done/` makes no issues and no graph.
 The file's `## Tasks` section is a list of nested checkbox items, each
 starting with a backtick slug. The slug is the task ID, which never
 changes, so a re-sync can match issues to tasks. Each leaf item becomes
-one issue titled `[slug] Title`, and its plain bullets are its
-acceptance. The file may also have front matter and `## Requirements` and
-`## Design` sections. A leaf title may cite requirements, such as `(R2)`,
-and the design lens checks that every requirement has a task.
+one issue titled `[name] Title`, with the spec's name, and its plain
+bullets are its acceptance. The spec's task issues are the sub-issues of
+one parent issue, `Spec name`, so no label names the spec. The file may
+also have front matter and `## Requirements` and `## Design` sections. A
+leaf title may cite requirements, such as `(R2)`, and the design lens
+checks that every requirement has a task.
 
 ```markdown
 ## Tasks
@@ -343,7 +345,6 @@ tie issues, PRs and reviews together.
 | Label | Meaning |
 |---|---|
 | `task` | A task issue the work loop may take. |
-| `spec:<name>` | The spec the issue comes from. |
 | `one-way-door` | The task changes a public surface. |
 | `hold` | Sessions push nothing for the issue until a person removes it. |
 | `needs-human` | A person must decide before work goes on. |
@@ -353,6 +354,7 @@ tie issues, PRs and reviews together.
 |---|---|---|
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds |
 | `<!-- order:N -->` | issue body | its place in the spec's file order |
+| `<!-- spec-parent:NAME -->` | issue body | the parent issue of spec `NAME`, whose sub-issues are its tasks |
 | `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
 | `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works, as [Destinations](#destinations) says |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
