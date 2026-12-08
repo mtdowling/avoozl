@@ -52,6 +52,21 @@ Fail on each of these:
 A regression here is a rule the spec meets at `origin/BASE` and fails at
 `HEAD`, such as a requirement no task covers any more.
 
+### Companions
+
+A spec PR may add or change the companion files its spec names by path,
+such as the spec's assignment or a breaking-change report, so the spec
+and its companions are reviewed together. Read each companion in the
+diff and fail on:
+
+- a companion that contradicts the spec, or that the spec says the PR
+  adds and the PR leaves out,
+- a file in the PR that is neither a spec nor a companion one of its
+  specs names, and
+- a repository-wide review rule, such as `.github/review.md`, or a CI
+  workflow, even when the spec names it. Those land through the
+  [repo-setup](../repo-setup/SKILL.md) skill before the first epic.
+
 ### The graph
 
 These rules apply to a spec under `specs/todo/`. Skip them for a spec
@@ -147,6 +162,6 @@ PR:
    shrinks the surface passes when an issue names it. When the diff
    changes no public surface, the doors line is `All two-way.` A spec PR
    changes no public surface itself: check only that the PR adds no file
-   outside the spec.
+   outside the spec and its [companions](#companions).
 
 A door failure adds `hold`, as the skill's step 6 says.

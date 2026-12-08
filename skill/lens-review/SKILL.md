@@ -48,10 +48,13 @@ fresh context is for review quality.
 One review covers the whole PR, by the sections of
 [brief.md](brief.md) that apply:
 
-- **Spec PR**, when the PR changes a spec, a `.md` file under `specs/`.
+- **Spec PR**, when the PR changes a spec, a `.md` file under `specs/`,
+  or a companion file a spec in the PR names, as the brief's
+  [Companions](brief.md#companions) rule says.
   This includes the graph check: each spec under `specs/todo/` needs a
   graph comment whose blobs match the head.
-- **Code PR**, when the PR changes any file that is not a spec.
+- **Code PR**, when the PR changes any file that is neither a spec nor
+  a companion.
 - **Doors**, on every PR.
 
 A PR that changes a spec and another file gets all three sections in one
@@ -108,7 +111,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
    | PR kind | Acceptance | Doors |
    |---|---|---|
    | Task PR | each task issue's acceptance list and steering comments, for every member | each task issue's `Door:` line |
-   | Spec PR | the Spec PR rules in the brief | the PR adds no file outside the spec |
+   | Spec PR | the Spec PR rules in the brief, its companions included | the PR adds no file outside the spec and the companions it names |
    | Writing task | the brief's Spec PR rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line |
    | No-issue fix, with `<!-- no-issue-fix -->` | its plan checklist, one line per plan step | its `## Doors` section |
    | PR with no task issue, such as a fix a person asked for | its body | its `## Doors` section, or none named |

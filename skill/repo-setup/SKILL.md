@@ -99,6 +99,10 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    already has, except `BOARD: new`, which [board.md](board.md)
    replaces.
 
+   The setup PR also carries the repository-wide review rules,
+   `.github/review.md`, and the CI workflows the caller names, so they
+   land before the first epic. A spec PR never carries them.
+
    When the section's `SPEC_PR` is `auto`, or any spec carries a
    `PRs: one` line, the repository lands some specs as one PR. When its
    CI doesn't yet skip draft PRs and run on `ready_for_review`, add a
