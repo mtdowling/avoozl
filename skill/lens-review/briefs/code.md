@@ -19,10 +19,11 @@ its base branch, the lower PR's branch, not `main`.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
 
-Read the code the change touches, not only the diff. Run the checks the
-`Test Avoozl` workflow (`.github/workflows/test.yml`) runs, on this
-machine's OS. Write a throwaway test outside the checkout when it settles
-a doubt. For a PR that changes only docs or skills, check that every link
+Read the code the change touches, not only the diff. With
+`LENS_CHECKS: run`, run the checks AGENTS.md names, on this machine's OS.
+With `ci`, read the head's CI results instead, as the skill's step 1
+says. Write a throwaway test outside the checkout when it settles a
+doubt. For a PR that changes only docs or skills, check that every link
 resolves, every command and path it names exists or works as written,
 and every rule agrees with the files it describes.
 
