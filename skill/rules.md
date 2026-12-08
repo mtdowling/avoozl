@@ -1,8 +1,8 @@
 # Shared session rules
 
 The work-loop and issue-writer skills follow these rules. They hold for
-every kind of epic: a design doc or Kiro spec in this repository, an SDK
-rewrite tracked in another repository, or a language project with a
+every kind of epic: a spec in this repository, an SDK rewrite tracked
+in another repository, or a language project with a
 merge queue, CI that takes an hour and tasks that outlive one session.
 
 ## Blocked means a person
@@ -62,10 +62,10 @@ PR. Sort it before you write anything:
 
 ## Split a big issue
 
-An issue fits one PR when its work is at most `CHUNK_MAX` tasks in a row
-in one area, as a chunk is. `CHUNK_MAX` comes from the `## Avoozl
-settings` section of AGENTS.md, and is 8 when the key is missing. When an
-issue won't fit:
+An issue fits one PR when its work is one task a reviewer can read in
+one PR. Up to `CHUNK_MAX` such issues may share a PR as a set, the cap on
+a set. `CHUNK_MAX` comes from the `## Avoozl settings` section of
+AGENTS.md, and is 8 when the key is missing. When an issue won't fit:
 
 - **It came from a spec**, so its body has a `spec:PATH` marker with a
   real path. Propose a spec edit that splits it, as

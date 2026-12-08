@@ -21,8 +21,8 @@ graph LR
   merge --> closed["Issue closed"]
 ```
 
-1. **Specs become issues.** A spec PR carries a design doc, a Kiro spec
-   or a list form spec, as [Spec formats](#spec-formats) says. The
+1. **Specs become issues.** A spec PR carries a list form spec, as
+   [Spec formats](#spec-formats) says. The
    [spec-to-issues](skill/spec-to-issues/SKILL.md) skill posts its issue
    graph on the PR, and after the merge creates one issue per task, with
    blocked-by links.
@@ -164,9 +164,9 @@ Small parallel siblings would each pay a full CI run and lens round, so a
 session builds several issues in one PR.
 
 - **Sets.** After it claims its pick, a session takes in the other ready
-  issues of the same spec and group, up to `CHUNK_MAX` tasks, each by a
-  create-only `task/<m>` ref. A group is a design doc's or Kiro spec's
-  whole task list, or a list form leaf's parent item. A PR under
+  issues of the same spec and group, up to `CHUNK_MAX` issues, the cap on
+  a set, each by a create-only `task/<m>` ref. A group is a leaf's parent
+  item, or the spec's top level for a top-level leaf. A PR under
   `SMALL_PR_LINES` changed lines takes in another ready sibling before
   it is marked ready.
 - **One PR per spec.** A spec with a `PRs: one` line, or one that
@@ -185,52 +185,20 @@ the full rules.
 
 ## Spec formats
 
-The spec-to-issues skill reads three formats. Each names every task with
-a stable ID that never changes, so a re-sync can match issues to tasks.
-
-### Design doc
-
-A Markdown file under `design/` with a `## Tasks` section. Each task is a
-level-3 heading with an ID and a title, a `Depends on:` line, an optional
-`Door:` line and acceptance bullets.
-
-```markdown
-## Tasks
-
-### T1 Parse the changelog (R2)
-
-Depends on: none
-
-- `parseChangelog` returns one entry per `## ` heading in `CHANGELOG.md`.
-
-### T2 List the versions on the page (R1)
-
-Depends on: T1
-
-- `/releases` lists each entry, newest first.
-```
-
-`Depends on:` is the only order. A task may cite requirements, such as
-`(R2)`, and the design lens checks that every requirement has a task. See
-the [design doc example](skill/spec-to-issues/examples/design.md).
-
-### Kiro spec
-
-A folder `.kiro/specs/<name>/` with `requirements.md`, `design.md` and
-`tasks.md`. Each top-level task `- [ ] N. Title` becomes one issue, `KN`,
-and its sub-tasks `- [ ] N.M Title` become that issue's checklist. A task
-waits on the one above it unless a `- Depends on: 1, 3` detail bullet says
-otherwise. `_Requirements: 1.2_` lines cite acceptance criteria, whose
-text becomes part of the issue's acceptance. The issue tracks progress:
-the skill never ticks `tasks.md`. See the
-[Kiro example](skill/spec-to-issues/examples/kiro/tasks.md).
+The spec-to-issues skill reads one format, list form. A spec is one file
+at `specs/todo/<category>/<name>.md`, and moves to
+`specs/done/<category>/<name>.md` once every task has landed. A spec
+under `specs/done/` makes no issues and no graph.
 
 ### List form
 
-A Markdown file under `specs/` whose `## Tasks` section is a list of
-nested checkbox items, each starting with a backtick slug. The slug is
-the task ID, and each leaf item becomes one issue titled `[slug] Title`.
-Its plain bullets are its acceptance.
+The file's `## Tasks` section is a list of nested checkbox items, each
+starting with a backtick slug. The slug is the task ID, which never
+changes, so a re-sync can match issues to tasks. Each leaf item becomes
+one issue titled `[slug] Title`, and its plain bullets are its
+acceptance. The file may also have front matter and `## Requirements` and
+`## Design` sections. A leaf title may cite requirements, such as `(R2)`,
+and the design lens checks that every requirement has a task.
 
 ```markdown
 ## Tasks
@@ -252,7 +220,7 @@ person does and closes. See the
 
 ### Projection
 
-A list form spec that merged before it had a graph gets one through a
+A spec that merged before it had a graph gets one through a
 projection PR, which only adds `projected: true` to the spec's front
 matter. Its graph then skips each task whose box is ticked or whose old PR
 on an `avoozl/SPEC/ID` branch merged. A task whose old PR is still open
@@ -264,8 +232,8 @@ section has the full rules.
 
 ### One-way doors
 
-A `Door: one-way: <why>` line marks a task that adds, changes or removes a
-public surface, such as a CLI flag, an export or a config key. Its issue
+A `- Door: one-way: <why>` bullet under a leaf marks a task that adds,
+changes or removes a public surface, such as a CLI flag, an export or a config key. Its issue
 gets the `one-way-door` label. [skill/doors.md](skill/doors.md) has the
 rules.
 
@@ -287,7 +255,7 @@ tie issues, PRs and reviews together.
 |---|---|---|
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds |
 | `<!-- order:N -->` | issue body | its place in the spec's file order |
-| `<!-- task-issue: N -->` | PR body | the issue the PR works |
+| `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
 | `<!-- old-pr: N -->` | issue body | an old PR `N` works the task, so no session claims it while `N` is open |
@@ -347,9 +315,9 @@ the default, and a value in a session's seed wins over the file.
 | Key | Default | Meaning |
 |---|---|---|
 | `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. |
-| `CHUNK_MAX` | `8` | The most tasks one chunk issue, and one PR, holds. |
+| `CHUNK_MAX` | `8` | The cap on a set: the most issues one PR holds. |
 | `LENS_CHECKS` | `run` | `run` makes a lens run the checks AGENTS.md names. `ci` makes it read the head's CI results instead. |
 | `SMALL_PR_LINES` | `100` | The small-PR floor: a PR under this many changed lines takes in another ready sibling before it is marked ready. |
-| `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` tasks as one PR and a larger one split. `off` always splits. |
+| `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. |
 
 The repo-setup skill adds the section when it is missing.

@@ -19,8 +19,7 @@ gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,
 Inputs: `REPO`, the PR number `PR` and the lens: `design`, `code` or
 `doors`. Read `HEAD` (`headRefOid`), `HEAD_BRANCH` (`headRefName`) and
 `BASE` (`baseRefName`) from that command. Pick `design` when the PR changes
-a `.md` file under `design/` or `specs/`, or a file under `.kiro/specs/`,
-and `code` for any other file. A PR that changes both gets both lenses, in two
+a spec, a `.md` file under `specs/`, and `code` for any other file. A PR that changes both gets both lenses, in two
 separate runs. Every PR also gets `doors`, in its own run.
 
 A stacked PR, whose body says `Stacked on #N` and which GitHub shows in
@@ -61,7 +60,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      evidence for a finding.
 2. Read what the PR must meet. For `code` and `doors`, that is every
    task issue the body names with a `<!-- task-issue: N -->` marker, one
-   per member of a chunk, set or one-PR spec: each one's acceptance list,
+   per member of a set or one-PR spec: each one's acceptance list,
    its `Door:` line and each comment on it without the
    `<!-- minimal-agent -->` marker, which is a person steering the task.
    The code lens checks every member's acceptance. For `design`, it is
@@ -113,7 +112,7 @@ gh api repos/REPO/statuses/HEAD -f state=STATE -f context=lens/NAME \
 ## Run on a local spec file
 
 To check a spec before it has a PR, or to score probes, run the design
-lens on a path, such as `design/probe.md` or `.kiro/specs/probe/`. Skip
+lens on a path, such as `specs/todo/skills/probe.md`. Skip
 the graph rules that need a PR comment, post nothing, and print the review
 body with the marker `<!-- lens:design head:local verdict:pass -->` or
 `verdict:fail`.

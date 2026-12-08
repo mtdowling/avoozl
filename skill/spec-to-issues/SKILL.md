@@ -1,10 +1,8 @@
 ---
 name: spec-to-issues
-description: Turn a spec into GitHub issues with blocked-by links. On the
-  spec PR, post the issue graph for review. After the merge, create or
-  re-sync exactly the issues that graph shows. Reads design docs with a
-  `## Tasks` section, Kiro specs (`.kiro/specs/<name>/tasks.md`) and list
-  form specs under `specs/`.
+description: Turn a list form spec under `specs/` into GitHub issues with
+  blocked-by links. On the spec PR, post the issue graph for review. After
+  the merge, create or re-sync exactly the issues that graph shows.
 ---
 
 # Turn a spec into issues
@@ -23,17 +21,13 @@ values of these names in every command:
 - `REPO`: the repository, such as `mtdowling/avoozl`.
 - `BASE`: the branch specs merge into, such as `main`.
 - `LABEL`: the label every task issue gets, such as `task`.
-- `SPEC`: the spec's name. For a design doc or a list form spec it is the
-  file name without `.md`. For a Kiro spec it is the folder name under
-  `.kiro/specs/`.
-- `PATH`: the file the tasks come from, such as `design/minimal-cut.md`,
-  `.kiro/specs/skill-examples/tasks.md` or
-  `specs/todo/runtime/nupp-native-runtime/nupp-native-runtime.md`.
+- `SPEC`: the spec's name, its file name without `.md`.
+- `PATH`: the spec file, such as `specs/todo/skills/one-spec-format.md`.
 
 Every issue gets `LABEL` and `spec:SPEC`. Create a missing label first with
 `gh label create NAME --repo REPO --color 0E8A16`.
 
-`CHUNK_MAX`, the most tasks one issue holds, comes from the
+`CHUNK_MAX`, the most tasks one PR holds, comes from the
 `## Avoozl settings` section of AGENTS.md at the spec's head:
 
 ```sh
@@ -43,163 +37,37 @@ git show HEAD:AGENTS.md | grep -E '^- `CHUNK_MAX`:'
 A missing key or section means 8. A value in the runner's seed wins over
 the file.
 
+A spec lives at `specs/todo/<category>/<name>.md` while it has work to
+do, and moves to `specs/done/<category>/<name>.md` once every task has
+landed. A spec under `specs/done/` makes no issues and no graph: skip it
+in every step below.
+
 ## One PR or split
 
-A spec in any format may choose how many PRs land it with a line of its
-own before `## Tasks`, `PRs: one` or `PRs: split`. In a Kiro spec the
-line goes in `tasks.md`. Without the line, the `SPEC_PR` setting
-chooses, read from the same AGENTS.md section as `CHUNK_MAX`, with the
-same default and seed rules:
+A spec may choose how many PRs land it with a line of its own before
+`## Tasks`, `PRs: one` or `PRs: split`. Without the line, the `SPEC_PR`
+setting chooses, read from the same AGENTS.md section as `CHUNK_MAX`,
+with the same default and seed rules:
 
 - `auto`, the default: `one` when the spec makes at most `CHUNK_MAX`
-  tasks, counting each task in a chunk, and `split` above.
+  issues, and `split` above.
 - `off`: `split`.
 
 Write the result as the graph JSON's top-level `"prs"`, `one` or
 `split`, after `format`. In a one-PR spec every issue body has the marker
-`<!-- spec-pr:one -->`, and each task keeps its own issue. A split spec
-keeps its chunks.
+`<!-- spec-pr:one -->`, and each task keeps its own issue.
 
 The skill has three steps: post the graph on the spec PR, create the issues
 after the merge, and re-sync after a later revision. Each step reads live
 state from GitHub and the spec files. Keep nothing between runs.
 
-## Read a design doc
-
-A design doc is a Markdown file under `design/` with a `## Tasks` section.
-Each task is a level-3 heading with a stable ID and a title, a
-`Depends on:` line and one or more acceptance bullets. See the
-[design doc example](examples/design.md), in which T1 and T2 run at once.
-
-```markdown
-## Tasks
-
-### T1 Delete the gate workflows (R1)
-
-Depends on: none
-
-- `.github/workflows/avoozl.yml` is gone.
-- `git diff --check` passes.
-
-### T2 Delete the driver (R2)
-
-Depends on: T1
-
-- `src/pass.ts` is gone.
-```
-
-- The ID is `T` and a number, unique in the file. Never renumber a task.
-  Give a new task the next unused number, even when it goes in the middle.
-- `Depends on:` lists IDs separated by commas, or says `none`. It is the
-  only order. Tasks with no path between them can run at once.
-- Every bullet under the task, up to the next heading, is one acceptance
-  line. Copy its text as written, backticks included, without the `- `.
-  Join a bullet that wraps over several lines with single spaces.
-- Other text between the heading and the bullets, except the
-  `Depends on:`, `Door:` and `Chunk:` lines, becomes the issue's `notes`: one
-  string, with lines joined by single spaces and paragraphs by a blank
-  line.
-- A task may cite requirements in its title, such as `(R2)`. The design
-  lens uses the citations for coverage.
-- An optional `Chunk: NAME` line joins tasks into one issue, as
-  [Chunks](#chunks) says.
-- A `Door: one-way: <why>` line marks a one-way door, as
-  [doors.md](../doors.md) says. A task without it is two-way.
-
-## Read a Kiro spec
-
-A Kiro spec is a folder `.kiro/specs/SPEC/` with `requirements.md`,
-`design.md` and `tasks.md`. Kiro writes `tasks.md` as a checklist with
-numbered items. See the Kiro example's
-[requirements.md](examples/kiro/requirements.md) and
-[tasks.md](examples/kiro/tasks.md), whose task 1 is a group of two
-sub-tasks.
-
-```markdown
-## Tasks
-
-- [ ] 1. Add the path check
-  - [ ] 1.1 Add `isSafePath` to `src/paths.ts`
-    - Reject a path outside the root.
-    - _Requirements: 1.2_
-  - [ ]* 1.2 Write property tests for `isSafePath`
-    - **Validates: Requirements 1.2**
-- [ ] 2. Checkpoint - Ensure all tests pass
-- [ ] 3. Use the check in the cleanup
-  - Depends on: 1
-  - _Requirements: 2.1_
-```
-
-- Read nesting from the number, not the indent. Kiro sometimes writes
-  `2.` and `2.1` at the same indent. `N.` is a top-level task and `N.M` is
-  its sub-task.
-- IDs are `K` and the number: `K3` for task 3, `K1.2` for sub-task 1.2.
-- `[ ]*` marks an optional sub-task. A box may hold ` `, `x`, `-` or `~`.
-  Ignore the box: progress lives in issue state. Never edit `tasks.md`
-  and never tick its boxes.
-- A top-level task with sub-tasks is a group, and its sub-tasks are the
-  work. The group makes one issue with ID `KN`, and its sub-tasks are that
-  issue's acceptance checklist, in order. Sub-tasks run in order inside
-  their group, so one PR covers them. This is the chunk rule applied to
-  Kiro: a group's sub-tasks are tasks in a row in one area. A group with
-  more than `CHUNK_MAX` sub-tasks splits into issues of up to `CHUNK_MAX`
-  sub-tasks in a row, each with the ID of its first sub-task, such as
-  `K4.9`, and each waits on the one before. Each such issue's `"tasks"`
-  lists only its own sub-tasks.
-- A top-level task with no sub-tasks makes one issue `KN`.
-- A top-level task whose title starts with `Checkpoint` makes no issue. A
-  task after it depends on what the checkpoint depended on. The work loop
-  runs the checks before every push anyway.
-- Order: each top-level task depends on the top-level task before it,
-  which is Kiro's own meaning of the list. A details bullet
-  `Depends on: 1, 3` or `Depends on: none` under a top-level task replaces
-  that default, so parallel work must be written down this way. Write
-  plain numbers, not `K` IDs. A `Depends on:` bullet under a sub-task is
-  an error.
-- `_Requirements: 1.1, 2.3_` and `**Validates: Requirements 1.1**` cite
-  acceptance criteria in `requirements.md`. Criterion `2.3` is item 3 of
-  the numbered list under `#### Acceptance Criteria` in
-  `### Requirement 2`. A bare `2` cites every criterion of Requirement 2.
-  A group's citations apply to each of its sub-tasks.
-- Acceptance, in this order: the top-level task's own detail bullets, one
-  line per sub-task, then one line per cited criterion, each once, in the
-  order the citations first appear in the file (the group's before its
-  sub-tasks'). Write a sub-task line as its ID, its title, a colon and
-  its detail bullets joined with single spaces, keeping backticks:
-  ``K1.1 Add `isSafePath` to `src/paths.ts`: Reject a path outside the
-  root.`` A sub-task with no detail bullets is its ID and title alone,
-  with no colon. Append ` (optional)` for `[ ]*`. Write a criterion line as
-  `Requirement 2.3: <the criterion's text>`.
-- A group's JSON entry has `"tasks"`, the list of its sub-task IDs, as a
-  chunk does.
-- Leave the `_Requirements:_`, `**Property ...**`, `**Validates: ...**`,
-  `Depends on:` and `Door:` bullets out of the detail text. A
-  `- Door: one-way: <why>` bullet under a top-level task marks its issue
-  one-way.
-
-Refuse the spec, as [Check the graph](#check-the-graph) says, when:
-
-- `tasks.md` has no `- [ ] N. ` items, such as a plan written as
-  headings.
-- A citation names a criterion or requirement that `requirements.md`
-  doesn't have.
-- A sub-task, or a top-level task with no sub-tasks, has neither a cited
-  criterion (its own or its group's) nor a detail bullet that starts with
-  `Acceptance:`. Kiro's bullets are steps, so the bar comes from the
-  criteria.
-- `tasks.md` says the spec is retired: a `Status:` line near the top
-  that says implemented, historical or retired. Create nothing for it.
-
-Kiro renumbers tasks when a person inserts one in the middle. A renumbered
-task gets a new `K` ID, so its old issue closes and a new one opens. Add
-new tasks and criteria at the end.
-
 ## Read a list form spec
 
 A list form spec is a Markdown file under `specs/` whose `## Tasks`
 section is a list of checkbox items that each start with a backtick slug.
-See the [list form example](examples/list.md), in which `page-check` waits
-on both `page-route` and `page-feed`.
+It may also have front matter and `## Requirements` and `## Design`
+sections. See the [list form example](examples/list.md), in which
+`page-check` waits on both `page-route` and `page-feed`.
 
 ```markdown
 ## Tasks
@@ -221,14 +89,19 @@ on both `page-route` and `page-feed`.
 - Each leaf makes one issue. Its slug is the ID, and its issue title is
   `[slug] Title`. The JSON `title` is the title alone, with no `[slug]`.
   Groups make no issue.
+- A slug never changes, so a re-sync can match issues to tasks. Give a
+  new task a new slug.
+- A leaf's title may cite requirements, such as `(R2)`. The design lens
+  uses the citations for coverage.
 - A leaf's plain bullets, at any depth under it, are its acceptance, one
   line each in file order. Copy each as written, backticks included,
   without the `- `. Join a line that continues a bullet with single
   spaces. A continuation line is a line that is not a bullet or a
   checkbox item and is indented deeper than the `- ` of the bullet above
   it.
-- A `- Door: one-way: <why>` bullet marks the leaf one-way. It is not an
-  acceptance line.
+- A `- Door: one-way: <why>` bullet marks the leaf one-way, as
+  [doors.md](../doors.md) says. It is not an acceptance line. A leaf
+  without it is two-way.
 - The tags `(**PARALLEL**)`, `(**MANUAL**)` and `(**CI-SPEED**)` sit at
   the end of a title, in any order, each at most once. Leave them out of
   the title text. `CI-SPEED` changes nothing.
@@ -238,7 +111,6 @@ on both `page-route` and `page-feed`.
 - A box is ` ` (open), or `x` or `X` (ticked). The skill reads boxes only
   to project a spec that merged before it had a graph, as
   [Project a merged spec](#project-a-merged-spec) says.
-- No chunks: each leaf is its own issue, whatever `CHUNK_MAX` says.
 
 Order comes from the list alone:
 
@@ -257,9 +129,7 @@ Order comes from the list alone:
 
 A leaf with a parent item has `"group"`, its parent's slug, so
 `union-generator` and `union-fixtures` have `"group": "union-build"`. A
-top-level leaf has no `"group"`: it belongs to the spec's top level. A
-design doc's or a Kiro spec's whole task list is one group, so their
-entries have no `"group"` either.
+top-level leaf has no `"group"`: it belongs to the spec's top level.
 
 A `(**MANUAL**)` leaf is a task a person does. Its entry has
 `"manual": true` and the `needs-human` label, so no work-loop session
@@ -271,6 +141,7 @@ a letter, digit or `_` replaced by `_`, such as `union_design`.
 
 Refuse the spec, as [Check the graph](#check-the-graph) says, when it has:
 
+- no `## Tasks` section, or one with no checkbox item,
 - a leaf with no acceptance line,
 - a group with a plain bullet,
 - a checkbox item with no backtick slug,
@@ -283,10 +154,9 @@ Refuse the spec, as [Check the graph](#check-the-graph) says, when it has:
 
 ## Project a merged spec
 
-A list form spec that merged before it had a graph gets one through a
-projection PR into `BASE`. The PR changes only the spec's front matter:
-it adds `projected: true`, and makes the front matter when the file has
-none.
+A spec that merged before it had a graph gets one through a projection PR
+into `BASE`. The PR changes only the spec's front matter: it adds
+`projected: true`, and makes the front matter when the file has none.
 
 ```markdown
 ---
@@ -397,57 +267,33 @@ Shortcut: an old PR that landed several tasks from the first task's
 branch skips only that first task. Tick the other boxes in the projection
 PR.
 
-## Chunks
-
-An issue normally holds one task. Up to `CHUNK_MAX` tasks may share one
-issue, and then one claim and one PR, when all of these hold:
-
-- They are in a row in the file and carry the same `Chunk: NAME` line in
-  a design doc, or they are the sub-tasks of one Kiro group.
-- Each depends on the one before it, and on nothing outside the chunk
-  except what the first one depends on.
-- No task outside the chunk depends on any of them except the last.
-
-The chunk's issue takes the first task's ID and title, and depends on what
-the first task depends on. Its JSON entry has `"tasks"`, the task IDs in
-order, and its `acceptance` is each task's acceptance lines in task order.
-Its body lists every task under `## Tasks`. Tasks outside the chunk that
-depend on its last task depend on the chunk's issue.
-
 ## Check the graph
 
 Before writing anything, check these. On a failure, post one comment on
 the PR that names each problem with its file and line, post no graph and
 stop.
 
-- Every ID is unique in the spec.
-- Every `Depends on:` ID names a task in the same spec.
 - The dependencies have no loop. Walk them from each task: a task you
   reach again on the same path is a loop. Name the tasks on it.
 - Every issue has at least one acceptance line.
-- No Kiro sub-task has a `Depends on:` bullet.
-- The Kiro and list form refusals above.
+- The refusals in [Read a list form spec](#read-a-list-form-spec).
 
 ## Post the graph on the spec PR
 
-1. Read the spec files at the PR head and the blob SHA of each file the
-   issues come from: for a design doc or a list form spec the file, and
-   for a Kiro spec `tasks.md` and `requirements.md`. In a checkout of the
-   head, use `git hash-object PATH`. For a spec with `projected: true`,
-   run the old PR read from
+1. Read the spec file at the PR head and its blob SHA. In a checkout of
+   the head, use `git hash-object PATH`. For a spec with
+   `projected: true`, run the old PR read from
    [Project a merged spec](#project-a-merged-spec) too.
 2. Build one JSON object with every issue in file order. `depends_on`
-   lists issue IDs. Keep `notes` only when the task has notes.
+   lists issue IDs.
 3. Draw the Mermaid diagram from the JSON, never from the spec: one node
-   per issue and one arrow from each `depends_on` ID to the issue that
-   waits on it.
+   per issue, named by its slug's node name, and one arrow from each
+   `depends_on` ID to the issue that waits on it.
 4. Post both as ONE comment with
    `gh pr comment PR --repo REPO --body-file graph.md`. When a graph
    comment from an earlier push exists, post a new one: the newest
    comment is the one that counts. Write a node label without backticks
-   or double quotes, since Mermaid can't show them. A Kiro ID such as
-   `K1.2` becomes the node name `K1_2`, and a list form slug becomes its
-   node name.
+   or double quotes, since Mermaid can't show them.
 5. Check that each blob in the comment is the head's blob, then post
    the required `spec/graph` status on the head, linked to the comment:
    `gh api repos/REPO/statuses/HEAD -f state=success -f context=spec/graph -f target_url=COMMENT_URL -f description='Graph matches the head'`.
@@ -455,61 +301,60 @@ stop.
    the graph and the status again.
 
 A PR that changes several spec files, such as a branch merge, gets one
-graph comment per spec. Each has its own JSON, Mermaid diagram and
-one-way door list. Post `spec/graph` once every spec has a comment whose
-blobs match the head.
+graph comment per spec under `specs/todo/`. Each has its own JSON,
+Mermaid diagram and one-way door list. Post `spec/graph` once every such
+spec has a comment whose blobs match the head.
 
 ````markdown
 <!-- spec-to-issues graph -->
 <!-- minimal-agent -->
-Issue graph for `design/minimal-cut.md`.
+Issue graph for `specs/todo/skills/release-notes.md`.
 
 ```mermaid
 graph TD
-  T1["T1 Delete the gate workflows"]
-  T2["T2 Delete the driver"]
-  T1 --> T2
+  changelog_parse["changelog-parse Parse the changelog"]
+  page_route["page-route Add the releases page"]
+  changelog_parse --> page_route
 ```
 
 ```json
 {
-  "spec": "minimal-cut",
-  "path": "design/minimal-cut.md",
-  "format": "design",
+  "spec": "release-notes",
+  "path": "specs/todo/skills/release-notes.md",
+  "format": "list",
   "prs": "one",
   "blobs": {
-    "design/minimal-cut.md": "3f1c0de0a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    "specs/todo/skills/release-notes.md": "3f1c0de0a1b2c3d4e5f60718293a4b5c6d7e8f90"
   },
   "issues": [
     {
-      "id": "T1",
-      "title": "Delete the gate workflows (R1)",
+      "id": "changelog-parse",
+      "title": "Parse the changelog (R2)",
       "depends_on": [],
-      "door": "one-way",
-      "door_reason": "Other repositories call avoozl-gate.yml at @v0.",
+      "door": "two-way",
       "acceptance": [
-        "`.github/workflows/avoozl.yml` is gone.",
-        "`git diff --check` passes."
+        "`parseChangelog` returns one entry per `## ` heading in `CHANGELOG.md`."
       ],
       "labels": [
         "task",
-        "spec:minimal-cut",
-        "one-way-door"
+        "spec:release-notes"
       ]
     },
     {
-      "id": "T2",
-      "title": "Delete the driver (R2)",
+      "id": "page-route",
+      "title": "Add the releases page (R1)",
       "depends_on": [
-        "T1"
+        "changelog-parse"
       ],
-      "door": "two-way",
+      "door": "one-way",
+      "door_reason": "Readers link to `/releases`.",
       "acceptance": [
-        "`src/pass.ts` is gone."
+        "`/releases` lists each entry, newest first."
       ],
       "labels": [
         "task",
-        "spec:minimal-cut"
+        "spec:release-notes",
+        "one-way-door"
       ]
     }
   ]
@@ -518,15 +363,13 @@ graph TD
 ````
 
 Keys come in this order, and a key an entry doesn't have is left out:
-`id`, `title`, `depends_on`, `tasks`, `door`, `door_reason`, `manual`,
-`old_pr`, `group`, `notes`, `acceptance`, `labels`. At the top: `spec`,
-`path`, `format`, `prs`, `blobs`, `skipped`, `issues`. Labels come in this
-order: `LABEL`, `spec:SPEC`, `one-way-door`, `needs-human`.
+`id`, `title`, `depends_on`, `door`, `door_reason`, `manual`, `old_pr`,
+`group`, `acceptance`, `labels`. At the top: `spec`, `path`, `format`,
+`prs`, `blobs`, `skipped`, `issues`. Labels come in this order: `LABEL`,
+`spec:SPEC`, `one-way-door`, `needs-human`.
 
-`format` is `design`, `kiro` or `list`. A chunk's entry also has
-`"tasks"`, the list of its task IDs. Every entry has `"door"`, `one-way`
-or `two-way`, and a one-way entry has `"door_reason"` and the
-`one-way-door` label. A chunk is one-way when any of its tasks is. A
+`format` is `list`. Every entry has `"door"`, `one-way` or `two-way`, and
+a one-way entry has `"door_reason"` and the `one-way-door` label. A
 manual entry has `"manual": true` and the `needs-human` label:
 
 ```json
@@ -580,8 +423,8 @@ Run this once the spec PR has merged into `BASE`.
    with its title, body and labels in one call:
 
 ```sh
-gh issue create --repo REPO --title '[T2] Delete the driver (R2)' --body-file body.md \
-  --label task --label spec:minimal-cut
+gh issue create --repo REPO --title '[page-route] Add the releases page (R1)' --body-file body.md \
+  --label task --label spec:release-notes --label one-way-door
 gh api repos/REPO/issues/102 --jq .id
 ```
 
@@ -594,30 +437,28 @@ gh api repos/REPO/issues/102 --jq .id
    approved. `order:` is the issue's place in the JSON, from 1.
 
 ```markdown
-Spec: `design/minimal-cut.md`, task `T2`.
+Spec: `specs/todo/skills/release-notes.md`, task `page-route`.
 
 Depends on: #101
-Door: two-way
+Door: one-way: Readers link to `/releases`.
 
 ## Acceptance
 
-- [ ] `src/pass.ts` is gone.
+- [ ] `/releases` lists each entry, newest first.
 
-<!-- spec:design/minimal-cut.md task:T2 -->
+<!-- spec:specs/todo/skills/release-notes.md task:page-route -->
 <!-- order:2 -->
 <!-- spec-pr:one -->
 ```
 
    Write `Depends on: none` for an issue with no dependency. Write
-   `Door: one-way: <door_reason>` for a one-way issue. Put `notes`
-   under the `Door:` line. A chunk's body adds `## Tasks` with one
-   line per task ID and title, and its marker names the first task. A
-   held issue, whose entry has `"old_pr": N`, adds the line
-   `Old PR: #N works this task.` under the `Door:` line and the marker
-   `<!-- old-pr: N -->` after the `order:` marker. An entry with
-   `"group": "SLUG"` adds the marker `<!-- group:SLUG -->` after the
-   `order:` marker and any `old-pr` marker. In a spec whose `"prs"` is
-   `one`, every body ends its markers with `<!-- spec-pr:one -->`.
+   `Door: two-way` for a two-way issue. A held issue, whose entry has
+   `"old_pr": N`, adds the line `Old PR: #N works this task.` under the
+   `Door:` line and the marker `<!-- old-pr: N -->` after the `order:`
+   marker. An entry with `"group": "SLUG"` adds the marker
+   `<!-- group:SLUG -->` after the `order:` marker and any `old-pr`
+   marker. In a spec whose `"prs"` is `one`, every body ends its markers
+   with `<!-- spec-pr:one -->`.
 
 5. Add one blocked-by link per dependency, once both issues exist.
    `issue_id` is the blocker's REST `id` from step 4, not its number.
@@ -643,8 +484,7 @@ issues when they all carry one loop label. Use the runner's `LABEL` only
 for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above.
-- For each open issue whose title, acceptance, notes, door or labels
-  changed,
+- For each open issue whose title, acceptance, door or labels changed,
   write its new body from the JSON as in step 4 and edit it in one call:
   `gh issue edit N --repo REPO --title 'TITLE' --body-file body.md`, plus
   `--add-label` and `--remove-label` for changed labels.
