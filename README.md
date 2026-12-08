@@ -107,6 +107,29 @@ The repo-setup folder also holds the two workflow files it copies into a
 repository, `minimal.yml` and `lens-gate.yml`, so install that folder
 whole.
 
+Start the work-loop skill in your harness.
+
+- In Codex, include `$work-loop` in your prompt.
+- In Claude Code, type `/work-loop` or name the `work-loop` skill in your
+  prompt.
+- In Kiro, name the `work-loop` skill in your prompt.
+
+Claude Code adds a `Co-Authored-By` trailer to its commits by default.
+To follow the [repository's no-attribution rule](AGENTS.md), add this to
+your Claude Code settings. The empty strings remove the default trailer
+and PR attribution text. `sessionUrl` also disables links in commits and
+PRs from cloud and Remote Control sessions.
+
+```json
+{
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  }
+}
+```
+
 Run repo-setup's plan step first. It prints each write it would make and
 marks the one-way ones, and the skill stops for a person's yes before each
 one-way write unless its caller says the owner approved setup for that
