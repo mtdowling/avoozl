@@ -56,24 +56,22 @@ gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" \
   --jq '.[] | select(.state == "open") | [.number, .title] | @tsv'
 ```
 
-The parent's title is `Spec SPEC`, and its body names the spec and ends
-with the marker `<!-- spec-parent:SPEC -->`:
+The parent's title is `Spec SPEC`, and its body names the spec:
 
 ```markdown
 Spec: `specs/todo/skills/release-notes.md`.
 
 The spec's task issues are this issue's sub-issues.
-
-<!-- spec-parent:release-notes -->
 ```
 
 Find a spec's parent with one search for its full title, and keep the
-issue whose body has the marker exactly:
+issue whose title is exactly `Spec SPEC`. From a task issue, read its
+parent through GitHub's sub-issue `parent` field instead:
 
 ```sh
 gh issue list --repo REPO --state all --limit 1000 --search '"Spec SPEC" in:title' \
-  --json number,title,body \
-  --jq '.[] | select(.body | contains("<!-- spec-parent:SPEC -->")) | .number'
+  --json number,title \
+  --jq '.[] | select(.title == "Spec SPEC") | .number'
 ```
 
 The work loop closes the parent once the spec has no open task. GitHub
@@ -167,8 +165,8 @@ sections. See the [list form example](examples/list.md), in which
   alone, with no `[SPEC]`. Groups make no issue.
 - A slug never changes, so a re-sync can match issues to tasks. Give a
   new task a new slug.
-- A leaf's title may cite requirements, such as `(R2)`. The design lens
-  uses the citations for coverage.
+- A leaf's title may cite requirements, such as `(R2)`. The review uses
+  the citations for coverage.
 - A leaf's plain bullets, at any depth under it, are its acceptance, one
   line each in file order. Copy each as written, backticks included,
   without the `- `. Join a line that continues a bullet with single
@@ -176,10 +174,10 @@ sections. See the [list form example](examples/list.md), in which
   checkbox item and is indented deeper than the `- ` of the bullet above
   it.
 - A `- Door: one-way: <why>` bullet marks the leaf one-way, as
-  [doors.md](../doors.md) says. It is not an acceptance line. A leaf
+  [Doors](../rules.md#doors) says. It is not an acceptance line. A leaf
   without it is two-way. So parses that agree prove only that the text
   reads one way: a leaf whose author left out its door parses as
-  two-way every time. Only the design lens judges whether each door is
+  two-way every time. Only the review judges whether each door is
   right.
 - A ``- Writes spec: `PATH` `` bullet and each
   ``- Depends on spec: `NAME` `` bullet link the leaf to another spec, as
@@ -214,7 +212,7 @@ A leaf with a parent item has `"group"`, its parent's slug, so
 top-level leaf has no `"group"`: it belongs to the spec's top level.
 
 A `(**MANUAL**)` leaf is a task a person does. Its entry has
-`"manual": true` and the `needs-human` label, so no work-loop session
+`"manual": true` and the `hold` label, so no work-loop session
 picks it up. The person closes the issue, and the tasks after it wait on
 it through blocked-by links.
 
@@ -303,16 +301,15 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
    comment from an earlier push exists, post a new one: the newest
    comment is the one that counts. Write a node label without backticks
    or double quotes, since Mermaid can't show them.
-5. Check that each blob in the comment is the head's blob, then post
-   the required `spec/graph` status on the head, linked to the comment:
-   `gh api repos/REPO/statuses/HEAD -f state=success -f context=spec/graph -f target_url=COMMENT_URL -f description='Graph matches the head'`.
-   A push makes a new head without the status, so after a push, post
-   the graph and the status again.
+5. Check that each blob in the comment is the head's blob. The review
+   checks it too, as part of its verdict, so no separate status is
+   posted. A push makes a new head, so after a push, post the graph
+   again before the review runs.
 
 A PR that changes several spec files, such as a branch merge, gets one
 graph comment per spec under `specs/todo/`. Each has its own JSON,
-Mermaid diagram and one-way door list. Post `spec/graph` once every such
-spec has a comment whose blobs match the head.
+Mermaid diagram and one-way door list. The review passes only once every
+such spec has a comment whose blobs match the head.
 
 ````markdown
 <!-- spec-to-issues graph -->
@@ -360,8 +357,7 @@ graph TD
         "`/releases` lists each entry, newest first."
       ],
       "labels": [
-        "task",
-        "one-way-door"
+        "task"
       ]
     }
   ]
@@ -373,8 +369,7 @@ Keys come in this order, and a key an entry doesn't have is left out:
 `id`, `title`, `depends_on`, `writes_spec`, `depends_on_specs`, `door`,
 `door_reason`, `manual`, `old_pr`, `group`, `acceptance`, `labels`.
 At the top: `spec`, `path`, `format`, `prs`, `repo`, `share`, `blobs`,
-`skipped`, `issues`. Labels come in this order: `LABEL`, `one-way-door`,
-`needs-human`.
+`skipped`, `issues`. Labels come in this order: `LABEL`, `hold`.
 
 `writes_spec` is the `Writes spec:` path, and `depends_on_specs` lists
 the `Depends on spec:` names in file order. The
@@ -391,8 +386,8 @@ graph TD
 ```
 
 `format` is `list`. Every entry has `"door"`, `one-way` or `two-way`, and
-a one-way entry has `"door_reason"` and the `one-way-door` label. A
-manual entry has `"manual": true` and the `needs-human` label:
+a one-way entry has `"door_reason"`. No label marks a door. A manual
+entry has `"manual": true` and the `hold` label:
 
 ```json
 {
@@ -409,7 +404,7 @@ manual entry has `"manual": true` and the `needs-human` label:
   ],
   "labels": [
     "task",
-    "needs-human"
+    "hold"
   ]
 }
 ```
@@ -453,7 +448,7 @@ gh issue create --repo REPO --title 'Spec release-notes' --body-file parent.md
 
 ```sh
 gh issue create --repo REPO --title '[release-notes] Add the releases page (R1)' --body-file body.md \
-  --label task --label one-way-door --parent 100
+  --label task --parent 100
 gh api repos/REPO/issues/102 --jq .id
 ```
 
@@ -480,7 +475,6 @@ Repo: `example/widget-sdk`
 - [ ] The generated decoder keeps an unknown variant's name and value.
 
 <!-- spec:specs/todo/rewrite/unions.md task:union-generator -->
-<!-- order:2 -->
 <!-- old-pr: 815 -->
 <!-- group:union-build -->
 <!-- writes-spec: specs/todo/rewrite/segment.md -->
@@ -503,7 +497,6 @@ Repo: `example/widget-sdk`
      `"repo": "OWNER/NAME"`, on every issue except one whose entry has
      `"writes_spec"`.
    - One acceptance box appears per acceptance line.
-   - `order:` is the issue's place in the JSON, from 1.
    - The `group` marker appears only for an entry with `"group"`.
    - `spec-pr:one` ends the markers when the graph's `"prs"` is `one`.
 

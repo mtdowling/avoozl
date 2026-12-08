@@ -16,7 +16,7 @@ gh issue list --repo mtdowling/avoozl --label task
 4) A [work-loop](skill/work-loop/SKILL.md) session claims a `task/<n>` branch.
 5) The work-loop session opens the task PR.
 6) GitHub Actions runs CI, and [lens-review](skill/lens-review/SKILL.md)
-   posts the `lens/*` statuses.
+   posts the `review` status.
 7) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes.
 8) GitHub closes the issue.
 
@@ -30,14 +30,15 @@ gh issue list --repo mtdowling/avoozl --label task
    claims a ready issue with a create-only `task/<n>` branch, builds it,
    and turns on auto-merge. A task may start on its blocker's open PR, as
    [Stacked PRs](#stacked-prs) says.
-3. **Lenses review in a fresh context.** The
-   [lens-review](skill/lens-review/SKILL.md) skill runs each lens as a
-   subagent that never saw the work. A lens posts a review and a
-   `lens/<name>` status. The doors lens holds back public surface no spec
-   named, by the rules in [skill/doors.md](skill/doors.md). A repository
-   may add rules to a lens, as [Lens addenda](#lens-addenda) says.
+3. **One review in a fresh context.** The
+   [lens-review](skill/lens-review/SKILL.md) skill runs one review per
+   push as a subagent that never saw the work. It checks a spec and its
+   issue graph, tries to break code, and holds back public surface no
+   spec named, by the [Doors](skill/rules.md#doors) rules. It posts one
+   COMMENT review and the `review` status. A repository may add rules,
+   as [Review addendum](#review-addendum) says.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
-   `main` requires CI on three systems and every `lens/*` status.
+   `main` requires CI on three systems and the `review` status.
 
 A small goal with no spec becomes one issue through the
 [issue-writer](skill/issue-writer/SKILL.md) skill, or a PR with no issue
@@ -55,7 +56,7 @@ repo-setup skill once, before the first spec.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land ready task issues, unattended. |
 | [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR as a design, code or doors lens. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR once, for its spec, code and doors. |
 | [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the labels, workflows, settings and ruleset a repository needs. |
 
@@ -77,8 +78,8 @@ interface:
 
 Each harness looks for skill folders directly inside its skills folder, so
 never link `skill/` one level down, such as `.claude/skills/avoozl`. The
-skills read the shared files `rules.md` and `doors.md` from beside their
-own folders, so those go in the same folder. Set `AVOOZL` to the absolute
+skills read the shared file `rules.md` from beside their own folders, so
+it goes in the same folder. Set `AVOOZL` to the absolute
 path of an Avoozl clone and run the commands from the project that gets
 the skills.
 
@@ -99,7 +100,7 @@ shared file into it. Set `SKILLS` to `.agents/skills` for Codex,
 ```sh
 AVOOZL=/path/to/avoozl
 SKILLS=.claude/skills
-for f in work-loop spec-to-issues lens-review issue-writer repo-setup rules.md doors.md; do
+for f in work-loop spec-to-issues lens-review issue-writer repo-setup rules.md; do
   ln -s "$AVOOZL/skill/$f" "$SKILLS/$f"
 done
 ```
@@ -138,7 +139,7 @@ repository. A second run on a repository it set up plans nothing.
 
 ## Stacked PRs
 
-A task whose only open blocker has a green, lens-passing PR may start on
+A task whose only open blocker has a green, review-passing PR may start on
 top of that PR, one level deep. Its PR is the upper PR of a stack.
 
 - Its base is the lower PR's `task/<n>` branch, so its diff holds only its
@@ -160,7 +161,7 @@ full rules.
 
 ## Sets and one PR per spec
 
-Small parallel siblings would each pay a full CI run and lens round, so a
+Small parallel siblings would each pay a full CI run and review, so a
 session builds several issues in one PR.
 
 - **Sets.** After it claims its pick, a session takes in the other ready
@@ -173,7 +174,7 @@ session builds several issues in one PR.
   `SPEC_PR: auto` sizes as small enough, gets `<!-- spec-pr:one -->` in
   every issue. A session that picks one claims every open issue of the
   spec, blocked or not, builds the tasks in order in one draft PR with
-  checkpoint pushes and plan ticks, then marks it ready, runs the lenses
+  checkpoint pushes and plan ticks, then marks it ready, runs the review
   once and turns on auto-merge. Its CI should skip draft PRs and run on
   `ready_for_review`.
 
@@ -185,9 +186,9 @@ the full rules.
 
 ## No-issue fixes
 
-A small fix goes straight to a PR with no task issue. The ruleset gates
-it with CI and the `lens/*` and `spec/graph` statuses, and none of them
-needs an issue. Every spec task always keeps its issue.
+A small fix goes straight to a PR with no task issue. The ruleset gates it with
+CI and the `review` status, and neither needs an issue. Every spec task always
+keeps its issue.
 
 ```sh
 gh pr list --repo mtdowling/avoozl --json number,body \
@@ -202,8 +203,8 @@ gh pr list --repo mtdowling/avoozl --json number,body \
   fix gets a 422 and picks again.
 - **The body.** It follows the
   [no-issue PR body](skill/rules.md#no-issue-pr-body) template.
-- **Review and merge.** The lenses read the fix's acceptance from its
-  plan, and the code lens fails a fix that misses the bar. It merges
+- **Review and merge.** The review reads the fix's acceptance from its
+  plan, and fails a fix that misses the bar. It merges
   through the ruleset like a task PR.
 - **Resume and takeover.** A session resumes its own fix PR before it
   picks an issue, and a stale one is taken over like a stale task PR.
@@ -238,15 +239,15 @@ share: true
   `OWNER/TRACKER` is the tracker and `N` the issue. The PR opens there
   with a `<!-- task-issue: OWNER/TRACKER#N -->` marker and no `Closes #`
   line, and a session closes the tracker issue once it merges.
-- **The gate.** The destination's own ruleset, CI and `lens/*` statuses
+- **The gate.** The destination's own ruleset, CI and `review` status
   gate its PRs. Run the [repo-setup](skill/repo-setup/SKILL.md) skill on
-  each destination, as on any repository. The lenses run in the
-  destination and read the task issue and spec from the tracker.
+  each destination, as on any repository. The review runs in the
+  destination and reads the task issue and spec from the tracker.
 - **Sharing.** Without `share: true`, nothing a session writes in the
   destination quotes the task: the PR's title is
   `Task OWNER/TRACKER#N`, the plan's steps are `Acceptance K`, commits
-  and comments name the task only by that reference, and a lens lists
-  its lines by number only.
+  and comments name the task only by that reference, and the review
+  lists its lines by number only.
 - **Spec PRs.** A leaf with a `Writes spec:` bullet always opens its PR
   in the tracker, since specs live there.
 
@@ -269,8 +270,8 @@ one issue titled `[name] Title`, with the spec's name, and its plain
 bullets are its acceptance. The spec's task issues are the sub-issues of
 one parent issue, `Spec name`, so no label names the spec. The file may
 also have front matter and `## Requirements` and `## Design` sections. A
-leaf title may cite requirements, such as `(R2)`, and the design lens
-checks that every requirement has a task.
+leaf title may cite requirements, such as `(R2)`, and the review checks
+that every requirement has a task.
 
 ```markdown
 ## Tasks
@@ -286,7 +287,7 @@ checks that every requirement has a task.
 
 Nesting is the only order. Items in a list run one after another, and
 the children of a group that ends in `(**PARALLEL**)` run at once. A
-`(**MANUAL**)` leaf becomes an issue with the `needs-human` label, which a
+`(**MANUAL**)` leaf becomes an issue with the `hold` label, which a
 person does and closes. See the
 [list form example](skill/spec-to-issues/examples/list.md).
 
@@ -294,7 +295,7 @@ person does and closes. See the
 
 A spec that merged before it had a graph gets one through a projection
 PR, which adds `projected: true` to the spec's front matter and may
-revise the tasks to fix what the design lens finds. Its graph then skips
+revise the tasks to fix what the review finds. Its graph then skips
 each task whose box is ticked or whose old PR on an `avoozl/SPEC/ID`
 branch merged. A task whose old PR is still open gets an issue with an
 `old-pr` marker: the work loop doesn't claim it, closes it when that PR
@@ -330,21 +331,23 @@ full rules.
 
 A `- Door: one-way: <why>` bullet under a leaf marks a task that adds,
 changes or removes a public surface, such as a CLI flag, an export or a
-config key. Its issue gets the `one-way-door` label.
-[skill/doors.md](skill/doors.md) has the rules.
+config key. Its issue's `Door:` line names it, and the graph comment and
+the review list it. The [Doors](skill/rules.md#doors) section of
+`skill/rules.md` has the rules.
 
 ## Labels and markers
 
-Labels say what a session may do with an issue, and HTML comment markers
-tie issues, PRs and reviews together.
+Two labels say what a session may do with an issue, and HTML comment
+markers tie issues, PRs and reviews together.
 
 | Label | Meaning |
 |---|---|
 | `task` | A task issue the work loop may take. |
-| `one-way-door` | The task changes a public surface. |
-| `hold` | Sessions push nothing for the issue until a person removes it. |
-| `needs-human` | A person must decide before work goes on. |
-| `stale` | Its claim's PR had no push or plan tick for `STALE_HOURS`, so another session may take it over. Fresh counts from the newer of the PR head's commit date and the PR's `updatedAt`. A PR in a merge queue is never stale. |
+| `hold` | Don't work this. Sessions claim nothing and push nothing for it until a person removes it, and its stop comment says why. |
+
+A claim is stale when its PR had no push or plan tick for
+`STALE_HOURS`, and another session may then take it over. Each session
+works that out from the PR's times, so no label marks it.
 
 The marker table, with the rule to copy each marker exactly, is in
 [skill/rules.md](skill/rules.md#markers). A comment on a task issue
@@ -360,14 +363,13 @@ merges and refuses force pushes and deletion.
 | Status | Posted by |
 |---|---|
 | `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | the `Test Avoozl` workflow |
-| `lens/design`, `lens/code`, `lens/doors` | each lens a PR needs, as [lens-review](skill/lens-review/SKILL.md#which-lenses-a-pr-needs) lists them |
-| `spec/graph` | the spec-to-issues skill, once the graph comment matches the head |
+| `review` | the [lens-review](skill/lens-review/SKILL.md) skill, once per head; on a spec PR it also checks that the graph comment matches the head |
 
-The `Minimal` workflow (`.github/workflows/minimal.yml`) marks the
-statuses a PR doesn't need as passed, so one ruleset fits spec PRs and
-code PRs. Everyone with write access is trusted, so the ruleset checks
-which statuses passed, not who posted them. Statuses belong to one
-commit: a new push needs new lens passes.
+Everyone with write access is trusted, so the ruleset checks which
+statuses passed, not who posted them. Statuses belong to one commit: a
+new push needs a new review. The `Minimal` workflow
+(`.github/workflows/minimal.yml`) posts no status: it closes each task
+issue a merged PR names.
 
 The branch doesn't need to be up to date with `main`, so a PR that
 is only behind still merges. Auto-merge lands each PR once its statuses
@@ -377,24 +379,21 @@ pass.
 gh api repos/mtdowling/avoozl/rulesets --jq '.[] | [.id, .name] | @tsv'
 ```
 
-## Lens addenda
+## Review addendum
 
-A repository adds its own review rules to a lens with an addendum file.
-The lens reads it at the PR's base branch and applies its rules after its
-brief's.
+A repository adds its own review rules with one addendum file,
+`.github/review.md`. The review reads it at the PR's base branch and
+applies its rules after its brief's.
 
 ```sh
-git show origin/main:.github/lenses/code.md
+git show origin/main:.github/review.md
 ```
 
-Each lens has one path: `.github/lenses/design.md`,
-`.github/lenses/code.md` and `.github/lenses/doors.md`. A missing file
-means no addendum, and a file for any other name changes nothing. An
-addendum is a plain prompt file, written like a brief, and may name files
-the lens should read:
+A missing file means no addendum. An addendum is a plain prompt file,
+written like a brief, and may name files the review should read:
 
 ```markdown
-# Code lens addendum
+# Review addendum
 
 - Read `docs/architecture.md`. Fail a change that calls the transport
   layer from a generated client.
@@ -403,14 +402,14 @@ the lens should read:
 
 The [lens-review](skill/lens-review/SKILL.md) skill reads the addendum and
 every file it names at `BASE` with `git show`, never at the PR's head, so
-a PR can't change the rules that review it. A change to an addendum
+a PR can't change the rules that review it. A change to the addendum
 reaches a PR only once it merges into `BASE`. An addendum only adds rules:
-when one conflicts with the brief, the brief wins and the lens lists the
-conflict under **Minor**. The review names the addendum it applied on one
-line:
+when one conflicts with the brief, the brief wins and the review lists
+the conflict under **Minor**. The review names the addendum it applied on
+one line:
 
 ```markdown
-Addendum: `.github/lenses/code.md` at 0123456789abcdef0123456789abcdef01234567
+Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
 ```
 
 ## Settings
@@ -424,7 +423,7 @@ section of the repository's `AGENTS.md`:
 - `STALE_HOURS`: 6
 - `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
-- `SMALL_PR_LINES`: 100
+- `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
 - `BOARD`: off
 ```

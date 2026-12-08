@@ -55,8 +55,8 @@ gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
   names the same destination, or that have none when the pick has none.
   A stack stays in one repository: a destination issue stacks only on a
   PR in its destination, and a tracker issue only on a tracker PR.
-- **Gate.** The destination's ruleset, CI and `lens/*` statuses gate
-  the PR. Run the lenses with `REPO` set to `DEST`, and turn on
+- **Gate.** The destination's ruleset, CI and `review` status gate
+  the PR. Run the review with `REPO` set to `DEST`, and turn on
   auto-merge with `DEST`'s merge command. When a required context of
   `DEST`'s rules fails on the newest commit of `DEST_BASE`, follow
   [Red base](SKILL.md#red-base) in `DEST` before you work any other task of that
@@ -72,8 +72,8 @@ gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
   the tracker. Once the spec has no open issue, the
   [Merged](SKILL.md#drive-a-pr) step's `fix/done-SPEC` move runs in the tracker.
 - **Stale.** A destination PR is stale by the
-  [Stale claims](SKILL.md#stale-claims) rule. Label the PR in `DEST` and each
-  tracker issue its `task-issue` markers name.
+  [Stale claims](SKILL.md#stale-claims) rule, read from its PR in
+  `DEST`. Its tracker issues are then ready for a takeover.
 
 ## Sharing
 

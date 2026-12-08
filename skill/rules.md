@@ -7,7 +7,7 @@ hour and tasks that outlive one session.
 
 The session is the agent that runs a skill. The caller is whoever
 started it: a person, or a session that runs a skill in a subagent, such
-as a work-loop session that starts a lens.
+as a work-loop session that starts a review.
 
 ## Settings
 
@@ -22,16 +22,27 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 
 | Key | Default | Meaning | Read by |
 |---|---|---|---|
-| `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. | work-loop |
+| `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop |
 | `CHUNK_MAX` | `8` | The most issues a set holds. `SPEC_PR: auto` also lands a spec of at most this many issues as one PR. | work-loop, spec-to-issues, issue-writer |
-| `LENS_CHECKS` | `run` | `run`: a lens runs the checks AGENTS.md names. `ci`: it reads the head's CI results instead. | lens-review |
-| `SMALL_PR_LINES` | `100` | The small-PR floor: a set's PR under this many changed lines takes in another ready sibling before it is marked ready. | work-loop |
-| `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop |
+| `LENS_CHECKS` | `run` | `run`: the review runs the checks AGENTS.md names. `ci`: it reads the head's CI results instead. | lens-review |
+| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling before it is marked ready. | work-loop, lens-review, issue-writer |
+| `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
 | `BOARD` | `off` | `off` or `new` means no board for the work loop. `new` makes repo-setup create one and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names the board whose cards the work loop moves, as [repo-setup's board](repo-setup/board.md#the-board) says. | work-loop, repo-setup |
+
+## Labels
+
+The skills use two labels:
+
+- `LABEL`, such as `task`: an issue the work loop may take.
+- `hold`: don't work this. No session claims an issue with `hold`, and
+  no session pushes to a PR with `hold` or one that works an issue with
+  it. The reason is in the stop comment next to it. A person removes
+  `hold` to let the work go on. A `(**MANUAL**)` task's issue gets
+  `hold` too, since a person does it and closes it.
 
 ## Markers
 
-Sessions and lenses tie issues, PRs and reviews together with HTML
+Sessions and the review tie issues, PRs and reviews together with HTML
 comment markers. Copy each marker exactly, spaces included: some have a
 space after the colon and some don't. A marked comment is a comment whose
 body contains `<!-- minimal-agent -->`. A comment on a task issue without
@@ -39,12 +50,10 @@ that marker is a person steering the task. Comments on PRs never steer.
 
 | Marker | Where | Meaning |
 |---|---|---|
-| `<!-- minimal-agent -->` | every comment, review and body a session or lens writes | written by a session or a lens |
+| `<!-- minimal-agent -->` | every comment, review and body a session writes | written by a session |
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
-| `<!-- order:N -->` | issue body | its place in the spec's file order |
 | `<!-- group:SLUG -->` | issue body | the group the task belongs to, its parent item's slug |
 | `<!-- spec-pr:one -->` | issue body | the task's spec lands as one PR |
-| `<!-- spec-parent:NAME -->` | issue body | the parent issue of spec `NAME`, whose sub-issues are its tasks |
 | `<!-- old-pr: N -->` | issue body | an old PR `N` works the task; no session claims it while `N` is open |
 | `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in the destination `OWNER/NAME` |
 | `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the child spec `PATH` |
@@ -55,12 +64,13 @@ that marker is a person steering the task. Comments on PRs never steer.
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- no-issue-fix -->` | PR body | a no-issue fix PR, claimed by its `fix/<slug>` branch |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graph |
-| `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
+| `<!-- review head:SHA verdict:V -->` | review | the review's result on head `SHA` |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
 
 A stacked PR's body also has a plain `Stacked on #N` line, which names its
-lower PR.
+lower PR. Older issues may still carry `<!-- order:N -->` or
+`<!-- spec-parent:NAME -->` markers. No skill reads them: leave them.
 
 ## Post with gh subcommands
 
@@ -99,15 +109,98 @@ A session that stops working a task, for any reason but a merge, posts
 exactly one comment that says so. A silent stop is never allowed.
 
 - Post it on the task's PR when one exists, else on its issue.
-- Say what you tried (pushes, lens rounds, commands), why you stopped and
-  what would let the work go on.
+- Say what you tried (pushes, review rounds, commands), why you stopped
+  and what would let the work go on.
 - End it with `<!-- minimal-agent -->` and
   `<!-- stopped: SESSION head:SHA -->`. Before you post, look for that
   marker with your session and the same head. When it exists, you
   already said so: post nothing.
-- Add `needs-human` only when the reason is one in
-  [Blocked means a person](#blocked-means-a-person). Otherwise say who or
-  what moves it on, such as another task's PR or a red base.
+- Add `hold` only when the reason is one in
+  [Blocked means a person](#blocked-means-a-person), and say that reason
+  in the comment. Otherwise say who or what moves it on, such as another
+  task's PR or a red base.
+
+## Doors
+
+Every task and every PR says which kind of change it makes. A one-way door
+needs a person's approval in the spec before any loop builds it.
+
+### Tell them apart
+
+A **one-way door** is a change that is costly or impossible to undo once
+others depend on it:
+
+- A new, changed or removed public interface: an exported function, type
+  or constant, a CLI command or flag, a config or policy key, a file or
+  spec format, a wire or protocol shape, an MCP tool name or schema, an
+  environment variable, or a reusable workflow other repositories call.
+- Persisted data or its schema.
+- A published release, package or tag.
+- A repository or ruleset setting.
+- Deleting data or history.
+- A public post, such as a release note or an issue in another
+  repository.
+
+A **two-way door** is an internal change that can change again later with
+no one outside noticing: a private function, a test, a refactor, docs
+that describe the current behavior, or a file only this repository reads.
+A work-loop session's own log file is two-way: only a measuring session
+reads it.
+
+Deleting a public surface is a one-way door too. Someone may call it.
+
+Delete a workflow in two steps: disable it first with
+`gh workflow disable NAME --repo REPO`, then delete its file. Old
+branches still carry the file, so the workflow keeps running on their PR
+events and posting statuses until it is disabled.
+
+### Keep the public surface small
+
+Lean toward fewer public APIs. Keep a thing internal unless a task truly
+needs it public, and never grow the public surface without saying so.
+
+- Default to not exported, not a flag and not a config key. A helper used
+  only inside its package stays unexported.
+- Build only the public surface the task names, at its smallest size: no
+  extra parameters, options or fields beyond what the spec asks for.
+- A public type never exposes an internal type.
+- A deletion that shrinks the surface is good, when the spec names it.
+
+### In a spec
+
+Mark each one-way task with a `- Door: one-way: <why>` bullet under its
+leaf that says what the door is and why it is one-way:
+
+```markdown
+- [ ] `gate-delete` Delete the gate workflows (R3)
+  - Door: one-way: other repositories call `avoozl-gate.yml` at `@v0`.
+  - `.github/workflows/avoozl-gate.yml` is gone.
+```
+
+A task with no `Door:` bullet is two-way. When a task without the bullet
+adds or removes a public surface, the spec is wrong: the review fails it.
+
+The spec-to-issues skill copies each task's door into the graph JSON as
+`"door": "one-way"` or `"door": "two-way"`, with `"door_reason"` for a
+one-way door. The graph comment lists every one-way door, one line each:
+what it is, why it is one-way, and the task that adds it. Each issue has
+a `Door:` line in its body. No label marks a door: read the `Door:` line.
+
+### Door failures
+
+The review checks each spec's doors, as its brief's
+[Spec PR](lens-review/brief.md#spec-pr) section says, and each PR's net
+change in public surface, as its [Doors](lens-review/brief.md#doors)
+section says. The work loop builds only the public surface the issue
+names, as its [Work the task](work-loop/SKILL.md#work-the-task) step 3
+says. A PR fails the review, and gets `hold`, on each of these:
+
+- A one-way door none of its task issues names. A no-issue fix may have
+  only two-way doors, so any one-way door in it is a failure.
+- A new export with no consumer outside its module. Search the tree for
+  importers.
+- A parameter, option or field beyond what the issue asks for.
+- A public type that exposes an internal type.
 
 ## Sort a follow-up first
 
@@ -121,7 +214,7 @@ PR. Sort it before you write anything:
 2. **Only a person can check it**, such as a GUI, hardware, a real
    account or a visual judgment. Never file it as an issue a session
    would pick up. Post one marked comment that names the check, on the
-   task's PR or issue, and add `needs-human`.
+   task's PR or issue, and add `hold`.
 3. **It is a small bug that stands alone.** When it meets the
    [no-issue bar](#no-issue-fixes), open a no-issue fix PR for it. A
    work-loop session holds one PR's claims at a time, so it opens the fix
@@ -131,9 +224,9 @@ PR. Sort it before you write anything:
 
 ## No-issue fixes
 
-A small fix may go straight to a PR with no task issue. The ruleset
-gates it with CI and the `lens/*` and `spec/graph` statuses, and none of
-them needs an issue. Every spec task keeps its issue.
+A small fix may go straight to a PR with no task issue. The ruleset gates it
+with CI and the `review` status, and neither needs an issue. Every spec task
+keeps its issue.
 
 ```sh
 gh pr view 42 --repo mtdowling/avoozl --json additions,deletions
@@ -144,10 +237,11 @@ before its first push and again before you mark it ready:
 
 - **One area.** Every changed file is in one skill folder, or is one
   top-level file, or is one workflow file.
-- **Only two-way doors**, by [doors.md](doors.md).
+- **Only two-way doors**, by [Doors](#doors).
 - **No spec task covers it.** No open task issue names the same work,
   and no spec's `## Tasks` names it.
-- **At most 200 changed lines**, the PR's `additions + deletions`.
+- **At most [`SMALL_PR_LINES`](#settings) changed lines**, the PR's
+  `additions + deletions`.
 
 Anything else gets an issue. A fix that grows past the bar mid-work
 becomes a task, as the work-loop skill's
@@ -183,13 +277,12 @@ All two-way.
 <!-- minimal-agent -->
 ```
 
-The PR merges like a task PR, through the ruleset with every required
-lens.
+The PR merges like a task PR, through the ruleset with its review.
 
 ## Split a big issue
 
-An issue fits one PR when its work is one task that one lens round can
-review. Up to [`CHUNK_MAX`](#settings) such issues may share a PR as a
+An issue fits one PR when its work is one task that one review round
+can cover. Up to [`CHUNK_MAX`](#settings) such issues may share a PR as a
 set. When an issue won't fit:
 
 - **It came from a spec**, so its body has a `spec:PATH` marker with a

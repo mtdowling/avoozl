@@ -5,9 +5,9 @@ Part of the [spec-to-issues](SKILL.md) skill. Its names, such as
 
 A spec that merged before it had a graph gets one through a projection PR
 into `BASE`. The PR adds `projected: true` to the spec's front matter,
-and makes the front matter when the file has none. The design lens
+and makes the front matter when the file has none. The review
 judges an old spec's task text as it judges a new one's, so the PR may
-also revise the tasks to fix what that lens finds, such as a missing
+also revise the tasks to fix what the review finds, such as a missing
 door, an acceptance line no one can check, an order given only in prose
 or a task too big for one PR, and it may tick boxes as the
 shortcut below says. It changes nothing else in the spec.
@@ -18,11 +18,10 @@ projected: true
 ---
 ```
 
-The graph comment, the `spec/graph` status and the design lens then apply
-as on any spec PR, and the PR merges like one. The create step then runs
-as usual. Every graph, create and re-sync of a spec with `projected: true`
-first repeats the old PR read below, so a task an old PR landed never
-looks new.
+The graph comment and the review then apply as on any spec PR, and the PR merges
+like one. The create step then runs as usual. Every graph, create and re-sync of
+a spec with `projected: true` first repeats the old PR read below, so a task an
+old PR landed never looks new.
 
 The old PR read lists every PR into `BASE` once, paged, live at the time
 of the graph, create or re-sync step that runs it:

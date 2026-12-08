@@ -13,8 +13,8 @@ has an open PR that:
 
 - is not a draft,
 - passes CI on its head,
-- passes every required `lens/*` status on its head,
-- has no `needs-human` label,
+- passes the `review` status on its head,
+- has no `hold` label,
 - is not itself stacked: its base is `BASE`,
 - works no issue with a `writes-spec` marker, and
 - has no PR stacked on it yet: `repos/REPO/stacks?pull_request=LOWER`
@@ -34,14 +34,14 @@ under the rules in [Native stacks](#native-stacks).
    lower PR's branch as its base, and say `Stacked on #LOWER` in the body.
    Link it to the lower PR, as [Native stacks](#native-stacks) step 1
    says. Log `stack`.
-2. **Work** as usual. The lenses review only this PR's diff against its
+2. **Work** as usual. The review reads only this PR's diff against its
    base. Mark it ready, but never merge it while its base is the lower
    branch: no ruleset guards that branch, so the merge would land without
    the ruleset's checks. GitHub refuses auto-merge on a PR in a stack, so
    neither PR gets it.
 3. **The lower PR gets a push.** Merge the lower branch into this branch,
    with no rebase and no force push, run the checks, push
-   (`kind: merge-down`) and run this PR's lenses again. Log `merge-down`.
+   (`kind: merge-down`) and run this PR's review again. Log `merge-down`.
 4. **The lower PR merges.** GitHub retargets this PR to `BASE` and
    rewrites its branch itself: it replays this PR's own change on top of
    the lower PR's squash commit and force pushes `task/<n>`. That push is
@@ -51,16 +51,17 @@ under the rules in [Native stacks](#native-stacks).
    new head with `git fetch origin task/N BASE` and then
    `git checkout -B task-N origin/task/N`. When the new head
    doesn't contain `origin/BASE`, merge `origin/BASE` in, run the checks
-   and push (`kind: base-merge`). Run the lenses again on the new head and
+   and push (`kind: base-merge`). Run the review again on the new head and
    merge it as [Native stacks](#native-stacks) says once it is clean.
    Check that the issue closes after the merge. Log `retarget`,
    with `rewritten` false when GitHub left the head alone and `conflict`
    true when your merge had conflicts. A state query that shows your own
-   PR into `BASE`, green and lens-passing, and still open, means this step
+   PR into `BASE`, green and review-passing, and still open, means this step
    was missed: do it now.
-5. **The lower PR fails a lens or goes red.** Stop pushing and wait for
+5. **The lower PR fails its review or goes red.** Stop pushing and wait for
    its fix, then merge it down as in step 3. When it closes unmerged, add
-   `needs-human` to this task's issue and stop: a person decides.
+   `hold` to this task's issue, post the stop comment, log `hold` with
+   `"reason":"lower PR closed"` and stop: a person decides.
 
 ## Native stacks
 
@@ -82,15 +83,15 @@ gh api -X POST repos/REPO/stacks -H 'X-GitHub-Api-Version: 2026-03-10' --input /
    The create call needs that API version header; without it, GitHub
    answers 404. The ready rule checked that the first command printed
    `0`. When it prints more now, another session stacked on the same
-   lower PR first. Don't link: add `needs-human` to the issue, post the
+   lower PR first. Don't link: add `hold` to the issue, post the
    stop comment naming both PRs, log
-   `{"event":"needs-human","issue":N,"reason":"second stack"}` and stop
+   `{"event":"hold","issue":N,"reason":"second stack"}` and stop
    working it.
 2. Never commit to, push or merge the lower PR's branch. Update this
    branch only by merging into it and pushing normally. Never force push.
 3. Merge a PR in a stack, lower or upper, only when its base is `BASE`
    and `mergeStateStatus` is `CLEAN`, through the asynchronous merge,
-   pinned to the head the checks and lenses passed on. GitHub refuses
+   pinned to the head the checks and the review passed on. GitHub refuses
    auto-merge and the ordinary merge for it:
 
 ```sh
@@ -114,4 +115,4 @@ gh api repos/REPO/pulls/PR/merge-async/UUID -H 'X-GitHub-Api-Version: 2026-03-10
 4. After every link, push, merge or retarget, read the stack with
    `gh api "repos/REPO/stacks?pull_request=PR"` and log `stack-read`.
    When the stack holds a PR other than the lower one and yours, another
-   session linked at the same time: follow step 1's `needs-human` path.
+   session linked at the same time: follow step 1's `hold` path.

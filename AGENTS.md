@@ -4,7 +4,8 @@ Avoozl turns reviewed specs into GitHub issues that agent sessions work
 through with five skills: `skill/spec-to-issues`, `skill/work-loop`,
 `skill/lens-review`, `skill/issue-writer` and `skill/repo-setup`. GitHub
 holds every piece of state, and the ruleset on
-`main` blocks each merge until CI and the `lens/*` statuses pass.
+`main` blocks each merge until CI and the `review` status pass. The only
+labels are `task` and `hold`.
 
 Use a task worktree. Preserve other work and active sessions. Commit as the
 owner's normal Git identity with a short imperative message and no added
@@ -12,8 +13,9 @@ attribution. Name the remote and branch in every push, and never force
 push. Write a proposed spec in list form at
 `specs/todo/<category>/<name>.md`, on a `spec/<name>` branch, and open its
 PR into `main`. Read `.kiro/skills/writing-documentation/SKILL.md`
-before writing docs, specs, prompts or skills. Follow `skill/doors.md`
-before adding or removing anything public. A PR with no task issue has a
+before writing docs, specs, prompts or skills. Follow the
+[Doors](skill/rules.md#doors) section of `skill/rules.md` before adding
+or removing anything public. A PR with no task issue has a
 `## Doors` section in its body that names each one-way door it adds, or
 says `All two-way.` A small fix may go straight to a PR with no issue
 when it meets the bar in
@@ -51,7 +53,7 @@ push it.
 - `STALE_HOURS`: 6
 - `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
-- `SMALL_PR_LINES`: 100
+- `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
 - `BOARD`: off
 
