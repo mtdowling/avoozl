@@ -11,10 +11,10 @@ every component to land. List form today refuses any `Depends on:`
 bullet, and nothing makes the issues of a spec that a task wrote.
 
 ```markdown
-- [ ] `segment-design` Write the segment design spec
+- [x] `segment-design` Write the segment design spec
   - Writes spec: `specs/todo/rewrite/segment.md`
   - The spec has `## Requirements`, `## Design` and `## Tasks`.
-- [ ] `segment-check` Check the landed segment
+- [x] `segment-check` Check the landed segment
   - Depends on spec: `segment`
   - `docs/validation/segment.md` records each check and its result.
 ```
@@ -153,7 +153,7 @@ as the code lens does for a code task.
 
 ## Tasks
 
-- [ ] `child-format` Read both bullets in spec-to-issues (R1) (R2) (R3) (R4)
+- [x] `child-format` Read both bullets in spec-to-issues (R1) (R2) (R3) (R4)
   - Door: one-way: adds the `Writes spec:` and `Depends on spec:` bullets, the `writes_spec` and `depends_on_specs` JSON keys and the `writes-spec` and `needs-spec` issue markers, which specs and sessions use.
   - `skill/spec-to-issues/SKILL.md` reads both bullets and refuses the five cases in the design's bullet rules, and still refuses every other `Depends on:` bullet.
   - Its one PR or split rules give a spec with a `Writes spec:` leaf `"prs": "split"`.
@@ -162,8 +162,8 @@ as the code lens does for a code task.
   - Its create step's check expects each issue's spec links as well as its `depends_on` blockers.
   - Its re-sync adds each missing spec link, rewrites a body whose `writes_spec` or `depends_on_specs` changed, deletes each spec link to an issue that is no longer a last task or to a spec the issue no longer names, and deletes no other spec link.
   - `skill/spec-to-issues/examples/list.md` has a leaf with each bullet.
-- [ ] `child-uses` Use child specs in the loop, lens and docs (**PARALLEL**)
-  - [ ] `child-loop` Write, merge and project child specs in the loop (R5) (R6)
+- [x] `child-uses` Use child specs in the loop, lens and docs (**PARALLEL**)
+  - [x] `child-loop` Write, merge and project child specs in the loop (R5) (R6)
     - `skill/work-loop/SKILL.md` lists the `writes-spec` and `needs-spec` markers in its markers table.
     - Its claim and set body steps write no `Closes #N` line for an issue with a `writes-spec` marker, and its Merged step leaves that issue open for Tidy.
     - Its ready rule lets no task stack on the PR of an issue with a `writes-spec` marker.
@@ -171,10 +171,10 @@ as the code lens does for a code task.
     - Its build step posts the graph and `spec/graph` status for a `writes-spec` task before it requests the lenses.
     - Its merge step adds `needs-human` instead of auto-merge when the child spec has a one-way door.
     - Its Tidy step runs the create step for a `writes-spec` path before it closes the issue, and leaves the issue open with `needs-human` when the create step stops.
-  - [ ] `child-lens` Check child spec bullets and writing tasks in the design lens (R7)
+  - [x] `child-lens` Check child spec bullets and writing tasks in the design lens (R7)
     - `skill/lens-review/briefs/design.md` fails each case in the design's bullet rules.
     - Its graph rules compare `writes_spec` and `depends_on_specs`, and expect each spec node and its arrows in the Mermaid diagram.
     - It checks each acceptance line of a task issue with a `writes-spec` marker on that task's PR.
     - `skill/lens-review/SKILL.md` step 2 reads that issue's acceptance for the design lens.
-  - [ ] `child-docs` Describe child specs in the README (R8)
+  - [x] `child-docs` Describe child specs in the README (R8)
     - `README.md`'s spec formats section describes both bullets with one example, and its markers table lists `writes-spec` and `needs-spec`.
