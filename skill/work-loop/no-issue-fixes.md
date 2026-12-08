@@ -42,7 +42,9 @@ gh pr create --repo REPO --base BASE --head fix/SLUG --draft \
   the PR in place of the issues: edit `claimed-by`, post the
   `Taken over by` comment on the PR and push to
   `fix/<slug>` as a fast-forward. Log `takeover`.
-- **Merged.** There is no issue to close. Remove your worktree and pick
+- **Merged.** There is no issue to close. For a `fix/spec-SPEC` PR, run
+  the spec-to-issues re-sync for `SPEC`, as the work loop's
+  [Check the spec](SKILL.md#check-the-spec) says. Remove your worktree and pick
   again. Log `merge`.
 
 ## Grow into a task
