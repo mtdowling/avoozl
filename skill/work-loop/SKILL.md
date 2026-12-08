@@ -284,10 +284,10 @@ Then act on what you found:
 - **A wording or task fix that keeps the spec's goal.** Don't claim the
   issue. Fix the spec in a spec fix PR, which is your one PR:
   1. Claim `fix/spec-SPEC` and open the PR as a
-     [no-issue fix](no-issue-fixes.md) does, with its body, markers,
-     resume and takeover rules. The bar's one-area part reads as "it
-     changes only the spec file". Title it `Fix spec SPEC`, with one plan
-     line per fix.
+     [no-issue fix](no-issue-fixes.md) does, with its body, markers, resume and
+     takeover rules. Its one area is the spec file, as
+     [rules.md](../rules.md#no-issue-fixes) says. Title it `Fix spec SPEC`, with
+     one plan line per fix.
   2. Before you request the review, post the graph comment, as the
      spec-to-issues skill's
      [Post the graph](../spec-to-issues/SKILL.md#post-the-graph-on-the-spec-pr)
