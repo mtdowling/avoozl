@@ -153,11 +153,13 @@ every write the plan didn't list.
    another:
 
 ```sh
-gh issue list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-REPO-OLD-issues.json
-gh pr list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-REPO-OLD-prs.json
+gh issue list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-OWNER-NAME-OLD-issues.json
+gh pr list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-OWNER-NAME-OLD-prs.json
 ```
 
-   Then add `hold` to each issue and PR in the two `needs-human` files,
+   `OWNER` and `NAME` are `REPO`'s two parts, so the file name has no
+   `/`. When a save fails, stop: delete nothing. Then add `hold` to each
+   issue and PR in the two `needs-human` files,
    with `gh issue edit N --repo REPO --add-label hold` or
    `gh pr edit N --repo REPO --add-label hold`. Last, delete the three:
    `gh label delete OLD --repo REPO --yes`. Undo is to create each label
@@ -186,7 +188,7 @@ gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]
 5. **Ruleset.** Apply a write marked `waits for open PRs` only once
    every PR on its list has merged or closed, or earlier when the caller
    says to go on. Save the current ruleset JSON outside Git as the undo,
-   such as `/tmp/repo-setup-REPO-ruleset.json`, with
+   such as `/tmp/repo-setup-OWNER-NAME-ruleset.json`, with
    `gh api repos/REPO/rulesets/ID`. Write the new rules and keep every
    existing rule and context. Keep each existing check's
    `integration_id`.
