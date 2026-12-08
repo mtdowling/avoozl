@@ -1,0 +1,62 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# claim REPO BASE N SESSION: claim task/N with a create-only ref on a lease
+# commit, then open its draft PR. When task/N exists with no PR, open the
+# PR from it when the branch holds only SESSION's lease or its head is older
+# than STALE_HOURS. Prints one line: "claimed URL", "resumed URL",
+# "takeover URL" or "taken". Never deletes or force pushes a branch.
+set -eu
+usage() { echo 'usage: claim REPO BASE N SESSION'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 4 ] || { usage >&2; exit 2; }
+repo=$1 base=$2 n=$3 session=$4
+case $n in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
+case $session in '' | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
+dir=$(dirname "$0")
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+
+open_pr() {
+  title=$(gh issue view "$n" --repo "$repo" --json title --jq .title)
+  closes=$(gh issue view "$n" --repo "$repo" --json body \
+    --jq 'if .body | contains("<!-- writes-spec: ") then "" else "x" end')
+  printf 'Task #%s.\n\n' "$n" > "$tmp"
+  if [ -n "$closes" ]; then printf 'Closes #%s\n\n' "$n" >> "$tmp"; fi
+  printf '<!-- task-issue: %s -->\n<!-- claimed-by: %s -->\n' \
+    "$n" "$session" >> "$tmp"
+  sh "$dir/post" "$repo" pr-create - "$tmp" --base "$base" \
+    --head "task/$n" --draft --title "$title"
+}
+
+sha=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha)
+tree=$(gh api "repos/$repo/git/commits/$sha" --jq .tree.sha)
+lease=$(gh api "repos/$repo/git/commits" -f message="Claim #$n for $session" \
+  -f tree="$tree" -f "parents[]=$sha" --jq .sha)
+if out=$(gh api "repos/$repo/git/refs" -f ref="refs/heads/task/$n" \
+  -f sha="$lease" --jq .ref 2>&1); then
+  echo "claimed $(open_pr)"
+  exit 0
+fi
+case $out in *'HTTP 422'*) ;; *) echo "$out" >&2; exit 1 ;; esac
+
+# task/N exists. Its PR, if any, holds the claim.
+prs=$(gh pr list --repo "$repo" --state open --limit 200 \
+  --json headRefName,body --jq "[.[] | select(.headRefName == \"task/$n\"
+    or (.body | contains(\"<!-- task-issue: $n -->\")))] | length")
+if [ "$prs" != 0 ]; then echo taken; exit 0; fi
+
+hours=${STALE_HOURS:-$(gh api "repos/$repo/contents/AGENTS.md?ref=$base" \
+  -H 'Accept: application/vnd.github.raw' 2>/dev/null |
+  sed -n 's/^- `STALE_HOURS`: *\([0-9][0-9]*\).*/\1/p' | head -n 1)}
+hours=${hours:-6}
+case $hours in *[!0-9]*) usage >&2; exit 2 ;; esac
+# shortcut: only a head that is SESSION's own lease reads as resumed; own
+# work pushed with no PR reads as taken until stale. The loop opens the PR
+# before its first push, so that case needs a crash between the two.
+kind=$(gh api "repos/$repo/commits/task/$n" --jq "
+  if .commit.message == \"Claim #$n for $session\" then \"resumed\"
+  elif (now - (.commit.committer.date | fromdate)) / 3600 > $hours
+  then \"takeover\" else \"taken\" end")
+if [ "$kind" = taken ]; then echo taken; exit 0; fi
+# A second session may open the PR first; then gh refuses this one.
+if url=$(open_pr 2>/dev/null); then echo "$kind $url"; else echo taken; fi

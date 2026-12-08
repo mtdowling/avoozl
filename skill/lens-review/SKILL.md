@@ -17,7 +17,8 @@ gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,
 
 Inputs: `REPO` and the PR number `PR`. Read `HEAD` (`headRefOid`),
 `HEAD_BRANCH` (`headRefName`) and `BASE` (`baseRefName`) from that
-command.
+command. `SCRIPTS` is the
+[internal scripts](../rules.md#internal-scripts) folder.
 
 The caller may also pass `remaining automatic repair rounds: N`, the fix
 rounds the work loop has left if this review fails, or `unlimited`. With
@@ -85,11 +86,11 @@ quote of the issue's title, its acceptance or the spec.
 1. Review `HEAD` only. Check out a private worktree at it, outside every
    other session's worktree:
    `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/review-PR HEAD`.
-   Read `LENS_CHECKS` and `BOT_TAG` from the
-   [settings](../rules.md#settings) on `BASE`.
+   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on
+   `BASE`.
 
 ```sh
-git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|BOT_TAG)`:'
+git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
 ```
 
    - `run`: run the checks AGENTS.md names in the worktree.
@@ -203,12 +204,12 @@ Final automatic review: a fail sends this task to a person.
    COMMENT review at once, then read its URL:
 
 ```sh
-gh pr review PR --repo REPO --comment --body-file /tmp/review-PR.md
+sh SCRIPTS/post REPO pr-review PR /tmp/review-PR.md
 gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("<!-- review head:HEAD"))) | last | .html_url'
 ```
 
-   `gh pr review` posts on the PR's current head, so the second read is
+   `post` runs `gh pr review`, which posts on the PR's current head, so the second read is
    the guard. When the head moved, post nothing and review the new head.
    Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
 6. On a fail that the brief's [Doors](brief.md#doors) section names, add

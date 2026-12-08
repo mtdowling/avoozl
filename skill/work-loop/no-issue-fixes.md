@@ -9,9 +9,9 @@ the bar in [rules.md](../rules.md#no-issue-fixes). Its body has the
 bodies, so it finds every open fix PR with no extra call.
 
 - **Claim.** The claim is the branch `fix/<slug>`, with `slug` a short
-  kebab-case name, created through the API on a lease commit as
-  [Claim](SKILL.md#claim) makes `task/<n>`, and a 422 is handled as
-  Claim says. Then open a draft PR at once:
+  kebab-case name, created through the API on a lease commit, with a
+  422 handled as [Other create-only refs](SKILL.md#other-create-only-refs)
+  says. Then open a draft PR at once:
 
 ```sh
 base=$(gh api repos/REPO/git/ref/heads/BASE --jq .object.sha)
@@ -19,8 +19,8 @@ tree=$(gh api repos/REPO/git/commits/$base --jq .tree.sha)
 lease=$(gh api repos/REPO/git/commits -f message="Claim fix/SLUG for SESSION" \
   -f tree=$tree -f "parents[]=$base" --jq .sha)
 gh api repos/REPO/git/refs -f ref=refs/heads/fix/SLUG -f sha=$lease
-gh pr create --repo REPO --base BASE --head fix/SLUG --draft \
-  --title 'Log the sleep time' --body-file pr.md
+sh SCRIPTS/post REPO pr-create - pr.md --base BASE --head fix/SLUG --draft \
+  --title 'Log the sleep time'
 ```
 
   Log `fix-claim`.

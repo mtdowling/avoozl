@@ -60,8 +60,9 @@ still check every other rule. They replace a separate graph status: the
 review's own verdict covers them.
 
 - The graph comment is missing, or its `blobs` differ from the head's
-  blob SHAs (`git hash-object PATH`). A push makes a new head, so the
-  comment must be posted again after it.
+  blob SHAs: `sh SCRIPTS/graph-hash REPO PR PATH` prints `missing` or
+  `mismatch`. A push makes a new head, so the comment must be posted
+  again after it.
 - Its JSON differs from the spec. Parse the spec again by the skill's
   rules and compare every task's ID, title, `depends_on`, `writes_spec`,
   `depends_on_specs`, acceptance and labels. The Mermaid diagram must

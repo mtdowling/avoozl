@@ -28,6 +28,8 @@ Run it with `gh` signed in as a writer of the repository. Use the real
 values of these names in every command:
 
 - `REPO`: the repository, such as `mtdowling/avoozl`.
+- `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts)
+  folder.
 - `BASE`: the branch specs merge into, such as `main`.
 - `LABEL`: the label every task issue gets, such as `task`.
 - `SPEC`: the spec's name, its file name without `.md`.
@@ -73,7 +75,7 @@ caps a parent at 100 sub-issues, so a spec makes at most 100 issues over
 its life.
 
 Shortcut: search lags a new issue by up to a few minutes, so a run that
-creates the parent uses the number `gh issue create` printed. Read the
+creates the parent uses the number `post` printed. Read the
 parent through a task issue's `parent` field if search ever misses one.
 
 ## One PR or split
@@ -84,7 +86,7 @@ setting chooses, with `CHUNK_MAX`. Read both from the
 [settings](../rules.md#settings) at the spec PR's head:
 
 ```sh
-git show HEAD:AGENTS.md | grep -E '^- `(CHUNK_MAX|SPEC_PR|BOT_TAG)`:'
+git show HEAD:AGENTS.md | grep -E '^- `(CHUNK_MAX|SPEC_PR)`:'
 ```
 
 - `auto`, the default: `one` when the spec makes at most `CHUNK_MAX`
@@ -292,12 +294,14 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
    that waits on it.
 4. Post both as ONE comment, with the
    [tag](../rules.md#tag-every-post) first, with
-   `gh pr comment PR --repo REPO --body-file graph.md`. When a graph
+   `sh SCRIPTS/post REPO pr-comment PR graph.md`. When a graph
    comment from an earlier push exists, post a new one: the newest
    comment is the one that counts. Write a node label without backticks
    or double quotes, since Mermaid can't show them.
-5. Check that each blob in the comment is the head's blob. The review
-   checks it too, as part of its verdict, so no separate status is
+5. Check that each blob in the comment is the head's blob, once per
+   spec, with `sh SCRIPTS/graph-hash REPO PR PATH`. It prints `match`
+   and exits 0, or prints `mismatch` or `missing` and exits 1. The
+   review runs it too, as part of its verdict, so no separate status is
    posted. A push makes a new head, so after a push, post the graph
    again before the review runs.
 
@@ -430,7 +434,7 @@ Run this once the spec PR has merged into `BASE`.
    title and body in one call:
 
 ```sh
-gh issue create --repo REPO --title 'Spec release-notes' --body-file parent.md
+sh SCRIPTS/post REPO issue-create - parent.md --title 'Spec release-notes'
 ```
 
 4. Create the issues in dependency order: an issue only after every issue
@@ -439,8 +443,8 @@ gh issue create --repo REPO --title 'Spec release-notes' --body-file parent.md
    edited after it is made. `--parent` takes the parent's number:
 
 ```sh
-gh issue create --repo REPO --title '[release-notes] Add the releases page (R1)' --body-file body.md \
-  --label task --parent 100
+sh SCRIPTS/post REPO issue-create - body.md \
+  --title '[release-notes] Add the releases page (R1)' --label task --parent 100
 gh api repos/REPO/issues/102 --jq .id
 ```
 
@@ -533,7 +537,7 @@ for a spec with no issues. Then:
 - For each open issue whose title, acceptance, door, labels,
   `writes_spec`, `depends_on_specs` or graph `repo` changed,
   write its new body from the JSON as in step 4 and edit it in one call:
-  `gh issue edit N --repo REPO --title 'TITLE' --body-file body.md`, plus
+  `sh SCRIPTS/post REPO issue-edit N body.md --title 'TITLE'`, plus
   `--add-label` and `--remove-label` for changed labels.
 - Add each blocked-by link the new graph has and the issue lacks. Delete
   each one it no longer has with
@@ -547,12 +551,14 @@ for a spec with no issues. Then:
   other spec link.
 - A ticked leaf is landed work, not a removed task. When its issue is
   still open, close it as completed instead:
-  `gh issue close N --repo REPO --reason completed --comment "Ticked as landed in the spec in #PR."`,
+  `sh SCRIPTS/post REPO issue-close N ticked.md --reason completed`, whose
+  file says `Ticked as landed in the spec in #PR.`,
   with `<!-- minimal-agent -->` in the comment. Leave it open only
   while an open PR's body names it with a `task-issue` marker: that PR
   closes it.
 - Close the open issue of each removed task as not planned:
-  `gh issue close N --repo REPO --reason "not planned" --comment "Removed from the spec in #PR."`
+  `sh SCRIPTS/post REPO issue-close N removed.md --reason "not planned"`,
+  whose file says `Removed from the spec in #PR.`
   Put `<!-- minimal-agent -->` in the comment.
 - Never reopen a closed issue, and never edit one. When a closed task's
   text changed, the graph comment's `Changes` list names it, so reviewers

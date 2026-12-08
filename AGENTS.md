@@ -30,7 +30,7 @@ A claim branch stays until its holder or a person releases it, and
 another session may take over a stale one. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 
-The `Test Avoozl` workflow runs four checks on Linux, macOS and Windows.
+The `Test Avoozl` workflow runs five checks on Linux, macOS and Windows.
 Before you push, run the exact Bash commands in these steps of the `test` job
 in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 
@@ -45,6 +45,10 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 - **Check each skill's harness manifest** checks that every skill folder has an
   `agents/openai.yaml` with exactly `display_name`, `short_description` and
   `default_prompt` under `interface:`.
+- **Smoke-check the internal scripts** runs each script in
+  `skill/scripts/internal/` with `sh`: `--help`, no arguments, `post`'s
+  tag line, and read-only `state` and `graph-hash` calls. Set `GH_TOKEN`
+  or sign in with `gh` to run it locally.
 
 ## Avoozl settings
 

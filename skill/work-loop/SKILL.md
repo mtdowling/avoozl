@@ -25,6 +25,8 @@ Set these before the first turn:
 - `SESSION`: a short name unique to this session, such as `loop-a`.
 - `CHECKOUT`: a clone of `REPO`. Make one worktree per task beside it,
   under `WORKTREES`.
+- `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts) folder,
+  `scripts/internal` beside the skills.
 - `LOG`: this session's log file, such as
   `~/.minimal-loop/loop-a.jsonl`. Create its folder.
 - `MODE`: `judgment` (default) or `deterministic`.
@@ -36,11 +38,11 @@ limits the turn's issues to that spec's: the ones whose title starts with
 `[release-notes]`, which are the sub-issues of its
 [parent issue](../spec-to-issues/SKILL.md#parent-issue).
 
-Read `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES`, `BOARD` and `BOT_TAG`
-from the [settings](../rules.md#settings) on `BASE`:
+Read `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `BOARD` from the
+[settings](../rules.md#settings) on `BASE`:
 
 ```sh
-git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|BOARD|BOT_TAG)`:'
+git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|BOARD)`:'
 ```
 
 Read `BASE`'s rules once per session, before the first turn:
@@ -147,69 +149,38 @@ says `claimed-by: SESSION`, then log `done` with
 
 ## Read the state
 
-One GraphQL query returns everything a turn needs. Issues are read by
-label, not through search, so a new issue shows at once. Only open issues
-are read: the ready rule, Tidy and the stop rule work from open issues
-and their `blockedBy` states alone.
+One call returns everything a turn needs, as JSON:
 
 ```sh
-gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -F baseName=BASE -f query='
-fragment pr on PullRequest {
-  number state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt updatedAt
-  autoMergeRequest { enabledAt }
-  mergeQueueEntry { state }
-  labels(first: 10) { nodes { name } }
-  reviews(last: 30) { nodes { body commit { oid } } }
-  commits(last: 1) { nodes { commit { committedDate
-    statusCheckRollup { contexts(first: 30) { nodes {
-      ... on StatusContext { context state targetUrl }
-      ... on CheckRun { name conclusion status } } } } } } }
-}
-query($owner: String!, $name: String!, $label: String!, $base: String!, $baseName: String!, $after: String) {
-  repository(owner: $owner, name: $name) {
-    issues(labels: [$label], first: 100, states: [OPEN], after: $after) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number title state stateReason body
-        labels(first: 20) { nodes { name } }
-        parent { number labels(first: 10) { nodes { name } } }
-        blockedBy(first: 50) { nodes { number state } }
-        comments(last: 30) { nodes { databaseId author { login } body createdAt } }
-      }
-    }
-    base: ref(qualifiedName: $base) {
-      target { oid ... on Commit { statusCheckRollup { state contexts(first: 50) { nodes {
-        ... on StatusContext { context state }
-        ... on CheckRun { name conclusion status } } } } } }
-    }
-    claims: refs(refPrefix: "refs/heads/task/", first: 100) {
-      nodes { name target { oid ... on Commit { committedDate } } }
-    }
-    pullRequests(baseRefName: $baseName, first: 50, states: [OPEN, MERGED],
-        orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...pr } }
-    stacked: pullRequests(states: [OPEN], first: 100,
-        orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...pr } }
-  }
-}'
+sh SCRIPTS/state REPO BASE LABEL
 ```
 
-While `issues.pageInfo.hasNextPage` is true, run the query again with
-`-f after=END_CURSOR`, the page's `endCursor`, and add its issues to the
-turn's list. Count each page as one call.
+The script runs one GraphQL query, `state.graphql` beside it, and prints:
 
-Only refs named `task/<digits>` are claims. Ignore other `task/` refs,
-such as a `task/N-K` branch.
+| Key | Holds |
+|---|---|
+| `stale_hours` | `STALE_HOURS` from `AGENTS.md` on `BASE`, or from a `STALE_HOURS` environment variable, which wins |
+| `base` | the newest commit of `BASE`, `oid`, and its `contexts`, each a `name` and a `state` |
+| `issues` | the open issues with `LABEL`, each with `labels`, `parent`, `blockedBy` and its last 30 `comments` |
+| `issues_page` | `hasNextPage` and `endCursor` |
+| `prs` | the PRs into `BASE`, open and merged, and the open PRs stacked on a `task/` branch, each with `labels`, `reviews`, its head's `checks`, `review` (the `review` status's state), `idle_hours` and `stale` |
+| `claims` | each `task/<digits>` ref, with its `issue`, the `session` its lease names, its open `pr` or `null`, `idle_hours` and `stale` |
 
-`pullRequests` holds the PRs into `BASE`. A stacked PR's base is its lower
-PR's `task/<n>` branch, so read stacked PRs from `stacked`: keep its nodes
-whose `baseRefName` starts with `task/`. Both lists carry the same checks,
-reviews, labels and `mergeable`, so drive a stacked PR the same way. Look
-in both for your own `claimed-by` before you pick. A ref's
-`associatedPullRequests` returns nothing for `task/` branches, so don't
-read PRs that way.
+Issues are read by label, not through search, so a new issue shows at
+once. Only open issues are read: the ready rule, Tidy and the stop rule
+work from open issues and their `blockedBy` states alone. While
+`issues_page.hasNextPage` is true, run it again with the page's
+`endCursor` as a fourth argument and add its issues to the turn's list.
+Count each run as one call.
 
-Shortcut: `stacked` reads the 100 most recently updated open PRs; page it
-when the repository has more open PRs than that.
+Only refs named `task/<digits>` are claims, so a `task/N-K` branch is
+not one. A claim's `pr` is the open PR whose head is `task/N` or whose
+body has `task-issue: N`. Look in `prs` for your own `claimed-by` before
+you pick. A ref's `associatedPullRequests` returns nothing for `task/`
+branches, so don't read PRs that way.
+
+Shortcut: the script reads the 100 most recently updated open PRs for
+stacks; page it when the repository has more open PRs than that.
 
 ## Find the ready issues
 
@@ -316,36 +287,33 @@ A claim is the branch `task/<n>`, created through the API, which refuses to
 create a ref that exists. Never claim with `git push`: a push accepts any
 fast-forward, so two sessions could both succeed.
 
-A stacked claim uses the lower PR's head and branch in place of `BASE`
-in these steps, as [Shallow stacks](stacks.md#shallow-stacks) says.
+A stacked claim uses the lower PR's branch in place of `BASE`, as
+[Shallow stacks](stacks.md#shallow-stacks) says.
 
-1. Make a lease commit on the base tree, so the PR has a commit:
-
-```sh
-base=$(gh api repos/REPO/git/ref/heads/BASE --jq .object.sha)
-tree=$(gh api repos/REPO/git/commits/$base --jq .tree.sha)
-lease=$(gh api repos/REPO/git/commits -f message="Claim #N for SESSION" \
-  -f tree=$tree -f "parents[]=$base" --jq .sha)
-```
-
-2. Create the ref. A 422 answer means another session created that ref
-   first. This holds for every create-only ref in this skill: `task/<n>`,
-   a set or one-PR spec member's `task/<m>`, a `fix/<slug>` and a
-   `task/red-SHA7`. Don't retry the same issue and don't push to its
-   branch. Log `claim`, drop the issue from this turn's list and pick
-   again.
+1. Claim the issue and open its draft PR with one call:
 
 ```sh
-gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=$lease
+sh SCRIPTS/claim REPO BASE N SESSION
 ```
 
-3. Open a draft PR at once, titled with the issue's title, whose body
-   holds the plan:
+   `SCRIPTS` is the [internal scripts](../rules.md#internal-scripts)
+   folder. The script makes a lease commit, `Claim #N for SESSION`, on
+   `BASE`'s tree, so the PR has a commit, and creates `task/N` on it.
+   Then it opens a draft PR titled with the issue's title, whose body
+   has a `Closes #N` line and the `task-issue` and `claimed-by` markers.
+   An issue with a `writes-spec` marker gets no `Closes #N` line, as
+   [Child specs](child-specs.md) says. It prints one line:
+   - `claimed URL`: the claim is yours.
+   - `taken`: another session holds `task/N`. Don't retry the same issue
+     and don't push to its branch. Log `claim` with `"result":"422"`,
+     drop the issue from this turn's list and pick again.
+   - `resumed URL` or `takeover URL`: `task/N` existed with no PR, as
+     [Stale claims](#stale-claims) says, and the new PR is now yours.
+     A takeover also follows
+     [Take over a stale claim](#take-over-a-stale-claim) steps 3 and 4.
 
-```sh
-gh pr create --repo REPO --base BASE --head task/N --draft \
-  --title '[minimal-cut] Delete the Projects sync' --body-file pr.md
-```
+2. Write the plan into the body at once, with
+   `sh SCRIPTS/post REPO pr-edit PR pr.md`:
 
 ```markdown
 Task #N.
@@ -363,23 +331,38 @@ Closes #N
 <!-- minimal-agent -->
 ```
 
-   The plan lists the issue's task, then each set member's task, by the spec
-   path and task ID from its marker (`spec:none` and the task's name for a loose
-   issue). Under each task, list its steps: one per acceptance line, plus any
-   step the work needs, such as a long CI run. Tick a step in the same turn as
-   the push that meets it, with `gh pr edit PR --repo REPO --body-file pr.md`.
-   Tick a step about checks when they pass on the head, and tick the task when
-   every step under it is ticked. A step that only the merge made true, such as
-   checks that passed while auto-merge landed the PR, needs no tick after the
-   merge. Steps are nested, so edit the body as text, not with a pattern that
-   matches only top-level boxes. [Resume](#resume) reads the plan. An issue with
-   a `writes-spec` marker gets no `Closes #N` line, as
-   [Child specs](child-specs.md) says.
+   The plan lists the issue's task, then each set member's task, by the
+   spec path and task ID from its marker (`spec:none` and the task's
+   name for a loose issue). Under each task, list its steps: one per
+   acceptance line, plus any step the work needs, such as a long CI run.
+   Tick a step in the same turn as the push that meets it, with the same
+   `post` call. Tick a step about checks when they pass on the head, and
+   tick the task when every step under it is ticked. A step that only
+   the merge made true, such as checks that passed while auto-merge
+   landed the PR, needs no tick after the merge. Steps are nested, so
+   edit the body as text, not with a pattern that matches only top-level
+   boxes. [Resume](#resume) reads the plan.
 
-4. With a `BOARD`, move each issue the body has no `Closes` line for to
+3. With a `BOARD`, move each issue the body has no `Closes` line for to
    In progress, as [Board](board.md) says.
 
 Log `claim`.
+
+### Other create-only refs
+
+A set or one-PR spec member's `task/<m>`, a `fix/<slug>` and a
+`task/red-SHA7` are create-only refs too, made through the API as below.
+A 422 answer means another session created that ref first: don't retry
+it and don't push to its branch. A red base fix makes its own lease
+commit first:
+
+```sh
+base=$(gh api repos/REPO/git/ref/heads/BASE --jq .object.sha)
+tree=$(gh api repos/REPO/git/commits/$base --jq .tree.sha)
+lease=$(gh api repos/REPO/git/commits -f message="Claim red SHA7 for SESSION" \
+  -f tree=$tree -f "parents[]=$base" --jq .sha)
+gh api repos/REPO/git/refs -f ref=refs/heads/task/red-SHA7 -f sha=$lease
+```
 
 ## Work the task
 
@@ -518,7 +501,8 @@ query($owner: String!, $name: String!, $number: Int!) {
 
   When `completed` equals `total`, the spec has no open task left. Close
   the parent if it is open, with
-  `gh issue close P --repo REPO --reason completed` and a marked comment.
+  `sh SCRIPTS/post REPO issue-close P close.md --reason completed`, with a
+  comment that names the PR.
   When that spec is under `specs/todo/`, move it to the same place under
   `specs/done/` with every box ticked, through a
   [no-issue fix](no-issue-fixes.md) on `fix/done-SPEC`. When two sessions
@@ -603,11 +587,11 @@ lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
 gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 ```
 
-  On a 422, leave it out, as [Claim](#claim) says. Log `set`.
+  On a 422, leave it out, as [Other create-only refs](#other-create-only-refs) says. Log `set`.
 - **Body.** Add a `Closes #M` line, a plan entry and a
   `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
   line for a member with a `writes-spec` marker, then
-  `gh pr edit PR --repo REPO --body-file pr.md`:
+  `sh SCRIPTS/post REPO pr-edit PR pr.md`:
 
 ```markdown
 Task #N.
@@ -637,7 +621,7 @@ Closes #M
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
-gh pr edit PR --repo REPO --body-file pr.md
+sh SCRIPTS/post REPO pr-edit PR pr.md
 ```
 
   Log `release`.
@@ -661,7 +645,7 @@ task keeps its own issue.
 - **Claim the spec.** After you claim your pick, claim every other open issue
   whose `spec:PATH` marker names the same spec, blocked or not, by creating its
   `task/M` ref at your pick's lease commit, as a set takes a member in. A 422 on
-  any of them, as [Claim](#claim) says, means another session holds part of the
+  any of them, as [Other create-only refs](#other-create-only-refs) says, means another session holds part of the
   spec. Then release the claim: delete every ref you made, your pick's included,
   close your draft PR with a marked comment, and pick again. The draft PR opens
   first, with your pick's body alone, since the members' refs point at its first
@@ -669,7 +653,8 @@ task keeps its own issue.
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
-gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds part of the spec.\n<!-- minimal-agent -->')"
+printf 'Released: another session holds part of the spec.\n' > released.md
+sh SCRIPTS/post REPO pr-close PR released.md
 ```
 
   Log `spec-claim`.
@@ -763,7 +748,7 @@ work. Before any other work:
 1. Log `red-base` once per SHA.
 2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
 3. Otherwise claim the fix with a create-only ref
-   `task/red-SHA7`, as in [Claim](#claim), and open a PR with that title.
+   `task/red-SHA7`, as in [Other create-only refs](#other-create-only-refs), and open a PR with that title.
    A 422 means another session took it, as Claim says.
    Fix the failure, push, request the review as [Review](#review) says
    and turn on auto-merge.

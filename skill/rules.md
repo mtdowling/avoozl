@@ -28,7 +28,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 | `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling before it is marked ready. | work-loop, lens-review, issue-writer |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
 | `BOARD` | `off` | `off` or `new` means no board for the work loop. `new` makes repo-setup create one and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names the board whose cards the work loop moves, as [repo-setup's board](repo-setup/board.md#the-board) says. | work-loop, repo-setup |
-| `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | every skill |
+| `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
 
 ## Labels
 
@@ -74,23 +74,53 @@ lower PR. Older issues may still carry `<!-- order:N -->`,
 specs a `projected: true` front matter key. No skill reads them: leave
 them.
 
+## Internal scripts
+
+`SCRIPTS` is the `scripts/internal` folder beside this file. Its POSIX
+`sh` scripts need only `gh`, and each does one step and prints the answer;
+the session decides what to do next. Run each with `sh`, such as
+`sh SCRIPTS/state REPO BASE LABEL`, so it works with no execute bit.
+
+| Script | Does |
+|---|---|
+| `claim REPO BASE N SESSION` | claims `task/N` and opens its draft PR, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
+| `state REPO BASE LABEL [AFTER]` | prints one turn's state as JSON, from one GraphQL call |
+| `post REPO KIND TARGET FILE [FLAG...]` | posts a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
+| `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with its graph comment's |
+
+Only the skills call them. Nothing outside `skill/` may call them, and
+their names, flags and output may change whenever the skill text that
+calls them changes in the same commit. So they are two-way doors.
+
 ## Post with gh subcommands
 
-Post every comment, review, issue and PR body through a `gh` subcommand,
-such as `gh pr comment`, `gh issue comment`, `gh issue create`,
-`gh pr review`, `gh pr create` or `gh pr edit`, with `--body` or
-`--body-file`. Don't post with `gh api ... -F body=@FILE`: some harness
-safety policies refuse that shape.
+Post every comment, review, issue and PR body with `post`. It adds the
+[tag](#tag-every-post) and the `<!-- minimal-agent -->` marker when the
+file lacks them, then runs the `gh` subcommand for `KIND` with
+`--body-file`: `issue-comment`, `pr-comment`, `issue-create`,
+`issue-edit`, `issue-close`, `pr-create`, `pr-edit`, `pr-close` or
+`pr-review`. `TARGET` is the issue or PR number, or `-` for a create.
+Flags after the file go to `gh`:
+
+```sh
+sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Log the sleep time' --label task
+sh SCRIPTS/post REPO pr-review 42 /tmp/review-42.md
+```
+
+Don't post with `gh api ... -F body=@FILE`: some harness safety policies
+refuse that shape.
 
 ## Tag every post
 
 Sessions post as whatever login `gh` is signed in as, often a person's
-own. The tag tells a reader that a bot wrote the post. Start every
-comment, issue body, PR body, review body and stop comment a session
-writes on GitHub with the [`BOT_TAG`](#settings) value as its own first
-line, then a blank line, then the rest. Write the value as it is, with
-no quote mark or bold. With `BOT_TAG: off`, write no tag line. With the
-default:
+own. The tag tells a reader that a bot wrote the post. Every comment,
+issue body, PR body, review body and stop comment a session writes on
+GitHub starts with the [`BOT_TAG`](#settings) value as its own first
+line, then a blank line, then the rest. `post` writes it from `BOT_TAG`
+on the default branch of the repository it posts to. A session whose
+seed sets `BOT_TAG` passes it as a `BOT_TAG` environment variable, which
+wins. The value is written as it is, with no quote mark or bold. With
+`BOT_TAG: off`, there is no tag line. With the default:
 
 ```markdown
 (from bot)
@@ -99,8 +129,8 @@ Released: another session holds part of the spec.
 <!-- minimal-agent -->
 ```
 
-The examples in the skills leave the tag out: add it to each post
-anyway. Markers stay where each skill puts them. Find a post by the
+The examples in the skills leave the tag out, since `post` adds it.
+Markers stay where each skill puts them. Find a post by the
 marker its body contains, never by its first line. Commits, commit
 messages and commit statuses get no tag, and no attribution or
 co-author line.

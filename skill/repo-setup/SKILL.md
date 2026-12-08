@@ -22,6 +22,8 @@ Run it with `gh` signed in as an admin of the repository. Use the real
 values of these names in every command:
 
 - `REPO`: the repository, such as `mtdowling/avoozl`.
+- `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts)
+  folder.
 - `DEFAULT`: its default branch, from the command above.
 - `LABEL`: the work loop's label, such as `task`.
 - `CHECKS`: the CI check contexts the caller names for the ruleset, such
