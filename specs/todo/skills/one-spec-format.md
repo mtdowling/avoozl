@@ -52,9 +52,14 @@ work through sets and a small one through one PR per spec, both set by
 - `design/nupp-ready.md` goes to `specs/done/skills/nupp-ready.md` when
   all its issues are closed at the move. Otherwise it goes to
   `specs/todo/skills/nupp-ready.md` with `projected: true` in its front
-  matter, the boxes of closed tasks ticked, and each open issue's
-  `<!-- spec:PATH task:ID -->` marker edited to the new path and slug, so
-  a re-sync matches every open issue and skips every ticked task.
+  matter. Every task whose issue closed as completed has its box ticked,
+  each task of a chunk issue included, so the projection skips it.
+- For each open issue, the move PR's graph comment `Changes` list names
+  its old ID and new slug. Right after the merge, before the re-sync, the
+  session edits that issue's `<!-- spec:PATH task:ID -->` marker to the
+  new path and slug. The re-sync then matches every open issue, edits its
+  title, body and blocked-by links to the new graph, and creates nothing.
+  A second re-sync writes nothing.
 - Each task keeps its requirement citations in its title. Slugs are new,
   short and kebab-case, unique in the spec.
 - `.kiro/specs/skill-examples/` is deleted. Its issues are closed.
@@ -69,14 +74,15 @@ work through sets and a small one through one PR per spec, both set by
     - `skill/spec-to-issues/examples/` holds only `list.md`, and no link in the skill points at a deleted example.
     - `.kiro/specs/skill-examples/` is gone.
   - [ ] `list-only-checks` Count only specs under specs/ as spec files (R3)
-    - `skill/lens-review/SKILL.md`, `skill/lens-review/briefs/design.md` and `skill/work-loop/SKILL.md` pick and check only `.md` files under `specs/` as specs, with no design doc or Kiro rule left.
+    - Door: one-way: narrows which files the `Minimal` workflow, which other repositories install, counts as specs.
+    - `skill/lens-review/SKILL.md`, `skill/lens-review/briefs/design.md` and `skill/work-loop/SKILL.md` pick and check only `.md` files under `specs/` as specs, with no design doc, Kiro or chunk issue rule left.
     - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml` count only a `.md` file under `specs/` as a spec file, and the two files are equal.
   - [ ] `list-only-docs` Describe list form only in the docs (R4)
     - `README.md`'s `## Spec formats` describes list form only, with its example, and no link points at a deleted file.
     - `AGENTS.md` says a proposed spec goes at `specs/todo/<category>/<name>.md` on a `spec/<name>` branch.
-    - `skill/rules.md`, `skill/doors.md` and `skill/issue-writer/SKILL.md` name no design doc or Kiro spec, and `skill/doors.md` shows the `Door:` line as a list form bullet.
+    - `skill/rules.md`, `skill/doors.md`, `skill/issue-writer/SKILL.md` and `README.md` name no design doc, Kiro spec or chunk issue, and `CHUNK_MAX` reads as the cap on a set. `skill/doors.md` shows the `Door:` line as a list form bullet.
 - [ ] `move-specs` Move Avoozl's specs into list form (R5)
   - `design/` is gone, and each of its four specs is a list form file under `specs/todo/skills/` or `specs/done/skills/`, as the design's "Moving Avoozl's specs" says.
-  - Each moved spec parses by the skill on `main` with no refusal.
-  - When `nupp-ready` stays under `specs/todo/`, every open issue's marker names its new path and slug, and a re-sync dry run of it plans no write.
-  - The PR has one graph comment per moved spec under `specs/todo/`.
+  - Each task whose issue closed as completed, chunk members included, has its box ticked.
+  - Each moved spec parses with no refusal by the skill at the PR's head.
+  - When `nupp-ready` stays under `specs/todo/`, the PR has its graph comment, whose `Changes` list names each open issue's old ID and new slug. After the merge, every open issue's marker names the new path and slug, the re-sync creates no issue, and a second re-sync writes nothing.
