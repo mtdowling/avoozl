@@ -98,7 +98,7 @@ The task's PR is the open PR whose body has `task-issue: N`, whatever its
 branch: `task/N`, a `task/N-K` branch from a conflict on a rebase base,
 or the `fix/<slug>` branch of a no-issue fix that grew into a task. A
 destination task's PR is the open PR in its destination whose body has
-`task-issue: TRACKER#N`, as [Destinations](#destinations) says. Tidy,
+`task-issue: OWNER/TRACKER#N`, as [Destinations](#destinations) says. Tidy,
 Resume, stale claims and takeover all use it.
 
 ## Each turn
@@ -516,11 +516,11 @@ tracker. Each of its issues has `<!-- repo: DEST -->`, which names the
 destination `DEST`. An issue without that marker is a tracker task, and
 the rest of this skill applies to it as written. A leaf with a
 `Writes spec:` bullet has no `repo` marker in any spec, so its claim is
-`task/N` in `REPO` and its PR opens there. Below, `TRACKER` is `REPO`'s
+`task/N` in `REPO` and its PR opens there. Below, `OWNER/TRACKER` is `REPO`'s
 full name, such as `mtdowling/avoozl`.
 
 ```sh
-gh api "repos/DEST/git/matching-refs/heads/task/TRACKER/" --jq '.[].ref'
+gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
 ```
 
 - **Setup.** Before the first turn that works a destination, make a
@@ -539,23 +539,25 @@ gh api "repos/DEST/git/matching-refs/heads/task/TRACKER/" --jq '.[].ref'
   `DEST_BASE`, and use only its `base`, `pullRequests` and `stacked`.
   Read its claims with the `matching-refs` call above. Count each call.
   Look in those PRs for your own `claimed-by` too.
-- **Claims.** A destination claim is a ref `task/TRACKER/<digits>` in
-  `DEST`, exactly. A `task/TRACKER/N-K` conflict branch is never a
+- **Claims.** A destination claim is a ref `task/OWNER/TRACKER/<digits>` in
+  `DEST`, exactly. A `task/OWNER/TRACKER/N-K` conflict branch is never a
   claim, and `DEST`'s own `task/<digits>` claims belong to its own
   issues: leave them alone. In the ready rule, a destination issue reads
-  its claim `task/TRACKER/<its number>` in `DEST`, in place of
+  its claim `task/OWNER/TRACKER/<its number>` in `DEST`, in place of
   `task/<its number>`.
 - **Claim and open.** Claim as [Claim](#claim) says, through `DEST`'s
-  API: `DEST` for `REPO`, `DEST_BASE` for `BASE` and `task/TRACKER/N`
-  for `task/N`, so a 422 means another session holds it. Open the draft
+  API: `DEST` for `REPO`, `DEST_BASE` for `BASE` and `task/OWNER/TRACKER/N`
+  for `task/N`, so a 422 means another session holds it. The lease
+  commit's message is `Claim OWNER/TRACKER#N for SESSION`, since a bare
+  `#N` would name the destination's own issue. Open the draft
   PR in `DEST` from that branch. Its body has
-  `<!-- task-issue: TRACKER#N -->` in place of `task-issue: N`, the
+  `<!-- task-issue: OWNER/TRACKER#N -->` in place of `task-issue: N`, the
   `claimed-by` and `minimal-agent` markers, and no `Closes #` line. A
-  one-PR destination spec claims each member as `task/TRACKER/M` in
+  one-PR destination spec claims each member as `task/OWNER/TRACKER/M` in
   `DEST`, at its pick's lease commit. Make the worktree from the
   destination's clone, at `WORKTREES/NAME-task-N` with the local branch
-  `NAME-task-N`, and push to `task/TRACKER/N`. A conflict on a rebase
-  base uses `task/TRACKER/N-K`.
+  `NAME-task-N`, and push to `task/OWNER/TRACKER/N`. A conflict on a rebase
+  base uses `task/OWNER/TRACKER/N-K`.
 - **Sets and stacks.** A set takes in only issues whose `repo` marker
   names the same destination, or that have none when the pick has none.
   A stack stays in one repository: a destination issue stacks only on a
@@ -569,10 +571,10 @@ gh api "repos/DEST/git/matching-refs/heads/task/TRACKER/" --jq '.[].ref'
   there.
 - **Tidy and merge.** No `Closes #` line reaches the tracker, so close
   each open tracker issue for which a `DEST` PR whose body has
-  `task-issue: TRACKER#N` has merged, with a marked comment naming the
+  `task-issue: OWNER/TRACKER#N` has merged, with a marked comment naming the
   PR as `DEST#PR`. A held issue's old PR is in `DEST`: read it with
   `gh pr view P --repo DEST --json state,mergeCommit`. After the merge,
-  delete each member's `task/TRACKER/M` ref in `DEST`. A one-PR
+  delete each member's `task/OWNER/TRACKER/M` ref in `DEST`. A one-PR
   destination spec's PR never moves the spec, since the spec lives in
   the tracker. Once the spec has no open issue, the
   [Merged](#drive-a-pr) step's `fix/done-SPEC` move runs in the tracker.
@@ -587,11 +589,11 @@ Without `share: true`, task text stays in the tracker: the issue's title,
 its acceptance lines and the spec's path and text. Nothing you write in
 `DEST` holds it:
 
-- The PR's title is `Task TRACKER#N`, for the pick. The plan has one
-  entry per task, `TRACKER#N`, with one step per acceptance line,
+- The PR's title is `Task OWNER/TRACKER#N`, for the pick. The plan has one
+  entry per task, `OWNER/TRACKER#N`, with one step per acceptance line,
   `Acceptance K` for line `K`, plus `Checks pass.`, then the markers.
 - Commit messages, the squash commit and every comment you post in
-  `DEST`, the stop comment included, name the task only as `TRACKER#N`.
+  `DEST`, the stop comment included, name the task only as `OWNER/TRACKER#N`.
 
 ```markdown
 Task mtdowling/avoozl#101.
@@ -609,7 +611,7 @@ Task mtdowling/avoozl#101.
 ```
 
 With `share: true`, write the title, plan and messages as for a tracker
-PR, with the `TRACKER#N` marker and no `Closes #` line.
+PR, with the `OWNER/TRACKER#N` marker and no `Closes #` line.
 
 ## No-issue fixes
 
