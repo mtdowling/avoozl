@@ -549,11 +549,18 @@ issue and the spec. Pass `REPO`, the PR number and the lens name:
 a file under `.kiro/specs/`, `code` for any other file, and `doors` for
 every PR. Start all the lenses for one push
 at once, as parallel subagents, and wait for every verdict before you
-sleep. When the harness has no subagents or refuses them, run each
-lens as its own non-interactive harness session with only that context,
-such as `kiro-cli chat --no-interactive`, or leave the request for a
-parent session that runs the lenses for you. Log a request before its
-result, with `"verdict":"requested"`.
+sleep. Start each one with a fresh context:
+
+- **Claude Code:** the `Agent` tool, whose subagent starts with none of
+  the session's history.
+- **Codex:** `spawn_agent` with `fork_turns` set to `none`, since a
+  forked subagent would see the author's work.
+- **A separate session:** when the harness has no subagents or refuses
+  them, run each lens as its own non-interactive session with only that
+  context: `claude -p`, `codex exec` or `kiro-cli chat --no-interactive`.
+
+Or leave the request for a parent session that runs the lenses for you.
+Log a request before its result, with `"verdict":"requested"`.
 
 Auto-merge may be on before the lenses run: the ruleset requires every
 `lens/*` status, so a pending or failing lens holds the merge.
