@@ -20,7 +20,7 @@ gh api graphql -f query='{ viewer { login } }'
 Set these before the first turn:
 
 - `REPO`: the repository, such as `mtdowling/avoozl`.
-- `BASE`: the branch every PR targets, such as `exp/minimal`.
+- `BASE`: the branch every PR targets, such as `main`.
 - `LABEL`: the label of the issues to work, such as `minimal-test`.
 - `SESSION`: a short name unique to this session, such as `loop-a`.
 - `CHECKOUT`: a clone of `REPO`. Make one worktree per task beside it,
@@ -36,8 +36,7 @@ Set these before the first turn:
 Follow the repository's AGENTS.md for commits, checks and pushes. Commit as
 the repository's normal Git identity with a short imperative message and no
 attribution. Name the remote and branch in every push. Never force push,
-never rebase a pushed branch, and never merge the default branch into
-`BASE`. Follow [rules.md](../rules.md): what counts as blocked, the one
+and never rebase a pushed branch. Follow [rules.md](../rules.md): what counts as blocked, the one
 comment before you stop, sorting follow-ups and splitting a big issue.
 
 ## Markers

@@ -37,7 +37,7 @@ graph LR
    `lens/<name>` status. The doors lens holds back public surface no spec
    named, by the rules in [skill/doors.md](skill/doors.md).
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
-   `exp/minimal` requires CI on three systems and every `lens/*` status.
+   `main` requires CI on three systems and every `lens/*` status.
 
 A small goal with no spec becomes one issue through the
 [issue-writer](skill/issue-writer/SKILL.md) skill.
@@ -82,11 +82,11 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
   own change, and its body says `Stacked on #N`.
 - GitHub shows the two PRs in one native stack, created through its
   stacks API. When the lower PR merges, GitHub retargets the upper PR to
-  `exp/minimal` and replays its change on the lower PR's squash commit.
+  `main` and replays its change on the lower PR's squash commit.
   When it doesn't retarget, the session sets the base itself.
 - GitHub refuses auto-merge on a PR in a stack. A session merges each one
   through the asynchronous merge, pinned to its tested head, once its base
-  is `exp/minimal` and its checks pass: no ruleset guards a `task/<n>`
+  is `main` and its checks pass: no ruleset guards a `task/<n>`
   branch.
 - While the lower PR is open, a session updates the upper PR by merging
   the lower branch into it. Sessions never rebase or force push; the one
@@ -177,7 +177,7 @@ lower PR. See [Stacked PRs](#stacked-prs).
 
 ## The ruleset
 
-A repository ruleset on `exp/minimal` blocks every merge until these
+A repository ruleset on `main` blocks every merge until these
 statuses pass on the PR's head. It also requires a PR, allows only squash
 merges and refuses force pushes and deletion.
 
@@ -195,7 +195,7 @@ code PRs. Everyone with write access is trusted, so the ruleset checks
 which statuses passed, not who posted them. Statuses belong to one
 commit: a new push needs new lens passes.
 
-The branch doesn't need to be up to date with `exp/minimal`, so a PR that
+The branch doesn't need to be up to date with `main`, so a PR that
 is only behind still merges. Auto-merge lands each PR once its statuses
 pass.
 

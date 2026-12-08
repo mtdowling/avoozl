@@ -1,12 +1,12 @@
-# Gives each new head of a PR into exp/minimal a status for every context
+# Gives each new head of a PR into main a status for every context
 # the ruleset requires that this PR doesn't need, so one ruleset fits spec
 # PRs and code PRs. Lenses and the spec-to-issues skill post the statuses
-# a PR does need. Also closes a task issue when its PR merges, since
-# closing keywords fire only on the default branch.
+# a PR does need. Also closes each task issue that a merged PR's
+# `<!-- task-issue: N -->` body marker names.
 name: Minimal
 on:
   pull_request:
-    branches: [exp/minimal]
+    branches: [main]
     types: [opened, synchronize, reopened, closed]
 permissions: {}
 jobs:

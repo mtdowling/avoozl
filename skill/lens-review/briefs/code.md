@@ -4,7 +4,7 @@ Try to break the PR at `HEAD`. Assume it has a bug and look for it. Pass
 when you can't find a real one.
 
 Review the diff `git diff origin/BASE...HEAD`. For a stacked PR, `BASE` is
-its base branch, the lower PR's branch, not `exp/minimal`.
+its base branch, the lower PR's branch, not `main`.
 
 - For each acceptance line, look for a concrete case where the head
   doesn't meet it: an input, a state or a sequence of calls.

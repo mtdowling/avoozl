@@ -20,7 +20,7 @@ Run it with `gh` signed in as a writer of the repository. Use the real
 values of these names in every command:
 
 - `REPO`: the repository, such as `mtdowling/avoozl`.
-- `BASE`: the branch specs merge into, such as `exp/minimal`.
+- `BASE`: the branch specs merge into, such as `main`.
 - `LABEL`: the label every task issue gets, such as `minimal-test`.
 - `SPEC`: the spec's name. For a design doc it is the file name without
   `.md`. For a Kiro spec it is the folder name under `.kiro/specs/`.

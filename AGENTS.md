@@ -3,14 +3,14 @@
 Avoozl turns reviewed specs into GitHub issues that agent sessions work
 through with three skills: `skill/spec-to-issues`, `skill/work-loop` and
 `skill/lens-review`. GitHub holds every piece of state, and the ruleset on
-`exp/minimal` blocks each merge until CI and the `lens/*` statuses pass.
+`main` blocks each merge until CI and the `lens/*` statuses pass.
 
 Use a task worktree. Preserve other work and active sessions. Commit as the
 owner's normal Git identity with a short imperative message and no added
 attribution. Name the remote and branch in every push, and never force
 push. Write a proposed spec as a design doc under `design/` or a Kiro spec
 under `.kiro/specs/<name>/`, on a `spec/<name>` branch, and open its PR
-into `exp/minimal`. Read `.kiro/skills/writing-documentation/SKILL.md`
+into `main`. Read `.kiro/skills/writing-documentation/SKILL.md`
 before writing docs, specs, prompts or skills. Follow `skill/doors.md`
 before adding or removing anything public.
 
