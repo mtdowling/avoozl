@@ -135,6 +135,31 @@ The work-loop skill's [Shallow stacks](skill/work-loop/SKILL.md#shallow-stacks)
 and [Native stacks](skill/work-loop/SKILL.md#native-stacks) sections have
 the full rules.
 
+## Sets and one PR per spec
+
+Small parallel siblings would each pay a full CI run and lens round, so a
+session builds several issues in one PR.
+
+- **Sets.** After it claims its pick, a session takes in the other ready
+  issues of the same spec and group, up to `CHUNK_MAX` tasks, each by a
+  create-only `task/<m>` ref. A group is a design doc's or Kiro spec's
+  whole task list, or a list form leaf's parent item. A PR under
+  `SMALL_PR_LINES` changed lines takes in another ready sibling before
+  it is marked ready.
+- **One PR per spec.** A spec with a `PRs: one` line, or one that
+  `SPEC_PR: auto` sizes as small enough, gets `<!-- spec-pr:one -->` in
+  every issue. A session that picks one claims every open issue of the
+  spec, blocked or not, builds the tasks in order in one draft PR with
+  checkpoint pushes and plan ticks, then marks it ready, runs the lenses
+  once and turns on auto-merge. Its CI should skip draft PRs and run on
+  `ready_for_review`.
+
+Each task keeps its own issue, and the PR body has a `Closes #N` line and
+a `task-issue` marker for every one. The work-loop skill's
+[Sets](skill/work-loop/SKILL.md#sets) and
+[One PR per spec](skill/work-loop/SKILL.md#one-pr-per-spec) sections have
+the full rules.
+
 ## Spec formats
 
 The spec-to-issues skill reads three formats. Each names every task with
@@ -292,6 +317,8 @@ the default, and a value in a session's seed wins over the file.
 - `STALE_HOURS`: 6
 - `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
+- `SMALL_PR_LINES`: 100
+- `SPEC_PR`: auto
 ```
 
 | Key | Default | Meaning |
@@ -299,5 +326,7 @@ the default, and a value in a session's seed wins over the file.
 | `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. |
 | `CHUNK_MAX` | `8` | The most tasks one chunk issue, and one PR, holds. |
 | `LENS_CHECKS` | `run` | `run` makes a lens run the checks AGENTS.md names. `ci` makes it read the head's CI results instead. |
+| `SMALL_PR_LINES` | `100` | The small-PR floor: a PR under this many changed lines takes in another ready sibling before it is marked ready. |
+| `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` tasks as one PR and a larger one split. `off` always splits. |
 
 The repo-setup skill adds the section when it is missing.

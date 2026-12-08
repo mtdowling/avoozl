@@ -77,6 +77,12 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    [section below](#the-settings-section). Keep the values a section
    already has.
 
+   When the section's `SPEC_PR` is `auto`, or any spec carries a
+   `PRs: one` line, the repository lands some specs as one PR. Then add a
+   plan line that says its CI must skip draft PRs and run on
+   `ready_for_review`, or each checkpoint push of a one-PR spec pays a CI
+   run.
+
 4. **Ruleset.** Find the active branch ruleset whose `conditions` include
    `DEFAULT` or `~DEFAULT_BRANCH`:
 
@@ -166,6 +172,8 @@ push it.
 - `STALE_HOURS`: 6
 - `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
+- `SMALL_PR_LINES`: 100
+- `SPEC_PR`: auto
 
 A key or a section that is missing takes the default shown here. A value
 from a session's seed wins over this file.
