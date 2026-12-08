@@ -24,12 +24,13 @@ gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
   session, as for `BASE`, with
   `gh api repos/DEST/rules/branches/DEST_BASE`: its rebase base, its
   required contexts and its merge command, with `--repo DEST`. Take
-  `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES`, `SPEC_PR` and `BOT_TAG`
-  from the tracker's AGENTS.md, and the commit, check and push rules and
-  `LENS_CHECKS` from the destination's AGENTS.md at `DEST_BASE`.
+  `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `SPEC_PR` from the
+  tracker's AGENTS.md, and the commit, check and push rules and
+  `LENS_CHECKS` from the destination's AGENTS.md at `DEST_BASE`. `post`
+  reads `BOT_TAG` from the repository it posts to.
 - **State.** For each destination named by an open issue's `repo`
-  marker, run the state query once more with `DEST`'s owner and name and
-  `DEST_BASE`, and use only its `base`, `pullRequests` and `stacked`.
+  marker, run `sh SCRIPTS/state DEST DEST_BASE LABEL` once more, and use
+  only its `base` and `prs`.
   Read its claims with the `matching-refs` call above. Count each call.
   Look in those PRs for your own `claimed-by` too.
 - **Claims.** A destination claim is a ref `task/OWNER/TRACKER/<digits>` in
@@ -38,19 +39,19 @@ gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
   issues: leave them alone. In the ready rule, a destination issue reads
   its claim `task/OWNER/TRACKER/<its number>` in `DEST`, in place of
   `task/<its number>`.
-- **Claim and open.** Claim as [Claim](SKILL.md#claim) says, through `DEST`'s
-  API: `DEST` for `REPO`, `DEST_BASE` for `BASE` and `task/OWNER/TRACKER/N`
-  for `task/N`, so a 422 means another session holds it. The lease
-  commit's message is `Claim OWNER/TRACKER#N for SESSION`, since a bare
-  `#N` would name the destination's own issue. Open the draft
-  PR in `DEST` from that branch. Its body has
-  `<!-- task-issue: OWNER/TRACKER#N -->` in place of `task-issue: N`, the
-  `claimed-by` and `minimal-agent` markers, and no `Closes #` line. A
-  one-PR destination spec claims each member as `task/OWNER/TRACKER/M` in
-  `DEST`, at its pick's lease commit. Make the worktree from the
-  destination's clone, at `WORKTREES/NAME-task-N` with the local branch
-  `NAME-task-N`, and push to `task/OWNER/TRACKER/N`. A conflict on a rebase
-  base uses `task/OWNER/TRACKER/N-K`.
+- **Claim and open.** Make the lease commit and the ref as
+  [Other create-only refs](SKILL.md#other-create-only-refs) says, through
+  `DEST`'s API: `DEST` for `REPO`, `DEST_BASE` for `BASE` and
+  `task/OWNER/TRACKER/N` for `task/N`, so a 422 means another session holds it.
+  The lease commit's message is `Claim OWNER/TRACKER#N for SESSION`, since a
+  bare `#N` would name the destination's own issue. Open the draft PR in `DEST`
+  from that branch. Its body has `<!-- task-issue: OWNER/TRACKER#N -->` in place
+  of `task-issue: N`, the `claimed-by` and `minimal-agent` markers, and no
+  `Closes #` line. A one-PR destination spec claims each member as
+  `task/OWNER/TRACKER/M` in `DEST`, at its pick's lease commit. Make the
+  worktree from the destination's clone, at `WORKTREES/NAME-task-N` with the
+  local branch `NAME-task-N`, and push to `task/OWNER/TRACKER/N`. A conflict on
+  a rebase base uses `task/OWNER/TRACKER/N-K`.
 - **Sets and stacks.** A set takes in only issues whose `repo` marker
   names the same destination, or that have none when the pick has none.
   A stack stays in one repository: a destination issue stacks only on a

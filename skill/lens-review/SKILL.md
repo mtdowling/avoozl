@@ -17,7 +17,8 @@ gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,
 
 Inputs: `REPO` and the PR number `PR`. Read `HEAD` (`headRefOid`),
 `HEAD_BRANCH` (`headRefName`) and `BASE` (`baseRefName`) from that
-command.
+command. `SCRIPTS` is the
+[internal scripts](../rules.md#internal-scripts) folder.
 
 The caller may also pass `remaining automatic repair rounds: N`, the fix
 rounds the work loop has left if this review fails, or `unlimited`. With
@@ -47,10 +48,13 @@ fresh context is for review quality.
 One review covers the whole PR, by the sections of
 [brief.md](brief.md) that apply:
 
-- **Spec PR**, when the PR changes a spec, a `.md` file under `specs/`.
+- **Spec PR**, when the PR changes a spec, a `.md` file under `specs/`,
+  or a companion file a spec in the PR names, as the brief's
+  [Companions](brief.md#companions) rule says.
   This includes the graph check: each spec under `specs/todo/` needs a
   graph comment whose blobs match the head.
-- **Code PR**, when the PR changes any file that is not a spec.
+- **Code PR**, when the PR changes any file that is neither a spec nor
+  a companion.
 - **Doors**, on every PR.
 
 A PR that changes a spec and another file gets all three sections in one
@@ -82,14 +86,18 @@ quote of the issue's title, its acceptance or the spec.
 
 ## Steps
 
-1. Review `HEAD` only. Check out a private worktree at it, outside every
-   other session's worktree:
-   `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/review-PR HEAD`.
-   Read `LENS_CHECKS` and `BOT_TAG` from the
-   [settings](../rules.md#settings) on `BASE`.
+1. Review `HEAD` only. Check out a private worktree at it, outside every other
+   session's worktree:
 
 ```sh
-git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|BOT_TAG)`:'
+git fetch origin HEAD_BRANCH BASE
+git worktree add --detach /tmp/review-PR HEAD
+```
+
+   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on `BASE`.
+
+```sh
+git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
 ```
 
    - `run`: run the checks AGENTS.md names in the worktree.
@@ -107,7 +115,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|BOT_TAG)`:'
    | PR kind | Acceptance | Doors |
    |---|---|---|
    | Task PR | each task issue's acceptance list and steering comments, for every member | each task issue's `Door:` line |
-   | Spec PR | the Spec PR rules in the brief | the PR adds no file outside the spec |
+   | Spec PR | the Spec PR rules in the brief, its companions included | the PR adds no file outside the spec and the companions it names |
    | Writing task | the brief's Spec PR rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line |
    | No-issue fix, with `<!-- no-issue-fix -->` | its plan checklist, one line per plan step | its `## Doors` section |
    | PR with no task issue, such as a fix a person asked for | its body | its `## Doors` section, or none named |
@@ -203,14 +211,14 @@ Final automatic review: a fail sends this task to a person.
    COMMENT review at once, then read its URL:
 
 ```sh
-gh pr review PR --repo REPO --comment --body-file /tmp/review-PR.md
+sh SCRIPTS/post REPO pr-review PR /tmp/review-PR.md
 gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("<!-- review head:HEAD"))) | last | .html_url'
 ```
 
-   `gh pr review` posts on the PR's current head, so the second read is
-   the guard. When the head moved, post nothing and review the new head.
-   Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
+   `post` runs `gh pr review`, which posts on the PR's current head, so the
+   second read is the guard. When the head moved, post nothing and review the
+   new head. Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
 6. On a fail that the brief's [Doors](brief.md#doors) section names, add
    `hold` to the PR and to each task issue, after posting the review:
    `gh pr edit PR --repo REPO --add-label hold` and

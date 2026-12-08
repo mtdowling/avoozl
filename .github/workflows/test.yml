@@ -49,6 +49,11 @@ jobs:
     # jobs expand, so no `test (...)` context passes on a draft.
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # The script smoke check reads issues and PRs through GraphQL.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -96,8 +101,8 @@ jobs:
         shell: bash
         run: |
           fail=0
-          for d in skill/*/; do
-            m="${d}agents/openai.yaml"
+          for f in skill/*/SKILL.md; do
+            m="${f%SKILL.md}agents/openai.yaml"
             [ -f "$m" ] || { echo "$m: missing"; fail=1; continue; }
             for k in display_name short_description default_prompt; do
               grep -q "^  $k: \"" "$m" || { echo "$m: no $k"; fail=1; }
@@ -108,3 +113,27 @@ jobs:
             fi
           done
           exit $fail
+      - name: Smoke-check the internal scripts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Runs each script with sh, Git Bash's on Windows. Only state and
+          # graph-hash call GitHub, and only to read.
+          set -eu
+          s=skill/scripts/internal
+          for f in claim state post graph-hash; do
+            sh "$s/$f" --help > /dev/null
+            if sh "$s/$f" > /dev/null 2>&1; then
+              echo "$f: ran with no arguments"; exit 1
+            fi
+          done
+          body=$(mktemp)
+          printf 'Hello.\n' > "$body"
+          out=$(BOT_TAG='(from bot)' sh "$s/post" x/y print - "$body")
+          [ "$(printf '%s\n' "$out" | head -n 1)" = '(from bot)' ]
+          printf '%s\n' "$out" | grep -qxF '<!-- minimal-agent -->'
+          out=$(BOT_TAG=off sh "$s/post" x/y print - "$body")
+          [ "$(printf '%s\n' "$out" | head -n 1)" = Hello. ]
+          sh "$s/graph-hash" mtdowling/avoozl 1720 specs/todo/skills/bot-tag.md
+          sh "$s/state" mtdowling/avoozl main task | grep -q '"stale_hours":'

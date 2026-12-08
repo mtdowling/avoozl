@@ -1,0 +1,46 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# post REPO KIND TARGET FILE [GH_FLAG...]: post FILE on GitHub with the
+# BOT_TAG first line and the <!-- minimal-agent --> marker. TARGET is the
+# issue or PR number, or - for a create. KIND print writes the body to
+# stdout and posts nothing. BOT_TAG in the environment wins over AGENTS.md
+# on the default branch.
+set -eu
+usage() {
+  echo 'usage: post REPO KIND TARGET FILE [GH_FLAG...]'
+  echo 'KIND: issue-comment pr-comment issue-create issue-edit issue-close'
+  echo '      pr-create pr-edit pr-close pr-review print'
+}
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -ge 4 ] || { usage >&2; exit 2; }
+repo=$1 kind=$2 target=$3 file=$4
+shift 4
+[ -f "$file" ] || { echo "post: no file $file" >&2; exit 2; }
+if [ -z "${BOT_TAG+x}" ]; then
+  BOT_TAG=$(gh api "repos/$repo/contents/AGENTS.md" \
+    -H 'Accept: application/vnd.github.raw' 2>/dev/null |
+    sed -n 's/^- `BOT_TAG`: *//p' | head -n 1) || BOT_TAG=
+  BOT_TAG=${BOT_TAG:-(from bot)}
+fi
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+if [ "$BOT_TAG" != off ] && [ "$(head -n 1 "$file")" != "$BOT_TAG" ]; then
+  printf '%s\n\n' "$BOT_TAG" > "$tmp"
+fi
+cat "$file" >> "$tmp"
+if ! grep -qF '<!-- minimal-agent -->' "$file"; then
+  printf '\n<!-- minimal-agent -->\n' >> "$tmp"
+fi
+case $kind in
+  print) cat "$tmp" ;;
+  issue-comment) gh issue comment "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
+  pr-comment) gh pr comment "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
+  issue-create) gh issue create --repo "$repo" --body-file "$tmp" "$@" ;;
+  issue-edit) gh issue edit "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
+  issue-close) gh issue close "$target" --repo "$repo" --comment "$(cat "$tmp")" "$@" ;;
+  pr-create) gh pr create --repo "$repo" --body-file "$tmp" "$@" ;;
+  pr-edit) gh pr edit "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
+  pr-close) gh pr close "$target" --repo "$repo" --comment "$(cat "$tmp")" "$@" ;;
+  pr-review) gh pr review "$target" --repo "$repo" --comment --body-file "$tmp" "$@" ;;
+  *) usage >&2; exit 2 ;;
+esac

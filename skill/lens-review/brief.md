@@ -52,6 +52,21 @@ Fail on each of these:
 A regression here is a rule the spec meets at `origin/BASE` and fails at
 `HEAD`, such as a requirement no task covers any more.
 
+### Companions
+
+A spec PR may add or change the companion files its spec names by path,
+such as the spec's assignment or a breaking-change report, so the spec
+and its companions are reviewed together. Read each companion in the
+diff and fail on:
+
+- a companion that contradicts the spec, or that the spec says the PR
+  adds and the PR leaves out,
+- a file in the PR that is neither a spec nor a companion one of its
+  specs names, and
+- a repository-wide review rule, such as `.github/review.md`, or a CI
+  workflow, even when the spec names it. Those land through the
+  [repo-setup](../repo-setup/SKILL.md) skill before the first epic.
+
 ### The graph
 
 These rules apply to a spec under `specs/todo/`. Skip them for a spec
@@ -60,14 +75,17 @@ still check every other rule. They replace a separate graph status: the
 review's own verdict covers them.
 
 - The graph comment is missing, or its `blobs` differ from the head's
-  blob SHAs (`git hash-object PATH`). A push makes a new head, so the
-  comment must be posted again after it.
+  blob SHAs: `sh SCRIPTS/graph-hash REPO PR PATH` prints `missing` or
+  `mismatch`. A push makes a new head, so the comment must be posted
+  again after it.
 - Its JSON differs from the spec. Parse the spec again by the skill's
-  rules and compare every task's ID, title, `depends_on`, `writes_spec`,
-  `depends_on_specs`, acceptance and labels. The Mermaid diagram must
-  draw the JSON's tasks and links, one node per spec a `writes_spec` or
-  `depends_on_specs` names with an arrow from its writing task and one
-  to each task that waits on it, and nothing else.
+  rules, build the slim JSON its
+  [graph JSON](../spec-to-issues/SKILL.md#the-graph-json) section names
+  and compare it field by field. The Mermaid diagram must draw the
+  parse's tasks and links, one node per spec a `Writes spec:` or
+  `Depends on spec:` bullet names with an arrow from its writing task
+  and one to each task that waits on it, and nothing else. The one-way
+  door list must name each one-way leaf with its `Door:` reason.
 - The dependencies have a loop or name an unknown ID.
 - A graph whose `depends_on` lists don't follow the nesting, as the
   skill's list form rules say, or that keeps a ticked leaf in a
@@ -77,7 +95,11 @@ review's own verdict covers them.
   closed. Check with the closed sub-issues of the spec's parent issue,
   found as the spec-to-issues skill's
   [Parent issue](../spec-to-issues/SKILL.md#parent-issue) section says:
-  `gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" --jq '.[] | select(.state == "closed") | [.number, .title] | @tsv'`.
+
+```sh
+gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" \
+  --jq '.[] | select(.state == "closed") | [.number, .title] | @tsv'
+```
 
 ## Code PR
 
@@ -146,6 +168,6 @@ PR:
    shrinks the surface passes when an issue names it. When the diff
    changes no public surface, the doors line is `All two-way.` A spec PR
    changes no public surface itself: check only that the PR adds no file
-   outside the spec.
+   outside the spec and its [companions](#companions).
 
 A door failure adds `hold`, as the skill's step 6 says.

@@ -18,10 +18,10 @@ gh repo view mtdowling/avoozl --json visibility,nameWithOwner
 ```
 
 Inputs: `REPO`, `LABEL` (the work loop's label, such as `task`)
-and the ask. Follow [rules.md](../rules.md), its
-[Doors](../rules.md#doors) section and its
-[Tag every post](../rules.md#tag-every-post) rule, with `BOT_TAG` read
-from the [settings](../rules.md#settings).
+and the ask. `SCRIPTS` is the
+[internal scripts](../rules.md#internal-scripts) folder. Follow
+[rules.md](../rules.md), its [Doors](../rules.md#doors) section and its
+[Tag every post](../rules.md#tag-every-post) rule.
 
 ## Steps
 
@@ -83,12 +83,16 @@ Door: two-way
 6. **Create it**, with every label in the same call:
 
 ```sh
-gh issue create --repo REPO --title 'Log the sleep time' --body-file /tmp/issue-SLUG.md \
+sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Log the sleep time' \
   --label LABEL --label bug
 gh api repos/REPO/issues/NEW --jq .id
 ```
 
-7. **Link the blockers.** For each `Depends on:` issue, read its REST
-   `id` and add one link:
-   `gh api -X POST repos/REPO/issues/NEW/dependencies/blocked_by -F issue_id=ID`.
+7. **Link the blockers.** For each `Depends on:` issue, read its REST `id` and
+   add one link:
+
+```sh
+gh api -X POST repos/REPO/issues/NEW/dependencies/blocked_by -F issue_id=ID
+```
+
 8. Delete the body file and reply with the issue's link.

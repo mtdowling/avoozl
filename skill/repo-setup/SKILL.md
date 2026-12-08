@@ -22,6 +22,8 @@ Run it with `gh` signed in as an admin of the repository. Use the real
 values of these names in every command:
 
 - `REPO`: the repository, such as `mtdowling/avoozl`.
+- `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts)
+  folder.
 - `DEFAULT`: its default branch, from the command above.
 - `LABEL`: the work loop's label, such as `task`.
 - `CHECKS`: the CI check contexts the caller names for the ruleset, such
@@ -96,6 +98,10 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    [section below](#the-settings-section). Keep the values a section
    already has, except `BOARD: new`, which [board.md](board.md)
    replaces.
+
+   The setup PR also carries the repository-wide review rules,
+   `.github/review.md`, and the CI workflows the caller names, so they
+   land before the first epic. A spec PR never carries them.
 
    When the section's `SPEC_PR` is `auto`, or any spec carries a
    `PRs: one` line, the repository lands some specs as one PR. When its
@@ -200,12 +206,27 @@ gh api -X PUT repos/REPO/rulesets/ID --input ruleset.json
 gh api -X POST repos/REPO/rulesets --input ruleset.json
 ```
 
-   Use `PUT` for an existing ruleset and `POST` for a new one, whose JSON
-   names `"target": "branch"`, `"enforcement": "active"` and
-   `"conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}`.
-   Read the ruleset back and compare its rules with what you wrote. On
-   any difference, `PUT` the saved JSON back and stop with a comment that
-   names the difference.
+   Use `PUT` for an existing ruleset and `POST` for a new one, whose JSON names
+   these keys:
+
+```json
+{
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "exclude": []
+    }
+  }
+}
+```
+
+   Read the ruleset back and compare its rules with what you wrote. On any
+   difference, `PUT` the saved JSON back and stop with a comment that names the
+   difference.
 
    On a queue repository, this write leaves out `review`. Add it in a
    second ruleset write, the same way, only after both
