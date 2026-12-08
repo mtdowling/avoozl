@@ -82,6 +82,8 @@ a person steering the task. Comments on PRs never steer.
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
 | `<!-- order:N -->` | issue body | its place in the spec's file order |
 | `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
+| `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works, as [Destinations](#destinations) says |
+| `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in the destination `OWNER/NAME` |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment ID handled |
@@ -94,23 +96,30 @@ a person steering the task. Comments on PRs never steer.
 
 The task's PR is the open PR whose body has `task-issue: N`, whatever its
 branch: `task/N`, a `task/N-K` branch from a conflict on a rebase base,
-or the `fix/<slug>` branch of a no-issue fix that grew into a task. Tidy,
+or the `fix/<slug>` branch of a no-issue fix that grew into a task. A
+destination task's PR is the open PR in its destination whose body has
+`task-issue: TRACKER#N`, as [Destinations](#destinations) says. Tidy,
 Resume, stale claims and takeover all use it.
 
 ## Each turn
 
-1. **Read.** Run the state query below, once, with every page it needs.
+1. **Read.** Run the state query below, once, with every page it needs,
+   and once for each destination, as [Destinations](#destinations) says.
    Count every `gh` call you make this turn.
 2. **Fix a red base first.** When a required context fails on the newest
    commit of `BASE`, follow [Red base](#red-base) before anything else.
-   Other failing checks don't stop work.
+   A red destination base stops only that destination's tasks, as
+   [Destinations](#destinations) says. Other failing checks don't stop
+   work.
 3. **Tidy.** Close each open issue for which a PR whose body has
    `task-issue: <its number>` has merged, with a marked comment naming
-   the PR. For an issue with a `writes-spec` marker, make the child
-   spec's issues first, as [Child specs](#child-specs) says. Close each
-   split parent whose `blockedBy` issues are all
-   closed. Settle each held issue, as [Held issues](#held-issues) says.
-   Label each stale claim, as [Stale claims](#stale-claims) says.
+   the PR. Close a destination issue the same way, as
+   [Destinations](#destinations) says. For an issue with a
+   `writes-spec` marker, make the child spec's issues first, as
+   [Child specs](#child-specs) says. Close each split parent whose
+   `blockedBy` issues are all closed. Settle each held issue, as
+   [Held issues](#held-issues) says. Label each stale claim, as
+   [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, a task's PR or a
    [no-issue fix](#no-issue-fixes) PR, resume it, as [Resume](#resume)
@@ -205,7 +214,8 @@ An issue is ready when all of these hold:
 - Its body has no `old-pr` marker that names an open PR, as
   [Held issues](#held-issues) says.
 - No ref `task/<its number>` exists, or the issue has the `stale` label.
-  A stale issue is a takeover.
+  A stale issue is a takeover. A destination issue reads its claim in
+  its destination, as [Destinations](#destinations) says.
 
 For an issue with `<!-- spec-pr:one -->`, only blockers outside its spec
 count, as [One PR per spec](#one-pr-per-spec) says.
@@ -461,9 +471,10 @@ gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds 
   since the PR already holds the whole spec.
 - **Land.** Once every task is done, move the spec from `specs/todo/` to
   the same place under `specs/done/` and tick every box, since this PR
-  closes every issue it has. Then run the full checks, mark the PR
-  ready, request the lenses once on that head and turn on auto-merge, as
-  [Work the task](#work-the-task) steps 6 and 7 say.
+  closes every issue it has. A destination spec's PR doesn't move the
+  spec, as [Destinations](#destinations) says. Then run the full checks,
+  mark the PR ready, request the lenses once on that head and turn on
+  auto-merge, as [Work the task](#work-the-task) steps 6 and 7 say.
 
 ## Child specs
 
@@ -496,6 +507,109 @@ until the child's issues exist.
   stop comment. Log
   `{"event":"child-spec","issue":N,"path":"PATH","result":"created"}`,
   or `"result":"stopped"`.
+
+## Destinations
+
+A spec with a `repo:` front matter key sends its task PRs to another
+repository, its destination, while its issues stay in `REPO`, the
+tracker. Each of its issues has `<!-- repo: DEST -->`, which names the
+destination `DEST`. An issue without that marker is a tracker task, and
+the rest of this skill applies to it as written. A leaf with a
+`Writes spec:` bullet has no `repo` marker in any spec, so its claim is
+`task/N` in `REPO` and its PR opens there. Below, `TRACKER` is `REPO`'s
+full name, such as `mtdowling/avoozl`.
+
+```sh
+gh api "repos/DEST/git/matching-refs/heads/task/TRACKER/" --jq '.[].ref'
+```
+
+- **Setup.** Before the first turn that works a destination, make a
+  clone of it beside `CHECKOUT` when there is none, such as
+  `gh repo clone DEST "$(dirname CHECKOUT)/NAME"` for `DEST`'s name
+  `NAME`. Read its default branch, `DEST_BASE`, with
+  `gh api repos/DEST --jq .default_branch`. Read its rules once per
+  session, as for `BASE`, with
+  `gh api repos/DEST/rules/branches/DEST_BASE`: its rebase base, its
+  required contexts and its merge command, with `--repo DEST`. Take
+  `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `SPEC_PR` from the
+  tracker's AGENTS.md, and the commit, check and push rules and
+  `LENS_CHECKS` from the destination's AGENTS.md at `DEST_BASE`.
+- **State.** For each destination named by an open issue's `repo`
+  marker, run the state query once more with `DEST`'s owner and name and
+  `DEST_BASE`, and use only its `base`, `pullRequests` and `stacked`.
+  Read its claims with the `matching-refs` call above. Count each call.
+  Look in those PRs for your own `claimed-by` too.
+- **Claims.** A destination claim is a ref `task/TRACKER/<digits>` in
+  `DEST`, exactly. A `task/TRACKER/N-K` conflict branch is never a
+  claim, and `DEST`'s own `task/<digits>` claims belong to its own
+  issues: leave them alone. In the ready rule, a destination issue reads
+  its claim `task/TRACKER/<its number>` in `DEST`, in place of
+  `task/<its number>`.
+- **Claim and open.** Claim as [Claim](#claim) says, through `DEST`'s
+  API: `DEST` for `REPO`, `DEST_BASE` for `BASE` and `task/TRACKER/N`
+  for `task/N`, so a 422 means another session holds it. Open the draft
+  PR in `DEST` from that branch. Its body has
+  `<!-- task-issue: TRACKER#N -->` in place of `task-issue: N`, the
+  `claimed-by` and `minimal-agent` markers, and no `Closes #` line. A
+  one-PR destination spec claims each member as `task/TRACKER/M` in
+  `DEST`, at its pick's lease commit. Make the worktree from the
+  destination's clone, at `WORKTREES/NAME-task-N` with the local branch
+  `NAME-task-N`, and push to `task/TRACKER/N`. A conflict on a rebase
+  base uses `task/TRACKER/N-K`.
+- **Sets and stacks.** A set takes in only issues whose `repo` marker
+  names the same destination, or that have none when the pick has none.
+  A stack stays in one repository: a destination issue stacks only on a
+  PR in its destination, and a tracker issue only on a tracker PR.
+- **Gate.** The destination's ruleset, CI and `lens/*` statuses gate
+  the PR. Run the lenses with `REPO` set to `DEST`, and turn on
+  auto-merge with `DEST`'s merge command. When a required context of
+  `DEST`'s rules fails on the newest commit of `DEST_BASE`, follow
+  [Red base](#red-base) in `DEST` before you work any other task of that
+  destination: the fix's claim is `task/red-SHA7` and its PR opens
+  there.
+- **Tidy and merge.** No `Closes #` line reaches the tracker, so close
+  each open tracker issue for which a `DEST` PR whose body has
+  `task-issue: TRACKER#N` has merged, with a marked comment naming the
+  PR as `DEST#PR`. A held issue's old PR is in `DEST`: read it with
+  `gh pr view P --repo DEST --json state,mergeCommit`. After the merge,
+  delete each member's `task/TRACKER/M` ref in `DEST`. A one-PR
+  destination spec's PR never moves the spec, since the spec lives in
+  the tracker. Once the spec has no open issue, the
+  [Merged](#drive-a-pr) step's `fix/done-SPEC` move runs in the tracker.
+- **Stale.** A destination PR is stale by the
+  [Stale claims](#stale-claims) rule. Label the PR in `DEST` and each
+  tracker issue its `task-issue` markers name.
+
+### Sharing
+
+Read `share` from the spec's front matter, at `BASE` in the tracker.
+Without `share: true`, task text stays in the tracker: the issue's title,
+its acceptance lines and the spec's path and text. Nothing you write in
+`DEST` holds it:
+
+- The PR's title is `Task TRACKER#N`, for the pick. The plan has one
+  entry per task, `TRACKER#N`, with one step per acceptance line,
+  `Acceptance K` for line `K`, plus `Checks pass.`, then the markers.
+- Commit messages, the squash commit and every comment you post in
+  `DEST`, the stop comment included, name the task only as `TRACKER#N`.
+
+```markdown
+Task mtdowling/avoozl#101.
+
+## Plan
+
+- [ ] mtdowling/avoozl#101
+  - [ ] Acceptance 1
+  - [ ] Acceptance 2
+  - [ ] Checks pass.
+
+<!-- task-issue: mtdowling/avoozl#101 -->
+<!-- claimed-by: loop-a -->
+<!-- minimal-agent -->
+```
+
+With `share: true`, write the title, plan and messages as for a tracker
+PR, with the `TRACKER#N` marker and no `Closes #` line.
 
 ## No-issue fixes
 
