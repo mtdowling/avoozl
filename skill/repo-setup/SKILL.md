@@ -147,17 +147,24 @@ a person for a yes that names the write, unless `APPROVED` is yes. Skip
 every write the plan didn't list.
 
 1. **Labels.** Create each missing one:
-   `gh label create NAME --repo REPO --color 0E8A16`. For the retired
-   labels, save the list first, then move and delete:
+   `gh label create NAME --repo REPO --color 0E8A16`. For each retired
+   label `OLD`, `needs-human`, `stale` and `one-way-door`, save its issues
+   and its PRs to their own files outside Git, so no save overwrites
+   another:
 
 ```sh
-gh issue list --repo REPO --state all --label needs-human --limit 1000 --json number,title,state,url > /tmp/repo-setup-REPO-labels.json
-gh issue edit N --repo REPO --add-label hold
-gh label delete needs-human --repo REPO --yes
+gh issue list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-SLUG-OLD-issues.json
+gh pr list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-SLUG-OLD-prs.json
 ```
 
-   Use `gh pr list` the same way for PRs, and the same save and delete
-   for `stale` and `one-way-door`.
+   `SLUG` is `REPO` with its `/` turned into `-`, such as
+   `mtdowling-avoozl`, so the path names no missing folder. When a save
+   fails, stop and delete nothing. Then add `hold` to each issue and PR in
+   the two `needs-human` files, with
+   `gh issue edit N --repo REPO --add-label hold` or
+   `gh pr edit N --repo REPO --add-label hold`. Last, delete the three:
+   `gh label delete OLD --repo REPO --yes`. Undo is to create each label
+   again and add it back to the issues and PRs its files list.
 2. **Board.** Make or fix the board, as
    [board.md](board.md#apply-the-board) says.
 3. **Setup PR.** Make one branch from `DEFAULT`, such as
@@ -182,7 +189,7 @@ gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]
 5. **Ruleset.** Apply a write marked `waits for open PRs` only once
    every PR on its list has merged or closed, or earlier when the caller
    says to go on. Save the current ruleset JSON outside Git as the undo,
-   such as `/tmp/repo-setup-REPO-ruleset.json`, with
+   such as `/tmp/repo-setup-SLUG-ruleset.json`, with
    `gh api repos/REPO/rulesets/ID`. Write the new rules and keep every
    existing rule and context. Keep each existing check's
    `integration_id`.
