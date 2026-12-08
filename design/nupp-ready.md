@@ -29,8 +29,8 @@ or from the landing of minimal Avoozl on `main`.
   reaches the base, and no session rebases or force pushes.
 - R5. A claim SHALL count as fresh from the newest of its PR head's commit
   date and its PR's `updatedAt`, which a push or a plan tick moves, and
-  SHALL never go stale while its PR has auto-merge on or sits in a merge
-  queue.
+  SHALL never go stale while its PR sits in a merge queue, or has
+  auto-merge on with no failing required check on its head.
 - R6. The work loop SHALL read open issues only, and page when more than
   100 are open.
 - R7. The largest chunk SHALL be a repository setting, `CHUNK_MAX`.
@@ -203,8 +203,11 @@ that a rebase merge drops an empty commit and a clean merge commit
   since claims are `task/<digits>` only.
 - The task's PR is the open PR whose body has `task-issue: N`, whatever
   its branch. Freshness, Tidy, Resume and takeover all use it.
-- A rebase base gets no stacks. On a base with a merge queue, the session
-  merges with `gh pr merge PR --auto` and no method flag.
+- A rebase base gets no stacks.
+- The merge command follows the rules. With a merge queue, the session
+  runs `gh pr merge PR --auto` with no method flag. Otherwise it passes
+  the first method the pull request rule allows, in the order `--squash`,
+  `--rebase`, `--merge`, or `--squash` when no rule names one.
 
 ### The repo-setup skill
 
@@ -231,18 +234,18 @@ for that repository.
 - `minimal.yml` runs on PRs into the repository's default branch, read
   from the event, so one file fits every repository. A spec file is a
   `.md` file under `design/` or `specs/`, or a file under `.kiro/specs/`.
-- `lens-gate.yml` runs on `merge_group` only. Each of its three jobs,
-  named `lens/design`, `lens/code` and `lens/doors`, fails at once when
-  the event is anything else, and otherwise passes only when the queued
-  PR's head has that status as `success`. It reads the PR number from
+- `lens-gate.yml` runs on `merge_group` only. Each of its four jobs,
+  named `lens/design`, `lens/code`, `lens/doors` and `spec/graph`, fails
+  at once when the event is anything else, and otherwise passes only
+  when the queued PR's head has that status as `success`. It reads the PR number from
   `github.event.merge_group.head_ref` (`pr-<N>-`) and needs only
   `statuses: read` and `pull-requests: read`.
-- On a queue repository the lens contexts join the ruleset only after
+- On a queue repository the four contexts join the ruleset only after
   two tests pass with the requirement still off: a queued PR with all
-  three lens statuses gets three passing `lens/*` check runs on its group
-  commit, and a queued PR with one lens pending gets a failing `lens/*`
-  run on its group commit within a minute. Undo is to drop the contexts
-  from the ruleset.
+  four statuses gets four passing check runs on its group commit, and a
+  queued PR with one lens pending gets a failing run of that name on its
+  group commit within a minute. Undo is to drop the contexts from the
+  ruleset.
 
 ## Tasks
 
@@ -314,9 +317,10 @@ Chunk: loop
 - It says the task's PR is the open PR whose body has `task-issue: N`,
   whatever its branch, and uses it in Tidy, Resume, stale claims and
   takeover.
-- It says a rebase base gets no stacks, and merges with
-  `gh pr merge PR --auto` and no method flag when the base has a merge
-  queue.
+- It says a rebase base gets no stacks, and picks the merge command as
+  the design's "Landing by rebase" says: `gh pr merge PR --auto` with no
+  method flag on a queue, else the first allowed of `--squash`,
+  `--rebase` and `--merge`.
 
 ### T6 Hold and free old PR issues in the loop (R2)
 
@@ -339,8 +343,9 @@ Chunk: loop
 - The state query reads each PR's `updatedAt` and
   `mergeQueueEntry { state }`.
 - Stale claims count from the newer of the PR head's commit date and the
-  PR's `updatedAt`, and never mark a PR with auto-merge on or a merge
-  queue entry.
+  PR's `updatedAt`. They never mark a PR with a merge queue entry, or one
+  with auto-merge on and no failing required check or `lens/*` status on
+  its head.
 - "Push at least every `STALE_HOURS / 2` hours" becomes "push or tick
   the plan", and `STALE_HOURS` comes from the AGENTS.md settings.
 - The ready rules' chunk line says `CHUNK_MAX` where it says 8 tasks.
@@ -381,7 +386,7 @@ Chunk: loop
 
 ### T12 Let lenses read CI (R3) (R9) (R11)
 
-Depends on: T4
+Depends on: T4, T11
 
 - `skill/lens-review/SKILL.md` step 1 runs the checks only with
   `LENS_CHECKS: run`, and with `ci` reads the head's CI results. Only the
@@ -402,8 +407,8 @@ breaks them. The keys are `STALE_HOURS`, `CHUNK_MAX` and `LENS_CHECKS`.
 
 - `AGENTS.md` has a `## Avoozl settings` section with the merge rule
   line and the three keys at their defaults.
-- Its opening names the skills by the `skill/` folders, repo-setup
-  included.
+- The section says a missing key or section takes the default, and a
+  value from a session's seed wins over the file.
 
 ### T14 Run the Minimal workflow on any default branch (R12)
 
@@ -423,12 +428,15 @@ Door: one-way: a new skill that changes rulesets and workflows in other repos.
   follow the other skills' form.
 - `skill/repo-setup/minimal.yml` equals `.github/workflows/minimal.yml`,
   and `skill/repo-setup/lens-gate.yml` runs on `merge_group` only, with
-  jobs that fail on any other event.
+  four jobs, `lens/design`, `lens/code`, `lens/doors` and `spec/graph`,
+  that fail on any other event.
+- `AGENTS.md`'s opening names the skills by their `skill/` folders,
+  repo-setup included.
 - The skill has the plan step and the three apply steps in the design's
   order, saves and reads back the ruleset, stops for a yes before a
   one-way write unless the caller says the owner approved it, and adds
-  the lens contexts on a queue repository only after the two queue tests
-  pass.
+  the four gate contexts on a queue repository only after the two queue
+  tests pass.
 - Its plan step on mtdowling/avoozl at `main`, posted on the PR, plans no
   write.
 
@@ -439,4 +447,5 @@ Depends on: T4, T11, T12, T15
 - `README.md` describes list form and projection under
   `## Spec formats`, the settings in a `## Settings` section, and
   repo-setup in the skills table and `## Install the skills`.
-- The markers table has `<!-- old-pr: N -->`.
+- The markers table has `<!-- old-pr: N -->`, and the labels table's
+  `stale` row says what counts as fresh after T7.
