@@ -235,8 +235,8 @@ and one CI run for the whole spec, where per-task PRs pay one each.
   claim, since the PR builds the tasks in dependency order. Blockers
   outside it do.
 - While the PR is a draft, the session commits each task, runs only the
-  focused test command AGENTS.md names, pushes as checkpoints and ticks
-  the plan. The plan tick moves `updatedAt`, so the claim stays fresh
+  focused test command AGENTS.md names (the full checks when it names
+  none), pushes as checkpoints and ticks the plan. The plan tick moves `updatedAt`, so the claim stays fresh
   with no CI run.
 - Once every task is done, it runs the full checks, marks the PR ready,
   requests the lenses once on that head and turns on auto-merge. The body
@@ -647,3 +647,15 @@ Depends on: T19, T22
   ticks as the heartbeat, and the ready mark, one lens round and
   auto-merge once every task is done.
 - The PR body has `Closes #N` and a `task-issue` marker for every issue.
+
+### T24 Skip CI on draft PRs (R19)
+
+Depends on: none
+
+- `.github/workflows/test.yml` runs on `ready_for_review` too, and skips
+  its test matrix while the PR is a draft.
+- A draft PR shows no passing `test (...)` context, so a skipped run
+  can't satisfy the ruleset: the matrix is skipped before it expands, as
+  a covered PR's is today.
+- A ready PR still runs the matrix on every push, and a push to `main`
+  still runs it.
