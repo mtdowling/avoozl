@@ -272,8 +272,9 @@ changes, so a re-sync can match issues to tasks. Each leaf item becomes
 one issue titled `[name] Title`, with the spec's name, and its plain
 bullets are its acceptance. The spec's task issues are the sub-issues of
 one parent issue, `Spec name`, so no label names the spec. The file may
-also have front matter and `## Requirements` and `## Design` sections. A leaf title may cite requirements, such as `(R2)`,
-and the design lens checks that every requirement has a task.
+also have front matter and `## Requirements` and `## Design` sections. A
+leaf title may cite requirements, such as `(R2)`, and the design lens
+checks that every requirement has a task.
 
 ```markdown
 ## Tasks

@@ -52,11 +52,12 @@ The spec's task issues are this issue's sub-issues.
 <!-- spec-parent:release-notes -->
 ```
 
-Find a spec's parent with one search, and keep the issue whose body has
-the marker exactly:
+Find a spec's parent with one search for its full title, and keep the
+issue whose body has the marker exactly:
 
 ```sh
-gh issue list --repo REPO --state all --search 'SPEC in:title' --json number,title,body \
+gh issue list --repo REPO --state all --limit 1000 --search '"Spec SPEC" in:title' \
+  --json number,title,body \
   --jq '.[] | select(.body | contains("<!-- spec-parent:SPEC -->")) | .number'
 ```
 
