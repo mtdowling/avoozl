@@ -543,7 +543,8 @@ Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
 
 Run each lens the PR needs as a subagent inside this session, with a
 fresh context that gets only the [lens-review](../lens-review/SKILL.md)
-skill, the lens's brief, the PR's diff, its issue and the spec. Pass `REPO`, the PR number and the lens name:
+skill, the lens's brief, the PR's diff, its issue and the spec. Pass
+`REPO`, the PR number and the lens name:
 `design` when the PR changes a `.md` file under `design/` or `specs/`, or
 a file under `.kiro/specs/`, `code` for any other file, and `doors` for
 every PR. Start all the lenses for one push
