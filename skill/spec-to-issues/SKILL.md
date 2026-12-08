@@ -50,7 +50,8 @@ setting chooses, read from the same AGENTS.md section as `CHUNK_MAX`,
 with the same default and seed rules:
 
 - `auto`, the default: `one` when the spec makes at most `CHUNK_MAX`
-  issues, and `split` above.
+  issues, and `split` above. Count the issues the graph makes, after
+  skipped leaves are left out.
 - `off`: `split`.
 
 Write the result as the graph JSON's top-level `"prs"`, `one` or
@@ -170,7 +171,8 @@ as usual. Every graph, create and re-sync of a spec with `projected: true`
 first repeats the old PR read below, so a task an old PR landed never
 looks new.
 
-The old PR read lists every PR into `BASE` once, paged:
+The old PR read lists every PR into `BASE` once, paged, live at the time
+of the graph, create or re-sync step that runs it:
 
 ```sh
 gh api --paginate "repos/REPO/pulls?base=BASE&state=all&per_page=100" \
@@ -186,7 +188,7 @@ each leaf:
 - **Skipped**: its box is ticked, it sits under a ticked group, or one of
   its PRs merged. It makes no issue. The graph JSON's `"skipped"` list
   names it with its `"reason"`, `ticked` or `merged`, and for `merged`
-  its `"pr"`.
+  its `"pr"`, with keys in the order `id`, `reason`, `pr`.
 - **Held**: none of its PRs merged, but one is open. Its issue is made as
   usual, with `"old_pr": N` in its JSON entry, and its body names the PR,
   as step 4 of [Create the issues](#create-the-issues-after-the-merge)
