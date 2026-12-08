@@ -63,8 +63,11 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
    per member of a set or one-PR spec: each one's acceptance list,
    its `Door:` line and each comment on it without the
    `<!-- minimal-agent -->` marker, which is a person steering the task.
-   The code lens checks every member's acceptance. For `design`, it is
-   the rules in its brief.
+   The code lens checks every member's acceptance. A no-issue fix, whose
+   body has `<!-- no-issue-fix -->` and no `task-issue` marker, has no
+   issue: read its acceptance from the plan checklist in its body, one
+   line per plan step, and its doors from its `## Doors` section. For
+   `design`, it is the rules in its brief.
 3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says.
 4. Write the review body to a file under `/tmp` whose name holds the PR
    and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
