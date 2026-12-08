@@ -22,15 +22,28 @@ under `specs/`. Fail on each of these:
   edit the same file, so their PRs would conflict. Name the file.
 - A task too large for one reviewable PR, or an acceptance line no test,
   command or reading of the tree can check.
+- A child spec bullet the skill's
+  [Child specs](../../spec-to-issues/SKILL.md#child-specs) rules refuse:
+  a `Writes spec:` path outside `specs/todo/` or one already used, a
+  `Depends on spec:` name that is no spec and no leaf's child, a waiting
+  leaf that doesn't depend on its child's writing leaf, a spec that
+  depends on itself through the specs it names, and a `PRs: one` line in
+  a spec with a `Writes spec:` leaf.
+- On a task PR whose task issue has a `<!-- writes-spec: PATH -->`
+  marker: an acceptance line of that issue the spec at `PATH` doesn't
+  meet. Check each line, as the code lens does for a code task.
+
 The graph rules below apply to a spec under `specs/todo/`. Skip them for
 a spec under `specs/done/` and for a removed spec file, which make no
 graph, and still check every other rule.
 
 - The graph comment is missing, or its JSON differs from the spec. Parse
   the spec again by the skill's rules and compare every task's ID, title,
-  `depends_on`, acceptance and labels. The Mermaid diagram must draw the
-  JSON's tasks and links and nothing else. The `blobs` must be the head's
-  blob SHAs (`git hash-object PATH`).
+  `depends_on`, `writes_spec`, `depends_on_specs`, acceptance and labels.
+  The Mermaid diagram must draw the JSON's tasks and links, one node per
+  spec a `writes_spec` or `depends_on_specs` names with an arrow from its
+  writing task and one to each task that waits on it, and nothing else.
+  The `blobs` must be the head's blob SHAs (`git hash-object PATH`).
 - The dependencies have a loop or name an unknown ID.
 - A graph whose `depends_on` lists don't follow the nesting, as the
   skill's list form rules say, or that keeps a skipped leaf in a
