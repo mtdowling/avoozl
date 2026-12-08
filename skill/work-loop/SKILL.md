@@ -535,16 +535,16 @@ Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
 ## Lenses
 
 Run each lens the PR needs as a subagent inside this session, with a
-fresh context that gets only the lens-review skill
-(`skill/lens-review/SKILL.md`), the lens's brief, the PR's diff, its
-issue and the spec. Pass `REPO`, the PR number and the lens name:
+fresh context that gets only the [lens-review](../lens-review/SKILL.md)
+skill, the lens's brief, the PR's diff, its issue and the spec. Pass
+`REPO`, the PR number and the lens name:
 `design` when the PR changes a spec, a `.md` file under `specs/`, `code`
 for any other file, and `doors` for every PR. Start all the lenses for one push
 at once, as parallel subagents, and wait for every verdict before you
 sleep. Start each one with a fresh context:
 
-- **Claude Code:** the `Agent` tool, whose subagent starts with none of
-  the session's history.
+- **Claude Code:** the `Agent` tool with any agent type but `fork`, since
+  a fork copies the session's history.
 - **Codex:** `spawn_agent` with `fork_turns` set to `none`, since a
   forked subagent would see the author's work.
 - **A separate session:** when the harness has no subagents or refuses
