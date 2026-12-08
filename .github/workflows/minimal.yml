@@ -28,17 +28,21 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          # A spec file is a .md file under design/ or specs/, or a file
-          # under .kiro/specs/. Any other changed file is code.
-          spec=false code=false
-          while IFS= read -r f; do
+          # A spec file is a .md file under specs/. Any other changed file
+          # is code. Only a spec file that stays outside specs/done/ needs
+          # an issue graph.
+          spec=false graph=false code=false
+          while IFS=$'\t' read -r status f; do
             [ -n "$f" ] || continue
-            if [[ "$f" =~ ^(design|specs)/.+\.md$ || "$f" == .kiro/specs/* ]]; then
+            if [[ "$f" =~ ^specs/.+\.md$ ]]; then
               spec=true
+              if [ "$status" != removed ] && [[ "$f" != specs/done/* ]]; then
+                graph=true
+              fi
             else
               code=true
             fi
-          done < <(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
+          done < <(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | "\(.status)\t\(.filename)"')
           # Never replace a status a lens already posted on this head.
           # shortcut: a lens status posted between this read and the post
           # below is replaced by pending; rerun that lens to fix it.
@@ -52,9 +56,14 @@ jobs:
           }
           if [ "$spec" = true ]; then
             post lens/design pending "Waiting for the design lens"
-            post spec/graph pending "Waiting for the issue graph comment"
           else
             post lens/design success "Not needed: no spec files"
+          fi
+          if [ "$graph" = true ]; then
+            post spec/graph pending "Waiting for the issue graph comment"
+          elif [ "$spec" = true ]; then
+            post spec/graph success "Not needed: only done or removed specs"
+          else
             post spec/graph success "Not needed: no spec files"
           fi
           if [ "$code" = true ]; then
