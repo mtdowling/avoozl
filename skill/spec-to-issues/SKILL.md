@@ -34,6 +34,9 @@ values of these names in every command:
 - `LABEL`: the label every task issue gets, such as `task`.
 - `SPEC`: the spec's name, its file name without `.md`.
 - `PATH`: the spec file, such as `specs/todo/skills/one-spec-format.md`.
+- `MERGE`: the merge commit of the spec PR being run, the newest one to
+  change the spec on `BASE`:
+  `gh pr view PR --repo REPO --json mergeCommit --jq .mergeCommit.oid`.
 
 Every task issue gets `LABEL` and is a sub-issue of the spec's parent
 issue, as [Parent issue](#parent-issue) says. Create a missing label
@@ -52,13 +55,17 @@ gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" \
   --jq '.[] | select(.state == "open") | [.number, .title] | @tsv'
 ```
 
-The parent's title is `Spec SPEC`, and its body names the spec:
+The parent's title is `Spec SPEC`, and its body links the spec:
 
 ```markdown
-Spec: `specs/todo/skills/release-notes.md`.
+Spec: [specs/todo/skills/release-notes.md](https://github.com/mtdowling/avoozl/blob/9b2e4c1d0a8f7e6d5c4b3a2918f7e6d5c4b3a291/specs/todo/skills/release-notes.md).
 
 The spec's task issues are this issue's sub-issues.
 ```
+
+The `Spec:` line links `PATH` in `REPO` at `MERGE`, as
+`https://github.com/REPO/blob/MERGE/PATH`. A link pinned to a commit
+still opens once the spec moves to `specs/done/`.
 
 Find a spec's parent with one search for its full title, and keep the
 issue whose title is exactly `Spec SPEC`. From a task issue, read its
@@ -435,7 +442,7 @@ gh api repos/REPO/issues/102 --jq .id
    whose note says it doesn't apply:
 
 ```markdown
-Spec: `specs/todo/rewrite/unions.md`, task `union-generator`.
+Spec: [specs/todo/rewrite/unions.md](https://github.com/mtdowling/avoozl/blob/9b2e4c1d0a8f7e6d5c4b3a2918f7e6d5c4b3a291/specs/todo/rewrite/unions.md), task `union-generator`.
 
 Depends on: #101
 Writes spec: `specs/todo/rewrite/segment.md`
@@ -455,6 +462,9 @@ Repo: `example/widget-sdk`
 <!-- spec-pr:one -->
 ```
 
+   - `Spec:` links the spec at `MERGE`, as the
+     [parent issue](#parent-issue) does. `REPO` is the tracker, also in
+     a spec with a `repo:` key.
    - `Depends on:` lists the issues of the leaf's `depends_on`, or says
      `Depends on: none`.
    - `Writes spec:` and its `writes-spec` marker appear only for a leaf
@@ -493,7 +503,8 @@ gh api -X POST repos/REPO/issues/102/dependencies/blocked_by -F issue_id=3812345
 
 6. Check the result in one query: each issue in the JSON has exactly one
    sub-issue of the parent with its task marker, and that issue has the
-   `[SPEC]` title, the labels of step 4 and those blockers, its
+   `[SPEC]` title, a `Spec:` line that links `PATH` at `MERGE`, the
+   labels of step 4 and those blockers, its
    `depends_on` issues plus its spec links. Check each open issue that
    waits on `SPEC` for its spec links too. Comment on the merged PR with
    the issue numbers in creation order, with `<!-- minimal-agent -->` in
@@ -516,7 +527,9 @@ for a spec with no issues. Then:
   `Depends on spec:` bullets or `repo` front matter changed, write its new body
   from the parse as in step 4 and edit it in one call:
   `sh SCRIPTS/post REPO issue-edit N body.md --title 'TITLE'`, plus
-  `--add-label` and `--remove-label` for changed labels.
+  `--add-label` and `--remove-label` for changed labels. The new body's
+  `Spec:` line links this revision's `MERGE`. A link to an older commit
+  is no change by itself: compare bodies without the link's commit.
 - Add each blocked-by link the new graph has and the issue lacks. Delete
   each one it no longer has with
   `gh api -X DELETE repos/REPO/issues/N/dependencies/blocked_by/BLOCKER_ID`.
