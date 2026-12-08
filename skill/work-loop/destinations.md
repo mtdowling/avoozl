@@ -65,8 +65,7 @@ gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
 - **Tidy and merge.** No `Closes #` line reaches the tracker, so close
   each open tracker issue for which a `DEST` PR whose body has
   `task-issue: OWNER/TRACKER#N` has merged, with a marked comment naming the
-  PR as `DEST#PR`. An issue's old PR is in `DEST`: read it with
-  `gh pr view P --repo DEST --json state,mergeCommit`. After the merge,
+  PR as `DEST#PR`. After the merge,
   delete each member's `task/OWNER/TRACKER/M` ref in `DEST`. A one-PR
   destination spec's PR never moves the spec, since the spec lives in
   the tracker. Once the spec has no open issue, the

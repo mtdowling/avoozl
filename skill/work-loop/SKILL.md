@@ -119,9 +119,7 @@ Resume, stale claims and takeover all use it.
       `writes-spec` marker, make the child spec's issues first, as
       [Child specs](child-specs.md) says.
    2. Close each split parent whose `blockedBy` issues are all closed.
-   3. Settle each issue with an old PR, as
-      [Issues with an old PR](#issues-with-an-old-pr) says.
-   4. Log each stale claim, as [Stale claims](#stale-claims) says.
+   3. Log each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, a task's PR or a
    [no-issue fix](no-issue-fixes.md) PR, resume it, as [Resume](#resume)
@@ -217,8 +215,6 @@ An issue is ready when all of these hold:
 - It has no `hold` label.
 - Every issue in `blockedBy` is closed. Tidy closes an issue whose PR
   merged, so a landed blocker counts at once.
-- Its body has no `old-pr` marker that names an open PR, as
-  [Issues with an old PR](#issues-with-an-old-pr) says.
 - No ref `task/<its number>` exists, or its claim is stale, as
   [Stale claims](#stale-claims) says. A stale claim is a takeover. A destination
   issue reads its claim in its destination, as [Destinations](destinations.md)
@@ -631,26 +627,6 @@ gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds 
   mark the PR ready, request the review once on that head and turn on
   auto-merge, as [Work the task](#work-the-task) steps 6 and 7 say.
 
-## Issues with an old PR
-
-The spec-to-issues skill marks the issue of a task that an old PR already
-works: its body has the line `Old PR: #P works this task.` and the marker
-`<!-- old-pr: P -->`. In Tidy, read each such issue's old PR, one call
-per issue per turn:
-
-```sh
-gh pr view P --repo REPO --json state,mergeCommit
-```
-
-- `OPEN`: the issue waits. Don't claim it.
-- `MERGED`: close the issue with a marked comment that names the PR and
-  its merge commit: `Landed in #P as SHA.`
-- `CLOSED`: edit the issue body to drop the `Old PR:` line and the
-  marker, with `gh issue edit N --repo REPO --body-file body.md`. The
-  issue is then ready like any other.
-
-Log `held`.
-
 ## Resume
 
 A session finds work already started in two cases: its own claim after a
@@ -771,7 +747,6 @@ session reads these files, so never skip an event, a 422 included.
 | `merge` | `issue` or `pr`, `pr`, `merged_at` | a PR merged |
 | `conflict` | `issue`, `files` | a conflict merge of `BASE` |
 | `conflict-branch` | `issue`, `old_pr`, `new_pr`, `branch` | a conflict on a rebase base |
-| `held` | `issue`, `old_pr`, `state` | Tidy reads an issue's old PR |
 | `resume` | `issue`, `head`, `next_step` | work already started is adopted |
 | `takeover` | `issue` or `pr`, `from`, `idle_hours` | a stale claim is taken over |
 | `stale` | `issue` or `pr`, `idle_hours` | Tidy finds a stale claim |

@@ -38,12 +38,6 @@ issue, as [Parent issue](#parent-issue) says. Create a missing label
 first with `gh label create NAME --repo REPO --color 0E8A16`. No label
 names the spec.
 
-## Rare paths
-
-Read [projection.md](projection.md) when the spec's front matter has
-`projected: true`. Every graph, create and re-sync step of such a spec
-runs its old PR read first.
-
 ## Parent issue
 
 Each spec has one parent issue in `REPO`, with no labels, so no work-loop
@@ -95,7 +89,7 @@ git show HEAD:AGENTS.md | grep -E '^- `(CHUNK_MAX|SPEC_PR)`:'
 
 - `auto`, the default: `one` when the spec makes at most `CHUNK_MAX`
   issues, and `split` above. Count the issues the graph makes, after
-  skipped leaves are left out.
+  ticked leaves are left out.
 - `off`: `split`.
 
 A spec with a `Writes spec:` leaf, as
@@ -188,9 +182,11 @@ sections. See the [list form example](examples/list.md), in which
 - Headings, prose and fenced blocks inside `## Tasks` but outside an item
   change nothing. A heading line, at any indent, is never item text and
   ends the bullet above it.
-- A box is ` ` (open), or `x` or `X` (ticked). The skill reads boxes only
-  to project a spec that merged before it had a graph, as
-  [projection.md](projection.md) says.
+- A box is ` ` (open), or `x` or `X` (ticked). A ticked leaf, or a leaf
+  under a ticked group, makes no issue, since its work already landed.
+  It leaves every `depends_on`: each leaf that named it names what it
+  depended on instead, until no ticked ID is left, once each, in file
+  order.
 
 Order comes from the list alone:
 
@@ -283,9 +279,7 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 ## Post the graph on the spec PR
 
 1. Read the spec file at the PR head and its blob SHA. In a checkout of
-   the head, use `git hash-object PATH`. For a spec with
-   `projected: true`, run the old PR read from
-   [projection.md](projection.md) too.
+   the head, use `git hash-object PATH`.
 2. Build one JSON object with every issue in file order. `depends_on`
    lists issue IDs.
 3. Draw the Mermaid diagram from the JSON, never from the spec: one node
@@ -367,9 +361,9 @@ graph TD
 
 Keys come in this order, and a key an entry doesn't have is left out:
 `id`, `title`, `depends_on`, `writes_spec`, `depends_on_specs`, `door`,
-`door_reason`, `manual`, `old_pr`, `group`, `acceptance`, `labels`.
+`door_reason`, `manual`, `group`, `acceptance`, `labels`.
 At the top: `spec`, `path`, `format`, `prs`, `repo`, `share`, `blobs`,
-`skipped`, `issues`. Labels come in this order: `LABEL`, `hold`.
+`issues`. Labels come in this order: `LABEL`, `hold`.
 
 `writes_spec` is the `Writes spec:` path, and `depends_on_specs` lists
 the `Depends on spec:` names in file order. The
@@ -411,9 +405,7 @@ entry has `"manual": true` and the `hold` label:
 
 Under the diagram, list every one-way door, one line each: what it is, why it is
 one-way, and the issue ID that adds it. Write `No one-way doors.` when there are
-none. For a projected spec, also list under the diagram each skipped task with
-its reason and PR, and each task that waits on an old PR with that PR, one line
-each. On a re-sync, add a `Changes` list under the diagram that names each issue
+none. On a re-sync, add a `Changes` list under the diagram that names each issue
 to create, edit or close, with its number, and each closed issue whose task
 changed.
 
@@ -428,8 +420,7 @@ Run this once the spec PR has merged into `BASE`.
    that result against the comment's JSON, field by field. Check each
    blob SHA too. On any difference, create nothing: post a comment on the
    merged PR with the diff and stop. A person decides whether to approve
-   a new spec PR. The one exception is an old PR that merged after the
-   graph, as [projection.md](projection.md) says.
+   a new spec PR.
 3. Find the spec's [parent issue](#parent-issue). When it exists, read
    every one of its sub-issues, open or closed, with the paged
    `sub_issues` call. An issue belongs to a task when its body has the
@@ -467,7 +458,6 @@ Depends on: #101
 Writes spec: `specs/todo/rewrite/segment.md`
 Depends on spec: `segment`
 Door: one-way: Other packages import the generated union type.
-Old PR: #815 works this task.
 Repo: `example/widget-sdk`
 
 ## Acceptance
@@ -475,7 +465,6 @@ Repo: `example/widget-sdk`
 - [ ] The generated decoder keeps an unknown variant's name and value.
 
 <!-- spec:specs/todo/rewrite/unions.md task:union-generator -->
-<!-- old-pr: 815 -->
 <!-- group:union-build -->
 <!-- writes-spec: specs/todo/rewrite/segment.md -->
 <!-- needs-spec: segment -->
@@ -491,8 +480,6 @@ Repo: `example/widget-sdk`
      name in `"depends_on_specs"`, in order.
    - `Door:` is `Door: two-way` for a two-way entry, and
      `Door: one-way: <door_reason>` for a one-way one.
-   - `Old PR:` and the `old-pr` marker appear only for an entry with
-     `"old_pr": N`.
    - `Repo:` and the `repo` marker appear in a graph with
      `"repo": "OWNER/NAME"`, on every issue except one whose entry has
      `"writes_spec"`.

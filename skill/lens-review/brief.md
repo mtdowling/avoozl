@@ -70,13 +70,8 @@ review's own verdict covers them.
   to each task that waits on it, and nothing else.
 - The dependencies have a loop or name an unknown ID.
 - A graph whose `depends_on` lists don't follow the nesting, as the
-  skill's list form rules say, or that keeps a skipped leaf in a
+  skill's list form rules say, or that keeps a ticked leaf in a
   `depends_on`.
-- A projected spec, with `projected: true`: run the
-  [old PR read](../spec-to-issues/projection.md) and compare the graph's
-  `skipped` list, each issue's `old_pr` and the skipped and old PR lines
-  under the diagram with the live PRs. Name each task whose PR merged or
-  opened but isn't listed, and each listed one the PRs don't match.
 - On a revision: a task that is closed on GitHub and whose text changed
   must appear in the comment's `Changes` list, since its issue stays
   closed. Check with the closed sub-issues of the spec's parent issue,
