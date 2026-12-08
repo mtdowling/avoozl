@@ -443,7 +443,7 @@ a self-check: the author would grade its own work.
 
 Post every comment, review and PR body through `gh` subcommands such as
 `gh pr comment`, `gh issue comment`, `gh pr review` and `gh pr create`
-with `--body` or `--body-file`. Kiro Crew's safety policy refuses
+with `--body` or `--body-file`. Some harness safety policies refuse
 `gh api ... -F body=@FILE`.
 
 Each lens posts a COMMENT review and the required `lens/<name>` status

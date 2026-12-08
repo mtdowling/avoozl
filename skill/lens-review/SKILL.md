@@ -93,8 +93,8 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
 
    `gh pr review` posts on the PR's current head, so the second read is
    the guard. When the head moved, post nothing and review the new head.
-   Don't post with `gh api ... -F body=@FILE`: Kiro Crew's safety policy
-   refuses that shape.
+   Don't post with `gh api ... -F body=@FILE`: some harness safety
+   policies refuse that shape.
 6. Post the status on `HEAD`, linked to the review. For `pass`, `STATE`
    is `success` and `TEXT` is `Passed`. For `fail`, they are `failure`
    and `Findings to fix`:

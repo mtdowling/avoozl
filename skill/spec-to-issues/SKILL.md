@@ -587,7 +587,7 @@ gh api repos/REPO/issues/102 --jq .id
 
    The first command prints the issue's URL, which ends in its number.
    The second reads its REST `id` for step 5. Don't create issues with
-   `gh api ... -F body=@FILE`: Kiro Crew's safety policy refuses that
+   `gh api ... -F body=@FILE`: some harness safety policies refuse that
    shape.
 
    Write the body from the JSON alone, so the issue says what reviewers
