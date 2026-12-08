@@ -17,6 +17,11 @@ its base branch, the lower PR's branch, not `main`.
   new branch.
 - Look for edge cases: empty, missing or duplicate input, limits,
   ordering, retries and concurrent runs.
+- For each changed behavior, and each case an earlier review failed,
+  check the nearby cases that could fail for the same reason: the same
+  check on another input or path, another branch of the same condition,
+  the same fix needed in a sibling file. Trace each caller the change
+  affects.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
 - For a no-issue fix, whose body has `<!-- no-issue-fix -->`, check each
@@ -44,5 +49,7 @@ A real finding is one of these, each with evidence:
 Style, naming, wording and taste are never a finding. When the PR has
 earlier lens reviews, fail the head only on an earlier finding still
 present, a real finding in code changed since the newest reviewed head,
-or an acceptance line still unmet. List any other new finding under
-**Minor**.
+an acceptance line still unmet, or a regression: behavior that works at
+`origin/BASE` and breaks at `HEAD`, shown with the same evidence as any
+finding. A regression fails the head on any round, even in code no
+recent push touched. List any other new finding under **Minor**.
