@@ -126,7 +126,8 @@ Resume, stale claims and takeover all use it.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, a task's PR or a
    [no-issue fix](no-issue-fixes.md) PR, resume it, as [Resume](#resume)
-   says. Hold the claims of at most one PR in all, fix PRs included.
+   says. A claim whose `session` is yours and whose `pr` is `null` is
+   yours too: resume it the same way. Hold the claims of at most one PR in all, fix PRs included.
 5. **Pick and claim.** Otherwise, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
    pick one, check its spec and claim it, as below. Take in its siblings, as
@@ -682,7 +683,11 @@ sh SCRIPTS/post REPO pr-close PR released.md
 
 A session finds work already started in two cases: its own claim after a
 restart, since a restarted session keeps its `SESSION` name, or a stale
-claim it takes over. Either way, adopt the task's PR and its head
+claim it takes over. A claim of your own with no PR, from a session
+that stopped between the claim and the PR, comes first: run
+`sh SCRIPTS/claim REPO BASE N SESSION`, which opens the PR from
+`task/N` and prints `resumed URL`, then write the plan, as
+[Claim](#claim) step 2 says. Either way, adopt the task's PR and its head
 branch, its `headRefName`: `task/<n>`, a `task/<n>-K` branch, or the
 `fix/<slug>` branch of a [no-issue fix](no-issue-fixes.md) that grew into a
 task. Never redo a ticked step,
@@ -711,8 +716,11 @@ so a restart loses at most the work since the last push.
 
 ### Take over a stale claim
 
-A ready issue whose claim is stale already has `task/<n>` and a task's
-PR.
+A ready issue whose claim is stale already has `task/<n>`. When the
+claim has no PR, run `sh SCRIPTS/claim REPO BASE N SESSION`: it opens the
+PR from `task/N` and prints `takeover URL`, or `taken` when the claim is
+fresh or another session opened the PR first. Then go on from step 3.
+Otherwise the claim has a task's PR:
 
 1. Resume the task's PR as above, on top of its head, keeping its
    commits.
@@ -732,8 +740,11 @@ Log `takeover`.
 A claim is fresh from the newer of two times on the task's PR: its head
 commit's `committedDate` and its `updatedAt`, which a push or a plan tick
 moves. It is stale when that time is older than `STALE_HOURS` and the PR
-hasn't merged. A PR with a `mergeQueueEntry` is never stale. No label
-records it: every session computes it from the state query. In Tidy, log
+hasn't merged. A PR with a `mergeQueueEntry` is never stale. A claim
+with no PR, a `task/N` whose PR was never opened, is fresh from its head
+commit's date alone, its lease commit's when nothing was pushed. No
+label records it: the state query's `stale` field computes it for each
+PR and claim. In Tidy, log
 `stale` once per stale PR, with each issue its `task-issue` markers name,
 or with the PR for a [no-issue fix](no-issue-fixes.md). Never delete a
 claim branch: it stays until its holder or a person releases it.
