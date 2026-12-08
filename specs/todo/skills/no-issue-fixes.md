@@ -43,10 +43,10 @@ push and again before it is marked ready:
 
 A fix that grows past the bar mid-work becomes a task:
 
-1. The session files issue `N` with the issue writer.
-2. It creates `task/N` at its PR's head through the API at once, so no
-   other session can claim the new issue. On a 422, another session
-   claimed it first: the session stops the fix with one comment.
+1. The session files issue `N` with the issue writer, with the `hold`
+   label, so no other session picks it.
+2. It creates `task/N` at its PR's head through the API, then removes
+   `hold` from the issue.
 3. It edits the PR body: the `no-issue-fix` marker and the `No issue:`
    line go, and `<!-- task-issue: N -->` and `Closes #N` come in. The PR
    keeps its `fix/<slug>` branch, since a task's PR is the open PR whose
@@ -88,7 +88,7 @@ for a merged PR with no `task-issue` marker, so it needs no change.
 - [ ] `no-issue-uses` Use no-issue fixes in the skills and docs (**PARALLEL**)
   - [ ] `no-issue-loop` Claim, resume and take over fix PRs in the loop (R2) (R3)
     - Door: one-way: adds the `<!-- no-issue-fix -->` body marker and the `fix/<slug>` claim branch, which every session reads.
-    - `skill/work-loop/SKILL.md` lists `<!-- no-issue-fix -->` in its markers table and has a `## No-issue fixes` section: the `fix/<slug>` claim through the API with its 422 rule, the PR body, resume before picking, the stale label and takeover, the steps for a fix that grows past the bar, and no issue to close on merge.
+    - `skill/work-loop/SKILL.md` lists `<!-- no-issue-fix -->` in its markers table and has a `## No-issue fixes` section: the `fix/<slug>` claim through the API with its 422 rule, the PR body, resume before picking, the stale label and takeover, the steps for a fix that grows past the bar (the issue filed with `hold` until `task/N` exists), and no issue to close on merge.
     - Its "Continue your own work" step and its pick order name fix PRs.
     - Its Resume, takeover and "Work the task" steps make the worktree from and push to the PR's head branch, so a grown fix on `fix/<slug>` resumes where it is.
   - [ ] `no-issue-lenses` Review fix PRs from their plan (R4)
