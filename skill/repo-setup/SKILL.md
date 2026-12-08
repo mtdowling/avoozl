@@ -97,10 +97,10 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    replaces.
 
    When the section's `SPEC_PR` is `auto`, or any spec carries a
-   `PRs: one` line, the repository lands some specs as one PR. Then add a
-   plan line that says its CI must skip draft PRs and run on
-   `ready_for_review`, or each checkpoint push of a one-PR spec pays a CI
-   run.
+   `PRs: one` line, the repository lands some specs as one PR. When its
+   CI doesn't yet skip draft PRs and run on `ready_for_review`, add a
+   plan line that says it must, or each checkpoint push of a one-PR spec
+   pays a CI run.
 
 4. **Old PRs.** Nothing posts `review` on a PR until a session reviews
    it. When step 5 adds the `review` context, plan a review run for each

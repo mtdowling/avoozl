@@ -178,8 +178,9 @@ session builds several issues in one PR.
   once and turns on auto-merge. Its CI should skip draft PRs and run on
   `ready_for_review`.
 
-Each task keeps its own issue, and the PR body has a `Closes #N` line and
-a `task-issue` marker for every one. The work-loop skill's
+Each task keeps its own issue. The PR body has a `task-issue` marker for
+every one, and a `Closes #N` line for each one except a writing task or a
+destination task. The work-loop skill's
 [Sets](skill/work-loop/SKILL.md#sets) and
 [One PR per spec](skill/work-loop/SKILL.md#one-pr-per-spec) sections have
 the full rules.

@@ -195,8 +195,10 @@ section says. The work loop builds only the public surface the issue
 names, as its [Work the task](work-loop/SKILL.md#work-the-task) step 3
 says. A PR fails the review, and gets `hold`, on each of these:
 
-- A one-way door none of its task issues names. A no-issue fix may have
-  only two-way doors, so any one-way door in it is a failure.
+- A one-way door none of its task issues names. A PR with no task
+  issue, such as a fix a person asked for, names its doors in its
+  `## Doors` section instead. A no-issue fix may have only two-way doors,
+  so any one-way door in it is a failure.
 - A new export with no consumer outside its module. Search the tree for
   importers.
 - A parameter, option or field beyond what the issue asks for.
