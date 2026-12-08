@@ -88,10 +88,12 @@ a person steering the task. Comments on PRs never steer.
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
 | `<!-- split-of: N part:K -->` | issue body | part `K` of a loose issue `N` too big for one PR |
 | `<!-- old-pr: N -->` | issue body | an old PR `N` works the task; no session claims it while `N` is open |
+| `<!-- no-issue-fix -->` | PR body | a [no-issue fix](#no-issue-fixes) PR, claimed by its `fix/<slug>` branch |
 
 The task's PR is the open PR whose body has `task-issue: N`, whatever its
-branch: `task/N`, or a `task/N-K` branch from a conflict on a rebase base.
-Tidy, Resume, stale claims and takeover all use it.
+branch: `task/N`, a `task/N-K` branch from a conflict on a rebase base,
+or the `fix/<slug>` branch of a no-issue fix that grew into a task. Tidy,
+Resume, stale claims and takeover all use it.
 
 ## Each turn
 
@@ -106,10 +108,12 @@ Tidy, Resume, stale claims and takeover all use it.
    closed. Settle each held issue, as [Held issues](#held-issues) says.
    Label each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
-   `claimed-by: SESSION`, resume it, as [Resume](#resume) says. Hold the
-   claims of at most one PR.
-5. **Pick and claim.** Otherwise, find the ready issues, pick one and
-   claim it, as below. Take in its siblings, as [Sets](#sets) says, or
+   `claimed-by: SESSION`, a task's PR or a
+   [no-issue fix](#no-issue-fixes) PR, resume it, as [Resume](#resume)
+   says. Hold the claims of at most one PR in all, fix PRs included.
+5. **Pick and claim.** Otherwise, take over a stale fix PR first, as
+   [No-issue fixes](#no-issue-fixes) says. With none, find the ready
+   issues, pick one and claim it, as below. Take in its siblings, as [Sets](#sets) says, or
    its whole spec, as [One PR per spec](#one-pr-per-spec) says. Then
    work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
@@ -245,6 +249,9 @@ gh pr view P --repo REPO --json state,mergeCommit
 Log `{"event":"held","issue":N,"old_pr":P,"state":"OPEN"}`.
 
 ## Pick
+
+A stale [no-issue fix](#no-issue-fixes) PR comes before every issue, in
+both modes: take over the one with the oldest freshness time.
 
 In `judgment` mode, choose the issue whose landing helps most. Prefer an
 issue that unblocks the most others: count the open issues that wait on
@@ -444,16 +451,100 @@ gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds 
   ready, request the lenses once on that head and turn on auto-merge, as
   [Work the task](#work-the-task) steps 6 and 7 say.
 
+## No-issue fixes
+
+A no-issue fix is a PR with no task issue, for a small fix that meets
+the bar in [rules.md](../rules.md#no-issue-fixes). Its body has the
+`<!-- no-issue-fix -->` marker. The state query's open PRs carry their
+bodies, so it finds every open fix PR with no extra call.
+
+- **Claim.** The claim is the branch `fix/<slug>`, with `slug` a short
+  kebab-case name, created through the API on a lease commit as
+  [Claim](#claim) makes `task/<n>`. A 422 answer means another session
+  has the same fix: drop it and pick again. Then open a draft PR at once:
+
+```sh
+base=$(gh api repos/REPO/git/ref/heads/BASE --jq .object.sha)
+tree=$(gh api repos/REPO/git/commits/$base --jq .tree.sha)
+lease=$(gh api repos/REPO/git/commits -f message="Claim fix/SLUG for SESSION" \
+  -f tree=$tree -f "parents[]=$base" --jq .sha)
+gh api repos/REPO/git/refs -f ref=refs/heads/fix/SLUG -f sha=$lease
+gh pr create --repo REPO --base BASE --head fix/SLUG --draft \
+  --title 'Log the sleep time' --body-file pr.md
+```
+
+  Log `{"event":"fix-claim","branch":"fix/SLUG","result":"ok"}` or
+  `"result":"422"`.
+- **Body.** It has the parts rules.md names, with no `Closes #` line and
+  no `task-issue` marker:
+
+```markdown
+No issue: one line in one skill, two-way, and no spec task covers it.
+
+## Plan
+
+- [ ] `spec:none` `sleep-seconds` Log the sleep time
+  - [ ] `skill/work-loop/SKILL.md` gives the sleep log line a `seconds` field.
+  - [ ] Checks pass.
+
+## Doors
+
+All two-way.
+
+<!-- no-issue-fix -->
+<!-- claimed-by: SESSION -->
+<!-- minimal-agent -->
+```
+
+- **Work.** Follow [Work the task](#work-the-task) steps 2 to 7 with
+  `fix/<slug>` as `HEAD_BRANCH`, reading the acceptance from the plan.
+  Check the bar before the first push and again before you mark the PR
+  ready.
+- **Resume.** A fix PR whose `claimed-by` names your session is your own
+  work: resume it, as [Resume](#resume) says, before you pick an issue.
+  You hold the claims of at most one PR in all.
+- **Stale and takeover.** A fix PR is stale by the same freshness rule as
+  a task's PR, as [Stale claims](#stale-claims) says, and only the PR
+  gets the `stale` label. A session with no work of its own takes it over
+  before it picks a new issue, as
+  [Take over a stale claim](#take-over-a-stale-claim) says, with the PR
+  in place of the issues: edit `claimed-by`, remove `stale` from the PR,
+  post the `Taken over by` comment on the PR and push to `fix/<slug>` as
+  a fast-forward. Log
+  `{"event":"takeover","pr":PR,"from":"OLD","idle_hours":H}`.
+- **Grows past the bar.** A fix that grows past the bar mid-work becomes
+  a task, as rules.md says:
+  1. File issue `N` with the [issue-writer](../issue-writer/SKILL.md)
+     skill, with the `hold` label as well, so no other session picks it.
+  2. Create `task/N` at the PR's head through the API, then remove
+     `hold`:
+
+```sh
+gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=HEAD
+gh issue edit N --repo REPO --remove-label hold
+```
+
+  3. Edit the PR body: drop the `<!-- no-issue-fix -->` marker and the
+     `No issue:` line, and add `<!-- task-issue: N -->` and `Closes #N`.
+
+  The PR keeps its `fix/<slug>` branch and is now the task's PR. Resume,
+  takeover and every push work on that head branch, not on `task/N`. Log
+  `{"event":"fix-grew","pr":PR,"issue":N}`.
+- **Merged.** There is no issue to close. Remove your worktree and pick
+  again. Log `{"event":"merge","pr":PR,"merged_at":"..."}`.
+
 ## Resume
 
 A session finds work already started in two cases: its own claim after a
 restart, since a restarted session keeps its `SESSION` name, or a stale
-claim it takes over. Either way, adopt the task's PR and its branch,
-which is `task/<n>` or a `task/<n>-K` branch. Never redo a ticked step,
+claim it takes over. Either way, adopt the task's PR and its head
+branch, its `headRefName`: `task/<n>`, a `task/<n>-K` branch, or the
+`fix/<slug>` branch of a [no-issue fix](#no-issue-fixes) that grew into a
+task. Never redo a ticked step,
 never open a second PR except on a rebase base's conflict, and never
 force push.
 
-1. Make the worktree from the PR's remote branch, as
+1. Make the worktree from the PR's head branch, as
    [Work the task](#work-the-task) step 1 says. When a worktree for the
    task already exists, fetch and fast-forward it to that branch.
    Commits there that were never pushed survived the restart: push them
@@ -485,15 +576,18 @@ PR.
    `task-issue` markers name, so a [set](#sets) is taken over whole.
 3. Post a marked comment on each of those issues:
    `Taken over by SESSION from OLD after H hours without a push or a plan tick.`
-4. Push to the PR's branch as a fast-forward. When the push is refused,
+4. Push to the PR's head branch as a fast-forward:
+   `git push origin HEAD:HEAD_BRANCH`. When the push is refused,
    another session took over first: log it and pick again.
 
 Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
 
 ## Work the task
 
-1. Make a worktree at the claim:
-   `git -C CHECKOUT fetch origin task/N && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/task/N`.
+1. Make a worktree at the PR's head branch, `HEAD_BRANCH`, its
+   `headRefName`. For a new claim it is `task/N`. For a resumed PR it may
+   be a `task/N-K` branch or a grown fix's `fix/<slug>` branch:
+   `git -C CHECKOUT fetch origin HEAD_BRANCH && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH`.
 2. Read the issue's acceptance list, its `Door:` line, its
    `one-way-door` label and every steering comment. Read the spec file
    named in the marker for context; `spec:none` names none. When the
@@ -509,7 +603,8 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    checks AGENTS.md names. Sort anything you find outside the acceptance
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
    of this PR.
-5. Commit and push: `git push origin HEAD:task/N`. Push or tick the plan
+5. Commit and push to the PR's head branch:
+   `git push origin HEAD:HEAD_BRANCH`. Push or tick the plan
    at least every `STALE_HOURS / 2` hours while working, so the claim
    stays fresh.
 6. Apply the [small-PR floor](#sets). Then mark the PR ready and turn
@@ -731,7 +826,9 @@ moves. It is stale when that time is older than `STALE_HOURS` and the PR
 hasn't merged. A PR with a `mergeQueueEntry` is never stale. Add the
 `stale` label to each issue the PR's `task-issue` markers name and to the
 PR, and log
-`{"event":"stale","issue":N,"idle_hours":H}`. Never delete a claim
+`{"event":"stale","issue":N,"idle_hours":H}`. A
+[no-issue fix](#no-issue-fixes) PR has no issue, so only the PR gets the
+label; log `{"event":"stale","pr":PR,"idle_hours":H}`. Never delete a claim
 branch: it stays until its holder or a person releases it.
 
 ## Red base
@@ -767,8 +864,9 @@ ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
 pick or a sleep. The stack events are `stack`, `merge-down`,
 `retarget`, `merge-async` and `merge-async-status`. A restart adds `resume`.
-A rebase base adds `conflict-branch`, a held issue adds `held`, and a
-one-PR spec adds `spec-claim`.
+A rebase base adds `conflict-branch`, a held issue adds `held`, a
+one-PR spec adds `spec-claim`, and a no-issue fix adds `fix-claim` and
+`fix-grew`.
 
 ## Troubleshooting
 
