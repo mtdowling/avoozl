@@ -219,6 +219,45 @@ work-loop skill's
 [No-issue fixes](skill/work-loop/SKILL.md#no-issue-fixes) section has the
 full rules.
 
+## Destinations
+
+A spec may send its task PRs to another repository, its destination,
+while its issues stay in the repository that holds the spec, the
+tracker. An SDK rewrite uses one when its specs are private but its code
+is public.
+
+```markdown
+---
+repo: example/widget-sdk
+share: true
+---
+```
+
+- **The keys.** `repo: OWNER/NAME` names the destination, and its PRs
+  target the destination's default branch. `share: true` lets the
+  destination see task text; any other value, or no key, keeps it in
+  the tracker. A spec without `repo` keeps its PRs in the tracker.
+- **The claim.** A session claims a destination task with a create-only
+  branch `task/OWNER/TRACKER/N` in the destination, where
+  `OWNER/TRACKER` is the tracker and `N` the issue. The PR opens there
+  with a `<!-- task-issue: OWNER/TRACKER#N -->` marker and no `Closes #`
+  line, and a session closes the tracker issue once it merges.
+- **The gate.** The destination's own ruleset, CI and `lens/*` statuses
+  gate its PRs. Run the [repo-setup](skill/repo-setup/SKILL.md) skill on
+  each destination, as on any repository. The lenses run in the
+  destination and read the task issue and spec from the tracker.
+- **Sharing.** Without `share: true`, nothing a session writes in the
+  destination quotes the task: the PR's title is
+  `Task OWNER/TRACKER#N`, the plan's steps are `Acceptance K`, commits
+  and comments name the task only by that reference, and a lens lists
+  its lines by number only.
+- **Spec PRs.** A leaf with a `Writes spec:` bullet always opens its PR
+  in the tracker, since specs live there.
+
+The work-loop skill's
+[Destinations](skill/work-loop/SKILL.md#destinations) section has the
+full rules.
+
 ## Spec formats
 
 The spec-to-issues skill reads one format, list form. A spec is one file
@@ -316,9 +355,11 @@ tie issues, PRs and reviews together.
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds |
 | `<!-- order:N -->` | issue body | its place in the spec's file order |
 | `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
+| `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works, as [Destinations](#destinations) says |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
 | `<!-- old-pr: N -->` | issue body | an old PR `N` works the task, so no session claims it while `N` is open |
+| `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in that [destination](#destinations) |
 | `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the [child spec](#child-specs) `PATH` |
 | `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
 | `<!-- no-issue-fix -->` | PR body | a [no-issue fix](#no-issue-fixes) PR, claimed by its `fix/<slug>` branch |
