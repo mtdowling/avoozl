@@ -126,9 +126,9 @@ sub-tasks.
   their group, so one PR covers them. This is the chunk rule applied to
   Kiro: a group's sub-tasks are tasks in a row in one area. A group with
   more than `CHUNK_MAX` sub-tasks splits into issues of up to `CHUNK_MAX`
-  sub-tasks in a row, each with the ID of its first sub-task, such as `K4.9`, and each waits on
-  the one before. Each such issue's `"tasks"` lists only its own
-  sub-tasks.
+  sub-tasks in a row, each with the ID of its first sub-task, such as
+  `K4.9`, and each waits on the one before. Each such issue's `"tasks"`
+  lists only its own sub-tasks.
 - A top-level task with no sub-tasks makes one issue `KN`.
 - A top-level task whose title starts with `Checkpoint` makes no issue. A
   task after it depends on what the checkpoint depended on. The work loop

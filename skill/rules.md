@@ -1,9 +1,9 @@
 # Shared session rules
 
-The work-loop and issue-writer skills follow these rules. They hold for every kind of epic: a design
-doc or Kiro spec in this repository, an SDK rewrite tracked in another
-repository, or a language project with a merge queue, CI that takes an
-hour and tasks that outlive one session.
+The work-loop and issue-writer skills follow these rules. They hold for
+every kind of epic: a design doc or Kiro spec in this repository, an SDK
+rewrite tracked in another repository, or a language project with a
+merge queue, CI that takes an hour and tasks that outlive one session.
 
 ## Blocked means a person
 

@@ -110,7 +110,8 @@ Tidy, Resume, stale claims and takeover all use it.
 5. **Pick and claim.** Otherwise, find the ready issues, pick one and
    claim it, as below. Then work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
-7. **Log** the turn: `{"event":"turn","api_calls":N,"core_left":N,"graphql_left":N}`,
+7. **Log** the turn:
+   `{"event":"turn","api_calls":N,"core_left":N,"graphql_left":N}`,
    with the numbers from `gh api rate_limit`. The state query counts
    against the `graphql` bucket and REST calls against `core`.
 
@@ -446,8 +447,8 @@ with `--body` or `--body-file`. Kiro Crew's safety policy refuses
 `gh api ... -F body=@FILE`.
 
 Each lens posts a COMMENT review and the required `lens/<name>` status
-on the head it reviewed, linked to the review. A new push needs new lens passes, since
-statuses belong to one commit.
+on the head it reviewed, linked to the review. A new push needs new lens
+passes, since statuses belong to one commit.
 
 Log each request and result, with the kind of push that caused it:
 `{"event":"lens","lens":"code","head":"...","push_kind":"work","verdict":"pass"}`.
@@ -508,9 +509,10 @@ stops the work posts the one comment that
 
 ## Shallow stacks
 
-A task that may start stacked, as [Find the ready issues](#find-the-ready-issues)
-says, builds on its blocker's open PR, the lower PR. GitHub links the two
-in a native stack, under the rules in [Native stacks](#native-stacks).
+A task that may start stacked, as
+[Find the ready issues](#find-the-ready-issues) says, builds on its
+blocker's open PR, the lower PR. GitHub links the two in a native stack,
+under the rules in [Native stacks](#native-stacks).
 
 1. **Claim.** Make the lease commit on the lower PR's head commit instead
    of `BASE`, then create `task/<n>` as usual. Open the draft PR with the
