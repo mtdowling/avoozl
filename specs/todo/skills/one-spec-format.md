@@ -50,9 +50,14 @@ work through sets and a small one through one PR per spec, both set by
   `specs/done/skills/<name>.md` in list form, every box ticked. A done
   spec makes no issues, so their closed issues stay as they are.
 - `design/nupp-ready.md` goes to `specs/done/skills/nupp-ready.md` the
-  same way. This spec's issues are made only once every `spec:nupp-ready`
-  issue has closed, so no open issue names a `design/` path when the move
-  runs, and no re-sync is needed.
+  same way. This spec's PR merges only once every `spec:nupp-ready` issue
+  has closed, so no open issue names a `design/` path when the move runs,
+  and no re-sync is needed.
+- This spec moves to `specs/done/skills/one-spec-format.md` in the same
+  PR, every box ticked, since that PR closes all its issues.
+- A PR whose spec files are all under `specs/done/` needs no graph, so
+  the `Minimal` workflow marks its `spec/graph` as not needed. The design
+  lens still reviews it.
 - Every task whose issue closed as completed has its box ticked, each
   task of a chunk issue included. A task whose issue closed as not
   planned is left out of the moved file.
@@ -72,7 +77,7 @@ work through sets and a small one through one PR per spec, both set by
   - [ ] `list-only-checks` Count only specs under specs/ as spec files (R3)
     - Door: one-way: narrows which files the `Minimal` workflow, which other repositories install, counts as specs.
     - `skill/lens-review/SKILL.md`, `skill/lens-review/briefs/design.md` and `skill/work-loop/SKILL.md` pick and check only `.md` files under `specs/` as specs, with no design doc, Kiro or chunk issue rule left.
-    - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml` count only a `.md` file under `specs/` as a spec file, and the two files are equal.
+    - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml` count only a `.md` file under `specs/` as a spec file, mark `spec/graph` as not needed when every spec file is under `specs/done/`, and are equal.
   - [ ] `list-only-docs` Describe list form only in the docs (R4)
     - `README.md`'s `## Spec formats` describes list form only, with its example, and no link points at a deleted file.
     - `AGENTS.md` says a proposed spec goes at `specs/todo/<category>/<name>.md` on a `spec/<name>` branch.
@@ -82,3 +87,4 @@ work through sets and a small one through one PR per spec, both set by
   - Each task whose issue closed as completed, chunk members included, has its box ticked, and no task whose issue closed as not planned is in the file.
   - Each moved spec parses with no refusal by the skill at the PR's head.
   - No open issue's marker names a path under `design/` or `.kiro/specs/`.
+  - This spec is at `specs/done/skills/one-spec-format.md` with every box ticked.
