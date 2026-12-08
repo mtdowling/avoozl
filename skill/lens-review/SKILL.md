@@ -18,9 +18,9 @@ gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,
 
 Inputs: `REPO`, the PR number `PR` and the lens: `design`, `code` or
 `doors`. Read `HEAD` (`headRefOid`), `HEAD_BRANCH` (`headRefName`) and
-`BASE` (`baseRefName`) from that command. Pick `design` when the PR changes a
-design doc under `design/` or a Kiro spec under `.kiro/specs/`, and `code`
-for any other file. A PR that changes both gets both lenses, in two
+`BASE` (`baseRefName`) from that command. Pick `design` when the PR changes
+a `.md` file under `design/` or `specs/`, or a file under `.kiro/specs/`,
+and `code` for any other file. A PR that changes both gets both lenses, in two
 separate runs. Every PR also gets `doors`, in its own run.
 
 A stacked PR, whose body says `Stacked on #N` and which GitHub shows in
@@ -31,7 +31,9 @@ the lower PR's change to the lower PR's lenses. After the lower PR merges,
 
 A lens posts two things on the head it reviewed: one COMMENT review with
 its findings, and a `lens/<name>` commit status whose link is that
-review. The ruleset on the default branch requires `lens/design`,
+review. The review is body-only: it opens no line threads, so a
+repository that requires conversation resolution never waits on a lens.
+Name each finding's file and line in the body instead. The ruleset on the default branch requires `lens/design`,
 `lens/code` and `lens/doors`. The `Minimal` workflow marks the ones a PR
 doesn't need as passed. Everyone with write access is trusted, so nothing checks who
 posted a status. The fresh context is for review quality.
@@ -41,7 +43,20 @@ posted a status. The fresh context is for review quality.
 1. Review `HEAD` only. Check out a private worktree at it, outside every
    other session's worktree:
    `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/lens-PR-NAME HEAD`.
-   Run the checks AGENTS.md names there.
+   Read `LENS_CHECKS` from the `## Avoozl settings` section of AGENTS.md
+   on `BASE`: `run` when the key or the section is missing, and a value
+   from your seed wins over the file.
+
+```sh
+git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
+```
+
+   - `run`: run the checks AGENTS.md names in the worktree.
+   - `ci`: run no checks. Read the head's CI results instead, with
+     `gh pr checks PR --repo REPO`, and a failing check's log with
+     `gh run view RUN_ID --repo REPO --log-failed`. Only the code lens
+     may then run a focused command from AGENTS.md, and only when it needs
+     evidence for a finding.
 2. Read what the PR must meet. For `code` and `doors`, that is the task
    issue named in the body marker `<!-- task-issue: N -->`: its
    acceptance list, its `Door:` line and each comment on it without the
