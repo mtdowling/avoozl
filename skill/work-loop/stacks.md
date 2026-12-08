@@ -33,8 +33,7 @@ under the rules in [Native stacks](#native-stacks).
    of `BASE`, then create `task/<n>` as usual. Open the draft PR with the
    lower PR's branch as its base, and say `Stacked on #LOWER` in the body.
    Link it to the lower PR, as [Native stacks](#native-stacks) step 1
-   says. Log
-   `stack`.
+   says. Log `stack`.
 2. **Work** as usual. The lenses review only this PR's diff against its
    base. Mark it ready, but never merge it while its base is the lower
    branch: no ruleset guards that branch, so the merge would land without
@@ -42,8 +41,7 @@ under the rules in [Native stacks](#native-stacks).
    neither PR gets it.
 3. **The lower PR gets a push.** Merge the lower branch into this branch,
    with no rebase and no force push, run the checks, push
-   (`kind: merge-down`) and run this PR's lenses again. Log
-   `merge-down`.
+   (`kind: merge-down`) and run this PR's lenses again. Log `merge-down`.
 4. **The lower PR merges.** GitHub retargets this PR to `BASE` and
    rewrites its branch itself: it replays this PR's own change on top of
    the lower PR's squash commit and force pushes `task/<n>`. That push is
@@ -55,8 +53,7 @@ under the rules in [Native stacks](#native-stacks).
    doesn't contain `origin/BASE`, merge `origin/BASE` in, run the checks
    and push (`kind: base-merge`). Run the lenses again on the new head and
    merge it as [Native stacks](#native-stacks) says once it is clean.
-   Check that the issue closes after the merge. Log
-   `retarget`,
+   Check that the issue closes after the merge. Log `retarget`,
    with `rewritten` false when GitHub left the head alone and `conflict`
    true when your merge had conflicts. A state query that shows your own
    PR into `BASE`, green and lens-passing, and still open, means this step
@@ -111,10 +108,8 @@ gh api repos/REPO/pulls/PR/merge-async/UUID -H 'X-GitHub-Api-Version: 2026-03-10
    between the request and the merge cancels it. The lower PR's session
    merges the lower PR this way as soon as it is clean.
 
-   Log each merge request:
-   `merge-async`.
-   Log each status read:
-   `merge-async-status`.
+   Log each merge request: `merge-async`.
+   Log each status read: `merge-async-status`.
    When the status is `failed`, add the message as `"message":"..."`.
 4. After every link, push, merge or retarget, read the stack with
    `gh api "repos/REPO/stacks?pull_request=PR"` and log `stack-read`.

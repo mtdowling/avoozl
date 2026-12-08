@@ -131,9 +131,8 @@ Resume, stale claims and takeover all use it.
    pick one and claim it, as below. Take in its siblings, as [Sets](#sets) says,
    or its whole spec, as [One PR per spec](#one-pr-per-spec) says. Then work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
-7. **Log** the turn:
-   `turn`,
-   with the numbers from `gh api rate_limit`. The state query counts
+7. **Log** the turn as `turn`, with the numbers from
+   `gh api rate_limit`. The state query counts
    against the `graphql` bucket and REST calls against `core`.
 
 Stop when the state query returns no open issue with `LABEL`, and log
@@ -272,8 +271,8 @@ lease=$(gh api repos/REPO/git/commits -f message="Claim #N for SESSION" \
    first. This holds for every create-only ref in this skill: `task/<n>`,
    a set or one-PR spec member's `task/<m>`, a `fix/<slug>` and a
    `task/red-SHA7`. Don't retry the same issue and don't push to its
-   branch. Log `claim`, drop the
-   issue from this turn's list and pick again.
+   branch. Log `claim`, drop the issue from this turn's list and pick
+   again.
 
 ```sh
 gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=$lease
@@ -338,8 +337,7 @@ Log `claim`.
    issue names, at its smallest size: no new export, flag or config key
    unless the issue names it. When the work needs a surface the issue
    doesn't name, stop: post a marked comment on the issue with the
-   proposal, add `needs-human`, log
-   `door` and push nothing for it.
+   proposal, add `needs-human`, log `door` and push nothing for it.
 4. Make the smallest change that meets every acceptance line. Run the
    checks AGENTS.md names. Sort anything you find outside the acceptance
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
@@ -376,8 +374,7 @@ gh pr merge PR --repo REPO --squash --auto
    post the child's graph and `spec/graph` status first, as
    [Child specs](child-specs.md) says.
 
-Log each push: `push`.
-`kind` is `work`, `fix`, `base-merge`, `merge-down` or `takeover`.
+Log each push as `push`, with its `kind`.
 
 ## Lenses
 
@@ -427,8 +424,8 @@ Each lens posts a COMMENT review and the required `lens/<name>` status
 on the head it reviewed, linked to the review. A new push needs new lens
 passes, since statuses belong to one commit.
 
-Log each request and result, with the kind of push that caused it:
-`lens`.
+Log each request and result as `lens`, with the kind of push that
+caused it.
 
 ## Drive a PR
 
@@ -440,8 +437,7 @@ stops the work posts the one comment that
 
 - **Merged.** The body's `Closes #N` and the `Minimal` workflow close the
   issue. Close it yourself if it is still open, except a writing task,
-  which stays open for Tidy, as [Child specs](child-specs.md) says. Log
-  `merge`.
+  which stays open for Tidy, as [Child specs](child-specs.md) says. Log `merge`.
   The merge released every claim the PR held: delete each `task/M` ref
   of a set member or a one-PR spec member, which GitHub leaves behind,
   with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`. A PR that
@@ -486,8 +482,7 @@ query($owner: String!, $name: String!, $number: Int!) {
 - **Conflict.** Only when `mergeable` is `CONFLICTING`: merge `origin/BASE`
   into the branch, resolve, run the checks, push (`kind: base-merge`) and
   request the lenses again. A PR that is only behind `BASE` needs nothing:
-  the ruleset doesn't require an up-to-date branch. Log
-  `conflict`.
+  the ruleset doesn't require an up-to-date branch. Log `conflict`.
 - **Conflict on a rebase base.** A rebase merge refuses a merge commit
   that resolves a conflict, so don't merge `BASE` in. A clean merge of
   `BASE`, with no conflict, stays as above. On a conflict:
@@ -503,8 +498,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   4. Close the old PR with a marked comment that names the new one. Keep
      `task/N`: it stays the claim. A `task/N-K` branch is never a claim.
 
-  No rebase and no force push. Log
-  `conflict-branch`.
+  No rebase and no force push. Log `conflict-branch`.
 - **Steering.** For each unmarked comment on the issue with no
   `steer-ack` reply, do what it asks, then reply with a marked comment
   that contains `<!-- steer-ack: COMMENT_ID -->` and what you did.
@@ -512,16 +506,14 @@ query($owner: String!, $name: String!, $number: Int!) {
   check again later.
 - **A `lens/*` status stays pending for more than 30 minutes.** The lens
   run died or never posted. Check that the head hasn't moved, then run
-  that lens again in a fresh subagent. Log
-  `lens-retry`.
+  that lens again in a fresh subagent. Log `lens-retry`.
   After a second retry with no status, add `needs-human` to the issue and
   log `needs-human`.
 - **A push is refused.** Never force push. Fetch the PR's head branch.
   When the remote head has commits you don't have, another session
   pushed, so read the PR body: when `claimed-by` names another session,
   stop working the issue and pick again. When it names yours, merge the
-  remote branch into yours, run the checks and push again. Log
-  `push-refused`.
+  remote branch into yours, run the checks and push again. Log `push-refused`.
 - **Waiting** for checks or lenses: sleep.
 
 ## Sets
@@ -548,8 +540,7 @@ lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
 gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 ```
 
-  On a 422, leave it out, as [Claim](#claim) says. Log
-  `set`.
+  On a 422, leave it out, as [Claim](#claim) says. Log `set`.
 - **Body.** Add a `Closes #M` line, a plan entry and a
   `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
   line for a member with a `writes-spec` marker, then
@@ -745,8 +736,7 @@ another session's claim. In Claude Code, run `sleep 600` as a background Bash
 command with `run_in_background: true`. Take the next turn when the command
 ends. If you use a poll loop, wait at least 10 minutes between checks.
 
-Log each sleep with its reason:
-`sleep`.
+Log each sleep with its reason: `sleep`.
 
 ## The log
 

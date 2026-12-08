@@ -41,8 +41,7 @@ gh pr create --repo REPO --base BASE --head fix/SLUG --draft \
   [Take over a stale claim](SKILL.md#take-over-a-stale-claim) says, with
   the PR in place of the issues: edit `claimed-by`, remove `stale` from
   the PR, post the `Taken over by` comment on the PR and push to
-  `fix/<slug>` as a fast-forward. Log
-  `takeover`.
+  `fix/<slug>` as a fast-forward. Log `takeover`.
 - **Merged.** There is no issue to close. Remove your worktree and pick
   again. Log `merge`.
 
