@@ -71,6 +71,12 @@ jobs:
             base=$(git rev-list --max-parents=0 HEAD | tail -1)
           fi
           git diff --check "$base" HEAD
+      - name: Check the two Minimal workflow copies match
+        shell: bash
+        run: |
+          # repo-setup copies skill/repo-setup/minimal.yml into other
+          # repositories, so this repository's own copy must not drift.
+          cmp skill/repo-setup/minimal.yml .github/workflows/minimal.yml
       - name: Check each skill's front matter
         shell: bash
         run: |

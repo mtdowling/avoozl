@@ -86,7 +86,9 @@ gh api -X POST repos/REPO/stacks -H 'X-GitHub-Api-Version: 2026-03-10' --input /
    answers 404. The ready rule checked that the first command printed
    `0`. When it prints more now, another session stacked on the same
    lower PR first. Don't link: add `needs-human` to the issue, post the
-   stop comment naming both PRs, and stop working it.
+   stop comment naming both PRs, log
+   `{"event":"needs-human","issue":N,"reason":"second stack"}` and stop
+   working it.
 2. Never commit to, push or merge the lower PR's branch. Update this
    branch only by merging into it and pushing normally. Never force push.
 3. Merge a PR in a stack, lower or upper, only when its base is `BASE`

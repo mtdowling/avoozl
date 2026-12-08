@@ -136,8 +136,13 @@ Resume, stale claims and takeover all use it.
    with the numbers from `gh api rate_limit`. The state query counts
    against the `graphql` bucket and REST calls against `core`.
 
-Stop when the state query returns no open issue with `LABEL`. Log
-`done`.
+Stop when the state query returns no open issue with `LABEL`, and log
+`done` with `"reason":"no issues"`. Also stop when every open issue with
+`LABEL` has the `needs-human` or the `hold` label, since only a person
+can move any of them. Before that stop, post the
+[stop comment](../rules.md#comment-before-you-stop) on each open PR whose
+body says `claimed-by: SESSION`, then log `done` with
+`"reason":"all wait on a person"`.
 
 ## Read the state
 
@@ -469,7 +474,8 @@ query($owner: String!, $name: String!, $number: Int!) {
   (`kind: fix`) and request the lenses again. Count the failing reviews
   with your marker head on this PR. When the count reaches `ROUNDS`, add
   `needs-human` to the issue, post the stop comment on the PR with the
-  open findings, log it, and stop working the issue. Keep the claim.
+  open findings, log `{"event":"needs-human","issue":N,"reason":"rounds"}`
+  and stop working the issue. Keep the claim.
 - **No checks yet.** CI runs can show a few minutes after a push. A head
   with no check runs is waiting, not failed: push nothing and look again
   at your next check.
@@ -772,7 +778,7 @@ session reads these files, so never skip an event, a 422 included.
 | `push-refused` | `issue`, `claimed_by` | a push is refused |
 | `lens` | `lens`, `head`, `push_kind`, `verdict`: `requested`, `pass` or `fail` | each lens request, then its result |
 | `lens-retry` | `lens`, `head`, `pending_minutes` | a lens status stays pending over 30 minutes |
-| `needs-human` | `issue`, `reason` | the loop adds `needs-human` |
+| `needs-human` | `issue`, `reason`: `rounds`, `second stack`, `lens pending` or `child spec one-way door` | the loop adds `needs-human` |
 | `merge` | `issue` or `pr`, `pr`, `merged_at` | a PR merged |
 | `conflict` | `issue`, `files` | a conflict merge of `BASE` |
 | `conflict-branch` | `issue`, `old_pr`, `new_pr`, `branch` | a conflict on a rebase base |
