@@ -25,9 +25,7 @@ a one-file AGENTS.md edit, which is the waste this removes.
   acceptance from its plan checklist.
 - R5. The issue writer SHALL open a no-issue fix PR for a small fix, and
   file an issue for anything bigger.
-- R6. The `Minimal` workflow's close step SHALL pass and write nothing for
-  a merged PR with no `task-issue` marker.
-- R7. The README and AGENTS.md SHALL describe no-issue fixes.
+- R6. The README and AGENTS.md SHALL describe no-issue fixes.
 
 ## Design
 
@@ -43,8 +41,19 @@ push and again before it is marked ready:
   spec's `## Tasks` names it.
 - At most 200 changed lines, `additions + deletions` of the PR.
 
-A fix that grows past the bar mid-work gets an issue from the issue
-writer, and its PR body gains the `task-issue` marker and `Closes #N`.
+A fix that grows past the bar mid-work becomes a task:
+
+1. The session files issue `N` with the issue writer.
+2. It creates `task/N` at its PR's head through the API at once, so no
+   other session can claim the new issue. A 422 can't happen for a new
+   number, but if one does, it stops the fix with one comment.
+3. It edits the PR body: the `no-issue-fix` marker and the `No issue:`
+   line go, and `<!-- task-issue: N -->` and `Closes #N` come in. The PR
+   keeps its `fix/<slug>` branch, since a task's PR is the open PR whose
+   body names its issue, whatever its branch.
+
+The `Minimal` workflow's close step already passes and writes nothing
+for a merged PR with no `task-issue` marker, so it needs no change.
 
 ### The PR
 
@@ -70,26 +79,22 @@ writer, and its PR body gains the `task-issue` marker and `Closes #N`.
   over the same way, before it picks a new issue.
 - Merged: nothing to close. The session removes its worktree.
 
-This spec's PR merges only once every `spec:one-spec-format` issue has
-closed, since both edit the same skill files.
-
 ## Tasks
 
-- [ ] `no-issue` Let small fixes skip the task issue (**PARALLEL**)
-  - [ ] `no-issue-rules` State the no-issue bar in the rules (R1) (R2)
-    - `skill/rules.md` has a `## No-issue fixes` section with the four parts of the design's bar, the 200-line limit, the PR body's parts and the step for a fix that grows past the bar.
-    - It says every spec task keeps its issue, and its "Sort a follow-up first" case for a small bug opens a no-issue fix PR when the bar holds.
+- [ ] `no-issue-rules` State the no-issue bar in the rules (R1) (R2)
+  - `skill/rules.md` has a `## No-issue fixes` section with the four parts of the design's bar, the 200-line limit, the PR body's parts and the steps for a fix that grows past the bar.
+  - It says every spec task keeps its issue, and its "Sort a follow-up first" case for a small bug opens a no-issue fix PR when the bar holds.
+- [ ] `no-issue-uses` Use no-issue fixes in the skills and docs (**PARALLEL**)
   - [ ] `no-issue-loop` Claim, resume and take over fix PRs in the loop (R2) (R3)
     - Door: one-way: adds the `<!-- no-issue-fix -->` body marker and the `fix/<slug>` claim branch, which every session reads.
-    - `skill/work-loop/SKILL.md` lists `<!-- no-issue-fix -->` in its markers table and has a `## No-issue fixes` section: the `fix/<slug>` claim through the API with its 422 rule, the PR body, resume before picking, the stale label and takeover, and no issue to close on merge.
+    - `skill/work-loop/SKILL.md` lists `<!-- no-issue-fix -->` in its markers table and has a `## No-issue fixes` section: the `fix/<slug>` claim through the API with its 422 rule, the PR body, resume before picking, the stale label and takeover, the steps for a fix that grows past the bar, and no issue to close on merge.
     - Its "Continue your own work" step and its pick order name fix PRs.
   - [ ] `no-issue-lenses` Review fix PRs from their plan (R4)
     - `skill/lens-review/SKILL.md` step 2 reads a no-issue fix's acceptance from its plan checklist and its doors from its `## Doors` section.
     - `skill/lens-review/briefs/code.md` checks that the fix meets the bar in `skill/rules.md`, and fails one that doesn't.
+    - `skill/lens-review/briefs/doors.md` adds `needs-human` to the PR alone on a failed no-issue fix.
   - [ ] `no-issue-writer` Open a PR for a small fix in the issue writer (R5)
     - `skill/issue-writer/SKILL.md`'s size step opens a no-issue fix PR, as `skill/rules.md` says, when the bar holds, and files an issue for anything bigger, any one-way door or anything a spec task covers.
-  - [ ] `no-issue-close` Pass the close step with no marker (R6)
-    - `.github/workflows/minimal.yml`'s close job, and the copy in `skill/repo-setup/minimal.yml`, exit 0 and write nothing for a merged PR whose body has no `task-issue` marker, and the two files stay equal.
-  - [ ] `no-issue-docs` Describe no-issue fixes in the docs (R7)
+  - [ ] `no-issue-docs` Describe no-issue fixes in the docs (R6)
     - `README.md` describes no-issue fixes, lists `<!-- no-issue-fix -->` in its markers table, and says spec tasks always keep their issue.
     - `AGENTS.md` says a small fix may go straight to a PR with no issue, as `skill/rules.md` says.
