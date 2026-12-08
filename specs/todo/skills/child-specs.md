@@ -60,18 +60,26 @@ The spec-to-issues skill refuses:
 - a `Writes spec:` path outside `specs/todo/`, or one another leaf or
   spec already uses,
 - a `Depends on spec:` name that is no spec and no leaf's child,
-- a waiting leaf that doesn't depend on its child's writing leaf, and
-- a spec that depends on itself, directly or through the specs it names.
+- a waiting leaf that doesn't depend on its child's writing leaf,
+- a spec that depends on itself, directly or through the specs it names,
+  and
+- a `PRs: one` line in a spec that has a `Writes spec:` leaf.
+
+A spec with a `Writes spec:` leaf always has `"prs": "split"`, whatever
+`SPEC_PR` says. One PR would build a waiting leaf before its child spec
+had issues, since blockers inside a one-PR spec don't hold its claim.
 
 ### Graph and issues
 
 A leaf entry gets `"writes_spec": "PATH"` and
-`"depends_on_specs": ["NAME"]`, after `depends_on`. The Mermaid diagram
-draws each named spec as one node, `spec_NAME[["spec NAME"]]`, with an
-arrow to each leaf that waits on it.
+`"depends_on_specs": ["NAME"]`, in that order, right after `depends_on`
+and before `door`. The Mermaid diagram draws each written or named spec
+as one node, `spec_NAME[["spec NAME"]]`, with an arrow from the leaf that
+writes it and an arrow to each leaf that waits on it.
 
-The issue body gets a line under `Depends on:`, and one marker per
-bullet after the `order:` marker:
+The issue body gets a line per bullet under `Depends on:`, before
+`Door:`, and one marker per bullet after the `order:`, `old-pr` and
+`group` markers and before `spec-pr:one`:
 
 ```markdown
 Writes spec: `specs/todo/rewrite/segment.md`
@@ -89,11 +97,15 @@ depends on. When an issue with `needs-spec: NAME` exists, and spec
 - Creating a spec's issues links each new issue that has a `needs-spec`
   marker to the last tasks of each spec it names that has issues.
 - Creating a spec's issues links each open issue whose `needs-spec`
-  marker names this spec to this spec's new last tasks.
+  marker names this spec to this spec's new last tasks. It finds them
+  in one read of the open issues with `LABEL`, by their bodies.
 
 A spec whose issues all closed adds no link: the waiting issue is
 already free. A re-sync of either spec adds each missing link and
-deletes each link to an issue that is no longer a last task.
+deletes each link to an issue that is no longer a last task. These spec
+links are not in the graph JSON. The create step's check expects each
+issue's blockers to be its `depends_on` issues plus its spec links, and
+a re-sync never deletes a spec link as one the new graph lacks.
 
 ### The work loop
 
@@ -102,6 +114,12 @@ the writing task's issue closes. The work loop closes that issue only
 after the child's issues exist, so the waiting issue can never become
 ready in between.
 
+- **No close on merge.** The writing task's PR body has no `Closes #N`
+  line for its issue, and the `Minimal` workflow's close job skips an
+  issue whose body has a `writes-spec` marker, in
+  `.github/workflows/minimal.yml` and in the copy under
+  `skill/repo-setup/`. The work loop's Merged step leaves that issue
+  open for Tidy.
 - **Build.** A task with a `writes-spec` marker writes that file. Before
   it requests the lenses, the session posts the graph and the
   `spec/graph` status on its PR, by the spec-to-issues skill.
@@ -117,7 +135,9 @@ ready in between.
 ### The design lens
 
 On a spec PR, the lens also checks the rules under
-[The bullets](#the-bullets). On a task PR whose issue has a
+[The bullets](#the-bullets). Its graph check compares `writes_spec` and
+`depends_on_specs` too, and expects the spec nodes and their arrows in
+the Mermaid diagram. On a task PR whose issue has a
 `writes-spec` marker, it also checks each acceptance line of that issue,
 as the code lens does for a code task.
 
@@ -125,19 +145,24 @@ as the code lens does for a code task.
 
 - [ ] `child-format` Read both bullets in spec-to-issues (R1) (R2) (R3) (R4)
   - Door: one-way: adds the `Writes spec:` and `Depends on spec:` bullets, the `writes_spec` and `depends_on_specs` JSON keys and the `writes-spec` and `needs-spec` issue markers, which specs and sessions use.
-  - `skill/spec-to-issues/SKILL.md` reads both bullets and refuses the four cases in the design's bullet rules, and still refuses every other `Depends on:` bullet.
-  - Its graph JSON key order lists `writes_spec` and `depends_on_specs` after `depends_on`, and its Mermaid rules draw each named spec as one node.
-  - Its create step writes the body lines and markers, and links last tasks for both orders of creation, as the design says.
-  - Its re-sync adds each missing spec link and deletes each one to an issue that is no longer a last task.
+  - `skill/spec-to-issues/SKILL.md` reads both bullets and refuses the five cases in the design's bullet rules, and still refuses every other `Depends on:` bullet.
+  - Its one PR or split rules give a spec with a `Writes spec:` leaf `"prs": "split"`.
+  - Its graph JSON key order lists `writes_spec` and `depends_on_specs` right after `depends_on`, and its Mermaid rules draw each written or named spec as one node with the design's arrows.
+  - Its create step writes the body lines and markers where the design puts them, and links last tasks for both orders of creation, as the design says.
+  - Its create step's check expects each issue's spec links as well as its `depends_on` blockers.
+  - Its re-sync adds each missing spec link, deletes each one to an issue that is no longer a last task, and deletes no other spec link.
   - `skill/spec-to-issues/examples/list.md` has a leaf with each bullet.
 - [ ] `child-uses` Use child specs in the loop, lens and docs (**PARALLEL**)
   - [ ] `child-loop` Write, merge and project child specs in the loop (R5) (R6)
     - `skill/work-loop/SKILL.md` lists the `writes-spec` and `needs-spec` markers in its markers table.
+    - Its claim step writes no `Closes #N` line for an issue with a `writes-spec` marker, and its Merged step leaves that issue open for Tidy.
+    - The close job in `.github/workflows/minimal.yml` and in `skill/repo-setup/minimal.yml` skips an issue whose body has a `writes-spec` marker.
     - Its build step posts the graph and `spec/graph` status for a `writes-spec` task before it requests the lenses.
     - Its merge step adds `needs-human` instead of auto-merge when the child spec has a one-way door.
     - Its Tidy step runs the create step for a `writes-spec` path before it closes the issue, and leaves the issue open with `needs-human` when the create step stops.
   - [ ] `child-lens` Check child spec bullets and writing tasks in the design lens (R7)
     - `skill/lens-review/briefs/design.md` fails each case in the design's bullet rules.
+    - Its graph rules compare `writes_spec` and `depends_on_specs`, and expect each spec node and its arrows in the Mermaid diagram.
     - It checks each acceptance line of a task issue with a `writes-spec` marker on that task's PR.
     - `skill/lens-review/SKILL.md` step 2 reads that issue's acceptance for the design lens.
   - [ ] `child-docs` Describe child specs in the README (R8)
