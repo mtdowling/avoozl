@@ -54,6 +54,18 @@ or from the landing of minimal Avoozl on `main`.
   spec, each with its own one-way door list.
 - R15. A re-sync SHALL keep the loop label the spec's issues already
   carry.
+- R16. A work-loop session SHALL take every ready issue in the same spec
+  group that it will build, parallel siblings included, into one PR, up
+  to `CHUNK_MAX` tasks. A `(**PARALLEL**)` mark or a missing `Depends on:`
+  path allows side-by-side work and never forces separate PRs.
+- R17. A repository setting, `SMALL_PR_LINES`, SHALL set a small-PR
+  floor: a PR whose diff is under it takes in a ready sibling before it
+  asks for CI.
+- R18. spec-to-issues SHALL settle the list form details that three
+  parses of Nupp's specs read differently or found unstated: the JSON
+  title, a closed unmerged old PR, a leaf with several old PRs, an empty
+  `skipped` list, the key and label order, continuation lines and
+  indented headings.
 
 ## Design
 
@@ -163,6 +175,54 @@ A re-sync takes `LABEL` from the spec's existing issues when they all
 carry one loop label, and uses the runner's `LABEL` only for a spec with
 no issues.
 
+### Sets of sibling issues
+
+Separate PRs for small parallel siblings waste CI: each pays a full run.
+So a session builds a group's ready siblings in one PR, a set.
+
+- A group is a design doc's or a Kiro spec's whole task list, or a list
+  form leaf's parent item. A top-level list form leaf belongs to the
+  spec's top level. A list form entry has `"group"`, its parent's slug,
+  when it has a parent, and its issue body has `<!-- group:SLUG -->`.
+  Issues with `spec:none` form no group.
+- After it claims its pick, the session takes in each other ready issue
+  of the same spec and group, in pick order, while the set holds at most
+  `CHUNK_MAX` tasks (a chunk issue counts its tasks). It takes one in by
+  creating `task/<m>` at its own lease commit, through the API, so a 422
+  means another session has it and it is left out. The PR body gets a
+  `<!-- task-issue: M -->` marker, a `Closes #M` line and a plan entry
+  for each member.
+- Each member ref is a claim like any other: no other session takes the
+  issue. It stays until the holder releases it; a session that drops a
+  member before its first push deletes that ref and removes the member
+  from the body. A member's freshness and takeover follow the PR whose
+  body names it.
+- `SMALL_PR_LINES`, default 100, is the floor. Before the session marks
+  the PR ready and requests lenses, it reads the PR's `additions` and
+  `deletions`. When their sum is under the floor and a sibling has become
+  ready, it takes that sibling in and builds it first. With no ready
+  sibling it goes on: the floor never waits on a blocked one.
+
+### List form details
+
+Three fresh parses of Nupp's two largest specs gave the same JSON, but
+each named rules they had to guess. The skill settles them:
+
+- The JSON `title` has no `[slug]`; only the issue title adds it.
+- A leaf whose old PRs all closed unmerged is ordinary.
+- A leaf with several merged old PRs names the highest number in
+  `"pr"`. One with several open ones names the highest in `"old_pr"`.
+- A projected graph always has `"skipped"`, `[]` when nothing is
+  skipped. Other graphs have no `"skipped"`.
+- Keys come in this order: `id`, `title`, `depends_on`, `tasks`, `door`,
+  `door_reason`, `manual`, `old_pr`, `group`, `notes`, `acceptance`,
+  `labels`. Labels come in this order: `LABEL`, `spec:SPEC`,
+  `one-way-door`, `needs-human`.
+- A continuation line is a line that is not a bullet or a checkbox item
+  and is indented deeper than the `- ` of the bullet above it.
+- A heading line, at any indent, is never item text and ends the bullet
+  above it.
+
 ### Settings
 
 AGENTS.md holds the settings section. A key or a section that is missing
@@ -177,6 +237,7 @@ push it.
 - `STALE_HOURS`: 6
 - `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
+- `SMALL_PR_LINES`: 100
 ```
 
 `LENS_CHECKS: ci` makes a lens read the head's CI results instead of
@@ -446,3 +507,56 @@ Depends on: T4, T11, T12, T15
   repo-setup in the skills table and `## Install the skills`.
 - The markers table has `<!-- old-pr: N -->`, and the labels table's
   `stale` row says what counts as fresh after T7.
+
+### T17 Settle the list form details (R18)
+
+Depends on: none
+
+- `skill/spec-to-issues/SKILL.md` states each rule in the design's "List
+  form details": the JSON title, closed unmerged and several old PRs, the
+  `skipped` list, the key and label order, continuation lines and
+  headings.
+- Its projected JSON example follows that key order.
+
+### T18 Give list form leaves a group (R16)
+
+Depends on: T17
+Door: one-way: adds the graph's `"group"` field and the `<!-- group:SLUG -->` marker.
+
+Work-loop sessions read the marker to build sets, and issues keep it once
+made, so neither can change later.
+
+- `skill/spec-to-issues/SKILL.md` gives each list form entry with a
+  parent `"group"`, its parent's slug, and writes `<!-- group:SLUG -->`
+  in the issue body.
+- It says a design doc's or Kiro spec's whole task list is one group, and
+  that a top-level list form leaf has no `"group"`.
+
+### T19 Build sibling sets in the loop (R16) (R17)
+
+Depends on: T5, T18
+
+- `skill/work-loop/SKILL.md` has a `## Sets` section: after a claim, take
+  in each other ready issue of the same spec and group, in pick order, up
+  to `CHUNK_MAX` tasks, each by a create-only `task/<m>` ref at the lease
+  commit, with a 422 leaving it out.
+- The PR body gets one `task-issue` marker, one `Closes #M` line and one
+  plan entry per member, and the skill says how to release a member.
+- Before marking a PR ready, a PR with `additions + deletions` under
+  `SMALL_PR_LINES` takes in a sibling that became ready, and never waits
+  on a blocked one.
+- It says that `(**PARALLEL**)` and the lack of a `Depends on:` path
+  allow side-by-side work and never force separate PRs, and that a
+  member's freshness and takeover follow the PR whose body names it.
+
+### T20 Add the small-PR floor setting (R17)
+
+Depends on: T15, T16
+Door: one-way: adds the `SMALL_PR_LINES` setting key, which Nupp will set.
+
+Other repositories write the key in their own AGENTS.md, so a rename
+breaks them.
+
+- `AGENTS.md`'s `## Avoozl settings` section lists `SMALL_PR_LINES: 100`.
+- `skill/repo-setup/SKILL.md` writes the key with the others.
+- `README.md`'s `## Settings` section describes the key and sets.
