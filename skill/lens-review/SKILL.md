@@ -67,7 +67,9 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
    body has `<!-- no-issue-fix -->` and no `task-issue` marker, has no
    issue: read its acceptance from the plan checklist in its body, one
    line per plan step, and its doors from its `## Doors` section. For
-   `design`, it is the rules in its brief.
+   `design`, it is the rules in its brief, plus the acceptance list of
+   each task issue the body names whose body has a
+   `<!-- writes-spec: PATH -->` marker.
 
    Then read the lens's addendum, the repository's own rules for it, at
    `BASE` with `git show`, never from the worktree at `HEAD`, so a PR
