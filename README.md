@@ -266,6 +266,30 @@ The spec-to-issues skill's
 [Project a merged spec](skill/spec-to-issues/SKILL.md#project-a-merged-spec)
 section has the full rules.
 
+### Child specs
+
+A leaf may write another spec with a ``- Writes spec: `PATH` `` bullet,
+and a later leaf may wait for every task of a spec with a
+``- Depends on spec: `NAME` `` bullet. Neither bullet is an acceptance
+line.
+
+```markdown
+- [ ] `segment-design` Write the segment design spec
+  - Writes spec: `specs/todo/rewrite/segment.md`
+  - The spec has `## Requirements`, `## Design` and `## Tasks`.
+- [ ] `segment-check` Check the landed segment
+  - Depends on spec: `segment`
+  - `docs/validation/segment.md` records each check and its result.
+```
+
+The writing task's issue gets a `writes-spec` marker, and stays open
+after its PR merges until a work-loop session makes the child spec's
+issues. The waiting task's issue gets a `needs-spec` marker and is
+blocked by the child spec's last tasks. A spec with a `Writes spec:` leaf
+always lands in split PRs. The spec-to-issues skill's
+[Child specs](skill/spec-to-issues/SKILL.md#child-specs) section has the
+full rules.
+
 ### One-way doors
 
 A `- Door: one-way: <why>` bullet under a leaf marks a task that adds,
@@ -295,6 +319,8 @@ tie issues, PRs and reviews together.
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
 | `<!-- old-pr: N -->` | issue body | an old PR `N` works the task, so no session claims it while `N` is open |
+| `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the [child spec](#child-specs) `PATH` |
+| `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
 | `<!-- no-issue-fix -->` | PR body | a [no-issue fix](#no-issue-fixes) PR, claimed by its `fix/<slug>` branch |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graph |
 | `<!-- minimal-agent -->` | any | written by a session or a lens |

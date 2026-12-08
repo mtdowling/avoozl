@@ -88,6 +88,8 @@ a person steering the task. Comments on PRs never steer.
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
 | `<!-- split-of: N part:K -->` | issue body | part `K` of a loose issue `N` too big for one PR |
 | `<!-- old-pr: N -->` | issue body | an old PR `N` works the task; no session claims it while `N` is open |
+| `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the child spec `PATH`, as [Child specs](#child-specs) says |
+| `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
 | `<!-- no-issue-fix -->` | PR body | a [no-issue fix](#no-issue-fixes) PR, claimed by its `fix/<slug>` branch |
 
 The task's PR is the open PR whose body has `task-issue: N`, whatever its
@@ -104,7 +106,9 @@ Resume, stale claims and takeover all use it.
    Other failing checks don't stop work.
 3. **Tidy.** Close each open issue for which a PR whose body has
    `task-issue: <its number>` has merged, with a marked comment naming
-   the PR. Close each split parent whose `blockedBy` issues are all
+   the PR. For an issue with a `writes-spec` marker, make the child
+   spec's issues first, as [Child specs](#child-specs) says. Close each
+   split parent whose `blockedBy` issues are all
    closed. Settle each held issue, as [Held issues](#held-issues) says.
    Label each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
@@ -215,13 +219,14 @@ has an open PR that:
 - passes CI on its head,
 - passes every required `lens/*` status on its head,
 - has no `needs-human` label,
-- is not itself stacked: its base is `BASE`, and
+- is not itself stacked: its base is `BASE`,
+- works no issue with a `writes-spec` marker, and
 - has no PR stacked on it yet: `repos/REPO/stacks?pull_request=LOWER`
   returns no stack (see [Native stacks](#native-stacks)).
 
-Never stack on a PR that is stacked, red, lens-failing, a draft or
-labeled `needs-human`. A task with two or more open blockers waits for
-them to close.
+Never stack on a PR that is stacked, red, lens-failing, a draft,
+labeled `needs-human` or writing a child spec. A task with two or more
+open blockers waits for them to close.
 
 Read the blockers from `blockedBy`, which the state query already
 returns. Issue search's `-is:blocked` filter works only in advanced search
@@ -339,7 +344,8 @@ Closes #N
    true, such as checks that passed while auto-merge landed the PR, needs
    no tick after the merge. Steps are nested, so edit the body
    as text, not with a pattern that matches only top-level boxes.
-   [Resume](#resume) reads the plan.
+   [Resume](#resume) reads the plan. An issue with a `writes-spec`
+   marker gets no `Closes #N` line, as [Child specs](#child-specs) says.
 
 Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
 
@@ -370,7 +376,8 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
   A 422 answer means another session holds it: leave it out. Log
   `{"event":"set","pr":PR,"issue":M,"result":"ok"}` or `"result":"422"`.
 - **Body.** Add a `Closes #M` line, a plan entry and a
-  `<!-- task-issue: M -->` marker for each member, then
+  `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
+  line for a member with a `writes-spec` marker, then
   `gh pr edit PR --repo REPO --body-file pr.md`:
 
 ```markdown
@@ -457,6 +464,38 @@ gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds 
   closes every issue it has. Then run the full checks, mark the PR
   ready, request the lenses once on that head and turn on auto-merge, as
   [Work the task](#work-the-task) steps 6 and 7 say.
+
+## Child specs
+
+An issue with `<!-- writes-spec: PATH -->` is a writing task: its PR
+adds the child spec `PATH`, as the
+[spec-to-issues](../spec-to-issues/SKILL.md#child-specs) skill says. A
+task that waits on the child, with `<!-- needs-spec: NAME -->`, also
+waits on the writing task, so the loop keeps the writing issue open
+until the child's issues exist.
+
+- **No close on merge.** No PR body has a `Closes #N` line for a writing
+  task, alone or as a set member, and the `Minimal` workflow's close job
+  skips it. The [Merged](#drive-a-pr) step leaves it open for Tidy.
+- **No stack.** No task stacks on a PR that works a writing task.
+- **Build.** Write `PATH` as a list form spec. Before you request the
+  lenses on a head, post the child's graph comment and the `spec/graph`
+  status on the PR, as the spec-to-issues skill's
+  [Post the graph](../spec-to-issues/SKILL.md#post-the-graph-on-the-spec-pr)
+  step says.
+- **Merge.** When the child's graph lists no one-way door, turn on
+  auto-merge as for any task. When it lists one, don't: add
+  `needs-human` to the PR, and a person merges it. Log
+  `{"event":"needs-human","issue":N,"reason":"child spec one-way door"}`.
+- **Tidy.** Before you close a writing task whose PR merged, run the
+  spec-to-issues skill's
+  [create step](../spec-to-issues/SKILL.md#create-the-issues-after-the-merge)
+  for `PATH`, reading the graph comment from that PR. Close the issue
+  once the create step's check passes. When the create step stops on a
+  difference, leave the issue open, add `needs-human` to it and post the
+  stop comment. Log
+  `{"event":"child-spec","issue":N,"path":"PATH","result":"created"}`,
+  or `"result":"stopped"`.
 
 ## No-issue fixes
 
@@ -636,9 +675,13 @@ gh pr merge PR --repo REPO --squash --auto
    required check has passed: merge it at once with the same command
    without `--auto`. When it errors because the PR is
    part of a stack, merge it as [Native stacks](#native-stacks) says. The
-   ruleset guards every one of these merges.
+   ruleset guards every one of these merges. A writing task whose child
+   spec has a one-way door gets `needs-human` instead of auto-merge, as
+   [Child specs](#child-specs) says.
 
-7. Request the lenses, as [Lenses](#lenses) says.
+7. Request the lenses, as [Lenses](#lenses) says. For a writing task,
+   post the child's graph and `spec/graph` status first, as
+   [Child specs](#child-specs) says.
 
 Log each push: `{"event":"push","issue":N,"kind":"work","sha":"..."}`.
 `kind` is `work`, `fix`, `base-merge`, `merge-down` or `takeover`.
@@ -695,7 +738,8 @@ stops the work posts the one comment that
 [rules.md](../rules.md#comment-before-you-stop) asks for.
 
 - **Merged.** The body's `Closes #N` and the `Minimal` workflow close the
-  issue. Close it yourself if it is still open. Log
+  issue. Close it yourself if it is still open, except a writing task,
+  which stays open for Tidy, as [Child specs](#child-specs) says. Log
   `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
   The merge released every claim the PR held: delete each `task/M` ref
   of a set member or a one-PR spec member, which GitHub leaves behind,
@@ -897,8 +941,8 @@ measuring session reads these files, so never skip a 422, a takeover, a
 pick or a sleep. The stack events are `stack`, `merge-down`,
 `retarget`, `merge-async` and `merge-async-status`. A restart adds `resume`.
 A rebase base adds `conflict-branch`, a held issue adds `held`, a
-one-PR spec adds `spec-claim`, and a no-issue fix adds `fix-claim` and
-`fix-grew`.
+one-PR spec adds `spec-claim`, a no-issue fix adds `fix-claim` and
+`fix-grew`, and a writing task adds `child-spec`.
 
 ## Troubleshooting
 

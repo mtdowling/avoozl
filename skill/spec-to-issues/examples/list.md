@@ -20,3 +20,10 @@ fed from the changelog.
     - `/releases.xml` is an Atom feed with one item per entry.
 - [ ] `page-check` Read the page on a phone (**MANUAL**)
   - The page reads without sideways scrolling on a phone screen.
+- [ ] `archive-spec` Write the archive page spec
+  - Writes spec: `specs/todo/docs/release-archive.md`
+  - The spec has `## Requirements`, `## Design` and `## Tasks`.
+- [ ] `archive-check` Check the landed archive page
+  - Depends on spec: `release-archive`
+  - Each version older than the newest ten has a link on
+    `/releases/archive`.
