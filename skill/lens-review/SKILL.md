@@ -39,6 +39,30 @@ The ruleset on the default branch requires `lens/design`, `lens/code` and
 passed. Everyone with write access is trusted, so nothing checks who
 posted a status. The fresh context is for review quality.
 
+## Destination PRs
+
+A destination PR works a task whose issue lives in another repository,
+the tracker. Its body's marker names the tracker issue as
+`<!-- task-issue: OWNER/TRACKER#N -->`. Run with `REPO` set to the
+destination, the PR's own repository, and post the review and the status
+there. Read `BASE` and the addendum in the destination, as for any PR.
+Read the tracker side by the marker, with the spec at the tracker's
+default branch:
+
+```sh
+gh issue view N --repo OWNER/TRACKER --json title,body,labels,comments
+gh api repos/OWNER/TRACKER --jq .default_branch
+gh api "repos/OWNER/TRACKER/contents/PATH?ref=BRANCH" -H 'Accept: application/vnd.github.raw'
+```
+
+`PATH` is the spec path in the issue's `spec:PATH` marker. A lens that
+adds `needs-human` adds it to the destination PR and to the tracker
+issue, with `gh issue edit N --repo OWNER/TRACKER --add-label needs-human`.
+Unless the spec's front matter has `share: true`, the destination may
+not see task text: list each acceptance line by number only, such as
+`1. pass` or `2. fail`, and state each finding in terms of the code
+alone, with no quote of the issue's title, its acceptance or the spec.
+
 ## Steps
 
 1. Review `HEAD` only. Check out a private worktree at it, outside every
@@ -59,7 +83,9 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      may then run a focused command from AGENTS.md, and only when it needs
      evidence for a finding.
 2. Read what the PR must meet. For `code` and `doors`, that is every
-   task issue the body names with a `<!-- task-issue: N -->` marker, one
+   task issue the body names with a `<!-- task-issue: N -->` marker, or
+   an `OWNER/TRACKER#N` one read from the tracker as
+   [Destination PRs](#destination-prs) says, one
    per member of a set or one-PR spec: each one's acceptance list,
    its `Door:` line and each comment on it without the
    `<!-- minimal-agent -->` marker, which is a person steering the task.
@@ -92,7 +118,8 @@ git rev-parse origin/BASE
 4. Write the review body to a file under `/tmp` whose name holds the PR
    and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
    says the body starts with `All two-way.`, start with one line per
-   acceptance line or rule, `1. pass` or `2. fail: <the case>`. When you
+   acceptance line or rule, `1. pass` or `2. fail: <the case>`, or by
+   number alone as [Destination PRs](#destination-prs) says. When you
    applied an addendum, add one line after those lines, or after
    `All two-way.`, with its path and the
    full `BASE` commit you read it at, and leave the line out when there is

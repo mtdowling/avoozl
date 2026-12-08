@@ -63,6 +63,33 @@ Write the result as the graph JSON's top-level `"prs"`, `one` or
 `split`, after `format`. In a one-PR spec every issue body has the marker
 `<!-- spec-pr:one -->`, and each task keeps its own issue.
 
+## Destinations
+
+A spec may send its task PRs to another repository, its destination,
+with a `repo:` front matter key. Its issues stay in `REPO`, the tracker.
+
+```markdown
+---
+repo: example/widget-sdk
+share: true
+---
+```
+
+- `repo: OWNER/NAME` names the destination. A spec without the key keeps
+  its PRs in `REPO`.
+- `share: true` lets the destination see task text. Any other value, or
+  no key, keeps task text in the tracker. `share` changes nothing
+  without `repo`.
+
+For a spec with `repo`, write the graph JSON's top-level `"repo"`, the
+`OWNER/NAME` string, and `"share"`, `true` for `share: true` and `false`
+otherwise, after `"prs"`. A spec without `repo` has neither key, so its
+graph and issues stay as they were. Each issue of a destination task
+names the destination, as step 4 of
+[Create the issues](#create-the-issues-after-the-merge) says. A leaf
+with a `Writes spec:` bullet is a tracker task in any spec: its issue
+names no destination.
+
 The skill has three steps: post the graph on the spec PR, create the issues
 after the merge, and re-sync after a later revision. Each step reads live
 state from GitHub and the spec files. Keep nothing between runs.
@@ -233,6 +260,10 @@ of the graph, create or re-sync step that runs it:
 gh api --paginate "repos/REPO/pulls?base=BASE&state=all&per_page=100" \
   --jq '.[] | [.number, .head.ref, .state, .merged_at // ""] | @tsv'
 ```
+
+For a spec with `repo`, the read lists the destination's PRs instead:
+use the destination in place of `REPO`, and its default branch in place
+of `BASE`, read with `gh api repos/OWNER/NAME --jq .default_branch`.
 
 Keep the PRs whose head is `avoozl/SPEC/ID` or `avoozl/SPEC/ID-N`, with
 `N` digits. A head matches the longest slug it can, so
@@ -427,8 +458,8 @@ graph TD
 Keys come in this order, and a key an entry doesn't have is left out:
 `id`, `title`, `depends_on`, `writes_spec`, `depends_on_specs`, `door`,
 `door_reason`, `manual`, `old_pr`, `group`, `acceptance`, `labels`.
-At the top: `spec`, `path`, `format`, `prs`, `blobs`, `skipped`,
-`issues`. Labels come in this order: `LABEL`, `spec:SPEC`,
+At the top: `spec`, `path`, `format`, `prs`, `repo`, `share`, `blobs`,
+`skipped`, `issues`. Labels come in this order: `LABEL`, `spec:SPEC`,
 `one-way-door`, `needs-human`.
 
 `writes_spec` is the `Writes spec:` path, and `depends_on_specs` lists
@@ -552,6 +583,28 @@ Door: two-way
 <!-- needs-spec: segment -->
 ```
 
+   In a graph with `"repo": "OWNER/NAME"`, every issue except one whose
+   entry has `"writes_spec"` adds the line ``Repo: `OWNER/NAME` `` after
+   the `Door:` line and any `Old PR:` line, and the marker
+   `<!-- repo: OWNER/NAME -->` after the `order:`, `old-pr`, `group`,
+   `writes-spec` and `needs-spec` markers:
+
+```markdown
+Depends on: #101
+Door: two-way
+Repo: `example/widget-sdk`
+
+## Acceptance
+
+- [ ] The generated decoder keeps an unknown variant's name and value.
+
+<!-- spec:specs/todo/rewrite/unions.md task:union-generator -->
+<!-- order:2 -->
+<!-- group:union-build -->
+<!-- repo: example/widget-sdk -->
+<!-- spec-pr:one -->
+```
+
    In a spec whose `"prs"` is `one`, every body ends its markers
    with `<!-- spec-pr:one -->`.
 
@@ -595,7 +648,7 @@ for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above.
 - For each open issue whose title, acceptance, door, labels,
-  `writes_spec` or `depends_on_specs` changed,
+  `writes_spec`, `depends_on_specs` or graph `repo` changed,
   write its new body from the JSON as in step 4 and edit it in one call:
   `gh issue edit N --repo REPO --title 'TITLE' --body-file body.md`, plus
   `--add-label` and `--remove-label` for changed labels.
