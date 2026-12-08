@@ -31,16 +31,18 @@ Set these before the first turn:
 - `ROUNDS`: failing lens reviews after which a task goes to a person.
   Default 3.
 
-Read two more from the `## Avoozl settings` section of AGENTS.md on
+Read three more from the `## Avoozl settings` section of AGENTS.md on
 `BASE`. A missing key or section takes the default, and a value from the
 session's seed wins over the file:
 
 - `STALE_HOURS`: hours without a push or a plan tick after which a claim
   is stale. Default 6.
-- `CHUNK_MAX`: the most tasks one chunk issue holds. Default 8.
+- `CHUNK_MAX`: the most tasks one chunk issue, or one [set](#sets),
+  holds. Default 8.
+- `SMALL_PR_LINES`: the small-PR floor of a [set](#sets). Default 100.
 
 ```sh
-git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX)`:'
+git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES)`:'
 ```
 
 Read `BASE`'s rules once per session, before the first turn:
@@ -80,7 +82,7 @@ a person steering the task. Comments on PRs never steer.
 |---|---|---|
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
 | `<!-- order:N -->` | issue body | its place in the spec's file order |
-| `<!-- task-issue: N -->` | PR body | the issue the PR works |
+| `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment ID handled |
@@ -105,10 +107,11 @@ Tidy, Resume, stale claims and takeover all use it.
    closed. Settle each held issue, as [Held issues](#held-issues) says.
    Label each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
-   `claimed-by: SESSION`, resume it, as [Resume](#resume) says. Hold at
-   most one claim.
+   `claimed-by: SESSION`, resume it, as [Resume](#resume) says. Hold the
+   claims of at most one PR.
 5. **Pick and claim.** Otherwise, find the ready issues, pick one and
-   claim it, as below. Then work it.
+   claim it, as below. Take in its siblings, as [Sets](#sets) says. Then
+   work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
 7. **Log** the turn:
    `{"event":"turn","api_calls":N,"core_left":N,"graphql_left":N}`,
@@ -321,17 +324,89 @@ Closes #N
 ```
 
    The plan lists each task the issue holds, a chunk's tasks in order,
-   by the spec path and task ID from its marker (`spec:none` and the
-   task's name for a loose issue). Under each task, list its steps: one
-   per acceptance line, plus any step the work needs, such as a long CI
-   run. Tick a step in the same turn as the push that meets it, with
-   `gh pr edit PR --repo REPO --body-file pr.md`. Tick a step about
-   checks when they pass on the head, and tick the task when every step
-   under it is ticked. Steps are nested, so edit the body as text, not
-   with a pattern that matches only top-level boxes.
+   then each set member's tasks, by the spec path and task ID from its
+   marker (`spec:none` and the task's name for a loose issue). Under each
+   task, list its steps: one per acceptance line, plus any step the work
+   needs, such as a long CI run. Tick a step in the same turn as the push
+   that meets it, with `gh pr edit PR --repo REPO --body-file pr.md`.
+   Tick a step about checks when they pass on the head, and tick the task
+   when every step under it is ticked. Steps are nested, so edit the body
+   as text, not with a pattern that matches only top-level boxes.
    [Resume](#resume) reads the plan.
 
 Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
+
+## Sets
+
+A set is one PR that builds several ready issues of one group, so small
+siblings share one CI run and one lens round. A `(**PARALLEL**)` mark, or
+no `Depends on:` path between two tasks, allows side-by-side work. It
+never forces separate PRs.
+
+- **Group.** A design doc's or a Kiro spec's whole task list is one
+  group. A list form issue's group is the slug in its
+  `<!-- group:SLUG -->` marker, and an issue with no such marker belongs
+  to the spec's top level. Issues with `spec:none` form no group.
+- **Take in.** After you claim your pick, take in each other ready issue
+  whose `spec:PATH` marker names the same spec and whose group is the
+  same, in pick order, while the set holds at most `CHUNK_MAX` tasks. A
+  chunk issue counts its tasks. Take one in by creating its ref at your
+  pick's lease commit, the PR's first commit, which a later turn reads
+  again:
+
+```sh
+lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
+gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
+```
+
+  A 422 answer means another session holds it: leave it out. Log
+  `{"event":"set","pr":PR,"issue":M,"result":"ok"}` or `"result":"422"`.
+- **Body.** Add a `Closes #M` line, a plan entry and a
+  `<!-- task-issue: M -->` marker for each member, then
+  `gh pr edit PR --repo REPO --body-file pr.md`:
+
+```markdown
+Task #N.
+
+Closes #N
+Closes #M
+
+## Plan
+
+- [ ] `design/minimal-cut.md` `T3` Delete the Projects sync
+  - [ ] `src/projects.ts` is gone.
+- [ ] `design/minimal-cut.md` `T5` Delete the Projects badge
+  - [ ] `docs/badge.svg` is gone.
+
+<!-- task-issue: N -->
+<!-- task-issue: M -->
+<!-- claimed-by: SESSION -->
+<!-- minimal-agent -->
+```
+
+- **Claims.** Each member's ref is a claim like any other, so no other
+  session takes the issue. A member's freshness and takeover follow the
+  PR whose body names it: [Stale claims](#stale-claims) labels every
+  member issue of a stale PR, and a takeover adopts the whole PR.
+- **Release.** To drop a member before your first push, delete its ref
+  and remove its `Closes` line, plan entry and marker from the body:
+
+```sh
+gh api -X DELETE repos/REPO/git/refs/heads/task/M
+gh pr edit PR --repo REPO --body-file pr.md
+```
+
+  Log `{"event":"release","pr":PR,"issue":M}`.
+- **Small-PR floor.** Before you mark the PR ready, read its size:
+
+```sh
+gh pr view PR --repo REPO --json additions,deletions
+```
+
+  When `additions + deletions` is under `SMALL_PR_LINES` and an issue of
+  the same spec and group has become ready, take it in as above, build it
+  first and read the size again. With no ready sibling, go on: the floor
+  never waits on a blocked one.
 
 ## Resume
 
@@ -370,8 +445,9 @@ PR.
 1. Resume the task's PR as above, on top of its head, keeping its
    commits.
 2. Before your first push, edit the PR body to `claimed-by: SESSION`, and
-   remove the `stale` label from the issue and the PR.
-3. Post a marked comment on the issue:
+   remove the `stale` label from the PR and from each issue its
+   `task-issue` markers name, so a [set](#sets) is taken over whole.
+3. Post a marked comment on each of those issues:
    `Taken over by SESSION from OLD after H hours without a push or a plan tick.`
 4. Push to the PR's branch as a fast-forward. When the push is refused,
    another session took over first: log it and pick again.
@@ -400,8 +476,9 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
 5. Commit and push: `git push origin HEAD:task/N`. Push or tick the plan
    at least every `STALE_HOURS / 2` hours while working, so the claim
    stays fresh.
-6. Mark the PR ready, then turn on auto-merge with the merge command from
-   `BASE`'s rules. With a squash-only pull request rule, it is:
+6. Apply the [small-PR floor](#sets). Then mark the PR ready and turn
+   on auto-merge with the merge command from `BASE`'s rules. With a
+   squash-only pull request rule, it is:
 
 ```sh
 gh pr ready PR --repo REPO
@@ -610,7 +687,8 @@ A claim is fresh from the newer of two times on the task's PR: its head
 commit's `committedDate` and its `updatedAt`, which a push or a plan tick
 moves. It is stale when that time is older than `STALE_HOURS` and the PR
 hasn't merged. A PR with a `mergeQueueEntry` is never stale. Add the
-`stale` label to the issue and the PR, and log
+`stale` label to each issue the PR's `task-issue` markers name and to the
+PR, and log
 `{"event":"stale","issue":N,"idle_hours":H}`. Never delete a claim
 branch: it stays until its holder or a person releases it.
 
