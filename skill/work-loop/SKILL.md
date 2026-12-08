@@ -452,7 +452,9 @@ gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds 
   PR's `updatedAt`, so the claim stays fresh with no CI run. Don't
   request lenses on a checkpoint. The small-PR floor doesn't apply,
   since the PR already holds the whole spec.
-- **Land.** Once every task is done, run the full checks, mark the PR
+- **Land.** Once every task is done, move the spec from `specs/todo/` to
+  the same place under `specs/done/` and tick every box, since this PR
+  closes every issue it has. Then run the full checks, mark the PR
   ready, request the lenses once on that head and turn on auto-merge, as
   [Work the task](#work-the-task) steps 6 and 7 say.
 
@@ -501,8 +503,10 @@ All two-way.
 <!-- minimal-agent -->
 ```
 
-- **Work.** Follow [Work the task](#work-the-task) steps 2 to 7 with
-  `fix/<slug>` as `HEAD_BRANCH`, reading the acceptance from the plan.
+- **Work.** Follow [Work the task](#work-the-task) steps 1 to 7 with
+  `fix/<slug>` as `HEAD_BRANCH` and `fix-<slug>` in place of `task-N` in
+  the worktree's path and local branch, reading the acceptance from the
+  plan.
   Check the bar before the first push and again before you mark the PR
   ready.
 - **Resume.** A fix PR whose `claimed-by` names your session is your own
@@ -593,6 +597,8 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    `headRefName`. For a new claim it is `task/N`. For a resumed PR it may
    be a `task/N-K` branch or a grown fix's `fix/<slug>` branch:
    `git -C CHECKOUT fetch origin HEAD_BRANCH && git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH`.
+   A no-issue fix, new or resumed, uses `fix-<slug>` in place of
+   `task-N`.
 2. Read the issue's acceptance list, its `Door:` line, its
    `one-way-door` label and every steering comment. Read the spec file
    named in the marker for context; `spec:none` names none. When the
@@ -607,7 +613,10 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
 4. Make the smallest change that meets every acceptance line. Run the
    checks AGENTS.md names. Sort anything you find outside the acceptance
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
-   of this PR.
+   of this PR. You hold one PR's claims at a time, so a small bug that
+   rules.md would open as a no-issue fix waits: note it in your log and
+   open the fix after this PR merges, or file it with the issue writer as
+   an issue when it can't wait.
 5. Commit and push to the PR's head branch:
    `git push origin HEAD:HEAD_BRANCH`. Run each `git push` as its own
    command, since some harness safety policies refuse a push chained
@@ -690,7 +699,14 @@ stops the work posts the one comment that
   `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
   The merge released every claim the PR held: delete each `task/M` ref
   of a set member or a one-PR spec member, which GitHub leaves behind,
-  with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`.
+  with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`. A PR that
+  landed from a `task/N-K` branch, or a grown fix's `fix/<slug>` branch,
+  also leaves its claim `task/N`: delete it the same way. Then read the
+  open issues of each spec the PR's markers name. When a spec under
+  `specs/todo/` has none left, move it to the same place under
+  `specs/done/` with every box ticked, through a
+  [no-issue fix](#no-issue-fixes) on `fix/done-SPEC`. When two sessions
+  both see the spec finished, the claim's 422 keeps it to one PR.
   Remove your worktree. Then pick again.
 - **The doors lens failed.** It added `needs-human`. Stop working the
   issue until a person answers. Keep the claim. Once a person removes
