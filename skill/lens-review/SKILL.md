@@ -68,13 +68,41 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
    issue: read its acceptance from the plan checklist in its body, one
    line per plan step, and its doors from its `## Doors` section. For
    `design`, it is the rules in its brief.
-3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says.
+
+   Then read the lens's addendum, the repository's own rules for it, at
+   `BASE` with `git show`, never from the worktree at `HEAD`, so a PR
+   can't change the rules that review it. A missing file means no
+   addendum. Record the `BASE` commit you read it at:
+
+```sh
+git show "origin/BASE:.github/lenses/NAME.md" 2>/dev/null
+git rev-parse origin/BASE
+```
+
+   Give the addendum to the reviewer after the brief. When it names files
+   to read, such as an architecture document, read each one at `BASE` too,
+   with `git show "origin/BASE:PATH"`, never from the worktree.
+3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says. Apply
+   each addendum rule as a brief rule: a real finding fails the lens. An
+   addendum only adds rules. When one conflicts with the brief, such as a
+   rule that would relax a brief rule, follow the brief and list the
+   conflict under **Minor**.
 4. Write the review body to a file under `/tmp` whose name holds the PR
    and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
    says the body starts with `All two-way.`, start with one line per
-   acceptance line or rule, `1. pass` or `2. fail: <the case>`. List each
-   real finding under **Findings** with its evidence. Put smaller notes
-   under **Minor**. End with the two markers on their own lines:
+   acceptance line or rule, `1. pass` or `2. fail: <the case>`. When you
+   applied an addendum, add one line after those lines, or after
+   `All two-way.`, with its path and the
+   full `BASE` commit you read it at, and leave the line out when there is
+   no addendum:
+
+```markdown
+Addendum: `.github/lenses/code.md` at 0123456789abcdef0123456789abcdef01234567
+```
+
+   List each real finding under **Findings** with its evidence. Put
+   smaller notes under **Minor**. End with the two markers on their own
+   lines:
 
 ```markdown
 <!-- minimal-agent -->
@@ -118,12 +146,23 @@ To check a spec before it has a PR, or to score probes, run the design
 lens on a path, such as `specs/todo/skills/probe.md`. Skip
 the graph rules that need a PR comment, post nothing, and print the review
 body with the marker `<!-- lens:design head:local verdict:pass -->` or
-`verdict:fail`.
+`verdict:fail`. With no PR there is no `BASE`, so read the addendum at
+`origin/<default branch>`, the files it names too, and print the
+`Addendum:` line with that commit, as a PR review would:
+
+```sh
+git show "origin/main:.github/lenses/design.md" 2>/dev/null
+git rev-parse origin/main
+```
 
 ## Lens briefs
 
-Each lens has a plain prompt file. Give the reviewer the brief, the PR's
-diff, its task issue and the spec, and nothing else.
+Each lens has a plain prompt file. Give the reviewer the brief, then the
+lens's addendum from step 2 when there is one, then the PR's diff, its
+task issue and the spec, and nothing else. Only
+`.github/lenses/design.md`, `.github/lenses/code.md` and
+`.github/lenses/doors.md` are addenda. A file there for any other lens
+name changes nothing: an addendum never adds a lens.
 
 - [briefs/design.md](briefs/design.md): checks a spec and its issue graph.
 - [briefs/code.md](briefs/code.md): tries to break a task PR.
