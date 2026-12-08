@@ -147,17 +147,21 @@ a person for a yes that names the write, unless `APPROVED` is yes. Skip
 every write the plan didn't list.
 
 1. **Labels.** Create each missing one:
-   `gh label create NAME --repo REPO --color 0E8A16`. For the retired
-   labels, save the list first, then move and delete:
+   `gh label create NAME --repo REPO --color 0E8A16`. For each retired
+   label `OLD`, `needs-human`, `stale` and `one-way-door`, save its issues
+   and its PRs to their own files outside Git, so no save overwrites
+   another:
 
 ```sh
-gh issue list --repo REPO --state all --label needs-human --limit 1000 --json number,title,state,url > /tmp/repo-setup-REPO-labels.json
-gh issue edit N --repo REPO --add-label hold
-gh label delete needs-human --repo REPO --yes
+gh issue list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-REPO-OLD-issues.json
+gh pr list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-REPO-OLD-prs.json
 ```
 
-   Use `gh pr list` the same way for PRs, and the same save and delete
-   for `stale` and `one-way-door`.
+   Then add `hold` to each issue and PR in the two `needs-human` files,
+   with `gh issue edit N --repo REPO --add-label hold` or
+   `gh pr edit N --repo REPO --add-label hold`. Last, delete the three:
+   `gh label delete OLD --repo REPO --yes`. Undo is to create each label
+   again and add it back to the issues and PRs its files list.
 2. **Board.** Make or fix the board, as
    [board.md](board.md#apply-the-board) says.
 3. **Setup PR.** Make one branch from `DEFAULT`, such as
