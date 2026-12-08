@@ -22,6 +22,11 @@ fixed, rerun a failed check once, tick a checklist box, dispatch a
 workflow, set a PR's base. A heading or label such as "(owner)" doesn't
 make a step manual. Only the list above does.
 
+A check the session's sandbox refuses, such as `crontab -l` or `ps`, is
+a permission the session doesn't have. Stop, and make the [stop comment](#comment-before-you-stop) name the refused
+command and what it would have checked, such as "`crontab -l` was
+refused, so I couldn't check that no old scheduler still runs".
+
 ## Comment before you stop
 
 A session that stops working a task, for any reason but a merge, posts
