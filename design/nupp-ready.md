@@ -66,6 +66,15 @@ or from the landing of minimal Avoozl on `main`.
   title, a closed unmerged old PR, a leaf with several old PRs, an empty
   `skipped` list, the key and label order, continuation lines and
   indented headings.
+- R19. A small spec SHALL land as one PR: one session claims every task
+  issue of the spec into one draft PR, builds each task as commits with
+  local tests only, marks the PR ready once every task is done, and the
+  PR lands after one lens round and one CI run with `Closes #N` for every
+  issue. Each task keeps its own issue. A repository setting, `SPEC_PR`,
+  SHALL choose it for specs of at most `CHUNK_MAX` tasks by default, and
+  a line in the spec SHALL override it.
+- R20. The code and doors lenses SHALL check every task issue a PR's body
+  names.
 
 ## Design
 
@@ -187,7 +196,8 @@ So a session builds a group's ready siblings in one PR, a set.
   Issues with `spec:none` form no group.
 - After it claims its pick, the session takes in each other ready issue
   of the same spec and group, in pick order, while the set holds at most
-  `CHUNK_MAX` tasks (a chunk issue counts its tasks). It takes one in by
+  `CHUNK_MAX` tasks (a chunk issue counts its tasks). A one-PR spec, as
+  [One PR per spec](#one-pr-per-spec) says, takes the whole spec instead. It takes one in by
   creating `task/<m>` at its own lease commit, through the API, so a 422
   means another session has it and it is left out. The PR body gets a
   `<!-- task-issue: M -->` marker, a `Closes #M` line and a plan entry
@@ -203,6 +213,38 @@ So a session builds a group's ready siblings in one PR, a set.
   ready, it takes that sibling in and builds it first. With no ready
   sibling it goes on: the floor never waits on a blocked one.
 
+### One PR per spec
+
+A spec of a few tasks in one area lands best as one PR: one lens round
+and one CI run for the whole spec, where per-task PRs pay one each.
+
+- A spec line before `## Tasks`, on its own, `PRs: one` or `PRs: split`,
+  chooses the mode for that spec. Without it, the `SPEC_PR` setting
+  chooses: `auto` (default) means one PR when the spec makes at most
+  `CHUNK_MAX` tasks (a chunk counts its tasks) and split above, and `off`
+  means split. A split spec keeps chunks and sets.
+- spec-to-issues writes the result as the graph JSON's top-level
+  `"prs"`, `one` or `split`, and in a one-PR spec writes
+  `<!-- spec-pr:one -->` in every issue body. Each task keeps its own
+  issue.
+- A session that picks an issue with that marker claims every open issue
+  of the spec, blocked or not, into one draft PR, each by a create-only
+  `task/<m>` ref at its lease commit as a set does. A 422 on any member
+  means another session holds part of the spec: the session releases the
+  refs it made and picks again. Blockers inside the spec don't hold the
+  claim, since the PR builds the tasks in dependency order. Blockers
+  outside it do.
+- While the PR is a draft, the session commits each task, runs only the
+  focused test command AGENTS.md names, pushes as checkpoints and ticks
+  the plan. The plan tick moves `updatedAt`, so the claim stays fresh
+  with no CI run.
+- Once every task is done, it runs the full checks, marks the PR ready,
+  requests the lenses once on that head and turns on auto-merge. The body
+  has `Closes #N` and a `task-issue` marker for every issue.
+- A repository that uses the mode needs CI that skips draft PRs and runs
+  on `ready_for_review`, or each checkpoint push pays a CI run.
+  repo-setup says so in its plan.
+
 ### List form details
 
 Three fresh parses of Nupp's two largest specs gave the same JSON, but
@@ -216,7 +258,8 @@ each named rules they had to guess. The skill settles them:
   skipped. Other graphs have no `"skipped"`.
 - Keys come in this order: `id`, `title`, `depends_on`, `tasks`, `door`,
   `door_reason`, `manual`, `old_pr`, `group`, `notes`, `acceptance`,
-  `labels`. Labels come in this order: `LABEL`, `spec:SPEC`,
+  `labels`. At the top: `spec`, `path`, `format`, `prs`, `blobs`,
+  `skipped`, `issues`. Labels come in this order: `LABEL`, `spec:SPEC`,
   `one-way-door`, `needs-human`.
 - A continuation line is a line that is not a bullet or a checkbox item
   and is indented deeper than the `- ` of the bullet above it.
@@ -238,6 +281,7 @@ push it.
 - `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
 - `SMALL_PR_LINES`: 100
+- `SPEC_PR`: auto
 ```
 
 `LENS_CHECKS: ci` makes a lens read the head's CI results instead of
@@ -535,6 +579,10 @@ made, so neither can change later.
 ### T19 Build sibling sets in the loop (R16) (R17)
 
 Depends on: T5, T18
+Door: one-way: a PR body may name several issues with `task-issue` markers.
+
+The `Minimal` workflow's close job and every session's Tidy step read the
+markers, so the shape can't change once sets land.
 
 - `skill/work-loop/SKILL.md` has a `## Sets` section: after a claim, take
   in each other ready issue of the same spec and group, in pick order, up
@@ -542,6 +590,7 @@ Depends on: T5, T18
   commit, with a 422 leaving it out.
 - The PR body gets one `task-issue` marker, one `Closes #M` line and one
   plan entry per member, and the skill says how to release a member.
+- "Hold at most one claim" becomes "hold the claims of at most one PR".
 - Before marking a PR ready, a PR with `additions + deletions` under
   `SMALL_PR_LINES` takes in a sibling that became ready, and never waits
   on a blocked one.
@@ -549,14 +598,52 @@ Depends on: T5, T18
   allow side-by-side work and never force separate PRs, and that a
   member's freshness and takeover follow the PR whose body names it.
 
-### T20 Add the small-PR floor setting (R17)
+### T20 Add the small-PR floor and spec PR settings (R17) (R19)
 
-Depends on: T15, T16
-Door: one-way: adds the `SMALL_PR_LINES` setting key, which Nupp will set.
+Depends on: T15, T16, T23
+Door: one-way: adds the `SMALL_PR_LINES` and `SPEC_PR` setting keys.
 
-Other repositories write the key in their own AGENTS.md, so a rename
-breaks them.
+Other repositories write the keys in their own AGENTS.md, so a rename
+breaks them. Nupp will set both.
 
-- `AGENTS.md`'s `## Avoozl settings` section lists `SMALL_PR_LINES: 100`.
-- `skill/repo-setup/SKILL.md` writes the key with the others.
-- `README.md`'s `## Settings` section describes the key and sets.
+- `AGENTS.md`'s `## Avoozl settings` section lists `SMALL_PR_LINES: 100`
+  and `SPEC_PR: auto`.
+- `skill/repo-setup/SKILL.md` writes both keys with the others, and its
+  plan says that a repository using one PR per spec needs CI that skips
+  draft PRs and runs on `ready_for_review`.
+- `README.md`'s `## Settings` section describes both keys, and the README
+  describes sets and one PR per spec.
+
+### T21 Check every member issue in the lenses (R20)
+
+Depends on: T12
+
+- `skill/lens-review/SKILL.md` step 2 reads every issue the PR body names
+  with a `task-issue` marker, and the code lens checks each one's
+  acceptance.
+- `skill/lens-review/briefs/doors.md` and `skill/doors.md` pass a surface
+  that any member issue names.
+
+### T22 Choose one PR per spec in the graph (R19)
+
+Depends on: T18
+Door: one-way: adds the `PRs:` spec line, graph `"prs"` and `spec-pr:one`.
+
+Specs in other repositories carry the line, and issues keep the marker
+once made, so none can change later.
+
+- `skill/spec-to-issues/SKILL.md` reads a `PRs: one` or `PRs: split` line
+  before `## Tasks` in any format, resolves `SPEC_PR` as the design's
+  "One PR per spec" says, and writes the top-level `"prs"` field.
+- In a one-PR spec every issue body has `<!-- spec-pr:one -->`.
+
+### T23 Land a one-PR spec in the loop (R19)
+
+Depends on: T19, T22
+
+- `skill/work-loop/SKILL.md` has a `## One PR per spec` section: the
+  whole-spec claim with its 422 release, blockers inside the spec that
+  don't hold the claim, draft commits with only the focused tests, plan
+  ticks as the heartbeat, and the ready mark, one lens round and
+  auto-merge once every task is done.
+- The PR body has `Closes #N` and a `task-issue` marker for every issue.
