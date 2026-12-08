@@ -40,7 +40,8 @@ graph LR
    `main` requires CI on three systems and every `lens/*` status.
 
 A small goal with no spec becomes one issue through the
-[issue-writer](skill/issue-writer/SKILL.md) skill. The
+[issue-writer](skill/issue-writer/SKILL.md) skill, or a PR with no issue
+when it is a small fix, as [No-issue fixes](#no-issue-fixes) says. The
 [repo-setup](skill/repo-setup/SKILL.md) skill readies a repository for all
 of this once.
 
@@ -183,6 +184,40 @@ a `task-issue` marker for every one. The work-loop skill's
 [One PR per spec](skill/work-loop/SKILL.md#one-pr-per-spec) sections have
 the full rules.
 
+## No-issue fixes
+
+A small fix goes straight to a PR with no task issue. The ruleset's gate,
+CI and the `lens/*` and `spec/graph` statuses, never needs an issue.
+Every spec task always keeps its issue.
+
+```sh
+gh pr list --repo mtdowling/avoozl --json number,body \
+  --jq '.[] | select(.body | contains("<!-- no-issue-fix -->")) | .number'
+```
+
+- **The bar.** Every changed file is in one area, the change has only
+  two-way doors, no spec task covers it and the PR has at most 200
+  changed lines. Anything else gets an issue.
+- **The claim.** A session creates a `fix/<slug>` branch through the API,
+  as it creates a `task/<n>` claim, so a second session with the same
+  fix gets a 422 and picks again.
+- **The body.** It starts with a `No issue:` line that says why the fix
+  meets the bar, then has the plan checklist, a `## Doors` section and
+  the `<!-- no-issue-fix -->` marker. It has no `Closes #` line and no
+  `task-issue` marker.
+- **Review and merge.** The lenses read the fix's acceptance from its
+  plan, and the code lens fails a fix that misses the bar. It merges
+  through the ruleset like a task PR.
+- **Resume and takeover.** A session resumes its own fix PR before it
+  picks an issue, and a stale one is taken over like a stale task PR.
+- **Growth.** A fix that grows past the bar gets an issue and a
+  `task/<n>` claim, and its PR body names the issue.
+
+[skill/rules.md](skill/rules.md#no-issue-fixes) has the bar, and the
+work-loop skill's
+[No-issue fixes](skill/work-loop/SKILL.md#no-issue-fixes) section has the
+full rules.
+
 ## Spec formats
 
 The spec-to-issues skill reads one format, list form. A spec is one file
@@ -259,6 +294,7 @@ tie issues, PRs and reviews together.
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- lens:NAME head:SHA verdict:V -->` | review | a lens result |
 | `<!-- old-pr: N -->` | issue body | an old PR `N` works the task, so no session claims it while `N` is open |
+| `<!-- no-issue-fix -->` | PR body | a [no-issue fix](#no-issue-fixes) PR, claimed by its `fix/<slug>` branch |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graph |
 | `<!-- minimal-agent -->` | any | written by a session or a lens |
 
