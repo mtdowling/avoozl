@@ -57,8 +57,55 @@ PR. Sort it before you write anything:
    account or a visual judgment. Never file it as an issue a session
    would pick up. Post one marked comment that names the check, on the
    task's PR or issue, and add `needs-human`.
-3. **It is a small bug that stands alone.** File it with the
-   [issue-writer](issue-writer/SKILL.md) skill.
+3. **It is a small bug that stands alone.** When it meets the
+   [no-issue bar](#no-issue-fixes), open a no-issue fix PR for it.
+   Otherwise file it with the [issue-writer](issue-writer/SKILL.md)
+   skill.
+
+## No-issue fixes
+
+A small fix may go straight to a PR with no task issue. The ruleset's
+gate, CI and the `lens/*` and `spec/graph` statuses, never needs one.
+Every spec task keeps its issue.
+
+```sh
+gh pr view 42 --repo mtdowling/avoozl --json additions,deletions
+```
+
+A fix needs no issue when all four parts of the bar hold. Check them
+before its first push and again before you mark it ready:
+
+- **One area.** Every changed file is in one skill folder, or is one
+  top-level file, or is one workflow file.
+- **Only two-way doors**, by [doors.md](doors.md).
+- **No spec task covers it.** No open task issue names the same work,
+  and no spec's `## Tasks` names it.
+- **At most 200 changed lines**, the PR's `additions + deletions`.
+
+Anything else gets an issue.
+
+The fix's branch is `fix/<slug>`, with `slug` a short kebab-case name.
+Its PR body has these parts, in order:
+
+1. One line, `No issue: <why it meets the bar>.`
+2. The plan checklist, as a task PR's plan is.
+3. A `## Doors` section that says `All two-way.`
+4. The markers `<!-- no-issue-fix -->`, `<!-- claimed-by: SESSION -->`
+   and `<!-- minimal-agent -->`, each on its own line.
+
+The body has no `Closes #` line and no `task-issue` marker. The PR merges
+like a task PR, through the ruleset with every required lens.
+
+A fix that grows past the bar mid-work becomes a task:
+
+1. File issue `N` with the [issue-writer](issue-writer/SKILL.md) skill,
+   with the `hold` label, so no other session picks it.
+2. Create `task/N` at the PR's head through the API, then remove `hold`
+   from the issue.
+3. Edit the PR body: drop the `<!-- no-issue-fix -->` marker and the
+   `No issue:` line, and add `<!-- task-issue: N -->` and `Closes #N`.
+   The PR keeps its `fix/<slug>` branch, since a task's PR is the open PR
+   whose body names its issue, whatever its branch.
 
 ## Split a big issue
 
