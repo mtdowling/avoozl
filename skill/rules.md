@@ -236,8 +236,8 @@ A task with no `Door:` bullet is two-way. When a task without the bullet
 adds or removes a public surface, the spec is wrong: the review fails it.
 
 The spec-to-issues skill copies each task's door into the graph JSON as
-`"door": "one-way"` or `"door": "two-way"`, with `"door_reason"` for a
-one-way door. The graph comment lists every one-way door, one line each:
+`"door": "one-way"` or `"door": "two-way"`. The graph comment lists every
+one-way door, one line each:
 what it is, why it is one-way, and the task that adds it. Each issue has
 a `Door:` line in its body. No label marks a door: read the `Door:` line.
 

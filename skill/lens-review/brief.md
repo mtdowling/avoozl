@@ -79,11 +79,13 @@ review's own verdict covers them.
   `mismatch`. A push makes a new head, so the comment must be posted
   again after it.
 - Its JSON differs from the spec. Parse the spec again by the skill's
-  rules and compare every task's ID, title, `depends_on`, `writes_spec`,
-  `depends_on_specs`, acceptance and labels. The Mermaid diagram must
-  draw the JSON's tasks and links, one node per spec a `writes_spec` or
-  `depends_on_specs` names with an arrow from its writing task and one
-  to each task that waits on it, and nothing else.
+  rules, build the slim JSON its
+  [graph JSON](../spec-to-issues/SKILL.md#the-graph-json) section names
+  and compare it field by field. The Mermaid diagram must draw the
+  parse's tasks and links, one node per spec a `Writes spec:` or
+  `Depends on spec:` bullet names with an arrow from its writing task
+  and one to each task that waits on it, and nothing else. The one-way
+  door list must name each one-way leaf with its `Door:` reason.
 - The dependencies have a loop or name an unknown ID.
 - A graph whose `depends_on` lists don't follow the nesting, as the
   skill's list form rules say, or that keeps a ticked leaf in a

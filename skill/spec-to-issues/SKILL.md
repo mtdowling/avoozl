@@ -121,11 +121,8 @@ share: true
   no key, keeps task text in the tracker. `share` changes nothing
   without `repo`.
 
-For a spec with `repo`, write the graph JSON's top-level `"repo"`, the
-`OWNER/NAME` string, and `"share"`, `true` for `share: true` and `false`
-otherwise, after `"prs"`. A spec without `repo` has neither key, so its
-graph and issues stay as they were. Each issue of a destination task
-names the destination, as step 4 of
+The graph JSON holds neither key, since the spec's front matter pins
+both. Each issue of a destination task names the destination, as step 4 of
 [Create the issues](#create-the-issues-after-the-merge) says. A leaf
 with a `Writes spec:` bullet is a tracker task in any spec: its issue
 names no destination.
@@ -209,9 +206,8 @@ A leaf with a parent item has `"group"`, its parent's slug, so
 `union-generator` and `union-fixtures` have `"group": "union-build"`. A
 top-level leaf has no `"group"`: it belongs to the spec's top level.
 
-A `(**MANUAL**)` leaf is a task a person does. Its entry has
-`"manual": true` and the `hold` label, so no work-loop session
-picks it up. The person closes the issue, and the tasks after it wait on
+A `(**MANUAL**)` leaf is a task a person does. Its issue gets the
+`hold` label, so no work-loop session picks it up. The person closes the issue, and the tasks after it wait on
 it through blocked-by links.
 
 The Mermaid node name of a leaf is its slug with each character other than
@@ -282,12 +278,12 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 
 1. Read the spec file at the PR head and its blob SHA. In a checkout of
    the head, use `git hash-object PATH`.
-2. Build one JSON object with every issue in file order. `depends_on`
-   lists issue IDs.
-3. Draw the Mermaid diagram from the JSON, never from the spec: one node
-   per issue, named by its slug's node name, and one arrow from each
+2. Build one slim JSON object with every issue in file order, as
+   [The graph JSON](#the-graph-json) says. `depends_on` lists issue IDs.
+3. Draw the Mermaid diagram from the same parse: one node per issue,
+   named by its slug's node name, and one arrow from each
    `depends_on` ID to the issue that waits on it. Draw each spec that a
-   `writes_spec` or `depends_on_specs` names as one node,
+   `Writes spec:` or `Depends on spec:` bullet names as one node,
    `spec_NAME[["spec NAME"]]`, with `NAME` the spec's name and the node
    name following the leaf rule on `spec_NAME`. Draw one arrow from the
    issue that writes it to the node, and one from the node to each issue
@@ -322,6 +318,10 @@ graph TD
   changelog_parse --> page_route
 ```
 
+One-way doors:
+
+- `/releases`: readers link to it. Added by `page-route`.
+
 ```json
 {
   "spec": "release-notes",
@@ -336,13 +336,7 @@ graph TD
       "id": "changelog-parse",
       "title": "Parse the changelog (R2)",
       "depends_on": [],
-      "door": "two-way",
-      "acceptance": [
-        "`parseChangelog` returns one entry per `## ` heading in `CHANGELOG.md`."
-      ],
-      "labels": [
-        "task"
-      ]
+      "door": "two-way"
     },
     {
       "id": "page-route",
@@ -350,29 +344,28 @@ graph TD
       "depends_on": [
         "changelog-parse"
       ],
-      "door": "one-way",
-      "door_reason": "Readers link to `/releases`.",
-      "acceptance": [
-        "`/releases` lists each entry, newest first."
-      ],
-      "labels": [
-        "task"
-      ]
+      "door": "one-way"
     }
   ]
 }
 ```
 ````
 
-Keys come in this order, and a key an entry doesn't have is left out:
-`id`, `title`, `depends_on`, `writes_spec`, `depends_on_specs`, `door`,
-`door_reason`, `manual`, `group`, `acceptance`, `labels`.
-At the top: `spec`, `path`, `format`, `prs`, `repo`, `share`, `blobs`,
-`issues`. Labels come in this order: `LABEL`, `hold`.
+### The graph JSON
 
-`writes_spec` is the `Writes spec:` path, and `depends_on_specs` lists
-the `Depends on spec:` names in file order. The
-[Child specs](#child-specs) snippet draws this way:
+The JSON holds only what a reader needs to check the graph's shape. The
+spec file, pinned by its blob, holds the rest: acceptance, door reasons,
+labels, `Writes spec:` and `Depends on spec:` bullets, manual marks and
+front matter. Each issue body is built from the spec, so no field is
+kept twice.
+
+- At the top, in this order: `spec`, `path`, `format`, `prs`, `blobs`,
+  `issues`. `format` is `list`.
+- Each entry, in this order: `id`, `title`, `depends_on`, `door`, and
+  `group` for a leaf with a parent item. `door` is `one-way` or
+  `two-way`. No label marks a door.
+
+The [Child specs](#child-specs) snippet draws this way:
 
 ```mermaid
 graph TD
@@ -382,30 +375,6 @@ graph TD
   segment_design --> segment_check
   segment_design --> spec_segment
   spec_segment --> segment_check
-```
-
-`format` is `list`. Every entry has `"door"`, `one-way` or `two-way`, and
-a one-way entry has `"door_reason"`. No label marks a door. A manual
-entry has `"manual": true` and the `hold` label:
-
-```json
-{
-  "id": "page-check",
-  "title": "Read the page on a phone",
-  "depends_on": [
-    "page-route",
-    "page-feed"
-  ],
-  "door": "two-way",
-  "manual": true,
-  "acceptance": [
-    "The page reads without sideways scrolling on a phone screen."
-  ],
-  "labels": [
-    "task",
-    "hold"
-  ]
-}
 ```
 
 Under the diagram, list every one-way door, one line each: what it is, why it is
@@ -421,11 +390,13 @@ Run this once the spec PR has merged into `BASE`.
 1. Read the newest graph comment on the merged PR that names the spec.
    A PR with several specs has one per spec: run these steps once for
    each.
-2. Fetch `BASE` and parse the merged spec again by the rules above. Diff
-   that result against the comment's JSON, field by field. Check each
-   blob SHA too. On any difference, create nothing: post a comment on the
-   merged PR with the diff and stop. A person decides whether to approve
-   a new spec PR.
+2. Fetch `BASE` and check that the spec's blob there is the blob the
+   comment records, `git -C CHECKOUT rev-parse origin/BASE:PATH`. Parse
+   that blob by the rules above, build its slim JSON and diff it against
+   the comment's JSON, field by field. On any difference, create
+   nothing: post a comment on the merged PR with the diff and stop. A
+   person decides whether to approve a new spec PR. Every later step
+   reads the spec from this parse.
 3. Find the spec's [parent issue](#parent-issue). When it exists, read
    every one of its sub-issues, open or closed, with the paged
    `sub_issues` call. An issue belongs to a task when its body has the
@@ -453,9 +424,11 @@ gh api repos/REPO/issues/102 --jq .id
    [rules.md](../rules.md#post-with-gh-subcommands) says, with the
    [tag](../rules.md#tag-every-post) first.
 
-   Write the body from the JSON alone, so the issue says what reviewers
-   approved. This template holds every line and marker an issue can
-   have, in order. Leave out each one whose note says it doesn't apply:
+   Write the body from the parse of step 2, the spec at the blob
+   reviewers approved. Give each issue the labels its leaf names:
+   `LABEL`, then `hold` for a `(**MANUAL**)` leaf. This template holds
+   every line and marker an issue can have, in order. Leave out each one
+   whose note says it doesn't apply:
 
 ```markdown
 Spec: `specs/todo/rewrite/unions.md`, task `union-generator`.
@@ -478,19 +451,20 @@ Repo: `example/widget-sdk`
 <!-- spec-pr:one -->
 ```
 
-   - `Depends on:` lists the issues of the entry's `depends_on`, or says
+   - `Depends on:` lists the issues of the leaf's `depends_on`, or says
      `Depends on: none`.
-   - `Writes spec:` and its `writes-spec` marker appear only for an entry
-     with `"writes_spec"`.
+   - `Writes spec:` and its `writes-spec` marker appear only for a leaf
+     with a `Writes spec:` bullet.
    - One `Depends on spec:` line and one `needs-spec` marker appear per
-     name in `"depends_on_specs"`, in order.
-   - `Door:` is `Door: two-way` for a two-way entry, and
-     `Door: one-way: <door_reason>` for a one-way one.
-   - `Repo:` and the `repo` marker appear in a graph with
-     `"repo": "OWNER/NAME"`, on every issue except one whose entry has
-     `"writes_spec"`.
+     `Depends on spec:` bullet, in order.
+   - `Door:` is `Door: two-way` for a two-way leaf, and
+     `Door: one-way: <why>` with its `Door:` bullet's reason for a
+     one-way one.
+   - `Repo:` and the `repo` marker appear in a spec with a `repo:` front
+     matter key, on every issue except one whose leaf has a
+     `Writes spec:` bullet.
    - One acceptance box appears per acceptance line.
-   - The `group` marker appears only for an entry with `"group"`.
+   - The `group` marker appears only for a leaf with a `"group"`.
    - `spec-pr:one` ends the markers when the graph's `"prs"` is `one`.
 
 5. Add one blocked-by link per dependency, once both issues exist.
@@ -515,7 +489,7 @@ gh api -X POST repos/REPO/issues/102/dependencies/blocked_by -F issue_id=3812345
 
 6. Check the result in one query: each issue in the JSON has exactly one
    sub-issue of the parent with its task marker, and that issue has the
-   `[SPEC]` title, those labels and those blockers, its
+   `[SPEC]` title, the labels of step 4 and those blockers, its
    `depends_on` issues plus its spec links. Check each open issue that
    waits on `SPEC` for its spec links too. Comment on the merged PR with
    the issue numbers in creation order, with `<!-- minimal-agent -->` in
@@ -535,8 +509,8 @@ for a spec with no issues. Then:
 - Create an issue for each new task, in dependency order, as above,
   with `--parent` naming the spec's parent issue.
 - For each open issue whose title, acceptance, door, labels,
-  `writes_spec`, `depends_on_specs` or graph `repo` changed,
-  write its new body from the JSON as in step 4 and edit it in one call:
+  `Writes spec:` or `Depends on spec:` bullets or `repo` front matter
+  changed, write its new body from the parse as in step 4 and edit it in one call:
   `sh SCRIPTS/post REPO issue-edit N body.md --title 'TITLE'`, plus
   `--add-label` and `--remove-label` for changed labels.
 - Add each blocked-by link the new graph has and the issue lacks. Delete

@@ -286,6 +286,13 @@ as its assignment or a breaking-change report, and the review checks
 them in the same PR. Repository-wide review rules and CI land through
 the repo-setup skill before the first epic, never in a spec PR.
 
+The graph comment holds a Mermaid diagram, the one-way door list and a
+slim JSON of each issue's `id`, `title`, `depends_on`, `door` and
+`group`. After the merge, the spec-to-issues skill parses the spec at the
+blob the comment records, checks it against that JSON and writes each
+issue body, acceptance included, from the spec. A loop that pushes to an
+open spec PR posts the graph again.
+
 ### List form
 
 The file's `## Tasks` section is a list of nested checkbox items, each starting
