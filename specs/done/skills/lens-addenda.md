@@ -76,7 +76,7 @@ already passed on a head stay passed until the next push.
 
 ## Tasks
 
-- [ ] `addenda-lens` Read and apply addenda in the lens-review skill (R1) (R2) (R3) (R4)
+- [x] `addenda-lens` Read and apply addenda in the lens-review skill (R1) (R2) (R3) (R4)
   - Door: one-way: adds the `.github/lenses/<lens>.md` file, which repositories write and every lens reads.
   - `skill/lens-review/SKILL.md` step 2 reads `.github/lenses/<lens>.md` at `BASE` with `git show`, and gives it to the reviewer after the brief.
   - It says the lens reads each file an addendum names at `BASE` too, never from its worktree at the head.
@@ -84,5 +84,5 @@ already passed on a head stay passed until the next push.
   - Its `## Lens briefs` section lists the addendum, then the PR's diff, its task issue and the spec, and says a file for any other lens name changes nothing.
   - Its review body step adds the `Addendum:` line with the path and the `BASE` commit, and omits it when there is no addendum.
   - It says the brief wins a conflict, and that the lens lists the conflict under **Minor**.
-- [ ] `addenda-docs` Describe lens addenda in the README (R5)
+- [x] `addenda-docs` Describe lens addenda in the README (R5)
   - `README.md` has a section on lens addenda with the three paths, the `BASE` rule and one example addendum.
