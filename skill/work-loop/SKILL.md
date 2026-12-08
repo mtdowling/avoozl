@@ -28,10 +28,40 @@ Set these before the first turn:
 - `LOG`: this session's log file, such as
   `~/.minimal-loop/loop-a.jsonl`. Create its folder.
 - `MODE`: `judgment` (default) or `deterministic`.
-- `STALE_HOURS`: hours without a push after which a claim is stale.
-  Default 6.
 - `ROUNDS`: failing lens reviews after which a task goes to a person.
   Default 3.
+
+Read two more from the `## Avoozl settings` section of AGENTS.md on
+`BASE`. A missing key or section takes the default, and a value from the
+session's seed wins over the file:
+
+- `STALE_HOURS`: hours without a push or a plan tick after which a claim
+  is stale. Default 6.
+- `CHUNK_MAX`: the most tasks one chunk issue holds. Default 8.
+
+```sh
+git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX)`:'
+```
+
+Read `BASE`'s rules once per session, before the first turn:
+
+```sh
+gh api repos/REPO/rules/branches/BASE
+```
+
+- **Rebase base.** A `merge_queue` rule whose `merge_method` is `REBASE`,
+  or a `pull_request` rule whose `allowed_merge_methods` is only
+  `rebase`, makes `BASE` a rebase base. A rebase merge refuses a branch
+  whose merge commit resolves a conflict, so a conflict there takes the
+  [rebase base path](#drive-a-pr), and a rebase base gets no stacks.
+- **Required contexts.** The `context` of each entry in the
+  `required_status_checks` rule's `required_status_checks` list. Only
+  these make a [red base](#red-base).
+- **Merge command.** With a `merge_queue` rule, it is
+  `gh pr merge PR --repo REPO --auto`, with no method flag. Otherwise it
+  is `gh pr merge PR --repo REPO --auto` with the first method the
+  `pull_request` rule's `allowed_merge_methods` allows, in the order
+  `--squash`, `--rebase`, `--merge`, or `--squash` when no rule names one.
 
 Follow the repository's AGENTS.md for commits, checks and pushes. Commit as
 the repository's normal Git identity with a short imperative message and no
@@ -56,17 +86,24 @@ a person steering the task. Comments on PRs never steer.
 | `<!-- steer-ack: ID -->` | issue comment | steering comment ID handled |
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
 | `<!-- split-of: N part:K -->` | issue body | part `K` of a loose issue `N` too big for one PR |
+| `<!-- old-pr: N -->` | issue body | an old PR `N` works the task; no session claims it while `N` is open |
+
+The task's PR is the open PR whose body has `task-issue: N`, whatever its
+branch: `task/N`, or a `task/N-K` branch from a conflict on a rebase base.
+Tidy, Resume, stale claims and takeover all use it.
 
 ## Each turn
 
 1. **Read.** Run the state query below, once. Count every `gh` call you
    make this turn.
-2. **Fix a red base first.** When the newest commit on `BASE` has a
-   failing check, follow [Red base](#red-base) before anything else.
-3. **Tidy.** Close each open issue whose `task/<n>` PR has merged, with a
-   marked comment naming the PR, and each split parent whose
-   `split-of` parts are all closed. Label each stale claim, as
-   [Stale claims](#stale-claims) says.
+2. **Fix a red base first.** When a required context fails on the newest
+   commit of `BASE`, follow [Red base](#red-base) before anything else.
+   Other failing checks don't stop work.
+3. **Tidy.** Close each open issue for which a PR whose body has
+   `task-issue: <its number>` has merged, with a marked comment naming
+   the PR. Close each split parent whose `blockedBy` issues are all
+   closed. Settle each held issue, as [Held issues](#held-issues) says.
+   Label each stale claim, as [Stale claims](#stale-claims) says.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, resume it, as [Resume](#resume) says. Hold at
    most one claim.
@@ -77,18 +114,22 @@ a person steering the task. Comments on PRs never steer.
    with the numbers from `gh api rate_limit`. The state query counts
    against the `graphql` bucket and REST calls against `core`.
 
-Stop when every issue with `LABEL` is closed. Log `{"event":"done"}`.
+Stop when the state query returns no open issue with `LABEL`. Log
+`{"event":"done"}`.
 
 ## Read the state
 
 One GraphQL query returns everything a turn needs. Issues are read by
-label, not through search, so a new issue shows at once.
+label, not through search, so a new issue shows at once. Only open issues
+are read: the ready rule, Tidy and the stop rule work from open issues
+and their `blockedBy` states alone.
 
 ```sh
 gh api graphql -F owner=OWNER -F name=NAME -F label=LABEL -F base=refs/heads/BASE -F baseName=BASE -f query='
 fragment pr on PullRequest {
-  number state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt
+  number state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt updatedAt
   autoMergeRequest { enabledAt }
+  mergeQueueEntry { state }
   labels(first: 10) { nodes { name } }
   reviews(last: 30) { nodes { body commit { oid } } }
   commits(last: 1) { nodes { commit { committedDate
@@ -96,9 +137,10 @@ fragment pr on PullRequest {
       ... on StatusContext { context state targetUrl }
       ... on CheckRun { name conclusion status } } } } } } }
 }
-query($owner: String!, $name: String!, $label: String!, $base: String!, $baseName: String!) {
+query($owner: String!, $name: String!, $label: String!, $base: String!, $baseName: String!, $after: String) {
   repository(owner: $owner, name: $name) {
-    issues(labels: [$label], first: 100, states: [OPEN, CLOSED]) {
+    issues(labels: [$label], first: 100, states: [OPEN], after: $after) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         number title state stateReason body
         labels(first: 20) { nodes { name } }
@@ -107,7 +149,9 @@ query($owner: String!, $name: String!, $label: String!, $base: String!, $baseNam
       }
     }
     base: ref(qualifiedName: $base) {
-      target { oid ... on Commit { statusCheckRollup { state } } }
+      target { oid ... on Commit { statusCheckRollup { state contexts(first: 50) { nodes {
+        ... on StatusContext { context state }
+        ... on CheckRun { name conclusion status } } } } } }
     }
     claims: refs(refPrefix: "refs/heads/task/", first: 100) {
       nodes { name target { oid ... on Commit { committedDate } } }
@@ -120,7 +164,12 @@ query($owner: String!, $name: String!, $label: String!, $base: String!, $baseNam
 }'
 ```
 
-Only refs named `task/<digits>` are claims. Ignore other `task/` refs.
+While `issues.pageInfo.hasNextPage` is true, run the query again with
+`-f after=END_CURSOR`, the page's `endCursor`, and add its issues to the
+turn's list. Count each page as one call.
+
+Only refs named `task/<digits>` are claims. Ignore other `task/` refs,
+such as a `task/N-K` branch.
 
 `pullRequests` holds the PRs into `BASE`. A stacked PR's base is its lower
 PR's `task/<n>` branch, so read stacked PRs from `stacked`: keep its nodes
@@ -139,16 +188,19 @@ An issue is ready when all of these hold:
 
 - It is open and has `LABEL`.
 - It has no `hold` and no `needs-human` label.
-- Every issue in `blockedBy` is closed, or has a merged PR whose body says
-  `task-issue: <its number>`.
+- Every issue in `blockedBy` is closed. Tidy closes an issue whose PR
+  merged, so a landed blocker counts at once.
+- Its body has no `old-pr` marker that names an open PR, as
+  [Held issues](#held-issues) says.
 - No ref `task/<its number>` exists, or the issue has the `stale` label.
   A stale issue is a takeover.
 
-Serial tasks that fit go in one chunk PR of up to 8 tasks, so they don't
-wait on each other at all. Outside a chunk, one exception lets a task
-start before its blocker lands, one level deep. The issue may start
-stacked when every rule above holds except the blocker one, it has
-exactly one open blocker, and that blocker has an open PR that:
+Serial tasks that fit go in one chunk PR of up to `CHUNK_MAX` tasks, so
+they don't wait on each other at all. Outside a chunk, one exception lets
+a task start before its blocker lands, one level deep, and never on a
+rebase base. The issue may start stacked when every rule above holds
+except the blocker one, it has exactly one open blocker, and that blocker
+has an open PR that:
 
 - is not a draft,
 - passes CI on its head,
@@ -166,6 +218,26 @@ Read the blockers from `blockedBy`, which the state query already
 returns. Issue search's `-is:blocked` filter works only in advanced search
 (GraphQL type `ISSUE_ADVANCED`, or REST `advanced_search=true`). Ordinary
 search ignores it and returns blocked issues too.
+
+## Held issues
+
+The spec-to-issues skill holds the issue of a task that an old PR already
+works: its body has the line `Old PR: #P works this task.` and the marker
+`<!-- old-pr: P -->`. In Tidy, read each held issue's old PR, one call per
+held issue per turn:
+
+```sh
+gh pr view P --repo REPO --json state,mergeCommit
+```
+
+- `OPEN`: the issue stays held. Don't claim it.
+- `MERGED`: close the issue with a marked comment that names the PR and
+  its merge commit: `Landed in #P as SHA.`
+- `CLOSED`: edit the issue body to drop the `Old PR:` line and the
+  marker, with `gh issue edit N --repo REPO --body-file body.md`. The
+  issue is then ready like any other.
+
+Log `{"event":"held","issue":N,"old_pr":P,"state":"OPEN"}`.
 
 ## Pick
 
@@ -232,6 +304,8 @@ gh pr create --repo REPO --base BASE --head task/N --draft \
 ```markdown
 Task #N.
 
+Closes #N
+
 ## Plan
 
 - [ ] `design/minimal-cut.md` `T3` Delete the Projects sync
@@ -262,12 +336,14 @@ Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
 
 A session finds work already started in two cases: its own claim after a
 restart, since a restarted session keeps its `SESSION` name, or a stale
-claim it takes over. Either way, adopt the branch and the PR. Never
-redo a ticked step, never open a second PR and never force push.
+claim it takes over. Either way, adopt the task's PR and its branch,
+which is `task/<n>` or a `task/<n>-K` branch. Never redo a ticked step,
+never open a second PR except on a rebase base's conflict, and never
+force push.
 
-1. Make the worktree from the remote branch, as
+1. Make the worktree from the PR's remote branch, as
    [Work the task](#work-the-task) step 1 says. When a worktree for the
-   task already exists, fetch and fast-forward it to `origin/task/<n>`.
+   task already exists, fetch and fast-forward it to that branch.
    Commits there that were never pushed survived the restart: push them
    first. A change that was never committed is gone: redo it.
 2. Read the PR's plan, its comments, every comment on the issue, the
@@ -287,15 +363,17 @@ so a restart loses at most the work since the last push.
 
 ### Take over a stale claim
 
-A ready issue with the `stale` label already has `task/<n>` and a PR.
+A ready issue with the `stale` label already has `task/<n>` and a task's
+PR.
 
-1. Resume it as above, on top of its head, keeping its commits.
+1. Resume the task's PR as above, on top of its head, keeping its
+   commits.
 2. Before your first push, edit the PR body to `claimed-by: SESSION`, and
    remove the `stale` label from the issue and the PR.
 3. Post a marked comment on the issue:
-   `Taken over by SESSION from OLD after H hours without a push.`
-4. Push as a fast-forward. When the push is refused, another session
-   took over first: log it and pick again.
+   `Taken over by SESSION from OLD after H hours without a push or a plan tick.`
+4. Push to the PR's branch as a fast-forward. When the push is refused,
+   another session took over first: log it and pick again.
 
 Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
 
@@ -318,9 +396,11 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    checks AGENTS.md names. Sort anything you find outside the acceptance
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
    of this PR.
-5. Commit and push: `git push origin HEAD:task/N`. Push at least every
-   `STALE_HOURS / 2` hours while working, so the claim stays fresh.
-6. Mark the PR ready, then turn on auto-merge:
+5. Commit and push: `git push origin HEAD:task/N`. Push or tick the plan
+   at least every `STALE_HOURS / 2` hours while working, so the claim
+   stays fresh.
+6. Mark the PR ready, then turn on auto-merge with the merge command from
+   `BASE`'s rules. With a squash-only pull request rule, it is:
 
 ```sh
 gh pr ready PR --repo REPO
@@ -328,8 +408,8 @@ gh pr merge PR --repo REPO --squash --auto
 ```
 
    When `--auto` errors because the PR is already in clean status, every
-   required check has passed: merge it at once with
-   `gh pr merge PR --repo REPO --squash`. When it errors because the PR is
+   required check has passed: merge it at once with the same command
+   without `--auto`. When it errors because the PR is
    part of a stack, merge it as [Native stacks](#native-stacks) says. The
    ruleset guards every one of these merges.
 
@@ -344,8 +424,9 @@ Run each lens the PR needs as a subagent inside this session, with a
 fresh context that gets only the lens-review skill
 (`skill/lens-review/SKILL.md`), the lens's brief, the PR's diff, its
 issue and the spec. Pass `REPO`, the PR number and the lens name:
-`design` when the PR changes `design/` or `.kiro/specs/`, `code` for any
-other file, and `doors` for every PR. Start all the lenses for one push
+`design` when the PR changes a `.md` file under `design/` or `specs/`, or
+a file under `.kiro/specs/`, `code` for any other file, and `doors` for
+every PR. Start all the lenses for one push
 at once, as parallel subagents, and wait for every verdict before you
 sleep. When the harness has no subagents or refuses them, run each
 lens as its own non-interactive harness session with only that context,
@@ -379,8 +460,9 @@ step you can with your own access, as
 stops the work posts the one comment that
 [rules.md](../rules.md#comment-before-you-stop) asks for.
 
-- **Merged.** The `Minimal` workflow closes the issue. Close it yourself
-  if it is still open. Log `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
+- **Merged.** The body's `Closes #N` and the `Minimal` workflow close the
+  issue. Close it yourself if it is still open. Log
+  `{"event":"merge","issue":N,"pr":PR,"merged_at":"..."}`.
   Remove your worktree. Then pick again.
 - **The doors lens failed.** It added `needs-human`. Stop working the
   issue until a person answers. Keep the claim. Once a person removes
@@ -400,6 +482,23 @@ stops the work posts the one comment that
   request the lenses again. A PR that is only behind `BASE` needs nothing:
   the ruleset doesn't require an up-to-date branch. Log
   `{"event":"conflict","issue":N,"files":["..."]}`.
+- **Conflict on a rebase base.** A rebase merge refuses a merge commit
+  that resolves a conflict, so don't merge `BASE` in. A clean merge of
+  `BASE`, with no conflict, stays as above. On a conflict:
+  1. Take `K`, the next unused number from 2 for which no
+     `task/N-K` branch exists, and make that branch from `origin/BASE`:
+     `git -C CHECKOUT worktree add WORKTREES/task-N-K -b task-N-K origin/BASE`.
+  2. Cherry-pick your own commits from the PR, in order, leaving out the
+     lease commit and every merge commit. Resolve each conflict there and
+     run the checks.
+  3. Push it with `git push origin HEAD:task/N-K` (`kind: base-merge`),
+     open a PR from it with the same title and body, mark it ready, turn
+     on auto-merge and request the lenses.
+  4. Close the old PR with a marked comment that names the new one. Keep
+     `task/N`: it stays the claim. A `task/N-K` branch is never a claim.
+
+  No rebase and no force push. Log
+  `{"event":"conflict-branch","issue":N,"old_pr":OLD,"new_pr":PR,"branch":"task/N-K"}`.
 - **Steering.** For each unmarked comment on the issue with no
   `steer-ack` reply, do what it asks, then reply with a marked comment
   that contains `<!-- steer-ack: COMMENT_ID -->` and what you did.
@@ -505,15 +604,20 @@ gh api repos/REPO/pulls/PR/merge-async/UUID -H 'X-GitHub-Api-Version: 2026-03-10
 
 ## Stale claims
 
-A claim is stale when its branch's newest commit is older than
-`STALE_HOURS` and its PR hasn't merged. Add the `stale` label to the issue
-and the PR, and log `{"event":"stale","issue":N,"idle_hours":H}`. Never
-delete a claim branch: it stays until its holder or a person releases it.
+A claim is fresh from the newer of two times on the task's PR: its head
+commit's `committedDate` and its `updatedAt`, which a push or a plan tick
+moves. It is stale when that time is older than `STALE_HOURS` and the PR
+hasn't merged. A PR with a `mergeQueueEntry` is never stale. Add the
+`stale` label to the issue and the PR, and log
+`{"event":"stale","issue":N,"idle_hours":H}`. Never delete a claim
+branch: it stays until its holder or a person releases it.
 
 ## Red base
 
-When the newest commit on `BASE` has a failing check, the next landing
-could build on a broken tree. Before any other work:
+When a context that `BASE`'s rules require fails on the newest commit of
+`BASE`, read from the base commit's contexts in the state query, the next
+landing could build on a broken tree. Other failing checks don't stop
+work. Before any other work:
 
 1. Log `{"event":"red-base","sha":"...","seen":"..."}` once per SHA.
 2. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
@@ -537,6 +641,7 @@ ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
 pick or a sleep. The stack events are `stack`, `merge-down`,
 `retarget`, `merge-async` and `merge-async-status`. A restart adds `resume`.
+A rebase base adds `conflict-branch`, and a held issue adds `held`.
 
 ## Troubleshooting
 
