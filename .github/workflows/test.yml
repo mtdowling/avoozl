@@ -1,16 +1,18 @@
 name: Test Avoozl
 # Task branches run CI through their PRs only, so each
 # push runs it once. Every push to main itself runs the full matrix.
+# A draft PR runs nothing; marking it ready runs the matrix.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 jobs:
   pr-tree:
     name: Check for matching push CI
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,8 +44,9 @@ jobs:
           fi
   test:
     needs: pr-tree
-    if: ${{ !cancelled() && needs.pr-tree.outputs.covered != 'true' }}
-    # A covered PR skips the matrix before its three required jobs expand.
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.pr-tree.outputs.covered != 'true' }}
+    # A covered PR or a draft skips the matrix before its three required
+    # jobs expand, so no `test (...)` context passes on a draft.
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
