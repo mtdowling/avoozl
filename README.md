@@ -300,8 +300,7 @@ branch merged. A task whose old PR is still open gets an issue with an
 `old-pr` marker: the work loop doesn't claim it, closes it when that PR
 merges and frees it when the PR closes unmerged.
 The spec-to-issues skill's
-[Project a merged spec](skill/spec-to-issues/SKILL.md#project-a-merged-spec)
-section has the full rules.
+[projection.md](skill/spec-to-issues/projection.md) has the full rules.
 
 ### Child specs
 

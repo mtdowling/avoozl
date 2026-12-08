@@ -11,6 +11,15 @@ A spec PR carries one graph comment. Reviewers approve the spec and the
 graph together. After the merge, this skill creates exactly the issues in
 that comment, then links each blocker.
 
+The skill has three steps: post the graph on the spec PR, create the issues
+after the merge, and re-sync after a later revision. Each step reads live
+state from GitHub and the spec files. Keep nothing between runs.
+
+A spec lives at `specs/todo/<category>/<name>.md` while it has work to
+do, and moves to `specs/done/<category>/<name>.md` once every task has
+landed. A spec under `specs/done/` makes no issues and no graph: skip it
+in every step below.
+
 ```sh
 gh pr view 42 --repo mtdowling/avoozl --json headRefName,headRefOid,files
 ```
@@ -28,6 +37,12 @@ Every task issue gets `LABEL` and is a sub-issue of the spec's parent
 issue, as [Parent issue](#parent-issue) says. Create a missing label
 first with `gh label create NAME --repo REPO --color 0E8A16`. No label
 names the spec.
+
+## Rare paths
+
+Read [projection.md](projection.md) when the spec's front matter has
+`projected: true`. Every graph, create and re-sync step of such a spec
+runs its old PR read first.
 
 ## Parent issue
 
@@ -69,27 +84,16 @@ Shortcut: search lags a new issue by up to a few minutes, so a run that
 creates the parent uses the number `gh issue create` printed. Read the
 parent through a task issue's `parent` field if search ever misses one.
 
-`CHUNK_MAX`, the most tasks one PR holds, comes from the
-`## Avoozl settings` section of AGENTS.md at the spec's head:
-
-```sh
-git show HEAD:AGENTS.md | grep -E '^- `CHUNK_MAX`:'
-```
-
-A missing key or section means 8. A value in the runner's seed wins over
-the file.
-
-A spec lives at `specs/todo/<category>/<name>.md` while it has work to
-do, and moves to `specs/done/<category>/<name>.md` once every task has
-landed. A spec under `specs/done/` makes no issues and no graph: skip it
-in every step below.
-
 ## One PR or split
 
 A spec may choose how many PRs land it with a line of its own before
 `## Tasks`, `PRs: one` or `PRs: split`. Without the line, the `SPEC_PR`
-setting chooses, read from the same AGENTS.md section as `CHUNK_MAX`,
-with the same default and seed rules:
+setting chooses, with `CHUNK_MAX`. Read both from the
+[settings](../rules.md#settings) at the spec PR's head:
+
+```sh
+git show HEAD:AGENTS.md | grep -E '^- `(CHUNK_MAX|SPEC_PR)`:'
+```
 
 - `auto`, the default: `one` when the spec makes at most `CHUNK_MAX`
   issues, and `split` above. Count the issues the graph makes, after
@@ -131,10 +135,6 @@ names the destination, as step 4 of
 [Create the issues](#create-the-issues-after-the-merge) says. A leaf
 with a `Writes spec:` bullet is a tracker task in any spec: its issue
 names no destination.
-
-The skill has three steps: post the graph on the spec PR, create the issues
-after the merge, and re-sync after a later revision. Each step reads live
-state from GitHub and the spec files. Keep nothing between runs.
 
 ## Read a list form spec
 
@@ -192,7 +192,7 @@ sections. See the [list form example](examples/list.md), in which
   ends the bullet above it.
 - A box is ` ` (open), or `x` or `X` (ticked). The skill reads boxes only
   to project a spec that merged before it had a graph, as
-  [Project a merged spec](#project-a-merged-spec) says.
+  [projection.md](projection.md) says.
 
 Order comes from the list alone:
 
@@ -221,20 +221,7 @@ it through blocked-by links.
 The Mermaid node name of a leaf is its slug with each character other than
 a letter, digit or `_` replaced by `_`, such as `union_design`.
 
-Refuse the spec, as [Check the graph](#check-the-graph) says, when it has:
-
-- no `## Tasks` section, or one with no checkbox item,
-- a leaf with no acceptance line,
-- a group with a plain bullet,
-- a checkbox item with no backtick slug,
-- a duplicate slug,
-- a box other than ` `, `x` or `X`,
-- a `Depends on:` bullet, other than a `Depends on spec:` bullet,
-- `(**PARALLEL**)` on a leaf,
-- `(**MANUAL**)` or `(**CI-SPEED**)` on a group,
-- two slugs, or a slug and a spec node, with the same Mermaid node name,
-  or
-- a case refused under [Child specs](#child-specs).
+[Check the graph](#check-the-graph) lists every shape the skill refuses.
 
 ## Child specs
 
@@ -257,9 +244,30 @@ of a spec to land:
   child of a leaf in the same spec. A leaf may have several, kept in
   file order.
 
-Refuse the spec, as [Check the graph](#check-the-graph) says, when it
-has:
+A spec's last tasks are its issues that no other issue of the spec
+depends on. A spec link is a blocked-by link from each last task of a
+named spec to an issue whose `needs-spec` marker names that spec. Spec
+links are not in the graph JSON: the create and re-sync steps make them
+from the issue markers.
 
+## Check the graph
+
+Before writing anything, check the spec. On a failure, post one comment
+on the PR that names each problem with its file and line, post no graph
+and stop. This is the one list of refusals. Refuse the spec when it has:
+
+- no `## Tasks` section, or one with no checkbox item,
+- a leaf with no acceptance line,
+- a group with a plain bullet,
+- a checkbox item with no backtick slug,
+- a duplicate slug,
+- a box other than ` `, `x` or `X`,
+- a `Depends on:` bullet, other than a `Depends on spec:` bullet,
+- `(**PARALLEL**)` on a leaf,
+- `(**MANUAL**)` or `(**CI-SPEED**)` on a group,
+- two slugs, or a slug and a spec node, with the same Mermaid node name,
+- a dependency loop: walk the dependencies from each task, and a task
+  you reach again on the same path is a loop; name the tasks on it,
 - a `Writes spec:` path outside `specs/todo/`, or one whose path or name
   another leaf already uses, or whose name a spec under `specs/` already
   uses at a path other than the bullet's own path and its place under
@@ -274,152 +282,12 @@ has:
   `Depends on spec:` bullets, and a spec you reach again is a loop, or
 - a `PRs: one` line in a spec that has a `Writes spec:` leaf.
 
-A spec's last tasks are its issues that no other issue of the spec
-depends on. A spec link is a blocked-by link from each last task of a
-named spec to an issue whose `needs-spec` marker names that spec. Spec
-links are not in the graph JSON: the create and re-sync steps make them
-from the issue markers.
-
-## Project a merged spec
-
-A spec that merged before it had a graph gets one through a projection PR
-into `BASE`. The PR adds `projected: true` to the spec's front matter,
-and makes the front matter when the file has none. The design lens
-judges an old spec's task text as it judges a new one's, so the PR may
-also revise the tasks to fix what that lens finds, such as a missing
-door, an acceptance line no one can check, an order given only in prose
-or a task too big for one PR, and it may tick boxes as the
-shortcut below says. It changes nothing else in the spec.
-
-```markdown
----
-projected: true
----
-```
-
-The graph comment, the `spec/graph` status and the design lens then apply
-as on any spec PR, and the PR merges like one. The create step then runs
-as usual. Every graph, create and re-sync of a spec with `projected: true`
-first repeats the old PR read below, so a task an old PR landed never
-looks new.
-
-The old PR read lists every PR into `BASE` once, paged, live at the time
-of the graph, create or re-sync step that runs it:
-
-```sh
-gh api --paginate "repos/REPO/pulls?base=BASE&state=all&per_page=100" \
-  --jq '.[] | [.number, .head.ref, .state, .merged_at // ""] | @tsv'
-```
-
-For a spec with `repo`, the read lists the destination's PRs instead:
-use the destination in place of `REPO`, and its default branch in place
-of `BASE`, read with `gh api repos/OWNER/NAME --jq .default_branch`.
-
-Keep the PRs whose head is `avoozl/SPEC/ID` or `avoozl/SPEC/ID-N`, with
-`N` digits. A head matches the longest slug it can, so
-`avoozl/SPEC/union-2` belongs to a leaf `union-2` when one exists and to
-`union` otherwise. A head that matches no leaf changes nothing. Then sort
-each leaf:
-
-- **Skipped**: its box is ticked, it sits under a ticked group, or one of
-  its PRs merged. It makes no issue. The graph JSON's `"skipped"` list
-  names it with its `"reason"`, `ticked` or `merged`, and for `merged`
-  its `"pr"`, with keys in the order `id`, `reason`, `pr`.
-- **Held**: none of its PRs merged, but one is open. Its issue is made as
-  usual, with `"old_pr": N` in its JSON entry, and its body names the PR,
-  as step 4 of [Create the issues](#create-the-issues-after-the-merge)
-  says. Work-loop sessions don't claim it while that PR is open.
-- Any other leaf makes an ordinary issue, and so does a leaf whose old
-  PRs all closed unmerged.
-
-A leaf with several merged old PRs names the highest number in `"pr"`. One
-with several open old PRs names the highest in `"old_pr"`. A projected
-graph always has `"skipped"`, `[]` when nothing is skipped. Other graphs
-have no `"skipped"`.
-
-A skipped leaf leaves every `depends_on`. Each leaf that named it names
-what the skipped leaf depended on instead, until no skipped ID is left,
-once each, in file order. A projected graph's JSON looks like this:
-
-```json
-{
-  "spec": "nupp-unions",
-  "path": "specs/todo/nupp-unions.md",
-  "format": "list",
-  "prs": "one",
-  "blobs": {
-    "specs/todo/nupp-unions.md": "3f1c0de0a1b2c3d4e5f60718293a4b5c6d7e8f90"
-  },
-  "skipped": [
-    {
-      "id": "union-design",
-      "reason": "merged",
-      "pr": 812
-    },
-    {
-      "id": "union-fixtures",
-      "reason": "ticked"
-    }
-  ],
-  "issues": [
-    {
-      "id": "union-generator",
-      "title": "Generate the union type",
-      "depends_on": [],
-      "door": "two-way",
-      "old_pr": 815,
-      "group": "union-build",
-      "acceptance": [
-        "The generated decoder keeps an unknown variant's name and value."
-      ],
-      "labels": [
-        "task"
-      ]
-    },
-    {
-      "id": "union-accept",
-      "title": "Test the decoder against both fixtures",
-      "depends_on": [
-        "union-generator"
-      ],
-      "door": "two-way",
-      "acceptance": [
-        "The compatibility test passes for both variants."
-      ],
-      "labels": [
-        "task"
-      ]
-    }
-  ]
-}
-```
-
-An old PR may land between the graph and the merge. The create step then
-skips its task too, as if its reason were `merged`, rewrites the
-`depends_on` around it and names it in its closing comment. Any other
-difference stops the create step, as it always does.
-
-Shortcut: an old PR that landed several tasks from the first task's
-branch skips only that first task. Tick the other boxes in the projection
-PR.
-
-## Check the graph
-
-Before writing anything, check these. On a failure, post one comment on
-the PR that names each problem with its file and line, post no graph and
-stop.
-
-- The dependencies have no loop. Walk them from each task: a task you
-  reach again on the same path is a loop. Name the tasks on it.
-- Every issue has at least one acceptance line.
-- The refusals in [Read a list form spec](#read-a-list-form-spec).
-
 ## Post the graph on the spec PR
 
 1. Read the spec file at the PR head and its blob SHA. In a checkout of
    the head, use `git hash-object PATH`. For a spec with
    `projected: true`, run the old PR read from
-   [Project a merged spec](#project-a-merged-spec) too.
+   [projection.md](projection.md) too.
 2. Build one JSON object with every issue in file order. `depends_on`
    lists issue IDs.
 3. Draw the Mermaid diagram from the JSON, never from the spec: one node
@@ -546,13 +414,13 @@ manual entry has `"manual": true` and the `needs-human` label:
 }
 ```
 
-Under the diagram, list every one-way door, one line each: what it is,
-why it is one-way, and the issue ID that adds it. Write `No one-way
-doors.` when there are none. For a projected spec, also list under the
-diagram each skipped task with its reason and PR, and each held task with
-its old PR, one line each. On a re-sync, add a `Changes` list under the
-diagram that names each issue to create, edit or close, with its number,
-and each closed issue whose task changed.
+Under the diagram, list every one-way door, one line each: what it is, why it is
+one-way, and the issue ID that adds it. Write `No one-way doors.` when there are
+none. For a projected spec, also list under the diagram each skipped task with
+its reason and PR, and each task that waits on an old PR with that PR, one line
+each. On a re-sync, add a `Changes` list under the diagram that names each issue
+to create, edit or close, with its number, and each closed issue whose task
+changed.
 
 ## Create the issues after the merge
 
@@ -566,7 +434,7 @@ Run this once the spec PR has merged into `BASE`.
    blob SHA too. On any difference, create nothing: post a comment on the
    merged PR with the diff and stop. A person decides whether to approve
    a new spec PR. The one exception is an old PR that merged after the
-   graph, as [Project a merged spec](#project-a-merged-spec) says.
+   graph, as [projection.md](projection.md) says.
 3. Find the spec's [parent issue](#parent-issue). When it exists, read
    every one of its sub-issues, open or closed, with the paged
    `sub_issues` call. An issue belongs to a task when its body has the
@@ -590,61 +458,21 @@ gh api repos/REPO/issues/102 --jq .id
 ```
 
    The first command prints the issue's URL, which ends in its number.
-   The second reads its REST `id` for step 5. Don't create issues with
-   `gh api ... -F body=@FILE`: some harness safety policies refuse that
-   shape.
+   The second reads its REST `id` for step 5. Post as
+   [rules.md](../rules.md#post-with-gh-subcommands) says.
 
    Write the body from the JSON alone, so the issue says what reviewers
-   approved. `order:` is the issue's place in the JSON, from 1.
+   approved. This template holds every line and marker an issue can
+   have, in order. Leave out each one whose note says it doesn't apply:
 
 ```markdown
-Spec: `specs/todo/skills/release-notes.md`, task `page-route`.
+Spec: `specs/todo/rewrite/unions.md`, task `union-generator`.
 
-Depends on: #101
-Door: one-way: Readers link to `/releases`.
-
-## Acceptance
-
-- [ ] `/releases` lists each entry, newest first.
-
-<!-- spec:specs/todo/skills/release-notes.md task:page-route -->
-<!-- order:2 -->
-<!-- spec-pr:one -->
-```
-
-   Write `Depends on: none` for an issue with no dependency. Write
-   `Door: two-way` for a two-way issue. A held issue, whose entry has
-   `"old_pr": N`, adds the line `Old PR: #N works this task.` under the
-   `Door:` line and the marker `<!-- old-pr: N -->` after the `order:`
-   marker. An entry with `"group": "SLUG"` adds the marker
-   `<!-- group:SLUG -->` after the `order:` marker and any `old-pr`
-   marker. An entry with `"writes_spec"` adds the line
-   ``Writes spec: `PATH` `` and an entry with `"depends_on_specs"` adds
-   one ``Depends on spec: `NAME` `` line per name, in that order, under
-   the `Depends on:` line and before the `Door:` line. Each adds its
-   marker, `<!-- writes-spec: PATH -->` or `<!-- needs-spec: NAME -->`,
-   after the `order:`, `old-pr` and `group` markers:
-
-```markdown
 Depends on: #101
 Writes spec: `specs/todo/rewrite/segment.md`
 Depends on spec: `segment`
-Door: two-way
-
-<!-- order:3 -->
-<!-- writes-spec: specs/todo/rewrite/segment.md -->
-<!-- needs-spec: segment -->
-```
-
-   In a graph with `"repo": "OWNER/NAME"`, every issue except one whose
-   entry has `"writes_spec"` adds the line ``Repo: `OWNER/NAME` `` after
-   the `Door:` line and any `Old PR:` line, and the marker
-   `<!-- repo: OWNER/NAME -->` after the `order:`, `old-pr`, `group`,
-   `writes-spec` and `needs-spec` markers:
-
-```markdown
-Depends on: #101
-Door: two-way
+Door: one-way: Other packages import the generated union type.
+Old PR: #815 works this task.
 Repo: `example/widget-sdk`
 
 ## Acceptance
@@ -653,13 +481,31 @@ Repo: `example/widget-sdk`
 
 <!-- spec:specs/todo/rewrite/unions.md task:union-generator -->
 <!-- order:2 -->
+<!-- old-pr: 815 -->
 <!-- group:union-build -->
+<!-- writes-spec: specs/todo/rewrite/segment.md -->
+<!-- needs-spec: segment -->
 <!-- repo: example/widget-sdk -->
 <!-- spec-pr:one -->
 ```
 
-   In a spec whose `"prs"` is `one`, every body ends its markers
-   with `<!-- spec-pr:one -->`.
+   - `Depends on:` lists the issues of the entry's `depends_on`, or says
+     `Depends on: none`.
+   - `Writes spec:` and its `writes-spec` marker appear only for an entry
+     with `"writes_spec"`.
+   - One `Depends on spec:` line and one `needs-spec` marker appear per
+     name in `"depends_on_specs"`, in order.
+   - `Door:` is `Door: two-way` for a two-way entry, and
+     `Door: one-way: <door_reason>` for a one-way one.
+   - `Old PR:` and the `old-pr` marker appear only for an entry with
+     `"old_pr": N`.
+   - `Repo:` and the `repo` marker appear in a graph with
+     `"repo": "OWNER/NAME"`, on every issue except one whose entry has
+     `"writes_spec"`.
+   - One acceptance box appears per acceptance line.
+   - `order:` is the issue's place in the JSON, from 1.
+   - The `group` marker appears only for an entry with `"group"`.
+   - `spec-pr:one` ends the markers when the graph's `"prs"` is `one`.
 
 5. Add one blocked-by link per dependency, once both issues exist.
    `issue_id` is the blocker's REST `id` from step 4, not its number.
@@ -697,7 +543,7 @@ create content.
 A revision goes through a new spec PR with its own graph comment, whose
 `Changes` list compares the new graph with the live issues. After the
 merge, run steps 1 to 3 above, then take `LABEL` from the spec's existing
-issues when they all carry one loop label. Use the runner's `LABEL` only
+issues when they all carry one loop label. Use the session's `LABEL` only
 for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above,

@@ -44,9 +44,10 @@ graph, and still check every other rule.
 - A graph whose `depends_on` lists don't follow the nesting, as the
   skill's list form rules say, or that keeps a skipped leaf in a
   `depends_on`.
-- A projected spec, with `projected: true`: run the skill's old PR read
-  and compare the graph's `skipped` list, each issue's `old_pr` and the
-  skipped and held lines under the diagram with the live PRs. Name each
+- A projected spec, with `projected: true`: run the
+  [old PR read](../../spec-to-issues/projection.md) and compare the
+  graph's `skipped` list, each issue's `old_pr` and the skipped and old
+  PR lines under the diagram with the live PRs. Name each
   task whose PR merged or opened but isn't listed, and each listed one
   the PRs don't match.
 - On a revision: a task that is closed on GitHub and whose text changed
