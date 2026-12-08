@@ -18,7 +18,8 @@ gh repo view mtdowling/avoozl --json visibility,nameWithOwner
 ```
 
 Inputs: `REPO`, `LABEL` (the work loop's label, such as `task`)
-and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
+and the ask. Follow [rules.md](../rules.md), and its
+[Doors](../rules.md#doors) section.
 
 ## Steps
 
@@ -72,7 +73,7 @@ Door: two-way
 
    Start with one to three sentences on the problem. Write
    `Depends on: #N, #M` when the work needs other open issues first, or
-   `Depends on: none`. Each acceptance line is one check a lens can run
+   `Depends on: none`. Each acceptance line is one check the review can run
    against the PR. The marker is the one spec-to-issues writes, with
    `spec:none` for an issue that no spec holds. Add a Mermaid diagram
    only when the ask has an order or flow of three or more steps that

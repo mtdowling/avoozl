@@ -1,7 +1,7 @@
 ---
 name: repo-setup
 description: Set a GitHub repository up for minimal Avoozl - labels, the
-  Minimal workflow, the merge queue lens gate, the AGENTS.md settings
+  Minimal workflow, the merge queue review gate, the AGENTS.md settings
   section and the default branch's ruleset. Prints a plan first, stops for
   a person's yes before each one-way write, and plans nothing on a second
   run.
@@ -32,7 +32,7 @@ values of these names in every command:
 The folder holds the two workflow files the skill copies:
 [minimal.yml](minimal.yml), the same file as this repository's
 `.github/workflows/minimal.yml`, and [lens-gate.yml](lens-gate.yml).
-Follow [doors.md](../doors.md): every ruleset and workflow write is a
+Follow [Doors](../rules.md#doors): every ruleset and workflow write is a
 one-way door.
 
 ## Rare paths
@@ -62,8 +62,10 @@ A rule of type `merge_queue` makes `REPO` a queue repository. Its
 
 1. **Labels.** Read them with
    `gh label list --repo REPO --limit 500 --json name`. Plan a two-way
-   write for each of `LABEL`, `hold`, `needs-human`, `stale` and
-   `one-way-door` that is missing.
+   write for each of `LABEL` and `hold` that is missing. When the
+   retired labels `needs-human`, `stale` or `one-way-door` exist, plan a
+   one-way write that saves the issues and PRs carrying them outside Git,
+   adds `hold` to each one with `needs-human`, then deletes the three.
 
 2. **Board.** When `BOARD` is not `off`, plan it as
    [board.md](board.md#plan-the-board) says.
@@ -100,10 +102,9 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    `ready_for_review`, or each checkpoint push of a one-PR spec pays a CI
    run.
 
-4. **Old PRs.** Minimal posts statuses only on a new head, so a PR
-   opened before the setup PR landed has no `lens/*` status until its
-   next push. When step 5 adds the four contexts, plan a two-way write
-   for each open PR into `DEFAULT` whose head lacks any of them.
+4. **Old PRs.** Nothing posts `review` on a PR until a session reviews
+   it. When step 5 adds the `review` context, plan a review run for each
+   open PR into `DEFAULT` whose head lacks a `review` status.
 
 5. **Ruleset.** Find the active branch ruleset whose `conditions`
    include `DEFAULT` or `~DEFAULT_BRANCH`:
@@ -120,11 +121,13 @@ gh api repos/REPO/rulesets/ID
      only the queue's method in lowercase on a queue repository,
    - `non_fast_forward` and `deletion`,
    - `required_status_checks` with every context in `CHECKS` plus
-     `lens/design`, `lens/code`, `lens/doors` and `spec/graph`. On a queue
-     repository, plan the four contexts as their own write, after the
-     [queue tests](queue.md#queue-tests).
+     `review`. On a queue repository, plan `review` as its own write,
+     after the [queue tests](queue.md#queue-tests).
 
-   Extra rules and extra contexts stay: the skill only adds.
+   Extra rules and extra contexts stay, with one exception: plan the
+   removal of the retired contexts `lens/design`, `lens/code`,
+   `lens/doors` and `spec/graph`, which nothing posts any more, in the
+   same write that adds `review`.
 
    Narrowing `allowed_merge_methods` and adding contexts change the rules
    for PRs already open. List the open PRs into `DEFAULT`:
@@ -144,7 +147,17 @@ a person for a yes that names the write, unless `APPROVED` is yes. Skip
 every write the plan didn't list.
 
 1. **Labels.** Create each missing one:
-   `gh label create NAME --repo REPO --color 0E8A16`.
+   `gh label create NAME --repo REPO --color 0E8A16`. For the retired
+   labels, save the list first, then move and delete:
+
+```sh
+gh issue list --repo REPO --state all --label needs-human --limit 1000 --json number,title,state,url > /tmp/repo-setup-REPO-labels.json
+gh issue edit N --repo REPO --add-label hold
+gh label delete needs-human --repo REPO --yes
+```
+
+   Use `gh pr list` the same way for PRs, and the same save and delete
+   for `stale` and `one-way-door`.
 2. **Board.** Make or fix the board, as
    [board.md](board.md#apply-the-board) says.
 3. **Setup PR.** Make one branch from `DEFAULT`, such as
@@ -155,18 +168,15 @@ every write the plan didn't list.
    named, and adds the settings section to `AGENTS.md`. When step 2 made
    or found a board, the setup PR writes `BOARD: OWNER/NUMBER`, in place
    of a `BOARD: new` line when there is one. Open one PR into `DEFAULT`
-   and land it by the work loop's PR rules: CI and the lenses pass, then
+   and land it by the work loop's PR rules: CI and the review pass, then
    it merges with the ruleset's method.
-4. **Old PRs.** Run this step right before the write that adds the four
-   contexts. For each open PR into `DEFAULT`, read its changed files and
-   its head's combined status as the `defaults` job in `minimal.yml`
-   does. Post each status that job would post and that the head lacks,
-   with the same state and description, with `HEAD` the PR's
-   `headRefOid`. Never replace a status a lens already posted.
+4. **Old PRs.** Run this step right before the write that adds
+   `review`. For each open PR into `DEFAULT` whose head lacks a `review`
+   status, run the [lens-review](../lens-review/SKILL.md) skill on it in
+   a fresh context.
 
 ```sh
 gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]'
-gh api repos/REPO/statuses/HEAD -f state=success -f context=lens/design -f description='Not needed: no spec files'
 ```
 
 5. **Ruleset.** Apply a write marked `waits for open PRs` only once
@@ -189,8 +199,8 @@ gh api -X POST repos/REPO/rulesets --input ruleset.json
    any difference, `PUT` the saved JSON back and stop with a comment that
    names the difference.
 
-   On a queue repository, this write leaves out the four lens contexts.
-   Add them in a second ruleset write, the same way, only after both
+   On a queue repository, this write leaves out `review`. Add it in a
+   second ruleset write, the same way, only after both
    [queue tests](queue.md#queue-tests) pass and step 4 has run.
 
 ## The settings section
@@ -204,7 +214,7 @@ push it.
 - `STALE_HOURS`: 6
 - `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
-- `SMALL_PR_LINES`: 100
+- `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
 - `BOARD`: off
 

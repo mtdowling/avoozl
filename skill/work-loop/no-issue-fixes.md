@@ -35,12 +35,12 @@ gh pr create --repo REPO --base BASE --head fix/SLUG --draft \
   work: resume it, as [Resume](SKILL.md#resume) says, before you pick an
   issue. You hold the claims of at most one PR in all.
 - **Stale and takeover.** A fix PR is stale by the same freshness rule as
-  a task's PR, as [Stale claims](SKILL.md#stale-claims) says, and only
-  the PR gets the `stale` label. A session with no work of its own takes
+  a task's PR, as [Stale claims](SKILL.md#stale-claims) says. A session
+  with no work of its own takes
   it over before it picks a new issue, as
   [Take over a stale claim](SKILL.md#take-over-a-stale-claim) says, with
-  the PR in place of the issues: edit `claimed-by`, remove `stale` from
-  the PR, post the `Taken over by` comment on the PR and push to
+  the PR in place of the issues: edit `claimed-by`, post the
+  `Taken over by` comment on the PR and push to
   `fix/<slug>` as a fast-forward. Log `takeover`.
 - **Merged.** There is no issue to close. Remove your worktree and pick
   again. Log `merge`.
