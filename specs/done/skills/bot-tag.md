@@ -63,7 +63,7 @@ other wrapping.
 
 ## Tasks
 
-- [ ] `bot-tag` Tag every post the skills write (R1, R2, R3, R4, R5)
+- [x] `bot-tag` Tag every post the skills write (R1, R2, R3, R4, R5)
   - Door: one-way: `BOT_TAG` is a new settings key that repositories write into their `AGENTS.md`.
   - `skill/rules.md`'s settings table has a `BOT_TAG` row with default `(from bot)` and the value `off`.
   - `skill/rules.md` has one rule that every comment, issue body, PR body, review body and stop comment starts with the `BOT_TAG` value as its own plain first line, with one example.
