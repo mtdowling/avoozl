@@ -202,18 +202,22 @@ on both `page-route` and `page-feed`.
   it with a smaller indent. An item is a group when checkbox items sit
   under it, and a leaf otherwise.
 - Each leaf makes one issue. Its slug is the ID, and its issue title is
-  `[slug] Title`. Groups make no issue.
+  `[slug] Title`. The JSON `title` is the title alone, with no `[slug]`.
+  Groups make no issue.
 - A leaf's plain bullets, at any depth under it, are its acceptance, one
   line each in file order. Copy each as written, backticks included,
   without the `- `. Join a line that continues a bullet with single
-  spaces.
+  spaces. A continuation line is a line that is not a bullet or a
+  checkbox item and is indented deeper than the `- ` of the bullet above
+  it.
 - A `- Door: one-way: <why>` bullet marks the leaf one-way. It is not an
   acceptance line.
 - The tags `(**PARALLEL**)`, `(**MANUAL**)` and `(**CI-SPEED**)` sit at
   the end of a title, in any order, each at most once. Leave them out of
   the title text. `CI-SPEED` changes nothing.
 - Headings, prose and fenced blocks inside `## Tasks` but outside an item
-  change nothing.
+  change nothing. A heading line, at any indent, is never item text and
+  ends the bullet above it.
 - A box is ` ` (open), or `x` or `X` (ticked). The skill reads boxes only
   to project a spec that merged before it had a graph, as
   [Project a merged spec](#project-a-merged-spec) says.
@@ -294,7 +298,13 @@ each leaf:
   usual, with `"old_pr": N` in its JSON entry, and its body names the PR,
   as step 4 of [Create the issues](#create-the-issues-after-the-merge)
   says. Work-loop sessions don't claim it while that PR is open.
-- Any other leaf makes an ordinary issue.
+- Any other leaf makes an ordinary issue, and so does a leaf whose old
+  PRs all closed unmerged.
+
+A leaf with several merged old PRs names the highest number in `"pr"`. One
+with several open old PRs names the highest in `"old_pr"`. A projected
+graph always has `"skipped"`, `[]` when nothing is skipped. Other graphs
+have no `"skipped"`.
 
 A skipped leaf leaves every `depends_on`. Each leaf that named it names
 what the skipped leaf depended on instead, until no skipped ID is left,
@@ -480,6 +490,12 @@ graph TD
 }
 ```
 ````
+
+Keys come in this order, and a key an entry doesn't have is left out:
+`id`, `title`, `depends_on`, `tasks`, `door`, `door_reason`, `manual`,
+`old_pr`, `group`, `notes`, `acceptance`, `labels`. At the top: `spec`,
+`path`, `format`, `prs`, `blobs`, `skipped`, `issues`. Labels come in this
+order: `LABEL`, `spec:SPEC`, `one-way-door`, `needs-human`.
 
 `format` is `design`, `kiro` or `list`. A chunk's entry also has
 `"tasks"`, the list of its task IDs. Every entry has `"door"`, `one-way`
