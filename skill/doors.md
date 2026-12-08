@@ -28,6 +28,11 @@ reads it.
 
 Deleting a public surface is a one-way door too. Someone may call it.
 
+Delete a workflow in two steps: disable it first with
+`gh workflow disable NAME --repo REPO`, then delete its file. Old
+branches still carry the file, so the workflow keeps running on their PR
+events and posting statuses until it is disabled.
+
 ## Keep the public surface small
 
 Lean toward fewer public APIs. Keep a thing internal unless a task truly
