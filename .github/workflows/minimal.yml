@@ -1,18 +1,19 @@
-# Gives each new head of a PR into main a status for every context
-# the ruleset requires that this PR doesn't need, so one ruleset fits spec
-# PRs and code PRs. Lenses and the spec-to-issues skill post the statuses
-# a PR does need. Also closes each task issue that a merged PR's
-# `<!-- task-issue: N -->` body marker names.
+# Gives each new head of a PR into the default branch, read from the
+# event, a status for every context the ruleset requires that this PR
+# doesn't need, so one ruleset fits spec PRs and code PRs. Lenses and the
+# spec-to-issues skill post the statuses a PR does need. Also closes each
+# task issue that a merged PR's `<!-- task-issue: N -->` body marker names.
 name: Minimal
 on:
   pull_request:
-    branches: [main]
     types: [opened, synchronize, reopened, closed]
 permissions: {}
 jobs:
   defaults:
     name: Mark the statuses this PR doesn't need
-    if: github.event.action != 'closed'
+    if: >-
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -27,12 +28,12 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          # A spec file is a design doc under design/ or a Kiro spec file.
-          # Any other changed file is code.
+          # A spec file is a .md file under design/ or specs/, or a file
+          # under .kiro/specs/. Any other changed file is code.
           spec=false code=false
           while IFS= read -r f; do
             [ -n "$f" ] || continue
-            if [[ "$f" =~ ^design/.+\.md$ || "$f" == .kiro/specs/* ]]; then
+            if [[ "$f" =~ ^(design|specs)/.+\.md$ || "$f" == .kiro/specs/* ]]; then
               spec=true
             else
               code=true
@@ -64,7 +65,9 @@ jobs:
           post lens/doors pending "Waiting for the doors lens"
   close-issue:
     name: Close the task issue
-    if: github.event.action == 'closed' && github.event.pull_request.merged
+    if: >-
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      github.event.action == 'closed' && github.event.pull_request.merged
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
