@@ -9,9 +9,9 @@ holds every piece of state, and the ruleset on
 Use a task worktree. Preserve other work and active sessions. Commit as the
 owner's normal Git identity with a short imperative message and no added
 attribution. Name the remote and branch in every push, and never force
-push. Write a proposed spec as a design doc under `design/` or a Kiro spec
-under `.kiro/specs/<name>/`, on a `spec/<name>` branch, and open its PR
-into `main`. Read `.kiro/skills/writing-documentation/SKILL.md`
+push. Write a proposed spec in list form at
+`specs/todo/<category>/<name>.md`, on a `spec/<name>` branch, and open its
+PR into `main`. Read `.kiro/skills/writing-documentation/SKILL.md`
 before writing docs, specs, prompts or skills. Follow `skill/doors.md`
 before adding or removing anything public. A PR with no task issue has a
 `## Doors` section in its body that names each one-way door it adds, or

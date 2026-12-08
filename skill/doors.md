@@ -47,22 +47,18 @@ needs it public, and never grow the public surface without saying so.
 
 ## In a spec
 
-Mark each one-way task with a `Door:` line that says what the door is and
-why it is one-way:
+Mark each one-way task with a `- Door: one-way: <why>` bullet under its
+leaf that says what the door is and why it is one-way:
 
 ```markdown
-### T3 Delete the gate workflows (R3)
-
-Depends on: T1
-Door: one-way: other repositories call `avoozl-gate.yml` at `@v0`.
-
-- `.github/workflows/avoozl-gate.yml` is gone.
+- [ ] `gate-delete` Delete the gate workflows (R3)
+  - Door: one-way: other repositories call `avoozl-gate.yml` at `@v0`.
+  - `.github/workflows/avoozl-gate.yml` is gone.
 ```
 
-In a Kiro spec, write the same line as a detail bullet under the
-top-level task: `- Door: one-way: ...`. A task with no `Door:` line is
-two-way. When a task without the line adds or removes a public surface,
-the spec is wrong: the design lens fails it.
+A task with no `Door:` bullet is two-way. When a task without the bullet
+adds or removes a public surface, the spec is wrong: the design lens fails
+it.
 
 The spec-to-issues skill copies each task's door into the graph JSON as
 `"door": "one-way"` or `"door": "two-way"`, with `"door_reason"` for a
@@ -75,7 +71,7 @@ issue gets the `one-way-door` label and a `Door:` line in its body.
 The design lens checks that:
 
 - Every task that adds, changes or removes a public surface has a
-  `Door: one-way` line, and no two-way task does.
+  `Door: one-way` bullet, and no two-way task does.
 - For each one-way door, the spec answers "could this stay internal, or
   be smaller?" Flag a door with no stated consumer, one that duplicates an
   existing surface, and options nobody asked for.
