@@ -35,6 +35,15 @@ The folder holds the two workflow files the skill copies:
 Follow [doors.md](../doors.md): every ruleset and workflow write is a
 one-way door.
 
+## Rare paths
+
+Read a reference file beside this one when its trigger holds:
+
+- [board.md](board.md): the settings section's `BOARD` is not `off`. It
+  plans and applies the board between the labels and the setup PR.
+- [queue.md](queue.md): the default branch's rules have a `merge_queue`
+  rule. It holds the queue tests and the trigger guard.
+
 ## Plan
 
 Read the live state and print each write the apply steps would make, one
@@ -75,7 +84,7 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    Plan a two-way write when it is missing, has no `## Avoozl settings`
    section, or the section lacks a key of the
    [section below](#the-settings-section). Keep the values a section
-   already has, except `BOARD: new`, which the board step below
+   already has, except `BOARD: new`, which [board.md](board.md)
    replaces.
 
    When the section's `SPEC_PR` is `auto`, or any spec carries a
@@ -101,7 +110,7 @@ gh api repos/REPO/rulesets/ID
    - `required_status_checks` with every context in `CHECKS` plus
      `lens/design`, `lens/code`, `lens/doors` and `spec/graph`. On a queue
      repository, plan the four contexts as their own write, after the
-     [queue tests](#queue-tests).
+     [queue tests](queue.md#queue-tests).
 
    Extra rules and extra contexts stay: the skill only adds.
 
@@ -122,32 +131,6 @@ gh pr list --repo REPO --base DEFAULT --state open --limit 500 --json number,hea
    next push. When the plan adds the four contexts, plan a two-way write
    for each open PR into `DEFAULT` whose head lacks any of them.
 
-6. **Board.** Read `BOARD` from the settings section. With `off` or no
-   key, plan nothing. With `new`, first look for a board titled with
-   `REPO`'s name that is already linked to `REPO`, which an earlier run
-   made before its setup PR merged:
-
-```sh
-gh api graphql -f query='{ repository(owner: "OWNER", name: "NAME") { projectsV2(first: 100) { nodes { number title } } } }'
-```
-
-   When one exists, plan the `AGENTS.md` write that replaces
-   `BOARD: new` with its `OWNER/NUMBER`, and read it as below. Otherwise
-   plan a two-way write that creates the [board](#the-board), the same
-   `AGENTS.md` write with the new number, and one `web page:` line for
-   each [web step](#web-steps). With `OWNER/NUMBER`, read the board once:
-
-```sh
-gh api graphql -f query='{ organization(login: "OWNER") { projectV2(number: NUMBER) { repositories(first: 100) { nodes { nameWithOwner } } field(name: "Status") { ... on ProjectV2SingleSelectField { options { name } } } workflows(first: 20) { nodes { name enabled } } } } }'
-```
-
-   For a board a user owns, write `user(login:` for
-   `organization(login:`. Plan a two-way write when `REPO` isn't linked
-   or a [lane](#the-board) is missing, and a `web page:` line for each
-   web step whose workflow is missing or off. The API reads no
-   workflow's target lane and no view's grouping, so a second run plans
-   those only for a new board.
-
 ## Apply
 
 Apply the plan in this order. Before each one-way write, stop and ask a
@@ -156,23 +139,21 @@ every write the plan didn't list.
 
 1. **Labels.** Create each missing one:
    `gh label create NAME --repo REPO --color 0E8A16`.
-2. **Board.** Make or fix the board, as [The board](#the-board) says,
-   before the setup PR, so the PR writes `BOARD: OWNER/NUMBER`.
-3. **Setup PR.** Make one branch from `DEFAULT`, such as
+2. **Setup PR.** Make one branch from `DEFAULT`, such as
    `repo-setup/minimal`, that copies `minimal.yml` to
    `.github/workflows/minimal.yml`, on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml`, and adds the
-   settings section to `AGENTS.md`. When the board step made or found a
+   settings section to `AGENTS.md`. When [board.md](board.md) made or found a
    board, the setup PR writes `BOARD: OWNER/NUMBER`, in place of a
    `BOARD: new` line when there is one. Open one PR into `DEFAULT` and land it
    by the work loop's PR rules: CI and the lenses pass, then it merges
    with the ruleset's method.
 
    On a queue repository, the setup PR also adds the
-   [trigger guard](#the-trigger-guard) to a CI job that the ruleset
+   [trigger guard](queue.md#the-trigger-guard) to a CI job that the ruleset
    requires on every PR. When no such job exists, add a plan line that
    says a person must add the guard.
-4. **Old PRs.** Run this step right before the write that adds the four
+3. **Old PRs.** Run this step right before the write that adds the four
    contexts. For each open PR into `DEFAULT`, read its changed files and
    its head's combined status as the `defaults` job in `minimal.yml`
    does. Post each status that job would post and that the head lacks,
@@ -184,7 +165,7 @@ gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]
 gh api repos/REPO/statuses/HEAD -f state=success -f context=lens/design -f description='Not needed: no spec files'
 ```
 
-5. **Ruleset.** Save the current ruleset JSON outside Git as the undo,
+4. **Ruleset.** Save the current ruleset JSON outside Git as the undo,
    such as `/tmp/repo-setup-REPO-ruleset.json`, with
    `gh api repos/REPO/rulesets/ID`. Write the new rules and keep every
    existing rule and context. Keep each existing check's
@@ -207,122 +188,6 @@ or closed, or the caller says to go on. On a queue repository, the
 ruleset write leaves out the four lens contexts. Add them in a second
 ruleset write, the same way, only after both queue tests pass and the
 old PRs step has run.
-
-## Queue tests
-
-Run both while the ruleset doesn't require the four contexts yet. Read
-the check runs on a group commit with
-`gh api repos/REPO/commits/SHA/check-runs --jq '.check_runs[] | [.name, .conclusion] | @tsv'`.
-
-1. A queued PR with all four statuses `success` gets four passing check
-   runs, `lens/design`, `lens/code`, `lens/doors` and `spec/graph`, on
-   its group commit. The setup PR is this test's PR when it lands
-   through the queue.
-2. A queued PR with one lens status `pending` gets a failing check run of
-   that name on its group commit as soon as the job runs. The job waits
-   for a runner like any other, so time the test from the job's start,
-   not from the queue entry. Use a test PR that changes no file a reader
-   sees, post `pending` for one lens on its head, queue it, read the
-   runs, then remove it from the queue and close it.
-
-When either test fails, add no context and stop with a comment that
-names the failing run. Undo, after the contexts are in, is to drop them
-from the ruleset.
-
-## The trigger guard
-
-Each lens gate job is named for a required context. On any trigger but
-`merge_group`, a later edit could post check runs by those names on PR
-heads, and a check run by that name could stand in for, or block, the
-lens status. This Bash step fails when `lens-gate.yml` names any other
-trigger:
-
-```sh
-f=.github/workflows/lens-gate.yml
-triggers=$(awk '/^on:/ { on = 1; sub(/^on:[ \t]*/, ""); sub(/[ \t]*#.*/, ""); if ($0 != "") print $0 ":"; next }
-  on && /^[^ #]/ { on = 0 }
-  on && /^  [^ #]/ { print $1 }' "$f")
-if [ "$triggers" != "merge_group:" ]; then
-  echo "$f: lens-gate.yml may run on merge_group only, not: $triggers"
-  exit 1
-fi
-```
-
-## The board
-
-The board is a GitHub project that shows each task issue and PR in a
-Status lane, with one swimlane per spec's parent issue. GitHub's
-built-in project workflows move most cards with no session running.
-The work loop moves the rest, as its [Board](../work-loop/SKILL.md#board)
-section says.
-
-| Lane | Moved by |
-|---|---|
-| Todo | the `Item added to project` and `Item reopened` workflows |
-| In progress | the `Pull request linked to issue` workflow, when the claim's draft PR says `Closes #N`; the work loop for a claim with no `Closes` line |
-| In review | the work loop, when it marks the PR ready |
-| Done | the `Item closed` and `Pull request merged` workflows |
-
-The board has no Ready lane: no GitHub event fires when an issue's last
-blocker closes, so nothing could move a card into it.
-
-Create it with `OWNER` the owner of `REPO` and `NAME` its name. Make it
-public only when `REPO` is public:
-
-```sh
-gh project create --owner OWNER --title NAME --format json --jq .number
-gh project edit NUMBER --owner OWNER --visibility PUBLIC
-gh project link NUMBER --owner OWNER --repo REPO
-gh project field-list NUMBER --owner OWNER --format json --jq '.fields[] | select(.name == "Status")'
-```
-
-A new board's Status field has the options `Todo`, `In Progress` and
-`Done`. Set the four lanes, and keep the IDs of the three, since the
-built-in workflows point at them:
-
-```sh
-gh api graphql -f query='mutation { updateProjectV2Field(input: { fieldId: "FIELD", singleSelectOptions: [
-  { id: "TODO_ID", name: "Todo", color: GRAY, description: "" },
-  { id: "PROGRESS_ID", name: "In progress", color: YELLOW, description: "" },
-  { name: "In review", color: BLUE, description: "" },
-  { id: "DONE_ID", name: "Done", color: GREEN, description: "" } ] }) { clientMutationId } }'
-```
-
-Add the open issues with `LABEL` and their open PRs once, one call a
-second. The `Item added to project` workflow puts each in Todo, and the
-`Pull request linked to issue` workflow moves an issue with an open PR
-to In progress:
-
-```sh
-gh project item-add NUMBER --owner OWNER --url https://github.com/REPO/issues/N
-```
-
-Undo is `gh project delete NUMBER --owner OWNER`.
-
-### Web steps
-
-No API turns on a built-in workflow or sets a view's grouping. A person,
-or a session driving a signed-in browser, makes these at
-`https://github.com/orgs/OWNER/projects/NUMBER/workflows` and on the
-board's views:
-
-- `Auto-add to project`: `REPO`, filter `is:issue is:open label:LABEL`.
-- A duplicate of it named `Auto-add pull requests`, filter
-  `is:pr is:open`.
-- `Pull request linked to issue`: set In progress.
-- `Item reopened`: set Todo, and turn it on.
-- `Auto-archive items`: filter
-  `is:issue,pr is:closed,merged updated:<@today-1w`, and turn it on.
-- `Auto-close issue`: turn it off, so a card dragged to Done never
-  closes its issue.
-- Keep GitHub's defaults for `Item added to project` (Todo),
-  `Item closed` and `Pull request merged` (Done) and
-  `Auto-add sub-issues to project`.
-- A board view with Column by: Status and Swimlanes: Parent issue, and a
-  table view with Group by: Parent issue. Keep each with
-  `Save changes to new view` in the view tab's menu, then delete the
-  first view: `Save view` dropped the Parent issue grouping on a view
-  the API made.
 
 ## The settings section
 

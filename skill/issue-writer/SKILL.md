@@ -29,7 +29,7 @@ and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
    is ordinary repository content: a fix to it is a loose issue. When
    the fix meets the [no-issue bar](../rules.md#no-issue-fixes), open a
    no-issue fix PR, as rules.md and the work-loop skill's
-   [No-issue fixes](../work-loop/SKILL.md#no-issue-fixes) section say,
+   [no-issue-fixes.md](../work-loop/no-issue-fixes.md) say,
    create no issue, and reply with the PR's link. Anything bigger, any
    one-way door and anything a spec task covers never gets a fix PR: it
    gets an issue, or the spec edit or spec this step names. Write a spec

@@ -155,8 +155,8 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
   the lower branch into it. Sessions never rebase or force push; the one
   rewrite is GitHub's own, on the retarget.
 
-The work-loop skill's [Shallow stacks](skill/work-loop/SKILL.md#shallow-stacks)
-and [Native stacks](skill/work-loop/SKILL.md#native-stacks) sections have
+The work-loop skill's [Shallow stacks](skill/work-loop/stacks.md#shallow-stacks)
+and [Native stacks](skill/work-loop/stacks.md#native-stacks) sections have
 the full rules.
 
 ## Sets and one PR per spec
@@ -215,7 +215,7 @@ gh pr list --repo mtdowling/avoozl --json number,body \
 
 [skill/rules.md](skill/rules.md#no-issue-fixes) has the bar, and the
 work-loop skill's
-[No-issue fixes](skill/work-loop/SKILL.md#no-issue-fixes) section has the
+[No-issue fixes](skill/work-loop/no-issue-fixes.md) section has the
 full rules.
 
 ## Destinations
@@ -254,7 +254,7 @@ share: true
   in the tracker, since specs live there.
 
 The work-loop skill's
-[Destinations](skill/work-loop/SKILL.md#destinations) section has the
+[Destinations](skill/work-loop/destinations.md) section has the
 full rules.
 
 ## Spec formats
@@ -461,6 +461,6 @@ the default, and a value in a session's seed wins over the file.
 | `LENS_CHECKS` | `run` | `run` makes a lens run the checks AGENTS.md names. `ci` makes it read the head's CI results instead. |
 | `SMALL_PR_LINES` | `100` | The small-PR floor: a PR under this many changed lines takes in another ready sibling before it is marked ready. |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. |
-| `BOARD` | `off` | `off` shows no project board. `new` makes repo-setup create a board and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names a board whose lanes GitHub's built-in project workflows and the work loop keep current, as [the board](skill/repo-setup/SKILL.md#the-board) says. |
+| `BOARD` | `off` | `off` shows no project board. `new` makes repo-setup create a board and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names a board whose lanes GitHub's built-in project workflows and the work loop keep current, as [the board](skill/repo-setup/board.md#the-board) says. |
 
 The repo-setup skill adds the section when it is missing.
