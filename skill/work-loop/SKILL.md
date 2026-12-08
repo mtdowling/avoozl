@@ -326,13 +326,12 @@ Closes #N
    The plan lists each task the issue holds, a chunk's tasks in order,
    then each set member's tasks, by the spec path and task ID from its
    marker (`spec:none` and the task's name for a loose issue). Under each
-   task, list its steps: one
-   per acceptance line, plus any step the work needs, such as a long CI
-   run. Tick a step in the same turn as the push that meets it, with
-   `gh pr edit PR --repo REPO --body-file pr.md`. Tick a step about
-   checks when they pass on the head, and tick the task when every step
-   under it is ticked. Steps are nested, so edit the body as text, not
-   with a pattern that matches only top-level boxes.
+   task, list its steps: one per acceptance line, plus any step the work
+   needs, such as a long CI run. Tick a step in the same turn as the push
+   that meets it, with `gh pr edit PR --repo REPO --body-file pr.md`.
+   Tick a step about checks when they pass on the head, and tick the task
+   when every step under it is ticked. Steps are nested, so edit the body
+   as text, not with a pattern that matches only top-level boxes.
    [Resume](#resume) reads the plan.
 
 Log `{"event":"claim","issue":N,"result":"ok"}` or `"result":"422"`.
@@ -352,9 +351,11 @@ never forces separate PRs.
   whose `spec:PATH` marker names the same spec and whose group is the
   same, in pick order, while the set holds at most `CHUNK_MAX` tasks. A
   chunk issue counts its tasks. Take one in by creating its ref at your
-  pick's lease commit:
+  pick's lease commit, the PR's first commit, which a later turn reads
+  again:
 
 ```sh
+lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
 gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 ```
 
@@ -444,8 +445,9 @@ PR.
 1. Resume the task's PR as above, on top of its head, keeping its
    commits.
 2. Before your first push, edit the PR body to `claimed-by: SESSION`, and
-   remove the `stale` label from the issue and the PR.
-3. Post a marked comment on the issue:
+   remove the `stale` label from the PR and from each issue its
+   `task-issue` markers name, so a [set](#sets) is taken over whole.
+3. Post a marked comment on each of those issues:
    `Taken over by SESSION from OLD after H hours without a push or a plan tick.`
 4. Push to the PR's branch as a fast-forward. When the push is refused,
    another session took over first: log it and pick again.
