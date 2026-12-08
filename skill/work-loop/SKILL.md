@@ -324,8 +324,9 @@ Closes #N
 ```
 
    The plan lists each task the issue holds, a chunk's tasks in order,
-   then each set member's tasks, by the spec path and task ID from its marker (`spec:none` and the
-   task's name for a loose issue). Under each task, list its steps: one
+   then each set member's tasks, by the spec path and task ID from its
+   marker (`spec:none` and the task's name for a loose issue). Under each
+   task, list its steps: one
    per acceptance line, plus any step the work needs, such as a long CI
    run. Tick a step in the same turn as the push that meets it, with
    `gh pr edit PR --repo REPO --body-file pr.md`. Tick a step about
@@ -474,7 +475,8 @@ Log `{"event":"takeover","issue":N,"from":"OLD","idle_hours":H}`.
    at least every `STALE_HOURS / 2` hours while working, so the claim
    stays fresh.
 6. Apply the [small-PR floor](#sets). Then mark the PR ready and turn
-   on auto-merge with the merge command from `BASE`'s rules. With a squash-only pull request rule, it is:
+   on auto-merge with the merge command from `BASE`'s rules. With a
+   squash-only pull request rule, it is:
 
 ```sh
 gh pr ready PR --repo REPO
