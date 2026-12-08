@@ -28,6 +28,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 | `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling before it is marked ready. | work-loop, lens-review, issue-writer |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
 | `BOARD` | `off` | `off` or `new` means no board for the work loop. `new` makes repo-setup create one and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names the board whose cards the work loop moves, as [repo-setup's board](repo-setup/board.md#the-board) says. | work-loop, repo-setup |
+| `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | every skill |
 
 ## Labels
 
@@ -80,6 +81,29 @@ such as `gh pr comment`, `gh issue comment`, `gh issue create`,
 `gh pr review`, `gh pr create` or `gh pr edit`, with `--body` or
 `--body-file`. Don't post with `gh api ... -F body=@FILE`: some harness
 safety policies refuse that shape.
+
+## Tag every post
+
+Sessions post as whatever login `gh` is signed in as, often a person's
+own. The tag tells a reader that a bot wrote the post. Start every
+comment, issue body, PR body, review body and stop comment a session
+writes on GitHub with the [`BOT_TAG`](#settings) value as its own first
+line, then a blank line, then the rest. Write the value as it is, with
+no quote mark or bold. With `BOT_TAG: off`, write no tag line. With the
+default:
+
+```markdown
+(from bot)
+
+Released: another session holds part of the spec.
+<!-- minimal-agent -->
+```
+
+The examples in the skills leave the tag out: add it to each post
+anyway. Markers stay where each skill puts them. Find a post by the
+marker its body contains, never by its first line. Commits, commit
+messages and commit statuses get no tag, and no attribution or
+co-author line.
 
 ## Blocked means a person
 
@@ -256,8 +280,9 @@ becomes a task, as the work-loop skill's
 ### No-issue PR body
 
 The fix's branch is `fix/<slug>`, with `slug` a short kebab-case name.
-Its PR body has these parts, in order, and no `Closes #` line and no
-`task-issue` marker:
+Its PR body has these parts, in order after the
+[tag](#tag-every-post), and no `Closes #` line and no `task-issue`
+marker:
 
 1. One line, `No issue: <why it meets the bar>.`
 2. The plan checklist, as a task PR's plan is.

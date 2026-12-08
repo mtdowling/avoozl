@@ -85,11 +85,11 @@ quote of the issue's title, its acceptance or the spec.
 1. Review `HEAD` only. Check out a private worktree at it, outside every
    other session's worktree:
    `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/review-PR HEAD`.
-   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on
-   `BASE`.
+   Read `LENS_CHECKS` and `BOT_TAG` from the
+   [settings](../rules.md#settings) on `BASE`.
 
 ```sh
-git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
+git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|BOT_TAG)`:'
 ```
 
    - `run`: run the checks AGENTS.md names in the worktree.
@@ -164,9 +164,10 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
 ```
 
 4. Write the review body to a file under `/tmp` whose name holds the PR,
-   such as `/tmp/review-PR.md`. Start with one line per acceptance line
-   or rule, `1. pass` or `2. fail: <the case>`, or by number alone as
-   [Destination PRs](#destination-prs) says. Then add the doors line:
+   such as `/tmp/review-PR.md`. After the
+   [tag](../rules.md#tag-every-post), start with one line per acceptance
+   line or rule, `1. pass` or `2. fail: <the case>`, or by number alone
+   as [Destination PRs](#destination-prs) says. Then add the doors line:
    `All two-way.` when the diff changes no public surface, or one line
    per surface change, as the brief's [Doors](brief.md#doors) section
    says. When you applied an addendum, add one line next with its path

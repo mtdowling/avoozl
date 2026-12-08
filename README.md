@@ -362,6 +362,25 @@ The marker table, with the rule to copy each marker exactly, is in
 without `<!-- minimal-agent -->` is a person steering the task. The
 work-loop skill follows it and replies.
 
+## Bot tag
+
+Sessions post on GitHub as whatever login `gh` is signed in as, often a
+person's own. So every comment, issue body, PR body, review body and stop
+comment a skill writes starts with the `BOT_TAG` setting's value as its
+own plain first line, `(from bot)` by default:
+
+```markdown
+(from bot)
+
+Landed in #42.
+<!-- minimal-agent -->
+```
+
+Set `BOT_TAG` to other text to change the tag, or to `off` to drop it.
+Sessions still find posts by their markers, not by the tag. Commits and
+commit messages get no tag and no attribution. The exact rule is in
+[skill/rules.md](skill/rules.md#tag-every-post).
+
 ## The ruleset
 
 A repository ruleset on `main` blocks every merge until these
@@ -434,6 +453,7 @@ section of the repository's `AGENTS.md`:
 - `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
 - `BOARD`: off
+- `BOT_TAG`: (from bot)
 ```
 
 [skill/rules.md](skill/rules.md#settings) has the table of keys, their

@@ -14,9 +14,9 @@ Earlier reviews limit the findings as the skill's step 3 says.
 
 Read the spec at the head, the
 [spec-to-issues](../spec-to-issues/SKILL.md) skill and the newest graph
-comment on the PR,
-the one starting `<!-- spec-to-issues graph -->`. A spec is a `.md` file
-under `specs/`. Fail on each of these:
+comment on the PR, the one whose body contains
+`<!-- spec-to-issues graph -->`. A spec is a `.md` file under `specs/`.
+Fail on each of these:
 
 - Coverage. Each requirement under `## Requirements`, such as `R2`, is
   cited by a task title or clearly met by a task's acceptance. Name each

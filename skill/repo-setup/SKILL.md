@@ -33,7 +33,8 @@ The folder holds the two workflow files the skill copies:
 [minimal.yml](minimal.yml), the same file as this repository's
 `.github/workflows/minimal.yml`, and [lens-gate.yml](lens-gate.yml).
 Follow [Doors](../rules.md#doors): every ruleset and workflow write is a
-one-way door.
+one-way door. Every comment this skill posts starts with the
+[tag](../rules.md#tag-every-post).
 
 ## Rare paths
 
@@ -224,6 +225,7 @@ push it.
 - `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
 - `BOARD`: off
+- `BOT_TAG`: (from bot)
 
 A key or a section that is missing takes the default shown here. A value
 from a session's seed wins over this file.
@@ -232,6 +234,6 @@ from a session's seed wins over this file.
 ## Report
 
 Post the plan, and after an apply each write it made, as one comment on
-the issue or PR that asked for setup, starting with
-`<!-- minimal-agent -->`. A second run on a repository this skill set up
+the issue or PR that asked for setup, with `<!-- minimal-agent -->` in
+it. A second run on a repository this skill set up
 plans nothing.

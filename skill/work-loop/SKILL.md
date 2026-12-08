@@ -36,11 +36,11 @@ limits the turn's issues to that spec's: the ones whose title starts with
 `[release-notes]`, which are the sub-issues of its
 [parent issue](../spec-to-issues/SKILL.md#parent-issue).
 
-Read `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `BOARD` from the
-[settings](../rules.md#settings) on `BASE`:
+Read `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES`, `BOARD` and `BOT_TAG`
+from the [settings](../rules.md#settings) on `BASE`:
 
 ```sh
-git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|BOARD)`:'
+git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|BOARD|BOT_TAG)`:'
 ```
 
 Read `BASE`'s rules once per session, before the first turn:
@@ -90,7 +90,8 @@ trigger holds:
 
 Write and read every marker as the
 [marker table](../rules.md#markers) says: every comment, review and body
-this loop writes is a marked one.
+this loop writes is a marked one. Each also starts with the bot tag, as
+[rules.md](../rules.md#tag-every-post) says.
 
 The task's PR is the open PR whose body has `task-issue: N`, whatever its
 branch: `task/N`, a `task/N-K` branch from a conflict on a rebase base,
@@ -478,7 +479,8 @@ Never review your own work. Don't add review checks to your own prompt
 as a self-check: the author would grade its own work.
 
 Post every comment, review and PR body as
-[rules.md](../rules.md#post-with-gh-subcommands) says.
+[rules.md](../rules.md#post-with-gh-subcommands) says, with the
+[tag](../rules.md#tag-every-post) first.
 
 The review posts a COMMENT review and the required `review` status on
 the head it reviewed, linked to the review. A new push needs a new

@@ -84,7 +84,7 @@ setting chooses, with `CHUNK_MAX`. Read both from the
 [settings](../rules.md#settings) at the spec PR's head:
 
 ```sh
-git show HEAD:AGENTS.md | grep -E '^- `(CHUNK_MAX|SPEC_PR)`:'
+git show HEAD:AGENTS.md | grep -E '^- `(CHUNK_MAX|SPEC_PR|BOT_TAG)`:'
 ```
 
 - `auto`, the default: `one` when the spec makes at most `CHUNK_MAX`
@@ -290,7 +290,8 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
    name following the leaf rule on `spec_NAME`. Draw one arrow from the
    issue that writes it to the node, and one from the node to each issue
    that waits on it.
-4. Post both as ONE comment with
+4. Post both as ONE comment, with the
+   [tag](../rules.md#tag-every-post) first, with
    `gh pr comment PR --repo REPO --body-file graph.md`. When a graph
    comment from an earlier push exists, post a new one: the newest
    comment is the one that counts. Write a node label without backticks
@@ -445,7 +446,8 @@ gh api repos/REPO/issues/102 --jq .id
 
    The first command prints the issue's URL, which ends in its number.
    The second reads its REST `id` for step 5. Post as
-   [rules.md](../rules.md#post-with-gh-subcommands) says.
+   [rules.md](../rules.md#post-with-gh-subcommands) says, with the
+   [tag](../rules.md#tag-every-post) first.
 
    Write the body from the JSON alone, so the issue says what reviewers
    approved. This template holds every line and marker an issue can
@@ -512,8 +514,8 @@ gh api -X POST repos/REPO/issues/102/dependencies/blocked_by -F issue_id=3812345
    `[SPEC]` title, those labels and those blockers, its
    `depends_on` issues plus its spec links. Check each open issue that
    waits on `SPEC` for its spec links too. Comment on the merged PR with
-   the issue numbers in creation order, starting the comment with
-   `<!-- minimal-agent -->`.
+   the issue numbers in creation order, with `<!-- minimal-agent -->` in
+   the comment.
 
 Wait about a second between writes. GitHub limits how fast one login may
 create content.
@@ -546,12 +548,12 @@ for a spec with no issues. Then:
 - A ticked leaf is landed work, not a removed task. When its issue is
   still open, close it as completed instead:
   `gh issue close N --repo REPO --reason completed --comment "Ticked as landed in the spec in #PR."`,
-  starting the comment with `<!-- minimal-agent -->`. Leave it open only
+  with `<!-- minimal-agent -->` in the comment. Leave it open only
   while an open PR's body names it with a `task-issue` marker: that PR
   closes it.
 - Close the open issue of each removed task as not planned:
   `gh issue close N --repo REPO --reason "not planned" --comment "Removed from the spec in #PR."`
-  Start the comment with `<!-- minimal-agent -->`.
+  Put `<!-- minimal-agent -->` in the comment.
 - Never reopen a closed issue, and never edit one. When a closed task's
   text changed, the graph comment's `Changes` list names it, so reviewers
   can add a new task for the new work.

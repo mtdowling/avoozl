@@ -24,8 +24,8 @@ gh api "repos/DEST/git/matching-refs/heads/task/OWNER/TRACKER/" --jq '.[].ref'
   session, as for `BASE`, with
   `gh api repos/DEST/rules/branches/DEST_BASE`: its rebase base, its
   required contexts and its merge command, with `--repo DEST`. Take
-  `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `SPEC_PR` from the
-  tracker's AGENTS.md, and the commit, check and push rules and
+  `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES`, `SPEC_PR` and `BOT_TAG`
+  from the tracker's AGENTS.md, and the commit, check and push rules and
   `LENS_CHECKS` from the destination's AGENTS.md at `DEST_BASE`.
 - **State.** For each destination named by an open issue's `repo`
   marker, run the state query once more with `DEST`'s owner and name and

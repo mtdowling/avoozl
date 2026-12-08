@@ -57,6 +57,7 @@ push it.
 - `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
 - `BOARD`: off
+- `BOT_TAG`: (from bot)
 
 A key or a section that is missing takes the default shown here. A value
 from a session's seed wins over this file.
