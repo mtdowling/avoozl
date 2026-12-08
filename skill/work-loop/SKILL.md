@@ -282,13 +282,20 @@ Then act on what you found:
 
 - **Nothing wrong.** Claim the issue, as [Claim](#claim) says.
 - **A wording or task fix that keeps the spec's goal.** Don't claim the
-  issue. Edit the spec in a spec PR: claim `fix/spec-SPEC` through the
-  API on a lease commit, as a [no-issue fix](no-issue-fixes.md) claims
-  its branch, and open the PR with a plan line per fix and a `## Doors`
-  section. It lands through the review like any spec PR, and it is your
-  one PR. After it merges, re-sync the spec's issues with the
-  [spec-to-issues](../spec-to-issues/SKILL.md#re-sync-after-a-revision)
-  skill, then pick again.
+  issue. Fix the spec in a spec fix PR, which is your one PR:
+  1. Claim `fix/spec-SPEC` and open the PR as a
+     [no-issue fix](no-issue-fixes.md) does, with its body, markers,
+     resume and takeover rules. The bar's one-area part reads as "it
+     changes only the spec file". Title it `Fix spec SPEC`, with one plan
+     line per fix.
+  2. Before you request the review, post the graph comment, as the
+     spec-to-issues skill's
+     [Post the graph](../spec-to-issues/SKILL.md#post-the-graph-on-the-spec-pr)
+     step says.
+  3. Once it merges, re-sync the spec's issues with the
+     [spec-to-issues](../spec-to-issues/SKILL.md#re-sync-after-a-revision)
+     skill before you pick again, as the [Merged](#drive-a-pr) step
+     says.
 - **A task to delete or split, or a change to the spec's goal or
   design.** Don't claim the issue and don't edit the spec. Add `hold`
   to the spec's parent issue, post the
@@ -297,7 +304,14 @@ Then act on what you found:
   with `"reason":"spec check"`, tell the caller, and pick again. No
   session claims a task of that spec until a person removes `hold`.
 
-Log `spec-check` for each check.
+Check every issue you would take into a [set](#sets) or a
+[one-PR spec](#one-pr-per-spec) the same way, before you take it in. A
+member whose check fails stays out of the set. A fix or a `hold` stops
+the whole claim.
+
+The list command also prints the spec itself and paths since deleted;
+read only the specs that exist at `origin/BASE`. Log `spec-check` for
+each check.
 
 ## Claim
 
@@ -511,7 +525,8 @@ query($owner: String!, $name: String!, $number: Int!) {
   `specs/done/` with every box ticked, through a
   [no-issue fix](no-issue-fixes.md) on `fix/done-SPEC`. When two sessions
   both see the spec finished, the claim's 422 keeps it to one PR.
-  Remove your worktree. Then pick again.
+  For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
+  first. Remove your worktree. Then pick again.
 - **The review failed on a door.** It added `hold`. Stop working the
   issue until a person answers. Keep the claim. Once a person removes
   `hold`, follow their answer, push if it needs a change, and request the
