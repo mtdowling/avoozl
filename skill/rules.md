@@ -238,7 +238,10 @@ A fix needs no issue when all four parts of the bar hold. Check them
 before its first push and again before you mark it ready:
 
 - **One area.** Every changed file is in one skill folder, or is one
-  top-level file, or is one workflow file.
+  top-level file, or is one workflow file. A spec fix PR on a
+  `fix/spec-SPEC` branch, from the work loop's
+  [Check the spec](work-loop/SKILL.md#check-the-spec) step, changes only
+  that one spec file.
 - **Only two-way doors**, by [Doors](#doors).
 - **No spec task covers it.** No open task issue names the same work,
   and no spec's `## Tasks` names it.
