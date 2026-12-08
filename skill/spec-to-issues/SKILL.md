@@ -427,6 +427,10 @@ graph TD
 Keys come in this order, and a key an entry doesn't have is left out:
 `id`, `title`, `depends_on`, `writes_spec`, `depends_on_specs`, `door`,
 `door_reason`, `manual`, `old_pr`, `group`, `acceptance`, `labels`.
+At the top: `spec`, `path`, `format`, `prs`, `blobs`, `skipped`,
+`issues`. Labels come in this order: `LABEL`, `spec:SPEC`,
+`one-way-door`, `needs-human`.
+
 `writes_spec` is the `Writes spec:` path, and `depends_on_specs` lists
 the `Depends on spec:` names in file order. The
 [Child specs](#child-specs) snippet draws this way:
@@ -439,9 +443,7 @@ graph TD
   segment_design --> segment_check
   segment_design --> spec_segment
   spec_segment --> segment_check
-``` At the top: `spec`, `path`, `format`,
-`prs`, `blobs`, `skipped`, `issues`. Labels come in this order: `LABEL`,
-`spec:SPEC`, `one-way-door`, `needs-human`.
+```
 
 `format` is `list`. Every entry has `"door"`, `one-way` or `two-way`, and
 a one-way entry has `"door_reason"` and the `one-way-door` label. A
@@ -568,7 +570,7 @@ gh api -X POST repos/REPO/issues/102/dependencies/blocked_by -F issue_id=3812345
      tasks of spec `NAME`, read from its issues' `spec:` markers and
      blockers, when it has issues.
    - Link each open issue whose `needs-spec` marker names `SPEC` to this
-     spec's new last tasks.
+     spec's last tasks.
 
    A spec whose issues all closed adds no link, since the waiting issue
    is already free.
