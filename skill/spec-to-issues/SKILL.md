@@ -21,7 +21,7 @@ values of these names in every command:
 
 - `REPO`: the repository, such as `mtdowling/avoozl`.
 - `BASE`: the branch specs merge into, such as `main`.
-- `LABEL`: the label every task issue gets, such as `minimal-test`.
+- `LABEL`: the label every task issue gets, such as `task`.
 - `SPEC`: the spec's name. For a design doc it is the file name without
   `.md`. For a Kiro spec it is the folder name under `.kiro/specs/`.
 - `PATH`: the file the tasks come from, such as `design/minimal-cut.md`
@@ -250,7 +250,7 @@ graph TD
         "`npm test` passes."
       ],
       "labels": [
-        "minimal-test",
+        "task",
         "spec:minimal-cut",
         "one-way-door"
       ]
@@ -266,7 +266,7 @@ graph TD
         "`src/pass.ts` is gone."
       ],
       "labels": [
-        "minimal-test",
+        "task",
         "spec:minimal-cut"
       ]
     }
@@ -306,7 +306,7 @@ Run this once the spec PR has merged into `BASE`.
 
 ```sh
 gh issue create --repo REPO --title '[T2] Delete the driver (R2)' --body-file body.md \
-  --label minimal-test --label spec:minimal-cut
+  --label task --label spec:minimal-cut
 gh api repos/REPO/issues/102 --jq .id
 ```
 

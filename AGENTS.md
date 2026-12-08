@@ -1,8 +1,8 @@
 # Working on Avoozl
 
 Avoozl turns reviewed specs into GitHub issues that agent sessions work
-through with three skills: `skill/spec-to-issues`, `skill/work-loop` and
-`skill/lens-review`. GitHub holds every piece of state, and the ruleset on
+through with four skills: `skill/spec-to-issues`, `skill/work-loop`,
+`skill/lens-review` and `skill/issue-writer`. GitHub holds every piece of state, and the ruleset on
 `main` blocks each merge until CI and the `lens/*` statuses pass.
 
 Use a task worktree. Preserve other work and active sessions. Commit as the

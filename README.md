@@ -7,7 +7,7 @@ four agent skills do the work, under the shared
 [session rules](skill/rules.md).
 
 ```sh
-gh issue list --repo mtdowling/avoozl --label minimal-test
+gh issue list --repo mtdowling/avoozl --label task
 ```
 
 ```mermaid
@@ -152,7 +152,7 @@ tie issues, PRs and reviews together.
 
 | Label | Meaning |
 |---|---|
-| `minimal-test` | A task issue the work loop may take. |
+| `task` | A task issue the work loop may take. |
 | `spec:<name>` | The spec the issue comes from. |
 | `one-way-door` | The task changes a public surface. |
 | `hold` | Sessions push nothing for the issue until a person removes it. |

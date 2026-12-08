@@ -17,7 +17,7 @@ finish in one PR.
 gh repo view mtdowling/avoozl --json visibility,nameWithOwner
 ```
 
-Inputs: `REPO`, `LABEL` (the work loop's label, such as `minimal-test`)
+Inputs: `REPO`, `LABEL` (the work loop's label, such as `task`)
 and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
 
 ## Steps

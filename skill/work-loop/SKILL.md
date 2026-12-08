@@ -21,7 +21,7 @@ Set these before the first turn:
 
 - `REPO`: the repository, such as `mtdowling/avoozl`.
 - `BASE`: the branch every PR targets, such as `main`.
-- `LABEL`: the label of the issues to work, such as `minimal-test`.
+- `LABEL`: the label of the issues to work, such as `task`.
 - `SESSION`: a short name unique to this session, such as `loop-a`.
 - `CHECKOUT`: a clone of `REPO`. Make one worktree per task beside it,
   under `WORKTREES`.

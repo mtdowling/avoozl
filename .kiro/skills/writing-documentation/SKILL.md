@@ -1,6 +1,6 @@
 ---
 name: writing-documentation
-description: Write or review Avoozl documentation, specs, CLI help and agent skills. Use when changing the README, a document, a proposal or instructions for a coding harness.
+description: Write or review Avoozl documentation, specs and agent skills. Use when changing the README, a document, a proposal or instructions for a coding harness.
 ---
 
 # Documentation style
@@ -10,7 +10,7 @@ next step. Open with a sentence-case heading, at most two introductory
 sentences and a small example.
 
 ```sh
-gh issue list --repo mtdowling/avoozl --label minimal-test
+gh issue list --repo mtdowling/avoozl --label task
 ```
 
 - Describe the current behavior in active voice. Name the command, file,
@@ -21,7 +21,6 @@ gh issue list --repo mtdowling/avoozl --label minimal-test
 - Use imperative instructions in skills, SHALL for spec requirements and
   observable acceptance criteria for tasks. Use fictitious public names.
 - Tag fenced blocks with their language. Pretty-print every JSON block with
-  `JSON.stringify(value, null, 2)`. Draw issue graphs as Mermaid
-  diagrams.
+  two-space indents. Draw issue graphs as Mermaid diagrams.
 - Hard-wrap prose at 80 columns, use straight quotes and leave a blank line
   between blocks. Markdown formatting is manual.
