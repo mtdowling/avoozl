@@ -110,7 +110,8 @@ Tidy, Resume, stale claims and takeover all use it.
    `claimed-by: SESSION`, resume it, as [Resume](#resume) says. Hold the
    claims of at most one PR.
 5. **Pick and claim.** Otherwise, find the ready issues, pick one and
-   claim it, as below. Take in its siblings, as [Sets](#sets) says. Then
+   claim it, as below. Take in its siblings, as [Sets](#sets) says, or
+   its whole spec, as [One PR per spec](#one-pr-per-spec) says. Then
    work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
 7. **Log** the turn:
@@ -198,6 +199,9 @@ An issue is ready when all of these hold:
   [Held issues](#held-issues) says.
 - No ref `task/<its number>` exists, or the issue has the `stale` label.
   A stale issue is a takeover.
+
+For an issue with `<!-- spec-pr:one -->`, only blockers outside its spec
+count, as [One PR per spec](#one-pr-per-spec) says.
 
 Serial tasks that fit go in one chunk PR of up to `CHUNK_MAX` tasks, so
 they don't wait on each other at all. Outside a chunk, one exception lets
@@ -350,9 +354,10 @@ never forces separate PRs.
 - **Take in.** After you claim your pick, take in each other ready issue
   whose `spec:PATH` marker names the same spec and whose group is the
   same, in pick order, while the set holds at most `CHUNK_MAX` tasks. A
-  chunk issue counts its tasks. Take one in by creating its ref at your
-  pick's lease commit, the PR's first commit, which a later turn reads
-  again:
+  chunk issue counts its tasks. A one-PR spec takes the whole spec
+  instead, as [One PR per spec](#one-pr-per-spec) says. Take one in by
+  creating its ref at your pick's lease commit, the PR's first commit,
+  which a later turn reads again:
 
 ```sh
 lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
@@ -407,6 +412,44 @@ gh pr view PR --repo REPO --json additions,deletions
   the same spec and group has become ready, take it in as above, build it
   first and read the size again. With no ready sibling, go on: the floor
   never waits on a blocked one.
+
+## One PR per spec
+
+An issue whose body has `<!-- spec-pr:one -->` belongs to a one-PR spec:
+the whole spec lands in one PR, with one CI run and one lens round. Each
+task keeps its own issue.
+
+- **Claim the spec.** After you claim your pick, claim every other open
+  issue whose `spec:PATH` marker names the same spec, blocked or not, by
+  creating its `task/M` ref at your pick's lease commit, as a set takes a
+  member in. A 422 on any of them means another session holds part of
+  the spec. Then release the claim: delete every ref you made, your
+  pick's included, close your draft PR with a marked comment, and pick
+  again.
+
+```sh
+gh api -X DELETE repos/REPO/git/refs/heads/task/M
+gh pr close PR --repo REPO --comment "$(printf 'Released: another session holds part of the spec.\n<!-- minimal-agent -->')"
+```
+
+  Log `{"event":"spec-claim","pr":PR,"issues":[N,M],"result":"ok"}`, or
+  `"result":"422"` with `"released":[N,M]`.
+- **Blockers.** A blocker inside the spec doesn't hold the claim, since
+  the PR builds the tasks in dependency order. A blocker outside it does:
+  claim the spec only when every such blocker of every member is closed.
+- **Body.** The body has a `Closes #M` line, a plan entry and a
+  `<!-- task-issue: M -->` marker for every issue of the spec, in
+  dependency order, as a set's body does.
+- **Draft work.** While the PR is a draft, build the tasks in dependency
+  order. Commit each task, run only the focused test command AGENTS.md
+  names, or the full checks when it names none, push it as a checkpoint
+  and tick its plan entry. The plan tick is the heartbeat: it moves the
+  PR's `updatedAt`, so the claim stays fresh with no CI run. Don't
+  request lenses on a checkpoint. The small-PR floor doesn't apply,
+  since the PR already holds the whole spec.
+- **Land.** Once every task is done, run the full checks, mark the PR
+  ready, request the lenses once on that head and turn on auto-merge, as
+  [Work the task](#work-the-task) steps 6 and 7 say.
 
 ## Resume
 
@@ -721,7 +764,8 @@ ISO 8601 UTC, and `session`. Log every event the sections above name. A
 measuring session reads these files, so never skip a 422, a takeover, a
 pick or a sleep. The stack events are `stack`, `merge-down`,
 `retarget`, `merge-async` and `merge-async-status`. A restart adds `resume`.
-A rebase base adds `conflict-branch`, and a held issue adds `held`.
+A rebase base adds `conflict-branch`, a held issue adds `held`, and a
+one-PR spec adds `spec-claim`.
 
 ## Troubleshooting
 
