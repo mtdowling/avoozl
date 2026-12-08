@@ -25,3 +25,15 @@ Windows. Run them before you push:
   `name` and `description`.
 - A check that every skill folder has an `agents/openai.yaml` with
   exactly `display_name`, `short_description` and `default_prompt`.
+
+## Avoozl settings
+
+Work-loop sessions merge the base into a branch and never rebase or force
+push it.
+
+- `STALE_HOURS`: 6
+- `CHUNK_MAX`: 8
+- `LENS_CHECKS`: run
+
+A key or a section that is missing takes the default shown here. A value
+from a session's seed wins over this file.
