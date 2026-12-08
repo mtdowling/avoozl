@@ -43,6 +43,23 @@ git show HEAD:AGENTS.md | grep -E '^- `CHUNK_MAX`:'
 A missing key or section means 8. A value in the runner's seed wins over
 the file.
 
+## One PR or split
+
+A spec in any format may choose how many PRs land it with a line of its
+own before `## Tasks`, `PRs: one` or `PRs: split`. In a Kiro spec the
+line goes in `tasks.md`. Without the line, the `SPEC_PR` setting
+chooses, read from the same AGENTS.md section as `CHUNK_MAX`, with the
+same default and seed rules:
+
+- `auto`, the default: `one` when the spec makes at most `CHUNK_MAX`
+  tasks, counting each task in a chunk, and `split` above.
+- `off`: `split`.
+
+Write the result as the graph JSON's top-level `"prs"`, `one` or
+`split`, after `format`. In a one-PR spec every issue body has the marker
+`<!-- spec-pr:one -->`, and each task keeps its own issue. A split spec
+keeps its chunks.
+
 The skill has three steps: post the graph on the spec PR, create the issues
 after the merge, and re-sync after a later revision. Each step reads live
 state from GitHub and the spec files. Keep nothing between runs.
@@ -321,6 +338,7 @@ once each, in file order. A projected graph's JSON looks like this:
   "spec": "nupp-unions",
   "path": "specs/todo/nupp-unions.md",
   "format": "list",
+  "prs": "one",
   "blobs": {
     "specs/todo/nupp-unions.md": "3f1c0de0a1b2c3d4e5f60718293a4b5c6d7e8f90"
   },
@@ -458,6 +476,7 @@ graph TD
   "spec": "minimal-cut",
   "path": "design/minimal-cut.md",
   "format": "design",
+  "prs": "one",
   "blobs": {
     "design/minimal-cut.md": "3f1c0de0a1b2c3d4e5f60718293a4b5c6d7e8f90"
   },
@@ -586,6 +605,7 @@ Door: two-way
 
 <!-- spec:design/minimal-cut.md task:T2 -->
 <!-- order:2 -->
+<!-- spec-pr:one -->
 ```
 
    Write `Depends on: none` for an issue with no dependency. Write
@@ -596,7 +616,8 @@ Door: two-way
    `Old PR: #N works this task.` under the `Door:` line and the marker
    `<!-- old-pr: N -->` after the `order:` marker. An entry with
    `"group": "SLUG"` adds the marker `<!-- group:SLUG -->` after the
-   `order:` marker and any `old-pr` marker.
+   `order:` marker and any `old-pr` marker. In a spec whose `"prs"` is
+   `one`, every body ends its markers with `<!-- spec-pr:one -->`.
 
 5. Add one blocked-by link per dependency, once both issues exist.
    `issue_id` is the blocker's REST `id` from step 4, not its number.
