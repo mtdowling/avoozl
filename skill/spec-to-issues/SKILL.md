@@ -62,7 +62,7 @@ Each task is a level-3 heading with a stable ID and a title, a
 Depends on: none
 
 - `.github/workflows/avoozl.yml` is gone.
-- `npm test` passes.
+- `git diff --check` passes.
 
 ### T2 Delete the driver (R2)
 
@@ -453,7 +453,7 @@ graph TD
       "door_reason": "Other repositories call avoozl-gate.yml at @v0.",
       "acceptance": [
         "`.github/workflows/avoozl.yml` is gone.",
-        "`npm test` passes."
+        "`git diff --check` passes."
       ],
       "labels": [
         "task",
