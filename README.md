@@ -35,7 +35,8 @@ graph LR
    [lens-review](skill/lens-review/SKILL.md) skill runs each lens as a
    subagent that never saw the work. A lens posts a review and a
    `lens/<name>` status. The doors lens holds back public surface no spec
-   named, by the rules in [skill/doors.md](skill/doors.md).
+   named, by the rules in [skill/doors.md](skill/doors.md). A repository
+   may add rules to a lens, as [Lens addenda](#lens-addenda) says.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and every `lens/*` status.
 
@@ -330,6 +331,42 @@ pass.
 
 ```sh
 gh api repos/mtdowling/avoozl/rulesets --jq '.[] | [.id, .name] | @tsv'
+```
+
+## Lens addenda
+
+A repository adds its own review rules to a lens with an addendum file.
+The lens reads it at the PR's base branch and applies its rules after its
+brief's.
+
+```sh
+git show origin/main:.github/lenses/code.md
+```
+
+Each lens has one path: `.github/lenses/design.md`,
+`.github/lenses/code.md` and `.github/lenses/doors.md`. A missing file
+means no addendum, and a file for any other name changes nothing. An
+addendum is a plain prompt file, written like a brief, and may name files
+the lens should read:
+
+```markdown
+# Code lens addendum
+
+- Read `docs/architecture.md`. Fail a change that calls the transport
+  layer from a generated client.
+- Fail a change that removes a public type without a deprecation first.
+```
+
+The [lens-review](skill/lens-review/SKILL.md) skill reads the addendum and
+every file it names at `BASE` with `git show`, never at the PR's head, so
+a PR can't change the rules that review it. A change to an addendum
+reaches a PR only once it merges into `BASE`. An addendum only adds rules:
+when one conflicts with the brief, the brief wins and the lens lists the
+conflict under **Minor**. The review names the addendum it applied on one
+line:
+
+```markdown
+Addendum: `.github/lenses/code.md` at 0123456789abcdef0123456789abcdef01234567
 ```
 
 ## Settings
