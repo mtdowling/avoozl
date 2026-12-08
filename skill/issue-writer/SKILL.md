@@ -26,9 +26,15 @@ and the ask. Follow [rules.md](../rules.md) and [doors.md](../doors.md).
    to a spec, such as a change to what an open spec task builds, make it
    a proposed spec edit as [rules.md](../rules.md#sort-a-follow-up-first)
    case 1 says, and create no issue. Text that a closed spec task wrote
-   is ordinary repository content: a fix to it is a loose issue. Write a
-   spec instead, and stop with a one-line reply that says so, when the
-   work:
+   is ordinary repository content: a fix to it is a loose issue. When
+   the fix meets the [no-issue bar](../rules.md#no-issue-fixes), open a
+   no-issue fix PR, as rules.md and the work-loop skill's
+   [No-issue fixes](../work-loop/SKILL.md#no-issue-fixes) section say,
+   create no issue, and reply with the PR's link. Anything bigger, any
+   one-way door and anything a spec task covers never gets a fix PR: it
+   gets an issue, or the spec edit or spec this step names. Write a spec
+   instead, and stop with a one-line reply that says so,
+   when the work:
    - needs more than one PR, or more tasks than one set holds
      (`CHUNK_MAX`, the AGENTS.md setting, default 8),
    - needs a design choice the ask doesn't settle, or
