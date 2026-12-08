@@ -6,8 +6,9 @@ when you can't find a real one.
 Review the diff `git diff origin/BASE...HEAD`. For a stacked PR, `BASE` is
 its base branch, the lower PR's branch, not `main`.
 
-- For each acceptance line, look for a concrete case where the head
-  doesn't meet it: an input, a state or a sequence of calls.
+- For each acceptance line of every task issue the body names, look for
+  a concrete case where the head doesn't meet it: an input, a state or a
+  sequence of calls.
 - Look for behavior that breaks: a caller the change missed, an error
   path that loses data, a branch that returns the wrong result, a
   platform difference such as Windows paths or line endings.

@@ -59,11 +59,13 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      `gh run view RUN_ID --repo REPO --log-failed`. Only the code lens
      may then run a focused command from AGENTS.md, and only when it needs
      evidence for a finding.
-2. Read what the PR must meet. For `code` and `doors`, that is the task
-   issue named in the body marker `<!-- task-issue: N -->`: its
-   acceptance list, its `Door:` line and each comment on it without the
+2. Read what the PR must meet. For `code` and `doors`, that is every
+   task issue the body names with a `<!-- task-issue: N -->` marker, one
+   per member of a chunk, set or one-PR spec: each one's acceptance list,
+   its `Door:` line and each comment on it without the
    `<!-- minimal-agent -->` marker, which is a person steering the task.
-   For `design`, it is the rules in its brief.
+   The code lens checks every member's acceptance. For `design`, it is
+   the rules in its brief.
 3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says.
 4. Write the review body to a file under `/tmp` whose name holds the PR
    and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
