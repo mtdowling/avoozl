@@ -114,9 +114,10 @@ Start the work-loop skill in your harness.
   prompt.
 - In Kiro, name the `work-loop` skill in your prompt.
 
-Claude Code adds a `Co-Authored-By` trailer to its commits by default. To
-follow the [repository's no-attribution rule](AGENTS.md), set `attribution`
-in your Claude Code settings to omit attribution from commits and PRs.
+Claude Code adds a `Co-Authored-By` trailer to its commits by default.
+The [repository's no-attribution rule](AGENTS.md) requires disabling that
+trailer and Claude Code's default PR attribution text. Add this to your
+Claude Code settings.
 
 ```json
 {
