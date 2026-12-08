@@ -40,7 +40,20 @@ git show "origin/BASE:.github/lenses/code.md" 2>/dev/null
 ```
 
 An addendum may name files the lens should read, such as an architecture
-document. The lens reads them at `BASE` too.
+document. The lens reads them at `BASE` too, with `git show`, never from
+its worktree at the head.
+
+```markdown
+# Code lens addendum
+
+- Read `docs/architecture.md`. Fail a change that calls the transport
+  layer from a generated client.
+- Fail a change that removes a public type without a deprecation first.
+```
+
+Run on a local spec file, the design lens has no PR. It reads the
+addendum at `origin/<default branch>` and prints the `Addendum:` line as
+a PR review would.
 
 ### The review
 
@@ -66,6 +79,8 @@ already passed on a head stay passed until the next push.
 - [ ] `addenda-lens` Read and apply addenda in the lens-review skill (R1) (R2) (R3) (R4)
   - Door: one-way: adds the `.github/lenses/<lens>.md` file, which repositories write and every lens reads.
   - `skill/lens-review/SKILL.md` step 2 reads `.github/lenses/<lens>.md` at `BASE` with `git show`, and gives it to the reviewer after the brief.
+  - It says the lens reads each file an addendum names at `BASE` too, never from its worktree at the head.
+  - Its "Run on a local spec file" section reads the addendum at `origin/<default branch>` and prints the `Addendum:` line.
   - Its `## Lens briefs` section lists the addendum, then the PR's diff, its task issue and the spec, and says a file for any other lens name changes nothing.
   - Its review body step adds the `Addendum:` line with the path and the `BASE` commit, and omits it when there is no addendum.
   - It says the brief wins a conflict, and that the lens lists the conflict under **Minor**.
