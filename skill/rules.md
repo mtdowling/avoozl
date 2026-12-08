@@ -58,8 +58,10 @@ PR. Sort it before you write anything:
    would pick up. Post one marked comment that names the check, on the
    task's PR or issue, and add `needs-human`.
 3. **It is a small bug that stands alone.** When it meets the
-   [no-issue bar](#no-issue-fixes), open a no-issue fix PR for it.
-   Otherwise file it with the [issue-writer](issue-writer/SKILL.md)
+   [no-issue bar](#no-issue-fixes), open a no-issue fix PR for it. A
+   work-loop session holds one PR's claims at a time, so it opens the fix
+   once its current PR has merged, or files an issue when the fix can't
+   wait. Otherwise file it with the [issue-writer](issue-writer/SKILL.md)
    skill.
 
 ## No-issue fixes
