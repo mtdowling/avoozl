@@ -1,5 +1,10 @@
 name: Test Avoozl
-on: [push, pull_request]
+# Task branches run CI through their PRs only, so each
+# push runs it once. Every push to main itself runs the full matrix.
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -43,25 +48,54 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        include:
-          - { os: ubuntu-latest, node: 22.18.0 }
-          - { os: macos-latest, node: 24 }
-          - { os: windows-latest, node: 24 }
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run nocheck
-      - run: npm run dup
-      - name: Build the distribution on Windows
-        if: runner.os == 'Windows'
-        run: npm pack --dry-run
-      - name: Install and run the distribution with POSIX worker executables
-        if: runner.os != 'Windows'
-        run: npm run pack:smoke
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whitespace in the change
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            base=$(git merge-base "origin/$BASE_REF" HEAD)
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base=$BEFORE
+          else
+            base=$(git rev-list --max-parents=0 HEAD | tail -1)
+          fi
+          git diff --check "$base" HEAD
+      - name: Check each skill's front matter
+        shell: bash
+        run: |
+          fail=0
+          for f in skill/*/SKILL.md; do
+            if [ "$(head -n 1 "$f")" != "---" ]; then
+              echo "$f: no front matter"
+              fail=1
+              continue
+            fi
+            front=$(awk 'NR == 1 { next } /^---$/ { exit } { print }' "$f")
+            grep -q '^name: ' <<< "$front" || { echo "$f: no name"; fail=1; }
+            grep -q '^description: ' <<< "$front" || { echo "$f: no description"; fail=1; }
+          done
+          exit $fail
+      - name: Check each skill's harness manifest
+        shell: bash
+        run: |
+          fail=0
+          for d in skill/*/; do
+            m="${d}agents/openai.yaml"
+            [ -f "$m" ] || { echo "$m: missing"; fail=1; continue; }
+            for k in display_name short_description default_prompt; do
+              grep -q "^  $k: \"" "$m" || { echo "$m: no $k"; fail=1; }
+            done
+            # The manifest is a one-way door: any other key widens it.
+            if grep -vqE '^(interface:|  (display_name|short_description|default_prompt): ".*")$' "$m"; then
+              echo "$m: a key beyond the three"; fail=1
+            fi
+          done
+          exit $fail

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spec to issues"
+  short_description: "Turn a reviewed spec into linked task issues"
+  default_prompt: "Use $spec-to-issues to post the issue graph for this spec PR."

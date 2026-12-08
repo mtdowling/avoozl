@@ -1,0 +1,110 @@
+---
+name: lens-review
+description: Review one PR, or one local spec file, as a lens in a fresh
+  context. The design lens checks a spec and its issue graph, the code lens
+  tries to break a task PR, and the doors lens checks public-surface
+  changes. Posts one COMMENT review and a lens/<name> commit status
+  linked to it.
+---
+
+# Review a PR as a lens
+
+A lens reviews work it did not write. Run this skill in a fresh session or
+subagent, never in the session that wrote the PR.
+
+```sh
+gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,files,body
+```
+
+Inputs: `REPO`, the PR number `PR` and the lens: `design`, `code` or
+`doors`. Read `HEAD` (`headRefOid`), `HEAD_BRANCH` (`headRefName`) and
+`BASE` (`baseRefName`) from that command. Pick `design` when the PR changes a
+design doc under `design/` or a Kiro spec under `.kiro/specs/`, and `code`
+for any other file. A PR that changes both gets both lenses, in two
+separate runs. Every PR also gets `doors`, in its own run.
+
+A stacked PR, whose body says `Stacked on #N` and which GitHub shows in
+a stack with that PR, has the lower PR's branch as its `BASE`. Its diff
+against `BASE` holds only its own change, so review that diff and leave
+the lower PR's change to the lower PR's lenses. After the lower PR merges,
+`BASE` is the default branch again.
+
+A lens posts two things on the head it reviewed: one COMMENT review with
+its findings, and a `lens/<name>` commit status whose link is that
+review. The ruleset on the default branch requires `lens/design`,
+`lens/code` and `lens/doors`. The `Minimal` workflow marks the ones a PR
+doesn't need as passed. Everyone with write access is trusted, so nothing checks who
+posted a status. The fresh context is for review quality.
+
+## Steps
+
+1. Review `HEAD` only. Check out a private worktree at it, outside every
+   other session's worktree:
+   `git fetch origin HEAD_BRANCH BASE && git worktree add --detach /tmp/lens-PR-NAME HEAD`.
+   Run the checks AGENTS.md names there.
+2. Read what the PR must meet. For `code` and `doors`, that is the task
+   issue named in the body marker `<!-- task-issue: N -->`: its
+   acceptance list, its `Door:` line and each comment on it without the
+   `<!-- minimal-agent -->` marker, which is a person steering the task.
+   For `design`, it is the rules in its brief.
+3. Review, as the lens's brief in [Lens briefs](#lens-briefs) says.
+4. Write the review body to a file under `/tmp` whose name holds the PR
+   and the lens, such as `/tmp/lens-PR-NAME.md`. Unless the doors brief
+   says the body starts with `All two-way.`, start with one line per
+   acceptance line or rule, `1. pass` or `2. fail: <the case>`. List each
+   real finding under **Findings** with its evidence. Put smaller notes
+   under **Minor**. End with the two markers on their own lines:
+
+```markdown
+<!-- minimal-agent -->
+<!-- lens:code head:0123456789abcdef0123456789abcdef01234567 verdict:pass -->
+```
+
+   The verdict is `pass` with no real finding and `fail` with one or
+   more. The head is the full 40-character SHA you reviewed. The work
+   loop counts repair rounds from these markers.
+5. Read the PR's head again. When it is still `HEAD`, post the body as a
+   COMMENT review at once, then read its URL:
+
+```sh
+gh pr review PR --repo REPO --comment --body-file /tmp/lens-PR-NAME.md
+gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
+  jq -rs 'add | map(select(.body | contains("lens:NAME head:HEAD"))) | last | .html_url'
+```
+
+   `gh pr review` posts on the PR's current head, so the second read is
+   the guard. When the head moved, post nothing and review the new head.
+   Don't post with `gh api ... -F body=@FILE`: Kiro Crew's safety policy
+   refuses that shape.
+6. Post the status on `HEAD`, linked to the review. For `pass`, `STATE`
+   is `success` and `TEXT` is `Passed`. For `fail`, they are `failure`
+   and `Findings to fix`:
+
+```sh
+gh api repos/REPO/statuses/HEAD -f state=STATE -f context=lens/NAME \
+  -f target_url=REVIEW_URL -f description='TEXT'
+```
+
+7. Delete the review body file, then remove the worktree with
+   `git worktree remove /tmp/lens-PR-NAME`. The lens name in each path
+   keeps the lenses of one push, which run at once, out of each other's
+   files.
+8. Return the review URL and the verdict to the caller.
+
+## Run on a local spec file
+
+To check a spec before it has a PR, or to score probes, run the design
+lens on a path, such as `design/probe.md` or `.kiro/specs/probe/`. Skip
+the graph rules that need a PR comment, post nothing, and print the review
+body with the marker `<!-- lens:design head:local verdict:pass -->` or
+`verdict:fail`.
+
+## Lens briefs
+
+Each lens has a plain prompt file. Give the reviewer the brief, the PR's
+diff, its task issue and the spec, and nothing else.
+
+- [briefs/design.md](briefs/design.md): checks a spec and its issue graph.
+- [briefs/code.md](briefs/code.md): tries to break a task PR.
+- [briefs/doors.md](briefs/doors.md): lists the PR's public-surface
+  changes against [doors.md](../doors.md).
