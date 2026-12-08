@@ -20,7 +20,8 @@ until the child's issues exist.
   step says.
 - **Merge.** When the child's graph lists no one-way door, turn on
   auto-merge as for any task. When it lists one, don't: add
-  `needs-human` to the PR, and a person merges it. Log `needs-human`.
+  `needs-human` to the PR, and a person merges it. Log `needs-human` with
+  `"reason":"child spec one-way door"`.
 - **Tidy.** Before you close a writing task whose PR merged, run the
   spec-to-issues skill's
   [create step](../spec-to-issues/SKILL.md#create-the-issues-after-the-merge)

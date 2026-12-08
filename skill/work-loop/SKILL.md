@@ -135,12 +135,13 @@ Resume, stale claims and takeover all use it.
    `gh api rate_limit`. The state query counts
    against the `graphql` bucket and REST calls against `core`.
 
-Stop when the state query returns no open issue with `LABEL`, and log
-`done` with `"reason":"no issues"`. Also stop when every open issue with
-`LABEL` has the `needs-human` or the `hold` label, since only a person
-can move any of them. Before that stop, post the
-[stop comment](../rules.md#comment-before-you-stop) on each open PR whose
-body says `claimed-by: SESSION`, then log `done` with
+Stop when the state query returns no open issue with `LABEL`, and log `done`
+with `"reason":"no issues"`. Also stop when every open issue with `LABEL` has
+the `needs-human` or the `hold` label, since only a person can move any of them,
+and no open PR whose body says `claimed-by: SESSION` is a no-issue fix or a red
+base fix. Before that stop, post the
+[stop comment](../rules.md#comment-before-you-stop) on each open PR whose body
+says `claimed-by: SESSION`, then log `done` with
 `"reason":"all wait on a person"`.
 
 ## Read the state
@@ -336,8 +337,10 @@ Log `claim`.
 3. Apply [doors.md](../doors.md). Build only the public surface the
    issue names, at its smallest size: no new export, flag or config key
    unless the issue names it. When the work needs a surface the issue
-   doesn't name, stop: post a marked comment on the issue with the
-   proposal, add `needs-human`, log `door` and push nothing for it.
+   doesn't name, stop: post a marked comment on the issue that proposes
+   the surface, its smallest shape and why the task needs it. Add
+   `needs-human`, log `door` and push nothing for it. A person revises
+   the spec or answers the comment.
 4. Make the smallest change that meets every acceptance line. Run the
    checks AGENTS.md names. Sort anything you find outside the acceptance
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
@@ -508,7 +511,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   run died or never posted. Check that the head hasn't moved, then run
   that lens again in a fresh subagent. Log `lens-retry`.
   After a second retry with no status, add `needs-human` to the issue and
-  log `needs-human`.
+  log `needs-human` with `"reason":"lens pending"`.
 - **A push is refused.** Never force push. Fetch the PR's head branch.
   When the remote head has commits you don't have, another session
   pushed, so read the PR body: when `claimed-by` names another session,

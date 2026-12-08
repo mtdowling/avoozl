@@ -27,7 +27,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 | `LENS_CHECKS` | `run` | `run`: a lens runs the checks AGENTS.md names. `ci`: it reads the head's CI results instead. | lens-review |
 | `SMALL_PR_LINES` | `100` | The small-PR floor: a set's PR under this many changed lines takes in another ready sibling before it is marked ready. | work-loop |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop |
-| `BOARD` | `off` | `off` or `new` means no board for the work loop. `new` makes repo-setup create one and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names the board whose cards the work loop moves. | work-loop, repo-setup |
+| `BOARD` | `off` | `off` or `new` means no board for the work loop. `new` makes repo-setup create one and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names the board whose cards the work loop moves, as [repo-setup's board](repo-setup/board.md#the-board) says. | work-loop, repo-setup |
 
 ## Markers
 

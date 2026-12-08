@@ -27,7 +27,7 @@ to skills; markers and workflow names are one-way doors, so it stays.
 A claim stays until its holder releases it. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 
-The `Test Avoozl` workflow runs three checks on Linux, macOS and Windows.
+The `Test Avoozl` workflow runs four checks on Linux, macOS and Windows.
 Before you push, run the exact Bash commands in these steps of the `test` job
 in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 
