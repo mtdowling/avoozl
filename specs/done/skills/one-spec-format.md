@@ -67,23 +67,23 @@ work through sets and a small one through one PR per spec, both set by
 
 ## Tasks
 
-- [ ] `list-only` Read and check list form only (**PARALLEL**)
-  - [ ] `list-only-reader` Make spec-to-issues read list form only (R1) (R2)
+- [x] `list-only` Read and check list form only (**PARALLEL**)
+  - [x] `list-only-reader` Make spec-to-issues read list form only (R1) (R2)
     - Door: one-way: deletes the design doc and Kiro spec formats, which the owner chose.
     - `skill/spec-to-issues/SKILL.md` has no design doc, Kiro spec or `Chunk:` rule, and no Kiro group split, including the group and `PRs:` line text that names those formats.
     - It says a spec under `specs/done/` makes no issues and no graph.
     - `skill/spec-to-issues/examples/` holds only `list.md`, and no link in the skill points at a deleted example.
     - `.kiro/specs/skill-examples/` is gone.
-  - [ ] `list-only-checks` Count only specs under specs/ as spec files (R3)
+  - [x] `list-only-checks` Count only specs under specs/ as spec files (R3)
     - Door: one-way: narrows which files the `Minimal` workflow, which other repositories install, counts as specs.
     - `skill/lens-review/SKILL.md`, `skill/lens-review/briefs/design.md` and `skill/work-loop/SKILL.md` pick and check only `.md` files under `specs/` as specs, with no design doc, Kiro or chunk issue rule left.
     - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml` count only a `.md` file under `specs/` as a spec file, mark `spec/graph` as not needed when every changed spec file is under `specs/done/` or removed, and are equal.
     - `skill/lens-review/briefs/design.md` skips its graph rules for a spec under `specs/done/` and for a removed spec file, and still checks the rest.
-  - [ ] `list-only-docs` Describe list form only in the docs (R4)
+  - [x] `list-only-docs` Describe list form only in the docs (R4)
     - `README.md`'s `## Spec formats` describes list form only, with its example, and no link points at a deleted file.
     - `AGENTS.md` says a proposed spec goes at `specs/todo/<category>/<name>.md` on a `spec/<name>` branch.
     - `skill/rules.md`, `skill/doors.md`, `skill/issue-writer/SKILL.md` and `README.md` name no design doc, Kiro spec or chunk issue, and `CHUNK_MAX` reads as the cap on a set. `skill/doors.md` shows the `Door:` line as a list form bullet.
-- [ ] `move-specs` Move Avoozl's specs into list form (R5)
+- [x] `move-specs` Move Avoozl's specs into list form (R5)
   - `design/` is gone, and each of its four specs is a list form file under `specs/done/skills/`, as the design's "Moving Avoozl's specs" says.
   - Each task whose issue closed as completed, chunk members included, has its box ticked, and no task whose issue closed as not planned is in the file.
   - Each moved spec parses with no refusal by the skill at the PR's head.

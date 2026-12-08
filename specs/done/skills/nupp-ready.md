@@ -1,3 +1,7 @@
+---
+category: Skills
+---
+
 # Nupp readiness
 
 The skills learn what a repository like Nupp needs: a third spec format,
@@ -353,309 +357,184 @@ for that repository.
 
 ## Tasks
 
-### T1 Read list form specs (R1)
-
-Depends on: none
-Chunk: spec-format
-Door: one-way: adds list form and the graph's `"format": "list"` and `"manual"`.
-
-- `skill/spec-to-issues/SKILL.md` has a `## Read a list form spec`
-  section with every rule in the design's "List form", including the
-  order rules and the refusals.
-- `skill/spec-to-issues/examples/list.md` is a list form example with an
-  ordered group, a `(**PARALLEL**)` group and a `(**MANUAL**)` leaf.
-- A manual issue has `"manual": true` and the `needs-human` label in the
-  graph JSON.
-
-### T2 Cap chunks by the setting (R7)
-
-Depends on: T1
-Chunk: spec-format
-
-- `skill/spec-to-issues/SKILL.md` caps a chunk and a Kiro group split at
-  `CHUNK_MAX` from the AGENTS.md settings at the spec's head, default 8.
-- `skill/rules.md` and `skill/issue-writer/SKILL.md` say `CHUNK_MAX`
-  where they say 8 tasks.
-
-### T3 Graph several specs and keep their label (R14) (R15)
-
-Depends on: T2
-Chunk: spec-format
-
-- `skill/spec-to-issues/SKILL.md` says a PR with several specs gets one
-  graph comment per spec, each with its own one-way door list, and when
-  to post `spec/graph`.
-- Its create step reads the newest comment for each spec.
-- Its re-sync takes `LABEL` from the spec's existing issues, as the
-  design's "Several specs in one PR" says.
-
-### T4 Project a merged spec (R2)
-
-Depends on: T3
-Door: one-way: adds `projected: true`, graph `skipped`/`old_pr`, and `old-pr`.
-
-Other repositories' spec files carry the front matter key, and issues
-carry the marker, so neither can change once used. The new surface is
-the front matter key `projected: true`, the graph JSON's `skipped` and
-`old_pr` fields and the issue marker `<!-- old-pr: N -->`.
-
-- `skill/spec-to-issues/SKILL.md` has a `## Project a merged spec`
-  section: the projection PR, the old PR read with the longest slug
-  match, skipped and held leaves, and the rewrite of `depends_on` around
-  a skipped leaf.
-- The graph comment lists the skipped and held tasks under the diagram,
-  and the create step skips a task whose old PR merged after the graph.
-- A held issue's body has the old PR line and the marker.
-- Every graph, create and re-sync of a spec with `projected: true`
-  repeats the old PR read.
-
-### T5 Make the loop ready for a rebase queue (R4)
-
-Depends on: none
-Chunk: loop
-
-- `skill/work-loop/SKILL.md` reads `BASE`'s rules once per session and
-  says what makes a rebase base.
-- On a conflict on a rebase base it follows the design's `task/N-K`
-  rule, with no rebase and no force push, and logs the new PR.
-- It says the task's PR is the open PR whose body has `task-issue: N`,
-  whatever its branch, and uses it in Tidy, Resume, stale claims and
-  takeover.
-- It says a rebase base gets no stacks, and picks the merge command as
-  the design's "Landing by rebase" says: `gh pr merge PR --auto` with no
-  method flag on a queue, else the first allowed of `--squash`,
-  `--rebase` and `--merge`.
-
-### T6 Hold and free old PR issues in the loop (R2)
-
-Depends on: T5
-Chunk: loop
-
-- `skill/work-loop/SKILL.md`'s ready rule refuses an issue whose
-  `old-pr` marker names an open PR, read with one `gh pr view` per held
-  issue per turn.
-- Its Tidy step closes such an issue when the PR merged, with a comment
-  naming the PR and its merge commit, and removes the line and the marker
-  when the PR closed unmerged.
-- The markers table lists `<!-- old-pr: N -->`.
-
-### T7 Count freshness from the PR (R5) (R7) (R11)
-
-Depends on: T6
-Chunk: loop
-
-- The state query reads each PR's `updatedAt` and
-  `mergeQueueEntry { state }`.
-- Stale claims count from the newer of the PR head's commit date and the
-  PR's `updatedAt`, and never mark a PR with a merge queue entry.
-- "Push at least every `STALE_HOURS / 2` hours" becomes "push or tick
-  the plan", and `STALE_HOURS` comes from the AGENTS.md settings.
-- The ready rules' chunk line says `CHUNK_MAX` where it says 8 tasks.
-
-### T8 Read open issues only (R6)
-
-Depends on: T7
-Chunk: loop
-
-- The state query reads `states: [OPEN]` with `pageInfo`, and the skill
-  says to page with `after` while `hasNextPage` is true.
-- The stop rule, the ready rule and Tidy work from open issues and
-  `blockedBy` states alone.
-
-### T9 Close the issue from the PR body (R8)
-
-Depends on: T8
-Chunk: loop
-
-- The draft PR body in `skill/work-loop/SKILL.md` has `Closes #N`.
-
-### T10 Red base only for required checks (R10)
-
-Depends on: T9
-Chunk: loop
-
-- The red base step runs only when a context that `BASE`'s rules require
-  fails on `BASE`'s newest commit. Other failing checks don't stop work.
-- The state query reads the base commit's contexts.
-
-### T11 Pick lenses for list form paths (R1)
-
-Depends on: T10
-Chunk: loop
-
-- `skill/work-loop/SKILL.md`'s Lenses section picks `design` for a `.md`
-  file under `design/` or `specs/` and a file under `.kiro/specs/`.
-
-### T12 Let lenses read CI (R3) (R9) (R11)
-
-Depends on: T4, T11
-
-- `skill/lens-review/SKILL.md` step 1 runs the checks only with
-  `LENS_CHECKS: run`, and with `ci` reads the head's CI results. Only the
-  code lens then runs focused commands, and only for evidence.
-- The skill says a lens posts body-only reviews and opens no line
-  threads, and picks `design` for the same paths as T11.
-- `skill/lens-review/briefs/design.md` checks a list form graph: order
-  from nesting, no coverage rule when the spec has no `## Requirements`,
-  and the skipped and held lists against the live PRs.
-
-### T13 Add the settings section to AGENTS.md (R11)
-
-Depends on: none
-Door: one-way: adds three setting keys, which Nupp sets to 12, 4 and `ci`.
-
-Other repositories write the keys in their own AGENTS.md, so a rename
-breaks them. The keys are `STALE_HOURS`, `CHUNK_MAX` and `LENS_CHECKS`.
-
-- `AGENTS.md` has a `## Avoozl settings` section with the merge rule
-  line and the three keys at their defaults.
-- The section says a missing key or section takes the default, and a
-  value from a session's seed wins over the file.
-
-### T14 Run the Minimal workflow on any default branch (R12)
-
-Depends on: none
-
-- `.github/workflows/minimal.yml` runs on PRs into the repository's
-  default branch, read from the event, with no branch name in the file.
-- It counts a `.md` file under `design/` or `specs/`, or a file under
-  `.kiro/specs/`, as a spec file.
-
-### T15 Add the repo-setup skill (R12)
-
-Depends on: T13, T14
-Door: one-way: a new skill that changes rulesets and workflows in other repos.
-
-- `skill/repo-setup/SKILL.md` and `skill/repo-setup/agents/openai.yaml`
-  follow the other skills' form.
-- `skill/repo-setup/minimal.yml` equals `.github/workflows/minimal.yml`,
-  and `skill/repo-setup/lens-gate.yml` runs on `merge_group` only, with
-  four jobs, `lens/design`, `lens/code`, `lens/doors` and `spec/graph`,
-  that fail on any other event.
-- `AGENTS.md`'s opening names the skills by their `skill/` folders,
-  repo-setup included.
-- The skill has the plan step and the three apply steps in the design's
-  order, saves and reads back the ruleset, stops for a yes before a
-  one-way write unless the caller says the owner approved it, and adds
-  the four gate contexts on a queue repository only after the two queue
-  tests pass.
-- Its plan step on mtdowling/avoozl at `main`, posted on the PR, plans no
-  write.
-
-### T16 Describe the changes in the README (R13) (R11)
-
-Depends on: T4, T11, T12, T15
-
-- `README.md` describes list form and projection under
-  `## Spec formats`, the settings in a `## Settings` section, and
-  repo-setup in the skills table and `## Install the skills`.
-- The markers table has `<!-- old-pr: N -->`, and the labels table's
-  `stale` row says what counts as fresh after T7.
-
-### T17 Settle the list form details (R18)
-
-Depends on: none
-
-- `skill/spec-to-issues/SKILL.md` states each rule in the design's "List
-  form details": the JSON title, closed unmerged and several old PRs, the
-  `skipped` list, the key and label order, continuation lines and
-  headings.
-- Its projected JSON example follows that key order.
-
-### T18 Give list form leaves a group (R16)
-
-Depends on: T17
-Door: one-way: adds the graph's `"group"` field and the `<!-- group:SLUG -->` marker.
-
-Work-loop sessions read the marker to build sets, and issues keep it once
-made, so neither can change later.
-
-- `skill/spec-to-issues/SKILL.md` gives each list form entry with a
-  parent `"group"`, its parent's slug, and writes `<!-- group:SLUG -->`
-  in the issue body.
-- It says a design doc's or Kiro spec's whole task list is one group, and
-  that a top-level list form leaf has no `"group"`.
-
-### T19 Build sibling sets in the loop (R16) (R17)
-
-Depends on: T5, T18
-Door: one-way: a PR body may name several issues with `task-issue` markers.
-
-The `Minimal` workflow's close job and every session's Tidy step read the
-markers, so the shape can't change once sets land.
-
-- `skill/work-loop/SKILL.md` has a `## Sets` section: after a claim, take
-  in each other ready issue of the same spec and group, in pick order, up
-  to `CHUNK_MAX` tasks, each by a create-only `task/<m>` ref at the lease
-  commit, with a 422 leaving it out.
-- The PR body gets one `task-issue` marker, one `Closes #M` line and one
-  plan entry per member, and the skill says how to release a member.
-- "Hold at most one claim" becomes "hold the claims of at most one PR".
-- Before marking a PR ready, a PR with `additions + deletions` under
-  `SMALL_PR_LINES` takes in a sibling that became ready, and never waits
-  on a blocked one.
-- It says that `(**PARALLEL**)` and the lack of a `Depends on:` path
-  allow side-by-side work and never force separate PRs, and that a
-  member's freshness and takeover follow the PR whose body names it.
-
-### T20 Add the small-PR floor and spec PR settings (R17) (R19)
-
-Depends on: T15, T16, T23
-Door: one-way: adds the `SMALL_PR_LINES` and `SPEC_PR` setting keys.
-
-Other repositories write the keys in their own AGENTS.md, so a rename
-breaks them. Nupp will set both.
-
-- `AGENTS.md`'s `## Avoozl settings` section lists `SMALL_PR_LINES: 100`
-  and `SPEC_PR: auto`.
-- `skill/repo-setup/SKILL.md` writes both keys with the others, and its
-  plan says that a repository using one PR per spec needs CI that skips
-  draft PRs and runs on `ready_for_review`.
-- `README.md`'s `## Settings` section describes both keys, and the README
-  describes sets and one PR per spec.
-
-### T21 Check every member issue in the lenses (R20)
-
-Depends on: T12
-
-- `skill/lens-review/SKILL.md` step 2 reads every issue the PR body names
-  with a `task-issue` marker, and the code lens checks each one's
-  acceptance.
-- `skill/lens-review/briefs/doors.md` and `skill/doors.md` pass a surface
-  that any member issue names.
-
-### T22 Choose one PR per spec in the graph (R19)
-
-Depends on: T18
-Door: one-way: adds the `PRs:` spec line, graph `"prs"` and `spec-pr:one`.
-
-Specs in other repositories carry the line, and issues keep the marker
-once made, so none can change later.
-
-- `skill/spec-to-issues/SKILL.md` reads a `PRs: one` or `PRs: split` line
-  before `## Tasks` in any format, resolves `SPEC_PR` as the design's
-  "One PR per spec" says, and writes the top-level `"prs"` field.
-- In a one-PR spec every issue body has `<!-- spec-pr:one -->`.
-
-### T23 Land a one-PR spec in the loop (R19)
-
-Depends on: T19, T22, T24
-
-- `skill/work-loop/SKILL.md` has a `## One PR per spec` section: the
-  whole-spec claim with its 422 release, blockers inside the spec that
-  don't hold the claim, draft commits with only the focused tests, plan
-  ticks as the heartbeat, and the ready mark, one lens round and
-  auto-merge once every task is done.
-- The PR body has `Closes #N` and a `task-issue` marker for every issue.
-
-### T24 Skip CI on draft PRs (R19)
-
-Depends on: none
-
-- `.github/workflows/test.yml` runs on `ready_for_review` too, and skips
-  its test matrix while the PR is a draft.
-- A draft PR shows no passing `test (...)` context, so a skipped run
-  can't satisfy the ruleset: the matrix is skipped before it expands, as
-  a covered PR's is today.
-- A ready PR still runs the matrix on every push, and a push to `main`
-  still runs it.
+- [x] `list-form` Read list form specs (R1)
+  - Door: one-way: adds list form and the graph's `"format": "list"` and `"manual"`.
+  - `skill/spec-to-issues/SKILL.md` has a `## Read a list form spec`
+    section with every rule in the design's "List form", including the
+    order rules and the refusals.
+  - `skill/spec-to-issues/examples/list.md` is a list form example with an
+    ordered group, a `(**PARALLEL**)` group and a `(**MANUAL**)` leaf.
+  - A manual issue has `"manual": true` and the `needs-human` label in the
+    graph JSON.
+- [x] `chunk-max` Cap chunks by the setting (R7)
+  - `skill/spec-to-issues/SKILL.md` caps a chunk and a Kiro group split at
+    `CHUNK_MAX` from the AGENTS.md settings at the spec's head, default 8.
+  - `skill/rules.md` and `skill/issue-writer/SKILL.md` say `CHUNK_MAX`
+    where they say 8 tasks.
+- [x] `several-specs` Graph several specs and keep their label (R14) (R15)
+  - `skill/spec-to-issues/SKILL.md` says a PR with several specs gets one
+    graph comment per spec, each with its own one-way door list, and when
+    to post `spec/graph`.
+  - Its create step reads the newest comment for each spec.
+  - Its re-sync takes `LABEL` from the spec's existing issues, as the
+    design's "Several specs in one PR" says.
+- [x] `projection` Project a merged spec (R2)
+  - Door: one-way: adds `projected: true`, graph `skipped`/`old_pr`, and `old-pr`.
+  - `skill/spec-to-issues/SKILL.md` has a `## Project a merged spec`
+    section: the projection PR, the old PR read with the longest slug
+    match, skipped and held leaves, and the rewrite of `depends_on` around
+    a skipped leaf.
+  - The graph comment lists the skipped and held tasks under the diagram,
+    and the create step skips a task whose old PR merged after the graph.
+  - A held issue's body has the old PR line and the marker.
+  - Every graph, create and re-sync of a spec with `projected: true`
+    repeats the old PR read.
+- [x] `rebase-queue` Make the loop ready for a rebase queue (R4)
+  - `skill/work-loop/SKILL.md` reads `BASE`'s rules once per session and
+    says what makes a rebase base.
+  - On a conflict on a rebase base it follows the design's `task/N-K`
+    rule, with no rebase and no force push, and logs the new PR.
+  - It says the task's PR is the open PR whose body has `task-issue: N`,
+    whatever its branch, and uses it in Tidy, Resume, stale claims and
+    takeover.
+  - It says a rebase base gets no stacks, and picks the merge command as
+    the design's "Landing by rebase" says: `gh pr merge PR --auto` with no
+    method flag on a queue, else the first allowed of `--squash`,
+    `--rebase` and `--merge`.
+- [x] `held-issues` Hold and free old PR issues in the loop (R2)
+  - `skill/work-loop/SKILL.md`'s ready rule refuses an issue whose
+    `old-pr` marker names an open PR, read with one `gh pr view` per held
+    issue per turn.
+  - Its Tidy step closes such an issue when the PR merged, with a comment
+    naming the PR and its merge commit, and removes the line and the marker
+    when the PR closed unmerged.
+  - The markers table lists `<!-- old-pr: N -->`.
+- [x] `pr-freshness` Count freshness from the PR (R5) (R7) (R11)
+  - The state query reads each PR's `updatedAt` and
+    `mergeQueueEntry { state }`.
+  - Stale claims count from the newer of the PR head's commit date and the
+    PR's `updatedAt`, and never mark a PR with a merge queue entry.
+  - "Push at least every `STALE_HOURS / 2` hours" becomes "push or tick
+    the plan", and `STALE_HOURS` comes from the AGENTS.md settings.
+  - The ready rules' chunk line says `CHUNK_MAX` where it says 8 tasks.
+- [x] `open-issues` Read open issues only (R6)
+  - The state query reads `states: [OPEN]` with `pageInfo`, and the skill
+    says to page with `after` while `hasNextPage` is true.
+  - The stop rule, the ready rule and Tidy work from open issues and
+    `blockedBy` states alone.
+- [x] `closes-line` Close the issue from the PR body (R8)
+  - The draft PR body in `skill/work-loop/SKILL.md` has `Closes #N`.
+- [x] `required-red` Red base only for required checks (R10)
+  - The red base step runs only when a context that `BASE`'s rules require
+    fails on `BASE`'s newest commit. Other failing checks don't stop work.
+  - The state query reads the base commit's contexts.
+- [x] `list-lenses` Pick lenses for list form paths (R1)
+  - `skill/work-loop/SKILL.md`'s Lenses section picks `design` for a `.md`
+    file under `design/` or `specs/` and a file under `.kiro/specs/`.
+- [x] `lens-ci` Let lenses read CI (R3) (R9) (R11)
+  - `skill/lens-review/SKILL.md` step 1 runs the checks only with
+    `LENS_CHECKS: run`, and with `ci` reads the head's CI results. Only the
+    code lens then runs focused commands, and only for evidence.
+  - The skill says a lens posts body-only reviews and opens no line
+    threads, and picks `design` for the same paths as T11.
+  - `skill/lens-review/briefs/design.md` checks a list form graph: order
+    from nesting, no coverage rule when the spec has no `## Requirements`,
+    and the skipped and held lists against the live PRs.
+- [x] `settings-section` Add the settings section to AGENTS.md (R11)
+  - Door: one-way: adds three setting keys, which Nupp sets to 12, 4 and `ci`.
+  - `AGENTS.md` has a `## Avoozl settings` section with the merge rule
+    line and the three keys at their defaults.
+  - The section says a missing key or section takes the default, and a
+    value from a session's seed wins over the file.
+- [x] `default-branch` Run the Minimal workflow on any default branch (R12)
+  - `.github/workflows/minimal.yml` runs on PRs into the repository's
+    default branch, read from the event, with no branch name in the file.
+  - It counts a `.md` file under `design/` or `specs/`, or a file under
+    `.kiro/specs/`, as a spec file.
+- [x] `repo-setup` Add the repo-setup skill (R12)
+  - Door: one-way: a new skill that changes rulesets and workflows in other repos.
+  - `skill/repo-setup/SKILL.md` and `skill/repo-setup/agents/openai.yaml`
+    follow the other skills' form.
+  - `skill/repo-setup/minimal.yml` equals `.github/workflows/minimal.yml`,
+    and `skill/repo-setup/lens-gate.yml` runs on `merge_group` only, with
+    four jobs, `lens/design`, `lens/code`, `lens/doors` and `spec/graph`,
+    that fail on any other event.
+  - `AGENTS.md`'s opening names the skills by their `skill/` folders,
+    repo-setup included.
+  - The skill has the plan step and the three apply steps in the design's
+    order, saves and reads back the ruleset, stops for a yes before a
+    one-way write unless the caller says the owner approved it, and adds
+    the four gate contexts on a queue repository only after the two queue
+    tests pass.
+  - Its plan step on mtdowling/avoozl at `main`, posted on the PR, plans no
+    write.
+- [x] `readme-changes` Describe the changes in the README (R13) (R11)
+  - `README.md` describes list form and projection under
+    `## Spec formats`, the settings in a `## Settings` section, and
+    repo-setup in the skills table and `## Install the skills`.
+  - The markers table has `<!-- old-pr: N -->`, and the labels table's
+    `stale` row says what counts as fresh after T7.
+- [x] `list-details` Settle the list form details (R18)
+  - `skill/spec-to-issues/SKILL.md` states each rule in the design's "List
+    form details": the JSON title, closed unmerged and several old PRs, the
+    `skipped` list, the key and label order, continuation lines and
+    headings.
+  - Its projected JSON example follows that key order.
+- [x] `leaf-group` Give list form leaves a group (R16)
+  - Door: one-way: adds the graph's `"group"` field and the `<!-- group:SLUG -->` marker.
+  - `skill/spec-to-issues/SKILL.md` gives each list form entry with a
+    parent `"group"`, its parent's slug, and writes `<!-- group:SLUG -->`
+    in the issue body.
+  - It says a design doc's or Kiro spec's whole task list is one group, and
+    that a top-level list form leaf has no `"group"`.
+- [x] `sibling-sets` Build sibling sets in the loop (R16) (R17)
+  - Door: one-way: a PR body may name several issues with `task-issue` markers.
+  - `skill/work-loop/SKILL.md` has a `## Sets` section: after a claim, take
+    in each other ready issue of the same spec and group, in pick order, up
+    to `CHUNK_MAX` tasks, each by a create-only `task/<m>` ref at the lease
+    commit, with a 422 leaving it out.
+  - The PR body gets one `task-issue` marker, one `Closes #M` line and one
+    plan entry per member, and the skill says how to release a member.
+  - "Hold at most one claim" becomes "hold the claims of at most one PR".
+  - Before marking a PR ready, a PR with `additions + deletions` under
+    `SMALL_PR_LINES` takes in a sibling that became ready, and never waits
+    on a blocked one.
+  - It says that `(**PARALLEL**)` and the lack of a `Depends on:` path
+    allow side-by-side work and never force separate PRs, and that a
+    member's freshness and takeover follow the PR whose body names it.
+- [x] `floor-settings` Add the small-PR floor and spec PR settings (R17) (R19)
+  - Door: one-way: adds the `SMALL_PR_LINES` and `SPEC_PR` setting keys.
+  - `AGENTS.md`'s `## Avoozl settings` section lists `SMALL_PR_LINES: 100`
+    and `SPEC_PR: auto`.
+  - `skill/repo-setup/SKILL.md` writes both keys with the others, and its
+    plan says that a repository using one PR per spec needs CI that skips
+    draft PRs and runs on `ready_for_review`.
+  - `README.md`'s `## Settings` section describes both keys, and the README
+    describes sets and one PR per spec.
+- [x] `member-lenses` Check every member issue in the lenses (R20)
+  - `skill/lens-review/SKILL.md` step 2 reads every issue the PR body names
+    with a `task-issue` marker, and the code lens checks each one's
+    acceptance.
+  - `skill/lens-review/briefs/doors.md` and `skill/doors.md` pass a surface
+    that any member issue names.
+- [x] `graph-prs` Choose one PR per spec in the graph (R19)
+  - Door: one-way: adds the `PRs:` spec line, graph `"prs"` and `spec-pr:one`.
+  - `skill/spec-to-issues/SKILL.md` reads a `PRs: one` or `PRs: split` line
+    before `## Tasks` in any format, resolves `SPEC_PR` as the design's
+    "One PR per spec" says, and writes the top-level `"prs"` field.
+  - In a one-PR spec every issue body has `<!-- spec-pr:one -->`.
+- [x] `one-pr-loop` Land a one-PR spec in the loop (R19)
+  - `skill/work-loop/SKILL.md` has a `## One PR per spec` section: the
+    whole-spec claim with its 422 release, blockers inside the spec that
+    don't hold the claim, draft commits with only the focused tests, plan
+    ticks as the heartbeat, and the ready mark, one lens round and
+    auto-merge once every task is done.
+  - The PR body has `Closes #N` and a `task-issue` marker for every issue.
+- [x] `draft-ci` Skip CI on draft PRs (R19)
+  - `.github/workflows/test.yml` runs on `ready_for_review` too, and skips
+    its test matrix while the PR is a draft.
+  - A draft PR shows no passing `test (...)` context, so a skipped run
+    can't satisfy the ruleset: the matrix is skipped before it expands, as
+    a covered PR's is today.
+  - A ready PR still runs the matrix on every push, and a push to `main`
+    still runs it.
