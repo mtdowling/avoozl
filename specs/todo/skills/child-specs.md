@@ -102,10 +102,16 @@ depends on. When an issue with `needs-spec: NAME` exists, and spec
 
 A spec whose issues all closed adds no link: the waiting issue is
 already free. A re-sync of either spec adds each missing link and
-deletes each link to an issue that is no longer a last task. These spec
-links are not in the graph JSON. The create step's check expects each
-issue's blockers to be its `depends_on` issues plus its spec links, and
-a re-sync never deletes a spec link as one the new graph lacks.
+deletes each link to an issue that is no longer a last task. A re-sync
+of the waiting spec rewrites an open issue's body when its
+`writes_spec` or `depends_on_specs` changed, and deletes its links to a
+spec it no longer names. These spec links are not in the graph JSON.
+The create step's check expects each issue's blockers to be its
+`depends_on` issues plus its spec links, and a re-sync deletes a spec
+link only for the reasons above, never as one the new graph lacks.
+
+A spec node's Mermaid name follows the leaf rule on `spec_NAME`, and
+the refusal of two equal node names covers spec nodes too.
 
 ### The work loop
 
@@ -120,6 +126,9 @@ ready in between.
   `.github/workflows/minimal.yml` and in the copy under
   `skill/repo-setup/`. The work loop's Merged step leaves that issue
   open for Tidy.
+- **No stack.** No task stacks on the PR of an issue with a
+  `writes-spec` marker, so the waiting leaf can't start on the writing
+  task's open PR.
 - **Build.** A task with a `writes-spec` marker writes that file. Before
   it requests the lenses, the session posts the graph and the
   `spec/graph` status on its PR, by the spec-to-issues skill.
@@ -150,12 +159,13 @@ as the code lens does for a code task.
   - Its graph JSON key order lists `writes_spec` and `depends_on_specs` right after `depends_on`, and its Mermaid rules draw each written or named spec as one node with the design's arrows.
   - Its create step writes the body lines and markers where the design puts them, and links last tasks for both orders of creation, as the design says.
   - Its create step's check expects each issue's spec links as well as its `depends_on` blockers.
-  - Its re-sync adds each missing spec link, deletes each one to an issue that is no longer a last task, and deletes no other spec link.
+  - Its re-sync adds each missing spec link, rewrites a body whose `writes_spec` or `depends_on_specs` changed, deletes each spec link to an issue that is no longer a last task or to a spec the issue no longer names, and deletes no other spec link.
   - `skill/spec-to-issues/examples/list.md` has a leaf with each bullet.
 - [ ] `child-uses` Use child specs in the loop, lens and docs (**PARALLEL**)
   - [ ] `child-loop` Write, merge and project child specs in the loop (R5) (R6)
     - `skill/work-loop/SKILL.md` lists the `writes-spec` and `needs-spec` markers in its markers table.
     - Its claim step writes no `Closes #N` line for an issue with a `writes-spec` marker, and its Merged step leaves that issue open for Tidy.
+    - Its ready rule lets no task stack on the PR of an issue with a `writes-spec` marker.
     - The close job in `.github/workflows/minimal.yml` and in `skill/repo-setup/minimal.yml` skips an issue whose body has a `writes-spec` marker.
     - Its build step posts the graph and `spec/graph` status for a `writes-spec` task before it requests the lenses.
     - Its merge step adds `needs-human` instead of auto-merge when the child spec has a one-way door.
