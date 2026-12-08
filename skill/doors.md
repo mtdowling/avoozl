@@ -96,13 +96,13 @@ before it writes code.
 The doors lens runs on every PR. It reads the diff against `BASE` and
 lists the net change in public surface: each surface added, removed or
 widened, with its file and line. It passes when every one-way door in the
-diff is one the task's issue names. A PR with no task issue names its
-doors in a `## Doors` section of its body. A PR with only two-way changes
-says `All two-way.` in one line.
+diff is named by any of the task issues the PR's body names. A PR with
+no task issue names its doors in a `## Doors` section of its body. A PR
+with only two-way changes says `All two-way.` in one line.
 
 It fails, and adds `needs-human` to the PR and its issue, on:
 
-- A public surface the issue doesn't name.
+- A public surface none of the PR's task issues names.
 - A new export with no consumer outside its module.
 - A parameter, option or field beyond what the issue asks for.
 - A public type that exposes an internal type.

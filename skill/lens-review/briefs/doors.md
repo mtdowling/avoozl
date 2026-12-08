@@ -9,17 +9,19 @@ For a stacked PR, `BASE` is its base branch, the lower PR's branch, not
    from doors.md that the diff adds, removes or widens, with
    `file:line`. A widening is a new parameter, option, field or accepted
    value on an existing surface.
-2. Read the task issue's `Door:` line and `one-way-door` label. A PR
-   with no task issue, such as a fix a person asked for, names its doors
-   in a `## Doors` section of its body, or names none.
+2. Read the `Door:` line and `one-way-door` label of every task issue
+   the body names with a `task-issue` marker. A surface that any one of
+   them names passes. A PR with no task issue, such as a fix a person
+   asked for, names its doors in a `## Doors` section of its body, or
+   names none.
 3. Fail on each of these, as a finding:
-   - A one-way door the issue doesn't name.
+   - A one-way door none of the issues names.
    - A new export with no consumer outside its module. Search the tree
      for importers.
    - A parameter, option or field beyond what the issue asks for.
    - A public type that exposes an internal type.
-4. Pass when every surface change is one the issue names. A deletion
-   that shrinks the surface passes when the issue names it. When the diff
+4. Pass when every surface change is one an issue names. A deletion
+   that shrinks the surface passes when an issue names it. When the diff
    changes no public surface, the body starts with `All two-way.`. A
    short **Minor** list may follow, then the markers.
 5. On a fail, add `needs-human` to the PR and to its issue after posting
