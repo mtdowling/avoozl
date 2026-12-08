@@ -75,7 +75,8 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    Plan a two-way write when it is missing, has no `## Avoozl settings`
    section, or the section lacks a key of the
    [section below](#the-settings-section). Keep the values a section
-   already has.
+   already has, except `BOARD: new`, which the board step below
+   replaces.
 
    When the section's `SPEC_PR` is `auto`, or any spec carries a
    `PRs: one` line, the repository lands some specs as one PR. Then add a
@@ -122,12 +123,22 @@ gh pr list --repo REPO --base DEFAULT --state open --limit 500 --json number,hea
    for each open PR into `DEFAULT` whose head lacks any of them.
 
 6. **Board.** Read `BOARD` from the settings section. With `off` or no
-   key, plan nothing. With `new`, plan a two-way write that creates the
-   [board](#the-board), and one `web page:` line for each
-   [web step](#web-steps). With `OWNER/NUMBER`, read the board once:
+   key, plan nothing. With `new`, first look for a board titled with
+   `REPO`'s name that is already linked to `REPO`, which an earlier run
+   made before its setup PR merged:
 
 ```sh
-gh api graphql -f query='{ organization(login: "OWNER") { projectV2(number: NUMBER) { repositories(first: 20) { nodes { nameWithOwner } } field(name: "Status") { ... on ProjectV2SingleSelectField { options { name } } } workflows(first: 20) { nodes { name enabled } } } } }'
+gh api graphql -f query='{ repository(owner: "OWNER", name: "NAME") { projectsV2(first: 100) { nodes { number title } } } }'
+```
+
+   When one exists, plan the `AGENTS.md` write that replaces
+   `BOARD: new` with its `OWNER/NUMBER`, and read it as below. Otherwise
+   plan a two-way write that creates the [board](#the-board), the same
+   `AGENTS.md` write with the new number, and one `web page:` line for
+   each [web step](#web-steps). With `OWNER/NUMBER`, read the board once:
+
+```sh
+gh api graphql -f query='{ organization(login: "OWNER") { projectV2(number: NUMBER) { repositories(first: 100) { nodes { nameWithOwner } } field(name: "Status") { ... on ProjectV2SingleSelectField { options { name } } } workflows(first: 20) { nodes { name enabled } } } } }'
 ```
 
    For a board a user owns, write `user(login:` for
@@ -151,8 +162,9 @@ every write the plan didn't list.
    `repo-setup/minimal`, that copies `minimal.yml` to
    `.github/workflows/minimal.yml`, on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml`, and adds the
-   settings section to `AGENTS.md`, with `BOARD: OWNER/NUMBER` when the
-   board step made one. Open one PR into `DEFAULT` and land it
+   settings section to `AGENTS.md`. When the board step made or found a
+   board, the setup PR writes `BOARD: OWNER/NUMBER`, in place of a
+   `BOARD: new` line when there is one. Open one PR into `DEFAULT` and land it
    by the work loop's PR rules: CI and the lenses pass, then it merges
    with the ruleset's method.
 

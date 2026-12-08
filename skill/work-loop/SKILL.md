@@ -44,8 +44,8 @@ session's seed wins over the file:
   is stale. Default 6.
 - `CHUNK_MAX`: the most issues one [set](#sets) holds. Default 8.
 - `SMALL_PR_LINES`: the small-PR floor of a [set](#sets). Default 100.
-- `BOARD`: `off`, or the `OWNER/NUMBER` of the [board](#board) whose
-  cards the loop moves. Default `off`.
+- `BOARD`: the `OWNER/NUMBER` of the [board](#board) whose cards the
+  loop moves. Default `off`. The loop reads `off` and `new` as no board.
 
 ```sh
 git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|BOARD)`:'
