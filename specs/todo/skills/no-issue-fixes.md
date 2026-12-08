@@ -45,12 +45,13 @@ A fix that grows past the bar mid-work becomes a task:
 
 1. The session files issue `N` with the issue writer.
 2. It creates `task/N` at its PR's head through the API at once, so no
-   other session can claim the new issue. A 422 can't happen for a new
-   number, but if one does, it stops the fix with one comment.
+   other session can claim the new issue. On a 422, another session
+   claimed it first: the session stops the fix with one comment.
 3. It edits the PR body: the `no-issue-fix` marker and the `No issue:`
    line go, and `<!-- task-issue: N -->` and `Closes #N` come in. The PR
    keeps its `fix/<slug>` branch, since a task's PR is the open PR whose
-   body names its issue, whatever its branch.
+   body names its issue, whatever its branch. Resume, takeover and every
+   push work on the PR's head branch, not on `task/N`.
 
 The `Minimal` workflow's close step already passes and writes nothing
 for a merged PR with no `task-issue` marker, so it needs no change.
@@ -89,6 +90,7 @@ for a merged PR with no `task-issue` marker, so it needs no change.
     - Door: one-way: adds the `<!-- no-issue-fix -->` body marker and the `fix/<slug>` claim branch, which every session reads.
     - `skill/work-loop/SKILL.md` lists `<!-- no-issue-fix -->` in its markers table and has a `## No-issue fixes` section: the `fix/<slug>` claim through the API with its 422 rule, the PR body, resume before picking, the stale label and takeover, the steps for a fix that grows past the bar, and no issue to close on merge.
     - Its "Continue your own work" step and its pick order name fix PRs.
+    - Its Resume, takeover and "Work the task" steps make the worktree from and push to the PR's head branch, so a grown fix on `fix/<slug>` resumes where it is.
   - [ ] `no-issue-lenses` Review fix PRs from their plan (R4)
     - `skill/lens-review/SKILL.md` step 2 reads a no-issue fix's acceptance from its plan checklist and its doors from its `## Doors` section.
     - `skill/lens-review/briefs/code.md` checks that the fix meets the bar in `skill/rules.md`, and fails one that doesn't.
