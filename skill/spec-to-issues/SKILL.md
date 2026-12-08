@@ -238,6 +238,12 @@ Order comes from the list alone:
   `union-design`, and `union-accept` waits on `union-generator` and
   `union-fixtures`.
 
+A leaf with a parent item has `"group"`, its parent's slug, so
+`union-generator` and `union-fixtures` have `"group": "union-build"`. A
+top-level leaf has no `"group"`: it belongs to the spec's top level. A
+design doc's or a Kiro spec's whole task list is one group, so their
+entries have no `"group"` either.
+
 A `(**MANUAL**)` leaf is a task a person does. Its entry has
 `"manual": true` and the `needs-human` label, so no work-loop session
 picks it up. The person closes the issue, and the tasks after it wait on
@@ -336,6 +342,7 @@ once each, in file order. A projected graph's JSON looks like this:
       "depends_on": [],
       "door": "two-way",
       "old_pr": 815,
+      "group": "union-build",
       "acceptance": [
         "The generated decoder keeps an unknown variant's name and value."
       ],
@@ -587,7 +594,9 @@ Door: two-way
    line per task ID and title, and its marker names the first task. A
    held issue, whose entry has `"old_pr": N`, adds the line
    `Old PR: #N works this task.` under the `Door:` line and the marker
-   `<!-- old-pr: N -->` after the `order:` marker.
+   `<!-- old-pr: N -->` after the `order:` marker. An entry with
+   `"group": "SLUG"` adds the marker `<!-- group:SLUG -->` after the
+   `order:` marker and any `old-pr` marker.
 
 5. Add one blocked-by link per dependency, once both issues exist.
    `issue_id` is the blocker's REST `id` from step 4, not its number.
