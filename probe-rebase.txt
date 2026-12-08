@@ -1,2 +1,2 @@
 line one
-line two changed by head
+line two resolved
