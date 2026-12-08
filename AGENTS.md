@@ -20,14 +20,16 @@ says `All two-way.`
 A claim stays until its holder releases it. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 
-The `Test Avoozl` workflow runs three checks on Linux, macOS and
-Windows. Run them before you push:
+The `Test Avoozl` workflow runs three checks on Linux, macOS and Windows.
+Before you push, run the exact Bash commands in these steps of the `test` job
+in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 
-- `git diff --check` against the base, for whitespace errors.
-- A check that every `skill/*/SKILL.md` starts with front matter naming
-  `name` and `description`.
-- A check that every skill folder has an `agents/openai.yaml` with
-  exactly `display_name`, `short_description` and `default_prompt`.
+- **Check whitespace in the change** runs `git diff --check` against the base.
+- **Check each skill's front matter** checks that every `skill/*/SKILL.md`
+  starts with front matter naming `name` and `description`.
+- **Check each skill's harness manifest** checks that every skill folder has an
+  `agents/openai.yaml` with exactly `display_name`, `short_description` and
+  `default_prompt` under `interface:`.
 
 ## Avoozl settings
 
