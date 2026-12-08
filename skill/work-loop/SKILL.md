@@ -753,7 +753,11 @@ work. Before any other work:
 ## Sleep
 
 Sleep at most 10 minutes between turns while you wait on checks, lenses or
-another session's claim. Log each sleep with its reason:
+another session's claim. In Claude Code, run `sleep 600` as a background Bash
+command with `run_in_background: true`. Take the next turn when the command
+ends. If you use a poll loop, wait at least 10 minutes between checks.
+
+Log each sleep with its reason:
 `{"event":"sleep","seconds":600,"reason":"lens/code pending on #PR"}`.
 
 ## The log
