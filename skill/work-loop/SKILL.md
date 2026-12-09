@@ -171,7 +171,9 @@ For an issue with `<!-- spec-pr:one -->`, only blockers outside its spec
 count, as [One PR per spec](#one-pr-per-spec) says.
 
 An issue with exactly one open blocker may start stacked on that
-blocker's open PR, as [stacks.md](stacks.md) says.
+blocker's open PR, as [stacks.md](stacks.md) says. An issue whose open
+blockers are all members of your set may join it, as [Sets](#sets)
+says.
 
 Read the blockers from `blockedBy`, which the state query already
 returns. Issue search's `-is:blocked` filter works only in advanced search
@@ -534,15 +536,7 @@ allows side-by-side work. It never forces separate PRs.
 - **Take in.** After you claim your pick, take in each other ready issue
   whose `spec:PATH` marker names the same spec and whose group is the
   same, while the set holds at most `CHUNK_MAX` issues. Take them in the
-  order [Pick](#pick) gives.
-- **Chains.** With room left under `CHUNK_MAX`, also take in each issue
-  of the same spec and group that would be ready but for its open
-  blockers, when every one of those blockers is already a member of the
-  set. Repeat until no such issue is left or the set is full. Build the
-  members in dependency order, a blocker before the task it blocks. A
-  task taken in this way doesn't [stack](stacks.md): it lands with its
-  blocker in one PR. Never take in an issue with a `writes-spec` marker
-  this way, or one blocked by such an issue.
+  order [Pick](#pick) gives. Then take in its [chains](#chains).
   A one-PR spec takes the whole spec
   instead, as [One PR per spec](#one-pr-per-spec) says. Take one in by
   creating its ref at your pick's lease commit, the PR's first commit,
@@ -555,6 +549,15 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 
   On a 422, leave it out, as [Other create-only refs](#other-create-only-refs)
   says.
+- **Chains.** <a id="chains"></a>With room left under `CHUNK_MAX`,
+  also take in each chain member: an issue of the same spec and group
+  that would be ready but for its open blockers, when every one of
+  those blockers is already a member of the set. Take them in issue
+  number order, and repeat until none is left or the set is full. Build
+  the members in dependency order, a blocker before the task it blocks.
+  A chain member doesn't [stack](stacks.md): it lands with its blocker
+  in one PR. An issue with `hold`, an issue with a `writes-spec` marker
+  and an issue blocked by one with that marker are never chain members.
 - **Body.** Add a `Closes #M` line, a plan entry and a
   `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
   line for a member with a `writes-spec` marker, then
@@ -591,7 +594,8 @@ Closes #M
   PR whose body names it: a stale PR makes every member's claim stale,
   and a takeover adopts the whole PR.
 - **Release.** To drop a member before your first push, delete its ref
-  and remove its `Closes` line, plan entry and marker from the body:
+  and remove its `Closes` line, plan entry and marker from the body.
+  Drop each chain member that it blocks the same way:
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
@@ -605,8 +609,8 @@ gh pr view PR --repo REPO --json additions,deletions
 ```
 
   When `additions + deletions` is under `SMALL_PR_LINES` and an issue of
-  the same spec and group has become ready, or is blocked only by
-  members of the set, take it in as above, build it and read the size
+  the same spec and group has become ready, or is a chain member as
+  **Chains** says, take it in as above, build it and read the size
   again. With no ready sibling, go on: the floor
   never waits on a blocked one.
 

@@ -185,8 +185,8 @@ session builds several issues in one PR.
   takes in a chain: a task of that group blocked only by members of the
   set, built after them in the same PR. A group is a leaf's parent
   item, or the spec's top level for a top-level leaf. A PR under
-  `SMALL_PR_LINES` changed lines takes in another ready sibling before
-  it is marked ready.
+  `SMALL_PR_LINES` changed lines takes in another ready sibling or
+  chain member before it is marked ready.
 - **One PR per spec.** A spec with a `PRs: one` line, or one that
   `SPEC_PR: auto` sizes as small enough, gets `<!-- spec-pr:one -->` in
   every issue. A session that picks one claims every open issue of the
