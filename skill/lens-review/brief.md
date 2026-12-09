@@ -43,13 +43,12 @@ Fail on each of these:
 - On a task PR whose task issue has a `<!-- writes-spec: PATH -->`
   marker: an acceptance line of that issue the spec at `PATH` doesn't
   meet. Check each line, as the Code PR section does for a code task.
-- Doors in the spec: a task that adds, changes or removes a public
-  surface without a `- Door: one-way` bullet, a two-way task that is
-  really one-way, and a graph section whose one-way list or `door`
-  fields differ from the spec. For each one-way door, ask "could this
-  stay internal, or be smaller?" Fail one with no stated consumer, one
-  that duplicates an existing surface, and options nobody asked for.
-  On a fail, list every one-way door in the review, one line each.
+- One-way doors in the spec: a task that adds, changes or removes a public
+  surface without a `- Door: one-way` bullet, and a graph section whose
+  one-way list or `door` fields differ from the spec. For each one-way door,
+  ask "could this stay internal, or be smaller?" Fail one with no stated
+  consumer, one that duplicates an existing surface, and options nobody asked
+  for. On a fail, list every one-way door in the review, one line each.
 
 A regression here is a rule the spec meets at `origin/BASE` and fails at
 `HEAD`, such as a requirement no task covers any more.
@@ -152,28 +151,29 @@ A real finding is one of these, each with evidence:
 A regression here is behavior that works at `origin/BASE` and breaks at
 `HEAD`.
 
-## Doors
+## One-way doors
 
-Apply [rules.md's Doors section](../rules.md#doors) to the diff, on every
-PR:
+Apply [rules.md's One-way doors section](../rules.md#one-way-doors) to the
+diff, on every PR:
 
 1. List the net change in public surface: each export, CLI command or
    flag, config key, file format, workflow input, schema or other surface
    that the diff adds, removes or widens, with `file:line`. A widening is
    a new parameter, option, field or accepted value on an existing
    surface.
-2. Read the `Door:` line of every task issue the body names with a
-   `task-issue` marker. A surface that any one of them names passes. A
+2. Read the `Door:` line of each task issue the body names with a
+   `task-issue` marker, when it has one. A surface that any one of them names passes. A
    PR with no task issue, such as a fix a person asked for or a no-issue
-   fix, names its doors in a `## Doors` section of its body, or names
-   none.
-3. Fail on each door failure that
-   [rules.md](../rules.md#door-failures) lists.
+   fix, names them in a `## One-way doors` section of its body, and
+   has no such section when it opens none.
+3. Fail on each failure that
+   [rules.md](../rules.md#one-way-door-failures) lists.
 4. Pass when every surface change is one an issue names. A deletion that
    shrinks the surface passes when an issue names it. When the diff
-   changes no public surface, the doors line is `All two-way.` A spec PR
+   changes no public surface, the review says nothing about doors. A
+   spec PR
    changes no public surface itself: check only that the PR adds no file
    outside the spec and its [companions](#companions).
 
-A door failure is a finding like any other. The review adds no label
+A one-way door failure is a finding like any other. The review adds no label
 for it.

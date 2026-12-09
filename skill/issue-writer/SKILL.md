@@ -20,7 +20,7 @@ gh repo view mtdowling/avoozl --json visibility,nameWithOwner
 Inputs: `REPO`, `LABEL` (the work loop's label, such as `task`)
 and the ask. `SCRIPTS` is the
 [internal scripts](../rules.md#internal-scripts) folder. Follow
-[rules.md](../rules.md), its [Doors](../rules.md#doors) section and its
+[rules.md](../rules.md), its [One-way doors](../rules.md#one-way-doors) section and its
 [Tag every post](../rules.md#tag-every-post) rule.
 
 ## Steps
@@ -63,7 +63,6 @@ The work loop's Sleep section names the sleep command for Claude Code
 only, so a Codex session has to guess.
 
 Depends on: none
-Door: two-way
 
 ## Acceptance
 

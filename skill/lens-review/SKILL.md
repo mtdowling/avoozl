@@ -56,7 +56,7 @@ One review covers the whole PR, by the sections of
   section in one of the PR's graph comments whose blobs match the head.
 - **Code PR**, when the PR changes any file that is neither a spec nor
   a companion.
-- **Doors**, on every PR.
+- **One-way doors**, on every PR.
 
 A PR that changes a spec and another file gets all three sections in one
 review.
@@ -88,13 +88,13 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
    without the
    `<!-- minimal-agent -->` marker.
 
-   | PR kind | Acceptance | Doors |
+   | PR kind | Acceptance | One-way doors |
    |---|---|---|
-   | Task PR | each task issue's acceptance list and steering comments, for every member | each task issue's `Door:` line |
+   | Task PR | each task issue's acceptance list and steering comments, for every member | each task issue's `Door:` line, when it has one |
    | Spec PR | the Spec PR rules in the brief, its companions included | the PR adds no file outside the spec and the companions it names |
-   | Writing task | the brief's Spec PR rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line |
-   | No-issue fix, with `<!-- no-issue-fix -->` | its plan checklist, one line per plan step | its `## Doors` section |
-   | PR with no task issue, such as a fix a person asked for | its body | its `## Doors` section, or none named |
+   | Writing task | the brief's Spec PR rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line, when it has one |
+   | No-issue fix, with `<!-- no-issue-fix -->` | its plan checklist, one line per plan step | none allowed |
+   | PR with no task issue, such as a fix a person asked for | its body | its `## One-way doors` section, when it has one |
 
    Every kind also takes the caller's `remaining automatic repair
    rounds: N`, as the [opening section](#review-a-pr) says.
@@ -123,7 +123,7 @@ git rev-parse origin/BASE
       you read any earlier review, any PR comment or the writer's
       explanation in the PR body. From the body, read only what step 2
       names: its markers, a no-issue fix's plan checklist and its
-      `## Doors` section.
+      `## One-way doors` section.
    2. **Recheck.** When earlier heads of the PR were reviewed, read each
       earlier review, found by the `review head:` marker, and the diff
       from the newest reviewed head to `HEAD`. Run each earlier failing
@@ -147,18 +147,17 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("<!-- review head:"))) | .[] | .html_url'
 ```
 
-4. The verdict is `pass` with no real finding and `fail` with one or
-   more. On a pass, write no review body and go to step 6: a pass posts
-   only the status. On a fail, write the review body to a file under
-   `/tmp` whose name holds the PR, such as `/tmp/review-PR.md`. After the
-   [tag](../rules.md#tag-every-post), start with one line per acceptance
-   line or rule, `1. pass` or `2. fail: <the case>`. Then add the doors
-   line:
-   `All two-way.` when the diff changes no public surface, or one line
-   per surface change, as the brief's [Doors](brief.md#doors) section
-   says. When you applied an addendum, add one line next with its path
-   and the full `BASE` commit you read it at, and leave the line out
-   when there is no addendum:
+4. The verdict is `pass` with no real finding and `fail` with one or more. On
+   a pass, write no review body and go to step 6: a pass posts only the
+   status. On a fail, write the review body to a file under `/tmp` whose name
+   holds the PR, such as `/tmp/review-PR.md`. After the
+   [tag](../rules.md#tag-every-post), start with one line per acceptance line
+   or rule, `1. pass` or `2. fail: <the case>`. When the diff changes a public
+   surface, add a `One-way doors:` list next, one line per surface change, as
+   the brief's [One-way doors](brief.md#one-way-doors) section says. Leave the
+   list out when it changes none. When you applied an addendum, add one line
+   next with its path and the full `BASE` commit you read it at, and leave the
+   line out when there is no addendum:
 
 ```markdown
 Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
@@ -198,7 +197,7 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
    second read is the guard. When the head moved, post nothing and review the
    new head. Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
 6. Post the status on `HEAD`. On a pass, read the PR's head again
-   first, and review the new head instead when it moved. A door failure
+   first, and review the new head instead when it moved. A one-way door failure
    is a finding like any other: the review adds no label. The status is
    the only thing a pass writes, and the review and the status are the
    only things a fail writes.

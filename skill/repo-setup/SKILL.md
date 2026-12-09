@@ -34,8 +34,8 @@ values of these names in every command:
 The folder holds the two workflow files the skill copies:
 [minimal.yml](minimal.yml), the same file as this repository's
 `.github/workflows/minimal.yml`, and [lens-gate.yml](lens-gate.yml).
-Follow [Doors](../rules.md#doors): every ruleset and workflow write is a
-one-way door. Every comment this skill posts starts with the
+Follow [One-way doors](../rules.md#one-way-doors): every ruleset and
+workflow write is a one-way door. Every comment this skill posts starts with the
 [tag](../rules.md#tag-every-post).
 
 ## Rare paths
@@ -47,7 +47,7 @@ trigger guard.
 ## Plan
 
 Read the live state and print each write the apply steps would make, one
-line each, marked `one-way` or `two-way`. Write nothing. When no write is
+line each, with `one-way` on each one-way write. Write nothing. When no write is
 left, print `No writes planned.` Plan and Apply share one order of
 steps, so step N of each covers the same writes.
 
@@ -61,7 +61,7 @@ A rule of type `merge_queue` makes `REPO` a queue repository. Its
 `parameters.merge_method` is the queue's method.
 
 1. **Labels.** Read them with
-   `gh label list --repo REPO --limit 500 --json name`. Plan a two-way
+   `gh label list --repo REPO --limit 500 --json name`. Plan a
    write for each of `LABEL` and `hold` that is missing.
 
 2. **Setup PR.** Compare each file at `DEFAULT` with its source by blob
@@ -84,7 +84,7 @@ git hash-object skill/repo-setup/minimal.yml
 gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.github.raw'
 ```
 
-   Plan a two-way write when it is missing, has no `## Avoozl settings`
+   Plan a write when it is missing, has no `## Avoozl settings`
    section, or the section lacks a key of the
    [section below](#the-settings-section). Keep the values a section
    already has.
