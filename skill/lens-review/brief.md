@@ -161,8 +161,8 @@ diff, on every PR:
    that the diff adds, removes or widens, with `file:line`. A widening is
    a new parameter, option, field or accepted value on an existing
    surface.
-2. Read the `Door:` line of every task issue the body names with a
-   `task-issue` marker. A surface that any one of them names passes. A
+2. Read the `Door:` line of each task issue the body names with a
+   `task-issue` marker, when it has one. A surface that any one of them names passes. A
    PR with no task issue, such as a fix a person asked for or a no-issue
    fix, names them in a `## One-way doors` section of its body, and
    has no such section when it opens none.

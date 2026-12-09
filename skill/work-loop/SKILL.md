@@ -491,7 +491,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
   first. Remove your worktree. Then pick again.
 - **The review failed.** Read it, fix each finding, push and request
-  the review again. Fix a door finding by removing the surface the
+  the review again. Fix a one-way door finding by removing the surface the
   issue doesn't name, or stop and ask for it, as
   [Work the task](#work-the-task) step 3 says. Count the failing reviews
   with their marker on this PR. When the count reaches `ROUNDS`, add

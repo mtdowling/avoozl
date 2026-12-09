@@ -275,7 +275,7 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 4. Write one section per spec under `specs/todo/` that the PR changes,
    in path order. A section starts with the line
    ``Issue graph for `PATH`.``, then holds the diagram, the one-way door
-   list, the `Changes` list on a re-sync, and last the JSON, folded in
+   list when there is one, the `Changes` list on a re-sync, and last the JSON, folded in
    `<details><summary>Issue graph JSON</summary>` and `</details>` with
    a blank line on each side of the fenced block, so GitHub renders it.
    Write a node label without backticks or double quotes, since Mermaid
@@ -310,8 +310,8 @@ gh api --paginate "repos/REPO/issues/PR/comments?per_page=100" \
    again before the review runs: they edit the same comments.
 
 A PR that changes several spec files, such as a branch merge, gets one
-section per spec, each with its own Mermaid diagram, one-way door list
-and JSON. The review passes only once every such spec has a section
+section per spec, each with its own Mermaid diagram and JSON, and
+its one-way door list when it has one. The review passes only once every such spec has a section
 whose blobs match the head. One section in one comment:
 
 ````markdown

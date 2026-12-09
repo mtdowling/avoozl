@@ -57,7 +57,7 @@ repo-setup skill once, before the first spec.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land ready task issues, unattended. |
 | [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR once, for its spec, code and doors. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR once, for its spec, code and one-way doors. |
 | [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the labels, workflows, settings and ruleset a repository needs. |
 
@@ -293,7 +293,7 @@ them in the same PR. Repository-wide review rules and CI land through
 the repo-setup skill before the first epic, never in a spec PR.
 
 Each spec gets a graph section with a Mermaid diagram, the one-way door
-list and a slim JSON of each issue's `id`, `title`, `depends_on`, `door`
+list when it has one, and a slim JSON of each issue's `id`, `title`, `depends_on`, `door`
 and `group`, folded under `Issue graph JSON`. The sections pack into as
 few `<!-- spec-to-issues graph -->` comments as fit under 60,000
 characters each. After the merge, the spec-to-issues skill finds a

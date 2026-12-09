@@ -181,7 +181,7 @@ A task or a PR that opens a one-way door says so, and one that opens
 none says nothing about doors. A one-way door needs a person's approval
 in the spec before any loop builds it.
 
-### Tell them apart
+### What counts
 
 A **one-way door** is a change that is costly or impossible to undo once
 others depend on it:
