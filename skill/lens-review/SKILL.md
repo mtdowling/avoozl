@@ -35,11 +35,11 @@ the lower PR's change to the lower PR's review. After the lower PR
 merges, `BASE` is the default branch again.
 
 The review posts a `review` commit status on the head it reviewed. A
-pass posts nothing else. A fail also posts one COMMENT review with its
-findings, and the status links to it. The review is body-only: it opens
-no line threads, so a
-repository that requires conversation resolution never waits on it.
-Name each finding's file and line in the body instead.
+pass posts nothing else. A fail also posts one COMMENT review on that
+head, and the status links to it. Its body is the summary, and each
+finding on a line of the PR's diff is a line comment on that line. The
+work loop replies on each thread and resolves it, so a repository that
+requires conversation resolution waits only until the repair.
 
 The ruleset on the default branch requires `review` on every PR. Everyone
 with write access is trusted, so nothing checks who posted a status. The
@@ -180,12 +180,17 @@ Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
 Final automatic review: a fail sends this task to a person.
 ```
 
-   List each real finding under **Findings** with its evidence. Group
-   findings that share a root cause under it, and put the most severe
-   group first. One body and one verdict cover both passes of step 3.
-   Put at most five smaller notes under **Minor**, the most useful
-   first, and drop the rest. End with the two markers on their own
-   lines:
+   List each real finding under **Findings**, one line each with a short
+   title and its `file:line`. Group findings that share a root cause
+   under it, and put the most severe group first. A finding whose
+   evidence is on a line of `git diff origin/BASE...HEAD`, an added line
+   or a context line in one of its hunks, also gets a line comment there
+   that states the finding and its evidence. Any other finding, such as
+   a regression in an untouched file, a missing file or a gap across a
+   spec, keeps its evidence in the body. One body and one verdict cover
+   both passes of step 3. Put at most five smaller notes under
+   **Minor**, the most useful first, and drop the rest. End with the two
+   markers on their own lines:
 
 ```markdown
 <!-- minimal-agent -->
@@ -194,18 +199,40 @@ Final automatic review: a fail sends this task to a person.
 
    The head is the full 40-character SHA you reviewed. The work loop
    counts repair rounds from these markers.
-5. On a fail, read the PR's head again. When it is still `HEAD`, post
-   the body as a COMMENT review at once, then read its URL:
+5. On a fail, write the line comments to a JSON array in a file beside
+   the body, such as `/tmp/review-PR.json`, or `[]` when there are none.
+   Each entry has `path`, `line` (the line in the file at `HEAD`),
+   `"side": "RIGHT"` and `body`, the finding and its evidence with no
+   tag line. A range adds `start_line`. A finding on a removed line
+   takes `"side": "LEFT"` and the line number at `BASE`:
 
-```sh
-sh SCRIPTS/post REPO pr-review PR /tmp/review-PR.md
-gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
-  jq -rs 'add | map(select(.body | contains("<!-- review head:HEAD"))) | last | .html_url'
+```json
+[
+  {
+    "path": "skill/scripts/internal/post",
+    "line": 42,
+    "side": "RIGHT",
+    "body": "`tag_bodies` drops the tag when ..."
+  }
+]
 ```
 
-   `post` runs `gh pr review`, which posts on the PR's current head, so the
-   second read is the guard. When the head moved, post nothing and review the
-   new head. Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
+   Read the PR's head again. When it is still `HEAD`, post the review at
+   once. `post` prints its URL:
+
+```sh
+sh SCRIPTS/post REPO pr-review-lines PR /tmp/review-PR.md HEAD \
+  /tmp/review-PR.json
+```
+
+   `post` pins the review to `HEAD` with `commit_id`, so it lands on the
+   head you reviewed even when a push races it. GitHub still accepts a
+   head that is no longer the PR's, so the read is the guard: when the
+   head moved, post nothing and review the new head. When GitHub refuses
+   the review because a comment's line is not in the diff, move each
+   line comment's finding and evidence into the body and post again
+   with `[]`. Post as [rules.md](../rules.md#post-with-gh-subcommands)
+   says.
 6. Post the status on `HEAD`. On a pass, read the PR's head again
    first, and review the new head instead when it moved. A one-way door failure
    is a finding like any other: the review adds no label. The status is
@@ -220,8 +247,8 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
 ```
 
    Run the first command for `pass` and the second for `fail`.
-7. Delete the review body file, when there is one, then remove the
-   worktree with `git worktree remove /tmp/review-PR`.
+7. Delete the review body and comments files, when there are any, then
+   remove the worktree with `git worktree remove /tmp/review-PR`.
 8. Return the verdict to the caller, and the review URL on a fail.
 
 ## Run on a local spec file
