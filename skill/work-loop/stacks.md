@@ -33,8 +33,9 @@ lower PR's branch, and never force push your own.
    of `BASE`, then create `task/<n>` as usual. Open the draft PR with the
    lower PR's branch as its base, and say `Stacked on #LOWER` in the body.
    Then read the state again. When another open PR has the lower PR's
-   branch as its base, another session stacked on it first: add `hold`
-   to the issue, post the stop comment naming both PRs and stop working
+   branch as its base, two sessions stacked on it. The PR with the
+   lower number keeps the stack. With the higher number, add `hold` to
+   the issue, post the stop comment naming both PRs and stop working
    it.
 2. **Work** as usual. The review reads only this PR's diff against its
    base. Mark it ready, but never merge it while its base is the lower
@@ -46,9 +47,11 @@ lower PR's branch, and never force push your own.
 4. **The lower PR merges.** GitHub deletes the lower branch and
    retargets this PR to `BASE`. Check that the base is `BASE`, or set it
    with `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE`
-   into this branch, with no rebase and no force push: the lower PR's
-   change is already in both, so resolve any conflict in favor of
-   `BASE` for the lower PR's files. Run the checks and push. Run the
+   into this branch, with no rebase and no force push. The lower PR's
+   change is in both sides, so a conflict falls only where this PR
+   edited lines the lower PR changed: keep this PR's change there, on
+   top of `BASE`'s text. Then `git diff origin/BASE...HEAD` shows only
+   this PR's own change. Run the checks and push. Run the
    review again on the new head and turn on auto-merge, as
    [Work the task](SKILL.md#work-the-task) step 6 says. Check that the
    issue closes after the merge. A state query that shows your own PR
