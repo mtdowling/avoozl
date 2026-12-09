@@ -114,9 +114,10 @@ for f in work-loop spec-to-issues lens-review issue-writer repo-setup rules.md; 
 done
 ```
 
-The repo-setup folder also holds the two workflow files it copies into a
-repository, `minimal.yml` and `lens-gate.yml`, so install that folder
-whole.
+The repo-setup folder also holds the two workflow files it writes into a
+repository, so install that folder whole. `minimal.yml` is a short caller
+that runs Avoozl's own `.github/workflows/minimal.yml` at a release tag,
+and `lens-gate.yml` is copied as it is.
 
 Start the work-loop skill in your harness.
 
@@ -433,7 +434,9 @@ Everyone with write access is trusted, so the ruleset checks which
 statuses passed, not who posted them. Statuses belong to one commit: a
 new push needs a new review. The `Minimal` workflow
 (`.github/workflows/minimal.yml`) posts no status: it closes each task
-issue a merged PR names.
+issue a merged PR names. Other repositories call it through
+`workflow_call` at a release tag, with the short caller that
+[repo-setup](skill/repo-setup/SKILL.md) installs.
 
 The branch doesn't need to be up to date with `main`, so a PR that
 is only behind still merges. Auto-merge lands each PR once its statuses

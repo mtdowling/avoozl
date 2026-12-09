@@ -37,9 +37,9 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 - **Check whitespace in the change** runs `git diff --check` against the base.
   When running this step locally, set `BASE_REF` to the PR's base branch name
   (for example, `main`).
-- **Check the two Minimal workflow copies match** checks that
-  `skill/repo-setup/minimal.yml` and `.github/workflows/minimal.yml` are
-  identical.
+- **Check the Minimal workflow caller** checks that
+  `.github/workflows/minimal.yml` has `workflow_call` and that
+  `skill/repo-setup/minimal.yml` calls it at `@TAG` with `issues: write`.
 - **Check each skill's front matter** checks that every `skill/*/SKILL.md`
   starts with front matter naming `name` and `description`.
 - **Check each skill's harness manifest** checks that every skill folder has an
