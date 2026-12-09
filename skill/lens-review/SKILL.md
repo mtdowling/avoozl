@@ -28,8 +28,8 @@ review's round, counted in [step 3](#steps), limits what fails. At `0`, this
 is the final automatic review, and a fail ends the loop's repairs and
 sends the task to a person.
 
-A stacked PR, whose body says `Stacked on #N` and which GitHub shows in
-a stack with that PR, has the lower PR's branch as its `BASE`. Its diff
+A stacked PR, whose body says `Stacked on #N`, has the lower PR's
+branch as its `BASE`. Its diff
 against `BASE` holds only its own change, so review that diff and leave
 the lower PR's change to the lower PR's review. After the lower PR
 merges, `BASE` is the default branch again.

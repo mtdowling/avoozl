@@ -145,17 +145,12 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
 
 - Its base is the lower PR's `task/<n>` branch, so its diff holds only its
   own change, and its body says `Stacked on #N`.
-- GitHub shows the two PRs in one native stack, created through its
-  stacks API. When the lower PR merges, GitHub retargets the upper PR to
-  `main` and replays its change on the lower PR's squash commit.
-  When it doesn't retarget, the session sets the base itself.
-- GitHub refuses auto-merge on a PR in a stack. A session merges each one
-  through the asynchronous merge, pinned to its tested head, once its base
-  is `main` and its checks pass: no ruleset guards a `task/<n>`
-  branch.
+- When the lower PR merges, GitHub retargets the upper PR to `main`.
+  The session merges `main` into it, runs the review again and turns on
+  auto-merge. Until then it never merges: no ruleset guards a
+  `task/<n>` branch.
 - While the lower PR is open, a session updates the upper PR by merging
-  the lower branch into it. Sessions never rebase or force push; the one
-  rewrite is GitHub's own, on the retarget.
+  the lower branch into it. Sessions never rebase or force push.
 
 The work-loop skill's [stacks.md](skill/work-loop/stacks.md) has the
 full rules.
