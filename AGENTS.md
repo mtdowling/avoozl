@@ -50,6 +50,16 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
   tag line, and read-only `state` and `graph-hash` calls. Set `GH_TOKEN`
   or sign in with `gh` to run it locally.
 
+## Testing
+
+Test behavior with direct in-process calls. Don't add a test that starts
+a process, such as a CLI subprocess, a shell `mkdir`, `cp` or `rm`, or a
+child script, when a direct call checks the same thing. Start a process
+only when the test depends on one: the CLI, exit codes, output streams or
+the process boundary itself. When you touch a test that starts a process
+it doesn't need, convert it. Process starts are slow, worst on Windows,
+and make tests flaky.
+
 ## Avoozl settings
 
 Work-loop sessions merge the base into a branch and never rebase or force
