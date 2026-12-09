@@ -388,8 +388,9 @@ gh pr merge PR --repo REPO --squash --auto
    required check has passed: merge it at once with the same command without
    `--auto`. The ruleset guards every one of these merges, so never
    merge a stacked PR whose base is not `BASE`, as
-   [Shallow stacks](stacks.md#shallow-stacks) says. A writing task whose child spec has a one-way door gets
-   `hold` instead of auto-merge, as [Child specs](child-specs.md) says.
+   [Shallow stacks](stacks.md#shallow-stacks) says. A writing task
+   whose child spec has a one-way door gets `hold` instead of
+   auto-merge, as [Child specs](child-specs.md) says.
 
 7. Request the review, as [Review](#review) says. For a writing task,
    post or edit the child's graph section first, as
