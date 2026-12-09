@@ -386,10 +386,12 @@ gh pr merge PR --repo REPO --squash --auto
 
    When `--auto` errors because the PR is already in clean status, every
    required check has passed: merge it at once with the same command without
-   `--auto`. When it errors because the PR is part of a stack, merge it as
-   [Native stacks](stacks.md#native-stacks) says. The ruleset guards every one
-   of these merges. A writing task whose child spec has a one-way door gets
-   `hold` instead of auto-merge, as [Child specs](child-specs.md) says.
+   `--auto`. The ruleset guards every one of these merges. No ruleset
+   guards a `task/<n>` base, so a stacked PR whose base is not `BASE`
+   gets no auto-merge and no merge, as
+   [Shallow stacks](stacks.md#shallow-stacks) says. A writing task
+   whose child spec has a one-way door gets `hold` instead of
+   auto-merge, as [Child specs](child-specs.md) says.
 
 7. Request the review, as [Review](#review) says. For a writing task,
    post or edit the child's graph section first, as
