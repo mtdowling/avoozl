@@ -28,15 +28,18 @@ gh issue list --repo mtdowling/avoozl --label task
 2. **Sessions run the work loop.** Any number of agent sessions run the
    [work-loop](skill/work-loop/SKILL.md) skill. Each turn reads live state,
    claims a ready issue with a create-only `task/<n>` branch, builds it,
-   and turns on auto-merge. A task may start on its blocker's open PR, as
-   [Stacked PRs](#stacked-prs) says. Start one session per ready issue,
-   as the work-loop skill's
+   and turns on auto-merge. While that PR waits, the session may build a
+   [second](skill/work-loop/SKILL.md#two-prs). A task may start on its
+   blocker's open PR, as [Stacked PRs](#stacked-prs) says. Start one
+   session per ready issue, as the work-loop skill's
    [intro](skill/work-loop/SKILL.md#work-task-issues-in-a-loop) says.
 3. **One review in a fresh context.** The
    [lens-review](skill/lens-review/SKILL.md) skill runs one review per
-   push as a subagent that never saw the work. It checks a spec and its
-   issue graph, tries to break code, and holds back public surface no
-   spec named, by the [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
+   push as a subagent that never saw the work, with each
+   [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
+   once. It checks a spec and its issue graph, tries to break code, and
+   holds back public surface no spec named, by the
+   [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
    `review` status, and on a fail one COMMENT review: a summary, plus a
    line comment on each finding's line in the diff. The work loop
    replies on each thread when it fixes it. A repository may add rules,

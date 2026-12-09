@@ -4,7 +4,8 @@ Review the diff `git diff origin/BASE...HEAD`. For a stacked PR, `BASE`
 is its base branch, the lower PR's branch, not `main`. Apply each section
 below that the skill's
 [What the review checks](SKILL.md#what-the-review-checks) list names for
-this PR. One review and one verdict cover every section.
+this PR. Each section is one [lens](SKILL.md#lenses). One review and one
+verdict cover every section.
 
 Style, naming, wording and taste are never a finding, and neither is a
 design choice you would make differently: say it under **Minor**, which
@@ -135,11 +136,10 @@ when you can't find a real one.
   part of the bar in [rules.md](../rules.md#no-issue-fixes). Each part
   it fails is a real finding.
 
-Read the code the change touches, not only the diff. With
-`LENS_CHECKS: run`, run the checks AGENTS.md names, on this machine's OS.
-With `ci`, read the head's CI results instead, as the skill's step 1
-says. Write a throwaway test outside the checkout when it settles a
-doubt. For a PR that changes only docs or skills, check that every link
+Read the code the change touches, not only the diff. The coordinator
+runs the checks AGENTS.md names, or reads the head's CI results, as the
+skill's steps 1 and 4 say. Write a throwaway test outside the checkout
+when it settles a doubt. For a PR that changes only docs or skills, check that every link
 resolves, every command and path it names exists or works as written,
 and every rule agrees with the files it describes.
 

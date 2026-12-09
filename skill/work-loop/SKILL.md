@@ -16,8 +16,9 @@ Start one session per [ready issue](#find-the-ready-issues), up to what
 the machine and CI can carry. No session is the single writer: the
 create-only `task/<n>` claim keeps sessions apart, and the issue graph
 decides which tasks run side by side. When ready issues outnumber
-sessions, a session that lands its PR claims the next one, so the count
-only needs to cover the ready set.
+sessions, a session claims the next one while its PR waits, as
+[Two PRs](#two-prs) says, or once it lands, so the count only needs to
+cover the ready set.
 
 ```sh
 gh api graphql -f query='{ viewer { login } }'
@@ -41,11 +42,11 @@ limits the turn's issues to that spec's: the ones whose title starts with
 `[release-notes]`, which are the sub-issues of its
 [parent issue](../spec-to-issues/SKILL.md#parent-issue).
 
-Read `STALE_HOURS`, `CHUNK_MAX` and `SMALL_PR_LINES` from the
-[settings](../rules.md#settings) on `BASE`:
+Read `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `LENS_CHECKS` from
+the [settings](../rules.md#settings) on `BASE`:
 
 ```sh
-git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES)`:'
+git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|LENS_CHECKS)`:'
 ```
 
 Read `BASE`'s rules once per session, before the first turn:
@@ -112,9 +113,9 @@ The task's PR is the open PR whose body has `task-issue: N`. Its head is
    `claimed-by: SESSION`, a task's PR or a [no-issue fix](no-issue-fixes.md) PR,
    resume it, as [Resume](#resume) says. A claim whose `session` is yours,
    whose `pr` is `null` and whose `issue` is in `issues` is yours too: resume
-   it the same way. Hold the claims of at most one PR in all, fix PRs
-   included.
-5. **Pick and claim.** Otherwise, take over a stale fix PR first, as
+   it the same way. You hold at most [two PRs](#two-prs).
+5. **Pick and claim.** When you hold no PR, or [Two PRs](#two-prs) lets
+   you open a second, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
    pick one, check its spec and claim it, as below. Take in its siblings, as
    [Sets](#sets) says, or its whole spec, as [One PR per spec](#one-pr-per-spec)
@@ -227,7 +228,7 @@ Then act on what you found:
 
 - **Nothing wrong.** Claim the issue, as [Claim](#claim) says.
 - **A wording or task fix that keeps the spec's goal.** Don't claim the
-  issue. Fix the spec in a spec fix PR, which is your one PR:
+  issue. Fix the spec in a spec fix PR, one of your [two PRs](#two-prs):
   1. Claim `fix/spec-SPEC` and open the PR as a
      [no-issue fix](no-issue-fixes.md) does, with its body, markers, resume and
      takeover rules. Its one area is the spec file, as
@@ -369,10 +370,10 @@ git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
 4. Make the smallest change that meets every acceptance line. Run the
    checks AGENTS.md names. Sort anything you find outside the acceptance
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
-   of this PR. You hold one PR's claims at a time, so a small bug that
-   rules.md would open as a no-issue fix waits: open the fix after
-   this PR merges, or file it with the issue writer as
-   an issue when it can't wait.
+   of this PR. A small bug that rules.md would open as a no-issue fix
+   waits until you may open another of your [two PRs](#two-prs), or
+   goes to the issue writer as an issue when it can't wait. A large
+   change may go to [helpers](#helpers).
 5. Commit and push to the PR's head branch:
    `git push origin HEAD:HEAD_BRANCH`. Run each `git push` as its own
    command, since some harness safety policies refuse a push chained
@@ -401,16 +402,30 @@ gh pr merge PR --repo REPO --squash --auto --subject 'TITLE (#PR)' --body ''
    post or edit the child's graph section first, as
    [Child specs](child-specs.md) says.
 
+## Helpers
+
+When a task's work splits into parts that write disjoint files, such as
+one part per package's stubs or one per independent spec section, you
+may hand each part to a fresh-context subagent at once. Each helper gets the
+issue, the spec and the list of files it owns, and writes only those
+files. You stay the author: join the parts, run the checks and push the
+one PR. A small task doesn't split. A harness with no subagents writes
+the parts one after another. Helpers are authors: the
+[Review](#review) still runs in a context that saw none of the work.
+
 ## Review
 
 Run one review per push, as the [lens-review](../lens-review/SKILL.md)
 skill says, as a subagent inside this session, with a fresh context that
 gets only the lens-review skill, its brief, the PR's diff, its issues
-and the spec. Pass `REPO` and the PR number, and wait for the verdict
-before you sleep. Start it with a fresh context:
+and the spec. Pass `REPO` and the PR number. Request it as soon as the
+PR is ready, without waiting for CI. Run it in the background when the
+harness allows, and build your second PR meanwhile, as
+[Two PRs](#two-prs) says. Read its verdict before you sleep. Start it
+with a fresh context:
 
 - **Claude Code:** the `Agent` tool with any agent type but `fork`, since
-  a fork copies the session's history.
+  a fork copies the session's history, and `run_in_background: true`.
 - **Codex:** `spawn_agent` with `fork_turns` set to `none`, since a
   forked subagent would see the author's work.
 - **A separate session:** when the harness has no subagents or refuses
@@ -545,7 +560,10 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
 - **Hold.** While the issue or the PR has `hold`, push nothing. Keep the
   claim and check again later.
 - **The `review` status is still `pending` 30 minutes after the
-  request.** The request time is the `pending` status's `created_at`:
+  request.** With `LENS_CHECKS: ci` the review waits for CI, so count
+  the 30 minutes from the later of the request and the moment every
+  other required check finished. The request time is the `pending`
+  status's `created_at`:
   `gh api "repos/REPO/commits/HEAD/statuses?per_page=100" --jq '[.[] | select(.context == "review" and .state == "pending")][0].created_at'`.
   The review run died or never posted. Check that the head hasn't
   moved, then post the `pending` status again and run the review again
@@ -556,7 +574,21 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
   pushed, so read the PR body: when `claimed-by` names another session,
   stop working the issue and pick again. When it names yours, merge the
   remote branch into yours, run the checks and push again.
-- **Waiting** for checks or the review: sleep.
+- **Waiting** for checks or the review: build your second PR, as
+  [Two PRs](#two-prs) says, or sleep.
+
+## Two PRs
+
+A session holds the claims of at most two open PRs, fix PRs included:
+one that waits on CI or its review, and one it builds. While its only PR
+is ready and waits on CI or its review, it may open one more PR, as
+[Each turn](#each-turn) step 5 says: a stale fix PR it takes over, a
+ready issue it claims, a no-issue fix or a spec fix PR. Build it in its
+own worktree. Never open a third.
+
+Each turn, drive the older PR first, as [Drive a PR](#drive-a-pr) says:
+a failed review, a failed check or a conflict on it comes before work on
+the newer one. A PR with `hold` still counts as one of the two.
 
 ## Sets
 
@@ -709,8 +741,8 @@ second PR and never force push.
 2. Read the PR's plan, its comments, every comment on the issue, the
    head's checks and `review` status from the state query. A `pending`
    `review` status on the head means a review was already requested:
-   don't request it again until 30 minutes after its `created_at`, as
-   [Drive a PR](#drive-a-pr) says.
+   don't request it again until [Drive a PR](#drive-a-pr) calls it
+   stale.
 3. Go on from the first unticked step. A check still running on the head
    is not a reason to push again: wait for it. A failed check or review
    goes to [Drive a PR](#drive-a-pr).
