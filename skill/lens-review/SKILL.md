@@ -204,7 +204,7 @@ Final automatic review: a fail sends this task to a person.
    Each entry has `path`, `line` (the line in the file at `HEAD`),
    `"side": "RIGHT"` and `body`, the finding and its evidence with no
    tag line. A range adds `start_line`. A finding on a removed line
-   takes `"side": "LEFT"` and the line number at `BASE`:
+   takes `"side": "LEFT"` and the line number at `HEAD`:
 
 ```json
 [

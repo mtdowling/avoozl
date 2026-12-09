@@ -95,8 +95,6 @@ case $kind in
   review-reply)
     case $target in
       *[!0-9:]* | :* | *: | *:*:*) usage >&2; exit 2 ;;
-      *:*) ;;
-      *) usage >&2; exit 2 ;;
     esac
     pr=${target%%:*} id=${target#*:}
     { printf '{"body":'; json_string "$tmp"; echo '}'; } > "$tmp.json"
