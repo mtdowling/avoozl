@@ -58,9 +58,34 @@ One review covers the whole PR, by the sections of
 - **Code PR**, when the PR changes any file that is neither a spec nor
   a companion.
 - **One-way doors**, on every PR.
+- **Addendum**, when `BASE` has one, as [step 2](#steps) says.
 
-A PR that changes a spec and another file gets all three sections in one
+A PR that changes a spec and another file gets every section in one
 review.
+
+## Lenses
+
+Each section that applies is a lens. The session that runs this skill is
+the coordinator. It runs step 1, then starts one fresh-context subagent
+per lens, all at once, and waits for them all. Each lens gets only this
+skill, the brief's opening and its own section (the addendum lens gets
+the addendum), the diff, the task issues, the spec, the worktree path,
+the review's round, counted as step 3 says, and the caller's `remaining
+automatic repair rounds`. Each runs steps 2 and 3 for its lens alone,
+posts nothing, and returns its acceptance or rule lines, its doors
+lines, its findings with evidence, its **Minor** notes, and for the
+addendum lens the `Addendum:` line. The coordinator then runs steps 4 to
+8: it merges the lenses' results into one body, keeps one finding for
+each root cause, and posts one review and one status.
+
+Start each lens as the work loop's [Review](../work-loop/SKILL.md#review)
+section starts a review. When this session can't start a subagent, such
+as a subagent itself, start each lens as a separate session in the
+background, such as `claude -p`, and read what each prints. A harness
+with neither runs the lenses in this session one after another, each
+lens's independent pass written down before the next lens starts. A PR
+with fewer than `SMALL_PR_LINES` changed lines, `additions + deletions`,
+may run every lens in the coordinator, one after another.
 
 ## Steps
 
@@ -72,18 +97,22 @@ git fetch origin HEAD_BRANCH BASE
 git worktree add --detach /tmp/review-PR HEAD
 ```
 
-   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on `BASE`.
+   Read `LENS_CHECKS` and `SMALL_PR_LINES` from the
+   [settings](../rules.md#settings) on `BASE`.
 
 ```sh
-git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
+git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|SMALL_PR_LINES)`:'
 ```
 
-   - `run`: run the checks AGENTS.md names in the worktree.
-   - `ci`: run no checks. Read the head's CI results instead, with
-     `gh pr checks PR --repo REPO`, and a failing check's log with
-     `gh run view RUN_ID --repo REPO --log-failed`. Run a focused
-     command from AGENTS.md only when you need evidence for a finding.
-2. Read what the PR must meet, by the PR's kind. A task issue is one the
+   - `run`: the code lens runs the checks AGENTS.md names in the
+     worktree.
+   - `ci`: run no checks. Start the review at once, without waiting for
+     CI, and read the head's CI results last, in
+     [step 4](#steps). A lens runs a focused command from AGENTS.md only
+     when it needs evidence for a finding.
+2. Each lens runs this step and step 3 for its own section, as
+   [Lenses](#lenses) says.
+   Read what the PR must meet, by the PR's kind. A task issue is one the
    body names with a `<!-- task-issue: N -->` marker, one per member of
    a set or one-PR spec. A steering comment is a comment on the issue
    without the
@@ -156,7 +185,21 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
    that review 3 or later may not fail on included. Review 1 has no
    earlier review, so every real finding fails it.
 
-4. The verdict is `pass` with no real finding and `fail` with one or more. On
+4. With `LENS_CHECKS: ci`, read the head's required checks now, after
+   the lenses, with one call:
+
+```sh
+gh pr checks PR --repo REPO --required
+```
+
+   Leave out the `review` context, which is this review's own. While
+   another required check is pending, sleep at most 10 minutes, then
+   make the call again. Never post a verdict while one is pending. Each
+   failing required check is a real finding at any round: read its log with
+   `gh run view RUN_ID --repo REPO --log-failed` and give the failing
+   step as its evidence.
+
+   The verdict is `pass` with no real finding and `fail` with one or more. On
    a pass, write no review body and go to step 6: a pass posts only the
    status. On a fail, write the review body to a file under `/tmp` whose name
    holds the PR, such as `/tmp/review-PR.md`. After the
@@ -268,7 +311,7 @@ git rev-parse origin/main
 
 ## The brief
 
-[brief.md](brief.md) is a plain prompt file. The session reads the brief,
-then the addendum from step 2 when there is one, then the PR's diff, its
-task issues and the spec, and nothing else. Only `.github/review.md` is
-an addendum.
+[brief.md](brief.md) is a plain prompt file. Each lens reads the brief's
+opening and its own section, or the addendum from step 2, then the PR's
+diff, its task issues and the spec, and nothing else. Only
+`.github/review.md` is an addendum.

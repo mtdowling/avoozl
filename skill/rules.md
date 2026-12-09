@@ -24,8 +24,8 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 |---|---|---|---|
 | `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop |
 | `CHUNK_MAX` | `8` | The most issues a set holds. `SPEC_PR: auto` also lands a spec of at most this many issues as one PR. | work-loop, spec-to-issues, issue-writer |
-| `LENS_CHECKS` | `run` | `run`: the review runs the checks AGENTS.md names. `ci`: it reads the head's CI results instead. | lens-review |
-| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling or chain member before it is marked ready. | work-loop, lens-review, issue-writer |
+| `LENS_CHECKS` | `run` | `run`: the review runs the checks AGENTS.md names. `ci`: it starts without waiting for CI, reads the head's required checks last and posts no verdict while one is pending. | lens-review |
+| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling or chain member before it is marked ready. A review of a PR under this many may run every lens in one session. | work-loop, lens-review, issue-writer |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
 | `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
 
@@ -287,10 +287,10 @@ PR. Sort it before you write anything:
    task's PR or issue, and add `hold`.
 3. **It is a small bug that stands alone.** When it meets the
    [no-issue bar](#no-issue-fixes), open a no-issue fix PR for it. A
-   work-loop session holds one PR's claims at a time, so it opens the fix
-   once its current PR has merged. When that fix can't wait, file it as
-   an issue with the [issue-writer](issue-writer/SKILL.md) skill. When it
-   doesn't meet the bar, file it the same way.
+   work-loop session opens it as one of its
+   [two PRs](work-loop/SKILL.md#two-prs). When that fix can't wait for
+   one, file it as an issue with the [issue-writer](issue-writer/SKILL.md)
+   skill. When it doesn't meet the bar, file it the same way.
 
 ## No-issue fixes
 
