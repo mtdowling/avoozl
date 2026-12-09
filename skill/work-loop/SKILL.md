@@ -787,7 +787,8 @@ markers. It records what the work on the PR cost:
 - Turns: 14
 - Time: 2h 10m
 - Review rounds: 2
-- Tokens: 1.2M
+- Tokens: 1.2M (in 2k, cache write 180k, cache read 1.0M, out 21k; claude-code)
+- Subagent tokens: 340k (in 1k, cache write 60k, cache read 270k, out 9k; 2 subagents)
 ```
 
 - `Session` is the `SESSION` that holds the claim.
@@ -797,8 +798,21 @@ markers. It records what the work on the PR cost:
   commit, to now, or to the merge once the PR has merged.
 - `Review rounds` is the number of reviews requested on the PR. Add
   one for each request since your last write.
-- `Tokens` is the total your harness reports for the work on this PR.
-  When it reports none, leave the line out.
+- `Tokens` is what your session spent on this PR since the lease commit,
+  and `Subagent tokens` what its subagents, such as each review, spent.
+  Print both lines with the `tokens` script, passing the lease commit's
+  date, and copy them in as printed:
+
+```sh
+since=$(gh pr view PR --repo REPO --json commits --jq '.commits[0].committedDate')
+sh SCRIPTS/tokens "$since"
+```
+
+  The script reads your harness's own session log. When the log has no
+  count, it prints `- Tokens: unknown (HARNESS)`: write that, never an
+  estimate, and never leave the line out. It counts only your session,
+  so a takeover's count starts at the takeover, and a review run as a
+  separate session isn't in it.
 
 The `claim` script writes the section with `Turns: 0` and
 `Review rounds: 0`. A no-issue fix's body has it too. Write it again

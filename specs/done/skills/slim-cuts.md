@@ -18,7 +18,7 @@ destinations.
 - Turns: 14
 - Time: 2h 10m
 - Review rounds: 2
-- Tokens: 1.2M
+- Tokens: 1.2M (in 2k, cache write 180k, cache read 1.0M, out 21k; claude-code)
 ```
 
 ## Requirements
@@ -28,7 +28,8 @@ destinations.
   event or counts API calls.
 - R2. Every PR a work-loop session opens SHALL have a `## Run` section
   in its body with the session, its turns, the time since the claim and
-  the review rounds, and the tokens used when the harness reports them.
+  the review rounds, and the tokens used, or `unknown` when the
+  harness's session log has no count.
 - R3. A session SHALL be able to tell from GitHub alone that a review
   was already requested for a head, and when.
 - R4. Destinations SHALL be gone: the `repo` and `share` front matter
@@ -73,8 +74,11 @@ it and fills the rest.
   merge once the PR has merged, such as `2h 10m`.
 - `Review rounds` is the number of reviews requested on the PR. A
   session adds one for each request since its last write.
-- `Tokens` is the total the harness reports for the work on this PR. A
-  session whose harness reports none leaves the line out.
+- `Tokens` is what the session spent on this PR since the lease commit,
+  and `Subagent tokens` what its subagents spent, as the internal
+  `tokens` script reads them from the harness's session log. When the
+  log has no count, the line reads `- Tokens: unknown (HARNESS)`; it is
+  never an estimate and never left out.
 
 A session writes the section only when it edits the body for another
 reason, such as a plan tick, and when it marks the PR ready, sees it
