@@ -35,8 +35,8 @@ The folder holds the two workflow files the skill copies:
 [minimal.yml](minimal.yml), the same file as this repository's
 `.github/workflows/minimal.yml`, and [lens-gate.yml](lens-gate.yml).
 Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
-workflow and repository setting write is a one-way door. Every comment this skill posts starts with the
-[tag](../rules.md#tag-every-post).
+workflow and repository setting write is a one-way door. Every comment
+this skill posts starts with the [tag](../rules.md#tag-every-post).
 
 ## Rare paths
 
