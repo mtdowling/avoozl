@@ -44,14 +44,15 @@ lower PR's branch, and never force push your own.
 3. **The lower PR gets a push.** Merge the lower branch into this branch,
    with no rebase and no force push, run the checks, push
    and run this PR's review again.
-4. **The lower PR merges.** GitHub deletes the lower branch and
-   retargets this PR to `BASE`. Check that the base is `BASE`, or set it
+4. **The lower PR merges.** GitHub retargets this PR to `BASE` when it
+   deletes the lower branch. Check that the base is `BASE`, or set it
    with `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE`
-   into this branch, with no rebase and no force push. The lower PR's
-   change is in both sides, so a conflict falls only where this PR
-   edited lines the lower PR changed: keep this PR's change there, on
-   top of `BASE`'s text. Then `git diff origin/BASE...HEAD` shows only
-   this PR's own change. Run the checks and push. Run the
+   into this branch, with no rebase and no force push. Resolve each
+   conflict by who edited the lines: where this PR edited them, keep
+   this PR's change on top of `BASE`'s text, and where it didn't, take
+   `BASE`'s text, which holds the lower PR's last push. Then check that
+   `git diff origin/BASE...HEAD` shows this PR's own change and nothing
+   else. Run the checks and push. Run the
    review again on the new head and turn on auto-merge, as
    [Work the task](SKILL.md#work-the-task) step 6 says. Check that the
    issue closes after the merge. A state query that shows your own PR
