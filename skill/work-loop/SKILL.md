@@ -550,6 +550,40 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
   the change, such as a runner that died, rerun it once with
   `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix, push and
   request the review again.
+- **A check never started.** The `review` status has a verdict, but a
+  required check in the state query still has no row or a `QUEUED`,
+  `WAITING`, `REQUESTED` or `EXPECTED` state, 30 minutes after the
+  review request. Don't sleep on it. Find its run with
+  `gh pr checks PR --repo REPO --required --json name,state,link`, whose
+  `link` holds `/runs/RUN_ID/`. GitHub reruns only a finished run, so
+  cancel it with `gh run cancel RUN_ID --repo REPO`, and at your next
+  check rerun it once with `gh run rerun RUN_ID --repo REPO`. When it has
+  no row or no run, or the rerun still hasn't started at the check after
+  that, add `hold` to the issue and post the stop comment naming it. A
+  pass stays valid: the merge waits only on that check.
+- **The merge queue dropped it.** You turned on auto-merge, and now
+  your PR is open with no `autoMergeRequest` and no
+  `mergeQueueEntry`. Find the newest `merge_group` run for it that
+  didn't succeed, then read its errors with one call:
+
+```sh
+gh run list --repo REPO --event merge_group --limit 100 \
+  --json databaseId,headBranch,conclusion \
+  --jq '[.[] | select((.headBranch | startswith("gh-readonly-queue/BASE/pr-PR-")) and .conclusion != "success")][0].databaseId'
+gh run view RUN_ID --repo REPO --log-failed | grep -F '##[error]'
+```
+
+  The drop is infrastructure when a failed job's errors are
+  `The runner has received a shutdown signal`,
+  `The operation was canceled.` or a lost runner, and no job failed on
+  its own build or test error. A job that only gathers the others'
+  results fails with them and doesn't count. Re-queue once per head:
+  when none of your marked comments on the PR names this head as
+  re-queued, run the merge command again at once and post a marked
+  comment, `Re-queued HEAD after an infrastructure drop: RUN_URL`. A
+  second drop at the same head, or any other failure, is a failed
+  check: fix it as above, or the claim goes stale after `STALE_HOURS`.
+  A person's PR with no `claimed-by` marker is never yours to re-queue.
 - **Conflict.** Only when `mergeable` is `CONFLICTING`: merge `origin/BASE`
   into the branch, resolve, run the checks, push and request the review
   again. A PR that is only behind `BASE` needs nothing:
@@ -562,8 +596,10 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
 - **The `review` status is still `pending` 30 minutes after the
   request.** With `LENS_CHECKS: ci` the review waits for CI, so count
   the 30 minutes from the later of the request and the moment every
-  other required check finished. The request time is the `pending`
-  status's `created_at`:
+  other required check finished. A check that never started counts as
+  finished 30 minutes after the request, when the review stops waiting
+  for it, as lens-review [step 4](../lens-review/SKILL.md#steps) says.
+  The request time is the `pending` status's `created_at`:
   `gh api "repos/REPO/commits/HEAD/statuses?per_page=100" --jq '[.[] | select(.context == "review" and .state == "pending")][0].created_at'`.
   The review run died or never posted. Check that the head hasn't
   moved, then post the `pending` status again and run the review again

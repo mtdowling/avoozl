@@ -29,8 +29,10 @@ gh issue list --repo mtdowling/avoozl --label task
    [work-loop](skill/work-loop/SKILL.md) skill. Each turn reads live state,
    claims a ready issue with a create-only `task/<n>` branch, builds it,
    and turns on auto-merge. While that PR waits, the session may build a
-   [second](skill/work-loop/SKILL.md#two-prs). A task may start on its
-   blocker's open PR, as [Stacked PRs](#stacked-prs) says. Start one
+   [second](skill/work-loop/SKILL.md#two-prs). A large task's parts that
+   write separate files may go to fresh
+   [helpers](skill/work-loop/SKILL.md#helpers) at once. A task may start
+   on its blocker's open PR, as [Stacked PRs](#stacked-prs) says. Start one
    session per ready issue, as the work-loop skill's
    [intro](skill/work-loop/SKILL.md#work-task-issues-in-a-loop) says.
 3. **One review in a fresh context.** The

@@ -195,15 +195,23 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
 ```sh
 gh api repos/REPO/rules/branches/BASE \
   --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
-gh pr checks PR --repo REPO --required
+gh pr checks PR --repo REPO --required --json name,state,link
 ```
 
    Read the rows, not the exit code, and leave out the `review` context,
    which is this review's own. A required context with no row yet is
    pending. While another required check is pending, sleep at most 10
    minutes, then make the call again. Never post a verdict while one is
-   pending. Each
-   failing required check is a real finding at any round: read its log with
+   pending, with one exception. A check that never started is one that,
+   30 minutes after this review started, still has no row or a `state`
+   of `QUEUED`, `WAITING`, `REQUESTED` or `EXPECTED`. Its run never
+   queued, its runner never came or nothing ever reported, so stop
+   waiting for it and post the verdict on the code alone. The ruleset
+   still blocks the merge until it passes. Name it in the status, as
+   step 6 says, and on a fail add the line `Never started: CHECK` to the
+   body right after the acceptance lines, with several checks joined by
+   commas. Each failing required check is a
+   real finding at any round: read its log with
    `gh run view RUN_ID --repo REPO --log-failed` and give the failing
    step as its evidence.
 
@@ -297,7 +305,11 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
   -f target_url=REVIEW_URL -f description='Findings to fix'
 ```
 
-   Run the first command for `pass` and the second for `fail`.
+   Run the first command for `pass` and the second for `fail`. When
+   step 4 stopped waiting for a check, end the description with
+   `; never started: CHECK`, such as
+   `Passed; never started: test (windows-latest)`. With several, name
+   the first and count the rest, such as `never started: lint +2`.
 7. Delete the review body and comments files, when there are any, then
    remove the worktree with `git worktree remove /tmp/review-PR`.
 8. Return the verdict to the caller, and the review URL on a fail.
