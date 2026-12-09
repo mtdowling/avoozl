@@ -61,5 +61,4 @@ A fix that grows past the bar mid-work stops being a fix:
    from the fix onto `task/N`, leaving out the fix's lease commit, and
    push. When another session claimed `N` first, pick again.
 
-A task's PR then always has `task/N` as its head, or `task/N-K` on a
-rebase base.
+A task's PR then always has `task/N` as its head.

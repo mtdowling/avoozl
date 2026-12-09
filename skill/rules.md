@@ -25,7 +25,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 | `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop |
 | `CHUNK_MAX` | `8` | The most issues a set holds. `SPEC_PR: auto` also lands a spec of at most this many issues as one PR. | work-loop, spec-to-issues, issue-writer |
 | `LENS_CHECKS` | `run` | `run`: the review runs the checks AGENTS.md names. `ci`: it reads the head's CI results instead. | lens-review |
-| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling before it is marked ready. | work-loop, lens-review, issue-writer |
+| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling or chain member before it is marked ready. | work-loop, lens-review, issue-writer |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
 | `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
 

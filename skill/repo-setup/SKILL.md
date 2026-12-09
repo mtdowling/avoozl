@@ -34,9 +34,9 @@ values of these names in every command:
 The folder holds the two workflow files the skill copies:
 [minimal.yml](minimal.yml), the same file as this repository's
 `.github/workflows/minimal.yml`, and [lens-gate.yml](lens-gate.yml).
-Follow [One-way doors](../rules.md#one-way-doors): every ruleset and
-workflow write is a one-way door. Every comment this skill posts starts with the
-[tag](../rules.md#tag-every-post).
+Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
+workflow and repository setting write is a one-way door. Every comment
+this skill posts starts with the [tag](../rules.md#tag-every-post).
 
 ## Rare paths
 
@@ -58,7 +58,8 @@ gh api repos/REPO/rules/branches/DEFAULT
 ```
 
 A rule of type `merge_queue` makes `REPO` a queue repository. Its
-`parameters.merge_method` is the queue's method.
+`parameters.merge_method` must be `SQUASH`: when it is not, stop and
+say so, since every Avoozl PR lands as one squash commit.
 
 1. **Labels.** Read them with
    `gh label list --repo REPO --limit 500 --json name`. Plan a
@@ -114,8 +115,7 @@ gh api repos/REPO/rulesets/ID
    Plan a one-way write when no such ruleset exists, or when it lacks any
    of these rules:
 
-   - `pull_request` whose `allowed_merge_methods` is only `squash`, or
-     only the queue's method in lowercase on a queue repository,
+   - `pull_request` whose `allowed_merge_methods` is only `squash`,
    - `non_fast_forward` and `deletion`,
    - `required_status_checks` with every context in `CHECKS` plus
      `review`. On a queue repository, plan `review` as its own write,
@@ -133,6 +133,17 @@ gh pr list --repo REPO --base DEFAULT --state open --limit 500 --json number,hea
    When any is open, mark those two writes `waits for open PRs`, with the
    PR numbers. When they share one ruleset write with other rules, that
    whole write waits.
+
+5. **Squash message.** Read the repository's squash defaults:
+
+```sh
+gh api repos/REPO --jq '[.squash_merge_commit_title, .squash_merge_commit_message] | @tsv'
+```
+
+   Plan a one-way write unless they are `PR_TITLE` and `BLANK`. With
+   those, a squash commit holds the PR's title and no commit list, as
+   the work loop's
+   [Squash message](../work-loop/SKILL.md#squash-message) says.
 
 ## Apply
 
@@ -197,6 +208,14 @@ gh api -X POST repos/REPO/rulesets --input ruleset.json
    On a queue repository, this write leaves out `review`. Add it in a
    second ruleset write, the same way, only after both
    [queue tests](queue.md#queue-tests) pass and step 3 has run.
+
+5. **Squash message.** Set the squash defaults, then read them back:
+
+```sh
+gh api -X PATCH repos/REPO -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=BLANK --jq '[.squash_merge_commit_title, .squash_merge_commit_message] | @tsv'
+```
+
+   Undo is the same call with the two old values.
 
 ## The settings section
 

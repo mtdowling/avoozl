@@ -182,10 +182,12 @@ session builds several issues in one PR.
 
 - **Sets.** After it claims its pick, a session takes in the other ready
   issues of the same spec and group, up to `CHUNK_MAX` issues, the cap on
-  a set, each by a create-only `task/<m>` ref. A group is a leaf's parent
+  a set, each by a create-only `task/<m>` ref. With room left, it also
+  takes in a chain: a task of that group blocked only by members of the
+  set, built after them in the same PR. A group is a leaf's parent
   item, or the spec's top level for a top-level leaf. A PR under
-  `SMALL_PR_LINES` changed lines takes in another ready sibling before
-  it is marked ready.
+  `SMALL_PR_LINES` changed lines takes in another ready sibling or
+  chain member before it is marked ready.
 - **One PR per spec.** A spec with a `PRs: one` line, or one that
   `SPEC_PR: auto` sizes as small enough, gets `<!-- spec-pr:one -->` in
   every issue. A session that picks one claims every open issue of the
@@ -411,7 +413,9 @@ commit messages get no tag and no attribution. The exact rule is in
 
 A repository ruleset on `main` blocks every merge until these
 statuses pass on the PR's head. It also requires a PR, allows only squash
-merges and refuses force pushes and deletion.
+merges and refuses force pushes and deletion. Each squash commit holds
+the PR's title and number and nothing else: no commit list and no
+attribution.
 
 | Status | Posted by |
 |---|---|

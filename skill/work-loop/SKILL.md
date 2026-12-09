@@ -47,19 +47,17 @@ Read `BASE`'s rules once per session, before the first turn:
 gh api repos/REPO/rules/branches/BASE
 ```
 
-- **Rebase base.** A `merge_queue` rule whose `merge_method` is `REBASE`,
-  or a `pull_request` rule whose `allowed_merge_methods` is only
-  `rebase`, makes `BASE` a rebase base. A rebase merge refuses a branch
-  whose merge commit resolves a conflict, so a conflict there takes the
-  [rebase base path](#drive-a-pr), and a rebase base gets no stacks.
 - **Required contexts.** The `context` of each entry in the
   `required_status_checks` rule's `required_status_checks` list. Only
   these make a [red base](#red-base).
-- **Merge command.** With a `merge_queue` rule, it is
-  `gh pr merge PR --repo REPO --auto`, with no method flag. Otherwise it
-  is `gh pr merge PR --repo REPO --auto` with the first method the
-  `pull_request` rule's `allowed_merge_methods` allows, in the order
-  `--squash`, `--rebase`, `--merge`, or `--squash` when no rule names one.
+- **Merge command.** Every PR lands as one squash commit. With a
+  `merge_queue` rule, the command is
+  `gh pr merge PR --repo REPO --auto`, with no method flag, and the
+  queue squashes. Otherwise it is
+  `gh pr merge PR --repo REPO --squash --auto` with the
+  [squash message](#squash-message). When the rules allow no squash
+  merge, stop and tell the person who started the loop: the repo-setup
+  skill sets the ruleset.
 
 Follow the repository's AGENTS.md for commits, checks and pushes. Commit as
 the repository's normal Git identity with a short imperative message and no
@@ -89,8 +87,7 @@ this loop writes is a marked one. Each also starts with the bot tag, as
 [rules.md](../rules.md#tag-every-post) says.
 
 The task's PR is the open PR whose body has `task-issue: N`. Its head is
-`task/N`, or a `task/N-K` branch from a conflict on a rebase base. Tidy,
-Resume, stale claims and takeover all use it.
+`task/N`. Tidy, Resume, stale claims and takeover all use it.
 
 ## Each turn
 
@@ -150,8 +147,7 @@ work from open issues and their `blockedBy` states alone. While
 `issues_page.hasNextPage` is true, run it again with the page's
 `endCursor` as a fourth argument and add its issues to the turn's list.
 
-Only refs named `task/<digits>` are claims, so a `task/N-K` branch is
-not one. A claim's `pr` is the open PR whose head is `task/N` or whose
+Only refs named `task/<digits>` are claims. A claim's `pr` is the open PR whose head is `task/N` or whose
 body has `task-issue: N`. Look in `prs` for your own `claimed-by` before
 you pick. A ref's `associatedPullRequests` returns nothing for `task/`
 branches, so don't read PRs that way.
@@ -175,7 +171,9 @@ For an issue with `<!-- spec-pr:one -->`, only blockers outside its spec
 count, as [One PR per spec](#one-pr-per-spec) says.
 
 An issue with exactly one open blocker may start stacked on that
-blocker's open PR, as [stacks.md](stacks.md) says.
+blocker's open PR, as [stacks.md](stacks.md) says. An issue whose open
+blockers are all members of your set may join it, as [Sets](#sets)
+says.
 
 Read the blockers from `blockedBy`, which the state query already
 returns. Issue search's `-is:blocked` filter works only in advanced search
@@ -342,8 +340,7 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/red-SHA7 -f sha=$lease
 ## Work the task
 
 1. Make a worktree at the PR's head branch, `HEAD_BRANCH`, its
-   `headRefName`. For a new claim it is `task/N`. For a resumed PR it may
-   be a `task/N-K` branch. A no-issue fix, new or resumed, uses
+   `headRefName`, which is `task/N`. A no-issue fix, new or resumed, uses
    `fix-<slug>` in place of `task-N`:
 
 ```sh
@@ -377,12 +374,11 @@ git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
    stays fresh.
 6. Apply the [small-PR floor](#sets). Write the [Run](#run) section.
    Then mark the PR ready and turn on auto-merge with the merge command
-   from `BASE`'s rules. With a
-   squash-only pull request rule, it is:
+   from `BASE`'s rules. With no merge queue, it is:
 
 ```sh
 gh pr ready PR --repo REPO
-gh pr merge PR --repo REPO --squash --auto
+gh pr merge PR --repo REPO --squash --auto --subject 'TITLE (#PR)' --body ''
 ```
 
    When `--auto` errors because the PR is already in clean status, every
@@ -469,9 +465,7 @@ stops the work posts the one comment that
   Write the [Run](#run) section one last time.
   The merge released every claim the PR held: delete each `task/M` ref
   of a set member or a one-PR spec member, which GitHub leaves behind,
-  with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`. A PR that
-  landed from a `task/N-K` branch also leaves its claim `task/N`: delete
-  it the same way. Then read the
+  with `gh api -X DELETE repos/REPO/git/refs/heads/task/M`. Then read the
   [parent issue](../spec-to-issues/SKILL.md#parent-issue) of each spec
   the PR's markers name, through one of the PR's issues of that spec:
 
@@ -538,22 +532,6 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
   into the branch, resolve, run the checks, push and request the review
   again. A PR that is only behind `BASE` needs nothing:
   the ruleset doesn't require an up-to-date branch.
-- **Conflict on a rebase base.** A rebase merge refuses a merge commit
-  that resolves a conflict, so don't merge `BASE` in. A clean merge of
-  `BASE`, with no conflict, stays as above. On a conflict:
-  1. Take `K`, the next unused number from 2 for which no
-     `task/N-K` branch exists, and make that branch from `origin/BASE`:
-     `git -C CHECKOUT worktree add WORKTREES/task-N-K -b task-N-K origin/BASE`.
-  2. Cherry-pick your own commits from the PR, in order, leaving out the
-     lease commit and every merge commit. Resolve each conflict there and
-     run the checks.
-  3. Push it with `git push origin HEAD:task/N-K`,
-     open a PR from it with the same title and body, mark it ready, turn
-     on auto-merge and request the review.
-  4. Close the old PR with a marked comment that names the new one. Keep
-     `task/N`: it stays the claim. A `task/N-K` branch is never a claim.
-
-  No rebase and no force push.
 - **Steering.** For each unmarked comment on the issue with no
   `steer-ack` reply, do what it asks, then reply with a marked comment
   that contains `<!-- steer-ack: COMMENT_ID -->` and what you did.
@@ -575,10 +553,10 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
 
 ## Sets
 
-A set is one PR that builds several ready issues of one group, so small
-siblings share one CI run and one review round. A `(**PARALLEL**)` mark, or
-no `Depends on:` path between two tasks, allows side-by-side work. It
-never forces separate PRs.
+A set is one PR that builds several issues of one group, so siblings
+and the tasks that follow them share one CI run and one review round. A
+`(**PARALLEL**)` mark, or no `Depends on:` path between two tasks,
+allows side-by-side work. It never forces separate PRs.
 
 - **Group.** An issue's group is the slug in its `<!-- group:SLUG -->`
   marker, and an issue with no such marker belongs to the spec's top
@@ -586,7 +564,7 @@ never forces separate PRs.
 - **Take in.** After you claim your pick, take in each other ready issue
   whose `spec:PATH` marker names the same spec and whose group is the
   same, while the set holds at most `CHUNK_MAX` issues. Take them in the
-  order [Pick](#pick) gives.
+  order [Pick](#pick) gives. Then take in its [chains](#chains).
   A one-PR spec takes the whole spec
   instead, as [One PR per spec](#one-pr-per-spec) says. Take one in by
   creating its ref at your pick's lease commit, the PR's first commit,
@@ -599,6 +577,15 @@ gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
 
   On a 422, leave it out, as [Other create-only refs](#other-create-only-refs)
   says.
+- **Chains.** <a id="chains"></a>With room left under `CHUNK_MAX`,
+  also take in each chain member: an issue of the same spec and group
+  that would be ready but for its open blockers, when every one of
+  those blockers is already a member of the set. Take them in issue
+  number order, and repeat until none is left or the set is full. Build
+  the members in dependency order, a blocker before the task it blocks.
+  A chain member doesn't [stack](stacks.md): it lands with its blocker
+  in one PR. An issue with `hold`, an issue with a `writes-spec` marker
+  and an issue blocked by one with that marker are never chain members.
 - **Body.** Add a `Closes #M` line, a plan entry and a
   `<!-- task-issue: M -->` marker for each member, with no `Closes #M`
   line for a member with a `writes-spec` marker, then
@@ -635,7 +622,8 @@ Closes #M
   PR whose body names it: a stale PR makes every member's claim stale,
   and a takeover adopts the whole PR.
 - **Release.** To drop a member before your first push, delete its ref
-  and remove its `Closes` line, plan entry and marker from the body:
+  and remove its `Closes` line, plan entry and marker from the body.
+  Drop each chain member that it blocks the same way:
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
@@ -649,8 +637,9 @@ gh pr view PR --repo REPO --json additions,deletions
 ```
 
   When `additions + deletions` is under `SMALL_PR_LINES` and an issue of
-  the same spec and group has become ready, take it in as above, build it
-  first and read the size again. With no ready sibling, go on: the floor
+  the same spec and group has become ready, or is a chain member as
+  **Chains** says, take it in as above, build it and read the size
+  again. With no ready sibling, go on: the floor
   never waits on a blocked one.
 
 ## One PR per spec
@@ -702,10 +691,8 @@ that stopped between the claim and the PR, comes first: run
 `sh SCRIPTS/claim REPO BASE N SESSION`, which opens the PR from
 `task/N` and prints `resumed URL`, then write the plan, as
 [Claim](#claim) step 2 says. Either way, adopt the task's PR and its head
-branch, its `headRefName`: `task/<n>` or a `task/<n>-K` branch. Never
-redo a ticked step,
-never open a second PR except on a rebase base's conflict, and never
-force push.
+branch, its `headRefName`. Never redo a ticked step, never open a
+second PR and never force push.
 
 1. Make the worktree from the PR's head branch, as
    [Work the task](#work-the-task) step 1 says. When a worktree for the
@@ -770,6 +757,29 @@ work. Before any other work:
    [Other create-only refs](#other-create-only-refs), and open a PR with that
    title. A 422 means another session took it. Fix the failure,
    push, request the review as [Review](#review) says and turn on auto-merge.
+
+## Squash message
+
+A squash commit on `BASE` holds one subject line and no body:
+
+```text
+Name the Codex sleep command (#42)
+```
+
+- The subject is `TITLE (#PR)`. `TITLE` is the PR's title without a
+  leading `[SPEC]` and without trailing requirement references such as
+  `(R1)`: for the PR title `[release-notes] Add the releases page (R1)`
+  it is `Add the releases page`. Write a `'` in it as `'\''`.
+- The body is empty. It never holds the branch's commit list, a lease
+  commit's `Claim #N` line, a marker, the bot tag or any attribution,
+  such as a `Co-Authored-By` trailer.
+
+Pass `--subject 'TITLE (#PR)' --body ''` with the merge command. A
+merge queue takes no message from the command: it uses the repository's
+squash defaults, which the repo-setup skill sets to the PR title and a
+blank body. Commit without attribution on the branch too, as `AGENTS.md`
+says, since GitHub copies a `Co-Authored-By` trailer from a branch
+commit into the squash commit.
 
 ## Sleep
 
