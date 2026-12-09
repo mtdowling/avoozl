@@ -47,7 +47,7 @@ Read `BASE`'s rules once per session, before the first turn:
 gh api repos/REPO/rules/branches/BASE
 ```
 
-- **Required contexts.**- **Required contexts.** The `context` of each entry in the
+- **Required contexts.** The `context` of each entry in the
   `required_status_checks` rule's `required_status_checks` list. Only
   these make a [red base](#red-base).
 - **Merge command.** Every PR lands as one squash commit. With a
@@ -502,7 +502,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   into the branch, resolve, run the checks, push and request the review
   again. A PR that is only behind `BASE` needs nothing:
   the ruleset doesn't require an up-to-date branch.
-- **Steering.**- **Steering.** For each unmarked comment on the issue with no
+- **Steering.** For each unmarked comment on the issue with no
   `steer-ack` reply, do what it asks, then reply with a marked comment
   that contains `<!-- steer-ack: COMMENT_ID -->` and what you did.
 - **Hold.** While the issue or the PR has `hold`, push nothing. Keep the
@@ -725,9 +725,10 @@ A squash commit on `BASE` holds one subject line and no body:
 Name the Codex sleep command (#42)
 ```
 
-- The subject is the PR's title and its number. Write the title as a
-  short imperative sentence that says what the PR changes, with no
-  task ID, no tag and no trailing period.
+- The subject is `TITLE (#PR)`. `TITLE` is the PR's title without a
+  leading `[SPEC]` and without trailing requirement references such as
+  `(R1)`: for the PR title `[release-notes] Add the releases page (R1)`
+  it is `Add the releases page`. Write a `'` in it as `'\''`.
 - The body is empty. It never holds the branch's commit list, a lease
   commit's `Claim #N` line, a marker, the bot tag or any attribution,
   such as a `Co-Authored-By` trailer.
