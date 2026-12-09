@@ -8,7 +8,10 @@ this PR. One review and one verdict cover every section.
 
 Style, naming, wording and taste are never a finding, and neither is a
 design choice you would make differently: say it under **Minor**.
-Earlier reviews limit the findings as the skill's step 3 says.
+Earlier reviews limit the findings as the skill's step 3 says: from
+review 3 on, an unmet acceptance line or rule fails only when an earlier
+review named it or it is in text or code changed since the newest
+reviewed head.
 
 ## Spec PR
 
