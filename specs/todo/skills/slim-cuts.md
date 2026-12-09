@@ -147,12 +147,12 @@ one up with GitHub's own project workflows.
     door, and its stop comment rule says the comment's PR gets its
     `## Run` section written.
   - The README describes the `## Run` section in one short section.
-- [ ] `destinations-cut` Remove destinations and add the private build guide (R4) (R5)
+- [ ] `destinations-cut` Cut destinations and add a private build guide (R4) (R5)
   - Door: one-way: removes the `repo` and `share` front matter keys, the
     `<!-- repo: OWNER/NAME -->` marker and the
     `<!-- task-issue: OWNER/TRACKER#N -->` marker form.
   - `skill/work-loop/destinations.md` is gone, and no file links to it.
-  - `git grep -niE 'destination|tracker|OWNER/TRACKER' skill/ README.md AGENTS.md`
+  - `git grep -niE 'destination|tracker' skill/ README.md AGENTS.md`
     prints nothing.
   - `skill/spec-to-issues/SKILL.md` has no `## Destinations` section and
     no `Repo:` line or `repo` marker in its issue body template.
