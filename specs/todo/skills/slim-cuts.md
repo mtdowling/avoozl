@@ -40,6 +40,17 @@ and the README gains a guide to a private build in place of destinations.
 - R7. No skill SHALL split a loose issue into parts. A session that
   finds a loose issue too big for one PR SHALL stop and leave the split
   to a person. The issue-writer skill stays as it is.
+- R8. The repo-setup skill SHALL plan and apply no write for the
+  retired labels `needs-human`, `stale` and `one-way-door`, or for the
+  retired status contexts.
+- R9. A no-issue fix SHALL never turn into a task in place. A task's PR
+  SHALL always have the head branch `task/N`, or `task/N-K` on a rebase
+  base.
+- R10. The work loop SHALL have one pick rule and no `MODE` input.
+- R11. The spec format SHALL have no `CI-SPEED` tag.
+- R12. A passing review SHALL post only the `review` status. A failing
+  review SHALL list at most five notes under **Minor**. No review SHALL
+  add `hold` for a door finding.
 
 ## Design
 
@@ -131,6 +142,50 @@ its draft PR and deletes its `task/N` ref. A person splits the issue or
 writes a spec. An older issue may still carry a `split-of` marker: no
 skill reads it.
 
+### Retired labels and contexts
+
+The repo-setup skill still moves a repository off the labels
+`needs-human`, `stale` and `one-way-door` and the status contexts
+`lens/design`, `lens/code`, `lens/doors` and `spec/graph`. Every
+repository that runs these skills already made that move. The steps
+go. A repository that still has an old label or context keeps it until
+a person removes it.
+
+### A fix that outgrows the bar
+
+Today a no-issue fix that grows past the bar keeps its `fix/<slug>`
+branch and gets an issue and a `task/N` ref beside it, so a task's PR
+may have a head that is not its claim. After this change the session
+files the issue with the issue-writer skill, closes the fix PR with one
+marked comment that names the issue, deletes `fix/<slug>`, and claims
+the issue like any other. It pushes its commits to `task/N`.
+
+### One pick rule
+
+`MODE` chose between a judged pick and a sorted one. The loop keeps the
+sorted one: the ready issue that the most open issues wait on, directly
+or through other issues, then the lowest issue number.
+
+### The CI-SPEED tag
+
+The tag changes nothing today. After this change the spec format has
+two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
+`(**CI-SPEED**)` in a title keeps it as title text.
+
+### A quieter review
+
+- **A pass posts only the status.** The review posts no COMMENT review
+  on a pass, and its `review` status has no `target_url`. A fail posts
+  the review and the status as today. The work loop counts repair
+  rounds from failing reviews alone, so nothing else changes.
+- **Minor is capped.** A failing review lists at most five notes under
+  **Minor**, the most useful first.
+- **A door finding is a finding.** The review fails the head on a door
+  failure and adds no label. The author removes the surface, or stops
+  and asks as [Work the task](../../../skill/work-loop/SKILL.md) step 3
+  says, and requests the review again. Specs still mark each one-way
+  task with a `Door:` bullet, and the graph section still lists them.
+
 ## Tasks
 
 - [ ] `log-cut` Replace the session log with a Run section (R1) (R2) (R3)
@@ -195,3 +250,36 @@ skill reads it.
   - The Tidy step of `skill/work-loop/SKILL.md` has no step that closes
     a split parent.
   - `skill/issue-writer/SKILL.md` is unchanged.
+- [ ] `legacy-setup-cut` Drop the retired label and context steps (R8)
+  - `git grep -nE 'needs-human|one-way-door' skill/ README.md` prints
+    nothing.
+  - `git grep -nE 'lens/(design|code|doors)|spec/graph' skill/ README.md`
+    prints nothing.
+  - The Labels step of `skill/repo-setup/SKILL.md` plans and creates
+    only the loop label and `hold`.
+- [ ] `fix-grow-cut` Stop growing a fix into a task in place (R9)
+  - `skill/work-loop/no-issue-fixes.md` has no `## Grow into a task`
+    section, and says a fix past the bar is closed and refiled as
+    [A fix that outgrows the bar](#a-fix-that-outgrows-the-bar) says.
+  - `git grep -niE 'grown fix|fix-grew|whatever its branch' skill/`
+    prints nothing.
+  - `skill/rules.md` and the README link to no `#grow-into-a-task`
+    anchor.
+- [ ] `mode-cut` Keep one pick rule (R10)
+  - `git grep -nE 'MODE|deterministic' skill/work-loop/` prints nothing.
+  - The Pick section of `skill/work-loop/SKILL.md` gives the one rule in
+    [One pick rule](#one-pick-rule).
+- [ ] `ci-speed-cut` Remove the CI-SPEED tag (R11)
+  - Door: one-way: removes a tag from the spec format.
+  - `git grep -n 'CI-SPEED' skill/ README.md` prints nothing.
+- [ ] `quiet-review` Make the review quieter (R12)
+  - Door: one-way: changes what the review posts on a PR.
+  - `skill/lens-review/SKILL.md` posts no COMMENT review on a pass and
+    posts the `review` status with no `target_url` on a pass.
+  - `skill/lens-review/SKILL.md` and `skill/lens-review/brief.md` cap
+    **Minor** at five notes.
+  - `git grep -n 'add-label hold' skill/lens-review/` prints nothing.
+  - `skill/rules.md`'s Door failures section says a door failure fails
+    the review and names no label.
+  - The Drive a PR section of `skill/work-loop/SKILL.md` has one "review
+    failed" case, with no separate door case.
