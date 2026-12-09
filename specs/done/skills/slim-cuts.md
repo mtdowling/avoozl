@@ -243,6 +243,7 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
   - The Plan and Apply steps of `skill/repo-setup/SKILL.md` are numbered
     in one order with no gap where the board step was.
 - [x] `split-cut` Stop splitting loose issues (R7)
+  - Door: one-way: removes the `<!-- split-of: N part:K -->` marker.
   - `git grep -n 'split-of' skill/ README.md` prints only the line of
     `skill/rules.md` that lists markers no skill reads.
   - `skill/rules.md`'s `## Split a big issue` section says a loose
@@ -269,6 +270,7 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
   - `skill/rules.md` and the README link to no `#grow-into-a-task`
     anchor.
 - [x] `mode-cut` Keep one pick rule (R10)
+  - Door: one-way: removes the work loop's `MODE` input.
   - `git grep -nE 'MODE|deterministic' skill/work-loop/` prints nothing.
   - The Pick section of `skill/work-loop/SKILL.md` gives the one rule in
     [One pick rule](#one-pick-rule).

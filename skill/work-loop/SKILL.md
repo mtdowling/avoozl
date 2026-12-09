@@ -149,7 +149,6 @@ once. Only open issues are read: the ready rule, Tidy and the stop rule
 work from open issues and their `blockedBy` states alone. While
 `issues_page.hasNextPage` is true, run it again with the page's
 `endCursor` as a fourth argument and add its issues to the turn's list.
-Count each run as one call.
 
 Only refs named `task/<digits>` are claims, so a `task/N-K` branch is
 not one. A claim's `pr` is the open PR whose head is `task/N` or whose
@@ -185,8 +184,8 @@ search ignores it and returns blocked issues too.
 
 ## Pick
 
-A stale [no-issue fix](no-issue-fixes.md) PR comes before every issue, in
-both modes: take over the one with the oldest freshness time.
+A stale [no-issue fix](no-issue-fixes.md) PR comes before every issue:
+take over the one with the oldest freshness time.
 
 Pick the ready issue that unblocks the most others. For each one, count
 the open issues that wait on it, directly or through other issues. Sort
@@ -354,7 +353,7 @@ git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
 2. Read the issue's acceptance list, its `Door:` line and every
    steering comment. Read the spec file
    named in the marker for context; `spec:none` names none. When the
-   issue won't fit one PR, split it, as
+   issue won't fit one PR, stop, as
    [rules.md](../rules.md#split-a-big-issue) says.
 3. Apply [Doors](../rules.md#doors). Build only the public surface the
    issue names, at its smallest size: no new export, flag or config key
@@ -532,7 +531,8 @@ query($owner: String!, $name: String!, $number: Int!) {
 - **Hold.** While the issue or the PR has `hold`, push nothing. Keep the
   claim and check again later.
 - **The `review` status is still `pending` 30 minutes after the
-  request.** The request time is the `pending` status's `created_at`.
+  request.** The request time is the `pending` status's `created_at`:
+  `gh api "repos/REPO/commits/HEAD/statuses?per_page=100" --jq '[.[] | select(.context == "review" and .state == "pending")][0].created_at'`.
   The review run died or never posted. Check that the head hasn't
   moved, then post the `pending` status again and run the review again
   in a fresh subagent. After a second retry with no result, add `hold`
