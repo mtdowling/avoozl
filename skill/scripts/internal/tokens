@@ -28,7 +28,7 @@ growth() {
     { n = NF - 1; for (i = 2; i <= NF; i++) l[i] = $i }
     $1 < s { for (i = 2; i <= NF; i++) b[i] = $i }
     END {
-      if (!n) { print "0 0 0 0"; exit }
+      if (!n) exit
       for (i = 2; i <= n + 1; i++) printf "%s%s", l[i] - b[i], (i <= n ? " " : "\n")
     }'
 }
@@ -72,6 +72,7 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
     [ -f "$f" ] && log=$f
   done
   [ -n "$log" ] || unknown "$h, no log"
+  grep -qF '"usage":' "$log" || unknown "$h, no count"
   claude "$log" | line Tokens "$h"
   out=$(mktemp)
   trap 'rm -f "$out"' EXIT
@@ -93,7 +94,9 @@ elif [ -n "${CODEX_THREAD_ID:-}" ]; then
   log=$(find "$root" -name "rollout-*-$CODEX_THREAD_ID.jsonl" 2> /dev/null |
     tail -n 1)
   [ -n "$log" ] || unknown "$h, no log"
-  codex "$log" | line Tokens "$h"
+  t=$(codex "$log")
+  [ -n "$t" ] || unknown "$h, no count"
+  echo "$t" | line Tokens "$h"
   out=$(mktemp)
   trap 'rm -f "$out"' EXIT
   find "$root" -name 'rollout-*.jsonl' 2> /dev/null | while read -r f; do
@@ -111,8 +114,9 @@ elif [ -n "${KIRO_SESSION_ID:-}" ]; then
   [ -n "$log" ] || unknown "$h"
   # Kiro logs credits, not tokens: print the credits beside unknown.
   set -- $(jq -r 'select(.payload.key == "creditSplit")
-    | "\(.timestamp) \(.payload.value.main // 0)"
-      + " \(.payload.value.delegated // 0)"' "$log" | growth)
+    | .payload.value as $v
+    | "\(.timestamp) \(($v.main // 0) + ($v.auxiliary // 0))"
+      + " \($v.delegated // 0)"' "$log" | growth)
   [ $# -ge 2 ] || unknown "$h"
   printf -- '- Tokens: unknown (%s), %.1f credits\n' "$h" "$1"
   if awk -v d="$2" 'BEGIN { exit !(d > 0) }'; then
