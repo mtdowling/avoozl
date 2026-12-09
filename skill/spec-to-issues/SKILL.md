@@ -7,9 +7,10 @@ description: Turn a list form spec under `specs/` into GitHub issues with
 
 # Turn a spec into issues
 
-A spec PR carries one graph comment. Reviewers approve the spec and the
-graph together. After the merge, this skill creates exactly the issues in
-that comment, then links each blocker.
+A spec PR carries one graph section per spec, packed into as few graph
+comments as fit. Reviewers approve the spec and the graph together. After
+the merge, this skill creates exactly the issues in that section, then
+links each blocker.
 
 The skill has three steps: post the graph on the spec PR, create the issues
 after the merge, and re-sync after a later revision. Each step reads live
@@ -295,23 +296,47 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
    name following the leaf rule on `spec_NAME`. Draw one arrow from the
    issue that writes it to the node, and one from the node to each issue
    that waits on it.
-4. Post both as ONE comment, with the
-   [tag](../rules.md#tag-every-post) first, with
-   `sh SCRIPTS/post REPO pr-comment PR graph.md`. When a graph
-   comment from an earlier push exists, post a new one: the newest
-   comment is the one that counts. Write a node label without backticks
-   or double quotes, since Mermaid can't show them.
-5. Check that each blob in the comment is the head's blob, once per
-   spec, with `sh SCRIPTS/graph-hash REPO PR PATH`. It prints `match`
-   and exits 0, or prints `mismatch` or `missing` and exits 1. The
-   review runs it too, as part of its verdict, so no separate status is
-   posted. A push makes a new head, so after a push, post the graph
-   again before the review runs.
+4. Write one section per spec under `specs/todo/` that the PR changes,
+   in path order. A section starts with the line
+   ``Issue graph for `PATH`.``, then holds the diagram, the one-way door
+   list, the `Changes` list on a re-sync, and last the JSON, folded in
+   `<details><summary>Issue graph JSON</summary>` and `</details>` with
+   a blank line on each side of the fenced block, so GitHub renders it.
+   Write a node label without backticks or double quotes, since Mermaid
+   can't show them.
+5. Pack the sections into comment bodies, in path order. Each body
+   starts with `<!-- spec-to-issues graph -->` and takes the next
+   section while the body stays under 60,000 characters, which leaves
+   room for the tag and marker under GitHub's 65,536 limit. A section
+   longer than that alone gets a body of its own, and when GitHub
+   refuses it, split the spec. A spec's section is never split across
+   comments.
+6. Write the bodies to the PR's graph comments. List them, oldest
+   first:
+
+```sh
+gh api --paginate "repos/REPO/issues/PR/comments?per_page=100" \
+  --jq '.[] | select(.body | contains("<!-- spec-to-issues graph -->")) | .id'
+```
+
+   Edit the first with the first body, the second with the second, and
+   so on, with `sh SCRIPTS/post REPO comment-edit ID graph-K.md`. Post
+   each body left over with `sh SCRIPTS/post REPO pr-comment PR
+   graph-K.md`, and delete each graph comment left over with
+   `gh api -X DELETE repos/REPO/issues/comments/ID`. Each spec's JSON
+   then sits in exactly one graph comment. The
+   [tag](../rules.md#tag-every-post) goes first, as `post` writes it.
+7. Check that each blob is the head's blob, once per spec, with
+   `sh SCRIPTS/graph-hash REPO PR PATH`. It prints `match` and exits 0,
+   or prints `mismatch` or `missing` and exits 1. The review runs it
+   too, as part of its verdict, so no separate status is posted. A push
+   makes a new head with new blobs, so after a push, run steps 1 to 7
+   again before the review runs: they edit the same comments.
 
 A PR that changes several spec files, such as a branch merge, gets one
-graph comment per spec under `specs/todo/`. Each has its own JSON,
-Mermaid diagram and one-way door list. The review passes only once every
-such spec has a comment whose blobs match the head.
+section per spec, each with its own Mermaid diagram, one-way door list
+and JSON. The review passes only once every such spec has a section
+whose blobs match the head. One section in one comment:
 
 ````markdown
 <!-- spec-to-issues graph -->
@@ -328,6 +353,8 @@ graph TD
 One-way doors:
 
 - `/releases`: readers link to it. Added by `page-route`.
+
+<details><summary>Issue graph JSON</summary>
 
 ```json
 {
@@ -356,6 +383,8 @@ One-way doors:
   ]
 }
 ```
+
+</details>
 ````
 
 ### The graph JSON
@@ -372,7 +401,7 @@ kept twice.
   `group` for a leaf with a parent item. `door` is `one-way` or
   `two-way`. No label marks a door.
 
-Two worked examples set a task list beside its graph comment:
+Two worked examples set a task list beside its graph section:
 [a ticked task](examples/ticked.md) whose dependencies pass through to
 a later task, and [a checkpoint](examples/child-spec.md) that waits on a
 child spec's work. The [Child specs](#child-specs) snippet draws this
@@ -398,8 +427,9 @@ changed.
 
 Run this once the spec PR has merged into `BASE`.
 
-1. Read the newest graph comment on the merged PR that names the spec.
-   A PR with several specs has one per spec: run these steps once for
+1. Read the merged PR's graph comments and take the spec's JSON block,
+   the one whose `path` is `PATH`, from whichever comment holds it. A PR
+   with several specs has one block per spec: run these steps once for
    each.
 2. Fetch `BASE` and check that the spec's blob there is the blob the
    comment records, `git -C CHECKOUT rev-parse origin/BASE:PATH`. Parse
@@ -515,7 +545,7 @@ create content.
 
 ## Re-sync after a revision
 
-A revision goes through a new spec PR with its own graph comment, whose
+A revision goes through a new spec PR with its own graph section, whose
 `Changes` list compares the new graph with the live issues. After the
 merge, run steps 1 to 3 above, then take `LABEL` from the spec's existing
 issues when they all carry one loop label. Use the session's `LABEL` only
@@ -552,7 +582,7 @@ for a spec with no issues. Then:
   whose file says `Removed from the spec in #PR.`
   Put `<!-- minimal-agent -->` in the comment.
 - Never reopen a closed issue, and never edit one. When a closed task's
-  text changed, the graph comment's `Changes` list names it, so reviewers
+  text changed, the graph section's `Changes` list names it, so reviewers
   can add a new task for the new work.
 - Leave unchanged issues alone. A run with nothing changed writes
   nothing.

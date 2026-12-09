@@ -38,6 +38,8 @@ graph TD
 
 No one-way doors.
 
+<details><summary>Issue graph JSON</summary>
+
 ```json
 {
   "spec": "plan",
@@ -65,6 +67,8 @@ No one-way doors.
   ]
 }
 ```
+
+</details>
 ````
 
 The JSON holds no spec link. The issues come from the spec text:

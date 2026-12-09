@@ -13,9 +13,10 @@ Earlier reviews limit the findings as the skill's step 3 says.
 ## Spec PR
 
 Read the spec at the head, the
-[spec-to-issues](../spec-to-issues/SKILL.md) skill and the newest graph
-comment on the PR, the one whose body contains
-`<!-- spec-to-issues graph -->`. A spec is a `.md` file under `specs/`.
+[spec-to-issues](../spec-to-issues/SKILL.md) skill and the PR's graph
+comments, those whose body contains `<!-- spec-to-issues graph -->`.
+A comment may hold several specs' sections: a spec's section is the one
+whose JSON `path` names it. A spec is a `.md` file under `specs/`.
 Fail on each of these:
 
 - Coverage. Each requirement under `## Requirements`, such as `R2`, is
@@ -43,7 +44,7 @@ Fail on each of these:
   meet. Check each line, as the Code PR section does for a code task.
 - Doors in the spec: a task that adds, changes or removes a public
   surface without a `- Door: one-way` bullet, a two-way task that is
-  really one-way, and a graph comment whose one-way list or `door`
+  really one-way, and a graph section whose one-way list or `door`
   fields differ from the spec. For each one-way door, ask "could this
   stay internal, or be smaller?" Fail one with no stated consumer, one
   that duplicates an existing surface, and options nobody asked for.
@@ -74,10 +75,13 @@ under `specs/done/` and for a removed spec file, which make no graph, and
 still check every other rule. They replace a separate graph status: the
 review's own verdict covers them.
 
-- The graph comment is missing, or its `blobs` differ from the head's
-  blob SHAs: `sh SCRIPTS/graph-hash REPO PR PATH` prints `missing` or
-  `mismatch`. A push makes a new head, so the comment must be posted
-  again after it.
+- The spec's graph section is missing, or its `blobs` differ from the
+  head's blob SHAs: `sh SCRIPTS/graph-hash REPO PR PATH` prints `missing`
+  or `mismatch`. A push makes a new head, so the section must be edited
+  after it.
+- The section's JSON is not folded in
+  `<details><summary>Issue graph JSON</summary>`, or the spec's JSON
+  appears in more than one graph comment.
 - Its JSON differs from the spec. Parse the spec again by the skill's
   rules, build the slim JSON its
   [graph JSON](../spec-to-issues/SKILL.md#the-graph-json) section names
@@ -91,7 +95,7 @@ review's own verdict covers them.
   skill's list form rules say, or that keeps a ticked leaf in a
   `depends_on`.
 - On a revision: a task that is closed on GitHub and whose text changed
-  must appear in the comment's `Changes` list, since its issue stays
+  must appear in the section's `Changes` list, since its issue stays
   closed. Check with the closed sub-issues of the spec's parent issue,
   found as the spec-to-issues skill's
   [Parent issue](../spec-to-issues/SKILL.md#parent-issue) section says:

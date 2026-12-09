@@ -52,7 +52,7 @@ One review covers the whole PR, by the sections of
   or a companion file a spec in the PR names, as the brief's
   [Companions](brief.md#companions) rule says.
   This includes the graph check: each spec under `specs/todo/` needs a
-  graph comment whose blobs match the head.
+  section in one of the PR's graph comments whose blobs match the head.
 - **Code PR**, when the PR changes any file that is neither a spec nor
   a companion.
 - **Doors**, on every PR.
