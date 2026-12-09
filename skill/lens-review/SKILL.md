@@ -2,8 +2,8 @@
 name: lens-review
 description: Review one PR, or one local spec file, in a fresh context. One
   review per push checks a spec and its issue graph, tries to break code,
-  and checks public-surface changes. Posts one COMMENT review and the
-  review commit status linked to it.
+  and checks public-surface changes. Posts the review commit status, and
+  on a fail one COMMENT review linked from it.
 ---
 
 # Review a PR
@@ -33,9 +33,10 @@ against `BASE` holds only its own change, so review that diff and leave
 the lower PR's change to the lower PR's review. After the lower PR
 merges, `BASE` is the default branch again.
 
-The review posts two things on the head it reviewed: one COMMENT review
-with its findings, and a `review` commit status whose link is that
-review. The review is body-only: it opens no line threads, so a
+The review posts a `review` commit status on the head it reviewed. A
+pass posts nothing else. A fail also posts one COMMENT review with its
+findings, and the status links to it. The review is body-only: it opens
+no line threads, so a
 repository that requires conversation resolution never waits on it.
 Name each finding's file and line in the body instead.
 
@@ -60,30 +61,6 @@ One review covers the whole PR, by the sections of
 A PR that changes a spec and another file gets all three sections in one
 review.
 
-## Destination PRs
-
-A destination PR works a task whose issue lives in another repository,
-the tracker. Its body's marker names the tracker issue as
-`<!-- task-issue: OWNER/TRACKER#N -->`. Run with `REPO` set to the
-destination, the PR's own repository, and post the review and the status
-there. Read `BASE` and the addendum in the destination, as for any PR.
-Read the tracker side by the marker, with the spec at the tracker's
-default branch:
-
-```sh
-gh issue view N --repo OWNER/TRACKER --json title,body,labels,comments
-gh api repos/OWNER/TRACKER --jq .default_branch
-gh api "repos/OWNER/TRACKER/contents/PATH?ref=BRANCH" -H 'Accept: application/vnd.github.raw'
-```
-
-`PATH` is the spec path in the issue's `spec:PATH` marker. A review that
-adds `hold` adds it to the destination PR and to the tracker issue, with
-`gh issue edit N --repo OWNER/TRACKER --add-label hold`. Unless the
-spec's front matter has `share: true`, the destination may not see task
-text: list each acceptance line by number only, such as `1. pass` or
-`2. fail`, and state each finding in terms of the code alone, with no
-quote of the issue's title, its acceptance or the spec.
-
 ## Steps
 
 1. Review `HEAD` only. Check out a private worktree at it, outside every other
@@ -106,10 +83,9 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      `gh run view RUN_ID --repo REPO --log-failed`. Run a focused
      command from AGENTS.md only when you need evidence for a finding.
 2. Read what the PR must meet, by the PR's kind. A task issue is one the
-   body names with a `<!-- task-issue: N -->` marker, or an
-   `OWNER/TRACKER#N` one read from the tracker as
-   [Destination PRs](#destination-prs) says, one per member of a set or
-   one-PR spec. A steering comment is a comment on the issue without the
+   body names with a `<!-- task-issue: N -->` marker, one per member of
+   a set or one-PR spec. A steering comment is a comment on the issue
+   without the
    `<!-- minimal-agent -->` marker.
 
    | PR kind | Acceptance | Doors |
@@ -171,11 +147,13 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("<!-- review head:"))) | .[] | .html_url'
 ```
 
-4. Write the review body to a file under `/tmp` whose name holds the PR,
-   such as `/tmp/review-PR.md`. After the
+4. The verdict is `pass` with no real finding and `fail` with one or
+   more. On a pass, write no review body and go to step 6: a pass posts
+   only the status. On a fail, write the review body to a file under
+   `/tmp` whose name holds the PR, such as `/tmp/review-PR.md`. After the
    [tag](../rules.md#tag-every-post), start with one line per acceptance
-   line or rule, `1. pass` or `2. fail: <the case>`, or by number alone
-   as [Destination PRs](#destination-prs) says. Then add the doors line:
+   line or rule, `1. pass` or `2. fail: <the case>`. Then add the doors
+   line:
    `All two-way.` when the diff changes no public surface, or one line
    per surface change, as the brief's [Doors](brief.md#doors) section
    says. When you applied an addendum, add one line next with its path
@@ -196,19 +174,19 @@ Final automatic review: a fail sends this task to a person.
    List each real finding under **Findings** with its evidence. Group
    findings that share a root cause under it, and put the most severe
    group first. One body and one verdict cover both passes of step 3.
-   Put smaller notes under **Minor**. End with the two markers on their
-   own lines:
+   Put at most five smaller notes under **Minor**, the most useful
+   first, and drop the rest. End with the two markers on their own
+   lines:
 
 ```markdown
 <!-- minimal-agent -->
-<!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:pass -->
+<!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:fail -->
 ```
 
-   The verdict is `pass` with no real finding and `fail` with one or
-   more. The head is the full 40-character SHA you reviewed. The work
-   loop counts repair rounds from these markers.
-5. Read the PR's head again. When it is still `HEAD`, post the body as a
-   COMMENT review at once, then read its URL:
+   The head is the full 40-character SHA you reviewed. The work loop
+   counts repair rounds from these markers.
+5. On a fail, read the PR's head again. When it is still `HEAD`, post
+   the body as a COMMENT review at once, then read its URL:
 
 ```sh
 sh SCRIPTS/post REPO pr-review PR /tmp/review-PR.md
@@ -219,25 +197,23 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
    `post` runs `gh pr review`, which posts on the PR's current head, so the
    second read is the guard. When the head moved, post nothing and review the
    new head. Post as [rules.md](../rules.md#post-with-gh-subcommands) says.
-6. On a fail that the brief's [Doors](brief.md#doors) section names, add
-   `hold` to the PR and to each task issue, after posting the review:
-   `gh pr edit PR --repo REPO --add-label hold` and
-   `gh issue edit N --repo REPO --add-label hold`, with the tracker in
-   place of `REPO` for a `task-issue: OWNER/TRACKER#N` marker. A no-issue
-   fix has no issue, so add the label to the PR alone. Besides the review
-   and the status, this label is the only thing the review writes.
-7. Post the status on `HEAD`, linked to the review. For `pass`, `STATE`
-   is `success` and `TEXT` is `Passed`. For `fail`, they are `failure`
-   and `Findings to fix`:
+6. Post the status on `HEAD`. On a pass, read the PR's head again
+   first, and review the new head instead when it moved. A door failure
+   is a finding like any other: the review adds no label. The status is
+   the only thing a pass writes, and the review and the status are the
+   only things a fail writes.
 
 ```sh
-gh api repos/REPO/statuses/HEAD -f state=STATE -f context=review \
-  -f target_url=REVIEW_URL -f description='TEXT'
+gh api repos/REPO/statuses/HEAD -f state=success -f context=review \
+  -f description='Passed'
+gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
+  -f target_url=REVIEW_URL -f description='Findings to fix'
 ```
 
-8. Delete the review body file, then remove the worktree with
-   `git worktree remove /tmp/review-PR`.
-9. Return the review URL and the verdict to the caller.
+   Run the first command for `pass` and the second for `fail`.
+7. Delete the review body file, when there is one, then remove the
+   worktree with `git worktree remove /tmp/review-PR`.
+8. Return the verdict to the caller, and the review URL on a fail.
 
 ## Run on a local spec file
 

@@ -27,7 +27,6 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 | `LENS_CHECKS` | `run` | `run`: the review runs the checks AGENTS.md names. `ci`: it reads the head's CI results instead. | lens-review |
 | `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling before it is marked ready. | work-loop, lens-review, issue-writer |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
-| `BOARD` | `off` | `off` or `new` means no board for the work loop. `new` makes repo-setup create one and write its `OWNER/NUMBER` here. `OWNER/NUMBER` names the board whose cards the work loop moves, as [repo-setup's board](repo-setup/board.md#the-board) says. | work-loop, repo-setup |
 | `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
 
 ## Labels
@@ -55,24 +54,22 @@ that marker is a person steering the task. Comments on PRs never steer.
 | `<!-- spec:PATH task:ID -->` | issue body | the task the issue holds; `spec:none` when no spec holds it |
 | `<!-- group:SLUG -->` | issue body | the group the task belongs to, its parent item's slug |
 | `<!-- spec-pr:one -->` | issue body | the task's spec lands as one PR |
-| `<!-- repo: OWNER/NAME -->` | issue body | the task's PR opens in the destination `OWNER/NAME` |
 | `<!-- writes-spec: PATH -->` | issue body | the task's PR adds the child spec `PATH` |
 | `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
-| `<!-- split-of: N part:K -->` | issue body | part `K` of a loose issue `N` too big for one PR |
 | `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
-| `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- no-issue-fix -->` | PR body | a no-issue fix PR, claimed by its `fix/<slug>` branch |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graphs, one section per spec, edited in place on each push |
-| `<!-- review head:SHA verdict:V -->` | review | the review's result on head `SHA` |
+| `<!-- review head:SHA verdict:V -->` | review | a failing review's result on head `SHA` |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
 
 A stacked PR's body also has a plain `Stacked on #N` line, which names its
 lower PR. Older issues may still carry `<!-- order:N -->`,
-`<!-- spec-parent:NAME -->` or `<!-- old-pr: N -->` markers, and older
-specs a `projected: true` front matter key. No skill reads them: leave
-them.
+`<!-- spec-parent:NAME -->`, `<!-- old-pr: N -->`,
+`<!-- repo: OWNER/NAME -->` or `<!-- split-of: N part:K -->` markers,
+and older specs a `projected: true`, `repo` or `share` front matter
+key. No skill reads them: leave them.
 
 ## Internal scripts
 
@@ -104,7 +101,7 @@ whose ID is `TARGET`. Otherwise `TARGET` is the issue or PR number, or
 `-` for a create. Flags after the file go to `gh`:
 
 ```sh
-sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Log the sleep time' --label task
+sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Name the Codex sleep command' --label task
 sh SCRIPTS/post REPO pr-review 42 /tmp/review-42.md
 ```
 
@@ -171,6 +168,8 @@ exactly one comment that says so. A silent stop is never allowed.
   `<!-- stopped: SESSION head:SHA -->`. Before you post, look for that
   marker with your session and the same head. When it exists, you
   already said so: post nothing.
+- When you post it on a PR a work-loop session holds, write that PR's
+  [Run](work-loop/SKILL.md#run) section too.
 - Add `hold` only when the reason is one in
   [Blocked means a person](#blocked-means-a-person), and say that reason
   in the comment. Otherwise say who or what moves it on, such as another
@@ -200,8 +199,6 @@ others depend on it:
 A **two-way door** is an internal change that can change again later with
 no one outside noticing: a private function, a test, a refactor, docs
 that describe the current behavior, or a file only this repository reads.
-A work-loop session's own log file is two-way: only a measuring session
-reads it.
 
 Deleting a public surface is a one-way door too. Someone may call it.
 
@@ -249,7 +246,8 @@ The review checks each spec's doors, as its brief's
 change in public surface, as its [Doors](lens-review/brief.md#doors)
 section says. The work loop builds only the public surface the issue
 names, as its [Work the task](work-loop/SKILL.md#work-the-task) step 3
-says. A PR fails the review, and gets `hold`, on each of these:
+says. A PR fails the review on each of these, and gets no label for
+it:
 
 - A one-way door none of its task issues names. A PR with no task
   issue, such as a fix a person asked for, names its doors in its
@@ -305,8 +303,9 @@ before its first push and again before you mark it ready:
   `additions + deletions`.
 
 Anything else gets an issue. A fix that grows past the bar mid-work
-becomes a task, as the work-loop skill's
-[Grow into a task](work-loop/no-issue-fixes.md#grow-into-a-task) says.
+is closed and refiled as an issue, as the work-loop skill's
+[A fix that outgrows the bar](work-loop/no-issue-fixes.md#a-fix-that-outgrows-the-bar)
+says.
 
 ### No-issue PR body
 
@@ -318,7 +317,9 @@ marker:
 1. One line, `No issue: <why it meets the bar>.`
 2. The plan checklist, as a task PR's plan is.
 3. A `## Doors` section that says `All two-way.`
-4. The markers `<!-- no-issue-fix -->`, `<!-- claimed-by: SESSION -->`
+4. The `## Run` section, as the work loop's
+   [Run](work-loop/SKILL.md#run) says.
+5. The markers `<!-- no-issue-fix -->`, `<!-- claimed-by: SESSION -->`
    and `<!-- minimal-agent -->`, each on its own line.
 
 ```markdown
@@ -326,13 +327,20 @@ No issue: one line in one skill, two-way, and no spec task covers it.
 
 ## Plan
 
-- [ ] `spec:none` `sleep-seconds` Log the sleep time
-  - [ ] `skill/work-loop/SKILL.md` gives the sleep log line a `seconds` field.
+- [ ] `spec:none` `codex-sleep` Name the Codex sleep command
+  - [ ] `skill/work-loop/SKILL.md` names the sleep command for Codex.
   - [ ] Checks pass.
 
 ## Doors
 
 All two-way.
+
+## Run
+
+- Session: SESSION
+- Turns: 1
+- Time: 5m
+- Review rounds: 0
 
 <!-- no-issue-fix -->
 <!-- claimed-by: SESSION -->
@@ -351,17 +359,11 @@ set. When an issue won't fit:
   real path. Propose a spec edit that splits it, as
   [Sort a follow-up first](#sort-a-follow-up-first) case 1 says, and stop
   with one comment.
-- **It is a loose issue**, with `spec:none`. Split it into parts of at
-  most one PR each:
-  1. Read the open and closed issues for each part's
-     `<!-- split-of: N part:K -->` marker. Create only the missing parts,
-     so a second run writes nothing.
-  2. Create each missing part with the issue-writer skill, with that
-     marker in its body, as a sub-issue of `N`.
-  3. Add a blocked-by link from `N` to each part, and from each part to
-     the part before it when they must run in order.
-  4. Close your draft PR for `N` with one marked comment that names the
-     parts, then release the claim with
-     `gh api -X DELETE repos/REPO/git/refs/heads/task/N`, so no session
-     resumes a claim with no PR for it. The parent waits on its parts
-     through their blocked-by links and closes when the last one lands.
+- **It is a loose issue**, with `spec:none`. Don't split it yourself.
+  Add `hold` to it and post the
+  [stop comment](#comment-before-you-stop) on your draft PR, saying why
+  the issue won't fit one PR and how you would split it. Then close the
+  draft PR and release the claim with
+  `gh api -X DELETE repos/REPO/git/refs/heads/task/N`, so no session
+  resumes a claim with no PR for it. A person splits the issue or
+  writes a spec.

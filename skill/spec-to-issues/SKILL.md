@@ -111,30 +111,6 @@ Write the result as the graph JSON's top-level `"prs"`, `one` or
 `split`, after `format`. In a one-PR spec every issue body has the marker
 `<!-- spec-pr:one -->`, and each task keeps its own issue.
 
-## Destinations
-
-A spec may send its task PRs to another repository, its destination,
-with a `repo:` front matter key. Its issues stay in `REPO`, the tracker.
-
-```markdown
----
-repo: example/widget-sdk
-share: true
----
-```
-
-- `repo: OWNER/NAME` names the destination. A spec without the key keeps
-  its PRs in `REPO`.
-- `share: true` lets the destination see task text. Any other value, or
-  no key, keeps task text in the tracker. `share` changes nothing
-  without `repo`.
-
-The graph JSON holds neither key, since the spec's front matter pins
-both. Each issue of a destination task names the destination, as step 4 of
-[Create the issues](#create-the-issues-after-the-merge) says. A leaf
-with a `Writes spec:` bullet is a tracker task in any spec: its issue
-names no destination.
-
 ## Read a list form spec
 
 A list form spec is a Markdown file under `specs/` whose `## Tasks`
@@ -183,9 +159,9 @@ sections. See the [list form example](examples/list.md), in which
 - A ``- Writes spec: `PATH` `` bullet and each
   ``- Depends on spec: `NAME` `` bullet link the leaf to another spec, as
   [Child specs](#child-specs) says. They are not acceptance lines.
-- The tags `(**PARALLEL**)`, `(**MANUAL**)` and `(**CI-SPEED**)` sit at
-  the end of a title, in any order, each at most once. Leave them out of
-  the title text. `CI-SPEED` changes nothing.
+- The tags `(**PARALLEL**)` and `(**MANUAL**)` sit at
+  the end of a title, in either order, each at most once. Leave them out
+  of the title text.
 - Headings, prose and fenced blocks inside `## Tasks` but outside an item
   change nothing. A heading line, at any indent, is never item text and
   ends the bullet above it.
@@ -264,7 +240,7 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 - a box other than ` `, `x` or `X`,
 - a `Depends on:` bullet, other than a `Depends on spec:` bullet,
 - `(**PARALLEL**)` on a leaf,
-- `(**MANUAL**)` or `(**CI-SPEED**)` on a group,
+- `(**MANUAL**)` on a group,
 - two slugs, or a slug and a spec node, with the same Mermaid node name,
 - a dependency loop: walk the dependencies from each task, and a task
   you reach again on the same path is a loop; name the tasks on it,
@@ -478,7 +454,6 @@ Depends on: #101
 Writes spec: `specs/todo/rewrite/segment.md`
 Depends on spec: `segment`
 Door: one-way: Other packages import the generated union type.
-Repo: `example/widget-sdk`
 
 ## Acceptance
 
@@ -488,13 +463,11 @@ Repo: `example/widget-sdk`
 <!-- group:union-build -->
 <!-- writes-spec: specs/todo/rewrite/segment.md -->
 <!-- needs-spec: segment -->
-<!-- repo: example/widget-sdk -->
 <!-- spec-pr:one -->
 ```
 
    - `Spec:` links the spec at `MERGE`, as the
-     [parent issue](#parent-issue) does. `REPO` is the tracker, also in
-     a spec with a `repo:` key.
+     [parent issue](#parent-issue) does.
    - `Depends on:` lists the issues of the leaf's `depends_on`, or says
      `Depends on: none`.
    - `Writes spec:` and its `writes-spec` marker appear only for a leaf
@@ -504,9 +477,6 @@ Repo: `example/widget-sdk`
    - `Door:` is `Door: two-way` for a two-way leaf, and
      `Door: one-way: <why>` with its `Door:` bullet's reason for a
      one-way one.
-   - `Repo:` and the `repo` marker appear in a spec with a `repo:` front
-     matter key, on every issue except one whose leaf has a
-     `Writes spec:` bullet.
    - One acceptance box appears per acceptance line.
    - The `group` marker appears only for a leaf with a `"group"`.
    - `spec-pr:one` ends the markers when the graph's `"prs"` is `one`.
@@ -554,7 +524,7 @@ for a spec with no issues. Then:
 - Create an issue for each new task, in dependency order, as above,
   with `--parent` naming the spec's parent issue.
 - For each open issue whose title, acceptance, door, labels, `Writes spec:` or
-  `Depends on spec:` bullets or `repo` front matter changed, write its new body
+  `Depends on spec:` bullets changed, write its new body
   from the parse as in step 4 and edit it in one call:
   `sh SCRIPTS/post REPO issue-edit N body.md --title 'TITLE'`, plus
   `--add-label` and `--remove-label` for changed labels. The new body's

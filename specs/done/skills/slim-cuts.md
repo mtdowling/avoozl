@@ -4,9 +4,12 @@ category: Skills
 
 # Slim cuts
 
-Three features leave the skills: the session log, destinations and the
-board. Each PR body gains a short `## Run` section in place of the log,
-and the README gains a guide to a private build in place of destinations.
+Nine things leave the skills or get quieter: the session log,
+destinations, the board, loose issue splitting, the retired label steps,
+the growing fix path, `MODE`, the `CI-SPEED` tag and the review's posts
+on a pass. Each PR body gains a short `## Run` section in place of the
+log, and the README gains a guide to a private build in place of
+destinations.
 
 ```markdown
 ## Run
@@ -57,8 +60,9 @@ and the README gains a guide to a private build in place of destinations.
 ### The Run section
 
 The `## Run` section sits in the PR body after `## Plan` and before the
-markers. The `claim` script writes it with `Turns: 0` and
-`Review rounds: 0`, and the session fills the rest.
+markers. The `claim` script writes it before the markers with
+`Turns: 0` and `Review rounds: 0`, and the session adds the plan above
+it and fills the rest.
 
 - `Session` is the `SESSION` that holds the claim. A takeover changes it
   with the `claimed-by` marker and keeps the other lines.
@@ -67,8 +71,8 @@ markers. The `claim` script writes it with `Turns: 0` and
   the body.
 - `Time` is the time from the lease commit's date to now, or to the
   merge once the PR has merged, such as `2h 10m`.
-- `Review rounds` is the number of reviews on the PR, counted from their
-  verdict markers.
+- `Review rounds` is the number of reviews requested on the PR. A
+  session adds one for each request since its last write.
 - `Tokens` is the total the harness reports for the work on this PR. A
   session whose harness reports none leaves the line out.
 
@@ -95,8 +99,7 @@ replaces it. A `pending` status holds the merge as a missing one does.
 ### What goes with the log
 
 The pick reason, the candidate list, claim collisions, sleep reasons and
-the rate limit numbers are no longer recorded anywhere. The `MODE` name
-stays.
+the rate limit numbers are no longer recorded anywhere.
 
 ### Destinations
 
@@ -158,7 +161,7 @@ branch and gets an issue and a `task/N` ref beside it, so a task's PR
 may have a head that is not its claim. After this change the session
 files the issue with the issue-writer skill, closes the fix PR with one
 marked comment that names the issue, deletes `fix/<slug>`, and claims
-the issue like any other. It pushes its commits to `task/N`.
+the issue like any other. It cherry-picks its commits onto `task/N`.
 
 ### One pick rule
 
@@ -188,7 +191,7 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
 
 ## Tasks
 
-- [ ] `log-cut` Replace the session log with a Run section (R1) (R2) (R3)
+- [x] `log-cut` Replace the session log with a Run section (R1) (R2) (R3)
   - Door: one-way: removes the `LOG` name and the log file a measuring
     session reads, and adds a `## Run` section to every PR body.
   - `skill/work-loop/SKILL.md` has no `LOG` name, no `## The log`
@@ -206,8 +209,7 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
     its Claim, Work the task, Drive a PR and Resume steps say when to
     write it.
   - `sh skill/scripts/internal/claim --help` still exits 0, and the PR
-    body the script writes has the `## Run` section between `## Plan`
-    and the markers.
+    body the script writes has the `## Run` section before the markers.
   - The Review section of `skill/work-loop/SKILL.md` posts the `pending`
     `review` status before it starts a review, and Resume and the "no
     `review` status" rule read that status.
@@ -215,7 +217,7 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
     door, and its stop comment rule says the comment's PR gets its
     `## Run` section written.
   - The README describes the `## Run` section in one short section.
-- [ ] `destinations-cut` Cut destinations, add a private build guide (R4) (R5)
+- [x] `destinations-cut` Cut destinations, add a private build guide (R4) (R5)
   - Door: one-way: removes the `repo` and `share` front matter keys, the
     `<!-- repo: OWNER/NAME -->` marker and the
     `<!-- task-issue: OWNER/TRACKER#N -->` marker form.
@@ -230,7 +232,7 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
   - The README has a `## Private builds` section with the four steps and
     the three costs in [A private build](#a-private-build), and no
     `## Destinations` section.
-- [ ] `board-cut` Remove the board (R6)
+- [x] `board-cut` Remove the board (R6)
   - Door: one-way: removes the `BOARD` setting.
   - `skill/work-loop/board.md` and `skill/repo-setup/board.md` are gone,
     and no file links to either.
@@ -240,7 +242,7 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
     `## Avoozl settings` section of `AGENTS.md` have no `BOARD` key.
   - The Plan and Apply steps of `skill/repo-setup/SKILL.md` are numbered
     in one order with no gap where the board step was.
-- [ ] `split-cut` Stop splitting loose issues (R7)
+- [x] `split-cut` Stop splitting loose issues (R7)
   - `git grep -n 'split-of' skill/ README.md` prints only the line of
     `skill/rules.md` that lists markers no skill reads.
   - `skill/rules.md`'s `## Split a big issue` section says a loose
@@ -249,15 +251,16 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
     steps.
   - The Tidy step of `skill/work-loop/SKILL.md` has no step that closes
     a split parent.
-  - `skill/issue-writer/SKILL.md` is unchanged.
-- [ ] `legacy-setup-cut` Drop the retired label and context steps (R8)
+  - `skill/issue-writer/SKILL.md` still files a loose issue, and no
+    step of it changes.
+- [x] `legacy-setup-cut` Drop the retired label and context steps (R8)
   - `git grep -nE 'needs-human|one-way-door' skill/ README.md` prints
     nothing.
   - `git grep -nE 'lens/(design|code|doors)|spec/graph' skill/ README.md`
     prints nothing.
   - The Labels step of `skill/repo-setup/SKILL.md` plans and creates
     only the loop label and `hold`.
-- [ ] `fix-grow-cut` Stop growing a fix into a task in place (R9)
+- [x] `fix-grow-cut` Stop growing a fix into a task in place (R9)
   - `skill/work-loop/no-issue-fixes.md` has no `## Grow into a task`
     section, and says a fix past the bar is closed and refiled as
     [A fix that outgrows the bar](#a-fix-that-outgrows-the-bar) says.
@@ -265,14 +268,14 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
     prints nothing.
   - `skill/rules.md` and the README link to no `#grow-into-a-task`
     anchor.
-- [ ] `mode-cut` Keep one pick rule (R10)
+- [x] `mode-cut` Keep one pick rule (R10)
   - `git grep -nE 'MODE|deterministic' skill/work-loop/` prints nothing.
   - The Pick section of `skill/work-loop/SKILL.md` gives the one rule in
     [One pick rule](#one-pick-rule).
-- [ ] `ci-speed-cut` Remove the CI-SPEED tag (R11)
+- [x] `ci-speed-cut` Remove the CI-SPEED tag (R11)
   - Door: one-way: removes a tag from the spec format.
   - `git grep -n 'CI-SPEED' skill/ README.md` prints nothing.
-- [ ] `quiet-review` Make the review quieter (R12)
+- [x] `quiet-review` Make the review quieter (R12)
   - Door: one-way: changes what the review posts on a PR.
   - `skill/lens-review/SKILL.md` posts no COMMENT review on a pass and
     posts the `review` status with no `target_url` on a pass.

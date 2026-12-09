@@ -28,6 +28,8 @@ open_pr() {
     --jq 'if .body | contains("<!-- writes-spec: ") then "" else "x" end')
   printf 'Task #%s.\n\n' "$n" > "$tmp"
   if [ -n "$closes" ]; then printf 'Closes #%s\n\n' "$n" >> "$tmp"; fi
+  printf '## Run\n\n- Session: %s\n- Turns: 0\n- Time: 0m\n' "$session" >> "$tmp"
+  printf '%s\n\n' '- Review rounds: 0' >> "$tmp"
   printf '<!-- task-issue: %s -->\n<!-- claimed-by: %s -->\n' \
     "$n" "$session" >> "$tmp"
   sh "$dir/post" "$repo" pr-create - "$tmp" --base "$base" \

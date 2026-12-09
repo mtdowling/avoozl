@@ -20,10 +20,9 @@ lease=$(gh api repos/REPO/git/commits -f message="Claim fix/SLUG for SESSION" \
   -f tree=$tree -f "parents[]=$base" --jq .sha)
 gh api repos/REPO/git/refs -f ref=refs/heads/fix/SLUG -f sha=$lease
 sh SCRIPTS/post REPO pr-create - pr.md --base BASE --head fix/SLUG --draft \
-  --title 'Log the sleep time'
+  --title 'Name the Codex sleep command'
 ```
 
-  Log `fix-claim`.
 - **Body.** Write it from the
   [no-issue PR body](../rules.md#no-issue-pr-body) template.
 - **Work.** Follow [Work the task](SKILL.md#work-the-task) steps 1 to 7
@@ -41,29 +40,24 @@ sh SCRIPTS/post REPO pr-create - pr.md --base BASE --head fix/SLUG --draft \
   [Take over a stale claim](SKILL.md#take-over-a-stale-claim) says, with
   the PR in place of the issues: edit `claimed-by`, post the
   `Taken over by` comment on the PR and push to
-  `fix/<slug>` as a fast-forward. Log `takeover`.
+  `fix/<slug>` as a fast-forward.
 - **Merged.** There is no issue to close. For a `fix/spec-SPEC` PR, run
   the spec-to-issues re-sync for `SPEC`, as the work loop's
   [Check the spec](SKILL.md#check-the-spec) says. Remove your worktree and pick
-  again. Log `merge`.
+  again.
 
-## Grow into a task
+## A fix that outgrows the bar
 
-A fix that grows past the bar mid-work becomes a task:
+A fix that grows past the bar mid-work stops being a fix:
 
 1. File issue `N` with the [issue-writer](../issue-writer/SKILL.md)
-   skill, with the `hold` label as well, so no other session picks it.
-2. Create `task/N` at the PR's head through the API, then remove `hold`:
+   skill.
+2. Close the fix PR with one marked comment that names `#N`, and
+   release the claim with
+   `gh api -X DELETE repos/REPO/git/refs/heads/fix/SLUG`.
+3. Claim `N` as [Claim](SKILL.md#claim) says. Cherry-pick your commits
+   from the fix onto `task/N`, leaving out the fix's lease commit, and
+   push. When another session claimed `N` first, pick again.
 
-```sh
-gh api repos/REPO/git/refs -f ref=refs/heads/task/N -f sha=HEAD
-gh issue edit N --repo REPO --remove-label hold
-```
-
-3. Edit the PR body: drop the `<!-- no-issue-fix -->` marker and the
-   `No issue:` line, and add `<!-- task-issue: N -->` and `Closes #N`.
-
-The PR keeps its `fix/<slug>` branch and is now the task's PR, since a
-task's PR is the open PR whose body names its issue, whatever its branch.
-Resume, takeover and every push work on that head branch, not on
-`task/N`. Log `fix-grew`.
+A task's PR then always has `task/N` as its head, or `task/N-K` on a
+rebase base.

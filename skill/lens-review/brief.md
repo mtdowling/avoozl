@@ -7,7 +7,8 @@ below that the skill's
 this PR. One review and one verdict cover every section.
 
 Style, naming, wording and taste are never a finding, and neither is a
-design choice you would make differently: say it under **Minor**.
+design choice you would make differently: say it under **Minor**, which
+holds at most five notes.
 Earlier reviews limit the findings as the skill's step 3 says.
 
 ## Spec PR
@@ -48,7 +49,7 @@ Fail on each of these:
   fields differ from the spec. For each one-way door, ask "could this
   stay internal, or be smaller?" Fail one with no stated consumer, one
   that duplicates an existing surface, and options nobody asked for.
-  List every one-way door in the review, one line each.
+  On a fail, list every one-way door in the review, one line each.
 
 A regression here is a rule the spec meets at `origin/BASE` and fails at
 `HEAD`, such as a requirement no task covers any more.
@@ -174,4 +175,5 @@ PR:
    changes no public surface itself: check only that the PR adds no file
    outside the spec and its [companions](#companions).
 
-A door failure adds `hold`, as the skill's step 6 says.
+A door failure is a finding like any other. The review adds no label
+for it.
