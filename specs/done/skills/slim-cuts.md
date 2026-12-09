@@ -18,7 +18,7 @@ destinations.
 - Turns: 14
 - Time: 2h 10m
 - Review rounds: 2
-- Tokens: 1.2M
+- Tokens: 1.2M (in 2k, cache write 180k, cache read 1.0M, out 21k; claude-code)
 ```
 
 ## Requirements
@@ -28,7 +28,8 @@ destinations.
   event or counts API calls.
 - R2. Every PR a work-loop session opens SHALL have a `## Run` section
   in its body with the session, its turns, the time since the claim and
-  the review rounds, and the tokens used when the harness reports them.
+  the review rounds, and the tokens used, or `unknown` when the
+  harness's session log has no count.
 - R3. A session SHALL be able to tell from GitHub alone that a review
   was already requested for a head, and when.
 - R4. Destinations SHALL be gone: the `repo` and `share` front matter
