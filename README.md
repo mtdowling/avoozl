@@ -401,7 +401,9 @@ commit messages get no tag and no attribution. The exact rule is in
 
 A repository ruleset on `main` blocks every merge until these
 statuses pass on the PR's head. It also requires a PR, allows only squash
-merges and refuses force pushes and deletion.
+merges and refuses force pushes and deletion. Each squash commit holds
+the PR's title and number and nothing else: no commit list and no
+attribution.
 
 | Status | Posted by |
 |---|---|

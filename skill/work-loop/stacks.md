@@ -5,8 +5,7 @@ Part of the [work-loop](SKILL.md) skill. Its names, such as `REPO`, `BASE` and
 
 ## When a task may stack
 
-A task may start before its blocker lands, one level deep, and never
-on a rebase base. The issue may start stacked when every rule of
+A task may start before its blocker lands, one level deep. The issue may start stacked when every rule of
 [Find the ready issues](SKILL.md#find-the-ready-issues) holds except
 the blocker one, it has exactly one open blocker, and that blocker
 has an open PR that:
