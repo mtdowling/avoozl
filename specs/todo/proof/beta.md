@@ -6,3 +6,4 @@ A throwaway spec that proves a packed graph comment. It never merges.
 
 - [ ] `beta-one` Write the beta note
   - `docs/beta.md` says hello.
+--
