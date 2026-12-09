@@ -37,6 +37,9 @@ and the README gains a guide to a private build in place of destinations.
   task.
 - R6. The board SHALL be gone: the `BOARD` setting, both `board.md`
   files and every step that reads or moves a card.
+- R7. No skill SHALL split a loose issue into parts. A session that
+  finds a loose issue too big for one PR SHALL stop and leave the split
+  to a person. The issue-writer skill stays as it is.
 
 ## Design
 
@@ -118,6 +121,16 @@ this repository's `AGENTS.md`. A repository that still has the key
 keeps working, since no skill reads it. A person who wants a board sets
 one up with GitHub's own project workflows.
 
+### A loose issue that is too big
+
+A loose issue is one with `spec:none`. Today a session splits one that
+won't fit a PR into sub-issues with `split-of` markers. No issue in any
+repository has that marker. After this change the session adds `hold`
+to the issue, posts the stop comment saying why it won't fit, closes
+its draft PR and deletes its `task/N` ref. A person splits the issue or
+writes a spec. An older issue may still carry a `split-of` marker: no
+skill reads it.
+
 ## Tasks
 
 - [ ] `log-cut` Replace the session log with a Run section (R1) (R2) (R3)
@@ -172,3 +185,13 @@ one up with GitHub's own project workflows.
     `## Avoozl settings` section of `AGENTS.md` have no `BOARD` key.
   - The Plan and Apply steps of `skill/repo-setup/SKILL.md` are numbered
     in one order with no gap where the board step was.
+- [ ] `split-cut` Stop splitting loose issues (R7)
+  - `git grep -n 'split-of' skill/ README.md` prints only the line of
+    `skill/rules.md` that lists markers no skill reads.
+  - `skill/rules.md`'s `## Split a big issue` section says a loose
+    issue too big for one PR gets `hold`, the stop comment, a closed
+    draft PR and a deleted `task/N` ref, and has no numbered split
+    steps.
+  - The Tidy step of `skill/work-loop/SKILL.md` has no step that closes
+    a split parent.
+  - `skill/issue-writer/SKILL.md` is unchanged.
