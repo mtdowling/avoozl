@@ -248,12 +248,15 @@ Every PR a work-loop session opens records what the work cost, in a
 - Turns: 14
 - Time: 2h 10m
 - Review rounds: 2
-- Tokens: 1.2M
+- Tokens: 1.2M (in 2k, cache write 180k, cache read 1.0M, out 21k; claude-code)
+- Subagent tokens: 340k (in 1k, cache write 60k, cache read 270k, out 9k; 2 subagents)
 ```
 
 A session writes it when it edits the body for another reason, and when
-it marks the PR ready, sees it merged or stops. `Tokens` appears only
-when the harness reports it. Sessions keep no log file. The work-loop
+it marks the PR ready, sees it merged or stops. The token lines come from
+the harness's own session log: Claude Code and Codex log tokens, and a
+Kiro session logs only credits, so its line reads
+`- Tokens: unknown (kiro), 20.8 credits`. Sessions keep no log file. The work-loop
 skill's [Run](skill/work-loop/SKILL.md#run) section has the rules.
 
 ## Private builds

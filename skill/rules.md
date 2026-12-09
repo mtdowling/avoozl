@@ -74,8 +74,9 @@ key. No skill reads them: leave them.
 ## Internal scripts
 
 `SCRIPTS` is the `scripts/internal` folder beside this file. Its POSIX
-`sh` scripts need only `gh`, and each does one step and prints the answer;
-the session decides what to do next. Run each with `sh`, such as
+`sh` scripts need only `gh`, and `tokens` needs `jq` too. Each does one
+step and prints the answer; the session decides what to do next. Run
+each with `sh`, such as
 `sh SCRIPTS/state REPO BASE LABEL`, so it works with no execute bit.
 
 | Script | Does |
@@ -84,6 +85,7 @@ the session decides what to do next. Run each with `sh`, such as
 | `state REPO BASE LABEL [AFTER]` | prints one turn's state as JSON, from one GraphQL call |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts or edits a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
 | `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with the blob in its JSON, in whichever graph comment holds it |
+| `tokens SINCE` | prints the session's `## Run` token lines since `SINCE`, as the work loop's [Run](work-loop/SKILL.md#run) says |
 
 Only the skills call them. Nothing outside `skill/` may call them, and
 their names, flags and output may change whenever the skill text that

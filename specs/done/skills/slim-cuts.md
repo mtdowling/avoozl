@@ -73,8 +73,11 @@ it and fills the rest.
   merge once the PR has merged, such as `2h 10m`.
 - `Review rounds` is the number of reviews requested on the PR. A
   session adds one for each request since its last write.
-- `Tokens` is the total the harness reports for the work on this PR. A
-  session whose harness reports none leaves the line out.
+- `Tokens` is what the session spent on this PR since the lease commit,
+  and `Subagent tokens` what its subagents spent, as the internal
+  `tokens` script reads them from the harness's session log. When the
+  log has no count, the line reads `- Tokens: unknown (HARNESS)`; it is
+  never an estimate and never left out.
 
 A session writes the section only when it edits the body for another
 reason, such as a plan tick, and when it marks the PR ready, sees it
