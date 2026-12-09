@@ -12,6 +12,13 @@ Several sessions can run this loop on one repository at once. GitHub holds
 all the state: issues, blocked-by links, `task/<n>` branches, PRs, reviews
 and statuses. A session keeps nothing between turns except its own name.
 
+Start one session per [ready issue](#find-the-ready-issues), up to what
+the machine and CI can carry. No session is the single writer: the
+create-only `task/<n>` claim keeps sessions apart, and the issue graph
+decides which tasks run side by side. When ready issues outnumber
+sessions, a session that lands its PR claims the next one, so the count
+only needs to cover the ready set.
+
 ```sh
 gh api graphql -f query='{ viewer { login } }'
 ```
