@@ -523,10 +523,10 @@ query($owner: String!, $name: String!, $number: Int!) {
 
 ## Sets
 
-A set is one PR that builds several ready issues of one group, so small
-siblings share one CI run and one review round. A `(**PARALLEL**)` mark, or
-no `Depends on:` path between two tasks, allows side-by-side work. It
-never forces separate PRs.
+A set is one PR that builds several issues of one group, so siblings
+and the tasks that follow them share one CI run and one review round. A
+`(**PARALLEL**)` mark, or no `Depends on:` path between two tasks,
+allows side-by-side work. It never forces separate PRs.
 
 - **Group.** An issue's group is the slug in its `<!-- group:SLUG -->`
   marker, and an issue with no such marker belongs to the spec's top
@@ -535,6 +535,14 @@ never forces separate PRs.
   whose `spec:PATH` marker names the same spec and whose group is the
   same, while the set holds at most `CHUNK_MAX` issues. Take them in the
   order [Pick](#pick) gives.
+- **Chains.** With room left under `CHUNK_MAX`, also take in each issue
+  of the same spec and group that would be ready but for its open
+  blockers, when every one of those blockers is already a member of the
+  set. Repeat until no such issue is left or the set is full. Build the
+  members in dependency order, a blocker before the task it blocks. A
+  task taken in this way doesn't [stack](stacks.md): it lands with its
+  blocker in one PR. Never take in an issue with a `writes-spec` marker
+  this way, or one blocked by such an issue.
   A one-PR spec takes the whole spec
   instead, as [One PR per spec](#one-pr-per-spec) says. Take one in by
   creating its ref at your pick's lease commit, the PR's first commit,
@@ -597,8 +605,9 @@ gh pr view PR --repo REPO --json additions,deletions
 ```
 
   When `additions + deletions` is under `SMALL_PR_LINES` and an issue of
-  the same spec and group has become ready, take it in as above, build it
-  first and read the size again. With no ready sibling, go on: the floor
+  the same spec and group has become ready, or is blocked only by
+  members of the set, take it in as above, build it and read the size
+  again. With no ready sibling, go on: the floor
   never waits on a blocked one.
 
 ## One PR per spec

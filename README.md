@@ -181,7 +181,9 @@ session builds several issues in one PR.
 
 - **Sets.** After it claims its pick, a session takes in the other ready
   issues of the same spec and group, up to `CHUNK_MAX` issues, the cap on
-  a set, each by a create-only `task/<m>` ref. A group is a leaf's parent
+  a set, each by a create-only `task/<m>` ref. With room left, it also
+  takes in a chain: a task of that group blocked only by members of the
+  set, built after them in the same PR. A group is a leaf's parent
   item, or the spec's top level for a top-level leaf. A PR under
   `SMALL_PR_LINES` changed lines takes in another ready sibling before
   it is marked ready.
