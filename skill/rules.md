@@ -63,7 +63,7 @@ that marker is a person steering the task. Comments on PRs never steer.
 | `<!-- task-issue: OWNER/TRACKER#N -->` | destination PR body | a tracker issue the PR works |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- no-issue-fix -->` | PR body | a no-issue fix PR, claimed by its `fix/<slug>` branch |
-| `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graph |
+| `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graphs, one section per spec, edited in place on each push |
 | `<!-- review head:SHA verdict:V -->` | review | the review's result on head `SHA` |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
@@ -85,8 +85,8 @@ the session decides what to do next. Run each with `sh`, such as
 |---|---|
 | `claim REPO BASE N SESSION` | claims `task/N` and opens its draft PR, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
 | `state REPO BASE LABEL [AFTER]` | prints one turn's state as JSON, from one GraphQL call |
-| `post REPO KIND TARGET FILE [FLAG...]` | posts a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
-| `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with its graph comment's |
+| `post REPO KIND TARGET FILE [FLAG...]` | posts or edits a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
+| `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with the blob in its JSON, in whichever graph comment holds it |
 
 Only the skills call them. Nothing outside `skill/` may call them, and
 their names, flags and output may change whenever the skill text that
@@ -99,8 +99,9 @@ Post every comment, review, issue and PR body with `post`. It adds the
 file lacks them, then runs the `gh` subcommand for `KIND` with
 `--body-file`: `issue-comment`, `pr-comment`, `issue-create`,
 `issue-edit`, `issue-close`, `pr-create`, `pr-edit`, `pr-close` or
-`pr-review`. `TARGET` is the issue or PR number, or `-` for a create.
-Flags after the file go to `gh`:
+`pr-review`. `comment-edit` replaces the body of the issue or PR comment
+whose ID is `TARGET`. Otherwise `TARGET` is the issue or PR number, or
+`-` for a create. Flags after the file go to `gh`:
 
 ```sh
 sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Log the sleep time' --label task
@@ -236,7 +237,7 @@ A task with no `Door:` bullet is two-way. When a task without the bullet
 adds or removes a public surface, the spec is wrong: the review fails it.
 
 The spec-to-issues skill copies each task's door into the graph JSON as
-`"door": "one-way"` or `"door": "two-way"`. The graph comment lists every
+`"door": "one-way"` or `"door": "two-way"`. The graph section lists every
 one-way door, one line each:
 what it is, why it is one-way, and the task that adds it. Each issue has
 a `Door:` line in its body. No label marks a door: read the `Door:` line.

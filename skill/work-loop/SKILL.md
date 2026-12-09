@@ -258,7 +258,7 @@ Then act on what you found:
      takeover rules. Its one area is the spec file, as
      [rules.md](../rules.md#no-issue-fixes) says. Title it `Fix spec SPEC`, with
      one plan line per fix.
-  2. Before you request the review, post the graph comment, as the
+  2. Before you request the review, post or edit the graph comments, as the
      spec-to-issues skill's
      [Post the graph](../spec-to-issues/SKILL.md#post-the-graph-on-the-spec-pr)
      step says.
@@ -424,7 +424,7 @@ gh pr merge PR --repo REPO --squash --auto
    `hold` instead of auto-merge, as [Child specs](child-specs.md) says.
 
 7. Request the review, as [Review](#review) says. For a writing task,
-   post the child's graph comment first, as
+   post or edit the child's graph section first, as
    [Child specs](child-specs.md) says.
 
 Log each push as `push`, with its `kind`.

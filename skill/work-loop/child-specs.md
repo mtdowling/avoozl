@@ -14,8 +14,8 @@ until the child's issues exist.
   task, alone or as a set member, and the `Minimal` workflow's close job
   skips it. The [Merged](SKILL.md#drive-a-pr) step leaves it open for Tidy.
 - **Build.** Write `PATH` as a list form spec. Before you request the review on
-  a head, post the child's graph comment on the PR, as the spec-to-issues
-  skill's
+  a head, post or edit the child's graph section on the PR, as the
+  spec-to-issues skill's
   [Post the graph](../spec-to-issues/SKILL.md#post-the-graph-on-the-spec-pr)
   step says.
 - **Merge.** When the child's graph lists no one-way door, turn on
@@ -25,7 +25,7 @@ until the child's issues exist.
 - **Tidy.** Before you close a writing task whose PR merged, run the
   spec-to-issues skill's
   [create step](../spec-to-issues/SKILL.md#create-the-issues-after-the-merge)
-  for `PATH`, reading the graph comment from that PR. Close the issue
+  for `PATH`, reading its graph section from that PR. Close the issue
   once the create step's check passes. When the create step stops on a
   difference, leave the issue open, add `hold` to it and post the
   stop comment. Log `child-spec`.

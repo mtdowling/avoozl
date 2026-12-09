@@ -33,6 +33,8 @@ graph TD
 
 No one-way doors.
 
+<details><summary>Issue graph JSON</summary>
+
 ```json
 {
   "spec": "cache",
@@ -60,6 +62,8 @@ No one-way doors.
   ]
 }
 ```
+
+</details>
 ````
 
 `cache-docs`'s issue body says `Depends on: #N`, with `cache-design`'s
