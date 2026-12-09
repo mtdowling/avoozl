@@ -76,12 +76,19 @@ jobs:
             base=$(git rev-list --max-parents=0 HEAD | tail -1)
           fi
           git diff --check "$base" HEAD
-      - name: Check the two Minimal workflow copies match
+      - name: Check the Minimal workflow caller
         shell: bash
         run: |
-          # repo-setup copies skill/repo-setup/minimal.yml into other
-          # repositories, so this repository's own copy must not drift.
-          cmp skill/repo-setup/minimal.yml .github/workflows/minimal.yml
+          # repo-setup installs skill/repo-setup/minimal.yml in other
+          # repositories, where it calls this repository's workflow.
+          set -eu
+          w=.github/workflows/minimal.yml
+          c=skill/repo-setup/minimal.yml
+          grep -qx '  workflow_call:' "$w"
+          grep -qx 'name: Minimal' "$c"
+          grep -qx '    types: \[closed\]' "$c"
+          grep -qx "    uses: mtdowling/avoozl/$w@TAG" "$c"
+          grep -qx '      issues: write' "$c"
       - name: Check each skill's front matter
         shell: bash
         run: |

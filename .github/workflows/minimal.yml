@@ -1,10 +1,14 @@
 # Closes each task issue that a merged PR's `<!-- task-issue: N -->` body
 # marker names, except one whose body has a `<!-- writes-spec: PATH -->`
 # marker. Every PR gets its one `review` status from a review session.
+# Other repositories call it at a release tag through the caller in
+# skill/repo-setup/minimal.yml, which grants `issues: write`. A called
+# workflow sees the caller's `pull_request` event as `github.event`.
 name: Minimal
 on:
   pull_request:
     types: [closed]
+  workflow_call:
 permissions: {}
 jobs:
   close-issue:
