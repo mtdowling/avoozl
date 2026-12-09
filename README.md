@@ -35,8 +35,9 @@ gh issue list --repo mtdowling/avoozl --label task
    push as a subagent that never saw the work. It checks a spec and its
    issue graph, tries to break code, and holds back public surface no
    spec named, by the [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
-   `review` status, and on a fail one COMMENT review with its findings.
-   A repository may add rules,
+   `review` status, and on a fail one COMMENT review: a summary, plus a
+   line comment on each finding's line in the diff. The work loop
+   replies on each thread when it fixes it. A repository may add rules,
    as [Review addendum](#review-addendum) says.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and the `review` status.
