@@ -29,7 +29,9 @@ gh issue list --repo mtdowling/avoozl --label task
    [work-loop](skill/work-loop/SKILL.md) skill. Each turn reads live state,
    claims a ready issue with a create-only `task/<n>` branch, builds it,
    and turns on auto-merge. A task may start on its blocker's open PR, as
-   [Stacked PRs](#stacked-prs) says.
+   [Stacked PRs](#stacked-prs) says. Start one session per ready issue,
+   as the work-loop skill's
+   [intro](skill/work-loop/SKILL.md#work-task-issues-in-a-loop) says.
 3. **One review in a fresh context.** The
    [lens-review](skill/lens-review/SKILL.md) skill runs one review per
    push as a subagent that never saw the work. It checks a spec and its
