@@ -208,9 +208,12 @@ CI and the `review` status, and neither needs an issue. Every spec task always
 keeps its issue.
 
 ```sh
-gh pr list --repo mtdowling/avoozl --json number,body \
-  --jq '.[] | select(.body | contains("<!-- no-issue-fix -->")) | .number'
+gh pr list --repo mtdowling/avoozl --json number,headRefName \
+  --jq '.[] | select(.headRefName | startswith("fix/")) | .number'
 ```
+
+A PR whose head branch starts with `fix/` is a no-issue fix, a
+person's too, so name a branch otherwise when it isn't one.
 
 - **The bar.** The fix meets the four-part bar in
   [skill/rules.md](skill/rules.md#no-issue-fixes). Anything else gets an
@@ -224,7 +227,8 @@ gh pr list --repo mtdowling/avoozl --json number,body \
   plan, and fails a fix that misses the bar. It merges
   through the ruleset like a task PR.
 - **Resume and takeover.** A session resumes its own fix PR before it
-  picks an issue, and a stale one is taken over like a stale task PR.
+  picks an issue, and a stale one with a `claimed-by` marker is taken
+  over like a stale task PR.
 - **Growth.** A fix that grows past the bar is closed and refiled as
   an issue, which the session then claims like any other.
 

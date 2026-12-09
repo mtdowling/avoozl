@@ -131,7 +131,7 @@ when you can't find a real one.
   affects.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
-- For a no-issue fix, whose body has `<!-- no-issue-fix -->`, check each
+- For a no-issue fix, whose head branch starts with `fix/`, check each
   part of the bar in [rules.md](../rules.md#no-issue-fixes). Each part
   it fails is a real finding.
 

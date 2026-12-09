@@ -94,7 +94,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
    | Task PR | each task issue's acceptance list and steering comments, for every member | each task issue's `Door:` line, when it has one |
    | Spec PR | the Spec PR rules in the brief, its companions included | the PR adds no file outside the spec and the companions it names |
    | Writing task | the brief's Spec PR rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line, when it has one |
-   | No-issue fix, with `<!-- no-issue-fix -->` | its plan checklist, one line per plan step | none allowed |
+   | No-issue fix, on a head branch that starts with `fix/` | its plan checklist, one line per plan step | none allowed |
    | PR with no task issue, such as a fix a person asked for | its body | its `## One-way doors` section, when it has one |
 
    Every kind also takes the caller's `remaining automatic repair
