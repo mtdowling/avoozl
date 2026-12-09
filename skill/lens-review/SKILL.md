@@ -209,7 +209,8 @@ gh pr checks PR --repo REPO --required --json name,state,link
    waiting for it and post the verdict on the code alone. The ruleset
    still blocks the merge until it passes. Name it in the status, as
    step 6 says, and on a fail add the line `Never started: CHECK` to the
-   body after the acceptance lines. Each failing required check is a
+   body right after the acceptance lines, with several checks joined by
+   commas. Each failing required check is a
    real finding at any round: read its log with
    `gh run view RUN_ID --repo REPO --log-failed` and give the failing
    step as its evidence.
@@ -307,7 +308,8 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
    Run the first command for `pass` and the second for `fail`. When
    step 4 stopped waiting for a check, end the description with
    `; never started: CHECK`, such as
-   `Passed; never started: test (windows-latest)`.
+   `Passed; never started: test (windows-latest)`. With several, name
+   the first and count the rest, such as `never started: lint +2`.
 7. Delete the review body and comments files, when there are any, then
    remove the worktree with `git worktree remove /tmp/review-PR`.
 8. Return the verdict to the caller, and the review URL on a fail.

@@ -550,21 +550,26 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
   the change, such as a runner that died, rerun it once with
   `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix, push and
   request the review again.
-- **A check never started.** The `review` status description ends with
-  `never started: CHECK`. Don't sleep on it. When CHECK has a run, rerun
-  it once with `gh run rerun RUN_ID --repo REPO`. When it has no run,
-  or the rerun still hasn't started at your next check, add `hold` to
-  the issue and post the stop comment naming CHECK. A pass stays
-  valid: the merge waits only on CHECK.
+- **A check never started.** The `review` status has a verdict, but a
+  required check in the state query still has no row or a `QUEUED`,
+  `WAITING`, `REQUESTED` or `EXPECTED` state, 30 minutes after the
+  review request. Don't sleep on it. Find its run with
+  `gh pr checks PR --repo REPO --required --json name,state,link`, whose
+  `link` holds `/runs/RUN_ID/`. GitHub reruns only a finished run, so
+  cancel it with `gh run cancel RUN_ID --repo REPO`, and at your next
+  check rerun it once with `gh run rerun RUN_ID --repo REPO`. When it has
+  no row or no run, or the rerun still hasn't started at the check after
+  that, add `hold` to the issue and post the stop comment naming it. A
+  pass stays valid: the merge waits only on that check.
 - **The merge queue dropped it.** You turned on auto-merge, and now
   your PR is open with no `autoMergeRequest` and no
-  `mergeQueueEntry`. Find the newest failed
-  `merge_group` run for it and read its errors with one call:
+  `mergeQueueEntry`. Find the newest `merge_group` run for it that
+  didn't succeed, then read its errors with one call:
 
 ```sh
-gh run list --repo REPO --event merge_group --status failure \
-  --limit 100 --json databaseId,headBranch \
-  --jq '[.[] | select(.headBranch | startswith("gh-readonly-queue/BASE/pr-PR-"))][0].databaseId'
+gh run list --repo REPO --event merge_group --limit 100 \
+  --json databaseId,headBranch,conclusion \
+  --jq '[.[] | select((.headBranch | startswith("gh-readonly-queue/BASE/pr-PR-")) and .conclusion != "success")][0].databaseId'
 gh run view RUN_ID --repo REPO --log-failed | grep -F '##[error]'
 ```
 
@@ -572,14 +577,13 @@ gh run view RUN_ID --repo REPO --log-failed | grep -F '##[error]'
   `The runner has received a shutdown signal`,
   `The operation was canceled.` or a lost runner, and no job failed on
   its own build or test error. A job that only gathers the others'
-  results fails with them and doesn't count. Then re-queue it at once
-  at the same head with the merge command, and post a marked comment
-  that names the run's URL. Re-queue once per head: count the PR's
-  `RemovedFromMergeQueueEvent` timeline items newer than the head
-  commit's `committedDate`. A second drop at the same head, or any
-  other failure, is a failed check: fix it as above, or the claim goes
-  stale after `STALE_HOURS`. A person's PR with no `claimed-by` marker
-  is never yours to re-queue.
+  results fails with them and doesn't count. Re-queue once per head:
+  when none of your marked comments on the PR names this head as
+  re-queued, run the merge command again at once and post a marked
+  comment, `Re-queued HEAD after an infrastructure drop: RUN_URL`. A
+  second drop at the same head, or any other failure, is a failed
+  check: fix it as above, or the claim goes stale after `STALE_HOURS`.
+  A person's PR with no `claimed-by` marker is never yours to re-queue.
 - **Conflict.** Only when `mergeable` is `CONFLICTING`: merge `origin/BASE`
   into the branch, resolve, run the checks, push and request the review
   again. A PR that is only behind `BASE` needs nothing:
