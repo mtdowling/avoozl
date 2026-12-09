@@ -58,7 +58,6 @@ that marker is a person steering the task. Comments on PRs never steer.
 | `<!-- needs-spec: NAME -->` | issue body | the task waits on every task of spec `NAME` |
 | `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
-| `<!-- no-issue-fix -->` | PR body | a no-issue fix PR, claimed by its `fix/<slug>` branch |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graphs, one section per spec, edited in place on each push |
 | `<!-- review head:SHA verdict:V -->` | review | a failing review's result on head `SHA` |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment `ID` handled |
@@ -313,7 +312,14 @@ says.
 ### No-issue PR body
 
 The fix's branch is `fix/<slug>`, with `slug` a short kebab-case name.
-Its PR body has these parts, in order after the
+A PR whose head branch starts with `fix/` is a no-issue fix, and no
+other PR is. That holds for `fix/spec-SPEC`, `fix/done-SPEC` and a
+person's own `fix/` branch alike, so the review holds a person's
+`fix/` PR to the bar too. Name a branch otherwise, such as
+`patch/<slug>`, when it isn't one. A session resumes or takes over only
+a `fix/` PR whose body has a `claimed-by` marker.
+
+A fix PR's body has these parts, in order after the
 [tag](#tag-every-post), and no `Closes #` line and no `task-issue`
 marker:
 
@@ -321,8 +327,8 @@ marker:
 2. The plan checklist, as a task PR's plan is.
 3. The `## Run` section, as the work loop's
    [Run](work-loop/SKILL.md#run) says.
-4. The markers `<!-- no-issue-fix -->`, `<!-- claimed-by: SESSION -->`
-   and `<!-- minimal-agent -->`, each on its own line.
+4. The markers `<!-- claimed-by: SESSION -->` and
+   `<!-- minimal-agent -->`, each on its own line.
 
 ```markdown
 No issue: one line in one skill, no one-way door, and no spec task covers it.
@@ -340,7 +346,6 @@ No issue: one line in one skill, no one-way door, and no spec task covers it.
 - Time: 5m
 - Review rounds: 0
 
-<!-- no-issue-fix -->
 <!-- claimed-by: SESSION -->
 <!-- minimal-agent -->
 ```

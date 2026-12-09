@@ -4,9 +4,11 @@ Part of the [work-loop](SKILL.md) skill. Its names, such as `REPO`,
 `BASE` and `SESSION`, mean what the skill says.
 
 A no-issue fix is a PR with no task issue, for a small fix that meets
-the bar in [rules.md](../rules.md#no-issue-fixes). Its body has the
-`<!-- no-issue-fix -->` marker. The state query's open PRs carry their
-bodies, so it finds every open fix PR with no extra call.
+the bar in [rules.md](../rules.md#no-issue-fixes). Its head branch
+starts with `fix/`, which is what makes it one. The state query's open
+PRs carry their `headRefName` and body, so it finds every open fix PR
+with no extra call. A fix PR whose body has no `claimed-by` marker is a
+person's: no session resumes it or takes it over.
 
 - **Claim.** The claim is the branch `fix/<slug>`, with `slug` a short
   kebab-case name, created through the API on a lease commit, with a

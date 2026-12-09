@@ -76,8 +76,8 @@ trigger holds:
 - [stacks.md](stacks.md): an issue that is ready but for its one open
   blocker has a blocker with an open PR, or a PR body says
   `Stacked on #N`.
-- [no-issue-fixes.md](no-issue-fixes.md): an open PR's body has
-  `<!-- no-issue-fix -->`, or the session finds a small bug.
+- [no-issue-fixes.md](no-issue-fixes.md): an open PR's head branch
+  starts with `fix/`, or the session finds a small bug.
 - [child-specs.md](child-specs.md): an issue has a
   `<!-- writes-spec: PATH -->` marker.
 
@@ -184,7 +184,8 @@ search ignores it and returns blocked issues too.
 
 ## Pick
 
-A stale [no-issue fix](no-issue-fixes.md) PR comes before every issue:
+A stale [no-issue fix](no-issue-fixes.md) PR, an open PR on a `fix/`
+branch whose body has a `claimed-by` marker, comes before every issue:
 take over the one with the oldest freshness time.
 
 Pick the ready issue that unblocks the most others. For each one, count
