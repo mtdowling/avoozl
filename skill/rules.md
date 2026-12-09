@@ -95,18 +95,28 @@ Post every comment, review, issue and PR body with `post`. It adds the
 [tag](#tag-every-post) and the `<!-- minimal-agent -->` marker when the
 file lacks them, then runs the `gh` subcommand for `KIND` with
 `--body-file`: `issue-comment`, `pr-comment`, `issue-create`,
-`issue-edit`, `issue-close`, `pr-create`, `pr-edit`, `pr-close` or
-`pr-review`. `comment-edit` replaces the body of the issue or PR comment
-whose ID is `TARGET`. Otherwise `TARGET` is the issue or PR number, or
-`-` for a create. Flags after the file go to `gh`:
+`issue-edit`, `issue-close`, `pr-create`, `pr-edit` or `pr-close`.
+`TARGET` is the issue or PR number, or `-` for a create. Flags after the
+file go to `gh`. Three kinds have no `gh` subcommand, so `post` sends a
+JSON file to the REST API with `gh api --input` and prints the URL:
+
+- `comment-edit` replaces the body of the issue or PR comment whose ID
+  is `TARGET`.
+- `pr-review-lines` posts one COMMENT review on PR `TARGET`, pinned to
+  the commit `HEAD`, with line comments from a JSON array file. It puts
+  the tag first in each comment's `body`.
+- `review-reply` replies on the review thread of comment `ID` on PR
+  `PR`, with `TARGET` written `PR:ID`.
 
 ```sh
 sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Name the Codex sleep command' --label task
-sh SCRIPTS/post REPO pr-review 42 /tmp/review-42.md
+sh SCRIPTS/post REPO pr-review-lines 42 /tmp/review-42.md HEAD \
+  /tmp/review-42.json
+sh SCRIPTS/post REPO review-reply 42:123456 /tmp/reply.md
 ```
 
 Don't post with `gh api ... -F body=@FILE`: some harness safety policies
-refuse that shape.
+refuse that shape. Let `post` build the JSON from the file.
 
 ## Tag every post
 

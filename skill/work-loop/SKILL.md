@@ -448,9 +448,9 @@ Post every comment, review and PR body as
 [tag](../rules.md#tag-every-post) first.
 
 The review posts the required `review` status on the head it reviewed.
-On a fail it also posts a COMMENT review with its findings, and the
-status links to it. A new push needs a new review, since statuses
-belong to one commit.
+On a fail it also posts a COMMENT review, a summary body plus a line
+comment on each finding's line, and the status links to it. A new push
+needs a new review, since statuses belong to one commit.
 
 ## Drive a PR
 
@@ -490,10 +490,37 @@ query($owner: String!, $name: String!, $number: Int!) {
   both see the spec finished, the claim's 422 keeps it to one PR.
   For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
   first. Remove your worktree. Then pick again.
-- **The review failed.** Read it, fix each finding, push and request
-  the review again. Fix a one-way door finding by removing the surface the
-  issue doesn't name, or stop and ask for it, as
-  [Work the task](#work-the-task) step 3 says. Count the failing reviews
+- **The review failed.** Read the review the `review` status links to:
+  its body, and its line comments by the review's ID, the number after
+  `#pullrequestreview-` in the status's `target_url`:
+
+```sh
+gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
+  --jq '.[] | {id, path, line, body}'
+```
+
+  Fix each finding, push and request the review again. Fix a one-way
+  door finding by removing the surface the issue doesn't name, or stop
+  and ask for it, as [Work the task](#work-the-task) step 3 says. After
+  the push, reply on each line comment's thread in one line that says
+  what changed, such as `Fixed in 0123abc: quote the path.`, then
+  resolve the thread. Read the thread IDs once:
+
+```sh
+sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
+gh api graphql -F owner=OWNER -F name=NAME -F number=PR -f query='
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviewThreads(first: 100) { nodes { id isResolved
+      comments(first: 1) { nodes { databaseId } } } } } }
+}'
+gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }'
+```
+
+  A thread's first comment's `databaseId` is the line comment's `id`. A
+  line comment from an earlier review that a push made outdated needs
+  nothing beyond the next review. Count the failing reviews
   with their marker on this PR. When the count reaches `ROUNDS`, add
   `hold` to the issue, post the stop comment on the PR with the open
   findings and stop working the issue. Keep the claim.
