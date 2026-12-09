@@ -146,17 +146,12 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
 
 - Its base is the lower PR's `task/<n>` branch, so its diff holds only its
   own change, and its body says `Stacked on #N`.
-- GitHub shows the two PRs in one native stack, created through its
-  stacks API. When the lower PR merges, GitHub retargets the upper PR to
-  `main` and replays its change on the lower PR's squash commit.
-  When it doesn't retarget, the session sets the base itself.
-- GitHub refuses auto-merge on a PR in a stack. A session merges each one
-  through the asynchronous merge, pinned to its tested head, once its base
-  is `main` and its checks pass: no ruleset guards a `task/<n>`
-  branch.
+- When the lower PR merges, GitHub retargets the upper PR to `main`.
+  The session merges `main` into it, runs the review again and turns on
+  auto-merge. Until then it never merges: no ruleset guards a
+  `task/<n>` branch.
 - While the lower PR is open, a session updates the upper PR by merging
-  the lower branch into it. Sessions never rebase or force push; the one
-  rewrite is GitHub's own, on the retarget.
+  the lower branch into it. Sessions never rebase or force push.
 
 The work-loop skill's [stacks.md](skill/work-loop/stacks.md) has the
 full rules.
@@ -253,13 +248,18 @@ Every PR a work-loop session opens records what the work cost, in a
 - Turns: 14
 - Time: 2h 10m
 - Review rounds: 2
-- Tokens: 1.2M
+- Tokens: 1.2M (in 2k, cache write 180k, cache read 1.0M, out 21k; claude-code)
+- Subagent tokens: 340k (in 1k, cache write 60k, cache read 270k, out 9k; 2 subagents)
 ```
 
 A session writes it when it edits the body for another reason, and when
-it marks the PR ready, sees it merged or stops. `Tokens` appears only
-when the harness reports it. Sessions keep no log file. The work-loop
-skill's [Run](skill/work-loop/SKILL.md#run) section has the rules.
+it marks the PR ready, sees it merged or stops. The session prints the
+token lines with the internal `tokens` script, which reads the harness's
+own session log. Claude Code and Codex log tokens. A Kiro session logs
+only credits, so its line reads `- Tokens: unknown (kiro), 20.8 credits`,
+and `kiro-crew` in a Kiro Crew session. With no count the line reads
+`- Tokens: unknown (HARNESS)`: it is never an estimate and never left
+out. Sessions keep no log file. The work-loop skill's [Run](skill/work-loop/SKILL.md#run) section has the rules.
 
 ## Private builds
 

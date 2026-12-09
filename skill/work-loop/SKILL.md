@@ -387,10 +387,12 @@ gh pr merge PR --repo REPO --squash --auto
 
    When `--auto` errors because the PR is already in clean status, every
    required check has passed: merge it at once with the same command without
-   `--auto`. When it errors because the PR is part of a stack, merge it as
-   [Native stacks](stacks.md#native-stacks) says. The ruleset guards every one
-   of these merges. A writing task whose child spec has a one-way door gets
-   `hold` instead of auto-merge, as [Child specs](child-specs.md) says.
+   `--auto`. The ruleset guards every one of these merges. No ruleset
+   guards a `task/<n>` base, so a stacked PR whose base is not `BASE`
+   gets no auto-merge and no merge, as
+   [Shallow stacks](stacks.md#shallow-stacks) says. A writing task
+   whose child spec has a one-way door gets `hold` instead of
+   auto-merge, as [Child specs](child-specs.md) says.
 
 7. Request the review, as [Review](#review) says. For a writing task,
    post or edit the child's graph section first, as
@@ -788,7 +790,8 @@ markers. It records what the work on the PR cost:
 - Turns: 14
 - Time: 2h 10m
 - Review rounds: 2
-- Tokens: 1.2M
+- Tokens: 1.2M (in 2k, cache write 180k, cache read 1.0M, out 21k; claude-code)
+- Subagent tokens: 340k (in 1k, cache write 60k, cache read 270k, out 9k; 2 subagents)
 ```
 
 - `Session` is the `SESSION` that holds the claim.
@@ -798,8 +801,21 @@ markers. It records what the work on the PR cost:
   commit, to now, or to the merge once the PR has merged.
 - `Review rounds` is the number of reviews requested on the PR. Add
   one for each request since your last write.
-- `Tokens` is the total your harness reports for the work on this PR.
-  When it reports none, leave the line out.
+- `Tokens` is what your session spent on this PR since the lease commit,
+  and `Subagent tokens` what its subagents, such as each review, spent.
+  Print both lines with the `tokens` script, passing the lease commit's
+  date, and copy them in as printed:
+
+```sh
+since=$(gh pr view PR --repo REPO --json commits --jq '.commits[0].committedDate')
+sh SCRIPTS/tokens "$since"
+```
+
+  The script reads your harness's own session log. When the log has no
+  count, it prints `- Tokens: unknown (HARNESS)`: write that, never an
+  estimate, and never leave the line out. It counts only your session,
+  so a takeover's count starts at the takeover, and a review run as a
+  separate session isn't in it.
 
 The `claim` script writes the section with `Turns: 0` and
 `Review rounds: 0`. A no-issue fix's body has it too. Write it again
