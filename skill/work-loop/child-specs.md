@@ -20,12 +20,11 @@ until the child's issues exist.
   step says.
 - **Merge.** When the child's graph lists no one-way door, turn on
   auto-merge as for any task. When it lists one, don't: add
-  `hold` to the PR, and a person merges it. Log `hold` with
-  `"reason":"child spec one-way door"`.
+  `hold` to the PR, and a person merges it.
 - **Tidy.** Before you close a writing task whose PR merged, run the
   spec-to-issues skill's
   [create step](../spec-to-issues/SKILL.md#create-the-issues-after-the-merge)
   for `PATH`, reading its graph section from that PR. Close the issue
   once the create step's check passes. When the create step stops on a
   difference, leave the issue open, add `hold` to it and post the
-  stop comment. Log `child-spec`.
+  stop comment.

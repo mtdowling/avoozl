@@ -34,23 +34,20 @@ values of these names in every command:
 The folder holds the two workflow files the skill copies:
 [minimal.yml](minimal.yml), the same file as this repository's
 `.github/workflows/minimal.yml`, and [lens-gate.yml](lens-gate.yml).
-Follow [Doors](../rules.md#doors): every ruleset and workflow write is a
-one-way door. Every comment this skill posts starts with the
+Follow [One-way doors](../rules.md#one-way-doors): every ruleset and
+workflow write is a one-way door. Every comment this skill posts starts with the
 [tag](../rules.md#tag-every-post).
 
 ## Rare paths
 
-Read a reference file beside this one when its trigger holds:
-
-- [board.md](board.md): the settings section's `BOARD` is not `off`. It
-  holds step 2, the board.
-- [queue.md](queue.md): the default branch's rules have a `merge_queue`
-  rule. It holds the queue tests and the trigger guard.
+Read [queue.md](queue.md), beside this file, when the default branch's
+rules have a `merge_queue` rule. It holds the queue tests and the
+trigger guard.
 
 ## Plan
 
 Read the live state and print each write the apply steps would make, one
-line each, marked `one-way` or `two-way`. Write nothing. When no write is
+line each, with `one-way` on each one-way write. Write nothing. When no write is
 left, print `No writes planned.` Plan and Apply share one order of
 steps, so step N of each covers the same writes.
 
@@ -64,16 +61,10 @@ A rule of type `merge_queue` makes `REPO` a queue repository. Its
 `parameters.merge_method` is the queue's method.
 
 1. **Labels.** Read them with
-   `gh label list --repo REPO --limit 500 --json name`. Plan a two-way
-   write for each of `LABEL` and `hold` that is missing. When the
-   retired labels `needs-human`, `stale` or `one-way-door` exist, plan a
-   one-way write that saves the issues and PRs carrying them outside Git,
-   adds `hold` to each one with `needs-human`, then deletes the three.
+   `gh label list --repo REPO --limit 500 --json name`. Plan a
+   write for each of `LABEL` and `hold` that is missing.
 
-2. **Board.** When `BOARD` is not `off`, plan it as
-   [board.md](board.md#plan-the-board) says.
-
-3. **Setup PR.** Compare each file at `DEFAULT` with its source by blob
+2. **Setup PR.** Compare each file at `DEFAULT` with its source by blob
    SHA:
 
 ```sh
@@ -93,11 +84,10 @@ git hash-object skill/repo-setup/minimal.yml
 gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.github.raw'
 ```
 
-   Plan a two-way write when it is missing, has no `## Avoozl settings`
+   Plan a write when it is missing, has no `## Avoozl settings`
    section, or the section lacks a key of the
    [section below](#the-settings-section). Keep the values a section
-   already has, except `BOARD: new`, which [board.md](board.md)
-   replaces.
+   already has.
 
    The setup PR also carries the repository-wide review rules,
    `.github/review.md`, and the CI workflows the caller names, so they
@@ -109,11 +99,11 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    plan line that says it must, or each checkpoint push of a one-PR spec
    pays a CI run.
 
-4. **Old PRs.** Nothing posts `review` on a PR until a session reviews
-   it. When step 5 adds the `review` context, plan a review run for each
+3. **Old PRs.** Nothing posts `review` on a PR until a session reviews
+   it. When step 4 adds the `review` context, plan a review run for each
    open PR into `DEFAULT` whose head lacks a `review` status.
 
-5. **Ruleset.** Find the active branch ruleset whose `conditions`
+4. **Ruleset.** Find the active branch ruleset whose `conditions`
    include `DEFAULT` or `~DEFAULT_BRANCH`:
 
 ```sh
@@ -131,10 +121,7 @@ gh api repos/REPO/rulesets/ID
      `review`. On a queue repository, plan `review` as its own write,
      after the [queue tests](queue.md#queue-tests).
 
-   Extra rules and extra contexts stay, with one exception: plan the
-   removal of the retired contexts `lens/design`, `lens/code`,
-   `lens/doors` and `spec/graph`, which nothing posts any more, in the
-   same write that adds `review`.
+   Extra rules and extra contexts stay.
 
    Narrowing `allowed_merge_methods` and adding contexts change the rules
    for PRs already open. List the open PRs into `DEFAULT`:
@@ -154,37 +141,16 @@ a person for a yes that names the write, unless `APPROVED` is yes. Skip
 every write the plan didn't list.
 
 1. **Labels.** Create each missing one:
-   `gh label create NAME --repo REPO --color 0E8A16`. For each retired
-   label `OLD`, `needs-human`, `stale` and `one-way-door`, save its issues
-   and its PRs to their own files outside Git, so no save overwrites
-   another:
-
-```sh
-gh issue list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-SLUG-OLD-issues.json
-gh pr list --repo REPO --state all --label OLD --limit 1000 --json number,title,state,url > /tmp/repo-setup-SLUG-OLD-prs.json
-```
-
-   `SLUG` is `REPO` with its `/` turned into `-`, such as
-   `mtdowling-avoozl`, so the path names no missing folder. When a save
-   fails, stop and delete nothing. Then add `hold` to each issue and PR in
-   the two `needs-human` files, with
-   `gh issue edit N --repo REPO --add-label hold` or
-   `gh pr edit N --repo REPO --add-label hold`. Last, delete the three:
-   `gh label delete OLD --repo REPO --yes`. Undo is to create each label
-   again and add it back to the issues and PRs its files list.
-2. **Board.** Make or fix the board, as
-   [board.md](board.md#apply-the-board) says.
-3. **Setup PR.** Make one branch from `DEFAULT`, such as
+   `gh label create NAME --repo REPO --color 0E8A16`.
+2. **Setup PR.** Make one branch from `DEFAULT`, such as
    `repo-setup/minimal`, that copies `minimal.yml` to
    `.github/workflows/minimal.yml`, on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
-   named, and adds the settings section to `AGENTS.md`. When step 2 made
-   or found a board, the setup PR writes `BOARD: OWNER/NUMBER`, in place
-   of a `BOARD: new` line when there is one. Open one PR into `DEFAULT`
+   named, and adds the settings section to `AGENTS.md`. Open one PR into `DEFAULT`
    and land it by the work loop's PR rules: CI and the review pass, then
    it merges with the ruleset's method.
-4. **Old PRs.** Run this step right before the write that adds
+3. **Old PRs.** Run this step right before the write that adds
    `review`. For each open PR into `DEFAULT` whose head lacks a `review`
    status, run the [lens-review](../lens-review/SKILL.md) skill on it in
    a fresh context.
@@ -193,7 +159,7 @@ gh pr list --repo REPO --state all --label OLD --limit 1000 --json number,title,
 gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]'
 ```
 
-5. **Ruleset.** Apply a write marked `waits for open PRs` only once
+4. **Ruleset.** Apply a write marked `waits for open PRs` only once
    every PR on its list has merged or closed, or earlier when the caller
    says to go on. Save the current ruleset JSON outside Git as the undo,
    such as `/tmp/repo-setup-SLUG-ruleset.json`, with
@@ -230,7 +196,7 @@ gh api -X POST repos/REPO/rulesets --input ruleset.json
 
    On a queue repository, this write leaves out `review`. Add it in a
    second ruleset write, the same way, only after both
-   [queue tests](queue.md#queue-tests) pass and step 4 has run.
+   [queue tests](queue.md#queue-tests) pass and step 3 has run.
 
 ## The settings section
 
@@ -245,7 +211,6 @@ push it.
 - `LENS_CHECKS`: run
 - `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
-- `BOARD`: off
 - `BOT_TAG`: (from bot)
 
 A key or a section that is missing takes the default shown here. A value

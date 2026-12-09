@@ -9,7 +9,7 @@ description: Turn a one-line ask into one GitHub issue the work loop can
 
 # Write one task issue
 
-Turn a small ask, such as "the work loop logs no time on a sleep", into
+Turn a small ask, such as "the work loop names no sleep command for Codex", into
 one issue a [work-loop](../work-loop/SKILL.md) session can claim and
 finish in one PR.
 
@@ -20,7 +20,7 @@ gh repo view mtdowling/avoozl --json visibility,nameWithOwner
 Inputs: `REPO`, `LABEL` (the work loop's label, such as `task`)
 and the ask. `SCRIPTS` is the
 [internal scripts](../rules.md#internal-scripts) folder. Follow
-[rules.md](../rules.md), its [Doors](../rules.md#doors) section and its
+[rules.md](../rules.md), its [One-way doors](../rules.md#one-way-doors) section and its
 [Tag every post](../rules.md#tag-every-post) rule.
 
 ## Steps
@@ -59,17 +59,16 @@ and the ask. `SCRIPTS` is the
    a short kebab-case name for the ask, unique among open issues.
 
 ```markdown
-The work loop's sleep log line has no duration, so a measuring session
-can't add up wait time.
+The work loop's Sleep section names the sleep command for Claude Code
+only, so a Codex session has to guess.
 
 Depends on: none
-Door: two-way
 
 ## Acceptance
 
-- [ ] `skill/work-loop/SKILL.md` gives the sleep log line a `seconds` field.
+- [ ] `skill/work-loop/SKILL.md` names the sleep command for Codex.
 
-<!-- spec:none task:sleep-seconds -->
+<!-- spec:none task:codex-sleep -->
 <!-- minimal-agent -->
 ```
 
@@ -83,7 +82,7 @@ Door: two-way
 6. **Create it**, with every label in the same call:
 
 ```sh
-sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Log the sleep time' \
+sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Name the Codex sleep command' \
   --label LABEL --label bug
 gh api repos/REPO/issues/NEW --jq .id
 ```

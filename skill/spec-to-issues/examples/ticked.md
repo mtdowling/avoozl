@@ -31,8 +31,6 @@ graph TD
   cache_design --> cache_docs
 ```
 
-No one-way doors.
-
 <details><summary>Issue graph JSON</summary>
 
 ```json

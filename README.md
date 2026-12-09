@@ -34,8 +34,9 @@ gh issue list --repo mtdowling/avoozl --label task
    [lens-review](skill/lens-review/SKILL.md) skill runs one review per
    push as a subagent that never saw the work. It checks a spec and its
    issue graph, tries to break code, and holds back public surface no
-   spec named, by the [Doors](skill/rules.md#doors) rules. It posts one
-   COMMENT review and the `review` status. A repository may add rules,
+   spec named, by the [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
+   `review` status, and on a fail one COMMENT review with its findings.
+   A repository may add rules,
    as [Review addendum](#review-addendum) says.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and the `review` status.
@@ -56,7 +57,7 @@ repo-setup skill once, before the first spec.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land ready task issues, unattended. |
 | [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR once, for its spec, code and doors. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR once, for its spec, code and one-way doors. |
 | [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the labels, workflows, settings and ruleset a repository needs. |
 
@@ -198,8 +199,8 @@ session builds several issues in one PR.
   `ready_for_review`.
 
 Each task keeps its own issue. The PR body has a `task-issue` marker for
-every one, and a `Closes #N` line for each one except a writing task or a
-destination task. The work-loop skill's
+every one, and a `Closes #N` line for each one except a writing task.
+The work-loop skill's
 [Sets](skill/work-loop/SKILL.md#sets) and
 [One PR per spec](skill/work-loop/SKILL.md#one-pr-per-spec) sections have
 the full rules.
@@ -228,51 +229,56 @@ gh pr list --repo mtdowling/avoozl --json number,body \
   through the ruleset like a task PR.
 - **Resume and takeover.** A session resumes its own fix PR before it
   picks an issue, and a stale one is taken over like a stale task PR.
-- **Growth.** A fix that grows past the bar becomes a task, as
-  [Grow into a task](skill/work-loop/no-issue-fixes.md#grow-into-a-task)
-  says.
+- **Growth.** A fix that grows past the bar is closed and refiled as
+  an issue, which the session then claims like any other.
 
 The work-loop skill's
 [no-issue-fixes.md](skill/work-loop/no-issue-fixes.md) has the full
 rules.
 
-## Destinations
+## Run section
 
-A spec may send its task PRs to another repository, its destination,
-while its issues stay in the repository that holds the spec, the
-tracker. An SDK rewrite uses one when its specs are private but its code
-is public.
+Every PR a work-loop session opens records what the work cost, in a
+`## Run` section of its body:
 
 ```markdown
----
-repo: example/widget-sdk
-share: true
----
+## Run
+
+- Session: loop-a
+- Turns: 14
+- Time: 2h 10m
+- Review rounds: 2
+- Tokens: 1.2M
 ```
 
-- **The keys.** `repo: OWNER/NAME` names the destination, and its PRs
-  target the destination's default branch. `share: true` lets the
-  destination see task text; any other value, or no key, keeps it in
-  the tracker. A spec without `repo` keeps its PRs in the tracker.
-- **The claim.** A session claims a destination task with a create-only
-  branch `task/OWNER/TRACKER/N` in the destination, where
-  `OWNER/TRACKER` is the tracker and `N` the issue. The PR opens there
-  with a `<!-- task-issue: OWNER/TRACKER#N -->` marker and no `Closes #`
-  line, and a session closes the tracker issue once it merges.
-- **The gate.** The destination's own ruleset, CI and `review` status
-  gate its PRs. Run the [repo-setup](skill/repo-setup/SKILL.md) skill on
-  each destination, as on any repository. The review runs in the
-  destination and reads the task issue and spec from the tracker.
-- **Sharing.** Without `share: true`, nothing a session writes in the
-  destination quotes the task: the PR's title is
-  `Task OWNER/TRACKER#N`, the plan's steps are `Acceptance K`, commits
-  and comments name the task only by that reference, and the review
-  lists its lines by number only.
-- **Spec PRs.** A leaf with a `Writes spec:` bullet always opens its PR
-  in the tracker, since specs live there.
+A session writes it when it edits the body for another reason, and when
+it marks the PR ready, sees it merged or stops. `Tokens` appears only
+when the harness reports it. Sessions keep no log file. The work-loop
+skill's [Run](skill/work-loop/SKILL.md#run) section has the rules.
 
-The work-loop skill's
-[destinations.md](skill/work-loop/destinations.md) has the full rules.
+## Private builds
+
+To keep agent work out of a public repository, build in a private one
+and publish the result. No skill does this for you: it is a way to set
+the repositories up.
+
+```sh
+git remote add public https://github.com/example/widget-sdk.git
+```
+
+1. Run Avoozl in a private working repository that mirrors the public
+   one. Specs, issues, task PRs and reviews all stay there.
+2. To publish, copy the working repository's base branch to a branch in
+   the public repository, leaving out the paths only Avoozl needs, such
+   as `specs/`, `.github/review.md` and the `Minimal` workflow, and open
+   one ordinary PR there.
+3. The public repository runs its own CI on that PR, and a person
+   merges it. One publish may hold many tasks.
+4. Merge a change that landed in the public repository from anyone else
+   back into the working repository before the next publish.
+
+This costs three things: CI minutes in a private repository, an exclude
+list to keep current, and a public history with no PR per task.
 
 ## Spec formats
 
@@ -287,7 +293,7 @@ them in the same PR. Repository-wide review rules and CI land through
 the repo-setup skill before the first epic, never in a spec PR.
 
 Each spec gets a graph section with a Mermaid diagram, the one-way door
-list and a slim JSON of each issue's `id`, `title`, `depends_on`, `door`
+list when it has one, and a slim JSON of each issue's `id`, `title`, `depends_on`, `door`
 and `group`, folded under `Issue graph JSON`. The sections pack into as
 few `<!-- spec-to-issues graph -->` comments as fit under 60,000
 characters each. After the merge, the spec-to-issues skill finds a
@@ -354,8 +360,8 @@ full rules.
 
 A `- Door: one-way: <why>` bullet under a leaf marks a task that adds,
 changes or removes a public surface, such as a CLI flag, an export or a
-config key. Its issue's `Door:` line names it, and the graph section and
-the review list it. The [Doors](skill/rules.md#doors) section of
+config key. Its issue's `Door:` line names it, and the graph section
+lists it. A task that opens none says nothing about doors. The [One-way doors](skill/rules.md#one-way-doors) section of
 `skill/rules.md` has the rules.
 
 ## Labels and markers
@@ -447,8 +453,8 @@ every file it names at `BASE` with `git show`, never at the PR's head, so
 a PR can't change the rules that review it. A change to the addendum
 reaches a PR only once it merges into `BASE`. An addendum only adds rules:
 when one conflicts with the brief, the brief wins and the review lists
-the conflict under **Minor**. The review names the addendum it applied on
-one line:
+the conflict under **Minor**. A failing review names the addendum it
+applied on one line:
 
 ```markdown
 Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
@@ -467,7 +473,6 @@ section of the repository's `AGENTS.md`:
 - `LENS_CHECKS`: run
 - `SMALL_PR_LINES`: 200
 - `SPEC_PR`: auto
-- `BOARD`: off
 - `BOT_TAG`: (from bot)
 ```
 

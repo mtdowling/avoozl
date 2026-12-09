@@ -111,30 +111,6 @@ Write the result as the graph JSON's top-level `"prs"`, `one` or
 `split`, after `format`. In a one-PR spec every issue body has the marker
 `<!-- spec-pr:one -->`, and each task keeps its own issue.
 
-## Destinations
-
-A spec may send its task PRs to another repository, its destination,
-with a `repo:` front matter key. Its issues stay in `REPO`, the tracker.
-
-```markdown
----
-repo: example/widget-sdk
-share: true
----
-```
-
-- `repo: OWNER/NAME` names the destination. A spec without the key keeps
-  its PRs in `REPO`.
-- `share: true` lets the destination see task text. Any other value, or
-  no key, keeps task text in the tracker. `share` changes nothing
-  without `repo`.
-
-The graph JSON holds neither key, since the spec's front matter pins
-both. Each issue of a destination task names the destination, as step 4 of
-[Create the issues](#create-the-issues-after-the-merge) says. A leaf
-with a `Writes spec:` bullet is a tracker task in any spec: its issue
-names no destination.
-
 ## Read a list form spec
 
 A list form spec is a Markdown file under `specs/` whose `## Tasks`
@@ -175,17 +151,17 @@ sections. See the [list form example](examples/list.md), in which
   checkbox item and is indented deeper than the `- ` of the bullet above
   it.
 - A `- Door: one-way: <why>` bullet marks the leaf one-way, as
-  [Doors](../rules.md#doors) says. It is not an acceptance line. A leaf
-  without it is two-way. So parses that agree prove only that the text
-  reads one way: a leaf whose author left out its door parses as
-  two-way every time. Only the review judges whether each door is
-  right.
+  [One-way doors](../rules.md#one-way-doors) says. It is not an
+  acceptance line. A leaf without it opens no one-way door. So parses
+  that agree prove only that the text reads one way: a leaf whose
+  author left out its bullet parses the same every time. Only the
+  review judges whether a one-way door is missing.
 - A ``- Writes spec: `PATH` `` bullet and each
   ``- Depends on spec: `NAME` `` bullet link the leaf to another spec, as
   [Child specs](#child-specs) says. They are not acceptance lines.
-- The tags `(**PARALLEL**)`, `(**MANUAL**)` and `(**CI-SPEED**)` sit at
-  the end of a title, in any order, each at most once. Leave them out of
-  the title text. `CI-SPEED` changes nothing.
+- The tags `(**PARALLEL**)` and `(**MANUAL**)` sit at
+  the end of a title, in either order, each at most once. Leave them out
+  of the title text.
 - Headings, prose and fenced blocks inside `## Tasks` but outside an item
   change nothing. A heading line, at any indent, is never item text and
   ends the bullet above it.
@@ -264,7 +240,7 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 - a box other than ` `, `x` or `X`,
 - a `Depends on:` bullet, other than a `Depends on spec:` bullet,
 - `(**PARALLEL**)` on a leaf,
-- `(**MANUAL**)` or `(**CI-SPEED**)` on a group,
+- `(**MANUAL**)` on a group,
 - two slugs, or a slug and a spec node, with the same Mermaid node name,
 - a dependency loop: walk the dependencies from each task, and a task
   you reach again on the same path is a loop; name the tasks on it,
@@ -299,7 +275,7 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 4. Write one section per spec under `specs/todo/` that the PR changes,
    in path order. A section starts with the line
    ``Issue graph for `PATH`.``, then holds the diagram, the one-way door
-   list, the `Changes` list on a re-sync, and last the JSON, folded in
+   list when there is one, the `Changes` list on a re-sync, and last the JSON, folded in
    `<details><summary>Issue graph JSON</summary>` and `</details>` with
    a blank line on each side of the fenced block, so GitHub renders it.
    Write a node label without backticks or double quotes, since Mermaid
@@ -334,8 +310,8 @@ gh api --paginate "repos/REPO/issues/PR/comments?per_page=100" \
    again before the review runs: they edit the same comments.
 
 A PR that changes several spec files, such as a branch merge, gets one
-section per spec, each with its own Mermaid diagram, one-way door list
-and JSON. The review passes only once every such spec has a section
+section per spec, each with its own Mermaid diagram and JSON, and
+its one-way door list when it has one. The review passes only once every such spec has a section
 whose blobs match the head. One section in one comment:
 
 ````markdown
@@ -417,11 +393,11 @@ graph TD
   spec_segment --> segment_check
 ```
 
-Under the diagram, list every one-way door, one line each: what it is, why it is
-one-way, and the issue ID that adds it. Write `No one-way doors.` when there are
-none. On a re-sync, add a `Changes` list under the diagram that names each issue
-to create, edit or close, with its number, and each closed issue whose task
-changed.
+Under the diagram, list every one-way door, one line each: what it is, why it
+is one-way, and the issue ID that adds it. Leave the list and its
+`One-way doors:` line out when there are none. On a re-sync, add a `Changes` list under
+the diagram that names each issue to create, edit or close, with its number,
+and each closed issue whose task changed.
 
 ## Create the issues after the merge
 
@@ -478,7 +454,6 @@ Depends on: #101
 Writes spec: `specs/todo/rewrite/segment.md`
 Depends on spec: `segment`
 Door: one-way: Other packages import the generated union type.
-Repo: `example/widget-sdk`
 
 ## Acceptance
 
@@ -488,25 +463,19 @@ Repo: `example/widget-sdk`
 <!-- group:union-build -->
 <!-- writes-spec: specs/todo/rewrite/segment.md -->
 <!-- needs-spec: segment -->
-<!-- repo: example/widget-sdk -->
 <!-- spec-pr:one -->
 ```
 
    - `Spec:` links the spec at `MERGE`, as the
-     [parent issue](#parent-issue) does. `REPO` is the tracker, also in
-     a spec with a `repo:` key.
+     [parent issue](#parent-issue) does.
    - `Depends on:` lists the issues of the leaf's `depends_on`, or says
      `Depends on: none`.
    - `Writes spec:` and its `writes-spec` marker appear only for a leaf
      with a `Writes spec:` bullet.
    - One `Depends on spec:` line and one `needs-spec` marker appear per
      `Depends on spec:` bullet, in order.
-   - `Door:` is `Door: two-way` for a two-way leaf, and
-     `Door: one-way: <why>` with its `Door:` bullet's reason for a
-     one-way one.
-   - `Repo:` and the `repo` marker appear in a spec with a `repo:` front
-     matter key, on every issue except one whose leaf has a
-     `Writes spec:` bullet.
+   - A one-way leaf has a `Door: one-way: <why>` line with its `Door:`
+     bullet's reason. Any other leaf has no `Door:` line.
    - One acceptance box appears per acceptance line.
    - The `group` marker appears only for a leaf with a `"group"`.
    - `spec-pr:one` ends the markers when the graph's `"prs"` is `one`.
@@ -553,8 +522,10 @@ for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above,
   with `--parent` naming the spec's parent issue.
+- An issue made before this rule may have a `Door: two-way` line.
+  Leave it: it is not a change.
 - For each open issue whose title, acceptance, door, labels, `Writes spec:` or
-  `Depends on spec:` bullets or `repo` front matter changed, write its new body
+  `Depends on spec:` bullets changed, write its new body
   from the parse as in step 4 and edit it in one call:
   `sh SCRIPTS/post REPO issue-edit N body.md --title 'TITLE'`, plus
   `--add-label` and `--remove-label` for changed labels. The new body's
