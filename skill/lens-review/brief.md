@@ -136,11 +136,10 @@ when you can't find a real one.
   part of the bar in [rules.md](../rules.md#no-issue-fixes). Each part
   it fails is a real finding.
 
-Read the code the change touches, not only the diff. With
-`LENS_CHECKS: run`, run the checks AGENTS.md names, on this machine's OS.
-With `ci`, the coordinator reads the head's CI results, as the skill's
-step 4 says. Write a throwaway test outside the checkout when it settles a
-doubt. For a PR that changes only docs or skills, check that every link
+Read the code the change touches, not only the diff. The coordinator
+runs the checks AGENTS.md names, or reads the head's CI results, as the
+skill's steps 1 and 4 say. Write a throwaway test outside the checkout
+when it settles a doubt. For a PR that changes only docs or skills, check that every link
 resolves, every command and path it names exists or works as written,
 and every rule agrees with the files it describes.
 

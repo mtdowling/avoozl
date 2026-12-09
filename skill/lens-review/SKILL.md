@@ -104,8 +104,9 @@ git worktree add --detach /tmp/review-PR HEAD
 git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|SMALL_PR_LINES)`:'
 ```
 
-   - `run`: the code lens runs the checks AGENTS.md names in the
-     worktree.
+   - `run`: the coordinator runs the checks AGENTS.md names in the
+     worktree while the lenses run. Each failing check is a real
+     finding.
    - `ci`: run no checks. Start the review at once, without waiting for
      CI, and read the head's CI results last, in
      [step 4](#steps). A lens runs a focused command from AGENTS.md only
@@ -129,7 +130,8 @@ git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|SMALL_PR_LINES)`:'
    Every kind also takes the caller's `remaining automatic repair
    rounds: N`, as the [opening section](#review-a-pr) says.
 
-   Then read the addendum, the repository's own review rules, at `BASE`
+   The addendum lens alone reads and applies the addendum, the
+   repository's own review rules. Read it at `BASE`
    with `git show`, never from the worktree at `HEAD`, so a PR can't
    change the rules that review it. A missing file means no addendum.
    Record the `BASE` commit you read it at:

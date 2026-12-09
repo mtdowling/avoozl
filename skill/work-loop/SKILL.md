@@ -42,11 +42,11 @@ limits the turn's issues to that spec's: the ones whose title starts with
 `[release-notes]`, which are the sub-issues of its
 [parent issue](../spec-to-issues/SKILL.md#parent-issue).
 
-Read `STALE_HOURS`, `CHUNK_MAX` and `SMALL_PR_LINES` from the
-[settings](../rules.md#settings) on `BASE`:
+Read `STALE_HOURS`, `CHUNK_MAX`, `SMALL_PR_LINES` and `LENS_CHECKS` from
+the [settings](../rules.md#settings) on `BASE`:
 
 ```sh
-git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES)`:'
+git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|CHUNK_MAX|SMALL_PR_LINES|LENS_CHECKS)`:'
 ```
 
 Read `BASE`'s rules once per session, before the first turn:
@@ -372,7 +372,8 @@ git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
    as [rules.md](../rules.md#sort-a-follow-up-first) says, and keep it out
    of this PR. A small bug that rules.md would open as a no-issue fix
    waits until you may open another of your [two PRs](#two-prs), or
-   goes to the issue writer as an issue when it can't wait.
+   goes to the issue writer as an issue when it can't wait. A large
+   change may go to [helpers](#helpers).
 5. Commit and push to the PR's head branch:
    `git push origin HEAD:HEAD_BRANCH`. Run each `git push` as its own
    command, since some harness safety policies refuse a push chained
@@ -400,6 +401,17 @@ gh pr merge PR --repo REPO --squash --auto --subject 'TITLE (#PR)' --body ''
 7. Request the review, as [Review](#review) says. For a writing task,
    post or edit the child's graph section first, as
    [Child specs](child-specs.md) says.
+
+## Helpers
+
+When a task's work splits into parts that write disjoint files, such as
+one part per package's stubs or one per independent spec section, you
+may hand each part to a fresh-context subagent at once. Each helper gets the
+issue, the spec and the list of files it owns, and writes only those
+files. You stay the author: join the parts, run the checks and push the
+one PR. A small task doesn't split. A harness with no subagents writes
+the parts one after another. Helpers are authors: the
+[Review](#review) still runs in a context that saw none of the work.
 
 ## Review
 
