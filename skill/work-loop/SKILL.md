@@ -115,7 +115,7 @@ The task's PR is the open PR whose body has `task-issue: N`. Its head is
    whose `pr` is `null` and whose `issue` is in `issues` is yours too: resume
    it the same way. You hold at most [two PRs](#two-prs).
 5. **Pick and claim.** When you hold no PR, or [Two PRs](#two-prs) lets
-   you claim a second, take over a stale fix PR first, as
+   you open a second, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
    pick one, check its spec and claim it, as below. Take in its siblings, as
    [Sets](#sets) says, or its whole spec, as [One PR per spec](#one-pr-per-spec)
@@ -548,8 +548,9 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
 - **Hold.** While the issue or the PR has `hold`, push nothing. Keep the
   claim and check again later.
 - **The `review` status is still `pending` 30 minutes after the
-  request, and 30 minutes after every other required check finished**,
-  since the review waits for them. The request time is the `pending`
+  request.** With `LENS_CHECKS: ci` the review waits for CI, so count
+  the 30 minutes from the later of the request and the moment every
+  other required check finished. The request time is the `pending`
   status's `created_at`:
   `gh api "repos/REPO/commits/HEAD/statuses?per_page=100" --jq '[.[] | select(.context == "review" and .state == "pending")][0].created_at'`.
   The review run died or never posted. Check that the head hasn't
@@ -568,9 +569,10 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
 
 A session holds the claims of at most two open PRs, fix PRs included:
 one that waits on CI or its review, and one it builds. While its only PR
-is ready and waits on CI or its review, it may pick and claim one more
-ready issue, as [Each turn](#each-turn) step 5 says, and build it in its
-own worktree. Never claim a third.
+is ready and waits on CI or its review, it may open one more PR, as
+[Each turn](#each-turn) step 5 says: a stale fix PR it takes over, a
+ready issue it claims, a no-issue fix or a spec fix PR. Build it in its
+own worktree. Never open a third.
 
 Each turn, drive the older PR first, as [Drive a PR](#drive-a-pr) says:
 a failed review, a failed check or a conflict on it comes before work on
@@ -727,8 +729,8 @@ second PR and never force push.
 2. Read the PR's plan, its comments, every comment on the issue, the
    head's checks and `review` status from the state query. A `pending`
    `review` status on the head means a review was already requested:
-   don't request it again until 30 minutes after its `created_at`, as
-   [Drive a PR](#drive-a-pr) says.
+   don't request it again until [Drive a PR](#drive-a-pr) calls it
+   stale.
 3. Go on from the first unticked step. A check still running on the head
    is not a reason to push again: wait for it. A failed check or review
    goes to [Drive a PR](#drive-a-pr).

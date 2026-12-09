@@ -186,15 +186,21 @@ gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
    earlier review, so every real finding fails it.
 
 4. With `LENS_CHECKS: ci`, read the head's required checks now, after
-   the lenses, with one call:
+   the lenses. The required contexts are those of the
+   `required_status_checks` rule on `BASE`. Read them once, then the
+   checks with one call each time:
 
 ```sh
+gh api repos/REPO/rules/branches/BASE \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
 gh pr checks PR --repo REPO --required
 ```
 
-   Leave out the `review` context, which is this review's own. While
-   another required check is pending, sleep at most 10 minutes, then
-   make the call again. Never post a verdict while one is pending. Each
+   Read the rows, not the exit code, and leave out the `review` context,
+   which is this review's own. A required context with no row yet is
+   pending. While another required check is pending, sleep at most 10
+   minutes, then make the call again. Never post a verdict while one is
+   pending. Each
    failing required check is a real finding at any round: read its log with
    `gh run view RUN_ID --repo REPO --log-failed` and give the failing
    step as its evidence.

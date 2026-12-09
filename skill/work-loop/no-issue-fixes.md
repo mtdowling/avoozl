@@ -37,7 +37,7 @@ sh SCRIPTS/post REPO pr-create - pr.md --base BASE --head fix/SLUG --draft \
   issue. A fix PR counts as one of your [two PRs](SKILL.md#two-prs).
 - **Stale and takeover.** A fix PR is stale by the same freshness rule as
   a task's PR, as [Stale claims](SKILL.md#stale-claims) says. A session
-  with no work of its own takes
+  that may open a PR, as [Two PRs](SKILL.md#two-prs) says, takes
   it over before it picks a new issue, as
   [Take over a stale claim](SKILL.md#take-over-a-stale-claim) says, with
   the PR in place of the issues: edit `claimed-by`, post the
