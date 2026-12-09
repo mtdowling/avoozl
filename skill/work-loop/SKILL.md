@@ -350,12 +350,11 @@ git -C CHECKOUT fetch origin HEAD_BRANCH
 git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
 ```
 
-2. Read the issue's acceptance list, its `Door:` line and every
-   steering comment. Read the spec file
-   named in the marker for context; `spec:none` names none. When the
-   issue won't fit one PR, stop, as
+2. Read the issue's acceptance list, its `Door:` line when it has one and
+   every steering comment. Read the spec file named in the marker for context;
+   `spec:none` names none. When the issue won't fit one PR, stop, as
    [rules.md](../rules.md#split-a-big-issue) says.
-3. Apply [Doors](../rules.md#doors). Build only the public surface the
+3. Apply [One-way doors](../rules.md#one-way-doors). Build only the public surface the
    issue names, at its smallest size: no new export, flag or config key
    unless the issue names it. When the work needs a surface the issue
    doesn't name, stop: post a marked comment on the issue that proposes

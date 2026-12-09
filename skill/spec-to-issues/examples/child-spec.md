@@ -36,8 +36,6 @@ graph TD
   spec_segment --> segment_check
 ```
 
-No one-way doors.
-
 <details><summary>Issue graph JSON</summary>
 
 ```json

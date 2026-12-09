@@ -14,10 +14,10 @@ push. Write a proposed spec in list form at
 `specs/todo/<category>/<name>.md`, on a `spec/<name>` branch, and open its
 PR into `main`. Read `.kiro/skills/writing-documentation/SKILL.md`
 before writing docs, specs, prompts or skills. Follow the
-[Doors](skill/rules.md#doors) section of `skill/rules.md` before adding
-or removing anything public. A PR with no task issue has a
-`## Doors` section in its body that names each one-way door it adds, or
-says `All two-way.` A small fix may go straight to a PR with no issue
+[One-way doors](skill/rules.md#one-way-doors) section of `skill/rules.md` before adding
+or removing anything public. A PR with no task issue that opens a
+one-way door names each in a `## One-way doors` section of its body. A
+small fix may go straight to a PR with no issue
 when it meets the bar in
 [`skill/rules.md`](skill/rules.md#no-issue-fixes); every spec task keeps
 its issue.

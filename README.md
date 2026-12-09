@@ -34,7 +34,7 @@ gh issue list --repo mtdowling/avoozl --label task
    [lens-review](skill/lens-review/SKILL.md) skill runs one review per
    push as a subagent that never saw the work. It checks a spec and its
    issue graph, tries to break code, and holds back public surface no
-   spec named, by the [Doors](skill/rules.md#doors) rules. It posts the
+   spec named, by the [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
    `review` status, and on a fail one COMMENT review with its findings.
    A repository may add rules,
    as [Review addendum](#review-addendum) says.
@@ -361,7 +361,7 @@ full rules.
 A `- Door: one-way: <why>` bullet under a leaf marks a task that adds,
 changes or removes a public surface, such as a CLI flag, an export or a
 config key. Its issue's `Door:` line names it, and the graph section
-lists it. The [Doors](skill/rules.md#doors) section of
+lists it. A task that opens none says nothing about doors. The [One-way doors](skill/rules.md#one-way-doors) section of
 `skill/rules.md` has the rules.
 
 ## Labels and markers

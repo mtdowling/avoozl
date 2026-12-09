@@ -34,7 +34,7 @@ values of these names in every command:
 The folder holds the two workflow files the skill copies:
 [minimal.yml](minimal.yml), the same file as this repository's
 `.github/workflows/minimal.yml`, and [lens-gate.yml](lens-gate.yml).
-Follow [Doors](../rules.md#doors): every ruleset and workflow write is a
+Follow [One-way doors](../rules.md#one-way-doors): every ruleset and workflow write is a
 one-way door. Every comment this skill posts starts with the
 [tag](../rules.md#tag-every-post).
 

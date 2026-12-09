@@ -87,7 +87,7 @@ the session decides what to do next. Run each with `sh`, such as
 
 Only the skills call them. Nothing outside `skill/` may call them, and
 their names, flags and output may change whenever the skill text that
-calls them changes in the same commit. So they are two-way doors.
+calls them changes in the same commit. So they are not one-way doors.
 
 ## Post with gh subcommands
 
@@ -175,10 +175,11 @@ exactly one comment that says so. A silent stop is never allowed.
   in the comment. Otherwise say who or what moves it on, such as another
   task's PR or a red base.
 
-## Doors
+## One-way doors
 
-Every task and every PR says which kind of change it makes. A one-way door
-needs a person's approval in the spec before any loop builds it.
+A task or a PR that opens a one-way door says so, and one that opens
+none says nothing about doors. A one-way door needs a person's approval
+in the spec before any loop builds it.
 
 ### Tell them apart
 
@@ -196,9 +197,9 @@ others depend on it:
 - A public post, such as a release note or an issue in another
   repository.
 
-A **two-way door** is an internal change that can change again later with
-no one outside noticing: a private function, a test, a refactor, docs
-that describe the current behavior, or a file only this repository reads.
+Every other change is internal and can change again later with no one
+outside noticing: a private function, a test, a refactor, docs that
+describe the current behavior, or a file only this repository reads.
 
 Deleting a public surface is a one-way door too. Someone may call it.
 
@@ -230,28 +231,30 @@ leaf that says what the door is and why it is one-way:
   - `.github/workflows/avoozl-gate.yml` is gone.
 ```
 
-A task with no `Door:` bullet is two-way. When a task without the bullet
-adds or removes a public surface, the spec is wrong: the review fails it.
+A task with no `Door:` bullet opens no one-way door. When a task
+without the bullet adds or removes a public surface, the spec is wrong:
+the review fails it.
 
 The spec-to-issues skill copies each task's door into the graph JSON as
-`"door": "one-way"` or `"door": "two-way"`. The graph section lists every
-one-way door, one line each:
-what it is, why it is one-way, and the task that adds it. Each issue has
-a `Door:` line in its body. No label marks a door: read the `Door:` line.
+`"door": "one-way"` or `"door": "two-way"`. A graph section whose spec
+has a one-way door lists each under `One-way doors:`, one line each:
+what it is, why it is one-way, and the task that adds it. A one-way
+task's issue has a `Door: one-way: <why>` line in its body, and no
+other issue has a `Door:` line. No label marks a one-way door.
 
-### Door failures
+### One-way door failures
 
-The review checks each spec's doors, as its brief's
-[Spec PR](lens-review/brief.md#spec-pr) section says, and each PR's net
-change in public surface, as its [Doors](lens-review/brief.md#doors)
-section says. The work loop builds only the public surface the issue
-names, as its [Work the task](work-loop/SKILL.md#work-the-task) step 3
-says. A PR fails the review on each of these, and gets no label for
-it:
+The review checks each spec's one-way doors, as its brief's [Spec
+PR](lens-review/brief.md#spec-pr) section says, and each PR's net change in
+public surface, as its [One-way doors](lens-review/brief.md#one-way-doors)
+section says. The work loop builds only the public surface the issue names, as
+its [Work the task](work-loop/SKILL.md#work-the-task) step 3 says. A PR fails
+the review on each of these, and gets no label for it:
 
 - A one-way door none of its task issues names. A PR with no task
-  issue, such as a fix a person asked for, names its doors in its
-  `## Doors` section instead. A no-issue fix may have only two-way doors,
+  issue, such as a fix a person asked for, names each in a
+  `## One-way doors` section of its body instead, and has no such
+  section when it opens none. A no-issue fix may open no one-way door,
   so any one-way door in it is a failure.
 - A new export with no consumer outside its module. Search the tree for
   importers.
@@ -296,7 +299,7 @@ before its first push and again before you mark it ready:
   `fix/spec-SPEC` branch, from the work loop's
   [Check the spec](work-loop/SKILL.md#check-the-spec) step, changes only
   that one spec file.
-- **Only two-way doors**, by [Doors](#doors).
+- **No one-way door**, by [One-way doors](#one-way-doors).
 - **No spec task covers it.** No open task issue names the same work,
   and no spec's `## Tasks` names it.
 - **At most [`SMALL_PR_LINES`](#settings) changed lines**, the PR's
@@ -316,24 +319,19 @@ marker:
 
 1. One line, `No issue: <why it meets the bar>.`
 2. The plan checklist, as a task PR's plan is.
-3. A `## Doors` section that says `All two-way.`
-4. The `## Run` section, as the work loop's
+3. The `## Run` section, as the work loop's
    [Run](work-loop/SKILL.md#run) says.
-5. The markers `<!-- no-issue-fix -->`, `<!-- claimed-by: SESSION -->`
+4. The markers `<!-- no-issue-fix -->`, `<!-- claimed-by: SESSION -->`
    and `<!-- minimal-agent -->`, each on its own line.
 
 ```markdown
-No issue: one line in one skill, two-way, and no spec task covers it.
+No issue: one line in one skill, no one-way door, and no spec task covers it.
 
 ## Plan
 
 - [ ] `spec:none` `codex-sleep` Name the Codex sleep command
   - [ ] `skill/work-loop/SKILL.md` names the sleep command for Codex.
   - [ ] Checks pass.
-
-## Doors
-
-All two-way.
 
 ## Run
 

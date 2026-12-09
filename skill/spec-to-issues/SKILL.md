@@ -151,11 +151,11 @@ sections. See the [list form example](examples/list.md), in which
   checkbox item and is indented deeper than the `- ` of the bullet above
   it.
 - A `- Door: one-way: <why>` bullet marks the leaf one-way, as
-  [Doors](../rules.md#doors) says. It is not an acceptance line. A leaf
-  without it is two-way. So parses that agree prove only that the text
-  reads one way: a leaf whose author left out its door parses as
-  two-way every time. Only the review judges whether each door is
-  right.
+  [One-way doors](../rules.md#one-way-doors) says. It is not an
+  acceptance line. A leaf without it opens no one-way door. So parses
+  that agree prove only that the text reads one way: a leaf whose
+  author left out its bullet parses the same every time. Only the
+  review judges whether a one-way door is missing.
 - A ``- Writes spec: `PATH` `` bullet and each
   ``- Depends on spec: `NAME` `` bullet link the leaf to another spec, as
   [Child specs](#child-specs) says. They are not acceptance lines.
@@ -393,11 +393,11 @@ graph TD
   spec_segment --> segment_check
 ```
 
-Under the diagram, list every one-way door, one line each: what it is, why it is
-one-way, and the issue ID that adds it. Write `No one-way doors.` when there are
-none. On a re-sync, add a `Changes` list under the diagram that names each issue
-to create, edit or close, with its number, and each closed issue whose task
-changed.
+Under the diagram, list every one-way door, one line each: what it is, why it
+is one-way, and the issue ID that adds it. Leave the list and its
+`One-way doors:` line out when there are none. On a re-sync, add a `Changes` list under
+the diagram that names each issue to create, edit or close, with its number,
+and each closed issue whose task changed.
 
 ## Create the issues after the merge
 
@@ -474,9 +474,8 @@ Door: one-way: Other packages import the generated union type.
      with a `Writes spec:` bullet.
    - One `Depends on spec:` line and one `needs-spec` marker appear per
      `Depends on spec:` bullet, in order.
-   - `Door:` is `Door: two-way` for a two-way leaf, and
-     `Door: one-way: <why>` with its `Door:` bullet's reason for a
-     one-way one.
+   - A one-way leaf has a `Door: one-way: <why>` line with its `Door:`
+     bullet's reason. Any other leaf has no `Door:` line.
    - One acceptance box appears per acceptance line.
    - The `group` marker appears only for a leaf with a `"group"`.
    - `spec-pr:one` ends the markers when the graph's `"prs"` is `one`.
@@ -523,6 +522,8 @@ for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above,
   with `--parent` naming the spec's parent issue.
+- An issue made before this rule may have a `Door: two-way` line.
+  Leave it: it is not a change.
 - For each open issue whose title, acceptance, door, labels, `Writes spec:` or
   `Depends on spec:` bullets changed, write its new body
   from the parse as in step 4 and edit it in one call:
