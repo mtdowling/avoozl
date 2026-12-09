@@ -23,7 +23,8 @@ command. `SCRIPTS` is the
 The caller may also pass `remaining automatic repair rounds: N`, the fix
 rounds the work loop has left if this review fails, or `unlimited`. With
 no such line, take `unlimited`. The count never changes the standard:
-apply the same brief and the same evidence bar at any count. At `0`, this
+apply the same brief and the same evidence bar at any count. Only the
+review's round, counted in [step 3](#steps), limits what fails. At `0`, this
 is the final automatic review, and a fail ends the loop's repairs and
 sends the task to a person.
 
@@ -130,34 +131,43 @@ git rev-parse origin/BASE
       case again, and the nearby cases that could fail for the same
       reason.
 
-   With earlier reviews, fail the head only on one of these, each shown
-   with the same evidence as any finding:
-
-   - an earlier finding still present,
-   - a real finding in text or code changed since the newest reviewed
-     head,
-   - an acceptance line or brief rule still unmet, or
-   - a regression: something that works at `origin/BASE` and breaks at
-     `HEAD`, even in text or code no recent push touched.
-
-   List any other new finding under **Minor**.
+   This review's round is one more than the earlier reviews on the PR,
+   counted by their `review head:` markers, the markers the work loop
+   counts. The command below lists them: with none, this is review 1.
 
 ```sh
 gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
   jq -rs 'add | map(select(.body | contains("<!-- review head:"))) | .[] | .html_url'
 ```
 
+   With earlier reviews, fail the head only on one of these, each shown
+   with the same evidence as any finding:
+
+   - an earlier finding still present,
+   - a real finding in text or code changed since the newest reviewed
+     head,
+   - an acceptance line or brief rule still unmet: on review 2, any such
+     line or rule; from review 3 on, only a gap an earlier review named,
+     or one in text or code changed since the newest reviewed head, or
+   - a regression: something that works at `origin/BASE` and breaks at
+     `HEAD`, even in text or code no recent push touched.
+
+   List any other new finding under **Minor**, an unmet line or rule
+   that review 3 or later may not fail on included. Review 1 has no
+   earlier review, so every real finding fails it.
+
 4. The verdict is `pass` with no real finding and `fail` with one or more. On
    a pass, write no review body and go to step 6: a pass posts only the
    status. On a fail, write the review body to a file under `/tmp` whose name
    holds the PR, such as `/tmp/review-PR.md`. After the
    [tag](../rules.md#tag-every-post), start with one line per acceptance line
-   or rule, `1. pass` or `2. fail: <the case>`. When the diff changes a public
-   surface, add a `One-way doors:` list next, one line per surface change, as
-   the brief's [One-way doors](brief.md#one-way-doors) section says. Leave the
-   list out when it changes none. When you applied an addendum, add one line
-   next with its path and the full `BASE` commit you read it at, and leave the
-   line out when there is no addendum:
+   or rule, `1. pass` or `2. fail: <the case>`. A line whose gap step 3 lists
+   under **Minor** reads `3. minor: <the case>`. When the diff changes a
+   public surface, add a `One-way doors:` list next, one line per surface
+   change, as the brief's [One-way doors](brief.md#one-way-doors) section
+   says. Leave the list out when it changes none. When you applied an
+   addendum, add one line next with its path and the full `BASE` commit you
+   read it at, and leave the line out when there is no addendum:
 
 ```markdown
 Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
