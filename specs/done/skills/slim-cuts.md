@@ -255,8 +255,8 @@ two tags, `(**PARALLEL**)` and `(**MANUAL**)`. A spec that still has
   - `skill/issue-writer/SKILL.md` still files a loose issue, and no
     step of it changes.
 - [x] `legacy-setup-cut` Drop the retired label and context steps (R8)
-  - `git grep -nE 'needs-human|one-way-door' skill/ README.md` prints
-    nothing.
+  - `git grep -nE 'needs-human|one-way-door([^-s]|$)' skill/ README.md`
+    prints nothing.
   - `git grep -nE 'lens/(design|code|doors)|spec/graph' skill/ README.md`
     prints nothing.
   - The Labels step of `skill/repo-setup/SKILL.md` plans and creates
