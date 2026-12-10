@@ -576,6 +576,7 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
   no row or no run, or the rerun still hasn't started at the check after
   that, add `hold` to the issue and post the stop comment naming it. A
   pass stays valid: the merge waits only on that check.
+- **The merge queue dropped it.** Read [merge-queue.md](merge-queue.md).
 - **Conflict.** Only when `mergeable` is `CONFLICTING`: merge `origin/BASE`
   into the branch, resolve, run the checks, push and request the review
   again. A PR that is only behind `BASE` needs nothing:
@@ -708,6 +709,11 @@ gh pr view PR --repo REPO --json additions,deletions
   **Chains** says, take it in as above, build it and read the size
   again. With no ready sibling, go on: the floor
   never waits on a blocked one.
+
+## One PR per spec
+
+An issue with `<!-- spec-pr:one -->` lands with its whole spec in one
+PR, as [one-pr-per-spec.md](one-pr-per-spec.md) says.
 
 ## Resume
 
