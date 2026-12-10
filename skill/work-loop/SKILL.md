@@ -117,7 +117,9 @@ The task's PR is the open PR whose body has `task-issue: N`. Its head is
    `claimed-by: SESSION`, a task's PR or a [no-issue fix](no-issue-fixes.md) PR,
    resume it, as [Resume](#resume) says. A claim whose `session` is yours,
    whose `pr` is `null` and whose `issue` is in `issues` is yours too: resume
-   it the same way. You hold at most [two PRs](#two-prs).
+   it the same way. You hold at most [two PRs](#two-prs). Before you pick
+   new work, start the review of each PR whose review is
+   [stalled](#stalled-reviews), yours first.
 5. **Pick and claim.** When you hold no PR, or [Two PRs](#two-prs) lets
    you open a second, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
@@ -391,7 +393,8 @@ git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
    at least every `STALE_HOURS / 2` hours while working, so the claim
    stays fresh.
 6. Apply the [small-PR floor](#sets). Write the [Run](#run) section.
-   Then mark the PR ready and turn on auto-merge with the merge command
+   Keep the PR a draft until it has the change: work that measures
+   first pushes its measurements to the draft. Then mark the PR ready and turn on auto-merge with the merge command
    from `BASE`'s rules. With no merge queue, it is:
 
 ```sh
@@ -771,6 +774,29 @@ commit's date alone, its lease commit's when nothing was pushed. No
 label records it: the state query's `stale` field computes it for each
 PR and claim. Never delete a claim branch: it stays until its holder or
 a person releases it.
+
+## Stalled reviews
+
+A PR's review is stalled when the PR is not a draft, every required
+check on its head passed at least 60 minutes ago, and its head has no
+`review` status. In the state query that is a PR with `isDraft` false
+and `review` null; read when its checks finished with:
+
+```sh
+gh pr checks PR --repo REPO --required --json name,state,completedAt
+```
+
+Every row but `review` is `SUCCESS`, and the newest `completedAt` is
+when they all passed.
+
+- **Yours.** At [Each turn](#each-turn) step 4, request the review, as
+  [Review](#review) says, and turn on auto-merge if it is off, as
+  [Work the task](#work-the-task) step 6 says.
+- **Another session's.** A PR whose `claimed-by` names another session
+  gets its review from you, in a fresh context as [Review](#review)
+  says. Don't take its claim, push to it or merge it: its holder fixes
+  what the review finds, and the claim goes stale only as
+  [Stale claims](#stale-claims) says.
 
 ## Red base
 
