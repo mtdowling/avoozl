@@ -339,17 +339,15 @@ Closes #N
 ### Other create-only refs
 
 A set or one-PR spec member's `task/<m>`, a `fix/<slug>` and a
-`task/red-SHA7` are create-only refs too, made through the API as below.
-A 422 answer means another session created that ref first: don't retry
-it and don't push to its branch. A red base fix makes its own lease
-commit first:
+`task/red-SHA7` are create-only refs too. Make each with
+`sh SCRIPTS/lease REPO FROM REF MESSAGE`: it makes a lease commit with
+`MESSAGE` on `FROM`, a branch or a full SHA, and creates branch `REF` at
+it. It prints `created`, or `taken` when another session created `REF`
+first: then don't retry it and don't push to its branch. A red base
+fix:
 
 ```sh
-base=$(gh api repos/REPO/git/ref/heads/BASE --jq .object.sha)
-tree=$(gh api repos/REPO/git/commits/$base --jq .tree.sha)
-lease=$(gh api repos/REPO/git/commits -f message="Claim red SHA7 for SESSION" \
-  -f tree=$tree -f "parents[]=$base" --jq .sha)
-gh api repos/REPO/git/refs -f ref=refs/heads/task/red-SHA7 -f sha=$lease
+sh SCRIPTS/lease REPO BASE task/red-SHA7 'Claim red SHA7 for SESSION'
 ```
 
 ## Work the task
@@ -521,7 +519,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   When that spec is under `specs/todo/`, move it to the same place under
   `specs/done/` with every box ticked, through a
   [no-issue fix](no-issue-fixes.md) on `fix/done-SPEC`. When two sessions
-  both see the spec finished, the claim's 422 keeps it to one PR.
+  both see the spec finished, the claim's `taken` keeps it to one PR.
   For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
   first. Remove your worktree. Then pick again.
 - **The review failed.** Read the review the `review` status links to:
@@ -537,23 +535,14 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
   door finding by removing the surface the issue doesn't name, or stop
   and ask for it, as [Work the task](#work-the-task) step 3 says. After
   the push, reply on each line comment's thread in one line that says
-  what changed, such as `Fixed in 0123abc: quote the path.`, then
-  resolve the thread. Read the thread IDs once:
+  what changed, such as `Fixed in 0123abc: quote the path.`, and resolve
+  the thread, both with one `post` call:
 
 ```sh
 sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
-gh api graphql -F owner=OWNER -F name=NAME -F number=PR -f query='
-query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    reviewThreads(first: 100) { nodes { id isResolved
-      comments(first: 1) { nodes { databaseId } } } } } }
-}'
-gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
-  resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }'
 ```
 
-  A thread's first comment's `databaseId` is the line comment's `id`. A
-  line comment from an earlier review that a push made outdated needs
+  A line comment from an earlier review that a push made outdated needs
   nothing beyond the next review. Count the failing reviews on this PR
   with `rounds`, as [Review](#review) says. When the count reaches
   `ROUNDS`, add `hold` to the issue, post the stop comment on the PR with
@@ -635,16 +624,16 @@ allows side-by-side work. It never forces separate PRs.
   order [Pick](#pick) gives. Then take in its [chains](#chains).
   A one-PR spec takes the whole spec
   instead, as [One PR per spec](one-pr-per-spec.md) says. Take one in by
-  creating its ref at your pick's lease commit, the PR's first commit,
-  which a later turn reads again:
+  making its ref with `lease` on your pick's lease commit, the PR's
+  first commit, which a later turn reads again:
 
 ```sh
 lease=$(gh api repos/REPO/pulls/PR/commits --jq '.[0].sha')
-gh api repos/REPO/git/refs -f ref=refs/heads/task/M -f sha=$lease
+sh SCRIPTS/lease REPO "$lease" task/M 'Claim #M for SESSION'
 ```
 
-  On a 422, leave it out, as [Other create-only refs](#other-create-only-refs)
-  says.
+  When it prints `taken`, leave the issue out, as
+  [Other create-only refs](#other-create-only-refs) says.
 - **Chains.** <a id="chains"></a>With room left under `CHUNK_MAX`,
   also take in each chain member: an issue of the same spec and group
   that would be ready but for its open blockers, when every one of
@@ -788,7 +777,7 @@ work. Before any other work:
 1. When an open PR titled `Fix BASE at SHA7` exists, wait for it.
 2. Otherwise claim the fix with a create-only ref `task/red-SHA7`, as in
    [Other create-only refs](#other-create-only-refs), and open a PR with that
-   title. A 422 means another session took it. Fix the failure,
+   title. `taken` means another session took it. Fix the failure,
    push, request the review as [Review](#review) says and turn on auto-merge.
 
 ## Squash message

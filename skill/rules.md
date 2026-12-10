@@ -83,6 +83,7 @@ each with `sh`, such as
 | `claim REPO BASE N SESSION` | claims `task/N` and opens its draft PR, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
 | `state REPO BASE LABEL [AFTER]` | prints one turn's state as JSON, from one GraphQL call |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts or edits a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
+| `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken`, as the work loop's [Other create-only refs](work-loop/SKILL.md#other-create-only-refs) says |
 | `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with the blob in its JSON, in whichever graph comment holds it |
 | `tokens SINCE` | prints the session's `## Run` token lines since `SINCE`, or `- Tokens: unknown (HARNESS)` with no count; the line is never left out, as the work loop's [Run](work-loop/SKILL.md#run) says |
 | `rounds REPO PR` | prints the count of the PR's reviews with a `review head:SHA verdict:fail` marker, then each one's head SHA and URL, oldest first |
@@ -108,7 +109,8 @@ JSON file to the REST API with `gh api --input` and prints the URL:
   the commit `HEAD`, with line comments from a JSON array file. It puts
   the tag first in each comment's `body`.
 - `review-reply` replies on the review thread of comment `ID` on PR
-  `PR`, with `TARGET` written `PR:ID`.
+  `PR`, with `TARGET` written `PR:ID`, then resolves the thread. It
+  exits 1 and posts nothing when no thread starts with comment `ID`.
 
 ```sh
 sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Name the Codex sleep command' --label task
