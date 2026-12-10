@@ -160,8 +160,11 @@ body has `task-issue: N`. Look in `prs` for your own `claimed-by` before
 you pick. A ref's `associatedPullRequests` returns nothing for `task/`
 branches, so don't read PRs that way.
 
-Shortcut: the script reads the 100 most recently updated open PRs for
-stacks; page it when the repository has more open PRs than that.
+Shortcut: the script reads the 50 most recently updated open and merged
+PRs into `BASE`, the 100 most recently updated open PRs for stacks, the
+first 100 `task/` refs and up to 50 blockers per issue, and pages only
+issues. When a repository has more than that, read the rest with `gh`,
+such as `gh pr list --base BASE --state all`.
 
 ## Find the ready issues
 
