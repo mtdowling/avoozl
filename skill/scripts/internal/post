@@ -5,7 +5,8 @@
 # issue or PR number, the comment ID for comment-edit, PR:ID for
 # review-reply, or - for a create. KIND print writes the body to stdout
 # and posts nothing. pr-review-lines takes HEAD and a JSON array of line
-# comments after FILE, and tags each comment's body. BOT_TAG in the
+# comments after FILE, and tags each comment's body. review-reply also
+# resolves the comment's thread. BOT_TAG in the
 # environment wins over AGENTS.md on the default branch.
 set -eu
 usage() {
@@ -99,8 +100,23 @@ case $kind in
       *) usage >&2; exit 2 ;;
     esac
     pr=${target%%:*} id=${target#*:}
+    # A thread's first comment's databaseId is the line comment's ID.
+    thread=$(gh api graphql --paginate -F owner="${repo%%/*}" \
+      -F name="${repo#*/}" -F number="$pr" -f query='
+      query($owner: String!, $name: String!, $number: Int!,
+          $endCursor: String) {
+        repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+          reviewThreads(first: 100, after: $endCursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes { id comments(first: 1) { nodes { databaseId } } } } } }
+      }' --jq ".data.repository.pullRequest.reviewThreads.nodes[]
+        | select(.comments.nodes[0].databaseId == $id) | .id" | head -n 1)
+    [ -n "$thread" ] || { echo "post: no thread for comment $id" >&2; exit 1; }
     { printf '{"body":'; json_string "$tmp"; echo '}'; } > "$tmp.json"
     gh api -X POST "repos/$repo/pulls/$pr/comments/$id/replies" \
-      --input "$tmp.json" --jq .html_url "$@" ;;
+      --input "$tmp.json" --jq .html_url "$@"
+    gh api graphql -f id="$thread" -f query='mutation($id: ID!) {
+      resolveReviewThread(input: {threadId: $id}) { thread { id } } }' \
+      > /dev/null ;;
   *) usage >&2; exit 2 ;;
 esac
