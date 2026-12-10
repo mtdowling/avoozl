@@ -1,0 +1,68 @@
+```mermaid
+graph TD
+  a["a First"]
+  fan_x["fan-x Branch x"]
+  chain_1["chain-1 Chain step one"]
+  chain_2["chain-2 Chain step two"]
+  z["z Last, from C:\out"]
+  a --> fan_x
+  a --> chain_1
+  chain_1 --> chain_2
+  fan_x --> z
+  chain_2 --> z
+```
+
+```json
+{
+  "spec": "nest",
+  "path": "specs/todo/nest.md",
+  "format": "list",
+  "prs": "split",
+  "blobs": {
+  },
+  "issues": [
+    {
+      "id": "a",
+      "title": "First",
+      "depends_on": [],
+      "door": "two-way"
+    },
+    {
+      "id": "fan-x",
+      "title": "Branch x",
+      "depends_on": [
+        "a"
+      ],
+      "door": "one-way",
+      "group": "fan"
+    },
+    {
+      "id": "chain-1",
+      "title": "Chain step one",
+      "depends_on": [
+        "a"
+      ],
+      "door": "two-way",
+      "group": "fan-chain"
+    },
+    {
+      "id": "chain-2",
+      "title": "Chain step \"two\"",
+      "depends_on": [
+        "chain-1"
+      ],
+      "door": "two-way",
+      "group": "fan-chain"
+    },
+    {
+      "id": "z",
+      "title": "Last, from `C:\\out`",
+      "depends_on": [
+        "fan-x",
+        "chain-2"
+      ],
+      "door": "two-way"
+    }
+  ]
+}
+```

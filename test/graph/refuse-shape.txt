@@ -1,0 +1,10 @@
+specs/todo/refuse-shape.md:7: a leaf with no acceptance line
+specs/todo/refuse-shape.md:8: `(**MANUAL**)` on a group
+specs/todo/refuse-shape.md:9: a group with a plain bullet
+specs/todo/refuse-shape.md:11: a `Depends on:` bullet
+specs/todo/refuse-shape.md:13: a checkbox item with no backtick slug
+specs/todo/refuse-shape.md:15: a duplicate slug `two`, first at line 10
+specs/todo/refuse-shape.md:17: a box other than ` `, `x` or `X`
+specs/todo/refuse-shape.md:19: `(**PARALLEL**)` on a leaf
+specs/todo/refuse-shape.md:31: slugs `a-b` and `a_b` share the Mermaid node name a_b
+specs/todo/refuse-shape.md:36: slug `spec-x` and spec x share the Mermaid node name spec_x

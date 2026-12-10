@@ -1,0 +1,11 @@
+specs/todo/refuse-specs.md:3: a `PRs: one` line in a spec with a `Writes spec:` leaf
+specs/todo/refuse-specs.md:8: `early` waits on spec child-a but not on `write-a`, which writes it
+specs/todo/refuse-specs.md:11: a `Writes spec:` path outside `specs/todo/`: specs/done/out.md
+specs/todo/refuse-specs.md:17: a `Writes spec:` path another leaf uses: specs/todo/kids/child-a.md
+specs/todo/refuse-specs.md:20: a `Writes spec:` name another leaf uses: child-a
+specs/todo/refuse-specs.md:23: a `Writes spec:` name a spec at specs/todo/refuse-shape.md uses: refuse-shape
+specs/todo/refuse-specs.md:26: a `Depends on spec:` name that is no spec: nowhere
+specs/todo/refuse-specs.md:29: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
+specs/todo/refuse-specs.md:30: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
+specs/todo/refuse-specs.md:31: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
+specs/todo/refuse-specs.md:34: a `Writes spec:` path outside `specs/todo/`: specs/todo/../done/up.md

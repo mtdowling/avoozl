@@ -48,9 +48,11 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 - **Smoke-check the internal scripts** runs each script in
   `skill/scripts/internal/` with `sh`: `--help`, no arguments, `post`'s
   tag line, `lease`'s refusal of a full ref name, read-only `state`,
-  `graph-hash` and `rounds` calls, and `ready` on the live state and on
-  the fixtures in `test/ready/`. Set `GH_TOKEN` or sign in with `gh` to
-  run it locally.
+  `graph-check` and `rounds` calls, `ready` on the live state and on the
+  fixtures in `test/ready/`, and `graph` on the spec-to-issues examples
+  and the fixtures in `test/graph/`, whose output it compares with the
+  expected files there. Set `GH_TOKEN` or sign in with `gh` to run it
+  locally.
 
 ## Testing
 

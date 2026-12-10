@@ -228,9 +228,12 @@ from the issue markers.
 
 ## Check the graph
 
-Before writing anything, check the spec. On a failure, post one comment
-on the PR that names each problem with its file and line, post no graph
-and stop. This is the one list of refusals. Refuse the spec when it has:
+Before writing anything, check the spec with
+`sh SCRIPTS/graph PATH` from the top of a checkout of the PR head. It
+parses the spec by the rules above. On a refusal it prints one
+`PATH:LINE: problem` line per problem and exits 1: post those lines as
+one comment on the PR, post no graph and stop. This is the one list of
+refusals, and `graph` refuses the spec when it has:
 
 - no `## Tasks` section, or one with no checkbox item,
 - a leaf with no acceptance line,
@@ -239,6 +242,8 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 - a duplicate slug,
 - a box other than ` `, `x` or `X`,
 - a `Depends on:` bullet, other than a `Depends on spec:` bullet,
+- a `Writes spec:` or `Depends on spec:` bullet that is not one
+  backticked path or name,
 - `(**PARALLEL**)` on a leaf,
 - `(**MANUAL**)` on a group,
 - two slugs, or a slug and a spec node, with the same Mermaid node name,
@@ -260,34 +265,28 @@ and stop. This is the one list of refusals. Refuse the spec when it has:
 
 ## Post the graph on the spec PR
 
-1. Read the spec file at the PR head and its blob SHA. In a checkout of
-   the head, use `git hash-object PATH`.
-2. Build one slim JSON object with every issue in file order, as
-   [The graph JSON](#the-graph-json) says. `depends_on` lists issue IDs.
-3. Draw the Mermaid diagram from the same parse: one node per issue,
-   named by its slug's node name, and one arrow from each
-   `depends_on` ID to the issue that waits on it. Draw each spec that a
-   `Writes spec:` or `Depends on spec:` bullet names as one node,
-   `spec_NAME[["spec NAME"]]`, with `NAME` the spec's name and the node
-   name following the leaf rule on `spec_NAME`. Draw one arrow from the
-   issue that writes it to the node, and one from the node to each issue
-   that waits on it.
-4. Write one section per spec under `specs/todo/` that the PR changes,
+1. Run `sh SCRIPTS/graph PATH` from the top of a checkout of the PR
+   head, as [Check the graph](#check-the-graph) says. It prints the
+   Mermaid diagram and the slim JSON, with the head's blob SHA, as two
+   fenced blocks. The diagram draws each issue and its `depends_on`
+   arrows, and each spec a `Writes spec:` or `Depends on spec:` bullet
+   names as one `spec_NAME` node. The JSON is as
+   [The graph JSON](#the-graph-json) says.
+2. Write one section per spec under `specs/todo/` that the PR changes,
    in path order. A section starts with the line
    ``Issue graph for `PATH`.``, then holds the diagram, the one-way door
-   list when there is one, the `Changes` list on a re-sync, and last the JSON, folded in
-   `<details><summary>Issue graph JSON</summary>` and `</details>` with
-   a blank line on each side of the fenced block, so GitHub renders it.
-   Write a node label without backticks or double quotes, since Mermaid
-   can't show them.
-5. Pack the sections into comment bodies, in path order. Each body
+   list when there is one, the `Changes` list on a re-sync, and last the
+   JSON, folded in `<details><summary>Issue graph JSON</summary>` and
+   `</details>` with a blank line on each side of the fenced block, so
+   GitHub renders it. Copy both blocks as `graph` printed them.
+3. Pack the sections into comment bodies, in path order. Each body
    starts with `<!-- spec-to-issues graph -->` and takes the next
    section while the body stays under 60,000 characters, which leaves
    room for the tag and marker under GitHub's 65,536 limit. A section
    longer than that alone gets a body of its own, and when GitHub
    refuses it, split the spec. A spec's section is never split across
    comments.
-6. Write the bodies to the PR's graph comments. List them, oldest
+4. Write the bodies to the PR's graph comments. List them, oldest
    first:
 
 ```sh
@@ -301,17 +300,22 @@ gh api --paginate "repos/REPO/issues/PR/comments?per_page=100" \
    graph-K.md`, and delete each graph comment left over with
    `gh api -X DELETE repos/REPO/issues/comments/ID`. Each spec's JSON
    then sits in exactly one graph comment.
-7. Check that each blob is the head's blob, once per spec, with
-   `sh SCRIPTS/graph-hash REPO PR PATH`. It prints `match` and exits 0,
-   or prints `mismatch` or `missing` and exits 1. The review runs it
-   too, as part of its verdict, so no separate status is posted. A push
-   makes a new head with new blobs, so after a push, run steps 1 to 7
-   again before the review runs: they edit the same comments.
+5. Check each section, once per spec, with
+   `sh SCRIPTS/graph-check REPO PR PATH HEAD` from the top of the same
+   checkout, with `HEAD` the head's full SHA. It parses the spec at
+   `HEAD` with `graph` and compares the section's diagram line for line
+   and its JSON, blob included, as `jq` prints it. It prints `match` and
+   exits 0, or prints `mismatch` with a diff, `missing` or the refusals,
+   and exits 1. The review runs it too, as part of its verdict, so no
+   separate status is posted. A push makes a new head with new blobs, so
+   after a push, run steps 1 to 5 again before the review runs: they edit
+   the same comments.
 
 A PR that changes several spec files, such as a branch merge, gets one
 section per spec, each with its own Mermaid diagram and JSON, and
-its one-way door list when it has one. The review passes only once every such spec has a section
-whose blobs match the head. One section in one comment:
+its one-way door list when it has one. The review passes only once
+`graph-check` prints `match` for every such spec at the head. One section
+in one comment:
 
 ````markdown
 <!-- spec-to-issues graph -->
@@ -402,17 +406,17 @@ and each closed issue whose task changed.
 
 Run this once the spec PR has merged into `BASE`.
 
-1. Read the merged PR's graph comments and take the spec's JSON block,
-   the one whose `path` is `PATH`, from whichever comment holds it. A PR
-   with several specs has one block per spec: run these steps once for
-   each.
-2. Fetch `BASE` and check that the spec's blob there is the blob the
-   comment records, `git -C CHECKOUT rev-parse origin/BASE:PATH`. Parse
-   that blob by the rules above, build its slim JSON and diff it against
-   the comment's JSON, field by field. On any difference, create
-   nothing: post a comment on the merged PR with the diff and stop. A
-   person decides whether to approve a new spec PR. Every later step
-   reads the spec from this parse.
+1. Read the merged PR's graph comments. Each JSON block's `path` names
+   one spec. A PR with several specs has one block per spec: run these
+   steps once for each `PATH`.
+2. Fetch `BASE` and run
+   `sh SCRIPTS/graph-check REPO PR PATH origin/BASE` from the top of
+   `CHECKOUT`. It parses the spec at `BASE` and compares the result,
+   blob included, with the comment's section. Unless it prints `match`,
+   create nothing: post a comment on the merged PR with its output and
+   stop. A person decides whether to approve a new spec PR. Every later
+   step reads the JSON that `sh SCRIPTS/graph PATH origin/BASE` prints
+   and the spec text at that blob.
 3. Find the spec's [parent issue](#parent-issue). When it exists, read
    every one of its sub-issues, open or closed, with the paged
    `sub_issues` call. An issue belongs to a task when its body has the

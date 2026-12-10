@@ -73,10 +73,10 @@ key. No skill reads them: leave them.
 ## Internal scripts
 
 `SCRIPTS` is the `scripts/internal` folder beside this file. Its POSIX
-`sh` scripts need only `gh`, or only `jq` for `tokens` and `ready`. Each
-does one step and prints the answer; the session decides what to do
-next. Run each with `sh`, such as `sh SCRIPTS/state REPO BASE LABEL`,
-so it works with no execute bit.
+`sh` scripts need only `gh`, `git`, `jq` and a POSIX `awk`. Each does
+one step and prints the answer; the session decides what to do next.
+Run each with `sh`, such as `sh SCRIPTS/state REPO BASE LABEL`, so it
+works with no execute bit.
 
 | Script | Does |
 |---|---|
@@ -84,7 +84,8 @@ so it works with no execute bit.
 | `state REPO BASE LABEL [AFTER]` | prints one turn's state as JSON, from one GraphQL call |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts or edits a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken`, as the work loop's [Other create-only refs](work-loop/SKILL.md#other-create-only-refs) says |
-| `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with the blob in its JSON, in whichever graph comment holds it |
+| `graph PATH [REF]` | parses a list form spec and prints its Mermaid diagram and slim JSON, or its refusals, as the spec-to-issues skill's [Check the graph](spec-to-issues/SKILL.md#check-the-graph) says |
+| `graph-check REPO PR PATH REF` | compares `graph`'s output at `REF` with the spec's section in the PR's graph comments, and exits 1 unless it matches |
 | `tokens SINCE` | prints the session's `## Run` token lines since `SINCE`, or `- Tokens: unknown (HARNESS)` with no count; the line is never left out, as the work loop's [Run](work-loop/SKILL.md#run) says |
 | `rounds REPO PR` | prints the count of the PR's reviews with a `review head:SHA verdict:fail` marker, then each one's head SHA and URL, oldest first |
 | `ready STATE...` | prints the ready issues in pick order from the pages `state` printed, as the work loop's [Find the ready issues](work-loop/SKILL.md#find-the-ready-issues) says |

@@ -1,0 +1,1 @@
+specs/todo/refuse-none.md:3: no `## Tasks` section with a checkbox item

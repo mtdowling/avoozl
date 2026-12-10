@@ -1,0 +1,1 @@
+specs/todo/refuse-loop-a.md:11: a spec that depends on itself: refuse-loop-a -> refuse-loop-b -> refuse-loop-a
