@@ -66,26 +66,35 @@ review.
 ## Lenses
 
 Each section that applies is a lens. The session that runs this skill is
-the coordinator. It runs step 1, then starts one fresh-context subagent
-per lens, all at once, and waits for them all. Each lens gets only this
-skill, the brief's opening and its own section (the addendum lens gets
-the addendum), the diff, the task issues, the spec, the worktree path,
-the review's round, counted as step 3 says, and the caller's `remaining
-automatic repair rounds`. Each runs steps 2 and 3 for its lens alone,
-posts nothing, and returns its acceptance or rule lines, its doors
-lines, its findings with evidence, its **Minor** notes, and for the
-addendum lens the `Addendum:` line. The coordinator then runs steps 4 to
+the coordinator, a fresh context that saw none of the work. It runs
+step 1, then decides how to run the lenses:
+
+- **Split** a big diff, or one that spans many files or sections: start
+  one fresh-context subagent per lens, all at once, and wait for them
+  all. The lenses run side by side, which saves wall time, and each lens
+  reads only what its section needs.
+- **Run every lens in the coordinator**, one after another, for a small
+  diff. One reviewer reads the diff once and spends fewer tokens, and a
+  small diff gains nothing from a split.
+
+A split lens gets only this skill, the brief's opening and its own
+section (the addendum lens gets the addendum), the diff, the task
+issues, the spec, the worktree path, the review's round, counted as
+step 3 says, and the caller's `remaining automatic repair rounds`. Each
+lens, split or not, runs steps 2 and 3 for its lens alone, posts nothing,
+and returns its acceptance or rule lines, its doors lines, its findings
+with evidence, its **Minor** notes, and for the addendum lens the
+`Addendum:` line. In the coordinator, write each lens's independent pass
+down before the next lens starts. The coordinator then runs steps 4 to
 8: it merges the lenses' results into one body, keeps one finding for
 each root cause, and posts one review and one status.
 
-Start each lens as the work loop's [Review](../work-loop/SKILL.md#review)
-section starts a review. When this session can't start a subagent, such
-as a subagent itself, start each lens as a separate session in the
-background, such as `claude -p`, and read what each prints. A harness
-with neither runs the lenses in this session one after another, each
-lens's independent pass written down before the next lens starts. A PR
-with fewer than `SMALL_PR_LINES` changed lines, `additions + deletions`,
-may run every lens in the coordinator, one after another.
+Start each split lens as the work loop's
+[Review](../work-loop/SKILL.md#review) section starts a review. When
+this session can't start a subagent, such as a subagent itself, start
+each lens as a separate session in the background, such as `claude -p`,
+and read what each prints. A harness with neither runs every lens in
+the coordinator.
 
 ## Steps
 
@@ -97,11 +106,11 @@ git fetch origin HEAD_BRANCH BASE
 git worktree add --detach /tmp/review-PR HEAD
 ```
 
-   Read `LENS_CHECKS` and `SMALL_PR_LINES` from the
-   [settings](../rules.md#settings) on `BASE`.
+   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on
+   `BASE`.
 
 ```sh
-git show origin/BASE:AGENTS.md | grep -E '^- `(LENS_CHECKS|SMALL_PR_LINES)`:'
+git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
 ```
 
    - `run`: the coordinator runs the checks AGENTS.md names in the

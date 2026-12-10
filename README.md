@@ -37,8 +37,8 @@ gh issue list --repo mtdowling/avoozl --label task
    [intro](skill/work-loop/SKILL.md#work-task-issues-in-a-loop) says.
 3. **One review in a fresh context.** The
    [lens-review](skill/lens-review/SKILL.md) skill runs one review per
-   push as a subagent that never saw the work, with each
-   [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
+   push as a subagent that never saw the work. On a big diff it runs
+   each [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
    once. It checks a spec and its issue graph, tries to break code, and
    holds back public surface no spec named, by the
    [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
