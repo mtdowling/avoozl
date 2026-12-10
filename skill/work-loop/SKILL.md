@@ -172,7 +172,16 @@ such as `gh pr list --base BASE --state all`.
 
 ## Find the ready issues
 
-An issue is ready when all of these hold:
+Save each page that `state` prints to its own file, and pass them all to
+`ready`. It lists the ready issues in [pick](#pick) order:
+
+```sh
+sh SCRIPTS/state REPO BASE LABEL > /tmp/state-SESSION-1.json
+sh SCRIPTS/ready /tmp/state-SESSION-1.json
+```
+
+It prints one line per ready issue, `N UNBLOCKS`, with ` takeover` added
+when its claim is stale. An issue is ready when all of these hold:
 
 - It is open and has `LABEL`.
 - It has no `hold` label, and its spec's parent issue, its `parent`,
@@ -190,22 +199,18 @@ blocker's open PR, as [stacks.md](stacks.md) says. An issue whose open
 blockers are all members of your set may join it, as [Sets](#sets)
 says.
 
-Read the blockers from `blockedBy`, which the state query already
-returns. Issue search's `-is:blocked` filter works only in advanced search
-(GraphQL type `ISSUE_ADVANCED`, or REST `advanced_search=true`). Ordinary
-search ignores it and returns blocked issues too.
-
 ## Pick
 
 A stale [no-issue fix](no-issue-fixes.md) PR, an open PR on a `fix/`
 branch whose body has a `claimed-by` marker, comes before every issue:
 take over the one with the oldest freshness time.
 
-Pick the ready issue that unblocks the most others. For each one, count
-the open issues that wait on it, directly or through other issues. Sort
-by that count, highest first, then by issue number, and take the first.
-The spec-to-issues skill creates a spec's issues in its file order, so
-the number keeps that order.
+Pick the ready issue that unblocks the most others: the first line
+`ready` prints. `UNBLOCKS` counts the open issues that wait on it,
+directly or through other issues. The lines are sorted by that count,
+highest first, then by issue number. The spec-to-issues skill creates a
+spec's issues in its file order, so the number keeps that order. A
+seed's spec filter, stacking and sets still apply on top of the list.
 
 ### Check the spec
 
