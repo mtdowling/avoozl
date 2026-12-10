@@ -207,9 +207,9 @@ session builds several issues in one PR.
 Each task keeps its own issue. The PR body has a `task-issue` marker for
 every one, and a `Closes #N` line for each one except a writing task.
 The work-loop skill's
-[Sets](skill/work-loop/SKILL.md#sets) and
-[One PR per spec](skill/work-loop/SKILL.md#one-pr-per-spec) sections have
-the full rules.
+[Sets](skill/work-loop/SKILL.md#sets) section and
+[One PR per spec](skill/work-loop/one-pr-per-spec.md) file have the full
+rules.
 
 ## No-issue fixes
 
