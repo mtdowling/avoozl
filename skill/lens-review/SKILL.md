@@ -305,7 +305,10 @@ sh SCRIPTS/post REPO pr-review-lines PR /tmp/review-PR.md HEAD \
    first, and review the new head instead when it moved. A one-way door failure
    is a finding like any other: the review adds no label. The status is
    the only thing a pass writes, and the review and the status are the
-   only things a fail writes.
+   only things a fail writes. Either may also post a `Harness:` issue or
+   comment, as rules.md's
+   [Sort a follow-up first](../rules.md#sort-a-follow-up-first) case 4
+   says.
 
 ```sh
 gh api repos/REPO/statuses/HEAD -f state=success -f context=review \
@@ -321,7 +324,8 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
    the first and count the rest, such as `never started: lint +2`.
 7. Delete the review body and comments files, when there are any, then
    remove the worktree with `git worktree remove /tmp/review-PR`.
-8. Return the verdict to the caller, and the review URL on a fail.
+8. Return the verdict to the caller, the review URL on a fail, and any
+   `- Harness problems:` line from case 4.
 
 ## Run on a local spec file
 

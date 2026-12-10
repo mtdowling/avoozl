@@ -901,7 +901,8 @@ markers. It records what the work on the PR cost:
 - `Harness problems`, only when there is one, links the issue or holds
   the note that rules.md's
   [Sort a follow-up first](../rules.md#sort-a-follow-up-first) case 4
-  names.
+  names, yours or one a review returned. Copy a review's line in when
+  you read its verdict.
 - `Tokens` is what your session spent on this PR since the lease commit,
   and `Subagent tokens` what its subagents, such as each review, spent.
   Print both lines with the `tokens` script, passing the lease commit's
