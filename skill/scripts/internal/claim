@@ -36,17 +36,12 @@ open_pr() {
     --head "task/$n" --draft --title "$title"
 }
 
-sha=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha)
-tree=$(gh api "repos/$repo/git/commits/$sha" --jq .tree.sha)
-lease=$(gh api "repos/$repo/git/commits" -f message="Claim #$n for $session" \
-  -f tree="$tree" -f "parents[]=$sha" --jq .sha)
-if out=$(gh api "repos/$repo/git/refs" -f ref="refs/heads/task/$n" \
-  -f sha="$lease" --jq .ref 2>&1); then
+got=$(sh "$dir/lease" "$repo" "$base" "task/$n" "Claim #$n for $session")
+if [ "$got" = created ]; then
   url=$(open_pr)
   echo "claimed $url"
   exit 0
 fi
-case $out in *'HTTP 422'*) ;; *) echo "$out" >&2; exit 1 ;; esac
 
 # task/N exists. Its PR, if any, holds the claim.
 prs=$(gh pr list --repo "$repo" --state open --limit 200 \

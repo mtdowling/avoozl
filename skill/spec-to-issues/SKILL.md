@@ -300,8 +300,7 @@ gh api --paginate "repos/REPO/issues/PR/comments?per_page=100" \
    each body left over with `sh SCRIPTS/post REPO pr-comment PR
    graph-K.md`, and delete each graph comment left over with
    `gh api -X DELETE repos/REPO/issues/comments/ID`. Each spec's JSON
-   then sits in exactly one graph comment. The
-   [tag](../rules.md#tag-every-post) goes first, as `post` writes it.
+   then sits in exactly one graph comment.
 7. Check that each blob is the head's blob, once per spec, with
    `sh SCRIPTS/graph-hash REPO PR PATH`. It prints `match` and exits 0,
    or prints `mismatch` or `missing` and exits 1. The review runs it
@@ -438,8 +437,7 @@ gh api repos/REPO/issues/102 --jq .id
 
    The first command prints the issue's URL, which ends in its number.
    The second reads its REST `id` for step 5. Post as
-   [rules.md](../rules.md#post-with-gh-subcommands) says, with the
-   [tag](../rules.md#tag-every-post) first.
+   [rules.md](../rules.md#post-with-gh-subcommands) says.
 
    Write the body from the parse of step 2, the spec at the blob
    reviewers approved. Give each issue the labels its leaf names:
@@ -506,8 +504,7 @@ gh api -X POST repos/REPO/issues/102/dependencies/blocked_by -F issue_id=3812345
    labels of step 4 and those blockers, its
    `depends_on` issues plus its spec links. Check each open issue that
    waits on `SPEC` for its spec links too. Comment on the merged PR with
-   the issue numbers in creation order, with `<!-- minimal-agent -->` in
-   the comment.
+   the issue numbers in creation order.
 
 Wait about a second between writes. GitHub limits how fast one login may
 create content.
@@ -544,14 +541,12 @@ for a spec with no issues. Then:
 - A ticked leaf is landed work, not a removed task. When its issue is
   still open, close it as completed instead:
   `sh SCRIPTS/post REPO issue-close N ticked.md --reason completed`, whose
-  file says `Ticked as landed in the spec in #PR.`,
-  with `<!-- minimal-agent -->` in the comment. Leave it open only
+  file says `Ticked as landed in the spec in #PR.` Leave it open only
   while an open PR's body names it with a `task-issue` marker: that PR
   closes it.
 - Close the open issue of each removed task as not planned:
   `sh SCRIPTS/post REPO issue-close N removed.md --reason "not planned"`,
   whose file says `Removed from the spec in #PR.`
-  Put `<!-- minimal-agent -->` in the comment.
 - Never reopen a closed issue, and never edit one. When a closed task's
   text changed, the graph section's `Changes` list names it, so reviewers
   can add a new task for the new work.

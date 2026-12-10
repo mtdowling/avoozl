@@ -129,12 +129,16 @@ jobs:
           # graph-hash call GitHub, and only to read.
           set -eu
           s=skill/scripts/internal
-          for f in claim state post graph-hash tokens ready; do
+          for f in claim state post graph-hash tokens lease ready; do
             sh "$s/$f" --help > /dev/null
             if sh "$s/$f" > /dev/null 2>&1; then
               echo "$f: ran with no arguments"; exit 1
             fi
           done
+          # lease takes a branch name and checks it before any call.
+          if sh "$s/lease" x/y main refs/heads/x 'Claim x' 2> /dev/null; then
+            echo 'lease: took a full ref name'; exit 1
+          fi
           body=$(mktemp)
           printf 'Hello.\n' > "$body"
           out=$(BOT_TAG='(from bot)' sh "$s/post" x/y print - "$body")

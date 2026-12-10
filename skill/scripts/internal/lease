@@ -1,0 +1,34 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# lease REPO FROM REF MESSAGE: make a lease commit with MESSAGE on FROM, a
+# branch name or a full commit SHA, with FROM's tree, then create branch
+# REF at it, create-only. Prints "created" or "taken": another session
+# created REF first, so don't retry it or push to it. Any other error exits
+# 1. Never moves or deletes a ref.
+set -eu
+usage() { echo 'usage: lease REPO FROM REF MESSAGE'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 4 ] || { usage >&2; exit 2; }
+repo=$1 from=$2 ref=$3 message=$4
+case $from in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
+case $ref in '' | -* | refs/* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
+[ -n "$message" ] || { usage >&2; exit 2; }
+sha=
+if [ ${#from} -eq 40 ]; then
+  case $from in *[!0-9a-f]*) ;; *) sha=$from ;; esac
+fi
+[ -n "$sha" ] ||
+  sha=$(gh api "repos/$repo/git/ref/heads/$from" --jq .object.sha)
+tree=$(gh api "repos/$repo/git/commits/$sha" --jq .tree.sha)
+lease=$(gh api "repos/$repo/git/commits" -f message="$message" \
+  -f tree="$tree" -f "parents[]=$sha" --jq .sha)
+if out=$(gh api "repos/$repo/git/refs" -f ref="refs/heads/$ref" \
+  -f sha="$lease" --jq .ref 2>&1); then
+  echo created
+  exit 0
+fi
+# GitHub answers 422 for other faults too, such as a missing object, so
+# only this message means another session holds REF.
+case $out in *'Reference already exists'*) echo taken ;; *)
+  echo "$out" >&2; exit 1 ;;
+esac

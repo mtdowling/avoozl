@@ -42,8 +42,7 @@ the caller by replacing `TAG` in its `uses:` line with the value of
 workflow keeps working until the setup PR swaps it for the caller.
 
 Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
-workflow and repository setting write is a one-way door. Every comment
-this skill posts starts with the [tag](../rules.md#tag-every-post).
+workflow and repository setting write is a one-way door.
 
 ## Rare paths
 
@@ -262,6 +261,6 @@ from a session's seed wins over this file.
 ## Report
 
 Post the plan, and after an apply each write it made, as one comment on
-the issue or PR that asked for setup, with `<!-- minimal-agent -->` in
-it. A second run on a repository this skill set up
-plans nothing.
+the issue or PR that asked for setup, as
+[rules.md](../rules.md#post-with-gh-subcommands) says. A second run on a
+repository this skill set up plans nothing.
