@@ -8,8 +8,8 @@ this PR. Each section is one [lens](SKILL.md#lenses). One review and one
 verdict cover every section.
 
 Style, naming, wording and taste are never a finding, and neither is a
-design choice you would make differently: say it under **Minor**, which
-holds at most five notes.
+design choice you would make differently: say it under **Minor** when
+it's worth the author's time.
 Earlier reviews limit the findings as the skill's step 3 says: from
 review 3 on, an unmet acceptance line or rule fails only when an earlier
 review named it or it is in text or code changed since the newest

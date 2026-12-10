@@ -256,9 +256,9 @@ Final automatic review: a fail sends this task to a person.
    that states the finding and its evidence. Any other finding, such as
    a regression in an untouched file, a missing file or a gap across a
    spec, keeps its evidence in the body. One body and one verdict cover
-   both passes of step 3. Put at most five smaller notes under
-   **Minor**, the most useful first, and drop the rest. End with the two
-   markers on their own lines:
+   both passes of step 3. Under **Minor**, list every unmet line or rule
+   step 3 put there, then only the other notes worth the author's time,
+   the most useful first. End with the two markers on their own lines:
 
 ```markdown
 <!-- minimal-agent -->
