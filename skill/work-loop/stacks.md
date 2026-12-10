@@ -41,12 +41,11 @@ lower PR's branch, and never force push your own.
    branch: no ruleset guards that branch, so the merge would land without
    the ruleset's checks. Don't turn on auto-merge yet either.
 3. **The lower PR gets a push.** Merge the lower branch into this branch,
-   with no rebase and no force push, run the checks, push
-   and run this PR's review again.
+   run the checks, push and run this PR's review again.
 4. **The lower PR merges.** GitHub retargets this PR to `BASE` when it
    deletes the lower branch. Check that the base is `BASE`, or set it
    with `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE`
-   into this branch, with no rebase and no force push. Resolve each
+   into this branch. Resolve each
    conflict by who edited the lines: where this PR edited them, keep
    this PR's change on top of `BASE`'s text, and where it didn't, take
    `BASE`'s text, which holds the lower PR's last push. Then check that
