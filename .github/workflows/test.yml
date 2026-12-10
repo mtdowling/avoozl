@@ -152,7 +152,7 @@ jobs:
           [ "$(printf '%s\n' "$out" | head -n 1)" = 'mismatch specs/todo/skills/bot-tag.md' ]
           # A stand-in gh serves test/graph/comment.md, whose section
           # matches the cache fixture with its JSON spaced differently.
-          out=$(PATH="$PWD/test/graph/bin:$PATH" sh "$s/graph-check" x/y 1 \
+          out=$(PATH="$PWD/test/graph/stub:$PATH" sh "$s/graph-check" x/y 1 \
             test/graph/specs/todo/examples/cache.md HEAD)
           [ "$out" = 'match test/graph/specs/todo/examples/cache.md' ]
           # graph on the worked examples, whose task lists test/graph
