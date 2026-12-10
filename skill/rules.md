@@ -86,6 +86,7 @@ so it works with no execute bit.
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken`, as the work loop's [Other create-only refs](work-loop/SKILL.md#other-create-only-refs) says |
 | `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with the blob in its JSON, in whichever graph comment holds it |
 | `tokens SINCE` | prints the session's `## Run` token lines since `SINCE`, or `- Tokens: unknown (HARNESS)` with no count; the line is never left out, as the work loop's [Run](work-loop/SKILL.md#run) says |
+| `rounds REPO PR` | prints the count of the PR's reviews with a `review head:SHA verdict:fail` marker, then each one's head SHA and URL, oldest first |
 | `ready STATE...` | prints the ready issues in pick order from the pages `state` printed, as the work loop's [Find the ready issues](work-loop/SKILL.md#find-the-ready-issues) says |
 
 Only the skills call them. Nothing outside `skill/` may call them, and

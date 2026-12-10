@@ -458,11 +458,11 @@ Pass the review `remaining automatic repair rounds: N` too. `N` is
 `ROUNDS` minus the failing reviews already on this PR, minus one, and
 never below 0: the fix rounds left if this review fails, counted as
 [Drive a PR](#drive-a-pr) counts them. At 0, a fail sends the task to a
-person. Count the failing reviews from their verdict markers:
+person. The first line `rounds` prints is the count of failing reviews,
+read from their verdict markers:
 
 ```sh
-gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
-  jq -rs 'add | map(select(.body | test("<!-- review head:[0-9a-f]{40} verdict:fail -->"))) | length'
+sh SCRIPTS/rounds REPO PR | head -n 1
 ```
 
 Before you start the review, record the request on the head with a
@@ -548,10 +548,10 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
 ```
 
   A line comment from an earlier review that a push made outdated needs
-  nothing beyond the next review. Count the failing reviews
-  with their marker on this PR. When the count reaches `ROUNDS`, add
-  `hold` to the issue, post the stop comment on the PR with the open
-  findings and stop working the issue. Keep the claim.
+  nothing beyond the next review. Count the failing reviews on this PR
+  with `rounds`, as [Review](#review) says. When the count reaches
+  `ROUNDS`, add `hold` to the issue, post the stop comment on the PR with
+  the open findings and stop working the issue. Keep the claim.
 - **No checks yet.** CI runs can show a few minutes after a push. A head
   with no check runs is waiting, not failed: push nothing and look again
   at your next check.
