@@ -522,8 +522,8 @@ for a spec with no issues. Then:
 
 - Create an issue for each new task, in dependency order, as above,
   with `--parent` naming the spec's parent issue.
-- An issue made before this rule may have a `Door: two-way` line.
-  Leave it: it is not a change.
+- A `Door: two-way` line in an existing issue's body is not a change:
+  leave it.
 - For each open issue whose title, acceptance, door, labels, `Writes spec:` or
   `Depends on spec:` bullets changed, write its new body
   from the parse as in step 4 and edit it in one call:
