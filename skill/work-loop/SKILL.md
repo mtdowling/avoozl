@@ -86,6 +86,10 @@ trigger holds:
   starts with `fix/`, or the session finds a small bug.
 - [child-specs.md](child-specs.md): an issue has a
   `<!-- writes-spec: PATH -->` marker.
+- [one-pr-per-spec.md](one-pr-per-spec.md): an issue has a
+  `<!-- spec-pr:one -->` marker.
+- [merge-queue.md](merge-queue.md): `BASE` has a `merge_queue` rule
+  and the queue dropped your PR.
 
 ## Markers
 
@@ -118,8 +122,8 @@ The task's PR is the open PR whose body has `task-issue: N`. Its head is
    you open a second, take over a stale fix PR first, as
    [No-issue fixes](no-issue-fixes.md) says. With none, find the ready issues,
    pick one, check its spec and claim it, as below. Take in its siblings, as
-   [Sets](#sets) says, or its whole spec, as [One PR per spec](#one-pr-per-spec)
-   says. Then work it.
+   [Sets](#sets) says, or its whole spec, as
+   [One PR per spec](one-pr-per-spec.md) says. Then work it.
 6. **Wait.** When there is nothing to do, sleep, as [Sleep](#sleep) says.
 
 Stop when the state query returns no open issue with `LABEL`. Also stop
@@ -179,7 +183,7 @@ An issue is ready when all of these hold:
   [Stale claims](#stale-claims) says. A stale claim is a takeover.
 
 For an issue with `<!-- spec-pr:one -->`, only blockers outside its spec
-count, as [One PR per spec](#one-pr-per-spec) says.
+count, as [One PR per spec](one-pr-per-spec.md) says.
 
 An issue with exactly one open blocker may start stacked on that
 blocker's open PR, as [stacks.md](stacks.md) says. An issue whose open
@@ -254,7 +258,7 @@ Then act on what you found:
   session claims a task of that spec until a person removes `hold`.
 
 Check every issue you would take into a [set](#sets) or a
-[one-PR spec](#one-pr-per-spec) the same way, before you take it in. A
+[one-PR spec](one-pr-per-spec.md) the same way, before you take it in. A
 member whose check fails stays out of the set. A fix or a `hold` stops
 the whole claim.
 
@@ -477,8 +481,7 @@ Never review your own work. Don't add review checks to your own prompt
 as a self-check: the author would grade its own work.
 
 Post every comment, review and PR body as
-[rules.md](../rules.md#post-with-gh-subcommands) says, with the
-[tag](../rules.md#tag-every-post) first.
+[rules.md](../rules.md#post-with-gh-subcommands) says.
 
 The review posts the required `review` status on the head it reviewed.
 On a fail it also posts a COMMENT review, a summary body plus a line
@@ -573,29 +576,7 @@ gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
   no row or no run, or the rerun still hasn't started at the check after
   that, add `hold` to the issue and post the stop comment naming it. A
   pass stays valid: the merge waits only on that check.
-- **The merge queue dropped it.** You turned on auto-merge, and now
-  your PR is open with no `autoMergeRequest` and no
-  `mergeQueueEntry`. Find the newest `merge_group` run for it that
-  didn't succeed, then read its errors with one call:
-
-```sh
-gh run list --repo REPO --event merge_group --limit 100 \
-  --json databaseId,headBranch,conclusion \
-  --jq '[.[] | select((.headBranch | startswith("gh-readonly-queue/BASE/pr-PR-")) and .conclusion != "success")][0].databaseId'
-gh run view RUN_ID --repo REPO --log-failed | grep -F '##[error]'
-```
-
-  The drop is infrastructure when a failed job's errors are
-  `The runner has received a shutdown signal`,
-  `The operation was canceled.` or a lost runner, and no job failed on
-  its own build or test error. A job that only gathers the others'
-  results fails with them and doesn't count. Re-queue once per head:
-  when none of your marked comments on the PR names this head as
-  re-queued, run the merge command again at once and post a marked
-  comment, `Re-queued HEAD after an infrastructure drop: RUN_URL`. A
-  second drop at the same head, or any other failure, is a failed
-  check: fix it as above, or the claim goes stale after `STALE_HOURS`.
-  A person's PR with no `claimed-by` marker is never yours to re-queue.
+- **The merge queue dropped it.** Read [merge-queue.md](merge-queue.md).
 - **Conflict.** Only when `mergeable` is `CONFLICTING`: merge `origin/BASE`
   into the branch, resolve, run the checks, push and request the review
   again. A PR that is only behind `BASE` needs nothing:
@@ -653,7 +634,7 @@ allows side-by-side work. It never forces separate PRs.
   same, while the set holds at most `CHUNK_MAX` issues. Take them in the
   order [Pick](#pick) gives. Then take in its [chains](#chains).
   A one-PR spec takes the whole spec
-  instead, as [One PR per spec](#one-pr-per-spec) says. Take one in by
+  instead, as [One PR per spec](one-pr-per-spec.md) says. Take one in by
   creating its ref at your pick's lease commit, the PR's first commit,
   which a later turn reads again:
 
@@ -731,43 +712,8 @@ gh pr view PR --repo REPO --json additions,deletions
 
 ## One PR per spec
 
-An issue whose body has `<!-- spec-pr:one -->` belongs to a one-PR spec:
-the whole spec lands in one PR, with one CI run and one review round. Each
-task keeps its own issue.
-
-- **Claim the spec.** After you claim your pick, claim every other open issue
-  whose `spec:PATH` marker names the same spec, blocked or not, by creating its
-  `task/M` ref at your pick's lease commit, as a set takes a member in. A 422 on
-  any of them, as [Other create-only refs](#other-create-only-refs) says, means
-  another session holds part of the spec. Then release the claim: delete every
-  ref you made, your pick's included, close your draft PR with a marked comment,
-  and pick again. The draft PR opens first, with your pick's body alone, since
-  the members' refs point at its first commit. Add the members to the body once
-  every ref exists.
-
-```sh
-gh api -X DELETE repos/REPO/git/refs/heads/task/M
-printf 'Released: another session holds part of the spec.\n' > released.md
-sh SCRIPTS/post REPO pr-close PR released.md
-```
-- **Blockers.** A blocker inside the spec doesn't hold the claim, since
-  the PR builds the tasks in dependency order. A blocker outside it does:
-  claim the spec only when every such blocker of every member is closed.
-- **Body.** The body has a `Closes #M` line, a plan entry and a
-  `<!-- task-issue: M -->` marker for every issue of the spec, in
-  dependency order, as a set's body does.
-- **Draft work.** While the PR is a draft, build the tasks in dependency
-  order. Commit each task, run only the focused test command AGENTS.md
-  names, or the full checks when it names none, push it as a checkpoint
-  and tick its plan entry. The plan tick is the heartbeat: it moves the
-  PR's `updatedAt`, so the claim stays fresh with no CI run. Don't
-  request the review on a checkpoint. The small-PR floor doesn't apply,
-  since the PR already holds the whole spec.
-- **Land.** Once every task is done, move the spec from `specs/todo/` to
-  the same place under `specs/done/` and tick every box, since this PR
-  closes every issue it has. Then run the full checks,
-  mark the PR ready, request the review once on that head and turn on
-  auto-merge, as [Work the task](#work-the-task) steps 6 and 7 say.
+An issue with `<!-- spec-pr:one -->` lands with its whole spec in one
+PR, as [one-pr-per-spec.md](one-pr-per-spec.md) says.
 
 ## Resume
 
@@ -898,6 +844,11 @@ markers. It records what the work on the PR cost:
   commit, to now, or to the merge once the PR has merged.
 - `Review rounds` is the number of reviews requested on the PR. Add
   one for each request since your last write.
+- `Harness problems`, only when there is one, links the issue or holds
+  the note that rules.md's
+  [Sort a follow-up first](../rules.md#sort-a-follow-up-first) case 4
+  names, yours or one a review returned. Copy a review's line in when
+  you read its verdict.
 - `Tokens` is what your session spent on this PR since the lease commit,
   and `Subagent tokens` what its subagents, such as each review, spent.
   Print both lines with the `tokens` script, passing the lease commit's

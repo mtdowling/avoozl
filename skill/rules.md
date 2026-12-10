@@ -25,7 +25,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 | `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop |
 | `CHUNK_MAX` | `8` | The most issues a set holds. `SPEC_PR: auto` also lands a spec of at most this many issues as one PR. | work-loop, spec-to-issues, issue-writer |
 | `LENS_CHECKS` | `run` | `run`: the review runs the checks AGENTS.md names. `ci`: it starts without waiting for CI, reads the head's required checks last and posts no verdict while one is pending, except one that hasn't started 30 minutes in. | lens-review, work-loop |
-| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling or chain member before it is marked ready. A review of a PR under this many may run every lens in one session. | work-loop, lens-review, issue-writer |
+| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling or chain member before it is marked ready. | work-loop, issue-writer |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
 | `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
 
@@ -291,6 +291,36 @@ PR. Sort it before you write anything:
    [two PRs](work-loop/SKILL.md#two-prs). When that fix can't wait for
    one, file it as an issue with the [issue-writer](issue-writer/SKILL.md)
    skill. When it doesn't meet the bar, file it the same way.
+4. **A script or skill step doesn't work as the skill says**, such as a
+   wrong limit, a step that fails or gives wrong output, or a missing
+   path, even when you could work around it. Don't work around it
+   quietly. Search mtdowling/avoozl's open issues for the same problem
+   and comment there when one exists. Else file one issue in
+   mtdowling/avoozl as the [issue-writer](issue-writer/SKILL.md)
+   skill's steps 3, 5, 6 and 8 say, never a fix PR or a spec. Give it
+   no label at all, not even issue-writer's `LABEL`, so no session
+   picks it up, and a title that starts `Harness:`. Name the skill file
+   and line, what it says, what happened, and the Avoozl version, the
+   tag or commit the skills came from. Add a `- Harness problems:` line
+   with the issue link to the PR's [`## Run`](work-loop/SKILL.md#run)
+   section. A review session edits no PR body, so it returns that line
+   to its caller with its verdict. Then carry on with the task.
+
+```sh
+gh issue list --repo mtdowling/avoozl --state open --search "Harness: in:title"
+```
+
+   mtdowling/avoozl is public. The issue or comment names only Avoozl's
+   own files, lines, versions and a generic description of what went
+   wrong. It never names a repository, org, path, branch, PR or issue
+   number, code, log line, command output, host name, user name,
+   internal tool, team or project name from the repository you work in.
+   When that repository is private, say nothing that shows it exists.
+   Before you post, reread the title and body against this list. When
+   the problem can't be described without such details, post nothing in
+   mtdowling/avoozl. Put the note only in the `- Harness problems:`
+   line, as `- Harness problems: <note>`, and post nothing more about
+   it.
 
 ## No-issue fixes
 
