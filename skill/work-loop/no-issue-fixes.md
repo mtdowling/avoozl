@@ -11,16 +11,12 @@ with no extra call. A fix PR whose body has no `claimed-by` marker is a
 person's: no session resumes it or takes it over.
 
 - **Claim.** The claim is the branch `fix/<slug>`, with `slug` a short
-  kebab-case name, created through the API on a lease commit, with a
-  422 handled as [Other create-only refs](SKILL.md#other-create-only-refs)
-  says. Then open a draft PR at once:
+  kebab-case name, created with `lease`, as
+  [Other create-only refs](SKILL.md#other-create-only-refs) says. When it
+  prints `created`, open a draft PR at once:
 
 ```sh
-base=$(gh api repos/REPO/git/ref/heads/BASE --jq .object.sha)
-tree=$(gh api repos/REPO/git/commits/$base --jq .tree.sha)
-lease=$(gh api repos/REPO/git/commits -f message="Claim fix/SLUG for SESSION" \
-  -f tree=$tree -f "parents[]=$base" --jq .sha)
-gh api repos/REPO/git/refs -f ref=refs/heads/fix/SLUG -f sha=$lease
+sh SCRIPTS/lease REPO BASE fix/SLUG 'Claim fix/SLUG for SESSION'
 sh SCRIPTS/post REPO pr-create - pr.md --base BASE --head fix/SLUG --draft \
   --title 'Name the Codex sleep command'
 ```
