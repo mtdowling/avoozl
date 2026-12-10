@@ -428,12 +428,21 @@ with a fresh context:
   a fork copies the session's history, and `run_in_background: true`.
 - **Codex:** `spawn_agent` with `fork_turns` set to `none`, since a
   forked subagent would see the author's work.
+- **Kiro Crew:** `spawn_run` with `include_memory` and `include_lessons`
+  set to `false`, which returns at once and runs the review in the
+  background. Read its
+  verdict from the completion event or with `spawn_status`. Never start a
+  review with `spawn_sub_agents`, which blocks until every subagent in
+  the batch ends, and never batch one PR's review with another PR's work.
 - **A separate session:** when the harness has no subagents or refuses
   them, run the review as its own non-interactive session with only that
   context: `claude -p`, `codex exec` or `kiro-cli chat --no-interactive`.
   Give that session the permission to run `gh` and `git` with no
   prompt, through the harness's own flag, so it can post its review and
   status.
+
+Act on each review as it lands. Never wait for one PR's review before
+you fix or merge another PR.
 
 Pass the review `remaining automatic repair rounds: N` too. `N` is
 `ROUNDS` minus the failing reviews already on this PR, minus one, and
