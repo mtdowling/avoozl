@@ -85,6 +85,7 @@ each with `sh`, such as
 | `post REPO KIND TARGET FILE [FLAG...]` | posts or edits a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
 | `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with the blob in its JSON, in whichever graph comment holds it |
 | `tokens SINCE` | prints the session's `## Run` token lines since `SINCE`, or `- Tokens: unknown (HARNESS)` with no count; the line is never left out, as the work loop's [Run](work-loop/SKILL.md#run) says |
+| `rounds REPO PR` | prints the count of the PR's reviews with a `review head:SHA verdict:fail` marker, then each one's head SHA and URL, oldest first |
 
 Only the skills call them. Nothing outside `skill/` may call them, and
 their names, flags and output may change whenever the skill text that
