@@ -1,0 +1,17 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# rounds REPO PR: count PR's failed review rounds, the reviews whose body
+# has a <!-- review head:SHA verdict:fail --> marker. Prints the count on
+# the first line, then one line per such review, oldest first: its head
+# SHA and its URL.
+set -eu
+usage() { echo 'usage: rounds REPO PR'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 2 ] || { usage >&2; exit 2; }
+repo=$1 pr=$2
+case $pr in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
+re='<!-- review head:(?<h>[0-9a-f]{40}) verdict:fail -->'
+list=$(gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" \
+  --jq ".[] | (.body | capture(\"$re\").h) + \" \" + .html_url")
+printf '%s' "$list" | awk 'END { print NR }'
+if [ -n "$list" ]; then printf '%s\n' "$list"; fi

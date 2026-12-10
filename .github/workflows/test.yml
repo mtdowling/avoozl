@@ -125,11 +125,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Runs each script with sh, Git Bash's on Windows. Only state and
-          # graph-hash call GitHub, and only to read.
+          # Runs each script with sh, Git Bash's on Windows. Only state,
+          # graph-hash and rounds call GitHub, and only to read.
           set -eu
           s=skill/scripts/internal
-          for f in claim state post graph-hash tokens; do
+          for f in claim state post graph-hash tokens rounds; do
             sh "$s/$f" --help > /dev/null
             if sh "$s/$f" > /dev/null 2>&1; then
               echo "$f: ran with no arguments"; exit 1
@@ -143,6 +143,8 @@ jobs:
           out=$(BOT_TAG=off sh "$s/post" x/y print - "$body")
           [ "$(printf '%s\n' "$out" | head -n 1)" = Hello. ]
           sh "$s/graph-hash" mtdowling/avoozl 1720 specs/todo/skills/bot-tag.md
+          # Closed probe PR 1739 holds one failed review.
+          [ "$(sh "$s/rounds" mtdowling/avoozl 1739 | head -n 1)" = 1 ]
           sh "$s/state" mtdowling/avoozl main task | grep -q '"stale_hours":'
           # A fake Claude Code log: a message's usage repeats per line.
           c=$(mktemp -d)
