@@ -1,0 +1,57 @@
+{
+  "issues": [
+    {
+      "number": 9,
+      "body": "<!-- spec:none task:stale-claim -->",
+      "labels": ["task"],
+      "parent": null,
+      "blockedBy": []
+    },
+    {
+      "number": 10,
+      "body": "<!-- spec:none task:after-stale -->",
+      "labels": ["task"],
+      "parent": null,
+      "blockedBy": [{"number": 9, "state": "OPEN"}]
+    },
+    {
+      "number": 11,
+      "body": "<!-- spec:specs/todo/c.md task:c-one -->\n<!-- spec-pr:one -->",
+      "labels": ["task"],
+      "parent": null,
+      "blockedBy": []
+    },
+    {
+      "number": 12,
+      "body": "<!-- spec:specs/todo/c.md task:c-two -->\n<!-- spec-pr:one -->",
+      "labels": ["task"],
+      "parent": null,
+      "blockedBy": [{"number": 11, "state": "OPEN"}]
+    },
+    {
+      "number": 13,
+      "body": "<!-- spec:specs/todo/c.md task:c-three -->\n<!-- spec-pr:one -->",
+      "labels": ["task"],
+      "parent": null,
+      "blockedBy": [{"number": 4, "state": "OPEN"}]
+    },
+    {
+      "number": 14,
+      "body": "<!-- spec:none task:loop-a -->",
+      "labels": ["task"],
+      "parent": null,
+      "blockedBy": [{"number": 15, "state": "OPEN"}]
+    },
+    {
+      "number": 15,
+      "body": "<!-- spec:none task:loop-b -->",
+      "labels": ["task"],
+      "parent": null,
+      "blockedBy": [{"number": 14, "state": "OPEN"}]
+    }
+  ],
+  "claims": [
+    {"ref": "task/8", "issue": 8, "pr": 80, "stale": false},
+    {"ref": "task/9", "issue": 9, "pr": null, "stale": true}
+  ]
+}
