@@ -296,13 +296,15 @@ PR. Sort it before you write anything:
    path, even when you could work around it. Don't work around it
    quietly. Search mtdowling/avoozl's open issues for the same problem
    and comment there when one exists. Else file one issue in
-   mtdowling/avoozl with the [issue-writer](issue-writer/SKILL.md)
-   skill, but with no label at all, not even its `LABEL`, so no session
-   picks it up, and a title that starts `Harness:`. Name the skill file and line, what it says, what
-   happened, and the Avoozl version, the tag or commit the skills came
-   from. Add a `- Harness problems:` line with the issue link to the
-   PR's [`## Run`](work-loop/SKILL.md#run) section. Then carry on with
-   the task.
+   mtdowling/avoozl as the [issue-writer](issue-writer/SKILL.md)
+   skill's steps 3, 5, 6 and 8 say, never a fix PR or a spec. Give it
+   no label at all, not even issue-writer's `LABEL`, so no session
+   picks it up, and a title that starts `Harness:`. Name the skill file
+   and line, what it says, what happened, and the Avoozl version, the
+   tag or commit the skills came from. Add a `- Harness problems:` line
+   with the issue link to the PR's [`## Run`](work-loop/SKILL.md#run)
+   section. A review session edits no PR body, so it returns that line
+   to its caller with its verdict. Then carry on with the task.
 
 ```sh
 gh issue list --repo mtdowling/avoozl --state open --search "Harness: in:title"
@@ -316,8 +318,9 @@ gh issue list --repo mtdowling/avoozl --state open --search "Harness: in:title"
    When that repository is private, say nothing that shows it exists.
    Before you post, reread the title and body against this list. When
    the problem can't be described without such details, post nothing in
-   mtdowling/avoozl: put the note only in the PR's `## Run` section, as
-   `- Harness problems: <note>`, and stop there.
+   mtdowling/avoozl. Put the note only in the `- Harness problems:`
+   line, as `- Harness problems: <note>`, and post nothing more about
+   it.
 
 ## No-issue fixes
 
