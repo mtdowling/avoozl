@@ -41,9 +41,9 @@ Fail on each of these:
   edit the same file, so their PRs would conflict. Name the file.
 - A task too large for one reviewable PR, or an acceptance line no test,
   command or reading of the tree can check.
-- A spec the skill's
+- A spec that `sh SCRIPTS/graph PATH` refuses, as the skill's
   [Check the graph](../spec-to-issues/SKILL.md#check-the-graph) step
-  refuses. Name each refusal with its file and line.
+  says. Give each line it prints, with its file and line.
 - On a task PR whose task issue has a `<!-- writes-spec: PATH -->`
   marker: an acceptance line of that issue the spec at `PATH` doesn't
   meet. Check each line, as the Code PR section does for a code task.
@@ -79,25 +79,17 @@ under `specs/done/` and for a removed spec file, which make no graph, and
 still check every other rule. They replace a separate graph status: the
 review's own verdict covers them.
 
-- The spec's graph section is missing, or its `blobs` differ from the
-  head's blob SHAs: `sh SCRIPTS/graph-hash REPO PR PATH` prints `missing`
-  or `mismatch`. A push makes a new head, so the section must be edited
-  after it.
+- The spec's graph section is missing or differs from the spec at the
+  head: `sh SCRIPTS/graph-check REPO PR PATH HEAD`, run from the top of
+  a checkout of `HEAD`, prints anything but `match`. It parses the spec
+  with `graph` and compares the section's Mermaid diagram line for line
+  and its JSON, blobs included, so a push makes a new head and the
+  section must be edited after it. Give its output as the evidence.
 - The section's JSON is not folded in
   `<details><summary>Issue graph JSON</summary>`, or the spec's JSON
   appears in more than one graph comment.
-- Its JSON differs from the spec. Parse the spec again by the skill's
-  rules, build the slim JSON its
-  [graph JSON](../spec-to-issues/SKILL.md#the-graph-json) section names
-  and compare it field by field. The Mermaid diagram must draw the
-  parse's tasks and links, one node per spec a `Writes spec:` or
-  `Depends on spec:` bullet names with an arrow from its writing task
-  and one to each task that waits on it, and nothing else. The one-way
-  door list must name each one-way leaf with its `Door:` reason.
-- The dependencies have a loop or name an unknown ID.
-- A graph whose `depends_on` lists don't follow the nesting, as the
-  skill's list form rules say, or that keeps a ticked leaf in a
-  `depends_on`.
+- The one-way door list doesn't name each one-way leaf with its `Door:`
+  reason.
 - On a revision: a task that is closed on GitHub and whose text changed
   must appear in the section's `Changes` list, since its issue stays
   closed. Check with the closed sub-issues of the spec's parent issue,
