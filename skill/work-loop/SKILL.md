@@ -428,8 +428,9 @@ with a fresh context:
   a fork copies the session's history, and `run_in_background: true`.
 - **Codex:** `spawn_agent` with `fork_turns` set to `none`, since a
   forked subagent would see the author's work.
-- **Kiro Crew:** `spawn_run` with `include_memory` set to `false`, which
-  returns at once and runs the review in the background. Read its
+- **Kiro Crew:** `spawn_run` with `include_memory` and `include_lessons`
+  set to `false`, which returns at once and runs the review in the
+  background. Read its
   verdict from the completion event or with `spawn_status`. Never start a
   review with `spawn_sub_agents`, which blocks until every subagent in
   the batch ends, and never batch one PR's review with another PR's work.
