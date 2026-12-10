@@ -535,23 +535,14 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
   door finding by removing the surface the issue doesn't name, or stop
   and ask for it, as [Work the task](#work-the-task) step 3 says. After
   the push, reply on each line comment's thread in one line that says
-  what changed, such as `Fixed in 0123abc: quote the path.`, then
-  resolve the thread. Read the thread IDs once:
+  what changed, such as `Fixed in 0123abc: quote the path.`, and resolve
+  the thread, both with one `post` call:
 
 ```sh
 sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
-gh api graphql -F owner=OWNER -F name=NAME -F number=PR -f query='
-query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    reviewThreads(first: 100) { nodes { id isResolved
-      comments(first: 1) { nodes { databaseId } } } } } }
-}'
-gh api graphql -f id=THREAD_ID -f query='mutation($id: ID!) {
-  resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }'
 ```
 
-  A thread's first comment's `databaseId` is the line comment's `id`. A
-  line comment from an earlier review that a push made outdated needs
+  A line comment from an earlier review that a push made outdated needs
   nothing beyond the next review. Count the failing reviews
   with their marker on this PR. When the count reaches `ROUNDS`, add
   `hold` to the issue, post the stop comment on the PR with the open
