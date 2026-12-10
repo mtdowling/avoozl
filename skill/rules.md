@@ -107,7 +107,8 @@ JSON file to the REST API with `gh api --input` and prints the URL:
   the commit `HEAD`, with line comments from a JSON array file. It puts
   the tag first in each comment's `body`.
 - `review-reply` replies on the review thread of comment `ID` on PR
-  `PR`, with `TARGET` written `PR:ID`.
+  `PR`, with `TARGET` written `PR:ID`, then resolves the thread. It
+  exits 1 and posts nothing when no thread starts with comment `ID`.
 
 ```sh
 sh SCRIPTS/post REPO issue-create - /tmp/issue-SLUG.md --title 'Name the Codex sleep command' --label task
