@@ -209,7 +209,7 @@ END {
       d = t; sub(/^Depends on spec: `/, "", d); sub(/`.*/, "", d)
       needs[o] = needs[o] " " d; nline[o, d] = bl[k]
       own_adj = own_adj " " d
-      if (!firstdep) firstdep = bl[k]
+      if (!(d in dep_line)) dep_line[d] = bl[k]
     } else if (t ~ /^Depends on:/) err(bl[k], "a `Depends on:` bullet")
     else acc[o]++
   }
@@ -263,7 +263,13 @@ END {
     }
   }
   adj[name] = own_adj
-  loop(name, " ")
+  # Walk each own link, so a loop names the bullet it leaves through.
+  done_spec[name] = 1
+  c = split(own_adj, v, " ")
+  for (k = 1; k <= c; k++) {
+    firstdep = dep_line[v[k]]
+    if (loop(v[k], " " name " ")) break
+  }
   if (bad != "") { printf "%s", bad > badf; exit 1 }
 
   prs = prs_line != "" ? prs_line : (spec_pr == "off" ? "split" : (issues <= chunk ? "one" : "split"))
