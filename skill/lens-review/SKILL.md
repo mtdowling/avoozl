@@ -97,6 +97,35 @@ each lens as a separate session in the background, such as `claude -p`,
 and read what each prints. A harness with neither runs every lens in
 the coordinator.
 
+## Red checks only
+
+A review would only repeat the last one when all of these hold. Check
+them in this order, and stop at the first that fails:
+
+1. `rounds`, as [step 3](#steps) runs it, lists an earlier review, and
+   its newest head, `LAST`, has the same tree as `HEAD`:
+   `git diff --quiet LAST HEAD`.
+2. A required check other than `review` fails on `HEAD`, read as
+   [step 4](#steps) reads them.
+3. Every fail in the review at `LAST` is a failing required check.
+
+Then run no lens and post no review. Write a short note to
+`/tmp/red-PR.md` that names each failing check and its failing step,
+read with `gh run view RUN_ID --repo REPO --log-failed`. Post it, and
+link the status to the URL `post` prints. Name the checks in the
+description as step 6 names them:
+
+```sh
+sh SCRIPTS/post REPO pr-comment PR /tmp/red-PR.md
+gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
+  -f target_url=COMMENT_URL -f description='Red check: CHECK'
+```
+
+The note has no `review head:` marker, so `rounds` doesn't count it.
+The note is no verdict, so it waits for no pending check. Delete the
+note, run step 7 and return the note's URL to the caller. The author
+fixes the checks and requests the review again.
+
 ## Steps
 
 1. Review `HEAD` only. Check out a private worktree at it, outside every other
@@ -107,8 +136,9 @@ git fetch origin HEAD_BRANCH BASE
 git worktree add --detach /tmp/review-PR HEAD
 ```
 
-   Read `LENS_CHECKS` from the [settings](../rules.md#settings) on
-   `BASE`.
+   When [Red checks only](#red-checks-only) holds, do what it says
+   instead of steps 2 to 6. Read `LENS_CHECKS` from the
+   [settings](../rules.md#settings) on `BASE`.
 
 ```sh
 git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'

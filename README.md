@@ -44,7 +44,10 @@ gh issue list --repo mtdowling/avoozl --label task
    [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
    `review` status, and on a fail one COMMENT review: a summary, plus a
    line comment on each finding's line in the diff. The work loop
-   replies on each thread when it fixes it. A repository may add rules,
+   replies on each thread when it fixes it. When nothing changed since
+   a review whose only fails were red required checks, the next posts a
+   [note](skill/lens-review/SKILL.md#red-checks-only) instead and spends
+   no round. A repository may add rules,
    as [Review addendum](#review-addendum) says.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and the `review` status.
