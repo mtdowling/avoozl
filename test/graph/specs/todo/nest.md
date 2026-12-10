@@ -10,6 +10,15 @@ PRs: split
 A backtick fence inside a tilde fence closes nothing.
 ~~~
 
+````markdown
+```markdown
+## Tasks
+
+- [ ] `fake` A task inside a fenced example
+  - It works.
+```
+````
+
 ## Tasks
 
 - [ ] `a` First
