@@ -457,6 +457,19 @@ with a fresh context:
 Act on each review as it lands. Never wait for one PR's review before
 you fix or merge another PR.
 
+Before you request the review again on a PR, read its required checks:
+
+```sh
+gh pr checks PR --repo REPO --required --json name,state,link
+```
+
+Fix or rerun each failing row but `review`, as
+[A check failed](#drive-a-pr) says, and request no round while one
+still fails. A pending check doesn't hold the request. A review
+requested while only failing checks are left spends no round, as
+lens-review's [Red checks only](../lens-review/SKILL.md#red-checks-only)
+says.
+
 Pass the review `remaining automatic repair rounds: N` too. `N` is
 `ROUNDS` minus the failing reviews already on this PR, minus one, and
 never below 0: the fix rounds left if this review fails, counted as
@@ -530,7 +543,11 @@ query($owner: String!, $name: String!, $number: Int!) {
   both see the spec finished, the claim's `taken` keeps it to one PR.
   For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
   first. Remove your worktree. Then pick again.
-- **The review failed.** Read the review the `review` status links to:
+- **The review failed.** When the `review` status's `target_url` holds
+  `#issuecomment-`, it links a
+  [red checks](../lens-review/SKILL.md#red-checks-only) note, which
+  counts no round: fix each check it names, as "A check failed" says.
+  Otherwise read the review the status links to:
   its body, and its line comments by the review's ID, the number after
   `#pullrequestreview-` in the status's `target_url`:
 
@@ -561,7 +578,10 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
 - **A check failed.** Read the log. When it failed for a reason outside
   the change, such as a runner that died, rerun it once with
   `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix, push and
-  request the review again.
+  request the review again. A check that fails on the PR body, such as
+  one that flags a local path, is fixed by editing the body. A rerun may
+  read the event's old copy of the body, so when it fails the same way,
+  push to run the check again.
 - **A check never started.** The `review` status has a verdict, but a
   required check in the state query still has no row or a `QUEUED`,
   `WAITING`, `REQUESTED` or `EXPECTED` state, 30 minutes after the
