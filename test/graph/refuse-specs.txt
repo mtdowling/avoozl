@@ -8,3 +8,4 @@ specs/todo/refuse-specs.md:26: a `Depends on spec:` name that is no spec: nowher
 specs/todo/refuse-specs.md:29: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
 specs/todo/refuse-specs.md:30: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
 specs/todo/refuse-specs.md:31: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
+specs/todo/refuse-specs.md:34: a `Writes spec:` path outside `specs/todo/`: specs/todo/../done/up.md

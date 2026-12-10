@@ -5,6 +5,11 @@ ordered one.
 
 PRs: split
 
+~~~markdown
+```
+A backtick fence inside a tilde fence closes nothing.
+~~~
+
 ## Tasks
 
 - [ ] `a` First
@@ -24,5 +29,5 @@ PRs: split
       - It works.
     - [ ] `chain-2` Chain step "two" (**MANUAL**)
       - It works.
-- [ ] `z` Last, from `C:\out` 
+- [ ] `z` Last, from `C:\out`
   - It works.

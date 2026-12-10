@@ -30,3 +30,6 @@ PRs: one
   - Depends on spec: `nest`, `nowhere`
   - Writes spec: specs/todo/kids/unquoted.md
   - It works.
+- [ ] `write-up` Write a path that climbs out of specs/todo
+  - Writes spec: `specs/todo/../done/up.md`
+  - It works.
