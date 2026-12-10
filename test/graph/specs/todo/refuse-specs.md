@@ -25,3 +25,8 @@ PRs: one
 - [ ] `wait-unknown` Wait on no spec
   - Depends on spec: `nowhere`
   - It works.
+- [ ] `bad-links` Write and wait with unquoted links
+  - Depends on spec: nest
+  - Depends on spec: `nest`, `nowhere`
+  - Writes spec: specs/todo/kids/unquoted.md
+  - It works.

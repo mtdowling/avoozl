@@ -42,9 +42,19 @@ tr -d '\r' < "$tmp" | awk -v path="$path" -v blob="$blob" \
   -v spec_pr="${spec_pr:-auto}" -v chunk="${chunk:-8}" \
   -v specs="$tmp.specs" -v deps="$tmp.deps" -v json="$tmp.json" -v badf="$tmp.bad" '
 function err(l, msg) { bad = bad path ":" l ": " msg "\n" }
+# Quote s as a JSON string. swap avoids gsub, whose replacement escapes
+# differ between awks.
 function esc(s) {
-  gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, "\\t", s)
+  s = swap(s, "\\", "\\\\"); s = swap(s, "\"", "\\\""); s = swap(s, "\t", "\\t")
   return "\"" s "\""
+}
+# Put string b in place of each c in s, with no regex or gsub escapes.
+function swap(s, c, b,   i, out) {
+  out = ""
+  while ((i = index(s, c)) > 0) {
+    out = out substr(s, 1, i - 1) b; s = substr(s, i + 1)
+  }
+  return out s
 }
 function node(s) { gsub(/[^A-Za-z0-9_]/, "_", s); return s }
 # Refuse a spec node whose name a slug node already has, once per spec.
@@ -193,7 +203,7 @@ END {
       else if (sub(/ *\(\*\*MANUAL\*\*\) *$/, "", t)) man[i] = 1
       else break
     }
-    title[i] = t
+    sub(/ +$/, "", t); title[i] = t
     if (id[i] in slug_at) err(at[i], "a duplicate slug `" id[i] "`, first at line " slug_at[id[i]])
     else slug_at[id[i]] = at[i]
     tick[i] = box[i] != " " || tick[up[i]]
@@ -202,15 +212,17 @@ END {
     o = bown[k]; t = btext[k]
     if (nch[o]) { err(bl[k], "a group with a plain bullet"); continue }
     if (t ~ /^Door: one-way(:|$)/) door[o] = 1
-    else if (t ~ /^Writes spec: `[^`]+` *$/) {
+    else if (t ~ /^Writes spec: `[^` ]+` *$/) {
       w = t; sub(/^Writes spec: `/, "", w); sub(/`.*/, "", w)
       writes[o] = writes[o] " " w; wline[o, w] = bl[k]
-    } else if (t ~ /^Depends on spec: `[^`]+` *$/) {
+    } else if (t ~ /^Depends on spec: `[^` ]+` *$/) {
       d = t; sub(/^Depends on spec: `/, "", d); sub(/`.*/, "", d)
       needs[o] = needs[o] " " d; nline[o, d] = bl[k]
       own_adj = own_adj " " d
       if (!(d in dep_line)) dep_line[d] = bl[k]
-    } else if (t ~ /^Depends on:/) err(bl[k], "a `Depends on:` bullet")
+    } else if (t ~ /^(Writes spec|Depends on spec):/)
+      err(bl[k], "a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name")
+    else if (t ~ /^Depends on:/) err(bl[k], "a `Depends on:` bullet")
     else acc[o]++
   }
   issues = 0

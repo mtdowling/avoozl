@@ -4,7 +4,7 @@ graph TD
   fan_x["fan-x Branch x"]
   chain_1["chain-1 Chain step one"]
   chain_2["chain-2 Chain step two"]
-  z["z Last"]
+  z["z Last, from C:\out"]
   a --> fan_x
   a --> chain_1
   chain_1 --> chain_2
@@ -56,7 +56,7 @@ graph TD
     },
     {
       "id": "z",
-      "title": "Last",
+      "title": "Last, from `C:\\out`",
       "depends_on": [
         "fan-x",
         "chain-2"

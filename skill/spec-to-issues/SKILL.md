@@ -242,6 +242,8 @@ refusals, and `graph` refuses the spec when it has:
 - a duplicate slug,
 - a box other than ` `, `x` or `X`,
 - a `Depends on:` bullet, other than a `Depends on spec:` bullet,
+- a `Writes spec:` or `Depends on spec:` bullet that is not one
+  backticked path or name,
 - `(**PARALLEL**)` on a leaf,
 - `(**MANUAL**)` on a group,
 - two slugs, or a slug and a spec node, with the same Mermaid node name,
@@ -311,8 +313,9 @@ gh api --paginate "repos/REPO/issues/PR/comments?per_page=100" \
 
 A PR that changes several spec files, such as a branch merge, gets one
 section per spec, each with its own Mermaid diagram and JSON, and
-its one-way door list when it has one. The review passes only once every such spec has a section
-whose blobs match the head. One section in one comment:
+its one-way door list when it has one. The review passes only once
+`graph-check` prints `match` for every such spec at the head. One section
+in one comment:
 
 ````markdown
 <!-- spec-to-issues graph -->

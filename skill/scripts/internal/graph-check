@@ -17,6 +17,10 @@ case $ref in '' | -*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
 tmp=$(mktemp)
 trap 'rm -f "$tmp" "$tmp.want" "$tmp.got" "$tmp.body"' EXIT
+if ! git cat-file -e "$ref:$path" 2> /dev/null; then
+  echo "missing $path"
+  exit 1
+fi
 if ! sh "$dir/graph" "$path" "$ref" > "$tmp.want"; then
   cat "$tmp.want"
   exit 1

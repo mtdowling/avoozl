@@ -5,3 +5,6 @@ specs/todo/refuse-specs.md:17: a `Writes spec:` path another leaf uses: specs/to
 specs/todo/refuse-specs.md:20: a `Writes spec:` name another leaf uses: child-a
 specs/todo/refuse-specs.md:23: a `Writes spec:` name a spec at specs/todo/refuse-shape.md uses: refuse-shape
 specs/todo/refuse-specs.md:26: a `Depends on spec:` name that is no spec: nowhere
+specs/todo/refuse-specs.md:29: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
+specs/todo/refuse-specs.md:30: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
+specs/todo/refuse-specs.md:31: a `Writes spec:` or `Depends on spec:` bullet that is not one backticked path or name
