@@ -898,6 +898,10 @@ markers. It records what the work on the PR cost:
   commit, to now, or to the merge once the PR has merged.
 - `Review rounds` is the number of reviews requested on the PR. Add
   one for each request since your last write.
+- `Harness problems`, only when there is one, links the issue or holds
+  the note that rules.md's
+  [Sort a follow-up first](../rules.md#sort-a-follow-up-first) case 4
+  names.
 - `Tokens` is what your session spent on this PR since the lease commit,
   and `Subagent tokens` what its subagents, such as each review, spent.
   Print both lines with the `tokens` script, passing the lease commit's

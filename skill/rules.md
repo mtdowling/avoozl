@@ -291,6 +291,33 @@ PR. Sort it before you write anything:
    [two PRs](work-loop/SKILL.md#two-prs). When that fix can't wait for
    one, file it as an issue with the [issue-writer](issue-writer/SKILL.md)
    skill. When it doesn't meet the bar, file it the same way.
+4. **A script or skill step doesn't work as the skill says**, such as a
+   wrong limit, a step that fails or gives wrong output, or a missing
+   path, even when you could work around it. Don't work around it
+   quietly. Search mtdowling/avoozl's open issues for the same problem
+   and comment there when one exists. Else file one issue in
+   mtdowling/avoozl with the [issue-writer](issue-writer/SKILL.md)
+   skill, but with no label at all, not even its `LABEL`, so no session
+   picks it up, and a title that starts `Harness:`. Name the skill file and line, what it says, what
+   happened, and the Avoozl version, the tag or commit the skills came
+   from. Add a `- Harness problems:` line with the issue link to the
+   PR's [`## Run`](work-loop/SKILL.md#run) section. Then carry on with
+   the task.
+
+```sh
+gh issue list --repo mtdowling/avoozl --state open --search "Harness: in:title"
+```
+
+   mtdowling/avoozl is public. The issue or comment names only Avoozl's
+   own files, lines, versions and a generic description of what went
+   wrong. It never names a repository, org, path, branch, PR or issue
+   number, code, log line, command output, host name, user name,
+   internal tool, team or project name from the repository you work in.
+   When that repository is private, say nothing that shows it exists.
+   Before you post, reread the title and body against this list. When
+   the problem can't be described without such details, post nothing in
+   mtdowling/avoozl: put the note only in the PR's `## Run` section, as
+   `- Harness problems: <note>`, and stop there.
 
 ## No-issue fixes
 
