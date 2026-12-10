@@ -83,6 +83,7 @@ each with `sh`, such as
 | `claim REPO BASE N SESSION` | claims `task/N` and opens its draft PR, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
 | `state REPO BASE LABEL [AFTER]` | prints one turn's state as JSON, from one GraphQL call |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts or edits a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
+| `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken`, as the work loop's [Other create-only refs](work-loop/SKILL.md#other-create-only-refs) says |
 | `graph-hash REPO PR PATH` | compares a spec's blob at the PR head with the blob in its JSON, in whichever graph comment holds it |
 | `tokens SINCE` | prints the session's `## Run` token lines since `SINCE`, or `- Tokens: unknown (HARNESS)` with no count; the line is never left out, as the work loop's [Run](work-loop/SKILL.md#run) says |
 

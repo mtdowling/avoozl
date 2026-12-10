@@ -8,15 +8,15 @@ the whole spec lands in one PR, with one CI run and one review round. Each
 task keeps its own issue.
 
 - **Claim the spec.** After you claim your pick, claim every other open issue
-  whose `spec:PATH` marker names the same spec, blocked or not, by creating its
-  `task/M` ref at your pick's lease commit, as a set takes a member in. A 422 on
-  any of them, as
+  whose `spec:PATH` marker names the same spec, blocked or not, by making its
+  `task/M` ref with `lease` on your pick's lease commit, as a set takes a member
+  in. A `taken` on any of them, as
   [Other create-only refs](SKILL.md#other-create-only-refs) says, means
   another session holds part of the spec. Then release the claim: delete every
   ref you made, your pick's included, close your draft PR with a marked comment,
   and pick again. The draft PR opens first, with your pick's body alone, since
-  the members' refs point at its first commit. Add the members to the body once
-  every ref exists.
+  the members' leases build on its first commit. Add the members to the body
+  once every ref exists.
 
 ```sh
 gh api -X DELETE repos/REPO/git/refs/heads/task/M
