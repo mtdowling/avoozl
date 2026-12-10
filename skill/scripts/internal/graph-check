@@ -1,0 +1,54 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# graph-check REPO PR PATH REF: parse spec PATH at commit REF with graph
+# and compare its Mermaid diagram and JSON with PATH's section in the PR's
+# graph comments: the diagram line for line, the JSON as jq prints it, so
+# key order counts. Run it from the top of a checkout that has REF.
+# Prints "match PATH", "missing PATH", "mismatch PATH" and a diff, or
+# graph's refusals, and exits 1 unless it matches.
+set -eu
+usage() { echo 'usage: graph-check REPO PR PATH REF'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 4 ] || { usage >&2; exit 2; }
+repo=$1 pr=$2 path=$3 ref=$4
+case $pr in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
+case $path in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
+case $ref in '' | -*) usage >&2; exit 2 ;; esac
+dir=$(dirname "$0")
+tmp=$(mktemp)
+trap 'rm -f "$tmp" "$tmp.want" "$tmp.got" "$tmp.body"' EXIT
+if ! sh "$dir/graph" "$path" "$ref" > "$tmp.want"; then
+  cat "$tmp.want"
+  exit 1
+fi
+id=$(gh api --paginate "repos/$repo/issues/$pr/comments?per_page=100" \
+  --jq ".[] | select(.body | contains(\"<!-- spec-to-issues graph -->\")
+    and contains(\"\\\"path\\\": \\\"$path\\\"\")) | .id" | tail -n 1)
+if [ -z "$id" ]; then echo "missing $path"; exit 1; fi
+gh api "repos/$repo/issues/comments/$id" --jq .body | tr -d '\r' > "$tmp.body"
+# Print the diagram and the JSON of PATH's section in file $1, in the
+# form graph prints them.
+blocks() {
+  awk -v head="Issue graph for \`$path\`." '
+    $0 == head { s = 1; next }
+    s && /^Issue graph for `/ { exit }
+    s && /^```(mermaid|json)$/ { f = $0; print; next }
+    s && f != "" && /^```$/ { print; if (f == "```mermaid") print ""; f = ""; next }
+    s && f != "" { print }' "$1"
+}
+# Reformat the JSON block with jq so only whitespace is forgiven.
+norm() {
+  awk '/^```json$/ { exit } { print }' "$1"
+  echo '```json'
+  awk '/^```json$/ { f = 1; next } f && /^```$/ { exit } f' "$1" | jq .
+  echo '```'
+}
+blocks "$tmp.body" > "$tmp"
+if ! grep -q '^```json$' "$tmp" || ! norm "$tmp" > "$tmp.got" 2> /dev/null; then
+  echo "missing $path"
+  exit 1
+fi
+if diff "$tmp.got" "$tmp.want" > "$tmp"; then echo "match $path"; exit 0; fi
+echo "mismatch $path"
+cat "$tmp"
+exit 1

@@ -1,0 +1,294 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# graph PATH [REF]: parse the list form spec PATH by the spec-to-issues
+# skill's rules and print its Mermaid diagram and its slim graph JSON, as
+# two fenced blocks. With REF, read the spec, AGENTS.md and the other
+# specs at that commit; without, read the working tree. Run it from the
+# top of a checkout. On a refusal, print one "PATH:LINE: problem" line
+# per problem and exit 1.
+set -eu
+usage() { echo 'usage: graph PATH [REF]'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 1 ] || [ $# -eq 2 ] || { usage >&2; exit 2; }
+path=$1 ref=${2:-}
+case $path in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
+case $ref in -*) usage >&2; exit 2 ;; esac
+tmp=$(mktemp)
+trap 'rm -f "$tmp" "$tmp.specs" "$tmp.deps" "$tmp.agents" "$tmp.json" "$tmp.bad"' EXIT
+pat='^ *- Depends on spec: `'
+if [ -n "$ref" ]; then
+  git show "$ref:$path" > "$tmp"
+  blob=$(git rev-parse "$ref:$path")
+  git show "$ref:AGENTS.md" > "$tmp.agents" 2> /dev/null || : > "$tmp.agents"
+  git ls-tree -r --name-only "$ref" -- specs | grep '\.md$' > "$tmp.specs" || :
+  git grep -n -e "$pat" "$ref" -- specs | sed "s|^$ref:||" > "$tmp.deps" || :
+else
+  [ -f "$path" ] || { echo "graph: no file $path" >&2; exit 2; }
+  cat "$path" > "$tmp"
+  blob=$(git hash-object "$path")
+  cat AGENTS.md > "$tmp.agents" 2> /dev/null || : > "$tmp.agents"
+  : > "$tmp.specs"
+  : > "$tmp.deps"
+  if [ -d specs ]; then
+    find specs -type f -name '*.md' | sort > "$tmp.specs"
+    grep -rn -e "$pat" specs > "$tmp.deps" || :
+  fi
+fi
+spec_pr=$(sed -n 's/^- `SPEC_PR`: *\([a-z]*\).*/\1/p' "$tmp.agents" | head -n 1)
+chunk=$(sed -n 's/^- `CHUNK_MAX`: *\([0-9]*\).*/\1/p' "$tmp.agents" | head -n 1)
+# shortcut: a spec's Depends on spec: bullets are read from every line of
+# its file, fenced or not; the other specs' Tasks sections aren't parsed.
+tr -d '\r' < "$tmp" | awk -v path="$path" -v blob="$blob" \
+  -v spec_pr="${spec_pr:-auto}" -v chunk="${chunk:-8}" \
+  -v specs="$tmp.specs" -v deps="$tmp.deps" -v json="$tmp.json" -v badf="$tmp.bad" '
+function err(l, msg) { bad = bad path ":" l ": " msg "\n" }
+function esc(s) {
+  gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, "\\t", s)
+  return "\"" s "\""
+}
+function node(s) { gsub(/[^A-Za-z0-9_]/, "_", s); return s }
+# Refuse a spec node whose name a slug node already has, once per spec.
+function clash(l, s,   m) {
+  m = "spec_" node(s)
+  if ((m in node_at) && !clashed[s]++)
+    err(l, "slug `" node_id[m] "` and spec " s " share the Mermaid node name " m)
+}
+function base(p) { sub(/.*\//, "", p); sub(/\.md$/, "", p); return p }
+function has(set, x) { return index(set, " " x " ") > 0 }
+function add(set, x) { return has(set, x) ? set : set x " " }
+function union(a, b,   n, k, v) {
+  n = split(b, v, " ")
+  for (k = 1; k <= n; k++) a = add(a, v[k])
+  return a
+}
+# Sort a set of item numbers into file order.
+function sorted(set,   n, v, i, j, t, out) {
+  n = split(set, v, " ")
+  for (i = 2; i <= n; i++)
+    for (j = i; j > 1 && v[j - 1] + 0 > v[j] + 0; j--) {
+      t = v[j]; v[j] = v[j - 1]; v[j - 1] = t
+    }
+  out = " "
+  for (i = 1; i <= n; i++) out = out v[i] " "
+  return out
+}
+# Give each leaf under group g its waits, and return done(g).
+function walk(g, w,   k, c, prev, all, d, x) {
+  prev = w; all = " "
+  for (k = 1; k <= nch[g]; k++) {
+    c = ch[g, k]; x = (par[g] || k == 1) ? w : prev
+    if (nch[c]) d = walk(c, x)
+    else { waits[c] = x; d = " " c " " }
+    all = union(all, d); prev = d
+  }
+  return par[g] ? all : prev
+}
+# The depends_on of leaf i: its waits, each ticked leaf replaced by its own.
+function deps_of(i,   n, v, k, out) {
+  if (i in memo) return memo[i]
+  n = split(waits[i], v, " "); out = " "
+  for (k = 1; k <= n; k++)
+    out = tick[v[k]] ? union(out, deps_of(v[k])) : add(out, v[k])
+  return memo[i] = sorted(out)
+}
+function reaches(i, t,   n, v, k) {
+  if (seen[i] == stamp) return 0
+  seen[i] = stamp
+  n = split(waits[i], v, " ")
+  for (k = 1; k <= n; k++) if (v[k] == t || reaches(v[k], t)) return 1
+  return 0
+}
+# Depth-first walk of spec links; on a loop, refuse with its names.
+function loop(s, trail,   n, v, k) {
+  if (has(trail, s)) {
+    trail = substr(trail, index(trail, " " s " ") + 1)
+    gsub(/ /, " -> ", trail)
+    err(firstdep, "a spec that depends on itself: " trail s)
+    return 1
+  }
+  if (done_spec[s]) return 0
+  done_spec[s] = 1
+  n = split(adj[s], v, " ")
+  for (k = 1; k <= n; k++) if (loop(v[k], trail s " ")) return 1
+  return 0
+}
+BEGIN {
+  while ((getline l < specs) > 0) { spec_at[base(l)] = spec_at[base(l)] " " l " " }
+  while ((getline l < deps) > 0) {
+    p = l; sub(/:.*/, "", p)
+    d = l; sub(/^[^`]*`/, "", d); sub(/`.*/, "", d)
+    adj[base(p)] = adj[base(p)] " " d
+  }
+  name = base(path); n = 0; nb = 0; fence = 0; intasks = 0; last = ""
+}
+{ line = $0; gsub(/\t/, "    ", line) }
+line ~ /^ *(```|~~~)/ { fence = !fence; last = ""; next }
+fence { next }
+!intasks && line ~ /^PRs: (one|split) *$/ && !tasks_seen {
+  prs_line = line; sub(/^PRs: */, "", prs_line); sub(/ *$/, "", prs_line)
+  prs_at = NR
+}
+line ~ /^## Tasks *$/ { intasks = 1; tasks_seen = NR; next }
+intasks && line ~ /^##? / { intasks = 0 }
+!intasks { next }
+line ~ /^ *#+ / { last = ""; next }
+line ~ /^ *$/ { next }
+{ match(line, /^ */); ind = RLENGTH; text = substr(line, ind + 1) }
+text ~ /^- \[[^]]*\]( |$)/ {
+  n++; at[n] = NR; ind_of[n] = ind
+  b = text; sub(/^- \[/, "", b); sub(/\].*/, "", b)
+  if (b != " " && b != "x" && b != "X") err(NR, "a box other than ` `, `x` or `X`")
+  box[n] = b
+  rest = text; sub(/^- \[[^]]*\] ?/, "", rest); title[n] = rest
+  while (sp > 0 && ind_of[stack[sp]] >= ind) sp--
+  up[n] = sp ? stack[sp] : 0
+  ch[up[n], ++nch[up[n]]] = n
+  stack[++sp] = n
+  last = "i" n; last_ind = ind
+  next
+}
+text ~ /^- / {
+  for (k = sp; k > 0 && ind_of[stack[k]] >= ind; k--) ;
+  if (k == 0) { last = ""; next }
+  nb++; bl[nb] = NR; bown[nb] = stack[k]; btext[nb] = substr(text, 3)
+  last = "b" nb; last_ind = ind
+  next
+}
+last != "" && ind > last_ind {
+  k = substr(last, 2) + 0
+  if (last ~ /^i/) title[k] = title[k] " " text; else btext[k] = btext[k] " " text
+  next
+}
+{ last = "" }
+END {
+  if (!tasks_seen || n == 0) {
+    err(tasks_seen ? tasks_seen : 1, "no `## Tasks` section with a checkbox item")
+    printf "%s", bad > badf; exit 1
+  }
+  for (i = 1; i <= n; i++) {
+    t = title[i]
+    if (t !~ /^`[^`]+`/) { err(at[i], "a checkbox item with no backtick slug"); id[i] = "?" i; continue }
+    match(t, /^`[^`]+`/); id[i] = substr(t, 2, RLENGTH - 2)
+    t = substr(t, RLENGTH + 1); sub(/^ +/, "", t)
+    for (;;) {
+      if (sub(/ *\(\*\*PARALLEL\*\*\) *$/, "", t)) par[i] = 1
+      else if (sub(/ *\(\*\*MANUAL\*\*\) *$/, "", t)) man[i] = 1
+      else break
+    }
+    title[i] = t
+    if (id[i] in slug_at) err(at[i], "a duplicate slug `" id[i] "`, first at line " slug_at[id[i]])
+    else slug_at[id[i]] = at[i]
+    tick[i] = box[i] != " " || tick[up[i]]
+  }
+  for (k = 1; k <= nb; k++) {
+    o = bown[k]; t = btext[k]
+    if (nch[o]) { err(bl[k], "a group with a plain bullet"); continue }
+    if (t ~ /^Door: one-way(:|$)/) door[o] = 1
+    else if (t ~ /^Writes spec: `[^`]+` *$/) {
+      w = t; sub(/^Writes spec: `/, "", w); sub(/`.*/, "", w)
+      writes[o] = writes[o] " " w; wline[o, w] = bl[k]
+    } else if (t ~ /^Depends on spec: `[^`]+` *$/) {
+      d = t; sub(/^Depends on spec: `/, "", d); sub(/`.*/, "", d)
+      needs[o] = needs[o] " " d; nline[o, d] = bl[k]
+      own_adj = own_adj " " d
+      if (!firstdep) firstdep = bl[k]
+    } else if (t ~ /^Depends on:/) err(bl[k], "a `Depends on:` bullet")
+    else acc[o]++
+  }
+  issues = 0
+  for (i = 1; i <= n; i++) {
+    if (nch[i]) {
+      if (man[i]) err(at[i], "`(**MANUAL**)` on a group")
+      continue
+    }
+    if (par[i]) err(at[i], "`(**PARALLEL**)` on a leaf")
+    if (!acc[i]) err(at[i], "a leaf with no acceptance line")
+    if (!tick[i]) issues++
+    m = node(id[i])
+    if ((m in node_at) && node_id[m] != id[i]) err(at[i], "slugs `" node_id[m] "` and `" id[i] "` share the Mermaid node name " m)
+    else { node_at[m] = at[i]; node_id[m] = id[i] }
+  }
+  walk(0, " ")
+  # Children each leaf writes, by name.
+  for (i = 1; i <= n; i++) {
+    c = split(writes[i], v, " ")
+    for (k = 1; k <= c; k++) {
+      w = v[k]; cn = base(w); l = wline[i, w]
+      if (w !~ /^specs\/todo\//) err(l, "a `Writes spec:` path outside `specs/todo/`: " w)
+      else if (w in wpath) err(l, "a `Writes spec:` path another leaf uses: " w)
+      else if (cn in writer) err(l, "a `Writes spec:` name another leaf uses: " cn)
+      else {
+        done_at = w; sub(/^specs\/todo\//, "specs/done/", done_at)
+        e = split(spec_at[cn], ps, " ")
+        for (j = 1; j <= e; j++)
+          if (ps[j] != w && ps[j] != done_at) {
+            err(l, "a `Writes spec:` name a spec at " ps[j] " uses: " cn); break
+          }
+      }
+      wpath[w] = 1
+      if (!(cn in writer)) writer[cn] = i
+      clash(l, cn)
+    }
+    if (writes[i] != "" && prs_line == "one" && !prs_bad++) err(prs_at, "a `PRs: one` line in a spec with a `Writes spec:` leaf")
+  }
+  for (i = 1; i <= n; i++) {
+    c = split(needs[i], v, " ")
+    for (k = 1; k <= c; k++) {
+      d = v[k]; l = nline[i, d]
+      if (d in writer) {
+        stamp++
+        if (!reaches(i, writer[d]))
+          err(l, "`" id[i] "` waits on spec " d " but not on `" id[writer[d]] "`, which writes it")
+      } else if (spec_at[d] == "") err(l, "a `Depends on spec:` name that is no spec: " d)
+      clash(l, d)
+    }
+  }
+  adj[name] = own_adj
+  loop(name, " ")
+  if (bad != "") { printf "%s", bad > badf; exit 1 }
+
+  prs = prs_line != "" ? prs_line : (spec_pr == "off" ? "split" : (issues <= chunk ? "one" : "split"))
+  for (i = 1; i <= n; i++) if (writes[i] != "") prs = "split"
+  out = "{\"spec\":" esc(name) ",\"path\":" esc(path) ",\"format\":\"list\",\"prs\":" esc(prs)
+  out = out ",\"blobs\":{" esc(path) ":" esc(blob) "},\"issues\":["
+  print "```mermaid"; print "graph TD"
+  sep = ""; arrows = ""; ns = 0
+  for (i = 1; i <= n; i++) {
+    if (nch[i] || tick[i]) continue
+    lab = id[i] " " title[i]; gsub(/[`"]/, "", lab)
+    print "  " node(id[i]) "[\"" lab "\"]"
+    out = out sep "{\"id\":" esc(id[i]) ",\"title\":" esc(title[i]) ",\"depends_on\":["
+    c = split(deps_of(i), v, " "); s2 = ""
+    for (k = 1; k <= c; k++) {
+      out = out s2 esc(id[v[k]]); s2 = ","
+      arrows = arrows "  " node(id[v[k]]) " --> " node(id[i]) "\n"
+    }
+    out = out "],\"door\":\"" (door[i] ? "one-way" : "two-way") "\""
+    if (up[i]) out = out ",\"group\":" esc(id[up[i]])
+    out = out "}"; sep = ","
+    # Spec nodes, in the order their bullets first appear. A ticked leaf
+    # makes no issue, so its bullets draw nothing.
+    wn[i] = " "
+    c = split(writes[i], v, " ")
+    for (k = 1; k <= c; k++) wn[i] = wn[i] base(v[k]) " "
+    c = split(wn[i] needs[i], v, " ")
+    for (k = 1; k <= c; k++)
+      if (!(v[k] in spec_node)) { spec_node[v[k]] = ++ns; spec_name[ns] = v[k] }
+  }
+  for (k = 1; k <= ns; k++)
+    print "  spec_" node(spec_name[k]) "[[\"spec " spec_name[k] "\"]]"
+  printf "%s", arrows
+  for (k = 1; k <= ns; k++) {
+    cn = spec_name[k]; sn = "spec_" node(cn)
+    for (i = 1; i <= n; i++)
+      if (!nch[i] && !tick[i] && has(wn[i], cn)) print "  " node(id[i]) " --> " sn
+    for (i = 1; i <= n; i++)
+      if (!nch[i] && !tick[i] && has(needs[i] " ", cn)) print "  " sn " --> " node(id[i])
+  }
+  print "```"
+  print out "]}" > json
+}' || { [ -s "$tmp.bad" ] || exit 1; sort -t: -k2,2n "$tmp.bad"; exit 1; }
+echo
+echo '```json'
+jq . "$tmp.json"
+echo '```'

@@ -1,0 +1,92 @@
+```mermaid
+graph TD
+  changelog_parse["changelog-parse Parse the changelog"]
+  changelog_test["changelog-test Test the parser"]
+  page_route["page-route Add the releases page"]
+  page_feed["page-feed Add the releases feed"]
+  page_check["page-check Read the page on a phone"]
+  archive_spec["archive-spec Write the archive page spec"]
+  archive_check["archive-check Check the landed archive page"]
+  spec_release_archive[["spec release-archive"]]
+  changelog_parse --> changelog_test
+  changelog_test --> page_route
+  changelog_test --> page_feed
+  page_route --> page_check
+  page_feed --> page_check
+  page_check --> archive_spec
+  archive_spec --> archive_check
+  archive_spec --> spec_release_archive
+  spec_release_archive --> archive_check
+```
+
+```json
+{
+  "spec": "list",
+  "path": "../../skill/spec-to-issues/examples/list.md",
+  "format": "list",
+  "prs": "split",
+  "blobs": {
+  },
+  "issues": [
+    {
+      "id": "changelog-parse",
+      "title": "Parse the changelog",
+      "depends_on": [],
+      "door": "two-way",
+      "group": "changelog"
+    },
+    {
+      "id": "changelog-test",
+      "title": "Test the parser",
+      "depends_on": [
+        "changelog-parse"
+      ],
+      "door": "two-way",
+      "group": "changelog"
+    },
+    {
+      "id": "page-route",
+      "title": "Add the releases page",
+      "depends_on": [
+        "changelog-test"
+      ],
+      "door": "two-way",
+      "group": "page"
+    },
+    {
+      "id": "page-feed",
+      "title": "Add the releases feed",
+      "depends_on": [
+        "changelog-test"
+      ],
+      "door": "one-way",
+      "group": "page"
+    },
+    {
+      "id": "page-check",
+      "title": "Read the page on a phone",
+      "depends_on": [
+        "page-route",
+        "page-feed"
+      ],
+      "door": "two-way"
+    },
+    {
+      "id": "archive-spec",
+      "title": "Write the archive page spec",
+      "depends_on": [
+        "page-check"
+      ],
+      "door": "two-way"
+    },
+    {
+      "id": "archive-check",
+      "title": "Check the landed archive page",
+      "depends_on": [
+        "archive-spec"
+      ],
+      "door": "two-way"
+    }
+  ]
+}
+```
