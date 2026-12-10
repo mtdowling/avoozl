@@ -47,8 +47,9 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
   `default_prompt` under `interface:`.
 - **Smoke-check the internal scripts** runs each script in
   `skill/scripts/internal/` with `sh`: `--help`, no arguments, `post`'s
-  tag line, and read-only `state` and `graph-hash` calls. Set `GH_TOKEN`
-  or sign in with `gh` to run it locally.
+  tag line, read-only `state` and `graph-hash` calls, and `ready` on the
+  live state and on the fixtures in `test/ready/`. Set `GH_TOKEN` or sign
+  in with `gh` to run it locally.
 
 ## Testing
 
