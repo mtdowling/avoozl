@@ -1,0 +1,50 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# ready STATE...: read the JSON that state printed, one file per issues
+# page, and print the ready issues in pick order, one line each:
+# "N UNBLOCKS", plus " takeover" when N's claim is stale. UNBLOCKS counts
+# the open issues that wait on N, directly or through other issues. The
+# order is UNBLOCKS, highest first, then the issue number.
+set -eu
+usage() { echo 'usage: ready STATE...'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -ge 1 ] || { usage >&2; exit 2; }
+for f in "$@"; do [ -f "$f" ] || { echo "ready: no file $f" >&2; exit 2; }; done
+jq -rn '
+def spec: [.body | capture("<!-- spec:(?<p>[^ ]+) task:")] | .[0].p;
+def hold: .labels | index(["hold"]);
+[inputs] as $pages
+| ([$pages[].issues[]] | unique_by(.number)) as $all
+| ([$pages[].claims[]] | unique_by(.issue)
+   | map({key: (.issue | tostring), value: .}) | from_entries) as $claim
+| ($all | map({key: (.number | tostring), value: .}) | from_entries) as $by
+# The open issues each issue waits on.
+| ($all | map({key: (.number | tostring),
+    value: [.blockedBy[] | select(.state == "OPEN") | .number]})
+  | from_entries) as $deps
+# Every issue reached from the numbers in ., through $deps.
+| def reach: {todo: ., seen: []}
+    | until(.todo == [];
+        .todo[0] as $x | .todo |= .[1:]
+        | if .seen | index([$x]) then .
+          else .seen += [$x] | .todo += ($deps[$x | tostring] // []) end)
+    | .seen;
+  ($all | map(.number as $n | {n: $n, up: ($deps[$n | tostring] | reach)}))
+  as $ups
+| [$all[]
+| . as $i
+| select(hold | not)
+| select(.parent == null or (.parent | hold | not))
+# In a one-PR spec only blockers outside the spec hold the issue.
+| select([$deps[.number | tostring][]
+    | select(($i.body | contains("<!-- spec-pr:one -->") | not)
+        or ($by[tostring] | not)
+        or ($by[tostring] | spec) != ($i | spec))] == [])
+| $claim[.number | tostring] as $c
+| select($c == null or $c.stale)
+| {n: .number, k: ([$ups[] | select(.n != $i.number
+    and (.up | index([$i.number])))] | length),
+   t: ($c != null)}]
+| sort_by(-.k, .n)[]
+| "\(.n) \(.k)" + (if .t then " takeover" else "" end)
+' "$@"

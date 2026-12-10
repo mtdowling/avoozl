@@ -125,11 +125,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Runs each script with sh, Git Bash's on Windows. Only state and
-          # graph-check call GitHub, and only to read.
+          # Runs each script with sh, Git Bash's on Windows. Only state,
+          # graph-check and rounds call GitHub, and only to read.
           set -eu
           s=skill/scripts/internal
-          for f in claim state post tokens lease graph graph-check; do
+          for f in claim state post tokens lease rounds ready graph graph-check; do
             sh "$s/$f" --help > /dev/null
             if sh "$s/$f" > /dev/null 2>&1; then
               echo "$f: ran with no arguments"; exit 1
@@ -176,7 +176,15 @@ jobs:
             tr -d '\r' < "$want" | diff "refuse-$f.txt" -
           done
           cd ../..
-          sh "$s/state" mtdowling/avoozl main task | grep -q '"stale_hours":'
+          # Closed probe PR 1739 holds one failed review.
+          [ "$(sh "$s/rounds" mtdowling/avoozl 1739 | head -n 1)" = 1 ]
+          sh "$s/state" mtdowling/avoozl main task > "$body.state"
+          grep -q '"stale_hours":' "$body.state"
+          sh "$s/ready" "$body.state" > /dev/null
+          # Two issues pages with holds, a stale claim, a one-PR spec and
+          # a loop, in pick order.
+          sh "$s/ready" test/ready/page-1.json test/ready/page-2.json |
+            tr -d '\r' | diff - test/ready/expected.txt
           # A fake Claude Code log: a message's usage repeats per line.
           c=$(mktemp -d)
           mkdir -p "$c/projects/p"

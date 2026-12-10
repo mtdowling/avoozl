@@ -173,12 +173,13 @@ git rev-parse origin/BASE
       reason.
 
    This review's round is one more than the earlier reviews on the PR,
-   counted by their `review head:` markers, the markers the work loop
-   counts. The command below lists them: with none, this is review 1.
+   counted by their `review head:` markers, the count the work loop
+   reads too. `rounds` prints the count on its first line, then each
+   earlier review's head SHA and URL, oldest first: with a count of 0,
+   this is review 1.
 
 ```sh
-gh api --paginate "repos/REPO/pulls/PR/reviews?per_page=100" |
-  jq -rs 'add | map(select(.body | contains("<!-- review head:"))) | .[] | .html_url'
+sh SCRIPTS/rounds REPO PR
 ```
 
    With earlier reviews, fail the head only on one of these, each shown
