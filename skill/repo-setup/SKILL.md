@@ -116,11 +116,53 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    `.github/review.md`, and the CI workflows the caller names, so they
    land before the first epic. A spec PR never carries them.
 
-   When the section's `SPEC_PR` is `auto`, or any spec carries a
-   `PRs: one` line, the repository lands some specs as one PR. When its
-   CI doesn't yet skip draft PRs and run on `ready_for_review`, add a
-   plan line that says it must, or each checkpoint push of a one-PR spec
-   pays a CI run.
+   Read each CI workflow at `DEFAULT`, every file in
+   `.github/workflows/` but `minimal.yml` and `lens-gate.yml`, and each
+   CI workflow the caller names for the setup PR:
+
+```sh
+gh api "repos/REPO/contents/.github/workflows?ref=DEFAULT" --jq '.[].name'
+gh api "repos/REPO/contents/.github/workflows/FILE?ref=DEFAULT" -H 'Accept: application/vnd.github.raw'
+```
+
+   Plan a one-way write in the setup PR for each of these rules a
+   workflow breaks, one line per rule and file. A called workflow runs
+   inside its caller and reads the caller's `github` context, so its
+   own `concurrency` group would match the caller's and deadlock. A
+   workflow with `workflow_call` among its triggers therefore gets no
+   stale-run rule, and one whose only trigger is `workflow_call` gets
+   only the timeout rule.
+
+   - **Drafts wait.** Each job that runs the code suite on
+     `pull_request` skips a draft, with
+     `if: ${{ !github.event.pull_request.draft }}`, and the trigger lists
+     `types: [opened, synchronize, reopened, ready_for_review]`. Cheap
+     text checks, such as whitespace or front matter, may still run on
+     drafts. Without this, each checkpoint push of a draft pays a full
+     CI run. GitHub counts a skipped required check as passing, and a
+     skipped matrix job posts none of its contexts, which stay expected.
+     Either is safe only because a draft can't merge and `review` must
+     still pass.
+   - **Stale runs stop.** A `concurrency` group keyed on the PR cancels
+     the older run of the same PR. Other events key on the run, so a
+     push to `DEFAULT` never cancels or drops another:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+   - **Jobs time out.** Every job that runs steps sets
+     `timeout-minutes`. A job that calls a reusable workflow with
+     `uses:` can't, and its called workflow's jobs carry the limit.
+   - **Text PRs skip the code suite.** A PR that changes only specs, docs
+     or reports skips the code suite, and every required check still
+     reports. Use a `paths-ignore` filter only on a workflow with no
+     required check, since a required check that never starts stays
+     pending. A required job instead starts, reads the changed files,
+     such as with `git diff --name-only BASE_SHA HEAD_SHA`, and skips
+     its test steps when every file is text.
 
 3. **Old PRs.** Nothing posts `review` on a PR until a session reviews
    it. When step 4 adds the `review` context, plan a review run for each
@@ -180,7 +222,8 @@ every write the plan didn't list.
    `.github/workflows/minimal.yml`, on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
-   named, and adds the settings section to `AGENTS.md`. Open one PR into `DEFAULT`
+   named, makes each CI workflow change the plan listed, and adds the
+   settings section to `AGENTS.md`. Open one PR into `DEFAULT`
    and land it by the work loop's PR rules: CI and the review pass, then
    it merges with the ruleset's method.
 3. **Old PRs.** Run this step right before the write that adds
