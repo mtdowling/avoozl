@@ -517,6 +517,15 @@ you post. Of the PRs this loop reviews, only another session's
 GitHub, since its author runs no local rounds for you to hand a verdict
 to. lens-review names the other PRs that take that path.
 
+Act on each review as it lands. Never wait for one PR's review before
+you fix or merge another PR.
+
+Never review your own work. Don't add review checks to your own prompt
+as a self-check: the author would grade its own work.
+
+Post every comment, review and PR body as
+[rules.md](../rules.md#post-with-gh-subcommands) says.
+
 ### Review a pushed head
 
 Before any review of a head that is already pushed, a local round on
@@ -531,21 +540,30 @@ gh api repos/REPO/statuses/HEAD -f state=pending -f context=review \
 ```
 
 Only the `Passed locally; waits for CI` description of step 4 means a
-round passed the head. A `Review running` status more than 30 minutes
-old, read with
-`gh api "repos/REPO/commits/HEAD/statuses?per_page=100" --jq '[.[] | select(.context == "review")][0]'`,
-means that review died: post the status again and start a new review of
-the same kind. After a second retry with no result, the PR's holder adds
-`hold` to the issue and posts the stop comment.
+round passed the head. A `Review running for S` status ends when its
+review returns a verdict: in S's round log for a local round, or as the
+review's own status on GitHub for a pushed PR review. Then it is no
+longer running, and the next push or post replaces it.
 
-Act on each review as it lands. Never wait for one PR's review before
-you fix or merge another PR.
+### Dead reviews
 
-Never review your own work. Don't add review checks to your own prompt
-as a self-check: the author would grade its own work.
+A review is dead when it has returned no verdict 30 minutes after the
+later of its start and the end of the checks it runs or waits on: the
+local checks with `LENS_CHECKS: run`, or the head's required checks for
+a pushed PR review with `LENS_CHECKS: ci`. Read a status's start, its
+`created_at`, with:
 
-Post every comment, review and PR body as
-[rules.md](../rules.md#post-with-gh-subcommands) says.
+```sh
+gh api "repos/REPO/commits/HEAD/statuses?per_page=100" \
+  --jq '[.[] | select(.context == "review")][0]'
+```
+
+Session `S` judges its own local reviews from its round log. The PR's
+holder judges another session's pushed PR review from GitHub alone. For
+a dead review, post the `Review running` status again when the head is
+pushed and start a new review of the same kind on the same commit.
+After a second retry with no result, the PR's holder adds `hold` to the
+issue and posts the stop comment.
 
 ### Round log
 
@@ -702,10 +720,7 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
   [Review](#review) step 4. Post the pass now, as step 5 says. When the
   round log has no pass for this head, run a local round on it first,
   as [Review a pushed head](#review-a-pushed-head) says.
-- **A local reviewer returns nothing** within 30 minutes of its start,
-  or 30 minutes after the local checks it runs end. It died. Start a new
-  fresh reviewer on the same commit. After a second retry with no
-  result, add `hold` to the issue and post the stop comment.
+- **A review returns nothing.** Follow [Dead reviews](#dead-reviews).
 - **A push is refused.** Never force push. Fetch the PR's head branch.
   When the remote head has commits you don't have, another session
   pushed, so read the PR body: when `claimed-by` names another session,
@@ -849,8 +864,9 @@ second PR and never force push.
    passed the head and it waits for CI: post the pass once CI is done,
    as [Review](#review) step 5 says, with a new local round first when
    the log has no pass for it. A `Review running` status means a
-   review of the head is running, or died, as
-   [Review a pushed head](#review-a-pushed-head) says.
+   review of the head runs, ended or died, as
+   [Review a pushed head](#review-a-pushed-head) and
+   [Dead reviews](#dead-reviews) say.
 3. Go on from the first unticked step. A check still running on the head
    is not a reason to push again: wait for it. A failed check or review
    goes to [Drive a PR](#drive-a-pr).
