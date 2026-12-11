@@ -40,8 +40,9 @@ lower PR's branch, and never force push your own.
    base. Mark it ready, but never merge it while its base is the lower
    branch: no ruleset guards that branch, so the merge would land without
    the ruleset's checks. Don't turn on auto-merge yet either.
-3. **The lower PR gets a push.** Merge the lower branch into this branch,
-   run the checks, push and run this PR's review again.
+3. **The lower PR gets a push.** Merge the lower branch into this branch
+   and run this PR's review rounds again, as
+   [Review](SKILL.md#review) says, which push the merge.
 4. **The lower PR merges.** GitHub retargets this PR to `BASE` when it
    deletes the lower branch. Check that the base is `BASE`, or set it
    with `gh pr edit PR --repo REPO --base BASE`. Merge `origin/BASE`
@@ -50,8 +51,8 @@ lower PR's branch, and never force push your own.
    this PR's change on top of `BASE`'s text, and where it didn't, take
    `BASE`'s text, which holds the lower PR's last push. Then check that
    `git diff origin/BASE...HEAD` shows this PR's own change and nothing
-   else. Run the checks and push. Run the
-   review again on the new head and turn on auto-merge, as
+   else. Run the review rounds on the merge, which push it, and turn
+   on auto-merge, as
    [Work the task](SKILL.md#work-the-task) step 6 says. Check that the
    issue closes after the merge. A state query that shows your own PR
    into `BASE`, green and review-passing, and still open, means this

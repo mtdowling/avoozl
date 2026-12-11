@@ -24,7 +24,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 |---|---|---|---|
 | `STALE_HOURS` | `6` | Hours without a push or a plan tick after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop |
 | `CHUNK_MAX` | `8` | The most issues a set holds. `SPEC_PR: auto` also lands a spec of at most this many issues as one PR. | work-loop, spec-to-issues, issue-writer |
-| `LENS_CHECKS` | `run` | `run`: the review runs the checks AGENTS.md names. `ci`: it starts without waiting for CI, reads the head's required checks last and posts no verdict while one is pending, except one that hasn't started 30 minutes in. | lens-review, work-loop |
+| `LENS_CHECKS` | `run` | `run`: the reviewer runs the checks AGENTS.md names. `ci`: it runs none, and a pushed PR review starts without waiting for CI, reads the head's required checks last and posts no verdict while one is pending, except one that hasn't started 30 minutes in. With either value, a local pass is posted only once the pushed head's required checks pass. | lens-review, work-loop |
 | `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a set's PR under this many changed lines takes in another ready sibling or chain member before it is marked ready. | work-loop, issue-writer |
 | `SPEC_PR` | `auto` | Without a `PRs:` line in the spec, `auto` lands a spec of at most `CHUNK_MAX` issues as one PR and a larger one split. `off` always splits. | spec-to-issues, work-loop, repo-setup |
 | `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
@@ -59,7 +59,7 @@ that marker is a person steering the task. Comments on PRs never steer.
 | `<!-- task-issue: N -->` | PR body | an issue the PR works; a set's PR has one per member |
 | `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed issue graphs, one section per spec, edited in place on each push |
-| `<!-- review head:SHA verdict:V -->` | review | a failing review's result on head `SHA` |
+| `<!-- review head:SHA verdict:V -->` | review, or local pass comment | a review's result on head `SHA`, `fail` or `pass`; only a pushed PR review posts a `fail` |
 | `<!-- steer-ack: ID -->` | issue comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | issue or PR comment | the one comment a session posts when it stops |
 

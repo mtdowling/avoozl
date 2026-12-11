@@ -14,9 +14,10 @@ gh issue list --repo mtdowling/avoozl --label task
 2) [spec-to-issues](skill/spec-to-issues/SKILL.md) posts the graph comments.
 3) A person merges the spec PR, and spec-to-issues opens the task issues.
 4) A [work-loop](skill/work-loop/SKILL.md) session claims a `task/<n>` branch.
-5) The work-loop session opens the task PR.
-6) GitHub Actions runs CI, and [lens-review](skill/lens-review/SKILL.md)
-   posts the `review` status.
+5) The work-loop session builds the task in its draft PR, and fresh
+   [lens-review](skill/lens-review/SKILL.md) rounds pass it locally.
+6) The session pushes that commit, GitHub Actions runs CI, and the
+   session posts the `review` status once CI passes.
 7) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes.
 8) GitHub closes the issue.
 
@@ -35,20 +36,26 @@ gh issue list --repo mtdowling/avoozl --label task
    on its blocker's open PR, as [Stacked PRs](#stacked-prs) says. Start one
    session per ready issue, as the work-loop skill's
    [intro](skill/work-loop/SKILL.md#work-task-issues-in-a-loop) says.
-3. **One review in a fresh context.** The
-   [lens-review](skill/lens-review/SKILL.md) skill runs one review per
-   push as a subagent that never saw the work. On a big diff it runs
-   each [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
+3. **Local review rounds in a fresh context.** Before any push, the
+   author runs the checks it can run locally, then a fresh subagent
+   that never saw the work runs the
+   [lens-review](skill/lens-review/SKILL.md) skill on the local diff
+   and posts nothing. On a big diff it runs each
+   [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
    once. It checks a spec and its issue graph, tries to break code, and
    holds back public surface no spec named, by the
-   [One-way doors](skill/rules.md#one-way-doors) rules. It posts the
-   `review` status, and on a fail one COMMENT review: a summary, plus a
-   line comment on each finding's line in the diff. The work loop
-   replies on each thread when it fixes it. When nothing changed since
-   a review whose only fails were red required checks, the next posts a
-   [note](skill/lens-review/SKILL.md#red-checks-only) instead and spends
-   no round. A repository may add rules,
-   as [Review addendum](#review-addendum) says.
+   [One-way doors](skill/rules.md#one-way-doors) rules. On a fail the
+   author fixes every case of each finding and a new fresh reviewer
+   reviews again, as the work loop's
+   [Review](skill/work-loop/SKILL.md#review) section says. After a pass
+   the author pushes that commit. Once CI passes on it, the author
+   posts the `review` status on that SHA and one comment that lists
+   each round, its findings and its fix. A CI failure is one more
+   round. A PR no author runs local rounds on, such as a person's, gets
+   a pushed PR review, which posts the `review` status and on a fail one
+   COMMENT review with a line comment on each finding's line. A
+   repository may add rules, as [Review addendum](#review-addendum)
+   says.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and the `review` status.
 
@@ -203,9 +210,9 @@ session builds several issues in one PR.
   `SPEC_PR: auto` sizes as small enough, gets `<!-- spec-pr:one -->` in
   every issue. A session that picks one claims every open issue of the
   spec, blocked or not, builds the tasks in order in one draft PR with
-  checkpoint pushes and plan ticks, then marks it ready, runs the review
-  once and turns on auto-merge. Its CI should skip draft PRs and run on
-  `ready_for_review`.
+  checkpoint pushes and plan ticks, then runs the review rounds on the
+  last head, marks it ready and turns on auto-merge. Its CI should skip
+  draft PRs and run on `ready_for_review`.
 
 Each task keeps its own issue. The PR body has a `task-issue` marker for
 every one, and a `Closes #N` line for each one except a writing task.
@@ -431,11 +438,11 @@ attribution.
 | Status | Posted by |
 |---|---|
 | `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | the `Test Avoozl` workflow |
-| `review` | the [lens-review](skill/lens-review/SKILL.md) skill, once per head; on a spec PR it also checks that each spec's graph section matches the head |
+| `review` | the author, from the last [local round](skill/lens-review/SKILL.md#post-a-local-pass) on that head once CI passes, or a pushed PR [lens-review](skill/lens-review/SKILL.md); on a spec PR the review also checks that each spec's graph section matches the head |
 
 Everyone with write access is trusted, so the ruleset checks which
 statuses passed, not who posted them. Statuses belong to one commit: a
-new push needs a new review. The `Minimal` workflow
+new push needs new local rounds and a new post. The `Minimal` workflow
 (`.github/workflows/minimal.yml`) posts no status: it closes each task
 issue a merged PR names. Other repositories call it through
 `workflow_call` at a release tag, with the short caller that

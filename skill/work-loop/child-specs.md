@@ -13,7 +13,7 @@ until the child's issues exist.
 - **No close on merge.** No PR body has a `Closes #N` line for a writing
   task, alone or as a set member, and the `Minimal` workflow's close job
   skips it. The [Merged](SKILL.md#drive-a-pr) step leaves it open for Tidy.
-- **Build.** Write `PATH` as a list form spec. Before you request the review on
+- **Build.** Write `PATH` as a list form spec. Before each review round on
   a head, post or edit the child's graph section on the PR, as the
   spec-to-issues skill's
   [Post the graph](../spec-to-issues/SKILL.md#post-the-graph-on-the-spec-pr)
