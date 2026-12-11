@@ -224,12 +224,18 @@ every write the plan didn't list.
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
    named, makes each CI workflow change the plan listed, and adds the
    settings section to `AGENTS.md`. Open one PR into `DEFAULT`
-   and land it by the work loop's PR rules: CI and the review pass, then
-   it merges with the ruleset's method.
+   and land it by the work loop's PR rules: local review rounds pass
+   before the push, CI passes and the `review` status is posted, then it
+   merges with the ruleset's method.
 3. **Old PRs.** Run this step right before the write that adds
    `review`. For each open PR into `DEFAULT` whose head lacks a `review`
-   status, run the [lens-review](../lens-review/SKILL.md) skill on it in
-   a fresh context.
+   status, record the review on its head and run a pushed PR review on
+   it, as the work loop's
+   [Review a pushed head](../work-loop/SKILL.md#review-a-pushed-head)
+   says, with the [lens-review](../lens-review/SKILL.md) skill in a
+   fresh context. Its
+   head is already pushed and no author runs local rounds on it, so the
+   review posts its result on GitHub.
 
 ```sh
 gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]'

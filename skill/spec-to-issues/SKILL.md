@@ -307,9 +307,9 @@ gh api --paginate "repos/REPO/issues/PR/comments?per_page=100" \
    and its JSON, blob included, as `jq` prints it. It prints `match` and
    exits 0, or prints `mismatch` with a diff, `missing` or the refusals,
    and exits 1. The review runs it too, as part of its verdict, so no
-   separate status is posted. A push makes a new head with new blobs, so
-   after a push, run steps 1 to 5 again before the review runs: they edit
-   the same comments.
+   separate status is posted. A new commit makes a new head with new
+   blobs, so on each new head, run steps 1 to 5 again before its review
+   round runs: they edit the same comments.
 
 A PR that changes several spec files, such as a branch merge, gets one
 section per spec, each with its own Mermaid diagram and JSON, and
