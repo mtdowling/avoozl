@@ -392,9 +392,9 @@ git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
    head branch after the local checks, as [Review](#review) says:
    `git push origin HEAD:HEAD_BRANCH`. Run each `git push`
    as its own command, since some harness safety policies refuse a push
-   chained with other commands. Push or tick the plan
-   at least every `STALE_HOURS / 2` hours while working, so the claim
-   stays fresh.
+   chained with other commands. Push a draft checkpoint or tick the
+   plan at least every `STALE_HOURS / 2` hours while working, so the
+   claim stays fresh.
 6. Apply the [small-PR floor](#sets). Run the review rounds, as
    [Review](#review) says, and push the commit the last round passed.
    Write the [Run](#run) section.
@@ -482,10 +482,8 @@ head it pushes is one a round passed. Each round:
    Fix a one-way door finding by removing the surface the issue doesn't
    name, or stop and ask for it, as [Work the task](#work-the-task) step
    3 says. Commit, write the fix commit and what you searched under the
-   round in the log, and go back to step 1. When the failing rounds the
-   log counts reach `ROUNDS`, add `hold` to the issue, push the branch
-   as a checkpoint, post the stop comment on the PR with the open
-   findings and stop working the issue. Keep the claim.
+   round in the log, and go back to step 1, unless the
+   [round limit](#round-limit) stops the work.
 4. **A pass.** Add the printed body to the round log. Check that
    `git rev-parse HEAD` is the SHA in its `review head:` marker, then
    push that commit: `git push origin HEAD:HEAD_BRANCH`. Record the
@@ -505,7 +503,7 @@ gh api repos/REPO/statuses/HEAD -f state=pending -f context=review \
 6. **CI failed after the pass.** Fix it as "A check failed" in
    [Drive a PR](#drive-a-pr) says, add a round to the log that names the
    failing check and step, and go back to step 1. It counts as a failing
-   round.
+   round, so the [round limit](#round-limit) may stop the work first.
 
 The status belongs to one commit. Any push after the pass, such as a
 fix, a conflict merge or a steering change, needs its own rounds from
@@ -558,6 +556,15 @@ reviews:
 ```sh
 sh SCRIPTS/rounds REPO PR | head -n 1
 ```
+
+### Round limit
+
+After every failing round, a local fail, a CI failure after a local
+pass or a failing pushed PR review, count the failing rounds again.
+When the count reaches `ROUNDS`, stop: add `hold` to the issue, mark
+the PR a draft with `gh pr ready PR --repo REPO --undo`, push the
+branch as a draft checkpoint, post the stop comment on the PR with the
+open findings and stop working the issue. Keep the claim.
 
 Shortcut: the log lives on one machine, so a takeover starts a new log
 and counts its failing rounds from the `Review rounds` line in the PR's
@@ -627,8 +634,8 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
 
   A line comment from an earlier review that a push made outdated needs
   nothing beyond the next review. The review counts as a failing round,
-  as the [round log](#round-log) says, and the count stops the work at
-  `ROUNDS` as step 3 says.
+  as the [round log](#round-log) says, so the
+  [round limit](#round-limit) may stop the work first.
 - **No checks yet.** CI runs can show a few minutes after a push. A head
   with no check runs is waiting, not failed: push nothing and look again
   at your next check.
@@ -636,7 +643,8 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
   the change, such as a runner that died, rerun it once with
   `gh run rerun RUN_ID --repo REPO --failed`; a rerun on the same head
   is no round. Otherwise fix it and run the rounds again, as
-  [Review](#review) step 6 says. A check that fails on the PR body, such
+  [Review](#review) step 6 says, which applies the round limit. A check
+  that fails on the PR body, such
   as one that flags a local path, is fixed by editing the body, which
   needs no new head. A rerun may read the event's old copy of the body,
   so when it fails the same way, push to run the check again, through
@@ -644,7 +652,8 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
 - **A check never started.** A required check in the state query still
   has no row or a `QUEUED`, `WAITING`, `REQUESTED` or `EXPECTED` state,
   30 minutes after the push of a locally passed head. Post the pass
-  anyway, as [Review](#review) step 5 says. Don't sleep on it. Find its run with
+  anyway, as [Review](#review) step 5 says. Don't sleep on it. Find its
+  run with
   `gh pr checks PR --repo REPO --required --json name,state,link`, whose
   `link` holds `/runs/RUN_ID/`. GitHub reruns only a finished run, so
   cancel it with `gh run cancel RUN_ID --repo REPO`, and at your next
@@ -818,9 +827,11 @@ second PR and never force push.
    goes to [Drive a PR](#drive-a-pr).
 
 A task with long checks, such as an hour of CI or a merge queue, must
-survive a restart of the session or the machine it runs on. Push before
-every wait longer than a few minutes, and tick the plan before you sleep,
-so a restart loses at most the work since the last push.
+survive a restart of the session or the machine it runs on. Before
+every wait longer than a few minutes, push a draft checkpoint, or on a
+ready PR a head a round passed, and tick the plan before you sleep, so a
+restart loses at most the work since the last push. While a ready PR's
+repair round runs, its fix stays local until the round passes.
 
 ### Take over a stale claim
 
@@ -838,7 +849,8 @@ Otherwise the claim has a task's PR:
    [set](#sets) is taken over whole.
 3. Post a marked comment on each of those issues:
    `Taken over by SESSION from OLD after H hours without a push or a plan tick.`
-4. Push to the PR's head branch as a fast-forward:
+4. Push to the PR's head branch as a fast-forward, as
+   [Review](#review) says for every push:
    `git push origin HEAD:HEAD_BRANCH`. When the push is refused,
    another session took over first: pick again.
 
@@ -875,7 +887,8 @@ when they all passed.
 - **Another session's.** A PR whose `claimed-by` names another session
   gets a pushed PR review from you, run by the
   [lens-review](../lens-review/SKILL.md) skill in a fresh context
-  started as [Review](#review) step 2 says, since its author runs no
+  started by one of the harness ways [Review](#review) step 2 lists,
+  with `REPO` and the PR number as its only inputs, since its author runs no
   local round on that head. Don't take its claim, push to it or merge
   it: its holder fixes what the review finds, and the claim goes stale only as
   [Stale claims](#stale-claims) says.
@@ -970,9 +983,9 @@ sh SCRIPTS/tokens "$since"
 
 The `claim` script writes the section with `Turns: 0` and
 `Review rounds: 0`. A no-issue fix's body has it too. Write it again
-only when you edit the body for another reason, such as a plan tick,
 after each review round, so a takeover can count the rounds, and when
-you mark the PR ready, see it merged or post the
+you edit the body for another reason, such as a plan tick, mark the PR
+ready, see it merged or post the
 [stop comment](../rules.md#comment-before-you-stop). Never edit the body
 only to add a turn: the edit moves the PR's `updatedAt`, which would
 keep a claim fresh that should go stale.
