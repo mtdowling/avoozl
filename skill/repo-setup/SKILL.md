@@ -117,7 +117,8 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    land before the first epic. A spec PR never carries them.
 
    Read each CI workflow at `DEFAULT`, every file in
-   `.github/workflows/` but `minimal.yml` and `lens-gate.yml`:
+   `.github/workflows/` but `minimal.yml` and `lens-gate.yml`, and each
+   CI workflow the caller names for the setup PR:
 
 ```sh
 gh api "repos/REPO/contents/.github/workflows?ref=DEFAULT" --jq '.[].name'
@@ -125,9 +126,12 @@ gh api "repos/REPO/contents/.github/workflows/FILE?ref=DEFAULT" -H 'Accept: appl
 ```
 
    Plan a one-way write in the setup PR for each of these rules a
-   workflow breaks, one line per rule and file. A workflow whose only
-   trigger is `workflow_call` runs inside its caller, so only the
-   timeout rule applies to it.
+   workflow breaks, one line per rule and file. A called workflow runs
+   inside its caller and reads the caller's `github` context, so its
+   own `concurrency` group would match the caller's and deadlock. A
+   workflow with `workflow_call` among its triggers therefore gets no
+   stale-run rule, and one whose only trigger is `workflow_call` gets
+   only the timeout rule.
 
    - **Drafts wait.** Each job that runs the code suite on
      `pull_request` skips a draft, with
