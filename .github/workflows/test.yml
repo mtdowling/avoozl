@@ -91,10 +91,13 @@ jobs:
         run: |
           # A PR that changes only specs or top-level docs skips the
           # script smoke check. Its three required checks still report.
+          # AGENTS.md holds settings the scripts read, so it is code, and
+          # a rename lists its old path too.
           [ -n "$BASE_REF" ] || exit 0
           base=$(git merge-base "origin/$BASE_REF" HEAD)
-          files=$(git diff --name-only "$base" HEAD)
-          if ! grep -qvE '^specs/|^[^/]+\.md$' <<< "$files"; then
+          files=$(git diff --no-renames --name-only "$base" HEAD)
+          if [ -n "$files" ] && ! grep -qvE '^specs/|^[^/]+\.md$' <<< "$files" &&
+            ! grep -qx AGENTS.md <<< "$files"; then
             echo 'Only specs or top-level docs changed: skipping the script smoke check.'
             echo 'text=true' >> "$GITHUB_OUTPUT"
           fi
