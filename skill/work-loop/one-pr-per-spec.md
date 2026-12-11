@@ -30,9 +30,9 @@ sh SCRIPTS/post REPO pr-close PR released.md
   `<!-- task-issue: M -->` marker for every issue of the spec, in
   dependency order, as a set's body does.
 - **Draft work.** While the PR is a draft, build the tasks in dependency
-  order. Commit each task, run only the focused test command AGENTS.md
-  names, or the full checks when it names none, push it as a checkpoint
-  and tick its plan entry. The plan tick is the heartbeat: it moves the
+  order. Commit each task, run the local checks the work loop's
+  [Review](SKILL.md#review) runs before every push, push it as a
+  checkpoint and tick its plan entry. The plan tick is the heartbeat: it moves the
   PR's `updatedAt`, so the claim stays fresh with no CI run. Don't
   run a review round on a checkpoint. The small-PR floor doesn't apply,
   since the PR already holds the whole spec.

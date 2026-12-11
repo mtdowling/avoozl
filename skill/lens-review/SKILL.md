@@ -264,10 +264,11 @@ sh SCRIPTS/rounds REPO PR
    that review 3 or later may not fail on included. Review 1 has no
    earlier review, so every real finding fails it.
 
-4. A local round skips this step: no CI has run on `HEAD` yet, and
-   [Post a local pass](#post-a-local-pass) waits for it. A pushed PR
-   review with `LENS_CHECKS: ci` reads the head's required checks now,
-   after the lenses. The required contexts are those of the
+4. A local round reads no checks here, since no CI has run on `HEAD`
+   yet and [Post a local pass](#post-a-local-pass) waits for it, and
+   goes on to the verdict below. A pushed PR review with
+   `LENS_CHECKS: ci` reads the head's required checks now, after the
+   lenses. The required contexts are those of the
    `required_status_checks` rule on `BASE`. Read them once, then the
    checks with one call each time:
 

@@ -389,7 +389,8 @@ git -C CHECKOUT worktree add WORKTREES/task-N -b task-N origin/HEAD_BRANCH
    goes to the issue writer as an issue when it can't wait. A large
    change may go to [helpers](#helpers).
 5. Commit. While the PR is a draft, you may push a checkpoint to its
-   head branch: `git push origin HEAD:HEAD_BRANCH`. Run each `git push`
+   head branch after the local checks, as [Review](#review) says:
+   `git push origin HEAD:HEAD_BRANCH`. Run each `git push`
    as its own command, since some harness safety policies refuse a push
    chained with other commands. Push or tick the plan
    at least every `STALE_HOURS / 2` hours while working, so the claim
@@ -435,7 +436,10 @@ the parts one after another. Helpers are authors: the
 
 Review rounds run locally, before the push, and GitHub sees only the
 final result. CI still runs on GitHub, and the ruleset still requires
-the `review` status on the head it merges. Each round:
+the `review` status on the head it merges. Run the local checks of
+step 1 before every push, a draft checkpoint's too. A push to a PR
+that is ready, or that you mark ready, goes through the rounds, so the
+head it pushes is one a round passed. Each round:
 
 1. **Local checks.** Run every required check you can run on this
    machine: the pre-push checks AGENTS.md names, such as the Bash steps
@@ -801,7 +805,8 @@ second PR and never force push.
    [Work the task](#work-the-task) step 1 says. When a worktree for the
    task already exists, fetch and fast-forward it to that branch.
    Commits there that were never pushed survived the restart: push them
-   first. A change that was never committed is gone: redo it.
+   first, as [Review](#review) says for every push. A change that was
+   never committed is gone: redo it.
 2. Read the PR's plan, its comments, every comment on the issue, the
    head's checks and `review` status from the state query, and the
    [round log](#round-log) when it survived. A `pending` `review`
@@ -966,7 +971,8 @@ sh SCRIPTS/tokens "$since"
 The `claim` script writes the section with `Turns: 0` and
 `Review rounds: 0`. A no-issue fix's body has it too. Write it again
 only when you edit the body for another reason, such as a plan tick,
-and when you mark the PR ready, see it merged or post the
+after each review round, so a takeover can count the rounds, and when
+you mark the PR ready, see it merged or post the
 [stop comment](../rules.md#comment-before-you-stop). Never edit the body
 only to add a turn: the edit moves the PR's `updatedAt`, which would
 keep a claim fresh that should go stale.

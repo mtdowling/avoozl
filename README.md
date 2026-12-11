@@ -165,8 +165,8 @@ top of that PR, one level deep. Its PR is the upper PR of a stack.
 - Its base is the lower PR's `task/<n>` branch, so its diff holds only its
   own change, and its body says `Stacked on #N`.
 - When the lower PR merges, GitHub retargets the upper PR to `main`.
-  The session merges `main` into it, runs the review again and turns on
-  auto-merge. Until then it never merges: no ruleset guards a
+  The session merges `main` into it, runs the review rounds again and
+  turns on auto-merge. Until then it never merges: no ruleset guards a
   `task/<n>` branch.
 - While the lower PR is open, a session updates the upper PR by merging
   the lower branch into it. Sessions never rebase or force push.
