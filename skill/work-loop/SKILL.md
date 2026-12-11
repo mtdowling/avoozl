@@ -36,7 +36,8 @@ Set these before the first turn:
   under `WORKTREES`.
 - `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts) folder,
   `scripts/internal` beside the skills.
-- `ROUNDS`: failing reviews after which a task goes to a person.
+- `ROUNDS`: failing review rounds after which a task goes to a person,
+  as [Round limit](#round-limit) counts them.
   Default 3.
 
 A seed that names one spec, such as "only the `release-notes` spec",
@@ -561,10 +562,11 @@ sh SCRIPTS/rounds REPO PR | head -n 1
 
 After every failing round, a local fail, a CI failure after a local
 pass or a failing pushed PR review, count the failing rounds again.
-When the count reaches `ROUNDS`, stop: add `hold` to the issue, mark
-the PR a draft with `gh pr ready PR --repo REPO --undo`, push the
-branch as a draft checkpoint, post the stop comment on the PR with the
-open findings and stop working the issue. Keep the claim.
+When the count reaches `ROUNDS`, stop: mark the PR a draft with
+`gh pr ready PR --repo REPO --undo`, run the local checks and push the
+branch as a draft checkpoint, then add `hold` to the issue. Post the
+stop comment on the PR with the open findings and any failing local
+check, and stop working the issue. Keep the claim.
 
 Shortcut: the log lives on one machine, so a takeover starts a new log
 and counts its failing rounds from the `Review rounds` line in the PR's

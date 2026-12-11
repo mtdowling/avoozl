@@ -75,7 +75,7 @@ repo-setup skill once, before the first spec.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land ready task issues, unattended. |
 | [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one PR once, for its spec, code and one-way doors. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round or one pushed PR, for its spec, code and one-way doors. |
 | [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the labels, workflows, settings and ruleset a repository needs. |
 
