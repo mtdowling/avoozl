@@ -9,11 +9,17 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
+# A new push to a PR cancels that PR's older run. A push to main keys on
+# its own run, so it never cancels or drops another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   pr-tree:
     name: Check for matching push CI
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
@@ -49,6 +55,7 @@ jobs:
     # jobs expand, so no `test (...)` context passes on a draft.
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     # The script smoke check reads issues and PRs through GraphQL.
     permissions:
       contents: read
@@ -76,6 +83,21 @@ jobs:
             base=$(git rev-list --max-parents=0 HEAD | tail -1)
           fi
           git diff --check "$base" HEAD
+      - id: files
+        name: Check whether the PR changes only text
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # A PR that changes only specs or top-level docs skips the
+          # script smoke check. Its three required checks still report.
+          [ -n "$BASE_REF" ] || exit 0
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
+          files=$(git diff --name-only "$base" HEAD)
+          if ! grep -qvE '^specs/|^[^/]+\.md$' <<< "$files"; then
+            echo 'Only specs or top-level docs changed: skipping the script smoke check.'
+            echo 'text=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Check the Minimal workflow caller
         shell: bash
         run: |
@@ -121,6 +143,7 @@ jobs:
           done
           exit $fail
       - name: Smoke-check the internal scripts
+        if: steps.files.outputs.text != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
