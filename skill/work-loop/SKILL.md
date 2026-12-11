@@ -558,12 +558,20 @@ gh api "repos/REPO/commits/HEAD/statuses?per_page=100" \
   --jq '[.[] | select(.context == "review")][0]'
 ```
 
-Session `S` judges its own local reviews from its round log. The PR's
-holder judges another session's pushed PR review from GitHub alone. For
-a dead review, post the `Review running` status again when the head is
-pushed and start a new review of the same kind on the same commit.
-After a second retry with no result, the PR's holder adds `hold` to the
-issue and posts the stop comment.
+Session `S` judges its own reviews. For a dead local round, post the
+`Review running` status again when the head is pushed and start a new
+fresh reviewer on the same commit. After a second retry with no result,
+add `hold` to the issue and post the stop comment.
+
+The PR's holder judges another session's pushed PR review of its PR
+from GitHub alone. It can't see that reviewer's own checks, so it times
+the 30 minutes from the later of the status's `created_at` and the end
+of the head's required checks. When that review is dead, the holder
+runs no pushed PR review of its own PR: it runs a local round on the
+head, as [Review a pushed head](#review-a-pushed-head) says. Shortcut:
+a pushed PR review whose `LENS_CHECKS: run` checks outlast CI by 30
+minutes is taken for dead and gets a local round beside it; time it by
+the reviewer's own checks if that happens often.
 
 ### Round log
 
