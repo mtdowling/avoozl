@@ -229,8 +229,11 @@ every write the plan didn't list.
    merges with the ruleset's method.
 3. **Old PRs.** Run this step right before the write that adds
    `review`. For each open PR into `DEFAULT` whose head lacks a `review`
-   status, run a pushed PR review on it with the
-   [lens-review](../lens-review/SKILL.md) skill in a fresh context. Its
+   status, record the review on its head and run a pushed PR review on
+   it, as the work loop's
+   [Review a pushed head](../work-loop/SKILL.md#review-a-pushed-head)
+   says, with the [lens-review](../lens-review/SKILL.md) skill in a
+   fresh context. Its
    head is already pushed and no author runs local rounds on it, so the
    review posts its result on GitHub.
 

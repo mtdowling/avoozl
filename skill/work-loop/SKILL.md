@@ -512,9 +512,31 @@ step 1 and its own post.
 
 A head that no local round passed, such as one a crash left pushed, or
 one whose round log is gone, gets a new local round on that head before
-you post. Only another session's [stalled](#stalled-reviews) PR gets a
-pushed PR review, which posts on GitHub, since its author runs no local
-rounds for you to hand a verdict to.
+you post. Of the PRs this loop reviews, only another session's
+[stalled](#stalled-reviews) PR gets a pushed PR review, which posts on
+GitHub, since its author runs no local rounds for you to hand a verdict
+to. lens-review names the other PRs that take that path.
+
+### Review a pushed head
+
+Before any review of a head that is already pushed, a local round on
+your own head or a pushed PR review of another session's, record it on
+that head with a `pending` `review` status. It keeps the PR out of
+[Stalled reviews](#stalled-reviews) while the review runs, so no other
+session starts a second one:
+
+```sh
+gh api repos/REPO/statuses/HEAD -f state=pending -f context=review \
+  -f description='Review running for SESSION'
+```
+
+Only the `Passed locally; waits for CI` description of step 4 means a
+round passed the head. A `Review running` status more than 30 minutes
+old, read with
+`gh api "repos/REPO/commits/HEAD/statuses?per_page=100" --jq '[.[] | select(.context == "review")][0]'`,
+means that review died: post the status again and start a new review of
+the same kind. After a second retry with no result, the PR's holder adds
+`hold` to the issue and posts the stop comment.
 
 Act on each review as it lands. Never wait for one PR's review before
 you fix or merge another PR.
@@ -564,9 +586,10 @@ After every failing round, a local fail, a CI failure after a local
 pass or a failing pushed PR review, count the failing rounds again.
 When the count reaches `ROUNDS`, stop: mark the PR a draft with
 `gh pr ready PR --repo REPO --undo`, run the local checks and push the
-branch as a draft checkpoint, then add `hold` to the issue. Post the
-stop comment on the PR with the open findings and any failing local
-check, and stop working the issue. Keep the claim.
+branch as a draft checkpoint even when one fails, since a draft can't
+merge, then add `hold` to the issue. Post the stop comment on the PR
+with the open findings and each failing local check, and stop working
+the issue. Keep the claim.
 
 Shortcut: the log lives on one machine, so a takeover starts a new log
 and counts its failing rounds from the `Review rounds` line in the PR's
@@ -677,7 +700,8 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
   other required check finished, or never started 30 minutes after the
   push, and the head still has only the `pending` status from
   [Review](#review) step 4. Post the pass now, as step 5 says. When the
-  round log has no pass for this head, run a local round on it first.
+  round log has no pass for this head, run a local round on it first,
+  as [Review a pushed head](#review-a-pushed-head) says.
 - **A local reviewer returns nothing** within 30 minutes of its start,
   or 30 minutes after the local checks it runs end. It died. Start a new
   fresh reviewer on the same commit. After a second retry with no
@@ -821,9 +845,12 @@ second PR and never force push.
 2. Read the PR's plan, its comments, every comment on the issue, the
    head's checks and `review` status from the state query, and the
    [round log](#round-log) when it survived. A `pending` `review`
-   status on the head means a local round passed it and it waits for
-   CI: post the pass once CI is done, as [Review](#review) step 5 says,
-   with a new local round first when the log has no pass for it.
+   status described `Passed locally; waits for CI` means a local round
+   passed the head and it waits for CI: post the pass once CI is done,
+   as [Review](#review) step 5 says, with a new local round first when
+   the log has no pass for it. A `Review running` status means a
+   review of the head is running, or died, as
+   [Review a pushed head](#review-a-pushed-head) says.
 3. Go on from the first unticked step. A check still running on the head
    is not a reason to push again: wait for it. A failed check or review
    goes to [Drive a PR](#drive-a-pr).
@@ -883,11 +910,13 @@ Every row but `review` is `SUCCESS`, and the newest `completedAt` is
 when they all passed.
 
 - **Yours.** At [Each turn](#each-turn) step 4, run a local round on
-  the head and post its pass, as [Review](#review) says, and turn on
+  the head, as [Review a pushed head](#review-a-pushed-head) says, and
+  post its pass, as [Review](#review) says, and turn on
   auto-merge if it is off, as
   [Work the task](#work-the-task) step 6 says.
 - **Another session's.** A PR whose `claimed-by` names another session
-  gets a pushed PR review from you, run by the
+  gets a pushed PR review from you, recorded first as
+  [Review a pushed head](#review-a-pushed-head) says, and run by the
   [lens-review](../lens-review/SKILL.md) skill in a fresh context
   started by one of the harness ways [Review](#review) step 2 lists,
   with `REPO` and the PR number as its only inputs, since its author runs no
