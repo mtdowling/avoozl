@@ -125,26 +125,33 @@ gh api "repos/REPO/contents/.github/workflows/FILE?ref=DEFAULT" -H 'Accept: appl
 ```
 
    Plan a one-way write in the setup PR for each of these rules a
-   workflow breaks, one line per rule and file:
+   workflow breaks, one line per rule and file. A workflow whose only
+   trigger is `workflow_call` runs inside its caller, so only the
+   timeout rule applies to it.
 
    - **Drafts wait.** Each job that runs the code suite on
      `pull_request` skips a draft, with
-     `if: ${{ !github.event.pull_request.draft }}`, and the trigger's
-     `types` include `ready_for_review`. Cheap text checks, such as
-     whitespace or front matter, may still run on drafts. Without this,
-     each checkpoint push of a draft pays a full CI run. GitHub counts a
-     skipped required check as passing. That is safe only because a
-     draft can't merge and `review` must still pass.
+     `if: ${{ !github.event.pull_request.draft }}`, and the trigger lists
+     `types: [opened, synchronize, reopened, ready_for_review]`. Cheap
+     text checks, such as whitespace or front matter, may still run on
+     drafts. Without this, each checkpoint push of a draft pays a full
+     CI run. GitHub counts a skipped required check as passing, and a
+     skipped matrix job posts none of its contexts, which stay expected.
+     Either is safe only because a draft can't merge and `review` must
+     still pass.
    - **Stale runs stop.** A `concurrency` group keyed on the PR cancels
-     the older run of the same PR:
+     the older run of the same PR. Other events key on the run, so a
+     push to `DEFAULT` never cancels or drops another:
 
 ```yaml
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-   - **Jobs time out.** Every job sets `timeout-minutes`.
+   - **Jobs time out.** Every job that runs steps sets
+     `timeout-minutes`. A job that calls a reusable workflow with
+     `uses:` can't, and its called workflow's jobs carry the limit.
    - **Text PRs skip the code suite.** A PR that changes only specs, docs
      or reports skips the code suite, and every required check still
      reports. Use a `paths-ignore` filter only on a workflow with no
