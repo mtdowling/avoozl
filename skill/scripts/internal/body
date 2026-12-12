@@ -20,9 +20,12 @@ if [ "${1:-}" = --spec ]; then
   trap 'rm -f "$tmp" "$tmp.old"' EXIT
   # FILE without its old section. An opening marker with no closing one
   # is no section, so its lines stay.
+  # Marker lines count only outside a fence, and a second opening marker
+  # leaves the first as text.
   tr -d '\r' < "$file" | awk '
-    !s && /^<!-- task-graph -->$/ { s = 1; buf = $0 "\n"; next }
-    s && /^<!-- \/task-graph -->$/ { s = 0; buf = ""; next }
+    !s && /^ *(```|~~~)/ { q = !q }
+    !q && /^<!-- task-graph -->$/ { printf "%s", buf; s = 1; buf = $0 "\n"; next }
+    !q && s && /^<!-- \/task-graph -->$/ { s = 0; buf = ""; next }
     s { buf = buf $0 "\n"; next }
     { print }
     END { printf "%s", buf }' > "$tmp.old"
