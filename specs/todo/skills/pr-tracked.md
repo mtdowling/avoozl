@@ -94,11 +94,16 @@ holds task state: no issue, no label, no project.
 | Markers | `<!-- spec-phase:PATH phase:PHASE -->`, `<!-- claimed-by: SESSION -->` |
 
 `claim REPO BASE PATH PHASE SESSION` makes the branch and opens the
-draft. It prints `claimed URL`, `resumed URL`, `takeover URL`, `taken`
-or `done` when the phase has no open task on `BASE`. The session that
+draft. It prints `claimed URL`, `opened URL`, `resumed URL`,
+`takeover URL`, `taken` or `done` when the phase has no open task on
+`BASE`. A spec name is part of the branch, so `graph` refuses two specs
+with one name and a phase slug that is no branch name part. The session that
 merges a spec PR, or lands a phase, runs it for the next open phase at
-once. Each turn's Tidy step also runs it for every spec whose next phase
-has no branch, so a person's merge gets its PR on the next turn.
+once. Each turn's Tidy step runs it with `-` for every spec whose next
+phase has no PR, which opens the PR with no claim and holds no PR slot,
+so a person's merge gets its PR on the next turn. The next session with
+room claims an open phase with one more lease commit, which GitHub takes
+only as a fast-forward, so one session wins.
 
 `state REPO BASE` reads the PRs into `BASE`, the `phase/` refs and the
 base's checks in one GraphQL call. `ready STATE [REF]` reads the specs
@@ -141,7 +146,7 @@ removes `hold`. The integrator then commits the tick to the spec.
 The last phase moves the spec to `specs/done/`. Once it merges, the
 landing session starts one fresh reviewer with lens-review's spec-end
 mode. It reads every merged phase PR of the spec, found by their
-`spec-phase` markers, as one diff, and prints findings. The session
+`phase/SPEC/` heads, as one diff, and prints findings. The session
 posts them as one comment on the last phase PR, with the marker
 `<!-- spec-review: PATH -->`, which keeps the wave to once. Each finding
 becomes a task of a small fix spec, opened as a spec PR, or a no-issue
@@ -169,7 +174,7 @@ caller. The next work-loop turn opens a phase PR for each spec under
 | `spec-to-issues` skill | renamed `spec-to-prs` |
 | `issue-writer` skill | deleted |
 | `task` label | deleted |
-| `Minimal` workflow and its caller | deleted; disable it before the file goes |
+| `Minimal` workflow and its caller | deleted; run `gh workflow disable Minimal` before this merges |
 | `CHUNK_MAX`, `SPEC_PR` settings | deleted |
 | `PRs: one` and `PRs: split` spec lines | deleted |
 | `(**PHASE**)` spec tag | added |
@@ -179,7 +184,8 @@ caller. The next work-loop turn opens a phase PR for each spec under
 | `<!-- spec:PATH task:ID -->`, `group`, `spec-pr:one`, `writes-spec`, `needs-spec`, `task-issue` markers | deleted |
 | `task/N`, `task/red-SHA7` branches | replaced by `phase/` and `red/SHA7` |
 | graph JSON | `issues` renamed `tasks`, `prs` dropped, `phase` and `phases` added |
-| graph comment heading | `Issue graph` renamed `Task graph` |
+| graph comment heading and summary | `Issue graph` and `Issue graph JSON` renamed `Task graph` and `Task graph JSON` |
+| `Stacked on #N` PR body line | deleted |
 | steering | moves from issue comments to phase PR comments |
 
 ## Tasks

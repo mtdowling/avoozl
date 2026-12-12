@@ -68,6 +68,8 @@ function clash(l, s,   m) {
   if ((m in node_at) && !clashed[s]++)
     err(l, "slug `" node_id[m] "` and spec " s " share the Mermaid node name " m)
 }
+# The top-level item above item i, or i itself.
+function phase_top(i) { while (up[i]) i = up[i]; return i }
 function base(p) { sub(/.*\//, "", p); sub(/\.md$/, "", p); return p }
 function has(set, x) { return index(set, " " x " ") > 0 }
 function add(set, x) { return has(set, x) ? set : set x " " }
@@ -219,6 +221,11 @@ END {
     if (id[i] == "all") err(at[i], "the slug `all`, which names a spec with no phases")
     tick[i] = box[i] != " " || tick[up[i]]
     if (ph[i] && up[i]) err(at[i], "`(**PHASE**)` below the top level")
+    # A phase slug names a branch, phase/SPEC/PHASE.
+    if (ph[i] && (id[i] !~ /^[A-Za-z0-9_][A-Za-z0-9._-]*$/ || id[i] ~ /\.\.|\.lock$|\.$/))
+      err(at[i], "a phase slug `" id[i] "` that is no branch name part")
+    if (box[i] == " " && up[i] && ph[phase_top(i)] && box[phase_top(i)] != " ")
+      err(at[i], "an open task under the ticked phase `" id[phase_top(i)] "`")
     if (!up[i]) { tops++; if (ph[i]) phs++ }
   }
   # Every top-level item is a phase, or none is.
@@ -255,6 +262,14 @@ END {
     if ((m in node_at) && node_id[m] != id[i]) err(at[i], "slugs `" node_id[m] "` and `" id[i] "` share the Mermaid node name " m)
     else { node_at[m] = at[i]; node_id[m] = id[i] }
   }
+  # The spec name is part of its branch names, so no two specs share one.
+  twin = path
+  if (!sub(/^specs\/todo\//, "specs/done/", twin)) sub(/^specs\/done\//, "specs/todo/", twin)
+  e = split(spec_at[name], ps, " ")
+  for (j = 1; j <= e; j++)
+    if (ps[j] != path && ps[j] != twin) {
+      err(1, "a spec name another spec at " ps[j] " uses: " name); break
+    }
   walk(0, " ")
   for (i = 1; i <= n; i++) if (!nch[i] && task_loop(i, " ")) break
   # Children each leaf writes, by name.

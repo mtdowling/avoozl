@@ -57,6 +57,26 @@
       "labels": [],
       "idle_hours": 12,
       "stale": true
+    },
+    {
+      "ref": "phase/i/all",
+      "spec": "i",
+      "phase": "all",
+      "session": null,
+      "pr": 11,
+      "labels": [],
+      "idle_hours": 30,
+      "stale": true
+    },
+    {
+      "ref": "phase/j/all",
+      "spec": "j",
+      "phase": "all",
+      "session": null,
+      "pr": null,
+      "labels": [],
+      "idle_hours": 1,
+      "stale": false
     }
   ]
 }

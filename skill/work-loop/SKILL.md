@@ -99,14 +99,19 @@ after the spec moves to `specs/done/`.
 
 ## Each turn
 
-1. **Read.** Fetch `origin/BASE` in `CHECKOUT` and run the state query
-   below, once.
+1. **Read.** Fetch `origin/BASE` in `CHECKOUT`, run the state query
+   below once, and pass its output to `ready`, as
+   [Find the work](#find-the-work) says.
 2. **Fix a red base first.** When a required context fails on the newest
    commit of `BASE`, follow [Red base](#red-base) before anything else.
    Other failing checks don't stop work.
-3. **Tidy.** For each phase PR that merged since your last turn and was
-   yours, follow the [Merged](#drive-a-pr) step: claim the spec's next
-   phase, or run the [spec-end review](#spec-end-review) after its last.
+3. **Tidy.** For each `open` line `ready` printed, open that phase's
+   PR with no claim, `sh SCRIPTS/claim REPO BASE PATH PHASE -`, which
+   holds none of your [two PRs](#two-prs), so no spec under
+   `specs/todo/` waits without a phase PR. For each merged PR in `prs`
+   whose head starts with `phase/` and whose spec is under `specs/done/`
+   on `origin/BASE`, run the [spec-end review](#spec-end-review) unless
+   its comments already hold the spec's `spec-review` marker.
 4. **Continue your own work.** When an open PR's body says
    `claimed-by: SESSION`, a phase PR or a
    [no-issue fix](no-issue-fixes.md) PR, resume it, as [Resume](#resume)
@@ -167,7 +172,9 @@ per piece of work, in pick order:
 - `takeover PATH PHASE PR`: the next phase's claim is stale, as
   [Stale claims](#stale-claims) says. `PR` is `-` when the claim has no
   open PR.
-- `open PATH PHASE`: the next phase has no branch yet.
+- `claim PATH PHASE PR`: the next phase's PR is open, and no session
+  holds it.
+- `open PATH PHASE`: the next phase has no PR yet.
 - `done PATH`: every task is ticked, but the spec is still under
   `specs/todo/`.
 
@@ -182,7 +189,9 @@ branch whose body has a `claimed-by` marker, comes before every line:
 take over the one with the oldest freshness time.
 
 Then take the first line `ready` printed. Takeovers come first, since
-their work has started, then `open` lines in path order. A seed's spec
+their work has started, then `claim` lines, then `open` lines, each in
+path order. Claim a `claim` or `open` line the same way, as
+[Claim](#claim) says. A seed's spec
 filter still applies on top of the list. For a `done` line, open a
 [no-issue fix](no-issue-fixes.md) on `fix/done-SPEC` that moves the spec
 to the same place under `specs/done/`, every box ticked, and nothing
@@ -206,7 +215,13 @@ cd CHECKOUT && sh SCRIPTS/claim REPO BASE PATH PHASE SESSION
    Then it opens a draft PR titled `Build SPEC`, or `Build SPEC: TITLE`
    with the phase item's title, whose body is the phase's checklist. It
    prints one line:
-   - `claimed URL`: the claim is yours.
+   - `claimed URL`: the claim is yours. For a phase whose PR is open
+     with no claim, the script adds a `Claim` lease commit on top of the
+     `Open SPEC/PHASE` one, which GitHub takes only as a fast-forward,
+     so one session wins, and writes `claimed-by` into the body.
+   - `opened URL`: with `-` in place of `SESSION`, the PR is open with
+     no claim and no `claimed-by` marker, and its `## Run` says
+     `Session: none`.
    - `taken`: another session holds the branch. Don't retry the same
      phase and don't push to its branch. Pick again.
    - `done`: the phase has no open task on `BASE` any more. Pick again.
@@ -394,8 +409,10 @@ the work.
   phase.
 - **`Depends on spec: NAME`.** The task is ready only once spec `NAME`
   is under `specs/done/` on `BASE`. Build the phase's other tasks first.
-  While it waits, keep the PR a draft and push a checkpoint every
-  `STALE_HOURS / 2` hours; merge `origin/BASE` in once `NAME` lands.
+  While it waits, keep the PR a draft, and every `STALE_HOURS / 2` hours
+  post one marked comment on it, `Waiting on spec NAME.`, which moves
+  its `updatedAt` and so keeps the claim fresh. Merge `origin/BASE` in
+  once `NAME` lands.
 
 ### Gate PRs only
 
@@ -719,9 +736,9 @@ sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md
 
 ## Spec-end review
 
-When a spec's last phase merges, the session that saw the merge starts
-one fresh reviewer over the whole spec's work. It never blocks a merge
-and posts no status.
+When a spec's last phase merges, the session whose turn sees it first,
+in the Merged step or in Tidy, starts one fresh reviewer over the whole
+spec's work. It never blocks a merge and posts no status.
 
 1. Find the spec's merged phase PRs by their `phase/SPEC/` head, oldest
    first, and look for an earlier wave on the newest, `LAST`:
@@ -753,7 +770,10 @@ one that waits on CI or its review, and one it builds. While its only PR
 waits on a local review round, or is ready and waits on CI, it may open
 one more PR, as [Each turn](#each-turn) step 5 says: a stale fix PR it
 takes over, a phase it claims, a no-issue fix or a spec fix PR. Build it
-in its own worktree. Never open a third.
+in its own worktree. Never open a third. A spec fix PR that
+[Check the spec](#check-the-spec) opens may be your second while the
+phase builds, since the phase's changed tasks wait on it, and a phase
+PR you open with no claim, `-`, is no PR of yours.
 
 Each turn, drive the older PR first, as [Drive a PR](#drive-a-pr) says:
 a failed review, a failed check or a conflict on it comes before work on
@@ -819,8 +839,8 @@ Otherwise the claim has a phase PR:
 ## Stale claims
 
 A claim is fresh from the newer of two times on its PR: its head
-commit's `committedDate` and its `updatedAt`, which a push or a body
-edit moves. It is stale when that time is older than `STALE_HOURS` and
+commit's `committedDate` and its `updatedAt`, which a push, a body edit
+or a comment moves. It is stale when that time is older than `STALE_HOURS` and
 the PR hasn't merged. A PR with a `mergeQueueEntry` is never stale. A
 claim with no open PR is fresh from its head commit's date alone, its
 lease commit's when nothing was pushed. No label records it: the state

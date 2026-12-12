@@ -33,7 +33,7 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
    checklist, the branch and its lease commit are the claim, and `hold`
    on it stops the work. A spec under `specs/todo/` always has one:
    the session that merges a spec opens it, and every work-loop turn
-   opens one that is missing.
+   opens one that is missing, with no claim when it has no room.
 3. **Helpers build, one integrator lands.** The session that holds a
    phase hands its ready tasks to fresh
    [helpers](skill/work-loop/SKILL.md#helpers), each in its own
@@ -163,9 +163,11 @@ A phase PR builds one phase of one spec. The work loop's
 | Body | the `Spec:` line, the `## Tasks` checklist, `## Run` and the markers |
 
 - **The claim.** Only one session can create the branch, so a second
-  session that tries gets `taken`. A claim goes stale after
-  `STALE_HOURS` with no push or body edit, and another session may then
-  take it over.
+  session that tries gets `taken`. A session with no room, or a person,
+  may open the PR with no claim, and the next session with room claims
+  it with a fast-forward lease commit, which only one session can make.
+  A claim goes stale after `STALE_HOURS` with no push, body edit or
+  comment, and another session may then take it over.
 - **The checklist.** The integrator writes it from the spec's ticks on
   the phase branch after each push, with `graph --checklist`. The spec
   holds the truth; the body is the view.
@@ -413,7 +415,7 @@ tie PRs, comments and reviews together.
 |---|---|
 | `hold` | Don't work this. Sessions push nothing to the PR until a person removes it, and its stop comment says why. |
 
-A claim is stale when its PR had no push or body edit for
+A claim is stale when its PR had no push, body edit or comment for
 `STALE_HOURS`, and another session may then take it over. Each session
 works that out from the PR's times, so no label marks it.
 
@@ -532,7 +534,8 @@ gh issue list --repo OWNER/NAME --label task --state open --json number,title
    planned, with a comment that names the spec.
 4. Disable the `Minimal` workflow with
    `gh workflow disable Minimal --repo OWNER/NAME`, then delete
-   `.github/workflows/minimal.yml`, the `task` label, and the
-   `CHUNK_MAX` and `SPEC_PR` settings, in one setup PR.
+   `.github/workflows/minimal.yml` and the `CHUNK_MAX` and `SPEC_PR`
+   settings in one setup PR, and the label with
+   `gh label delete task --repo OWNER/NAME --yes`.
 5. Start the work loop. Its first turn opens a phase PR for each spec
    under `specs/todo/`.

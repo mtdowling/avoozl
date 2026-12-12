@@ -22,7 +22,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 
 | Key | Default | Meaning | Read by |
 |---|---|---|---|
-| `STALE_HOURS` | `6` | Hours without a push or a body edit after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop, `state`, `claim` |
+| `STALE_HOURS` | `6` | Hours without a push, a body edit or a comment after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop, `state`, `claim` |
 | `LENS_CHECKS` | `run` | `run`: the reviewer runs the checks AGENTS.md names. `ci`: it runs none, and a pushed PR review starts without waiting for CI, reads the head's required checks last and posts no verdict while one is pending, except one that hasn't started 30 minutes in. With either value, a local pass is posted only once the pushed head's required checks pass, or one has not started 30 minutes after the push. | lens-review, work-loop |
 | `SMALL_PR_LINES` | `200` | The most lines a no-issue fix changes. | work-loop, lens-review |
 | `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
@@ -46,7 +46,7 @@ phase PR without that marker is a person steering the phase.
 |---|---|---|
 | `<!-- minimal-agent -->` | every comment, review and body a session writes | written by a session |
 | `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec and phase the PR builds; `PATH` is the spec's path under `specs/todo/` |
-| `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim |
+| `<!-- claimed-by: SESSION -->` | PR body | the session holding the claim; a phase PR opened with no claim has none |
 | `<!-- spec-to-issues graph -->` | spec PR comment | the reviewed task graphs, one section per spec, edited in place on each push |
 | `<!-- review head:SHA verdict:V -->` | review, or local pass comment | a review's result on head `SHA`, `fail` or `pass`; only a pushed PR review posts a `fail` |
 | `<!-- steer-ack: ID -->` | PR comment | steering comment `ID` handled |
@@ -63,9 +63,9 @@ with no execute bit.
 
 | Script | Does |
 |---|---|
-| `claim REPO BASE PATH PHASE SESSION` | claims `phase/SPEC/PHASE` and opens its draft PR, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
+| `claim REPO BASE PATH PHASE SESSION` | claims `phase/SPEC/PHASE` and opens its draft PR, or with `-` opens it with no claim, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
 | `state REPO BASE` | prints one turn's state as JSON, from one GraphQL call |
-| `ready STATE [REF]` | prints the phases to take over or open and the finished specs, in pick order, as the work loop's [Find the work](work-loop/SKILL.md#find-the-work) says |
+| `ready STATE [REF]` | prints the phases to take over, claim or open and the finished specs, in pick order, as the work loop's [Find the work](work-loop/SKILL.md#find-the-work) says |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts or edits a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken`, as the work loop's [Other create-only refs](work-loop/SKILL.md#other-create-only-refs) says |
 | `graph [--checklist PHASE] PATH [REF]` | lints a list form spec and prints its Mermaid diagram and slim JSON, or a phase's checklist, or its refusals, as the spec-to-prs skill's [Check the graph](spec-to-prs/SKILL.md#check-the-graph) says |

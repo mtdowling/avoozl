@@ -367,20 +367,21 @@ phase PR for longer than that.
    on the merged PR with its output and stop. A person decides whether
    to approve a new spec PR.
 2. Read the spec's first open phase from the JSON's `phases`, and claim
-   it, which opens its draft PR:
+   it, which opens its draft PR. A session that can't take more work, or
+   a caller with no work-loop session, passes `-` for `SESSION`, which
+   opens the PR with no claim:
 
 ```sh
 cd CHECKOUT && sh SCRIPTS/claim REPO BASE PATH PHASE SESSION
 ```
 
-   It prints `claimed URL`, or `taken` when another session opened it
-   first. Either way the spec has its phase PR. Comment on the merged
-   spec PR with the phase PR's URL.
+   It prints `claimed URL` or `opened URL`, or `taken` when another
+   session opened it first. Either way the spec has its phase PR.
+   Comment on the merged spec PR with the phase PR's URL.
 3. The claimer builds the phase, as the work loop's
    [Build the phase](../work-loop/SKILL.md#build-the-phase) section
-   says, or releases it at once by closing the PR and deleting the
-   branch, when it can't take more work, so the next work-loop turn
-   claims it.
+   says. A phase opened with no claim is claimed by the next work-loop
+   session with room, from `ready`'s `claim` line.
 
 ## After a revision
 

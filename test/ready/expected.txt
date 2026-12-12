@@ -1,5 +1,7 @@
 takeover specs/todo/a.md p1 7
 takeover specs/todo/x/h.md all -
+claim specs/todo/x/i.md all 11
 open specs/todo/b.md all
 open specs/todo/x/g.md g1
+open specs/todo/x/j.md all
 done specs/todo/e.md

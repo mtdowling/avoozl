@@ -202,6 +202,11 @@ jobs:
             fi
             tr -d '\r' < "$want" | diff "refuse-$f.txt" -
           done
+          # Two specs with one name would share their phase branches.
+          if sh "$g" specs/todo/twin-a/twin.md > "$want"; then
+            echo 'graph: took a spec name another spec uses'; exit 1
+          fi
+          tr -d '\r' < "$want" | diff refuse-twin.txt -
           cd ../..
           # Closed probe PR 1739 holds one failed review.
           [ "$(sh "$s/rounds" mtdowling/avoozl 1739 | head -n 1)" = 1 ]
