@@ -77,19 +77,12 @@ when you can't find a real one.
 - For each acceptance line of every task the PR must meet, look for
   a concrete case where the head doesn't meet it: an input, a state or a
   sequence of calls.
-- Look for behavior that breaks: a caller the change missed, an error
-  path that loses data, a branch that returns the wrong result, a
-  platform difference such as Windows paths or line endings.
-- Look for missing or weak tests that would let a bug through: a test
-  that passes on the old code, asserts too little or never reaches the
-  new branch.
-- Look for edge cases: empty, missing or duplicate input, limits,
-  ordering, retries and concurrent runs.
-- For each changed behavior, and each case an earlier review failed,
-  check the nearby cases that could fail for the same reason: the same
-  check on another input or path, another branch of the same condition,
-  the same fix needed in a sibling file. Trace each caller the change
-  affects.
+- Look for a caller the change missed, an error path that loses data,
+  an edge case (empty, duplicate, ordering, retries, concurrent runs)
+  and a platform difference such as Windows paths or line endings.
+- Look for a test that passes on the old code or never reaches the new
+  branch. For each changed behavior, and each case an earlier review
+  failed, check the nearby cases that could fail for the same reason.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
 - For a small PR, whose head branch starts with `fix/`, check each part
