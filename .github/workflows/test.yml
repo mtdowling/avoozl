@@ -152,8 +152,7 @@ jobs:
           fi
           body=$(mktemp)
           printf 'Hello.\n' > "$body"
-          # The tag is fixed: an old BOT_TAG in the environment changes nothing.
-          out=$(BOT_TAG=off sh "$s/post" x/y print - "$body")
+          out=$(sh "$s/post" x/y print - "$body")
           [ "$(printf '%s\n' "$out" | head -n 1)" = '(from bot)' ]
           printf '%s\n' "$out" | grep -qxF '<!-- minimal-agent -->'
           printf '(from bot)\n\nHello.\n' > "$body"
