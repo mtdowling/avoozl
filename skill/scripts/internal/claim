@@ -79,6 +79,16 @@ fi
 stale=$(jq -rn --arg d "$date" --arg u "$updated" \
   '(now - ([$d, $u] | map(fromdate) | max)) / 3600 > 12')
 [ "$stale" = true ] || { echo taken; exit 0; }
+if [ -n "$pr" ]; then
+  # A PR in a merge queue is never stale.
+  queued=$(gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" \
+    -F n="$(printf '%s\n' "$pr" | cut -f1)" -f query='
+    query($owner: String!, $name: String!, $n: Int!) {
+      repository(owner: $owner, name: $name) {
+        pullRequest(number: $n) { mergeQueueEntry { state } } } }' \
+    --jq '.data.repository.pullRequest.mergeQueueEntry != null')
+  [ "$queued" = false ] || { echo taken; exit 0; }
+fi
 new=$(gh api "repos/$repo/git/commits" -f message="$lease" -f tree="$tree" \
   -f "parents[]=$sha" --jq .sha)
 if ! gh api -X PATCH "repos/$repo/git/refs/heads/$branch" -f sha="$new" \

@@ -153,12 +153,17 @@ A phase PR builds one phase of one spec. The work loop's
 
 A phase PR changes its spec only by ticking boxes, and the last phase
 also moves the spec to `specs/done/`. Any other spec change goes through
-a `fix/spec-SPEC` small PR. Between phase PRs a repository may work
-fully locally: helpers in local worktrees and a commit hook, such as
-`git config core.hooksPath .githooks`, that runs the checks on each
-commit. CI that skips drafts, as repo-setup's
+a `fix/spec-SPEC` small PR.
+
+## Gate PRs only
+
+Between phase PRs a repository may work fully locally: helpers in local
+worktrees and a commit hook, such as `git config core.hooksPath
+.githooks`, that runs the checks on each commit. CI that skips drafts, as repo-setup's
 [CI rules](skill/repo-setup/SKILL.md#plan) say, runs when a PR is
 marked ready and on each push after.
+
+## Spec-end review
 
 When a spec's last phase lands, one fresh reviewer reads every phase's
 squash commit as one change, looking for drift between phases, a

@@ -213,6 +213,7 @@ jobs:
           git -C "$r" update-ref refs/remotes/origin/main HEAD
           for c in 'new:claimed https://pr/6' 'mine:resumed https://pr/5' \
             'lost:resumed https://pr/6' 'stale:takeover https://pr/5' \
+            'gone:takeover https://pr/6' queued:taken \
             race:taken fresh:taken held:taken; do
             out=$(cd "$r" && CASE=${c%%:*} PATH="$a/test/claim:$PATH" \
               sh "$a/$s/claim" x/y main specs/todo/demo.md p1 loop-a)
@@ -233,3 +234,5 @@ jobs:
           # landed phase, a finished spec and a refused one, in pick order.
           (cd test/ready && sh "../../$s/ready" state.json 2> /dev/null) |
             tr -d '\r' | diff - test/ready/expected.txt
+          out=$(cd test/ready && sh "../../$s/ready" state.json 2>&1 > /dev/null)
+          [ "$(printf '%s\n' "$out" | tr -d '\r')" = 'refused specs/todo/f.md' ]

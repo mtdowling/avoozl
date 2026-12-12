@@ -147,7 +147,11 @@ Run this once the spec PR has merged into `BASE`, in the session that
 merged it. The next work-loop turn's `ready` finds the phase too.
 
 1. Fetch `BASE` in `CHECKOUT`, and read the spec's first open phase
-   from the JSON `sh SCRIPTS/graph PATH origin/BASE` prints.
+   from the JSON `sh SCRIPTS/graph PATH origin/BASE` prints. A session
+   with no room for another PR, as the work loop's
+   [Each turn](../work-loop/SKILL.md#each-turn) counts them, claims
+   nothing and stops here: the next session whose `ready` prints the
+   phase's `open` line claims it.
 2. Claim it, which opens its draft PR:
 
 ```sh
@@ -158,20 +162,18 @@ cd CHECKOUT && sh SCRIPTS/claim REPO BASE PATH PHASE SESSION
    [Claim](../work-loop/SKILL.md#claim) section lists. Comment on the
    merged spec PR with the phase PR's URL, then build the phase, as the
    work loop's [Build the phase](../work-loop/SKILL.md#build-the-phase)
-   says. A session with no room leaves the phase to the next session
-   whose `ready` prints it.
+   says.
 
 ## After a revision
 
 A revision goes through a new spec PR, or a `fix/spec-SPEC` PR. After it
-merges:
+merges, the open phase PR's holder finds it, as the work loop's
+[Drive a PR](../work-loop/SKILL.md#drive-a-pr) says, and:
 
-1. When the spec has an open phase PR, its holder merges `origin/BASE`
-   into the phase branch and writes the checklist again. A session that
-   isn't the holder posts one marked comment on the PR that names the
-   revision.
-2. When the revision removed the open phase or ticked all its tasks, the
-   holder closes the PR with a comment that names the revision. The next
+1. Merges `origin/BASE` into the phase branch and writes the checklist
+   again.
+2. When the revision removed the open phase or ticked all its tasks,
+   closes the PR with a comment that names the revision. The next
    turn's `ready` names the next phase.
 
 A revision never unticks a landed task. New work for a landed task gets

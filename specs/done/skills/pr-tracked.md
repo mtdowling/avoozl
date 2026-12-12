@@ -21,9 +21,10 @@ which is what an SDK rewrite needs.
   name none and be one phase. `graph` SHALL lint the spec, refuse a bad
   phase shape, and print each phase with its count of open tasks.
 - R3. When a spec PR merges, the session that merged it SHALL claim the
-  spec's first open phase and open its draft PR at once. The PR's body
-  SHALL be the phase's task checklist. `ready` SHALL list every phase
-  with no claim, so the next session with room claims it.
+  spec's first open phase and open its draft PR at once, when it has room
+  for another PR. The PR's body SHALL be the phase's task checklist.
+  `ready` SHALL list every phase with no claim, so the next session with
+  room claims it.
 - R4. The claim SHALL be the create-only branch `phase/SPEC/PHASE`, and
   its holder the session its newest `Claim SPEC/PHASE for SESSION`
   commit names. `hold` SHALL go on the phase PR, with a stop comment,
@@ -118,8 +119,9 @@ only as a fast-forward, so one session wins.
 their holders and the base's checks in one GraphQL call.
 `ready STATE [REF]` reads the specs under `specs/todo/` at `REF` and
 prints, in pick order, `takeover` lines for stale claims, `open` lines
-for phases with no claim and `done` lines for finished specs still under
-`specs/todo/`.
+for phases with no claim, `done` lines for finished specs still under
+`specs/todo/`, and then `claimed` lines for fresh claims, so each session
+finds its own.
 
 A phase PR's spec diff only ticks boxes, plus the last phase's move of
 the spec to `specs/done/`. Any other spec change goes through a spec fix
@@ -189,7 +191,6 @@ each commit. A red commit is fixed or reverted before the next one.
 | `<!-- spec-to-issues graph -->` marker and the graph comment | deleted; the review runs `graph` on the spec |
 | `<!-- spec:PATH task:ID -->`, `group`, `spec-pr:one`, `writes-spec`, `needs-spec`, `task-issue`, `claimed-by` markers | deleted |
 | `## Run` PR body section | deleted |
-| `post` kinds `issue-comment`, `issue-create`, `comment-edit` | deleted |
 | `Harness:` issues in mtdowling/avoozl | no longer filed |
 | `task/N`, `task/red-SHA7` branches | replaced by `phase/` and `red/SHA7` |
 | graph JSON | `issues` renamed `tasks`, `prs` dropped, `phase` and `phases` added |

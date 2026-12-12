@@ -213,10 +213,13 @@ A session may open a PR that no spec task covers, on a `fix/<slug>`
 branch, when it changes one area (one skill folder, one top-level file,
 one workflow, or one spec for `fix/spec-SPEC` and `fix/done-SPEC`), opens
 no one-way door, does work no spec task names, and changes at most
-[200](#fixed-values) lines, its `additions + deletions`. Its body is one
-plan checklist: the fix, then one box per acceptance line. It lands like
-a phase PR, through local rounds, CI and the `review` status. A fix that
-grows past the bar is closed, and its work goes into a small spec.
+[200](#fixed-values) lines, its `additions + deletions`. Make its branch
+with `sh SCRIPTS/lease REPO BASE fix/SLUG 'Claim fix/SLUG for SESSION'`,
+so a second session with the same fix gets `taken` and the first commit
+names the holder. Its body is one plan checklist: the fix, then one box
+per acceptance line. It lands like a phase PR, through local rounds, CI
+and the `review` status. A fix that grows past the bar is closed, and
+its work goes into a small spec.
 
 ## Split a big phase
 

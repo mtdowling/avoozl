@@ -5,3 +5,5 @@ takeover specs/todo/x/k.md all 12
 open specs/todo/b.md all
 open specs/todo/x/g.md g1
 done specs/todo/e.md
+claimed specs/todo/c.md all 8 loop-b
+claimed specs/todo/x/j.md all - loop-f

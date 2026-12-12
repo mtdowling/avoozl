@@ -70,18 +70,19 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
 1. **Read.** Fetch `origin/BASE` in `CHECKOUT`, then read the state and
    find the work, as [Find the work](#find-the-work) says.
 2. **Fix a red base first**, as [Red base](#red-base) says.
-3. **Continue your own work.** Each claim whose `session` is yours is
-   yours: drive it, as [Drive a PR](#drive-a-pr) says, or resume it
-   after a restart, as [Resume](#resume) says. You hold at most two
-   PRs: one that waits on CI or its review, and one you build. Drive the
-   older one first.
-4. **Pick and claim.** When you hold no PR, or one that waits, take the first line `ready` printed and claim it, as
-   [Claim](#claim) says. Then build it.
+3. **Continue your own work.** Each `claimed` line that names you, and
+   each open small PR whose branch's first commit names you, is yours:
+   drive it, as [Drive a PR](#drive-a-pr) says, or resume it after a
+   restart, as [Resume](#resume) says. You hold at most two PRs: one that waits on
+   CI or its review, and one you build. Drive the older one first.
+4. **Pick.** When you hold no PR, or one that waits, take the first
+   `takeover`, `open` or `done` line `ready` printed, as
+   [Find the work](#find-the-work) says. Then build it.
 5. **Wait.** When there is nothing to do, sleep at most 10 minutes, then
    take the next turn.
 
-Stop when `ready` prints nothing and no claim is yours, or each of yours
-has `hold`. Before the stop, handle each
+Stop when `ready` prints no line to take and nothing is yours but PRs
+with `hold`. Before the stop, handle each
 [spec-end review](#spec-end-review) you started, then post the
 [stop comment](../rules.md#comment-before-you-stop) on each PR still
 yours.
@@ -106,13 +107,21 @@ cd CHECKOUT && sh SCRIPTS/ready /tmp/state-SESSION.json origin/BASE
 in pick order:
 
 - `takeover PATH PHASE PR`: the next phase's claim is
-  [stale](#stale-claims). `PR` is `-` when it has no open PR.
-- `open PATH PHASE`: the next phase has no claim yet.
+  [stale](#stale-claims). `PR` is `-` when it has no open PR. Run
+  [claim](#claim) on it.
+- `open PATH PHASE`: the next phase has no claim yet. Run
+  [claim](#claim) on it.
 - `done PATH`: every task is ticked, but the spec is still under
-  `specs/todo/`. Open a [small PR](../rules.md#small-prs) on
-  `fix/done-SPEC` that only moves the spec to `specs/done/`.
+  `specs/todo/`. Make the branch `fix/done-SPEC` as a
+  [small PR](../rules.md#small-prs) does, and on `created` open the PR
+  from it, which only moves the spec to `specs/done/`. On `taken`, pick
+  again.
+- `claimed PATH PHASE PR SESSION`: a fresh claim of the next phase,
+  held by `SESSION`, with `PR` `-` when it has no open PR. Only the
+  holder works it.
 
-A fresh or held claim prints nothing. A spec that `graph` refuses
+A held claim prints nothing, and neither does a landed phase's branch,
+since it is no spec's next phase. A spec that `graph` refuses
 prints `refused PATH` on stderr: post its refusals on the newest PR that
 changed it, unless a marked comment there already lists them, and leave
 it.
@@ -394,6 +403,11 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
 - **`BASE` moved.** Only when `mergeable` is `CONFLICTING`, or the phase
   needs a change that landed, merge `origin/BASE` in, resolve and run
   the rounds. The ruleset doesn't require an up-to-date branch.
+- **The spec changed.** When the spec at `PATH` on `origin/BASE`
+  differs from the copy your branch last took,
+  `git diff --quiet $(git merge-base HEAD origin/BASE) origin/BASE -- PATH`
+  fails: follow the spec-to-prs skill's
+  [After a revision](../spec-to-prs/SKILL.md#after-a-revision).
 - **Steering.** For each comment without the `<!-- minimal-agent -->`
   marker and with no `steer-ack` reply, do what it asks, then reply with
   a marked comment holding `<!-- steer-ack: COMMENT_ID -->` and what you
@@ -426,7 +440,7 @@ never blocks a merge and posts no status.
 
 ## Resume
 
-A restarted session keeps its `SESSION`, so `state` still names its
+A restarted session keeps its `SESSION`, so `ready` still names its
 claims. For a claim with no PR, `claim` opens one and prints
 `resumed URL`. Never redo a ticked task, open a second PR or force push.
 
@@ -447,8 +461,8 @@ on a ready PR a head a round passed, so a restart loses little.
 A claim is fresh from the newer of its head commit's date and its PR's
 `updatedAt`, which a push, a body edit or a comment moves. It is stale
 when that time is older than 12 hours and the PR hasn't merged. A PR in
-a merge queue is never stale. `state` computes it. Never delete a phase
-branch.
+a merge queue is never stale. `state` computes it, and `claim` checks it
+again before a takeover. Never delete a phase branch.
 
 ## Red base
 
