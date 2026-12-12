@@ -173,7 +173,8 @@ of a spec to land:
   order.
 
 A child lands only with the phase that writes it, so a leaf that waits
-on a child is in a later phase than the child's writer. Spec links are
+on a child is in a later phase than the child's writer, unless the
+writer is ticked and the child already landed. Spec links are
 not in the graph JSON: the diagram draws each named spec as one node.
 
 ## Check the graph
@@ -208,8 +209,9 @@ the one list of refusals, and `graph` refuses the spec when it has:
 - a `Depends on spec:` name that is no spec under `specs/` and no leaf's
   child,
 - a waiting leaf that doesn't depend on its child's writing leaf,
-  directly or through other leaves, or that sits in the writer's phase,
-  when the named spec is the child of a leaf in the same spec, or
+  directly or through other leaves, or that sits in the writer's phase
+  while the writer is unticked, when the named spec is the child of a
+  leaf in the same spec, or
 - a spec that depends on itself, directly or through the specs it names:
   follow each `Depends on spec:` name to that spec's file and read its
   `Depends on spec:` bullets, and a spec you reach again is a loop.

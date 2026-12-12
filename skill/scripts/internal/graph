@@ -287,7 +287,7 @@ END {
         stamp++
         if (!reaches(i, writer[d]))
           err(l, "`" id[i] "` waits on spec " d " but not on `" id[writer[d]] "`, which writes it")
-        else if (phase_of[i] == phase_of[writer[d]])
+        else if (!tick[writer[d]] && phase_of[i] == phase_of[writer[d]])
           err(l, "`" id[i] "` waits on spec " d ", which `" id[writer[d]] "` writes in the same phase")
       } else if (spec_at[d] == "") err(l, "a `Depends on spec:` name that is no spec: " d)
       clash(l, d)
