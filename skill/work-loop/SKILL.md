@@ -457,7 +457,9 @@ head it pushes is one a round passed. Each round:
    [round log](#round-log)) and `remaining automatic repair rounds: N`.
    `N` is `ROUNDS` minus the failing rounds the round log counts, minus
    one, and never below 0: the fix rounds left if this round fails. At
-   0, a fail sends the task to a person. Run it in the background when
+   0, a fail sends the task to a person. Pass no
+   [risk tier](../lens-review/SKILL.md#risk-tier): the reviewer picks
+   it. Run it in the background when
    the harness allows, and build your second PR meanwhile, as
    [Two PRs](#two-prs) says. Commit nothing to this branch while it
    runs. Start it with a fresh context:
@@ -657,6 +659,21 @@ query($owner: String!, $name: String!, $number: Int!) {
   `specs/done/` with every box ticked, through a
   [no-issue fix](no-issue-fixes.md) on `fix/done-SPEC`. When two sessions
   both see the spec finished, the claim's `taken` keeps it to one PR.
+  The session whose `lease` printed `created` for `fix/done-SPEC` also
+  starts lens-review's
+  [finished spec review](../lens-review/SKILL.md#review-a-finished-spec)
+  with `REPO`, `BASE`, `SPEC` and `P`, in a fresh context in the
+  background, as [Review](#review) step 2 starts a reviewer. Never wait
+  for it: it blocks no merge, the done move's included. When it returns
+  findings, sort each one as
+  [rules.md](../rules.md#sort-a-follow-up-first) says. Code a closed
+  spec task wrote is ordinary repository content, so a finding becomes
+  a no-issue fix when it meets the bar, or else an issue from the
+  [issue-writer](../issue-writer/SKILL.md) skill, or a spec when that
+  skill says so. Then add one line per finding to the review's body
+  that names the PR or issue it became, and post the body on `P` with
+  `sh SCRIPTS/post REPO issue-comment P /tmp/review-spec-P.md`. Post
+  nothing for `skipped: one PR`.
   For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
   first. Remove your worktree. Then pick again.
 - **A pushed PR review failed.** A `failure` `review` status comes only

@@ -40,9 +40,13 @@ gh issue list --repo mtdowling/avoozl --label task
    author runs the checks it can run locally, then a fresh subagent
    that never saw the work runs the
    [lens-review](skill/lens-review/SKILL.md) skill on the local diff
-   and posts nothing. On a big diff it runs each
-   [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
-   once. It checks a spec and its issue graph, tries to break code, and
+   and posts nothing. It first picks a
+   [risk tier](skill/lens-review/SKILL.md#risk-tier). A `high` PR, such
+   as a spec, a one-way door, a CI, release or security change or a big
+   diff, gets each [lens](skill/lens-review/SKILL.md#lenses) in its own
+   subagent at once. A `low` PR, such as tests, docs or code inside an
+   approved design, gets one combined lens. It checks a spec and its
+   issue graph, tries to break code, and
    holds back public surface no spec named, by the
    [One-way doors](skill/rules.md#one-way-doors) rules. On a fail the
    author fixes every case of each finding and a new fresh reviewer
@@ -55,7 +59,11 @@ gh issue list --repo mtdowling/avoozl --label task
    a pushed PR review, which posts the `review` status and on a fail one
    COMMENT review with a line comment on each finding's line. A
    repository may add rules, as [Review addendum](#review-addendum)
-   says.
+   says. When a spec's last task lands, one more fresh reviewer reads
+   the spec's whole
+   [merged change](skill/lens-review/SKILL.md#review-a-finished-spec).
+   It blocks no merge, and each finding becomes a no-issue fix or an
+   issue.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and the `review` status.
 
@@ -75,7 +83,7 @@ repo-setup skill once, before the first spec.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land ready task issues, unattended. |
 | [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round or one pushed PR, for its spec, code and one-way doors. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or one finished spec, for its spec, code and one-way doors, by risk tier. |
 | [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the labels, workflows, settings and ruleset a repository needs. |
 
@@ -475,7 +483,11 @@ written like a brief, and may name files the review should read:
 - Read `docs/architecture.md`. Fail a change that calls the transport
   layer from a generated client.
 - Fail a change that removes a public type without a deprecation first.
+- Review a change to `bootstrap/seed.lock` as high risk.
 ```
+
+A rule that names a change as high risk adds to the
+[risk tier](skill/lens-review/SKILL.md#risk-tier) rules.
 
 The [lens-review](skill/lens-review/SKILL.md) skill reads the addendum and
 every file it names at `BASE` with `git show`, never at the PR's head, so
