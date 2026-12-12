@@ -1,0 +1,74 @@
+{
+  "data": {
+    "repository": {
+      "base": {
+        "target": {
+          "oid": "0123456789abcdef0123456789abcdef01234567",
+          "statusCheckRollup": null
+        }
+      },
+      "claims": {
+        "nodes": [
+          {
+            "name": "demo/p1",
+            "target": {
+              "oid": "1111111111111111111111111111111111111111",
+              "committedDate": "2020-01-01T00:00:00Z",
+              "history": {
+                "nodes": [
+                  { "messageHeadline": "Build the first task" },
+                  { "messageHeadline": "Claim demo/p1 for loop-b" },
+                  { "messageHeadline": "Claim demo/p1 for loop-a" }
+                ]
+              }
+            }
+          },
+          {
+            "name": "other/all",
+            "target": {
+              "oid": "2222222222222222222222222222222222222222",
+              "committedDate": "2999-01-01T00:00:00Z",
+              "history": {
+                "nodes": [
+                  { "messageHeadline": "Claim other/all for loop-c" }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "pullRequests": {
+        "nodes": [
+          {
+            "number": 5,
+            "state": "OPEN",
+            "isDraft": true,
+            "baseRefName": "main",
+            "headRefName": "phase/demo/p1",
+            "headRefOid": "1111111111111111111111111111111111111111",
+            "mergeable": "MERGEABLE",
+            "mergeStateStatus": "BLOCKED",
+            "body": "Spec: `specs/todo/demo.md`, phase `p1`.",
+            "mergedAt": null,
+            "updatedAt": "2020-01-01T00:00:00Z",
+            "autoMergeRequest": null,
+            "mergeQueueEntry": null,
+            "labels": { "nodes": [{ "name": "hold" }] },
+            "reviews": { "nodes": [] },
+            "comments": { "nodes": [] },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "committedDate": "2020-01-01T00:00:00Z",
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
