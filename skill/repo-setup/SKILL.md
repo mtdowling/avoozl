@@ -186,15 +186,12 @@ every write the plan didn't list.
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
    named, and makes each CI workflow change the plan listed. Open one
    PR into `DEFAULT`
-   and land it by the work loop's PR rules: local review rounds pass
-   before the push, CI passes and the `review` status is posted, then it
-   merges with the ruleset's method.
+   and land it as the work loop's [Review](../work-loop/SKILL.md#review)
+   and [Land the phase](../work-loop/SKILL.md#land-the-phase) say.
 3. **Old PRs.** Run this step right before the write that adds
    `review`. For each open PR into `DEFAULT` whose head lacks a `review`
    status, run a pushed PR review on it with the
-   [lens-review](../lens-review/SKILL.md) skill in a fresh context. No
-   author runs local rounds on it, so the review posts its result on
-   GitHub.
+   [lens-review](../lens-review/SKILL.md) skill in a fresh context.
 
 ```sh
 gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]'
@@ -252,5 +249,4 @@ gh api -X PATCH repos/REPO -f squash_merge_commit_title=PR_TITLE -f squash_merge
 Post the plan, and after an apply each write it made, as one comment on
 the PR that asked for setup, as
 [rules.md](../rules.md#post-with-gh-subcommands) says, or print it for
-the caller when no PR asked. A second run on a
-repository this skill set up plans nothing.
+the caller when no PR asked.

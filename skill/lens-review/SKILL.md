@@ -15,15 +15,10 @@ session or subagent, never in the session that wrote the PR. It runs one
 of two ways:
 
 - **Local round**, the default for a PR a session writes. The review
-  reads a commit in the author's clone before the push and posts
-  nothing. It prints its verdict for the author, who fixes each finding
-  and starts a new fresh review, as the work loop's
-  [Review](../work-loop/SKILL.md#review) section says. The author posts
-  the last round's pass once CI passes, as
-  [Post a local pass](#post-a-local-pass) says.
+  reads a commit in the author's clone before the push, posts nothing
+  and prints its verdict.
 - **Pushed PR**, for a PR no author runs local rounds on, such as a
-  person's PR, or an open PR when repo-setup adds the `review` context.
-  The review posts its result on GitHub.
+  person's PR. The review posts its result on GitHub.
 
 ```sh
 gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,files,body
@@ -43,10 +38,6 @@ from the caller instead:
 folder. The caller may pass `remaining automatic repair rounds: N`, or
 `unlimited`, the default. The count never changes the standard. At `0`,
 a fail sends the PR to a person.
-
-The ruleset requires `review` on every PR. Everyone with write access is
-trusted, so nothing checks who posted a status. The fresh context is for
-review quality.
 
 ## What the review checks
 
@@ -76,7 +67,7 @@ when any one holds:
 | One-way door | A task the PR must meet has a `Door: one-way` bullet in the spec at `origin/BASE`, the body has a `## One-way doors` section, or the brief's [One-way doors](brief.md#one-way-doors) step 1 lists a surface change. |
 | CI or release | The diff changes a CI workflow, a release or publish step, a version pin, such as a lockfile, a toolchain file or an action's `@` ref, or a seed or bootstrap file a later build starts from. |
 | Security | The diff changes code that handles credentials, tokens, sign-in, permissions, signing, a sandbox or a safety policy, or that parses input from outside a trust boundary. |
-| Size | The diff changes more than [200](../rules.md#fixed-values) lines, as below. |
+| Size | The diff changes more lines than a [small PR](../rules.md#fixed-values) may, as below. |
 | Addendum | An addendum rule names the change as high risk. |
 
 Every other PR is `low`, such as code inside an approved design, tests
@@ -88,8 +79,7 @@ git diff --numstat origin/BASE...HEAD |
   awk '$1 == "-" { b = 1 } { n += $1 + $2 } END { print b ? "binary" : n + 0 }'
 ```
 
-The review body names the tier and the first rule that set it. Each
-round picks again on its own head.
+The review body names the tier and the first rule that set it.
 
 ## Lenses
 
@@ -112,9 +102,7 @@ the diff, the PR's steering comments, the spec, the worktree path and
 the round. Each lens runs steps 2 and 3 for itself, posts nothing, and
 returns its acceptance or rule lines, its doors lines, its findings with
 evidence and its **Minor** notes. The coordinator runs steps 4 to 8: it
-merges the results into one body, keeps one finding per root cause, and
-prints one verdict for a local round, or posts one review and one
-status for a pushed PR.
+merges the results into one body and keeps one finding per root cause.
 
 ## Red checks only
 
@@ -172,7 +160,6 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
    | PR kind | Acceptance | One-way doors |
    |---|---|---|
    | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase | each task's `Door:` bullet |
-   | Phase PR with a `Writes spec:` task | the above, plus the brief's Spec PR rules for the child spec | the above |
    | Spec PR | the brief's Spec PR rules, its companions included | the PR adds no file outside the spec and its companions |
    | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist, and the small PR bar | none allowed |
    | Any other PR, such as one a person asked for | its body | its `## One-way doors` section |
@@ -368,9 +355,3 @@ To check a spec before it has a PR, review a path by the brief's Spec PR
 section, post nothing, and print the body with
 `<!-- review head:local verdict:pass -->` or `verdict:fail`. Read the
 addendum at `origin/<default branch>`.
-
-## The brief
-
-[brief.md](brief.md) is a plain prompt file. Each lens reads its opening
-and its own section, or the addendum, then the diff, its steering
-comments and the spec. Only `.github/review.md` is an addendum.

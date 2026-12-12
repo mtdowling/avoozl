@@ -1,21 +1,13 @@
 # Review brief
 
-Review the diff `git diff origin/BASE...HEAD`. Apply each section
-below that the skill's
-[What the review checks](SKILL.md#what-the-review-checks) list names for
-this PR. Each section is one [lens](SKILL.md#lenses). A `low`
-[tier](SKILL.md#risk-tier) review applies only the Code PR section and
-the addendum, in one pass. One review and one verdict cover every
-section. The [Finished spec](#finished-spec) section is for the
-skill's finished spec review alone.
+Review the diff `git diff origin/BASE...HEAD` by each section the
+skill's [What the review checks](SKILL.md#what-the-review-checks) names
+for this PR. [Finished spec](#finished-spec) is for the finished spec
+review alone.
 
-Style, naming, wording and taste are never a finding, and neither is a
-design choice you would make differently: say it under **Minor** when
-it's worth the author's time.
-Earlier reviews limit the findings as the skill's step 3 says: from
-review 3 on, an unmet acceptance line or rule fails only when an earlier
-review named it or it is in text or code changed since the newest
-reviewed head.
+Style, naming, wording, taste and a design choice you would make
+differently are never a finding: say one under **Minor** when it's worth
+the author's time.
 
 ## Spec PR
 
@@ -104,12 +96,11 @@ when you can't find a real one.
   of the bar in [rules.md](../rules.md#small-prs). Each part it fails is
   a real finding.
 
-Read the code the change touches, not only the diff. The author ran the
-required checks; run a focused command only for a finding's evidence.
-Write a throwaway test outside the checkout
-when it settles a doubt. For a PR that changes only docs or skills, check that every link
-resolves, every command and path it names exists or works as written,
-and every rule agrees with the files it describes.
+Read the code the change touches, not only the diff. Write a throwaway
+test outside the checkout when it settles a doubt. For a PR that changes
+only docs or skills, check that every link resolves, every command and
+path it names exists or works as written, and every rule agrees with the
+files it describes.
 
 A real finding is one of these, each with evidence:
 
@@ -132,23 +123,12 @@ diff, on every PR:
    that the diff adds, removes or widens, with `file:line`. A widening is
    a new parameter, option, field or accepted value on an existing
    surface.
-2. Read the `Door:` bullet of each task the PR must meet, in the spec at
-   `origin/BASE`, when it has one. A surface that any one of them names
-   passes. Any other PR, such as one a person asked for, names them in a `## One-way doors` section of its body, and
-   has no such section when it opens none.
+2. A surface passes when the `Door:` bullet of a task the PR must meet
+   names it, in the spec at `origin/BASE`, or on a PR with no spec task
+   its `## One-way doors` section does. A deletion passes the same way.
 3. Fail on each failure that
    [rules.md](../rules.md#one-way-door-failures) lists.
-4. Pass when every surface change is one a task or the body names. A
-   deletion that shrinks the surface passes when one names it. When the diff
-   changes no public surface, the review says nothing about doors. A
-   spec PR
-   changes no public surface itself: check only that the PR adds no file
-   outside the spec and its [companions](#companions). On a phase PR
-   that writes a child spec, this applies to the child's file alone, and
-   every other surface change is checked as above.
-
-A one-way door failure is a finding like any other. The review adds no label
-for it.
+4. When the diff changes no public surface, say nothing about doors.
 
 ## Finished spec
 
@@ -172,4 +152,4 @@ no single PR's review could see:
 
 A real finding has evidence, as the [Code PR](#code-pr) section asks,
 with its `file:line` at `origin/BASE`. A gap a later commit on `BASE`
-already fixed is no finding. Style and taste are never a finding.
+already fixed is no finding.

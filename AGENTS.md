@@ -24,33 +24,18 @@ The name `minimal` in `<!-- minimal-agent -->` is a legacy name from the
 rewrite that cut Avoozl down to skills; markers are one-way doors, so it
 stays.
 
-A phase branch is never deleted, and another session may take over a
-stale claim. Keep credentials, real
-workspace data, transcripts and screenshots outside Git.
+Keep credentials, real workspace data, transcripts and screenshots
+outside Git.
 
 The `Test Avoozl` workflow runs four checks on Linux, macOS and Windows.
 Before you push, run the exact Bash commands in these steps of the `test` job
 in [`.github/workflows/test.yml`](.github/workflows/test.yml).
 
-- **Check whitespace in the change** runs `git diff --check` against the base.
-  When running this step locally, set `BASE_REF` to the PR's base branch name
-  (for example, `main`).
-- **Check each skill's front matter** checks that every `skill/*/SKILL.md`
-  starts with front matter naming `name` and `description`.
-- **Check each skill's harness manifest** checks that every skill folder has an
-  `agents/openai.yaml` with exactly `display_name`, `short_description` and
-  `default_prompt` under `interface:`.
-- **Smoke-check the internal scripts** runs each script in
-  `skill/scripts/internal/` with `sh`: `--help`, no arguments, `post`'s
-  tag line, `lease`'s refusal of a full ref name, `claim` and `state` on
-  the stand-in `gh` in `test/claim/`, `claim` and `ready` with the CR LF
-  `jq` in `test/crlf/`, `checks`, `pass` and `land` on the stand-in `gh`
-  in `test/checks/`, read-only `state` and `rounds` calls,
-  `ready` on the live state and on the fixtures in `test/ready/`, and
-  `graph` on the spec-to-prs examples and the fixtures in `test/graph/`,
-  `--checklist` included, whose output it compares with the expected
-  files there. Set `GH_TOKEN` or sign in with `gh` to run it
-  locally.
+The steps are **Check whitespace in the change**, **Check each skill's
+front matter**, **Check each skill's harness manifest** and
+**Smoke-check the internal scripts**. For the first, set `BASE_REF` to
+the PR's base branch name, such as `main`. For the last, set `GH_TOKEN`
+or sign in with `gh`.
 
 ## Testing
 
