@@ -42,8 +42,9 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
   `default_prompt` under `interface:`.
 - **Smoke-check the internal scripts** runs each script in
   `skill/scripts/internal/` with `sh`: `--help`, no arguments, `post`'s
-  tag line, `lease`'s refusal of a full ref name, `claim` on the
-  stand-in `gh` in `test/claim/`, read-only `state` and `rounds` calls,
+  tag line, `lease`'s refusal of a full ref name, `claim` and `state` on
+  the stand-in `gh` in `test/claim/`, `claim` and `ready` with the CR LF
+  `jq` in `test/crlf/`, read-only `state` and `rounds` calls,
   `ready` on the live state and on the fixtures in `test/ready/`, and
   `graph` on the spec-to-prs examples and the fixtures in `test/graph/`,
   `--checklist` included, whose output it compares with the expected

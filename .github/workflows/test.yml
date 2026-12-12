@@ -219,6 +219,13 @@ jobs:
               sh "$a/$s/claim" x/y main specs/todo/demo.md p1 loop-a)
             [ "$out" = "${c#*:}" ] || { echo "claim ${c%%:*}: $out"; exit 1; }
           done
+          # The same with a jq that writes CR LF, as a native jq.exe does.
+          out=$(cd "$r" && CASE=stale JQ_PATH=$PATH \
+            PATH="$a/test/crlf:$a/test/claim:$PATH" \
+            sh "$a/$s/claim" x/y main specs/todo/demo.md p1 loop-a)
+          [ "$out" = 'takeover https://pr/5' ] || { echo "claim crlf: $out"; exit 1; }
+          (cd test/ready && JQ_PATH=$PATH PATH="$a/test/crlf:$PATH" \
+            sh "../../$s/ready" state.json 2> /dev/null) | diff - test/ready/expected.txt
           # state on test/claim/reply.json: the newest Claim names the
           # holder, and a PR's hold and times reach its claim.
           out=$(PATH="$a/test/claim:$PATH" sh "$s/state" x/y main | jq -c \

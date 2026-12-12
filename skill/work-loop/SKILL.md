@@ -115,7 +115,8 @@ in pick order:
   [claim](#claim) on it.
 - `done PATH`: every task is ticked, but the spec is still under
   `specs/todo/`. Open a `done-SPEC` [small PR](../rules.md#small-prs)
-  that only moves the spec to `specs/done/`.
+  that only moves the spec to `specs/done/`, unless that rule says to
+  leave another one: then take the next line.
 - `claimed PATH PHASE PR SESSION`: a fresh claim of the next phase,
   held by `SESSION`, with `PR` `-` when it has no open PR. Only the
   holder works it.

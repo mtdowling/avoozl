@@ -121,7 +121,7 @@ their holders and the base's checks in one GraphQL call.
 prints, in pick order, `takeover` lines for stale claims, `open` lines
 for phases with no claim, `done` lines for finished specs still under
 `specs/todo/`, and then `claimed` lines for fresh claims, so each session
-finds its own.
+finds its own, with the holder `-` when `state` can't read it.
 
 A phase PR's spec diff only ticks boxes, plus the last phase's move of
 the spec to `specs/done/`. Any other spec change goes through a

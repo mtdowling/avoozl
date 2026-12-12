@@ -7,7 +7,8 @@
 #   open PATH PHASE         the spec's next phase has no claim yet
 #   done PATH               every task is ticked, but the spec is in todo
 # then, for the work sessions hold, one line per fresh claim:
-#   claimed PATH PHASE PR SESSION  PR is - with none
+#   claimed PATH PHASE PR SESSION  PR is - with none, and SESSION is -
+#                           when state read no holder
 # A spec's next phase is its first with an open task, so a landed
 # phase's branch prints nothing. A claim whose PR has hold prints nothing. A spec graph refuses goes to stderr as
 # "refused PATH". Run it from the top of a checkout.
