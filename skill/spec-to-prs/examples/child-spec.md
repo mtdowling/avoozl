@@ -20,12 +20,7 @@ The task list in `specs/todo/rewrite/plan.md`:
   - `docs/validation/segment.md` records each check and its result.
 ```
 
-The graph comment it gets:
-
-````markdown
-<!-- spec-to-issues graph -->
-<!-- minimal-agent -->
-Task graph for `specs/todo/rewrite/plan.md`.
+What `graph` prints for it:
 
 ```mermaid
 graph TD
@@ -36,8 +31,6 @@ graph TD
   segment_design --> spec_segment
   spec_segment --> segment_check
 ```
-
-<details><summary>Task graph JSON</summary>
 
 ```json
 {
@@ -79,9 +72,6 @@ graph TD
   ]
 }
 ```
-
-</details>
-````
 
 The JSON holds no spec link: the spec text does. The `segment-check`
 phase PR opens once `segment-design`'s lands, and its integrator builds

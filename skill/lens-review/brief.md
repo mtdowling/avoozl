@@ -19,12 +19,9 @@ reviewed head.
 
 ## Spec PR
 
-Read the spec at the head, the
-[spec-to-prs](../spec-to-prs/SKILL.md) skill and the PR's graph
-comments, those whose body contains `<!-- spec-to-issues graph -->`.
-A comment may hold several specs' sections: a spec's section is the one
-whose JSON `path` names it. A spec is a `.md` file under `specs/`.
-Fail on each of these:
+Read the spec at the head and the
+[spec-to-prs](../spec-to-prs/SKILL.md) skill. A spec is a `.md` file
+under `specs/`. Fail on each of these:
 
 - Coverage. Each requirement under `## Requirements`, such as `R2`, is
   cited by a task title or clearly met by a task's acceptance. Name each
@@ -45,15 +42,15 @@ Fail on each of these:
   edit, since leaf lines never touch.
 - A phase too large for one reviewable PR, or an acceptance line no test,
   command or reading of the tree can check.
-- A spec that `sh SCRIPTS/graph PATH` refuses, as the skill's
-  [Check the graph](../spec-to-prs/SKILL.md#check-the-graph) step
-  says. Give each line it prints, with its file and line.
+- A spec under `specs/todo/` that `sh SCRIPTS/graph PATH`, run from the
+  top of a checkout of `HEAD`, refuses, as the skill's
+  [Check the graph](../spec-to-prs/SKILL.md#check-the-graph) says. Give
+  each line it prints.
 - On a phase PR with a `Writes spec: PATH` task: an acceptance line of
   that task the spec at `PATH` doesn't meet. Check each line, as the
   Code PR section does for a code task.
 - One-way doors in the spec: a task that adds, changes or removes a public
-  surface without a `- Door: one-way` bullet, and a graph section whose
-  one-way list or `door` fields differ from the spec. For each one-way door,
+  surface without a `- Door: one-way` bullet. For each one-way door,
   ask "could this stay internal, or be smaller?" Fail one with no stated
   consumer, one that duplicates an existing surface, and options nobody asked
   for. On a fail, list every one-way door in the review, one line each.
@@ -75,29 +72,10 @@ diff and fail on:
   work, and
 - a repository-wide review rule, such as `.github/review.md`, or a CI
   workflow, even when the spec names it. Those land through the
-  [repo-setup](../repo-setup/SKILL.md) skill before the first epic.
+  [repo-setup](../repo-setup/SKILL.md) skill before the first spec.
 
-### The graph
-
-These rules apply to a spec under `specs/todo/`. Skip them for a spec
-under `specs/done/` and for a removed spec file, which make no graph, and
-still check every other rule. They replace a separate graph status: the
-review's own verdict covers them.
-
-- The spec's graph section is missing or differs from the spec at the
-  head: `sh SCRIPTS/graph-check REPO PR PATH HEAD`, run from the top of
-  a checkout of `HEAD`, prints anything but `match`. It parses the spec
-  with `graph` and compares the section's Mermaid diagram line for line
-  and its JSON, blobs included, so a push makes a new head and the
-  section must be edited after it. Give its output as the evidence.
-- The section's JSON is not folded in
-  `<details><summary>Task graph JSON</summary>`, or the spec's JSON
-  appears in more than one graph comment.
-- The one-way door list doesn't name each one-way leaf with its `Door:`
-  reason.
-- On a revision: a landed task, ticked at `origin/BASE`, whose box or
-  acceptance the PR changes. A landed task never changes: new work gets
-  a new task with a new slug.
+On a revision, fail a landed task, ticked at `origin/BASE`, whose box
+or acceptance the PR changes. New work gets a new task with a new slug.
 
 ## Code PR
 
@@ -122,13 +100,13 @@ when you can't find a real one.
   affects.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
-- For a no-issue fix, whose head branch starts with `fix/`, check each
-  part of the bar in [rules.md](../rules.md#no-issue-fixes). Each part
-  it fails is a real finding.
+- For a small PR, whose head branch starts with `fix/`, check each part
+  of the bar in [rules.md](../rules.md#small-prs). Each part it fails is
+  a real finding.
 
-Read the code the change touches, not only the diff. The coordinator
-runs the checks AGENTS.md names, or reads the head's CI results, as the
-skill's steps 1 and 4 say. Write a throwaway test outside the checkout
+Read the code the change touches, not only the diff. The author ran the
+required checks; run a focused command only for a finding's evidence.
+Write a throwaway test outside the checkout
 when it settles a doubt. For a PR that changes only docs or skills, check that every link
 resolves, every command and path it names exists or works as written,
 and every rule agrees with the files it describes.
@@ -156,8 +134,7 @@ diff, on every PR:
    surface.
 2. Read the `Door:` bullet of each task the PR must meet, in the spec at
    `origin/BASE`, when it has one. A surface that any one of them names
-   passes. Any other PR, such as a fix a person asked for or a no-issue
-   fix, names them in a `## One-way doors` section of its body, and
+   passes. Any other PR, such as one a person asked for, names them in a `## One-way doors` section of its body, and
    has no such section when it opens none.
 3. Fail on each failure that
    [rules.md](../rules.md#one-way-door-failures) lists.

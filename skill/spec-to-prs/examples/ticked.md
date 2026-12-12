@@ -18,12 +18,7 @@ The task list in `specs/todo/examples/cache.md`:
   - The README's cache section links `docs/cache.md`.
 ```
 
-The graph comment it gets:
-
-````markdown
-<!-- spec-to-issues graph -->
-<!-- minimal-agent -->
-Task graph for `specs/todo/examples/cache.md`.
+What `graph` prints for it:
 
 ```mermaid
 graph TD
@@ -31,8 +26,6 @@ graph TD
   cache_docs["cache-docs Document the cache"]
   cache_design --> cache_docs
 ```
-
-<details><summary>Task graph JSON</summary>
 
 ```json
 {
@@ -69,9 +62,6 @@ graph TD
   ]
 }
 ```
-
-</details>
-````
 
 The phase PR's checklist, from `graph --checklist all`, keeps the ticked
 task:
