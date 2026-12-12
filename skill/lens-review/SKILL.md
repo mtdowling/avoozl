@@ -94,8 +94,10 @@ the coordinator. It runs step 1, then runs the lenses by the tier:
   next.
 - **Low: one combined lens** in the coordinator. It reads the diff once
   against the brief's [Code PR](brief.md#code-pr) section and the
-  addendum. When it finds a fact a `high` rule names, the review is
-  `high`: run the split before the verdict.
+  addendum, and the body against
+  [In a PR body](../rules.md#in-a-pr-body). When it finds a fact a
+  `high` rule names, the review is `high`: run the split before the
+  verdict.
 
 A split lens gets this skill, the brief's opening and its own section,
 the diff, the PR's steering comments, the spec, the worktree path and
@@ -162,7 +164,7 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
    | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase | each task's `Door:` bullet |
    | Spec PR | the brief's Spec PR rules, its companions included | the PR adds no file outside the spec and its companions |
    | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist, and the small PR bar | none allowed |
-   | Any other PR, such as one a person asked for | its body | its `## One-way doors` section |
+   | Any other PR, such as one a person asked for | its body | its `## One-way doors` section, as [In a PR body](../rules.md#in-a-pr-body) says |
 
    The addendum is the repository's own review rules. Read it, and each
    file it names, at `BASE`, never from the worktree, and record the

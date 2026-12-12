@@ -127,7 +127,8 @@ base.
 ## One-way doors
 
 A one-way door needs a person's approval in the spec before any loop
-builds it. A PR that opens none says nothing about doors.
+builds it. A PR that opens none says nothing about doors, as
+[In a PR body](#in-a-pr-body) says.
 
 ### What counts
 
@@ -165,14 +166,33 @@ leaf. A task without the bullet opens no one-way door. When such a task
 adds or removes a public surface, the spec is wrong and the review fails
 it.
 
+### In a PR body
+
+A PR with no spec task, such as one a person asked for, that opens a
+one-way door lists each door, one line each with why, in a section
+headed exactly `## One-way doors`. A PR that opens none leaves the
+section out. It writes no `## Doors` heading, no `None.` or
+`All two-way.` line and no empty section. A phase PR's doors are its
+tasks' `Door:` bullets, and a spec PR's are its spec's, so neither body
+has such a section.
+
+```markdown
+## One-way doors
+
+- `widget build --dry-run`: a new CLI flag, which scripts will call.
+```
+
 ### One-way door failures
 
 The review fails a PR on each of these, as its brief's
 [One-way doors](lens-review/brief.md#one-way-doors) section says:
 
-- A one-way door none of its tasks names. A PR with no spec task, such
-  as one a person asked for, names each in a `## One-way doors` section
-  of its body instead. A [small PR](#small-prs) may open none.
+- A one-way door none of its tasks names. A PR with no spec task names
+  each in its body instead, as [In a PR body](#in-a-pr-body) says. A
+  [small PR](#small-prs) may open none.
+- A body that breaks [In a PR body](#in-a-pr-body), such as one with a
+  `## Doors` heading, a `None.` or `All two-way.` line about doors, or a
+  `## One-way doors` section that lists no door.
 - A new export with no consumer outside its module.
 - A parameter, option or field beyond what the task asks for.
 - A public type that exposes an internal type.
