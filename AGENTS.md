@@ -41,7 +41,9 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
   tag line, `lease`'s refusal of a full ref name, `claim` and `state` on
   the stand-in `gh` in `test/claim/`, `claim` and `ready` with the CR LF
   `jq` in `test/crlf/`, `body` on a fixture, a moved spec and a spec
-  PR body, `graph --write` on a stale block, read-only `state` and `rounds` calls,
+  PR body, `graph --write` on a stale block, `checks`, `pass` and `land`
+  on the stand-in `gh` in `test/checks/`, read-only `state` and `rounds`
+  calls,
   `ready` on the live state and on the fixtures in `test/ready/`, and
   `graph` on the spec-to-prs examples and the fixtures in `test/graph/`,
   `--checklist` included, whose output it compares with the expected

@@ -60,6 +60,9 @@ one step and prints the answer. Run each with `sh`, such as
 | `body PATH PHASE [REF]`, `body --spec FILE PATH...` | prints a phase PR's body, its checklist and the spec's Mermaid diagram, or a spec PR body with its task graph section drawn again |
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken` |
 | `graph [--checklist PHASE \| --write] PATH [REF]` | lints a list form spec and prints its Mermaid diagram and slim JSON, a phase's checklist, or its refusals, or writes its [task graph block](spec-to-prs/SKILL.md#the-task-graph-block) |
+| `checks REPO BASE SHA [SINCE]` | prints each required check on `SHA` as `pass`, `fail`, `pending` or `unstarted` |
+| `land REPO BASE PR` | marks the PR ready and turns on its squash auto-merge, as the work loop's [Land the phase](work-loop/SKILL.md#land-the-phase) says |
+| `pass REPO BASE PR SHA FILE [SINCE]` | posts a local pass and its `review` status, as lens-review's [Post a local pass](lens-review/SKILL.md#post-a-local-pass) says |
 | `rounds REPO PR` | prints the count of the PR's reviews with a `review head:SHA verdict:fail` marker, then each one's head SHA and URL, oldest first |
 
 Only the skills call them, so their names, flags and output may change

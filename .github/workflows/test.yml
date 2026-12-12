@@ -140,7 +140,7 @@ jobs:
           # and rounds call GitHub, and only to read.
           set -eu
           s=skill/scripts/internal
-          for f in claim state post lease rounds ready graph body; do
+          for f in claim state post lease rounds ready graph body checks land pass; do
             sh "$s/$f" --help > /dev/null
             if sh "$s/$f" > /dev/null 2>&1; then
               echo "$f: ran with no arguments"; exit 1
@@ -250,6 +250,41 @@ jobs:
             { echo "body: $out"; exit 1; }
           (cd test/ready && JQ_PATH=$PATH PATH="$a/test/crlf:$PATH" \
             sh "../../$s/ready" state.json 2> /dev/null) | diff - test/ready/expected.txt
+          # checks, pass and land on a stand-in gh: each case, the lines
+          # they print and the writes they make.
+          sha=0123456789abcdef0123456789abcdef01234567 old=2020-01-01T00:00:00Z
+          export LOG="$body.log"
+          on() { c=$1; shift; : > "$LOG"; CASE=$c PATH="$a/test/checks:$PATH" sh "$@"; }
+          [ "$(on red "$s/checks" x/y main "$sha")" = "pass test (a)
+          fail test (b) https://run/b" ]
+          [ "$(on quiet "$s/checks" x/y main "$sha")" = "pass test (a)
+          pending test (b)" ]
+          out=$(CASE=quiet JQ_PATH=$PATH PATH="$a/test/crlf:$a/test/checks:$PATH" \
+            sh "$s/checks" x/y main "$sha" "$old")
+          [ "$out" = "pass test (a)
+          unstarted test (b)" ] || { echo "checks crlf: $out"; exit 1; }
+          printf 'Review passed.\n' > "$body"
+          for c in 'green|posted https://pr/7#issuecomment-1|Passed ' \
+            'quiet|posted https://pr/7#issuecomment-1|Passed; never started: test (b) ' \
+            'red|fail test (b) https://run/b|' 'slow|pending test (b)|' \
+            'moved|moved 89abcdef0123456789abcdef0123456789abcdef|'; do
+            k=${c%%|*} want=${c#*|}
+            out=$(on "$k" "$s/pass" x/y main 7 "$sha" "$body" "$old")
+            [ "$out" = "${want%|*}" ] || { echo "pass $k: $out"; exit 1; }
+            [ "$(sed 's/.*description=//' "$LOG")" = "${want##*|}" ] ||
+              { echo "pass $k wrote: $(cat "$LOG")"; exit 1; }
+          done
+          for c in green:auto:2 clean:merged:3 queue:auto:2; do
+            k=${c%%:*} want=${c#*:}
+            out=$(on "$k" "$s/land" x/y main 7)
+            [ "$out" = "${want%:*}" ] || { echo "land $k: $out"; exit 1; }
+            [ "$(grep -c . "$LOG")" = "${want#*:}" ] ||
+              { echo "land $k wrote: $(cat "$LOG")"; exit 1; }
+          done
+          grep -qxF "pr merge 7 --repo x/y --auto " "$LOG"
+          if on rebase "$s/land" x/y main 7 2> /dev/null || [ -s "$LOG" ]; then
+            echo 'land: took rules with no squash merge'; exit 1
+          fi
           # state on test/claim/reply.json: the newest Claim names the
           # holder, and a PR's hold and times reach its claim.
           out=$(PATH="$a/test/claim:$PATH" sh "$s/state" x/y main | jq -c \

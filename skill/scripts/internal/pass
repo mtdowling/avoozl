@@ -1,0 +1,42 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# pass REPO BASE PR SHA FILE [SINCE]: post a local review pass on commit
+# SHA of PR: FILE as one comment, with the review marker for SHA added,
+# then a success review status on SHA linked to it. SINCE is the time of
+# the push, as checks takes it. Prints "posted URL". It posts nothing and
+# prints "fail NAME URL" or "pending NAME" per required check that failed
+# or hasn't finished, or "moved HEAD" when the PR's head isn't SHA.
+set -eu
+usage() { echo 'usage: pass REPO BASE PR SHA FILE [SINCE]'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 5 ] || [ $# -eq 6 ] || { usage >&2; exit 2; }
+repo=$1 base=$2 pr=$3 sha=$4 file=$5
+case $pr in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
+[ -f "$file" ] || { echo "pass: no file $file" >&2; exit 2; }
+marker="<!-- review head:$sha verdict:pass -->"
+if grep -F 'review head:' "$file" | grep -qvF -- "$marker"; then
+  echo "pass: $file has a review marker that isn't $marker" >&2
+  exit 2
+fi
+dir=$(dirname "$0")
+shift 5
+list=$(sh "$dir/checks" "$repo" "$base" "$sha" "$@")
+open=$(printf '%s\n' "$list" | grep -E '^(fail|pending) ' || :)
+if [ -n "$open" ]; then printf '%s\n' "$open"; exit 0; fi
+head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid)
+[ "$head" = "$sha" ] || { echo "moved $head"; exit 0; }
+late=$(printf '%s\n' "$list" | sed -n 's/^unstarted //p')
+desc=Passed
+if [ -n "$late" ]; then
+  desc="Passed; never started: $(printf '%s\n' "$late" | head -n 1)"
+  n=$(printf '%s\n' "$late" | awk 'END { print NR - 1 }')
+  [ "$n" -eq 0 ] || desc="$desc +$n"
+fi
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+cat "$file" > "$tmp"
+grep -qF -- "$marker" "$file" || printf '\n%s\n' "$marker" >> "$tmp"
+url=$(sh "$dir/post" "$repo" pr-comment "$pr" "$tmp")
+gh api "repos/$repo/statuses/$sha" -f state=success -f context=review \
+  -f target_url="$url" -f description="$desc" > /dev/null
+echo "posted $url"
