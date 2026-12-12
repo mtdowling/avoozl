@@ -4,8 +4,11 @@ Review the diff `git diff origin/BASE...HEAD`. For a stacked PR, `BASE`
 is its base branch, the lower PR's branch, not `main`. Apply each section
 below that the skill's
 [What the review checks](SKILL.md#what-the-review-checks) list names for
-this PR. Each section is one [lens](SKILL.md#lenses). One review and one
-verdict cover every section.
+this PR. Each section is one [lens](SKILL.md#lenses). A `low`
+[tier](SKILL.md#risk-tier) review applies only the Code PR section and
+the addendum, in one pass. One review and one verdict cover every
+section. The [Finished spec](#finished-spec) section is for the
+skill's finished spec review alone.
 
 Style, naming, wording and taste are never a finding, and neither is a
 design choice you would make differently: say it under **Minor** when
@@ -172,3 +175,25 @@ diff, on every PR:
 
 A one-way door failure is a finding like any other. The review adds no label
 for it.
+
+## Finished spec
+
+Read the spec, the merged change and the acceptance of each task
+issue, with `gh issue view N --repo REPO`, as the skill's
+[Review a finished spec](SKILL.md#review-a-finished-spec) section
+gives them. Each task already passed its own review, so look for what
+no single PR's review could see:
+
+- A requirement the merged change as a whole doesn't meet, even when
+  every task met its own acceptance.
+- A seam between tasks: code or text one task changed that another
+  task's code still calls or reads the old way, or two tasks that each
+  wrote the same helper or rule.
+- Leftovers: code, flags, files, tests or doc links a later task left
+  dead.
+- A test gap across tasks: behavior that spans two tasks' code with no
+  test that reaches it.
+
+A real finding has evidence, as the [Code PR](#code-pr) section asks,
+with its `file:line` at `origin/BASE`. A gap a later commit on `BASE`
+already fixed is no finding. Style and taste are never a finding.

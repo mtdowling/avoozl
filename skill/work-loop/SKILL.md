@@ -135,7 +135,9 @@ Stop when the state query returns no open issue with `LABEL`. Also stop
 when every open issue with `LABEL` has the `hold` label, or its spec's
 parent issue has it, since only a person can move any of them, and no
 open PR whose body says `claimed-by: SESSION` is a no-issue fix or a red
-base fix. Before that stop, post the
+base fix. Before either stop, wait for each
+[finished spec review](#drive-a-pr) you started that has not returned,
+and handle it as the Merged step says. Then post the
 [stop comment](../rules.md#comment-before-you-stop) on each open PR whose
 body says `claimed-by: SESSION`.
 
@@ -457,7 +459,9 @@ head it pushes is one a round passed. Each round:
    [round log](#round-log)) and `remaining automatic repair rounds: N`.
    `N` is `ROUNDS` minus the failing rounds the round log counts, minus
    one, and never below 0: the fix rounds left if this round fails. At
-   0, a fail sends the task to a person. Run it in the background when
+   0, a fail sends the task to a person. Pass no
+   [risk tier](../lens-review/SKILL.md#risk-tier): the reviewer picks
+   it. Run it in the background when
    the harness allows, and build your second PR meanwhile, as
    [Two PRs](#two-prs) says. Commit nothing to this branch while it
    runs. Start it with a fresh context:
@@ -657,6 +661,30 @@ query($owner: String!, $name: String!, $number: Int!) {
   `specs/done/` with every box ticked, through a
   [no-issue fix](no-issue-fixes.md) on `fix/done-SPEC`. When two sessions
   both see the spec finished, the claim's `taken` keeps it to one PR.
+  The session whose `lease` printed `created` for `fix/done-SPEC` also
+  starts lens-review's
+  [finished spec review](../lens-review/SKILL.md#review-a-finished-spec)
+  with `REPO`, `BASE`, `SPEC` and `P`, in a fresh context in the
+  background, as [Review](#review) step 2 starts a reviewer. Go on
+  without it: it blocks no merge, the done move's included, and the
+  loop waits for it only before it stops, as [Each turn](#each-turn)
+  says. One that has returned nothing 60 minutes after its start is
+  dead: post a one-line note on `P` that it died, and handle no more
+  of it. Shortcut: only the session knows its review runs, so a
+  restart loses it and `P` gets no comment; record it in GitHub state
+  if that happens often. When it
+  returns, at your next turn's step 4 at the latest, hand each finding
+  to the [issue-writer](../issue-writer/SKILL.md) skill, whose step 1
+  makes it a no-issue fix, an issue or a spec. Then add one line per
+  finding to the review's body that names the PR, issue or spec edit
+  comment it became, or says `needs a spec` with issue-writer's reply. Post the body on
+  `P`, a `No findings.` body too, so the parent shows the review ran.
+  Post nothing for a `skipped:` answer. Delete the body after the post:
+
+```sh
+sh SCRIPTS/post REPO issue-comment P /tmp/review-spec-P.md
+```
+
   For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
   first. Remove your worktree. Then pick again.
 - **A pushed PR review failed.** A `failure` `review` status comes only

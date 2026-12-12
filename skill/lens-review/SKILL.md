@@ -1,10 +1,11 @@
 ---
 name: lens-review
-description: Review one local commit before its push, one pushed PR, or
-  one local spec file, in a fresh context. Checks a spec and its issue
-  graph, tries to break code, and checks public-surface changes. A local
-  round posts nothing; a pushed PR's review posts the review commit
-  status, and on a fail one COMMENT review linked from it.
+description: Review one local commit before its push, one pushed PR,
+  one local spec file, or a finished spec's merged change, in a fresh
+  context. Picks a risk tier, checks a spec and its issue graph, tries
+  to break code, and checks public-surface changes. A local round posts
+  nothing; a pushed PR's review posts the review commit status, and on
+  a fail one COMMENT review linked from it.
 ---
 
 # Review a PR
@@ -88,39 +89,77 @@ One review covers the whole PR, by the sections of
 A PR that changes a spec and another file gets every section in one
 review.
 
+## Risk tier
+
+Each review, a local round or a pushed PR, picks a tier for the head
+it reviews, `high` or `low`, in [step 1](#steps). The tier sets how
+the [lenses](#lenses) run, never what passes: the bar, the evidence and
+the round rules are the same for both. The reviewer picks it, never the
+author, from these facts at `HEAD`. The PR is `high` when any one
+holds:
+
+| Rule | How to check it |
+|---|---|
+| Spec | The Spec PR section of [What the review checks](#what-the-review-checks) applies. |
+| One-way door | A task issue the body names has a `Door: one-way` line, the body has a `## One-way doors` section, or the brief's [One-way doors](brief.md#one-way-doors) step 1 lists a surface change. |
+| CI or release | The diff changes a CI workflow, such as a file under `.github/workflows/`, a release or publish step, a version pin, such as a lockfile, a toolchain file or an action's `@` ref, or a seed or bootstrap file a later build starts from. |
+| Security | The diff changes code that handles credentials, tokens, sign-in, permissions, signing, a sandbox or a safety policy, or that parses input from outside a trust boundary. |
+| Size | The diff changes more than [`SMALL_PR_LINES`](../rules.md#settings) lines, read as below. |
+| Addendum | An addendum rule names the change as high risk, such as a path only that repository knows is risky. |
+
+Every other PR is `low`, such as code inside an approved design, tests
+and docs. When a rule is in doubt, pick `high`. Count the lines on the
+whole PR diff, a set's or a one-PR spec's included. A changed binary
+file has no line count, so it prints `binary`, which is over the size:
+
+```sh
+git diff --numstat origin/BASE...HEAD |
+  awk '$1 == "-" { b = 1 } { n += $1 + $2 } END { print b ? "binary" : n + 0 }'
+```
+
+The review body names the tier and the first rule that set it, as
+[step 4](#steps) says. Each round picks again on its own head, so a fix
+that grows the diff past `SMALL_PR_LINES` makes the next round `high`.
+
 ## Lenses
 
 Each section that applies is a lens. The session that runs this skill is
 the coordinator, a fresh context that saw none of the work. It runs
-step 1, then decides how to run the lenses:
+step 1, then runs the lenses by the [tier](#risk-tier):
 
-- **Split** a big diff, or one that spans many files or sections: start
-  one fresh-context subagent per lens, all at once, and wait for them
-  all. The lenses run side by side, which saves wall time, and each lens
-  reads only what its section needs.
-- **Run every lens in the coordinator**, one after another, for a small
-  diff. One reviewer reads the diff once and spends fewer tokens, and a
-  small diff gains nothing from a split.
+- **High: split.** Start one fresh-context subagent per lens that
+  applies, all at once, and wait for them all. The lenses run side by
+  side, which saves wall time, and each lens reads only what its
+  section needs.
+- **Low: one combined lens** in the coordinator, with no subagent. It
+  reads the diff once against the brief's
+  [Code PR](brief.md#code-pr) section: correctness, tests and fit with
+  each task's acceptance and its spec. With an addendum, it applies the
+  addendum's rules in the same pass and returns the `Addendum:` line.
+  The one-way doors lens needs no run: the tier pick already listed the
+  PR's surface changes and found none. When the pass finds a fact a
+  `high` rule names, the review is `high`: run every lens that applies
+  as a split before the verdict, and name the rule in the body.
 
 A split lens gets only this skill, the brief's opening and its own
 section (the addendum lens gets the addendum), the diff, the task
 issues, the spec, the worktree path, the review's round, counted as
 step 3 says, and the caller's `remaining automatic repair rounds`. Each
-lens, split or not, runs steps 2 and 3 for its lens alone, posts nothing,
-and returns its acceptance or rule lines, its doors lines, its findings
-with evidence, its **Minor** notes, and for the addendum lens the
-`Addendum:` line. In the coordinator, write each lens's independent pass
-down before the next lens starts. The coordinator then runs steps 4 to
-8: it merges the lenses' results into one body, keeps one finding for
-each root cause, and prints one verdict for a local round, or posts one
-review and one status for a pushed PR.
+lens, split or combined, runs steps 2 and 3 for its lens alone, posts
+nothing, and returns its acceptance or rule lines, its doors lines, its
+findings with evidence, its **Minor** notes, and for the addendum lens
+the `Addendum:` line. The coordinator then runs steps 4 to 8: it merges
+the lenses' results into one body, keeps one finding for each root
+cause, and prints one verdict for a local round, or posts one review
+and one status for a pushed PR.
 
 Start each split lens as the work loop's
 [Review](../work-loop/SKILL.md#review) section starts a review. When
 this session can't start a subagent, such as a subagent itself, start
 each lens as a separate session in the background, such as `claude -p`,
-and read what each prints. A harness with neither runs every lens in
-the coordinator.
+and read what each prints. A harness with neither runs a `high`
+review's lenses in the coordinator, one after another, and writes each
+lens's independent pass down before the next lens starts.
 
 ## Red checks only
 
@@ -185,6 +224,13 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      waiting for CI, and reads the head's CI results last, in
      [step 4](#steps). A lens runs a focused command from AGENTS.md only
      when it needs evidence for a finding.
+
+   Then pick the [tier](#risk-tier). The coordinator reads the `Door:`
+   line of each task issue the body names, the body's
+   `## One-way doors` section and the addendum, as step 2 reads it,
+   and lists the diff's public surface changes as the brief's
+   [One-way doors](brief.md#one-way-doors) step 1 says. It hands that
+   list to the one-way doors lens of a `high` review.
 2. Each lens runs this step and step 3 for its own section, as
    [Lenses](#lenses) says.
    Read what the PR must meet, by the PR's kind. A task issue is one the
@@ -204,8 +250,10 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
    Every kind also takes the caller's `remaining automatic repair
    rounds: N`, as the [opening section](#review-a-pr) says.
 
-   The addendum lens alone reads and applies the addendum, the
-   repository's own review rules. Read it at `BASE`
+   The addendum lens, or a `low` review's combined lens, applies the
+   addendum, the repository's own review rules. The coordinator reads
+   it in step 1 too, but only for a rule that names a change as high
+   risk. Read it at `BASE`
    with `git show`, never from the worktree at `HEAD`, so a PR can't
    change the rules that review it. A missing file means no addendum.
    Record the `BASE` commit you read it at:
@@ -301,7 +349,9 @@ gh pr checks PR --repo REPO --required --json name,state,link
    verdict, since the author's [round log](../work-loop/SKILL.md#round-log)
    keeps each round. Write the review body to a file under `/tmp` whose name
    holds the PR, such as `/tmp/review-PR.md`. After the
-   [tag](../rules.md#tag-every-post), start with one line per acceptance line
+   [tag](../rules.md#tag-every-post), write the [tier](#risk-tier) line,
+   `Risk: high: <the rule and the file or fact that set it>` or
+   `Risk: low`. Then write one line per acceptance line
    or rule, `1. pass` or `2. fail: <the case>`. A line whose gap step 3 lists
    under **Minor** reads `3. minor: <the case>`. When the diff changes a
    public surface, add a `One-way doors:` list next, one line per surface
@@ -423,7 +473,8 @@ round's `review head:` marker.
    one fails, post nothing: the failure is a round, as the work loop's
    [Review](../work-loop/SKILL.md#review) section says.
 3. Write the approval comment to `/tmp/pass-PR.md`. It lists every
-   round in the round log, oldest first: its head, its verdict, each
+   round in the round log, oldest first: its head, its tier when a
+   reviewer ran it, as a `CI failed` round has none, its verdict, each
    finding's title and `file:line`, and the commit that fixed it. Add
    the pass round's **Minor** notes and its `Addendum:` line when it
    has them, then the two markers:
@@ -431,10 +482,10 @@ round's `review head:` marker.
 ```markdown
 Review passed on 0123456 after 2 rounds.
 
-1. 89abcde: fail
+1. 89abcde, low: fail
    - `post` drops the tag on an empty body (`skill/scripts/internal/post:42`).
      Fixed in 4567def; searched every `post` kind for the same case.
-2. 0123456: pass
+2. 0123456, low: pass
 
 <!-- minimal-agent -->
 <!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:pass -->
@@ -453,6 +504,77 @@ gh api repos/REPO/statuses/PASS -f state=success -f context=review \
 The status belongs to `PASS` alone, so a later push leaves the new head
 with no `review` status, and the merge waits for its own rounds and its
 own post. Delete `/tmp/pass-PR.md`.
+
+## Review a finished spec
+
+Each task review saw one PR. When a spec's last task lands, one more
+review reads the spec's whole merged change, to find what shows only
+across PRs, as the work loop's [Drive a PR](../work-loop/SKILL.md#drive-a-pr)
+Merged step says. It never blocks a merge: it sets no status and posts
+nothing. One fresh reviewer runs it, with no lens split and no tier.
+
+Inputs: `REPO`, `BASE`, `SPEC`, the spec's path under `specs/todo/`,
+and `P`, the number of its
+[parent issue](../spec-to-issues/SKILL.md#parent-issue).
+
+1. List the spec's task issues, the sub-issues of `P`, whose
+   acceptance the brief reads. Then list the merge commit of each
+   merged PR whose body names one of them with a `task-issue` marker,
+   one per line. Every task's PR has that marker, a writing task's too,
+   which has no `Closes #N` line. A set's PR names several issues and
+   is listed once:
+
+```sh
+gh api --paginate "repos/REPO/issues/P/sub_issues?per_page=100" \
+  --jq '.[].number' > /tmp/spec-issues-P
+for n in $(cat /tmp/spec-issues-P); do
+  gh pr list --repo REPO --state merged --limit 100 \
+    --search "\"task-issue: $n\" in:body" --json mergeCommit \
+    --jq '.[].mergeCommit.oid'
+done | sort -u > /tmp/spec-shas-P
+```
+
+   With one commit, the spec landed in one PR and that PR's review read
+   all of it. With none, such as a spec of `(**MANUAL**)` tasks alone,
+   no PR landed it. Either way, delete `/tmp/spec-issues-P` and
+   `/tmp/spec-shas-P`, return `skipped: one PR` or `skipped: no PR`,
+   and stop.
+2. Check out a private worktree at `origin/BASE`, then read the spec as
+   the last of those commits left it, each commit with `git show`, and
+   the combined diff of the files they touched, from before the oldest
+   to the newest. Each commit's files come from a diff against its
+   first parent, so a PR merged with a merge commit lists them all:
+
+```sh
+git fetch origin BASE
+git worktree add --detach /tmp/review-spec-P origin/BASE
+cd /tmp/review-spec-P
+shas=$(cat /tmp/spec-shas-P)
+first=$(git rev-list --no-walk $shas | tail -n 1)
+last=$(git rev-list --no-walk $shas | head -n 1)
+files=$(for c in $shas; do git diff --name-only "$c^1" "$c"; done | sort -u)
+git show "$last:SPEC"
+git diff "$first^1" "$last" -- $files
+```
+
+   Shortcut: the combined diff also holds other PRs' changes to those
+   files between the two commits. Check a line with `git blame` before
+   you call it the spec's. Diff each commit alone if that misleads
+   often. Shortcut: `$files` splits on spaces, so a path with a space
+   drops out of the diff; diff that path alone, quoted, when the file
+   list has one.
+3. Review as the brief's [Finished spec](brief.md#finished-spec) section
+   says, with each finding's `file:line` at `origin/BASE`, but a line
+   of the spec at `SPEC` in the newest commit, `LAST`, since the done
+   move may land first.
+4. Write the body to `/tmp/review-spec-P.md`: a first line
+   `Finished spec review of SPEC at LAST`, with `LAST` the newest
+   commit's full SHA, then **Findings**, one line each with a short
+   title, its `file:line` and its evidence, then **Minor**. With no
+   finding, write `No findings.` under the first line.
+5. Remove the worktree with `git worktree remove /tmp/review-spec-P`,
+   delete `/tmp/spec-issues-P` and `/tmp/spec-shas-P`, and return the
+   body's path to the caller.
 
 ## Run on a local spec file
 
