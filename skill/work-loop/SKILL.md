@@ -243,19 +243,44 @@ worktree, and fix or revert a commit it fails before the next one.
 
 ### Helpers
 
-When two or more tasks are ready at once, you may hand each to a
-fresh-context subagent, a helper, with the spec path, its task's slug
-and acceptance, and a worktree of its own from the phase branch's head:
+You may hand ready work to fresh-context subagents, helpers, that run
+side by side. Give each helper the spec path, the slug and acceptance of
+each task it takes, and a worktree of its own from the phase branch's
+head, with `TASK` the slug of its first task:
 
 ```sh
 git -C WORKTREES/phase-SPEC-PHASE worktree add ../phase-SPEC-PHASE-TASK -b phase-SPEC-PHASE-TASK HEAD
 ```
 
-The helper builds that one task, runs the local checks, ticks its leaf
-line and leaves one commit. It never pushes. Merge each helper's branch
-into the phase branch, fix a conflict yourself, then remove its
-worktree. Helpers are authors: the [Review](#review) still
-runs in a context that saw none of the work.
+- **A chain.** A helper may take up to 3 tasks in a row when they change
+  the same package or file area and each depends on the one before it,
+  in task order. The first task must be ready, and each later one waits
+  only on tasks ticked on the phase branch or earlier in the chain.
+  Tasks in different packages go to separate helpers. A big task, such
+  as one you expect to change more than a
+  [small PR](../rules.md#small-prs)'s lines, goes to a helper alone.
+- **One commit per task.** The helper builds its tasks in order. For
+  each, it runs the local checks, ticks that task's leaf line and leaves
+  one commit, so a review finding or a CI failure traces to one task.
+  It never pushes.
+- **A failed task.** When a task fails, the helper stops there and
+  reports it. Merge the commits of the tasks before it, which count as
+  built. The failed task and the rest of the chain go back to the
+  phase's open tasks, to build yourself or hand to a new helper.
+
+Merge each helper's branch into the phase branch and fix a conflict
+yourself. Then remove its worktree and branch, so a new helper can
+start from the same task. `--force` drops a failed task's uncommitted
+edits, which count for nothing:
+
+```sh
+git -C WORKTREES/phase-SPEC-PHASE worktree remove --force ../phase-SPEC-PHASE-TASK
+git -C WORKTREES/phase-SPEC-PHASE branch -D phase-SPEC-PHASE-TASK
+```
+
+Helpers are authors: the
+[Review](#review) still runs in a context that saw none of the work,
+never in a helper.
 
 ### Manual tasks and spec links
 
@@ -443,7 +468,7 @@ never blocks a merge and posts no status.
 A restarted session keeps its `SESSION`, so its claims are still its
 own. Never redo a ticked task or open a second PR. Make the worktree
 from the PR's head branch, or fast-forward the one that exists. Push its
-unpushed commits through the rounds, merge a helper's unmerged commit,
+unpushed commits through the rounds, merge a helper's unmerged commits,
 and redo uncommitted work. Read the round log when it survived.
 
 Before every wait longer than a few minutes, push a draft checkpoint, or
