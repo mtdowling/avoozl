@@ -126,13 +126,13 @@ and pushes a draft checkpoint. Leaf lines are always apart by at least
 one acceptance line, so two ticks never touch and never conflict.
 
 Code CI skips drafts, as repo-setup's CI rules say. A checkpoint push at
-least every `STALE_HOURS / 2` keeps the claim fresh.
+least every 6 hours keeps the 12-hour claim fresh.
 
 ### Landing
 
 1. Local review rounds pass on the last head, as today. The reviewer
    picks the risk tier from main's rules: a phase PR whose task has a
-   one-way door, or whose diff is over `SMALL_PR_LINES`, is `high`.
+   one-way door, or whose diff is over 200 lines, is `high`.
 2. The integrator pushes that head and marks the PR ready.
 3. CI runs on every required system.
 4. The integrator posts the `review` status on that exact head.
@@ -157,7 +157,7 @@ fix. The wave never sets a status and never blocks a merge.
 
 ### Gate PRs only
 
-GitHub needs only the claim, a checkpoint push every `STALE_HOURS / 2`
+GitHub needs only the claim, a checkpoint push every 6 hours
 and the landing. A repository may run the rest locally: helpers in local
 worktrees, and a commit hook, `core.hooksPath`, that runs the checks on
 each commit. A red commit is fixed or reverted before the next one.
@@ -179,6 +179,7 @@ caller. The next work-loop turn opens a phase PR for each spec under
 | `task` label | deleted |
 | `Minimal` workflow and its caller | deleted; run `gh workflow disable Minimal` before this merges |
 | `CHUNK_MAX`, `SPEC_PR` settings | deleted |
+| `STALE_HOURS`, `LENS_CHECKS`, `SMALL_PR_LINES`, `BOT_TAG` settings and the `## Avoozl settings` section | deleted; fixed at 12 hours, author-run checks, 200 lines and `(from bot)` |
 | `PRs: one` and `PRs: split` spec lines | deleted |
 | `(**PHASE**)` spec tag | added |
 | `phase/SPEC/PHASE` branch | added |

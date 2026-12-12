@@ -8,7 +8,7 @@
 # A session claims such an open phase with one more lease commit, which
 # GitHub takes only as a fast-forward of that head, so one session wins.
 # When the branch exists with no open PR, open the PR from it when the
-# branch holds only SESSION's lease or its head is older than STALE_HOURS.
+# branch holds only SESSION's lease or its head is older than 12 hours.
 # Prints one line: "claimed URL", "opened URL", "resumed URL",
 # "takeover URL", "taken", or "done" when the phase has no open task at
 # origin/BASE. Never deletes or force pushes a branch.
@@ -100,10 +100,7 @@ if [ "$message" = "$opener" ] && [ "$session" != - ]; then
 fi
 if [ -n "$pr" ]; then echo taken; exit 0; fi
 
-hours=${STALE_HOURS:-$(git show "origin/$base:AGENTS.md" 2> /dev/null |
-  sed -n 's/^- `STALE_HOURS`: *\([0-9][0-9]*\).*/\1/p' | head -n 1)}
-hours=${hours:-6}
-case $hours in *[!0-9]*) usage >&2; exit 2 ;; esac
+hours=12
 # shortcut: only a head that is SESSION's own lease reads as resumed; own
 # work pushed with no PR reads as taken until stale. The loop opens the PR
 # before its first push, so that case needs a crash between the two.

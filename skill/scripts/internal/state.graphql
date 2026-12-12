@@ -10,9 +10,8 @@ fragment pr on PullRequest {
       ... on StatusContext { context state targetUrl }
       ... on CheckRun { name conclusion status } } } } } } }
 }
-query($owner: String!, $name: String!, $base: String!, $baseName: String!, $agents: String!) {
+query($owner: String!, $name: String!, $base: String!, $baseName: String!) {
   repository(owner: $owner, name: $name) {
-    agents: object(expression: $agents) { ... on Blob { text } }
     base: ref(qualifiedName: $base) {
       target { oid ... on Commit { statusCheckRollup { state contexts(first: 50) { nodes {
         ... on StatusContext { context state }

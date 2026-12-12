@@ -60,16 +60,3 @@ only when the test depends on one: the CLI, exit codes, output streams or
 the process boundary itself. When you touch a test that starts a process
 it doesn't need, convert it. Process starts are slow, worst on Windows,
 and make tests flaky.
-
-## Avoozl settings
-
-Work-loop sessions merge the base into a branch and never rebase or force
-push it.
-
-- `STALE_HOURS`: 6
-- `LENS_CHECKS`: run
-- `SMALL_PR_LINES`: 200
-- `BOT_TAG`: (from bot)
-
-A key or a section that is missing takes the default shown here. A value
-from a session's seed wins over this file.

@@ -91,13 +91,11 @@ jobs:
         run: |
           # A PR that changes only specs or top-level docs skips the
           # script smoke check. Its three required checks still report.
-          # AGENTS.md holds settings the scripts read, so it is code, and
-          # a rename lists its old path too.
+          # A rename lists its old path too.
           [ -n "$BASE_REF" ] || exit 0
           base=$(git merge-base "origin/$BASE_REF" HEAD)
           files=$(git diff --no-renames --name-only "$base" HEAD)
-          if [ -n "$files" ] && ! grep -qvE '^specs/|^[^/]+\.md$' <<< "$files" &&
-            ! grep -qx AGENTS.md <<< "$files"; then
+          if [ -n "$files" ] && ! grep -qvE '^specs/|^[^/]+\.md$' <<< "$files"; then
             echo 'Only specs or top-level docs changed: skipping the script smoke check.'
             echo 'text=true' >> "$GITHUB_OUTPUT"
           fi
@@ -154,11 +152,12 @@ jobs:
           fi
           body=$(mktemp)
           printf 'Hello.\n' > "$body"
-          out=$(BOT_TAG='(from bot)' sh "$s/post" x/y print - "$body")
+          # The tag is fixed: an old BOT_TAG in the environment changes nothing.
+          out=$(BOT_TAG=off sh "$s/post" x/y print - "$body")
           [ "$(printf '%s\n' "$out" | head -n 1)" = '(from bot)' ]
           printf '%s\n' "$out" | grep -qxF '<!-- minimal-agent -->'
-          out=$(BOT_TAG=off sh "$s/post" x/y print - "$body")
-          [ "$(printf '%s\n' "$out" | head -n 1)" = Hello. ]
+          printf '(from bot)\n\nHello.\n' > "$body"
+          [ "$(sh "$s/post" x/y print - "$body" | grep -cxF '(from bot)')" = 1 ]
           # PR 1720's graph comment predates the task graph heading.
           out=$(sh "$s/graph-check" mtdowling/avoozl 1720 \
             specs/todo/skills/bot-tag.md 200689294a48e8cbd67a5cec8858ea3dac3987ad) || :

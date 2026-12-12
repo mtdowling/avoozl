@@ -9,23 +9,28 @@ The session is the agent that runs a skill. The caller is whoever
 started it: a person, or a session that runs a skill in a subagent, such
 as a work-loop session that starts a review or a helper.
 
-## Settings
+## Fixed values
 
-A repository's settings live in the `## Avoozl settings` section of its
-`AGENTS.md` on the base branch. A missing key or section takes the
-default. A value from the seed, the prompt that starts the session, wins
-over the file.
+Avoozl has no settings. Every skill and script uses these values, and a
+repository's `AGENTS.md` changes none of them:
 
-```sh
-git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
-```
-
-| Key | Default | Meaning | Read by |
-|---|---|---|---|
-| `STALE_HOURS` | `6` | Hours without a push, a body edit or a comment after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop, `state`, `claim` |
-| `LENS_CHECKS` | `run` | `run`: the reviewer runs the checks AGENTS.md names. `ci`: it runs none, and a pushed PR review starts without waiting for CI, reads the head's required checks last and posts no verdict while one is pending, except one that hasn't started 30 minutes in. With either value, a local pass is posted only once the pushed head's required checks pass, or one has not started 30 minutes after the push. | lens-review, work-loop |
-| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a PR over this many changed lines gets a `high` [risk tier](lens-review/SKILL.md#risk-tier) review. | work-loop, lens-review |
-| `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
+- **Stale claim: 12 hours.** A claim is stale after 12 hours without a
+  push, a body edit or a comment, as the work loop's
+  [Stale claims](work-loop/SKILL.md#stale-claims) says. The `state` and
+  `claim` scripts use the same 12. A session pushes a checkpoint at
+  least every 6 hours, half of it, to keep its claim fresh.
+- **Small PR: 200 lines.** A no-issue fix changes at most 200 lines, and
+  a PR over 200 changed lines gets a `high`
+  [risk tier](lens-review/SKILL.md#risk-tier) review.
+- **Review checks: the author's.** The author runs every required check
+  it can run locally before each local round, so a reviewer reruns
+  none. A pushed PR review starts without waiting for CI, reads the
+  head's required checks last and posts no verdict while one is
+  pending, except one that hasn't started 30 minutes in. A local pass
+  is posted only once the pushed head's required checks pass, or one
+  has not started 30 minutes after the push.
+- **Bot tag: `(from bot)`.** The first line of every post, as
+  [Tag every post](#tag-every-post) says.
 
 ## Labels
 
@@ -113,12 +118,8 @@ refuse that shape. Let `post` build the JSON from the file.
 Sessions post as whatever login `gh` is signed in as, often a person's
 own. The tag tells a reader that a bot wrote the post. Every comment,
 issue body, PR body, review body and stop comment a session writes on
-GitHub starts with the [`BOT_TAG`](#settings) value as its own first
-line, then a blank line, then the rest. `post` writes it from `BOT_TAG`
-on the default branch of the repository it posts to. A session whose
-seed sets `BOT_TAG` passes it as a `BOT_TAG` environment variable, which
-wins. The value is written as it is, with no quote mark or bold. With
-`BOT_TAG: off`, there is no tag line. With the default:
+GitHub starts with the line `(from bot)`, then a blank line, then the
+rest. `post` writes it, and nothing changes or drops it:
 
 ```markdown
 (from bot)
@@ -330,7 +331,7 @@ before its first push and again before you mark it ready:
   only that one spec file.
 - **No one-way door**, by [One-way doors](#one-way-doors).
 - **No spec task covers it.** No spec's `## Tasks` names the same work.
-- **At most [`SMALL_PR_LINES`](#settings) changed lines**, the PR's
+- **At most [200](#fixed-values) changed lines**, the PR's
   `additions + deletions`.
 
 Anything else becomes a task in a spec. A fix that grows past the bar

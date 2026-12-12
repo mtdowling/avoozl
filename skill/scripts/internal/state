@@ -2,24 +2,20 @@
 # Internal to the Avoozl skills. Not a public interface.
 # state REPO BASE: read one turn's state in one GraphQL call and print it
 # as JSON: the base's checks, the PRs into BASE and the phase/ claims.
-# STALE_HOURS in the environment wins over AGENTS.md on BASE.
+# A claim is stale after 12 hours, as rules.md's fixed values say.
 set -eu
 usage() { echo 'usage: state REPO BASE'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
 [ $# -eq 2 ] || { usage >&2; exit 2; }
 repo=$1 base=$2
 owner=${repo%%/*} name=${repo#*/}
-hours=${STALE_HOURS:-}
-case $hours in *[!0-9]*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
 prog='
 def ctx: [.[] | select(. != {}) | {name: (.context // .name),
   state: (.state // .conclusion // .status)}];
 def idle: (now - .) / 3600 | . * 10 | floor / 10;
 .data.repository as $r
-| (if "'"$hours"'" != "" then "'"$hours"'" else
-    ([($r.agents.text // "") | capture("(?m)^- `STALE_HOURS`: (?<h>[0-9]+)")]
-     | .[0].h // "6") end | tonumber) as $h
+| 12 as $h
 | $r.pullRequests.nodes
 | map(. as $p
     | ([.updatedAt, (.commits.nodes[0].commit.committedDate // .updatedAt)]
@@ -58,4 +54,4 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
         stale: (if $p then $p.stale else $i > $h end)}]}'
 gh api graphql -F query=@"$dir/state.graphql" -F owner="$owner" \
   -F name="$name" -F base="refs/heads/$base" -F baseName="$base" \
-  -F agents="$base:AGENTS.md" --jq "$prog"
+  --jq "$prog"

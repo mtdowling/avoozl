@@ -98,7 +98,7 @@ holds:
 | One-way door | A task the PR must meet has a `Door: one-way` bullet in the spec at `origin/BASE`, the body has a `## One-way doors` section, or the brief's [One-way doors](brief.md#one-way-doors) step 1 lists a surface change. |
 | CI or release | The diff changes a CI workflow, such as a file under `.github/workflows/`, a release or publish step, a version pin, such as a lockfile, a toolchain file or an action's `@` ref, or a seed or bootstrap file a later build starts from. |
 | Security | The diff changes code that handles credentials, tokens, sign-in, permissions, signing, a sandbox or a safety policy, or that parses input from outside a trust boundary. |
-| Size | The diff changes more than [`SMALL_PR_LINES`](../rules.md#settings) lines, read as below. |
+| Size | The diff changes more than [200](../rules.md#fixed-values) lines, read as below. |
 | Addendum | An addendum rule names the change as high risk, such as a path only that repository knows is risky. |
 
 Every other PR is `low`, such as code inside an approved design, tests
@@ -113,7 +113,7 @@ git diff --numstat origin/BASE...HEAD |
 
 The review body names the tier and the first rule that set it, as
 [step 4](#steps) says. Each round picks again on its own head, so a fix
-that grows the diff past `SMALL_PR_LINES` makes the next round `high`.
+that grows the diff past 200 lines makes the next round `high`.
 
 ## Lenses
 
@@ -204,20 +204,12 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
 ```
 
    When [Red checks only](#red-checks-only) holds, do what it says
-   instead of steps 2 to 6. Read `LENS_CHECKS` from the
-   [settings](../rules.md#settings) on `BASE`.
-
-```sh
-git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
-```
-
-   - `run`: the coordinator runs the checks AGENTS.md names in the
-     worktree while the lenses run. Each failing check is a real
-     finding.
-   - `ci`: run no checks. A pushed PR review starts at once, without
-     waiting for CI, and reads the head's CI results last, in
-     [step 4](#steps). A lens runs a focused command from AGENTS.md only
-     when it needs evidence for a finding.
+   instead of steps 2 to 6. Run no checks: the author ran every
+   required check it can run locally before the round, as rules.md's
+   [fixed values](../rules.md#fixed-values) say. A pushed PR review
+   starts at once, without waiting for CI, and reads the head's CI
+   results last, in [step 4](#steps). A lens runs a focused command
+   from AGENTS.md only when it needs evidence for a finding.
 
    Then pick the [tier](#risk-tier). The coordinator reads the `Door:`
    bullet of each task the PR must meet, in the spec at `origin/BASE`,
@@ -311,8 +303,8 @@ sh SCRIPTS/rounds REPO PR
 
 4. A local round reads no checks here, since no CI has run on `HEAD`
    yet and [Post a local pass](#post-a-local-pass) waits for it, and
-   goes on to the verdict below. A pushed PR review with
-   `LENS_CHECKS: ci` reads the head's required checks now, after the
+   goes on to the verdict below. A pushed PR review reads the head's
+   required checks now, after the
    lenses. The required contexts are those of the
    `required_status_checks` rule on `BASE`. Read them once, then the
    checks with one call each time:

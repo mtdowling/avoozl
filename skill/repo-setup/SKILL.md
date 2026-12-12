@@ -1,8 +1,8 @@
 ---
 name: repo-setup
 description: Set a GitHub repository up for minimal Avoozl - the hold
-  label, CI rules, the merge queue review gate, the AGENTS.md settings
-  section and the default branch's ruleset. Prints a plan first, stops for
+  label, CI rules, the merge queue review gate and the default
+  branch's ruleset. Prints a plan first, stops for
   a person's yes before each one-way write, and plans nothing on a second
   run.
 ---
@@ -73,17 +73,7 @@ say so, since every Avoozl PR lands as one squash commit.
    `lens-gate.yml`, and plan
    the [trigger guard](queue.md#the-trigger-guard) on a CI job that the
    ruleset requires on every PR. When no such job exists, add a plan
-   line that says a person must add the guard. Read `AGENTS.md` at
-   `DEFAULT`:
-
-```sh
-gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.github.raw'
-```
-
-   Plan a write when it is missing, has no `## Avoozl settings`
-   section, or the section lacks a key of the
-   [section below](#the-settings-section). Keep the values a section
-   already has.
+   line that says a person must add the guard.
 
    The setup PR also carries the repository-wide review rules,
    `.github/review.md`, and the CI workflows the caller names, so they
@@ -194,8 +184,8 @@ every write the plan didn't list.
    `repo-setup/minimal`, that on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
-   named, makes each CI workflow change the plan listed, and adds the
-   settings section to `AGENTS.md`. Open one PR into `DEFAULT`
+   named, and makes each CI workflow change the plan listed. Open one
+   PR into `DEFAULT`
    and land it by the work loop's PR rules: local review rounds pass
    before the push, CI passes and the `review` status is posted, then it
    merges with the ruleset's method.
@@ -259,23 +249,6 @@ gh api -X PATCH repos/REPO -f squash_merge_commit_title=PR_TITLE -f squash_merge
 ```
 
    Undo is the same call with the two old values.
-
-## The settings section
-
-```markdown
-## Avoozl settings
-
-Work-loop sessions merge the base into a branch and never rebase or force
-push it.
-
-- `STALE_HOURS`: 6
-- `LENS_CHECKS`: run
-- `SMALL_PR_LINES`: 200
-- `BOT_TAG`: (from bot)
-
-A key or a section that is missing takes the default shown here. A value
-from a session's seed wins over this file.
-```
 
 ## Report
 

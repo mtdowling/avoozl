@@ -47,7 +47,7 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
    posts nothing. It first picks a
    [risk tier](skill/lens-review/SKILL.md#risk-tier). A `high` PR, such
    as a spec, a one-way door, a CI, release or security change or a
-   diff over `SMALL_PR_LINES`, gets each
+   diff over 200 lines, gets each
    [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
    once. A `low` PR, such as tests, docs or code inside an approved
    design, gets one combined lens. On a fail the author fixes every case
@@ -77,7 +77,7 @@ skill once, before the first spec.
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land phase PRs, unattended. |
 | [spec-to-prs](skill/spec-to-prs/SKILL.md) | `skill/spec-to-prs/` | Lint a spec, post its task graph, then open its first phase PR. |
 | [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or one finished spec, for its spec, code and one-way doors, by risk tier. |
-| [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the label, workflows, settings and ruleset a repository needs. |
+| [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the label, workflows and ruleset a repository needs. |
 
 ## Install the skills
 
@@ -172,7 +172,7 @@ A phase PR builds one phase of one spec. The work loop's
   session that tries gets `taken`. A session with no room, or a person,
   may open the PR with no claim, and the next session with room claims
   it with a fast-forward lease commit, which only one session can make.
-  A claim goes stale after `STALE_HOURS` with no push, body edit or
+  A claim goes stale after 12 hours with no push, body edit or
   comment, and another session may then take it over.
 - **The checklist.** The integrator writes it from the spec's ticks on
   the phase branch after each push, with `graph --checklist`. The spec
@@ -215,7 +215,7 @@ full rules.
 ## Gate PRs only
 
 Between phase PRs a repository can work fully locally. GitHub needs only
-the claim, a checkpoint push at least every `STALE_HOURS / 2` hours, and
+the claim, a checkpoint push at least every 6 hours, and
 the landing. That fits a rewrite whose phases take hours of local work.
 
 ```sh
@@ -422,7 +422,7 @@ tie PRs, comments and reviews together.
 | `hold` | Don't work this. Sessions push nothing to the PR until a person removes it, and its stop comment says why. |
 
 A claim is stale when its PR had no push, body edit or comment for
-`STALE_HOURS`, and another session may then take it over. Each session
+12 hours, and another session may then take it over. Each session
 works that out from the PR's times, so no label marks it.
 
 The marker table, with the rule to copy each marker exactly, is in
@@ -432,8 +432,7 @@ The marker table, with the rule to copy each marker exactly, is in
 
 Sessions post on GitHub as whatever login `gh` is signed in as, often a
 person's own. So every comment, PR body, review body and stop comment a
-skill writes starts with the `BOT_TAG` setting's value as its own plain
-first line, `(from bot)` by default:
+skill writes starts with `(from bot)` as its own plain first line:
 
 ```markdown
 (from bot)
@@ -442,8 +441,7 @@ Landed in #42.
 <!-- minimal-agent -->
 ```
 
-Set `BOT_TAG` to other text to change the tag, or to `off` to drop it.
-Sessions still find posts by their markers, not by the tag. Commits and
+Sessions find posts by their markers, not by the tag. Commits and
 commit messages get no tag and no attribution. The exact rule is in
 [skill/rules.md](skill/rules.md#tag-every-post).
 
@@ -509,24 +507,12 @@ applied on one line:
 Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
 ```
 
-## Settings
+## Fixed values
 
-Every repository setting lives in one place, the `## Avoozl settings`
-section of the repository's `AGENTS.md`:
-
-```markdown
-## Avoozl settings
-
-- `STALE_HOURS`: 6
-- `LENS_CHECKS`: run
-- `SMALL_PR_LINES`: 200
-- `BOT_TAG`: (from bot)
-```
-
-[skill/rules.md](skill/rules.md#settings) has the table of keys, their
-defaults, what each means and which skill reads it.
-
-The repo-setup skill adds the section when it is missing.
+Avoozl has no settings. A claim goes stale after 12 hours, a small PR is
+at most 200 lines, the author runs every required check before each
+local review round, and every post starts with `(from bot)`.
+[skill/rules.md](skill/rules.md#fixed-values) states each value once.
 
 ## Move from task issues
 
@@ -544,8 +530,8 @@ gh issue list --repo OWNER/NAME --label task --state open --json number,title
    planned, with a comment that names the spec.
 4. Disable the `Minimal` workflow with
    `gh workflow disable Minimal --repo OWNER/NAME`, then delete
-   `.github/workflows/minimal.yml` and the `CHUNK_MAX` and `SPEC_PR`
-   settings in one setup PR, and the label with
+   `.github/workflows/minimal.yml` and the `## Avoozl settings` section
+   of `AGENTS.md` in one setup PR, and the label with
    `gh label delete task --repo OWNER/NAME --yes`.
 5. Start the work loop. Its first turn opens a phase PR for each spec
    under `specs/todo/`.

@@ -42,12 +42,8 @@ Set these before the first turn:
 A seed that names one spec, such as "only the `release-notes` spec",
 limits the turn's work to the lines `ready` prints for that spec's path.
 
-Read `STALE_HOURS`, `SMALL_PR_LINES` and `LENS_CHECKS` from the
-[settings](../rules.md#settings) on `BASE`:
-
-```sh
-git -C CHECKOUT show origin/BASE:AGENTS.md | grep -E '^- `(STALE_HOURS|SMALL_PR_LINES|LENS_CHECKS)`:'
-```
+The loop uses rules.md's [fixed values](../rules.md#fixed-values): a
+claim goes stale after 12 hours, and a small PR is at most 200 lines.
 
 Read `BASE`'s rules once per session, before the first turn:
 
@@ -71,7 +67,7 @@ Follow the repository's AGENTS.md for commits, checks and pushes. Commit
 as the repository's normal Git identity with a short imperative message
 and no attribution. Name the remote and branch in every push. Never
 force push, and never rebase a pushed branch: take `BASE` into a branch
-by merging `origin/BASE`. Follow [rules.md](../rules.md): the settings,
+by merging `origin/BASE`. Follow [rules.md](../rules.md): the fixed values,
 the markers, what counts as blocked, the one comment before you stop,
 sorting follow-ups and splitting a big phase.
 
@@ -145,7 +141,6 @@ The script runs one GraphQL query, `state.graphql` beside it, and prints:
 
 | Key | Holds |
 |---|---|
-| `stale_hours` | `STALE_HOURS` from `AGENTS.md` on `BASE`, or from a `STALE_HOURS` environment variable, which wins |
 | `base` | the newest commit of `BASE`, `oid`, and its `contexts`, each a `name` and a `state` |
 | `prs` | the PRs into `BASE`, open and merged, each with `labels`, `reviews`, its last 30 `comments`, its head's `checks`, `review` (the `review` status's state), `idle_hours` and `stale` |
 | `claims` | each `phase/SPEC/PHASE` ref, with its `spec`, `phase`, the `session` its lease names, its open `pr` or `null`, that PR's `labels`, `idle_hours` and `stale` |
@@ -364,7 +359,7 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    `git push origin HEAD:HEAD_BRANCH`. Run each `git push` as its own
    command, since some harness safety policies refuse a push chained
    with other commands. A draft runs no code CI. Push at least every
-   `STALE_HOURS / 2` hours while working, so the claim stays fresh, and
+   6 hours while working, so the claim stays fresh, and
    write the checklist, as [Claim](#claim) step 2 says.
 6. When every task of the phase is ticked, and for the spec's last
    phase once you have moved the spec to `specs/done/` in one more
@@ -413,7 +408,7 @@ the work.
   phase.
 - **`Depends on spec: NAME`.** The task is ready only once spec `NAME`
   is under `specs/done/` on `BASE`. Build the phase's other tasks first.
-  While it waits, keep the PR a draft, and every `STALE_HOURS / 2` hours
+  While it waits, keep the PR a draft, and every 6 hours
   post one marked comment on it, `Waiting on spec NAME.`, which moves
   its `updatedAt` and so keeps the claim fresh. Merge `origin/BASE` in
   once `NAME` lands.
@@ -421,7 +416,7 @@ the work.
 ### Gate PRs only
 
 GitHub needs only three things from a phase: the claim, a checkpoint
-push at least every `STALE_HOURS / 2` hours, and the landing. All other
+push at least every 6 hours, and the landing. All other
 work may stay local: helpers in local worktrees, and checks on every
 commit. When the repository has a commit hook that runs its checks, such
 as a `pre-commit` script set with
@@ -456,7 +451,7 @@ head it pushes is one a round passed. Each round:
    one, and never below 0: the fix rounds left if this round fails. At
    0, a fail sends the phase to a person. Pass no
    [risk tier](../lens-review/SKILL.md#risk-tier): the reviewer picks
-   it, and a phase PR over `SMALL_PR_LINES` changed lines is `high`.
+   it, and a phase PR over 200 changed lines is `high`.
    Run it in the background when
    the harness allows, and build your second PR meanwhile, as
    [Two PRs](#two-prs) says. Commit nothing to this branch while it
@@ -547,9 +542,8 @@ longer running, and the next push or post replaces it.
 ### Dead reviews
 
 A review is dead when it has returned no verdict 30 minutes after the
-later of its start and the end of the checks it runs or waits on: the
-local checks with `LENS_CHECKS: run`, or the head's required checks for
-a pushed PR review with `LENS_CHECKS: ci`. Read a status's start, its
+later of its start and the end of the head's required checks, for a
+pushed PR review, since a reviewer runs no checks. Read a status's start, its
 `created_at`, with:
 
 ```sh
@@ -567,10 +561,7 @@ from GitHub alone. It can't see that reviewer's own checks, so it times
 the 30 minutes from the later of the status's `created_at` and the end
 of the head's required checks. When that review is dead, the holder
 runs no pushed PR review of its own PR: it runs a local round on the
-head, as [Review a pushed head](#review-a-pushed-head) says. Shortcut:
-a pushed PR review whose `LENS_CHECKS: run` checks outlast CI by 30
-minutes is taken for dead and gets a local round beside it; time it by
-the reviewer's own checks if that happens often.
+head, as [Review a pushed head](#review-a-pushed-head) says.
 
 ### Round log
 
@@ -855,7 +846,7 @@ Otherwise the claim has a phase PR:
 
 A claim is fresh from the newer of two times on its PR: its head
 commit's `committedDate` and its `updatedAt`, which a push, a body edit
-or a comment moves. It is stale when that time is older than `STALE_HOURS` and
+or a comment moves. It is stale when that time is older than 12 hours and
 the PR hasn't merged. A PR with a `mergeQueueEntry` is never stale. A
 claim with no open PR is fresh from its head commit's date alone, its
 lease commit's when nothing was pushed. No label records it: the state
