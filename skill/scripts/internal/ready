@@ -4,8 +4,7 @@
 # specs/todo/ at REF, or in the working tree without REF, and print the
 # work a session may take, in pick order, one line each:
 #   takeover PATH PHASE PR  the phase's claim is stale; PR is - with none
-#   claim PATH PHASE PR     the phase's PR is open and no session holds it
-#   open PATH PHASE         the spec's next phase has no PR yet
+#   open PATH PHASE         the spec's next phase has no claim yet
 #   done PATH               every task is ticked, but the spec is in todo
 # A spec's next phase is its first with an open task. A claim whose PR
 # has hold is never ready. A spec graph refuses goes to stderr as
@@ -42,13 +41,9 @@ while IFS= read -r path; do
     [.claims[] | select(.spec == $s and .phase == $p)] as $c
     | if $c == [] then "open \($path) \($p)"
       elif ($c[0].labels | index(["hold"])) then empty
-      elif $c[0].session == null and $c[0].opened and $c[0].pr != null
-      then "claim \($path) \($p) \($c[0].pr)"
-      elif $c[0].session == null and $c[0].opened then "open \($path) \($p)"
       elif $c[0].stale then "takeover \($path) \($p) \($c[0].pr // "-")"
       else empty end' "$state" >> "$tmp.open"
 done < "$tmp"
 grep '^takeover ' "$tmp.open" || :
-grep '^claim ' "$tmp.open" || :
 grep '^open ' "$tmp.open" || :
 cat "$tmp.done"

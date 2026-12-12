@@ -1,0 +1,46 @@
+#!/bin/sh
+# A stand-in gh for claim's test. CASE picks what GitHub holds:
+#   new      phase/demo/p1 doesn't exist yet
+#   mine     it exists with loop-a's Claim and an open PR
+#   lost     it exists with loop-a's Claim and no PR
+#   stale    loop-b's claim, idle for days
+#   race     loop-b's stale claim, but another session moves it first
+#   fresh    loop-b's claim, pushed just now
+#   held     loop-b's stale claim, whose PR has hold
+old=2020-01-01T00:00:00Z
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+case "$*" in
+  'api repos/x/y/git/ref/heads/main'*) echo base0 ;;
+  'api repos/x/y/git/commits/base0'*) echo tree0 ;;
+  'api repos/x/y/git/commits '*) echo lease0 ;;
+  'api repos/x/y/git/refs '*)
+    [ "$CASE" = new ] && { echo refs/heads/phase/demo/p1; exit 0; }
+    echo 'Reference already exists'; exit 1 ;;
+  'api repos/x/y/commits/phase/demo/p1'*)
+    d=$old
+    [ "$CASE" = fresh ] && d=$now
+    printf 'head0\ttree0\t%s\n' "$d" ;;
+  'pr list'*)
+    case $CASE in
+      mine | stale | race | fresh) printf '5\thttps://pr/5\t%s\t-1\n' "$old" ;;
+      held) printf '5\thttps://pr/5\t%s\t0\n' "$old" ;;
+    esac ;;
+  'api --paginate repos/x/y/commits?sha=phase/demo/p1'*)
+    # gh's --jq keeps only the Claim subjects, newest first.
+    case $CASE in
+      mine | lost) printf 'Claim demo/p1 for loop-a\nClaim demo/p1 for loop-b\n' ;;
+      *) printf 'Claim demo/p1 for loop-b\nClaim demo/p1 for loop-a\n' ;;
+    esac ;;
+  'api -X PATCH '*) [ "$CASE" != race ] ;;
+  'pr create'*)
+    # The body's last line is the spec-phase marker, before post's own.
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --body-file ] &&
+        ! grep -qxF '<!-- spec-phase:specs/todo/demo.md phase:p1 -->' "$2"; then
+        echo 'gh stub: no spec-phase marker' >&2; exit 1
+      fi
+      shift
+    done
+    echo https://pr/6 ;;
+  *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
+esac

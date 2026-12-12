@@ -18,7 +18,8 @@ query($owner: String!, $name: String!, $base: String!, $baseName: String!) {
         ... on CheckRun { name conclusion status } } } } } }
     }
     claims: refs(refPrefix: "refs/heads/phase/", first: 100) {
-      nodes { name target { oid ... on Commit { committedDate message } } }
+      nodes { name target { oid ... on Commit { committedDate
+        history(first: 50) { nodes { messageHeadline } } } } }
     }
     pullRequests(baseRefName: $baseName, first: 50, states: [OPEN, MERGED],
         orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...pr } }

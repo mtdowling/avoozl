@@ -1,18 +1,17 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
 # post REPO KIND TARGET FILE [GH_FLAG...]: post FILE on GitHub with the
-# "(from bot)" first line and the <!-- minimal-agent --> marker. TARGET is the
-# issue or PR number, the comment ID for comment-edit, PR:ID for
-# review-reply, or - for a create. KIND print writes the body to stdout
-# and posts nothing. pr-review-lines takes HEAD and a JSON array of line
+# "(from bot)" first line and the <!-- minimal-agent --> marker. TARGET is
+# the PR number, PR:ID for review-reply, or - for a create. KIND print
+# writes the body to stdout and posts nothing. pr-review-lines takes HEAD and a JSON array of line
 # comments after FILE, and tags each comment's body. review-reply also
 # resolves the comment's thread.
 set -eu
 usage() {
   echo 'usage: post REPO KIND TARGET FILE [GH_FLAG...]'
   echo '       post REPO pr-review-lines PR FILE HEAD COMMENTS_JSON'
-  echo 'KIND: issue-comment pr-comment comment-edit issue-create pr-create'
-  echo '      pr-edit pr-close pr-review-lines review-reply print'
+  echo 'KIND: pr-comment pr-create pr-edit pr-close pr-review-lines'
+  echo '      review-reply print'
 }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
 [ $# -ge 4 ] || { usage >&2; exit 2; }
@@ -56,16 +55,7 @@ tag_bodies() {
 }
 case $kind in
   print) cat "$tmp" ;;
-  issue-comment) gh issue comment "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
   pr-comment) gh pr comment "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
-  comment-edit)
-    case $target in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
-    # gh has no subcommand that edits a chosen comment, so send the body
-    # as a JSON file.
-    { printf '{"body":'; json_string "$tmp"; echo '}'; } > "$tmp.json"
-    gh api -X PATCH "repos/$repo/issues/comments/$target" \
-      --input "$tmp.json" --jq .html_url "$@" ;;
-  issue-create) gh issue create --repo "$repo" --body-file "$tmp" "$@" ;;
   pr-create) gh pr create --repo "$repo" --body-file "$tmp" "$@" ;;
   pr-edit) gh pr edit "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
   pr-close) gh pr close "$target" --repo "$repo" --comment "$(cat "$tmp")" "$@" ;;

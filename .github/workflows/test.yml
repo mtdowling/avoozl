@@ -136,11 +136,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Runs each script with sh, Git Bash's on Windows. Only state,
-          # graph-check and rounds call GitHub, and only to read.
+          # Runs each script with sh, Git Bash's on Windows. Only state
+          # and rounds call GitHub, and only to read.
           set -eu
           s=skill/scripts/internal
-          for f in claim state post tokens lease rounds ready graph graph-check; do
+          for f in claim state post lease rounds ready graph; do
             sh "$s/$f" --help > /dev/null
             if sh "$s/$f" > /dev/null 2>&1; then
               echo "$f: ran with no arguments"; exit 1
@@ -157,15 +157,6 @@ jobs:
           printf '%s\n' "$out" | grep -qxF '<!-- minimal-agent -->'
           printf '(from bot)\n\nHello.\n' > "$body"
           [ "$(sh "$s/post" x/y print - "$body" | grep -cxF '(from bot)')" = 1 ]
-          # PR 1720's graph comment predates the task graph heading.
-          out=$(sh "$s/graph-check" mtdowling/avoozl 1720 \
-            specs/todo/skills/bot-tag.md 200689294a48e8cbd67a5cec8858ea3dac3987ad) || :
-          [ "$(printf '%s\n' "$out" | head -n 1)" = 'missing specs/todo/skills/bot-tag.md' ]
-          # A stand-in gh serves test/graph/comment.md, whose section
-          # matches the cache fixture with its JSON spaced differently.
-          out=$(PATH="$PWD/test/graph/stub:$PATH" sh "$s/graph-check" x/y 1 \
-            test/graph/specs/todo/examples/cache.md HEAD)
-          [ "$out" = 'match test/graph/specs/todo/examples/cache.md' ]
           # graph on the worked examples, whose task lists test/graph
           # copies, and on the fixtures there. Blob lines are dropped.
           g=$PWD/$s/graph x=$PWD/skill/spec-to-prs/examples
@@ -211,6 +202,22 @@ jobs:
           fi
           tr -d '\r' < "$want" | diff refuse-lock.txt -
           cd ../..
+          # claim on a stand-in gh, in a scratch repository whose origin/main
+          # holds test/claim/demo.md: each case and the line claim prints.
+          a=$PWD r=$(mktemp -d)
+          git -C "$r" init -q
+          mkdir -p "$r/specs/todo"
+          cp test/claim/demo.md "$r/specs/todo/demo.md"
+          git -C "$r" add specs
+          git -C "$r" -c user.name=t -c user.email=t@t.invalid commit -qm spec
+          git -C "$r" update-ref refs/remotes/origin/main HEAD
+          for c in 'new:claimed https://pr/6' 'mine:resumed https://pr/5' \
+            'lost:resumed https://pr/6' 'stale:takeover https://pr/5' \
+            race:taken fresh:taken held:taken; do
+            out=$(cd "$r" && CASE=${c%%:*} PATH="$a/test/claim:$PATH" \
+              sh "$a/$s/claim" x/y main specs/todo/demo.md p1 loop-a)
+            [ "$out" = "${c#*:}" ] || { echo "claim ${c%%:*}: $out"; exit 1; }
+          done
           # Closed probe PR 1739 holds one failed review.
           [ "$(sh "$s/rounds" mtdowling/avoozl 1739 | head -n 1)" = 1 ]
           sh "$s/state" mtdowling/avoozl main > "$body.state"
@@ -220,16 +227,3 @@ jobs:
           # landed phase, a finished spec and a refused one, in pick order.
           (cd test/ready && sh "../../$s/ready" state.json 2> /dev/null) |
             tr -d '\r' | diff - test/ready/expected.txt
-          # A fake Claude Code log: a message's usage repeats per line.
-          c=$(mktemp -d)
-          mkdir -p "$c/projects/p"
-          u='"usage":{"input_tokens":2,"cache_creation_input_tokens":30,"cache_read_input_tokens":1000,"output_tokens":5}'
-          for t in 2026-01-01T00:00:00Z 2026-02-01T00:00:00Z 2026-02-01T00:00:00Z; do
-            printf '{"timestamp":"%s","message":{"id":"m%s",%s}}\n' "$t" "$t" "$u"
-          done > "$c/projects/p/s1.jsonl"
-          out=$(env -u KIRO_SESSION_ID -u CODEX_THREAD_ID CLAUDE_CONFIG_DIR="$c" \
-            CLAUDE_CODE_SESSION_ID=s1 sh "$s/tokens" 2026-01-15T00:00:00Z)
-          [ "$out" = '- Tokens: 1k (in 2, cache write 30, cache read 1k, out 5; claude-code)' ]
-          out=$(env -u KIRO_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID \
-            sh "$s/tokens" 2026-01-15T00:00:00Z)
-          [ "$out" = '- Tokens: unknown (no harness found)' ]

@@ -44,11 +44,8 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
      | (.target.committedDate | fromdate | idle) as $i
      | {ref: "phase/\($n)", spec: ($n | sub("/.*"; "")),
         phase: ($n | sub("^[^/]+/"; "")), oid: .target.oid,
-        session: (if $p then ([$p.body | capture("<!-- claimed-by: (?<s>[^ ]+) -->")]
-            | .[0].s)
-          else ([.target.message | capture("^Claim [^ ]+ for (?<s>[^ \n]+)")] | .[0].s)
-          end),
-        opened: (.target.message | test("^Open [^ ]+\\s*$")),
+        session: ([.target.history.nodes[].messageHeadline
+          | capture("^Claim \($n) for (?<s>[^ ]+)$") | .s] | .[0]),
         pr: ($p.number // null), labels: ($p.labels // []),
         idle_hours: ($p.idle_hours // $i),
         stale: (if $p then $p.stale else $i > $h end)}]}'

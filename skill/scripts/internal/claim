@@ -1,30 +1,23 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
 # claim REPO BASE PATH PHASE SESSION: claim phase PHASE of the spec PATH
-# with the create-only branch phase/SPEC/PHASE on a lease commit, then
-# open its draft PR, whose body is the phase's checklist from PATH at
-# origin/BASE. Run it from the top of a checkout that fetched BASE.
-# SESSION - opens the PR with no claim, on an "Open SPEC/PHASE" lease.
-# A session claims such an open phase with one more lease commit, which
-# GitHub takes only as a fast-forward of that head, so one session wins.
-# When the branch exists with no open PR, open the PR from it when the
-# branch holds only SESSION's lease or its head is older than 12 hours.
-# Prints one line: "claimed URL", "opened URL", "resumed URL",
+# with the create-only branch phase/SPEC/PHASE on a "Claim SPEC/PHASE for
+# SESSION" lease commit, then open its draft PR, whose body is the
+# phase's checklist from PATH at origin/BASE. The holder is the session
+# the branch's newest Claim commit names. A stale claim is taken over
+# with one more Claim commit, which GitHub takes only as a fast-forward
+# of the head, so one session wins. Run it from the top of a checkout
+# that fetched BASE. Prints one line: "claimed URL", "resumed URL",
 # "takeover URL", "taken", or "done" when the phase has no open task at
 # origin/BASE. Never deletes or force pushes a branch.
 set -eu
 usage() { echo 'usage: claim REPO BASE PATH PHASE SESSION'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
 [ $# -eq 5 ] || { usage >&2; exit 2; }
-repo=$1 base=$2 path=$3 phase=$4 session=$5 dot=
-# Drop leading ./ parts, so the body's spec-phase marker matches ready's paths.
-while :; do
-  case $path in ./*) path=${path#./} ;; /*) [ "$dot" ] && path=${path#/} || break ;; *) break ;; esac
-  dot=1
-done
-case $path in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
+repo=$1 base=$2 path=${3#./} phase=$4 session=$5
+case $path in '' | -* | /* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
 case $phase in '' | -* | .* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
-case $session in -) ;; '' | -* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
+case $session in '' | -* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
 tmp=$(mktemp)
 trap 'rm -f "$tmp" "$tmp.json"' EXIT
@@ -38,88 +31,60 @@ open=$(jq -r --arg p "$phase" '.phases[] | select(.id == $p) | .open' "$tmp.json
 [ -n "$open" ] || { echo "claim: no phase $phase in $path" >&2; exit 2; }
 if [ "$open" = 0 ]; then echo done; exit 0; fi
 branch=phase/$name/$phase
-opener="Open $name/$phase"
 lease="Claim $name/$phase for $session"
-[ "$session" != - ] || lease=$opener
 
-# The body's Session line and claim marker, for SESSION or for no claim.
-run_session() { if [ "$session" = - ]; then echo none; else echo "$session"; fi; }
 open_pr() {
   title=$(jq -r --arg p "$phase" '.phases[] | select(.id == $p) | .title' "$tmp.json")
   if [ "$phase" = all ]; then title="Build $name"; else title="Build $name: $title"; fi
   printf 'Spec: `%s`, phase `%s`.\n\n## Tasks\n\n' "$path" "$phase" > "$tmp"
   sh "$dir/graph" --checklist "$phase" "$path" "origin/$base" >> "$tmp"
-  printf '\n## Run\n\n- Session: %s\n- Turns: 0\n- Time: 0m\n' "$(run_session)" >> "$tmp"
-  printf '%s\n\n' '- Review rounds: 0' >> "$tmp"
-  printf '<!-- spec-phase:%s phase:%s -->\n' "$path" "$phase" >> "$tmp"
-  if [ "$session" != - ]; then
-    printf '<!-- claimed-by: %s -->\n' "$session" >> "$tmp"
-  fi
+  printf '\n<!-- spec-phase:%s phase:%s -->\n' "$path" "$phase" >> "$tmp"
   sh "$dir/post" "$repo" pr-create - "$tmp" --base "$base" \
     --head "$branch" --draft --title "$title"
 }
-verb=claimed
-[ "$session" != - ] || verb=opened
 
-got=$(sh "$dir/lease" "$repo" "$base" "$branch" "$lease")
-if [ "$got" = created ]; then
-  # A session that claims the open phase may open its PR first.
-  if url=$(open_pr 2>/dev/null); then echo "$verb $url"; else echo taken; fi
+if [ "$(sh "$dir/lease" "$repo" "$base" "$branch" "$lease")" = created ]; then
+  # When this fails, a rerun finds the lease and prints resumed.
+  url=$(open_pr)
+  echo "claimed $url"
   exit 0
 fi
 
-# The branch exists. Read its head and its open PR, if any.
+# The branch exists. Read its head, its open PR and its holder.
 head=$(gh api "repos/$repo/commits/$branch" --jq '[.sha, .commit.tree.sha,
-  .commit.message, .commit.committer.date] | @tsv')
+  .commit.committer.date] | @tsv')
 sha=$(printf '%s\n' "$head" | cut -f1)
 tree=$(printf '%s\n' "$head" | cut -f2)
-message=$(printf '%s\n' "$head" | cut -f3)
-date=$(printf '%s\n' "$head" | cut -f4)
+date=$(printf '%s\n' "$head" | cut -f3)
 pr=$(gh pr list --repo "$repo" --state open --head "$branch" \
-  --json number,url --jq '.[0] | select(.) | "\(.number) \(.url)"')
-
-held=
+  --json number,url,updatedAt,labels \
+  --jq '.[0] | select(.) | [.number, .url, .updatedAt,
+    ([.labels[].name] | index("hold") // -1)] | @tsv')
+url= updated=$date
 if [ -n "$pr" ]; then
-  held=$(gh pr view "${pr%% *}" --repo "$repo" --json labels \
-    --jq '[.labels[].name] | index("hold") // empty')
+  # A held phase is never claimed.
+  [ "$(printf '%s\n' "$pr" | cut -f4)" = -1 ] || { echo taken; exit 0; }
+  url=$(printf '%s\n' "$pr" | cut -f2)
+  updated=$(printf '%s\n' "$pr" | cut -f3)
 fi
-# A held phase is never claimed, even while its hold is being added.
-if [ -n "$held" ] && [ "$session" != - ]; then echo taken; exit 0; fi
-if [ "$message" = "$opener" ] && [ "$session" != - ]; then
-  # An open phase no session holds: claim it with a fast-forward of its
-  # lease. A second session's claim is no fast-forward of the new head.
-  new=$(gh api "repos/$repo/git/commits" -f message="$lease" -f tree="$tree" \
-    -f "parents[]=$sha" --jq .sha)
-  if ! gh api -X PATCH "repos/$repo/git/refs/heads/$branch" -f sha="$new" \
-    -F force=false > /dev/null 2>&1; then
-    echo taken
-    exit 0
-  fi
-  if [ -z "$pr" ]; then
-    # The opener may open the PR first; then the claim is still ours.
-    if url=$(open_pr 2>/dev/null); then echo "claimed $url"; exit 0; fi
-    pr=$(gh pr list --repo "$repo" --state open --head "$branch" \
-      --json number,url --jq '.[0] | select(.) | "\(.number) \(.url)"')
-    [ -n "$pr" ] || { echo taken; exit 0; }
-  fi
-  gh pr view "${pr%% *}" --repo "$repo" --json body --jq .body | tr -d '\r' |
-    sed -e "s/^- Session: none\$/- Session: $session/" \
-      -e "s/^<!-- minimal-agent -->\$/<!-- claimed-by: $session -->\\
-<!-- minimal-agent -->/" > "$tmp"
-  sh "$dir/post" "$repo" pr-edit "${pr%% *}" "$tmp" > /dev/null
-  echo "claimed ${pr#* }"
+holder=$(gh api --paginate "repos/$repo/commits?sha=$branch&per_page=100" \
+  --jq ".[].commit.message | split(\"\n\")[0]
+    | select(startswith(\"Claim $name/$phase for \"))" | head -n 1)
+if [ "$holder" = "$lease" ]; then
+  [ -n "$url" ] || url=$(open_pr)
+  echo "resumed $url"
   exit 0
 fi
-if [ -n "$pr" ]; then echo taken; exit 0; fi
-
-hours=12
-# shortcut: only a head that is SESSION's own lease reads as resumed; own
-# work pushed with no PR reads as taken until stale. The loop opens the PR
-# before its first push, so that case needs a crash between the two.
-kind=$(jq -rn --arg d "$date" --arg m "$message" --arg l "$lease" --argjson h "$hours" '
-  if $m == $l then "resumed"
-  elif (now - ($d | fromdate)) / 3600 > $h then "takeover" else "taken" end')
-if [ "$kind" = taken ]; then echo taken; exit 0; fi
-[ "$session" != - ] || kind=opened
-# A second session may open the PR first; then gh refuses this one.
-if url=$(open_pr 2>/dev/null); then echo "$kind $url"; else echo taken; fi
+# Fresh from the newer of the head's date and the PR's updatedAt.
+stale=$(jq -rn --arg d "$date" --arg u "$updated" \
+  '(now - ([$d, $u] | map(fromdate) | max)) / 3600 > 12')
+[ "$stale" = true ] || { echo taken; exit 0; }
+new=$(gh api "repos/$repo/git/commits" -f message="$lease" -f tree="$tree" \
+  -f "parents[]=$sha" --jq .sha)
+if ! gh api -X PATCH "repos/$repo/git/refs/heads/$branch" -f sha="$new" \
+  -F force=false > /dev/null 2>&1; then
+  echo taken
+  exit 0
+fi
+[ -n "$url" ] || url=$(open_pr)
+echo "takeover $url"
