@@ -16,7 +16,12 @@ set -eu
 usage() { echo 'usage: claim REPO BASE PATH PHASE SESSION'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
 [ $# -eq 5 ] || { usage >&2; exit 2; }
-repo=$1 base=$2 path=$3 phase=$4 session=$5
+repo=$1 base=$2 path=$3 phase=$4 session=$5 dot=
+# Drop leading ./ parts, so the body's spec-phase marker matches ready's paths.
+while :; do
+  case $path in ./*) path=${path#./} ;; /*) [ "$dot" ] && path=${path#/} || break ;; *) break ;; esac
+  dot=1
+done
 case $path in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
 case $phase in '' | -* | .* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 case $session in -) ;; '' | -* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
@@ -73,6 +78,13 @@ date=$(printf '%s\n' "$head" | cut -f4)
 pr=$(gh pr list --repo "$repo" --state open --head "$branch" \
   --json number,url --jq '.[0] | select(.) | "\(.number) \(.url)"')
 
+held=
+if [ -n "$pr" ]; then
+  held=$(gh pr view "${pr%% *}" --repo "$repo" --json labels \
+    --jq '[.labels[].name] | index("hold") // empty')
+fi
+# A held phase is never claimed, even while its hold is being added.
+if [ -n "$held" ] && [ "$session" != - ]; then echo taken; exit 0; fi
 if [ "$message" = "$opener" ] && [ "$session" != - ]; then
   # An open phase no session holds: claim it with a fast-forward of its
   # lease. A second session's claim is no fast-forward of the new head.

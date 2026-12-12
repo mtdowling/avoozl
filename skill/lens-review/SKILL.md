@@ -74,11 +74,14 @@ One review covers the whole PR, by the sections of
   [Companions](brief.md#companions) rule says. A phase PR's own spec
   change, only ticked boxes and in its spec's last phase the move to
   `specs/done/`, is no spec change: check it by the step 2 table's
-  Phase PR row alone. A phase PR's `Writes spec:` child is a spec
-  change.
-  This includes the graph check: each spec under `specs/todo/` needs a
-  section in one of the PR's graph comments that `graph-check` matches
-  at the head.
+  Phase PR row alone. On a phase PR with a `Writes spec:` task, this
+  section applies to the child spec's file alone: the graph check, the
+  Companions rule and the One-way doors step 4 read only that file, and
+  the PR's other files take the Code PR and One-way doors sections as
+  on any phase PR.
+  This includes the graph check: each spec under `specs/todo/` that the
+  section applies to needs a section in one of the PR's graph comments
+  that `graph-check` matches at the head.
 - **Code PR**, when the PR changes any file that is neither a spec nor
   a companion.
 - **One-way doors**, on every PR.

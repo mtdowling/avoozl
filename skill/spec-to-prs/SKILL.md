@@ -360,14 +360,18 @@ through `ready`. A spec under `specs/todo/` never sits without an open
 phase PR for longer than that.
 
 1. Fetch `BASE` in `CHECKOUT`. The spec PR is `PR`, the newest merged
-   PR that changed `PATH`, whose number ends the subject of
-   `git -C CHECKOUT log -1 --format=%s origin/BASE -- PATH`. Run
+   PR that changed `PATH`: the `(#N)` that ends the subject of
+   `git -C CHECKOUT log -1 --format=%s origin/BASE -- PATH`, or when the
+   subject has none, the PR that
+   `gh pr list --repo REPO --state merged --search COMMIT --json number`
+   finds for that commit. Run
    `sh SCRIPTS/graph-check REPO PR PATH origin/BASE` from the top of
    `CHECKOUT`. It parses the spec at `BASE` and compares the result,
    blob included, with the comment's section. Unless it prints `match`,
    open the phase PR with `-` for `SESSION`, as step 2 says, add `hold`
    to it and post the [stop comment](../rules.md#comment-before-you-stop)
-   with `graph-check`'s output, and stop. A held phase is never
+   with `graph-check`'s output, and stop. On `taken`, another session
+   opened it first and holds it: do nothing more. A held phase is never
    claimed, so no session builds it until a person approves a new spec
    PR or removes `hold`.
 2. Read the spec's first open phase from the JSON's `phases`, and claim

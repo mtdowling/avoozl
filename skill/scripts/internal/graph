@@ -19,7 +19,12 @@ if [ "${1:-}" = --checklist ]; then
   case $phase in '' | -* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 fi
 [ $# -eq 1 ] || [ $# -eq 2 ] || { usage >&2; exit 2; }
-path=${1#./} ref=${2:-}
+path=$1 ref=${2:-} dot=
+# Drop leading ./ parts, so ./specs/x.md and .//specs/x.md read as specs/x.md.
+while :; do
+  case $path in ./*) path=${path#./} ;; /*) [ "$dot" ] && path=${path#/} || break ;; *) break ;; esac
+  dot=1
+done
 case $path in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
 case $ref in -*) usage >&2; exit 2 ;; esac
 tmp=$(mktemp)

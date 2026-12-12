@@ -71,7 +71,8 @@ diff and fail on:
 - a companion that contradicts the spec, or that the spec says the PR
   adds and the PR leaves out,
 - a file in the PR that is neither a spec nor a companion one of its
-  specs names, and
+  specs names, except on a phase PR, whose other files are its tasks'
+  work, and
 - a repository-wide review rule, such as `.github/review.md`, or a CI
   workflow, even when the spec names it. Those land through the
   [repo-setup](../repo-setup/SKILL.md) skill before the first epic.
@@ -165,7 +166,9 @@ diff, on every PR:
    changes no public surface, the review says nothing about doors. A
    spec PR
    changes no public surface itself: check only that the PR adds no file
-   outside the spec and its [companions](#companions).
+   outside the spec and its [companions](#companions). On a phase PR
+   that writes a child spec, this applies to the child's file alone, and
+   every other surface change is checked as above.
 
 A one-way door failure is a finding like any other. The review adds no label
 for it.

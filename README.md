@@ -525,7 +525,11 @@ gh issue list --repo OWNER/NAME --label task --state open --json number,title
 
 1. Let each open task PR land, or close it with a comment.
 2. Tick each landed task in its spec, in one spec PR, so each spec's
-   ticks match what merged.
+   ticks match what merged. Post a task graph section on it for every
+   spec under `specs/todo/`, ticked or not, as the spec-to-prs skill's
+   [Post the graph](skill/spec-to-prs/SKILL.md#post-the-graph-on-the-spec-pr)
+   step says, so each first phase passes the graph check and doesn't
+   open held.
 3. Close each open task issue and each spec parent issue as not
    planned, with a comment that names the spec.
 4. Disable the `Minimal` workflow with
