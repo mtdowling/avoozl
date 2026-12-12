@@ -172,8 +172,6 @@ BEGIN {
   name = base(path); n = 0; nb = 0; fence = ""; intasks = 0; last = ""
 }
 { raw[NR] = $0; line = $0; gsub(/\t/, "    ", line) }
-$0 == "<!-- task-graph -->" && !gs { gs = NR; next }
-$0 == "<!-- /task-graph -->" && gs && !ge { ge = NR; next }
 # A fence closes on a bare run of the opening character at least as
 # long as the opener, as CommonMark says.
 line ~ /^ *(```|~~~)/ {
@@ -184,6 +182,9 @@ line ~ /^ *(```|~~~)/ {
   last = ""; next
 }
 fence != "" { next }
+# The marker lines of the block, outside any fence.
+$0 == "<!-- task-graph -->" && !gs { gs = NR; next }
+$0 == "<!-- /task-graph -->" && gs && !ge { ge = NR; next }
 line ~ /^## Tasks *$/ { intasks = 1; tasks_seen = NR; next }
 intasks && line ~ /^##? / { intasks = 0 }
 !intasks { next }
@@ -335,6 +336,7 @@ END {
     firstdep = dep_line[v[k]]
     if (loop(v[k], " " name " ")) break
   }
+  if (gs && !ge) err(gs, "a `<!-- task-graph -->` line with no `<!-- /task-graph -->` after it")
   if (bad != "") { printf "%s", bad > badf; exit 1 }
 
   # The task graph block: every leaf in its phase, its waits as in the

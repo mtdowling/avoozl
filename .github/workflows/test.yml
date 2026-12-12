@@ -186,7 +186,7 @@ jobs:
           if sh "$g" --checklist all specs/todo/phases.md 2> /dev/null; then
             echo 'graph: took --checklist all in a spec with phases'; exit 1
           fi
-          for f in shape specs loop-a none phases stale block; do
+          for f in shape specs loop-a none phases stale block fenced open; do
             if sh "$g" "specs/todo/refuse-$f.md" > "$want"; then
               echo "graph: took refuse-$f.md"; exit 1
             fi
@@ -208,12 +208,20 @@ jobs:
           cp specs/todo/refuse-stale.md "$w/specs/todo/w.md"
           (cd "$w" && sh "$g" --write specs/todo/w.md && sh "$g" specs/todo/w.md > /dev/null)
           tr -d '\r' < "$w/specs/todo/w.md" | diff write.out -
+          # Marker lines quoted in a fence are no block: --write adds one
+          # before `## Tasks` and leaves the quote.
+          cp specs/todo/refuse-fenced.md "$w/specs/todo/q.md"
+          (cd "$w" && sh "$g" --write specs/todo/q.md && sh "$g" specs/todo/q.md > /dev/null)
+          [ "$(grep -c '^<!-- task-graph -->$' "$w/specs/todo/q.md")" = 2 ]
           # A spec PR body gets each spec's block between markers, and a
           # second run replaces that section instead of adding one.
           sh "${g%graph}body" --spec pr-body.md specs/todo/phases.md \
             specs/todo/examples/cache.md > "$want"
           sh "${g%graph}body" --spec "$want" specs/todo/phases.md \
             specs/todo/examples/cache.md | tr -d '\r' | diff pr-body.out -
+          # A body whose opening marker has no closing one keeps its lines.
+          printf 'Body\n<!-- task-graph -->\nkeep me\n' > "$want"
+          sh "${g%graph}body" --spec "$want" specs/todo/phases.md | grep -cx 'keep me' > /dev/null
           cd ../..
           # claim on a stand-in gh, in a scratch repository whose origin/main
           # holds test/claim/demo.md: each case and the line claim prints.

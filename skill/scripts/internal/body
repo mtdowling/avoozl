@@ -17,22 +17,31 @@ if [ "${1:-}" = --spec ]; then
   shift 2
   [ -f "$file" ] || { echo "body: no file $file" >&2; exit 2; }
   tmp=$(mktemp)
-  trap 'rm -f "$tmp"' EXIT
+  trap 'rm -f "$tmp" "$tmp.old"' EXIT
+  # FILE without its old section. An opening marker with no closing one
+  # is no section, so its lines stay.
+  tr -d '\r' < "$file" | awk '
+    !s && /^<!-- task-graph -->$/ { s = 1; buf = $0 "\n"; next }
+    s && /^<!-- \/task-graph -->$/ { s = 0; buf = ""; next }
+    s { buf = buf $0 "\n"; next }
+    { print }
+    END { printf "%s", buf }' > "$tmp.old"
   {
     echo '<!-- task-graph -->'
     for p in "$@"; do
       printf '\nTask graph for `%s`, drawn from the spec, which is the source:\n\n' "$p"
-      awk '/^<!-- \/task-graph -->$/ { exit } f; /^<!-- task-graph -->$/ { f = 1 }' "$p"
+      # The spec's block, its marker lines outside any fence.
+      awk '!f && /^ *(```|~~~)/ { q = !q }
+        f && /^<!-- \/task-graph -->$/ { exit } f
+        !f && !q && /^<!-- task-graph -->$/ { f = 1 }' "$p"
     done
     echo '<!-- /task-graph -->'
   } > "$tmp"
   # GitHub refuses a body over 65,536 characters; leave room for the rest.
-  if [ $(($(wc -c < "$tmp") + $(wc -c < "$file"))) -gt 60000 ]; then
+  if [ $(($(wc -c < "$tmp") + $(wc -c < "$tmp.old"))) -gt 60000 ]; then
     printf '<!-- task-graph -->\nThe task graph is left out: it is too large for a PR body.\n<!-- /task-graph -->\n' > "$tmp"
   fi
-  tr -d '\r' < "$file" |
-    awk '/^<!-- task-graph -->$/ { s = 1 } !s; /^<!-- \/task-graph -->$/ { s = 0 }'
-  cat "$tmp"
+  cat "$tmp.old" "$tmp"
   exit 0
 fi
 [ $# -eq 2 ] || [ $# -eq 3 ] || { usage >&2; exit 2; }

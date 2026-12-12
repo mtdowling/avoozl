@@ -1,0 +1,1 @@
+specs/todo/refuse-fenced.md:8: a task graph block that is missing or stale: run graph --write specs/todo/refuse-fenced.md

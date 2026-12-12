@@ -139,7 +139,8 @@ creates the branch on it and opens a draft PR titled `Build SPEC`, or
 - `takeover URL`: the claim was stale, and one more `Claim` commit on
   its head, which GitHub takes only as a fast-forward, made it yours.
   Post a marked comment on the PR,
-  `Taken over by SESSION from OLD after H hours.`, then resume it.
+  `Taken over by SESSION from OLD after H hours.`, with `OLD` and `H`
+  the claim's `session` and `idle_hours` in `state`, then resume it.
 - `taken`: another session holds the phase, or its PR has `hold`. Pick
   again, and push nothing to it.
 - `done`: the phase has no open task on `BASE`. Pick again.
@@ -172,7 +173,8 @@ graph TD
 `PATH` in the marker is the spec's path under `specs/todo/`, and stays
 so after the last phase moves the spec. After each push that ticks a
 task, and after you take in a spec revision, write the body again with
-`sh SCRIPTS/body PATH PHASE HEAD > pr.md` and post it with
+`sh SCRIPTS/body PATH PHASE HEAD > pr.md`, run in the phase worktree, and
+post it with
 `sh SCRIPTS/post REPO pr-edit PR pr.md`. The spec holds the truth; the
 body is the view a person reads.
 
@@ -261,7 +263,8 @@ runs in a context that saw none of the work.
   stop comment, naming what the person must do. Once the person removes
   `hold`, commit the task's tick to the spec.
 - **`Writes spec:`.** The task adds the child spec at that path, in list
-  form. When the child has a one-way door, the phase gets `hold` in
+  form, with its
+  [task graph block](../spec-to-prs/SKILL.md#the-task-graph-block). When the child has a one-way door, the phase gets `hold` in
   place of auto-merge, and a person merges it. Once the phase merges,
   `ready` finds the child's first phase.
 - **`Depends on spec: NAME`.** The task is ready once spec `NAME` is
@@ -311,7 +314,9 @@ Each round:
    `git rev-parse HEAD` is the SHA in its `review head:` marker, then
    push that commit, `git push origin HEAD:HEAD_BRANCH`, and keep the
    time as `PUSHED`, from `date -u +%Y-%m-%dT%H:%M:%SZ`.
-5. **Post.** Run lens-review's
+5. **Post.** On a draft, first run `land`, as
+   [Land the phase](#land-the-phase) says, so CI runs. Then run
+   lens-review's
    [Post a local pass](../lens-review/SKILL.md#post-a-local-pass) until
    it prints `posted`.
 6. **CI failed after the pass.** Add a `CI failed` round to the log that

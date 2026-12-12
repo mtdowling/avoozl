@@ -200,6 +200,7 @@ each commit. A red commit is fixed or reverted before the next one.
 | `<!-- spec-to-issues graph -->` marker and the graph comment | deleted; the review runs `graph` on the spec |
 | `<!-- spec:PATH task:ID -->`, `group`, `spec-pr:one`, `writes-spec`, `needs-spec`, `task-issue`, `claimed-by` markers | deleted |
 | `## Run` PR body section | deleted |
+| `<!-- minimal-agent -->` marker | renamed `<!-- code-agent -->`, with no reader for the old name |
 | task graph block, `<!-- task-graph -->` and `<!-- /task-graph -->` | added to specs under `specs/todo/` and spec PR bodies |
 | no-issue fixes, their body template and `fix/<slug>` claims | replaced by small PRs on `fix/SESSION/SLUG` branches |
 | `Harness:` issues in mtdowling/avoozl | no longer filed |
