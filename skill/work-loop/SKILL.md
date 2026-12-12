@@ -270,10 +270,11 @@ git -C WORKTREES/phase-SPEC-PHASE worktree add ../phase-SPEC-PHASE-TASK -b phase
 
 Merge each helper's branch into the phase branch and fix a conflict
 yourself. Then remove its worktree and branch, so a new helper can
-start from the same task:
+start from the same task. `--force` drops a failed task's uncommitted
+edits, which count for nothing:
 
 ```sh
-git -C WORKTREES/phase-SPEC-PHASE worktree remove ../phase-SPEC-PHASE-TASK
+git -C WORKTREES/phase-SPEC-PHASE worktree remove --force ../phase-SPEC-PHASE-TASK
 git -C WORKTREES/phase-SPEC-PHASE branch -D phase-SPEC-PHASE-TASK
 ```
 
