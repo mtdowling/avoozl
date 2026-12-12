@@ -46,13 +46,6 @@ gh api repos/REPO/rules/branches/BASE
 
 - **Required contexts.** The `context` of each entry in the
   `required_status_checks` rule. Only these make a [red base](#red-base).
-- **Merge command.** Every PR lands as one squash commit. With a
-  `merge_queue` rule it is `gh pr merge PR --repo REPO --auto`, and the
-  queue squashes. Otherwise it is
-  `gh pr merge PR --repo REPO --squash --auto --subject 'TITLE (#PR)' --body ''`,
-  with `TITLE` the PR's title and a `'` in it written `'\''`. When the
-  rules allow no squash merge, stop and tell the person who started the
-  loop: the repo-setup skill sets the ruleset.
 
 Follow the repository's AGENTS.md for commits, checks and pushes. Commit
 as the repository's normal Git identity with a short imperative message
@@ -317,10 +310,11 @@ Each round:
    step 1, unless the [round limit](#round-limit) stops the work.
 4. **A pass.** Add the printed body to the round log. Check that
    `git rev-parse HEAD` is the SHA in its `review head:` marker, then
-   push that commit: `git push origin HEAD:HEAD_BRANCH`.
-5. **Post.** Once every required check on that head has passed, or one
-   never started 30 minutes after the push, run lens-review's
-   [Post a local pass](../lens-review/SKILL.md#post-a-local-pass).
+   push that commit, `git push origin HEAD:HEAD_BRANCH`, and keep the
+   time as `PUSHED`, from `date -u +%Y-%m-%dT%H:%M:%SZ`.
+5. **Post.** Run lens-review's
+   [Post a local pass](../lens-review/SKILL.md#post-a-local-pass) until
+   it prints `posted`.
 6. **CI failed after the pass.** Add a `CI failed` round to the log that
    names the check and step, fix it, and go back to step 1.
 
@@ -352,20 +346,19 @@ common.
 
 ## Land the phase
 
-1. Run the review rounds on the last head and push the commit the last
-   round passed, as [Review](#review) says.
-2. Mark the PR ready and turn on auto-merge with the merge command.
-   Marking it ready starts the code CI:
+Every PR lands as one squash commit. Once the last round passes and its
+commit is pushed, as [Review](#review) step 4 says, run:
 
 ```sh
-gh pr ready PR --repo REPO
-gh pr merge PR --repo REPO --squash --auto --subject 'TITLE (#PR)' --body ''
+sh SCRIPTS/land REPO BASE PR
 ```
 
-3. Once CI passes on that head, post the review's result, as
-   [Review](#review) step 5 says. GitHub merges the PR once the ruleset
-   passes. When `--auto` errors because the PR is already clean, merge
-   it with the same command without `--auto`.
+It marks the PR ready, which starts the code CI, and turns on auto-merge
+by `BASE`'s rules. It prints `auto`, or `merged` when the PR was already
+clean. When it says the rules allow no squash merge, stop and tell the
+person who started the loop: the repo-setup skill sets the ruleset. Then
+post the pass, as [Review](#review) step 5 says, and GitHub merges the
+PR once the ruleset passes.
 
 ## Drive a PR
 
@@ -381,10 +374,10 @@ Do every step you can with your own access, as
   `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix it, as
   [Review](#review) step 6 says. A check that fails on the PR body is
   fixed by editing the body.
-- **A check never started** 30 minutes after the push: post the pass
-  anyway, then cancel its run with `gh run cancel RUN_ID --repo REPO`
-  and rerun it once at your next check. When it still hasn't started,
-  add `hold` and post the stop comment naming it.
+- **A check never started.** The pass's status names it. Cancel its run
+  with `gh run cancel RUN_ID --repo REPO` and rerun it once at your
+  next check. When it still hasn't started, add `hold` and post the
+  stop comment naming it.
 - **A pushed PR review failed.** A `failure` `review` status whose
   `target_url` holds `#issuecomment-` is a
   [red checks](../lens-review/SKILL.md#red-checks-only) note, which
@@ -473,4 +466,4 @@ landing could build on a broken tree. Before other work: when an open PR
 titled `Fix BASE at SHA7` exists, wait for it. Otherwise claim the fix
 with `sh SCRIPTS/lease REPO BASE red/SHA7 'Claim red SHA7 for SESSION'`,
 open a PR with that title, fix it, run the rounds and turn on
-auto-merge. `taken` means another session has it.
+auto-merge with `land`. `taken` means another session has it.

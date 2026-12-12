@@ -170,7 +170,7 @@ gh api repos/REPO --jq '[.squash_merge_commit_title, .squash_merge_commit_messag
    Plan a one-way write unless they are `PR_TITLE` and `BLANK`. With
    those, a squash commit holds the PR's title and no commit list, as
    the work loop's
-   [merge command](../work-loop/SKILL.md) says.
+   [Land the phase](../work-loop/SKILL.md#land-the-phase) says.
 
 ## Apply
 

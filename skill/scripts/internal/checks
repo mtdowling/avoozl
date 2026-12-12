@@ -1,0 +1,56 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# checks REPO BASE SHA [SINCE]: print the state on commit SHA of each
+# check BASE's rules require, review left out, one line each: "pass
+# NAME", "fail NAME URL", "pending NAME" or "unstarted NAME". A check with
+# no row, or one that only waits for a runner, is unstarted once SINCE, a
+# UTC time such as 2026-01-02T03:04:05Z, is over 30 minutes ago, and
+# pending before that or with no SINCE. Reads only.
+set -eu
+usage() { echo 'usage: checks REPO BASE SHA [SINCE]'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 3 ] || [ $# -eq 4 ] || { usage >&2; exit 2; }
+repo=$1 base=$2 sha=$3 since=${4:-}
+case $sha in '' | *[!0-9a-f]*) usage >&2; exit 2 ;; esac
+[ ${#sha} -eq 40 ] || { usage >&2; exit 2; }
+late=false
+if [ -n "$since" ]; then
+  case $since in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  # A native jq.exe on Windows writes CRLF; drop the CR.
+  late=$(jq -rn --arg s "$since" 'now - ($s | fromdate) > 1800' | tr -d '\r')
+fi
+tmp=$(mktemp)
+trap 'rm -f "$tmp" "$tmp.runs" "$tmp.statuses"' EXIT
+gh api "repos/$repo/rules/branches/$base" --jq '.[]
+  | select(.type == "required_status_checks")
+  | .parameters.required_status_checks[].context | select(. != "review")' \
+  > "$tmp"
+gh api --paginate "repos/$repo/commits/$sha/check-runs?per_page=100" \
+  --jq '.check_runs[] | [.name, .status, .conclusion // "", .html_url // ""]
+    | @tsv' > "$tmp.runs"
+gh api "repos/$repo/commits/$sha/status?per_page=100" \
+  --jq '.statuses[] | [.context, .state, .target_url // ""] | @tsv' \
+  > "$tmp.statuses"
+# shortcut: two check runs with one name keep the last one listed. A
+# skipped or neutral run passes, as it does for GitHub.
+awk -F '\t' -v late="$late" -v runs="$tmp.runs" -v statuses="$tmp.statuses" '
+  FILENAME == runs {
+    if ($2 == "in_progress") s = "pending"
+    else if ($2 != "completed") s = "waits"
+    else if ($3 == "success" || $3 == "neutral" || $3 == "skipped") s = "pass"
+    else s = "fail"
+    st[$1] = s; url[$1] = $4; next
+  }
+  FILENAME == statuses {
+    if ($1 in st) next
+    st[$1] = $2 == "success" ? "pass" : $2 == "pending" ? "pending" : "fail"
+    url[$1] = $3; next
+  }
+  {
+    s = $1 in st ? st[$1] : "waits"
+    if (s == "waits") s = late == "true" ? "unstarted" : "pending"
+    print s " " $1 (s == "fail" && url[$1] != "" ? " " url[$1] : "")
+  }' "$tmp.runs" "$tmp.statuses" "$tmp"
