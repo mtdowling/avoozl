@@ -143,7 +143,8 @@ Run step 7 and return the note's URL. The author fixes the checks.
 ## Steps
 
 1. Review `HEAD` only, in a private worktree outside every other
-   session's. A pushed PR review fetches the head from GitHub; a local
+   session's. A pushed PR review fetches the head from GitHub, and keeps
+   the time as `STARTED`, from `date -u +%Y-%m-%dT%H:%M:%SZ`; a local
    round makes it from `CLONE`:
 
 ```sh
@@ -217,19 +218,16 @@ git rev-parse origin/BASE
    lenses:
 
 ```sh
-gh api repos/REPO/rules/branches/BASE \
-  --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
-gh pr checks PR --repo REPO --required --json name,state,link
+sh SCRIPTS/checks REPO BASE HEAD STARTED
 ```
 
-   Leave out `review`. A required context with no row is pending. While
-   one is pending, sleep at most 10 minutes and read again. Never post a
-   verdict while one is pending, unless it never started: 30 minutes
-   after this review started it still has no row or a `QUEUED`,
-   `WAITING`, `REQUESTED` or `EXPECTED` state. Then post on the code
-   alone, name it in the status as step 6 says, and on a fail add
-   `Never started: CHECK` to the body. Each failing required check is a
-   real finding, with its failing step from
+   It prints `pass CHECK`, `fail CHECK URL`, `pending CHECK` or
+   `unstarted CHECK` for each required check but `review`. While one is
+   `pending`, sleep at most 10 minutes and run it again, and never post
+   a verdict. An `unstarted` check had no run 30 minutes after
+   `STARTED`: post on the code alone, name it in the status as step 6
+   says, and on a fail add `Never started: CHECK` to the body. Each
+   `fail` is a real finding, with its failing step from
    `gh run view RUN_ID --repo REPO --log-failed` as evidence.
 
    The verdict is `pass` with no real finding and `fail` with one or
@@ -296,19 +294,14 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
 ## Post a local pass
 
 The author runs this once the last local round passed and the author
-pushed that commit. It puts the fresh reviewer's verdict and the round
-log on GitHub, bound to `PASS`, the SHA in the pass round's
-`review head:` marker.
+pushed that commit, `PASS`, the SHA in the pass round's `review head:`
+marker, at the time `PUSHED`. It puts the fresh reviewer's verdict and
+the round log on GitHub, bound to `PASS`.
 
-1. Read the PR's head. When it isn't `PASS`, post nothing: the new head
-   needs its own rounds.
-2. Read the required checks on `PASS` as [step 4](#steps) does,
-   counting its 30 minutes from the push. When one fails, post nothing:
-   the failure is a round.
-3. Write `/tmp/pass-PR.md`: every round in the round log, oldest first,
-   with its head, its tier, its verdict, each finding's title and
-   `file:line`, and the commit that fixed it, then the pass round's
-   **Minor** notes and `Addendum:` line, and the two markers:
+Write `/tmp/pass-PR.md`: every round in the round log, oldest first,
+with its head, its tier, its verdict, each finding's title and
+`file:line`, and the commit that fixed it, then the pass round's
+**Minor** notes and `Addendum:` line:
 
 ```markdown
 Review passed on 0123456 after 2 rounds.
@@ -317,20 +310,22 @@ Review passed on 0123456 after 2 rounds.
    - `post` drops the tag on an empty body (`skill/scripts/internal/post:42`).
      Fixed in 4567def; searched every `post` kind for the same case.
 2. 0123456, low: pass
-
-<!-- minimal-agent -->
-<!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:pass -->
 ```
-
-4. Read the PR's head again. When it is still `PASS`, post the comment,
-   then the status linked to it, naming a check that never started as
-   step 6 does:
 
 ```sh
-sh SCRIPTS/post REPO pr-comment PR /tmp/pass-PR.md
-gh api repos/REPO/statuses/PASS -f state=success -f context=review \
-  -f target_url=COMMENT_URL -f description='Passed'
+sh SCRIPTS/pass REPO BASE PR PASS /tmp/pass-PR.md PUSHED
 ```
+
+`pass` adds the markers, posts the comment and then the `review` status
+linked to it, and prints `posted URL`. Otherwise it posts nothing and
+prints why:
+
+- `moved HEAD`: the PR's head isn't `PASS`. The new head needs its own
+  rounds.
+- `fail CHECK URL`: a required check failed. The failure is a round.
+- `pending CHECK`: sleep at most 10 minutes and run it again. A check
+  with no run 30 minutes after `PUSHED` doesn't hold the pass up: the
+  status names it.
 
 ## Review a finished spec
 

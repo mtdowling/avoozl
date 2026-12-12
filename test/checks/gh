@@ -1,0 +1,55 @@
+#!/bin/sh
+# A stand-in gh for the checks, land and pass tests. It serves REST JSON
+# and runs the caller's --jq program on it, as gh does, and appends each
+# write to the file LOG names. CASE picks what GitHub holds:
+#   green    both required checks passed
+#   red      test (b) failed
+#   slow     test (b) is in progress
+#   quiet    test (b) has no row
+#   moved    green, but the PR's head is another commit
+#   clean    green, and GitHub refuses auto-merge on a clean PR
+#   queue    green, and main has a merge queue
+#   rebase   main's rules allow only rebase merges
+args=" $* "
+prog=.
+while [ $# -gt 0 ]; do [ "$1" = --jq ] && prog=$2; shift; done
+out() { printf '%s\n' "$1" | jq -r "$prog" | tr -d '\r'; }
+log() { printf '%s\n' "${args# }" >> "$LOG"; }
+sha=0123456789abcdef0123456789abcdef01234567
+case "$args" in
+  ' api repos/x/y/rules/branches/main '*)
+    m=squash q=
+    [ "$CASE" = rebase ] && m=rebase
+    [ "$CASE" = queue ] && q='{"type":"merge_queue","parameters":{}},'
+    out "[$q{\"type\":\"pull_request\",\"parameters\":{\"allowed_merge_methods\":[\"$m\"]}},
+      {\"type\":\"required_status_checks\",\"parameters\":{\"required_status_checks\":
+        [{\"context\":\"test (a)\"},{\"context\":\"test (b)\"},{\"context\":\"review\"}]}}]" ;;
+  " api --paginate repos/x/y/commits/$sha/check-runs?per_page=100 "*)
+    b=',{"name":"test (b)","status":"completed","conclusion":"success","html_url":"https://run/b"}'
+    case $CASE in
+      red) b=',{"name":"test (b)","status":"completed","conclusion":"failure","html_url":"https://run/b"}' ;;
+      slow) b=',{"name":"test (b)","status":"in_progress","conclusion":null,"html_url":"https://run/b"}' ;;
+      quiet) b= ;;
+    esac
+    out "{\"check_runs\":[{\"name\":\"test (a)\",\"status\":\"completed\",
+      \"conclusion\":\"skipped\",\"html_url\":\"https://run/a\"}$b]}" ;;
+  " api repos/x/y/commits/$sha/status?per_page=100 "*) out '{"statuses":[]}' ;;
+  ' pr view 7 --repo x/y --json headRefOid '*)
+    h=$sha
+    [ "$CASE" = moved ] && h=89abcdef0123456789abcdef0123456789abcdef
+    out "{\"headRefOid\":\"$h\"}" ;;
+  ' pr view 7 --repo x/y --json title '*) out '{"title":"Build demo: It'\''s done"}' ;;
+  ' pr comment 7 --repo x/y --body-file '*)
+    f=${args#* --body-file } f=${f%% *}
+    grep -qxF "<!-- review head:$sha verdict:pass -->" "$f" || exit 1
+    grep -qxF '<!-- minimal-agent -->' "$f" || exit 1
+    echo https://pr/7#issuecomment-1 ;;
+  " api repos/x/y/statuses/$sha "*) log ;;
+  ' pr ready 7 --repo x/y ') log ;;
+  ' pr merge 7 --repo x/y '*)
+    log
+    case "$CASE:$args" in clean:*' --auto '*)
+      echo 'GraphQL: Pull request Pull request is in clean status' >&2; exit 1 ;;
+    esac ;;
+  *) echo "gh stub: unexpected:$args" >&2; exit 1 ;;
+esac

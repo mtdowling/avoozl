@@ -1,0 +1,41 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# land REPO BASE PR: mark PR ready and turn on its auto-merge as one
+# squash commit. With a merge_queue rule on BASE the queue squashes;
+# otherwise the commit holds the PR's title and number and no body. Prints
+# "auto", or "merged" when the PR was already clean and merged at once.
+# Exits 1 when BASE's rules allow no squash merge. Safe to run again.
+set -eu
+usage() { echo 'usage: land REPO BASE PR'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 3 ] || { usage >&2; exit 2; }
+repo=$1 base=$2 pr=$3
+case $pr in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
+rules=$(gh api "repos/$repo/rules/branches/$base" --jq '[
+  any(.[]; .type == "merge_queue"),
+  all(.[] | select(.type == "pull_request")
+    | .parameters.allowed_merge_methods // ["squash"]; index("squash") != null)
+  ] | @tsv')
+queue=$(printf '%s\n' "$rules" | cut -f1)
+squash=$(printf '%s\n' "$rules" | cut -f2)
+if [ "$queue" = false ] && [ "$squash" = false ]; then
+  echo "land: $base's rules allow no squash merge" >&2
+  exit 1
+fi
+gh pr ready "$pr" --repo "$repo" > /dev/null
+merge() {
+  if [ "$queue" = true ]; then
+    gh pr merge "$pr" --repo "$repo" "$@"
+  else
+    gh pr merge "$pr" --repo "$repo" --squash \
+      --subject "$title (#$pr)" --body '' "$@"
+  fi
+}
+title=
+[ "$queue" = true ] ||
+  title=$(gh pr view "$pr" --repo "$repo" --json title --jq .title)
+if out=$(merge --auto 2>&1); then echo auto; exit 0; fi
+# GitHub refuses auto-merge on a PR that can merge now.
+case $out in *'clean status'*) ;; *) echo "$out" >&2; exit 1 ;; esac
+merge > /dev/null
+echo merged
