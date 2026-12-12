@@ -471,10 +471,11 @@ round's `review head:` marker.
    one fails, post nothing: the failure is a round, as the work loop's
    [Review](../work-loop/SKILL.md#review) section says.
 3. Write the approval comment to `/tmp/pass-PR.md`. It lists every
-   round in the round log, oldest first: its head, its tier, its
-   verdict, each finding's title and `file:line`, and the commit that
-   fixed it. Add the pass round's **Minor** notes and its `Addendum:`
-   line when it has them, then the two markers:
+   round in the round log, oldest first: its head, its tier when a
+   reviewer ran it, as a `CI failed` round has none, its verdict, each
+   finding's title and `file:line`, and the commit that fixed it. Add
+   the pass round's **Minor** notes and its `Addendum:` line when it
+   has them, then the two markers:
 
 ```markdown
 Review passed on 0123456 after 2 rounds.
@@ -529,11 +530,14 @@ query($owner: String!, $name: String!, $number: Int!) {
 ```
 
    With one commit, the spec landed in one PR and that PR's review read
-   all of it: return `skipped: one PR` and stop.
+   all of it. With none, such as a spec of `(**MANUAL**)` tasks alone,
+   no PR landed it. Either way, delete `/tmp/spec-shas-P`, return
+   `skipped: one PR` or `skipped: no PR`, and stop.
 2. Check out a private worktree at `origin/BASE`, then read the spec as
    the last of those commits left it, each commit with `git show`, and
    the combined diff of the files they touched, from before the oldest
-   to the newest:
+   to the newest. Each commit's files come from a diff against its
+   first parent, so a PR merged with a merge commit lists them all:
 
 ```sh
 git fetch origin BASE
@@ -542,8 +546,9 @@ cd /tmp/review-spec-P
 shas=$(cat /tmp/spec-shas-P)
 first=$(git rev-list --no-walk $shas | tail -n 1)
 last=$(git rev-list --no-walk $shas | head -n 1)
+files=$(for c in $shas; do git diff --name-only "$c^1" "$c"; done | sort -u)
 git show "$last:SPEC"
-git diff "$first^" "$last" -- $(git show --name-only --format= $shas | sort -u)
+git diff "$first^1" "$last" -- $files
 ```
 
    Shortcut: the combined diff also holds other PRs' changes to those

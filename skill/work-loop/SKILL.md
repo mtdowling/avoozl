@@ -664,16 +664,17 @@ query($owner: String!, $name: String!, $number: Int!) {
   [finished spec review](../lens-review/SKILL.md#review-a-finished-spec)
   with `REPO`, `BASE`, `SPEC` and `P`, in a fresh context in the
   background, as [Review](#review) step 2 starts a reviewer. Never wait
-  for it: it blocks no merge, the done move's included. When it returns
-  findings, sort each one as
-  [rules.md](../rules.md#sort-a-follow-up-first) says. Code a closed
-  spec task wrote is ordinary repository content, so a finding becomes
-  a no-issue fix when it meets the bar, or else an issue from the
-  [issue-writer](../issue-writer/SKILL.md) skill, or a spec when that
-  skill says so. Then add one line per finding to the review's body
-  that names the PR or issue it became, and post the body on `P` with
-  `sh SCRIPTS/post REPO issue-comment P /tmp/review-spec-P.md`. Post
-  nothing for `skipped: one PR`.
+  for it: it blocks no merge, the done move's included. Hand each
+  finding to the [issue-writer](../issue-writer/SKILL.md) skill, whose
+  step 1 makes it a no-issue fix, an issue or a spec. Then add one line
+  per finding to the review's body that names the PR or issue it
+  became, and post the body on `P`, a `No findings.` body too, so the
+  parent shows the review ran. Post nothing for a `skipped:` answer.
+  Delete the body after the post:
+
+```sh
+sh SCRIPTS/post REPO issue-comment P /tmp/review-spec-P.md
+```
   For a `fix/spec-SPEC` PR, run the spec-to-issues re-sync for `SPEC`
   first. Remove your worktree. Then pick again.
 - **A pushed PR review failed.** A `failure` `review` status comes only
