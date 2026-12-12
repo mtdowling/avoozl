@@ -19,7 +19,7 @@ if [ "${1:-}" = --checklist ]; then
   case $phase in '' | -* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 fi
 [ $# -eq 1 ] || [ $# -eq 2 ] || { usage >&2; exit 2; }
-path=$1 ref=${2:-}
+path=${1#./} ref=${2:-}
 case $path in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
 case $ref in -*) usage >&2; exit 2 ;; esac
 tmp=$(mktemp)
@@ -262,7 +262,10 @@ END {
     if ((m in node_at) && node_id[m] != id[i]) err(at[i], "slugs `" node_id[m] "` and `" id[i] "` share the Mermaid node name " m)
     else { node_at[m] = at[i]; node_id[m] = id[i] }
   }
-  # The spec name is part of its branch names, so no two specs share one,
+  # The spec name is part of its branch names: no two specs share one,
+  # and it is a branch name part.
+  if (name !~ /^[A-Za-z0-9_][A-Za-z0-9._-]*$/ || name ~ /\.\.|\.lock$|\.$/)
+    err(1, "a spec name `" name "` that is no branch name part")
   # a finished one under specs/done/ included.
   e = split(spec_at[name], ps, " ")
   for (j = 1; j <= e; j++)

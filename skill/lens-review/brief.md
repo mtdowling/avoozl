@@ -41,7 +41,8 @@ Fail on each of these:
   result.
 - Two tasks that can run at once (no dependency path between them) but
   edit the same file, so their helpers' commits would conflict. Name the
-  file.
+  file. Each task's tick of its own leaf line in the spec is no such
+  edit, since leaf lines never touch.
 - A phase too large for one reviewable PR, or an acceptance line no test,
   command or reading of the tree can check.
 - A spec that `sh SCRIPTS/graph PATH` refuses, as the skill's

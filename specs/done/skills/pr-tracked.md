@@ -46,6 +46,12 @@ which is what an SDK rewrite needs.
   `CHUNK_MAX` and `SPEC_PR` settings, the `PRs:` line and the `Minimal`
   workflow SHALL be gone, and spec-to-issues SHALL be renamed
   spec-to-prs.
+- R10. Avoozl SHALL have no settings. The `## Avoozl settings` section
+  and its readers SHALL be gone, with no reader for old keys, and
+  rules.md SHALL state the fixed values once: a claim is stale after 12
+  hours, a small PR is at most 200 lines, the author runs every
+  required check before each local round so a reviewer reruns none,
+  and every post starts with `(from bot)`.
 
 ## Design
 
@@ -215,6 +221,13 @@ caller. The next work-loop turn opens a phase PR for each spec under
   - No skill names a task issue, `Closes #`, a sub-issue or a
     blocked-by link.
   - The README has the migration note and the gate-only section.
+- [x] `pr-settings` Replace every setting with a fixed value (R10)
+  - Door: one-way: the `STALE_HOURS`, `LENS_CHECKS`, `SMALL_PR_LINES`
+    and `BOT_TAG` settings and the `## Avoozl settings` section go, and
+    the stale time moves from 6 to 12 hours.
+  - No skill, script or workflow reads `AGENTS.md` for a setting, and
+    `post` ignores a `BOT_TAG` environment variable.
+  - rules.md's `## Fixed values` section states each value once.
 - [x] `pr-workflow` Delete the `Minimal` workflow and its checks (R9)
   - Door: one-way: other repositories call the workflow at a tag.
   - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml`

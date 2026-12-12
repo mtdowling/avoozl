@@ -90,7 +90,7 @@ if [ "$message" = "$opener" ] && [ "$session" != - ]; then
       --json number,url --jq '.[0] | select(.) | "\(.number) \(.url)"')
     [ -n "$pr" ] || { echo taken; exit 0; }
   fi
-  gh pr view "${pr%% *}" --repo "$repo" --json body --jq .body |
+  gh pr view "${pr%% *}" --repo "$repo" --json body --jq .body | tr -d '\r' |
     sed -e "s/^- Session: none\$/- Session: $session/" \
       -e "s/^<!-- minimal-agent -->\$/<!-- claimed-by: $session -->\\
 <!-- minimal-agent -->/" > "$tmp"

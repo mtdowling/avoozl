@@ -30,7 +30,7 @@ and Avoozl's own specs move into list form.
 ### The format
 
 The format is the one in
-[Read a list form spec](../../../skill/spec-to-issues/SKILL.md#read-a-list-form-spec):
+[Read a list form spec](../../../skill/spec-to-prs/SKILL.md#read-a-list-form-spec):
 a `## Tasks` section of nested checkbox items, each starting with a
 backtick slug. Nesting makes groups, a group's children run in order
 unless it ends in `(**PARALLEL**)`, a leaf's plain bullets are its

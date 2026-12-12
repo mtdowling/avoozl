@@ -71,7 +71,11 @@ One review covers the whole PR, by the sections of
 
 - **Spec PR**, when the PR changes a spec, a `.md` file under `specs/`,
   or a companion file a spec in the PR names, as the brief's
-  [Companions](brief.md#companions) rule says.
+  [Companions](brief.md#companions) rule says. A phase PR's own spec
+  change, only ticked boxes and in its spec's last phase the move to
+  `specs/done/`, is no spec change: check it by the step 2 table's
+  Phase PR row alone. A phase PR's `Writes spec:` child is a spec
+  change.
   This includes the graph check: each spec under `specs/todo/` needs a
   section in one of the PR's graph comments that `graph-check` matches
   at the head.
@@ -503,9 +507,10 @@ across phases, as the work loop's
 It never blocks a merge: it sets no status and posts nothing. One fresh
 reviewer runs it, with no lens split and no tier.
 
-Inputs: `REPO`, `BASE`, `SPEC`, the spec's path under `specs/todo/`,
+Inputs: `REPO`, `BASE`, `PATH`, the spec's path under `specs/todo/`,
 and its phase PRs' merge commits, oldest first, which the caller lists
-from their `phase/NAME/` heads.
+from their `phase/NAME/` heads. `NAME` is the spec's file name without
+`.md`.
 
 1. With one merge commit, the spec landed in one PR and that PR's
    review read all of it: return `skipped: one PR` and stop.
@@ -532,7 +537,7 @@ git diff "FIRST^1" "LAST" -- $files
    requirements as the rules, and each finding's `file:line` at
    `origin/BASE`.
 4. Write the body to `/tmp/review-spec-NAME.md`: a first line
-   `Finished spec review of SPEC at LAST`, then a line per requirement,
+   `Finished spec review of PATH at LAST`, then a line per requirement,
    `R1. pass` or `R2. fail: <the case>`, then **Findings**, one line
    each with a short title, its `file:line` and its evidence, then
    **Minor**. With no finding, write `No findings.` under the first

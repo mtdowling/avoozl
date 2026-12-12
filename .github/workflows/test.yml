@@ -1,5 +1,5 @@
 name: Test Avoozl
-# Task branches run CI through their PRs only, so each
+# Phase and fix branches run CI through their PRs only, so each
 # push runs it once. Every push to main itself runs the full matrix.
 # A draft PR runs nothing; marking it ready runs the matrix.
 on:
@@ -206,6 +206,11 @@ jobs:
             echo 'graph: took a spec name another spec uses'; exit 1
           fi
           tr -d '\r' < "$want" | diff refuse-twin.txt -
+          # A spec name is part of a branch name.
+          if sh "$g" specs/todo/refuse.lock.md > "$want"; then
+            echo 'graph: took a spec name that is no branch name part'; exit 1
+          fi
+          tr -d '\r' < "$want" | diff refuse-lock.txt -
           cd ../..
           # Closed probe PR 1739 holds one failed review.
           [ "$(sh "$s/rounds" mtdowling/avoozl 1739 | head -n 1)" = 1 ]

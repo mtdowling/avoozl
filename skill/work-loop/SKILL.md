@@ -102,9 +102,13 @@ after the spec moves to `specs/done/`.
    commit of `BASE`, follow [Red base](#red-base) before anything else.
    Other failing checks don't stop work.
 3. **Tidy.** For each `open` line `ready` printed, open that phase's
-   PR with no claim, `sh SCRIPTS/claim REPO BASE PATH PHASE -`, which
-   holds none of your [two PRs](#two-prs), so no spec under
-   `specs/todo/` waits without a phase PR. For each merged PR in `prs`
+   PR with no claim, which holds none of your [two PRs](#two-prs), so
+   no spec under `specs/todo/` waits without a phase PR. When the
+   phase is the spec's first open one and no task of the spec is
+   ticked, run spec-to-prs's
+   [open step](../spec-to-prs/SKILL.md#open-the-first-phase-pr-after-the-merge)
+   with `-` for `SESSION`, which checks the merged graph first.
+   Otherwise run `sh SCRIPTS/claim REPO BASE PATH PHASE -`. For each merged PR in `prs`
    whose head starts with `phase/` and whose spec is under `specs/done/`
    on `origin/BASE`, run the [spec-end review](#spec-end-review) unless
    its comments already hold the spec's `spec-review` marker.
@@ -178,7 +182,8 @@ per piece of work, in pick order:
 
 A claim whose PR has `hold` prints nothing, and neither does a fresh
 claim. A spec that `graph` refuses prints `refused PATH` on stderr:
-post its refusals on the newest PR that changed it, and leave it.
+post its refusals on the newest PR that changed it, unless a marked
+comment there already lists the same lines, and leave it.
 
 ## Pick
 

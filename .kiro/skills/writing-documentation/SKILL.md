@@ -21,6 +21,6 @@ gh pr list --repo mtdowling/avoozl --draft
 - Use imperative instructions in skills, SHALL for spec requirements and
   observable acceptance criteria for tasks. Use fictitious public names.
 - Tag fenced blocks with their language. Pretty-print every JSON block with
-  two-space indents. Draw issue graphs as Mermaid diagrams.
+  two-space indents. Draw task graphs as Mermaid diagrams.
 - Hard-wrap prose at 80 columns, use straight quotes and leave a blank line
   between blocks. Markdown formatting is manual.
