@@ -123,8 +123,8 @@ diff, on every PR:
    its `## One-way doors` section does. A deletion passes the same way.
 3. Fail on each failure that
    [rules.md](../rules.md#one-way-door-failures) lists.
-4. When the diff changes no public surface, the review says nothing about
-   doors.
+4. When the diff changes no public surface, the review lists no surface
+   change. Step 3 still checks the PR body.
 
 ## Finished spec
 

@@ -94,7 +94,8 @@ the coordinator. It runs step 1, then runs the lenses by the tier:
   next.
 - **Low: one combined lens** in the coordinator. It reads the diff once
   against the brief's [Code PR](brief.md#code-pr) section and the
-  addendum. When it finds a fact a `high` rule names, the review is
+  addendum, and the body against
+  [In a PR body](../rules.md#in-a-pr-body). When it finds a fact a `high` rule names, the review is
   `high`: run the split before the verdict.
 
 A split lens gets this skill, the brief's opening and its own section,
