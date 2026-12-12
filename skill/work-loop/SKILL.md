@@ -135,7 +135,9 @@ Stop when the state query returns no open issue with `LABEL`. Also stop
 when every open issue with `LABEL` has the `hold` label, or its spec's
 parent issue has it, since only a person can move any of them, and no
 open PR whose body says `claimed-by: SESSION` is a no-issue fix or a red
-base fix. Before that stop, post the
+base fix. Before either stop, wait for each
+[finished spec review](#drive-a-pr) you started that has not returned,
+and handle it as the Merged step says. Then post the
 [stop comment](../rules.md#comment-before-you-stop) on each open PR whose
 body says `claimed-by: SESSION`.
 
@@ -663,8 +665,12 @@ query($owner: String!, $name: String!, $number: Int!) {
   starts lens-review's
   [finished spec review](../lens-review/SKILL.md#review-a-finished-spec)
   with `REPO`, `BASE`, `SPEC` and `P`, in a fresh context in the
-  background, as [Review](#review) step 2 starts a reviewer. Never wait
-  for it: it blocks no merge, the done move's included. When it
+  background, as [Review](#review) step 2 starts a reviewer. Go on
+  without it: it blocks no merge, the done move's included, and the
+  loop waits for it only before it stops, as [Each turn](#each-turn)
+  says. One that has returned nothing 60 minutes after its start is
+  dead: post a one-line note on `P` that it died, and handle no more
+  of it. When it
   returns, at your next turn's step 4 at the latest, hand each finding
   to the [issue-writer](../issue-writer/SKILL.md) skill, whose step 1
   makes it a no-issue fix, an issue or a spec. Then add one line per

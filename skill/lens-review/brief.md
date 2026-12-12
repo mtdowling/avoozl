@@ -178,10 +178,10 @@ for it.
 
 ## Finished spec
 
-Read the spec and the merged change, as the skill's
+Read the spec, the merged change and the acceptance of each task
+issue, with `gh issue view N --repo REPO`, as the skill's
 [Review a finished spec](SKILL.md#review-a-finished-spec) section
-gives them, and the acceptance of each task issue, the sub-issues of
-`P`, with `gh issue view N --repo REPO`. Each task already passed its own review, so look for what
+gives them. Each task already passed its own review, so look for what
 no single PR's review could see:
 
 - A requirement the merged change as a whole doesn't meet, even when

@@ -109,10 +109,12 @@ holds:
 
 Every other PR is `low`, such as code inside an approved design, tests
 and docs. When a rule is in doubt, pick `high`. Count the lines on the
-whole PR diff, a set's or a one-PR spec's included:
+whole PR diff, a set's or a one-PR spec's included. A changed binary
+file has no line count, so it prints `binary`, which is over the size:
 
 ```sh
-git diff --numstat origin/BASE...HEAD | awk '{ n += $1 + $2 } END { print n + 0 }'
+git diff --numstat origin/BASE...HEAD |
+  awk '$1 == "-" { b = 1 } { n += $1 + $2 } END { print b ? "binary" : n + 0 }'
 ```
 
 The review body names the tier and the first rule that set it, as
@@ -529,6 +531,13 @@ query($owner: String!, $name: String!, $number: Int!) {
 }' --jq '[.. | .oid? // empty] | unique | .[]' > /tmp/spec-shas-P
 ```
 
+   The task issues, whose acceptance the brief reads, are the
+   sub-issues of `P`:
+
+```sh
+gh api --paginate "repos/REPO/issues/P/sub_issues?per_page=100" --jq '.[].number'
+```
+
    With one commit, the spec landed in one PR and that PR's review read
    all of it. With none, such as a spec of `(**MANUAL**)` tasks alone,
    no PR landed it. Either way, delete `/tmp/spec-shas-P`, return
@@ -556,7 +565,9 @@ git diff "$first^1" "$last" -- $files
    you call it the spec's. Diff each commit alone if that misleads
    often.
 3. Review as the brief's [Finished spec](brief.md#finished-spec) section
-   says, with each finding's `file:line` at `origin/BASE`.
+   says, with each finding's `file:line` at `origin/BASE`, but a line
+   of the spec at `SPEC` in the newest commit, `LAST`, since the done
+   move may land first.
 4. Write the body to `/tmp/review-spec-P.md`: a first line
    `Finished spec review of SPEC at LAST`, with `LAST` the newest
    commit's full SHA, then **Findings**, one line each with a short
