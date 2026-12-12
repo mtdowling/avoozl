@@ -26,4 +26,4 @@ comment, `Re-queued HEAD after an infrastructure drop: RUN_URL`. A
 second drop at the same head, or any other failure, is a failed
 check: fix it as [Drive a PR](SKILL.md#drive-a-pr) says, or the claim
 goes stale after 12 hours.
-A person's PR with no `claimed-by` marker is never yours to re-queue.
+A PR you don't hold is never yours to re-queue.
