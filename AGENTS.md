@@ -17,13 +17,12 @@ before writing docs, specs, prompts or skills. Follow the
 [One-way doors](skill/rules.md#one-way-doors) section of `skill/rules.md` before adding
 or removing anything public. A PR with no spec task that opens a
 one-way door names each in a `## One-way doors` section of its body. A
-small fix may go straight to a PR with no spec when it meets the bar in
-[`skill/rules.md`](skill/rules.md#no-issue-fixes).
+small fix may go straight to a PR with no spec when it meets the
+[small PR](skill/rules.md#small-prs) bar.
 
 The name `minimal` in `<!-- minimal-agent -->` is a legacy name from the
-rewrite that cut Avoozl down to skills, and `spec-to-issues` in
-`<!-- spec-to-issues graph -->` is the old name of spec-to-prs; markers
-are one-way doors, so both stay.
+rewrite that cut Avoozl down to skills; markers are one-way doors, so it
+stays.
 
 A claim branch stays until its holder or a person releases it, and
 another session may take over a stale one. Keep credentials, real
@@ -43,12 +42,12 @@ in [`.github/workflows/test.yml`](.github/workflows/test.yml).
   `default_prompt` under `interface:`.
 - **Smoke-check the internal scripts** runs each script in
   `skill/scripts/internal/` with `sh`: `--help`, no arguments, `post`'s
-  tag line, `lease`'s refusal of a full ref name, read-only `state`,
-  `graph-check` and `rounds` calls, `ready` on the live state and on the
-  fixtures in `test/ready/`, and `graph`, with and without
-  `--checklist`, on the spec-to-prs examples and the fixtures in
-  `test/graph/`, whose output it compares with the
-  expected files there. Set `GH_TOKEN` or sign in with `gh` to run it
+  tag line, `lease`'s refusal of a full ref name, `claim` on the
+  stand-in `gh` in `test/claim/`, read-only `state` and `rounds` calls,
+  `ready` on the live state and on the fixtures in `test/ready/`, and
+  `graph` on the spec-to-prs examples and the fixtures in `test/graph/`,
+  `--checklist` included, whose output it compares with the expected
+  files there. Set `GH_TOKEN` or sign in with `gh` to run it
   locally.
 
 ## Testing
