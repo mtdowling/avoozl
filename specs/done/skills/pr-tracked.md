@@ -59,6 +59,10 @@ which is what an SDK rewrite needs.
   `tokens` script, no `Harness:` issues, no migration note, and one home
   per rule. Together they SHALL be at least 30% shorter than before this
   spec.
+- R12. Each phase PR body SHALL carry the spec's Mermaid diagram under
+  its checklist, redrawn whenever the body is written again. Nothing SHALL
+  read it back, and a diagram that would pass GitHub's body limit SHALL be
+  left out with a one-line note.
 
 ## Design
 
@@ -103,7 +107,7 @@ holds task state: no issue, no label, no project.
 | Branch | `phase/SPEC/PHASE`, created create-only by `lease` |
 | Lease commit | `Claim SPEC/PHASE for SESSION` |
 | Title | `Build SPEC` for `all`, else `Build SPEC: TITLE` |
-| Body | `Spec:` line, `## Tasks` checklist, markers |
+| Body | `Spec:` line, `## Tasks` checklist, the spec's Mermaid diagram, marker |
 | Marker | `<!-- spec-phase:PATH phase:PHASE -->` |
 
 `claim REPO BASE PATH PHASE SESSION` makes the branch and opens the
@@ -238,3 +242,8 @@ each commit. A red commit is fixed or reverted before the next one.
     this spec.
   - `test/claim/` checks `claim`'s claimed, resumed, takeover and taken
     lines with a stand-in `gh`.
+- [x] `pr-diagram` Draw the spec's diagram in each phase PR body (R12)
+  - `body` prints the checklist, the diagram and the marker, and `claim`
+    opens the PR with it.
+  - `test/claim/` checks the body `claim` posts, and `test/graph/body.out`
+    the body written again.

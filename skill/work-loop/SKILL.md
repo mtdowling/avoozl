@@ -157,27 +157,35 @@ creates the branch on it and opens a draft PR titled `Build SPEC`, or
   again, and push nothing to it.
 - `done`: the phase has no open task on `BASE`. Pick again.
 
-The body is the phase's checklist:
+The body is what `sh SCRIPTS/body PATH PHASE REF` prints: the phase's
+checklist, then the spec's Mermaid diagram of its open tasks, which
+nothing reads back, or a one-line note when it would be too large:
 
-```markdown
+````markdown
 Spec: `specs/todo/skills/release-notes.md`, phase `notes`.
 
 ## Tasks
 
-- [ ] `changelog` Read the changelog
-  - [ ] `changelog-parse` Parse the changelog
-  - [ ] `changelog-test` Test the parser
+- [x] `changelog-parse` Parse the changelog
 - [ ] `page-route` Add the releases page
+
+## Graph
+
+The spec is the source; this diagram of its open tasks is drawn from it.
+
+```mermaid
+graph TD
+  page_route["page-route Add the releases page"]
+```
 
 <!-- spec-phase:specs/todo/skills/release-notes.md phase:notes -->
 <!-- minimal-agent -->
-```
+````
 
 `PATH` in the marker is the spec's path under `specs/todo/`, and stays
 so after the last phase moves the spec. After each push that ticks a
-task, write the checklist again from
-`sh SCRIPTS/graph --checklist PHASE SPECFILE HEAD`, with `SPECFILE`
-where the spec is at `HEAD`, and post it with
+task, and after you take in a spec revision, write the body again with
+`sh SCRIPTS/body PATH PHASE HEAD > pr.md` and post it with
 `sh SCRIPTS/post REPO pr-edit PR pr.md`. The spec holds the truth; the
 body is the view a person reads.
 
@@ -201,7 +209,7 @@ open spec.
   `spec-SPEC` [small PR](../rules.md#small-prs) that changes only
   the spec, as one of your two PRs, and build no task it changes until
   it lands. Then merge `origin/BASE` into the phase branch and write the
-  checklist again.
+  body again.
 - **A task to delete or split, or a change to the goal or design.**
   Add `hold` to the phase PR, post the
   [stop comment](../rules.md#comment-before-you-stop) with the problem
@@ -415,6 +423,10 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
   a marked comment holding `<!-- steer-ack: COMMENT_ID -->` and what you
   did.
 - **Hold.** Push nothing while the PR has `hold`. Keep the claim.
+- **A small PR's slug is taken.** At each check of a
+  `fix/SESSION/SLUG` PR, look for another open PR whose head is
+  `fix/*/SLUG`. When one is older than yours, close yours with a comment
+  that names it, as rules.md's [Small PRs](../rules.md#small-prs) says.
 - **A push is refused.** Fetch the branch. When its newest `Claim`
   commit names another session, the phase was taken over: stop working
   it. Otherwise merge the remote branch into yours and run the rounds.

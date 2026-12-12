@@ -39,9 +39,7 @@ lease="Claim $name/$phase for $session"
 open_pr() {
   title=$(jq -r --arg p "$phase" '.phases[] | select(.id == $p) | .title' "$tmp.json")
   if [ "$phase" = all ]; then title="Build $name"; else title="Build $name: $title"; fi
-  printf 'Spec: `%s`, phase `%s`.\n\n## Tasks\n\n' "$path" "$phase" > "$tmp"
-  sh "$dir/graph" --checklist "$phase" "$path" "origin/$base" >> "$tmp"
-  printf '\n<!-- spec-phase:%s phase:%s -->\n' "$path" "$phase" >> "$tmp"
+  sh "$dir/body" "$path" "$phase" "origin/$base" > "$tmp"
   sh "$dir/post" "$repo" pr-create - "$tmp" --base "$base" \
     --head "$branch" --draft --title "$title"
 }

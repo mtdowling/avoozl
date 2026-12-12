@@ -52,7 +52,8 @@ case "$args" in
   ' pr create '*)
     case $args in *' --head phase/demo/p1 --draft '*) ;; *) exit 1 ;; esac
     f=${args#* --body-file } f=${f%% *}
-    grep -qxF '<!-- spec-phase:specs/todo/demo.md phase:p1 -->' "$f" || exit 1
+    # The body as body prints it, with post's tag and marker.
+    tr -d '\r' < "$f" | diff "$(dirname "$0")/body.md" - >&2 || exit 1
     echo https://pr/6 ;;
   *) echo "gh stub: unexpected:$args" >&2; exit 1 ;;
 esac

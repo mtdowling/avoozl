@@ -136,7 +136,7 @@ A phase PR builds one phase of one spec. The work loop's
 | Branch | `phase/SPEC/PHASE`, created create-only through the API |
 | Claim | the branch's newest `Claim SPEC/PHASE for SESSION` commit names the holder |
 | Title | `Build SPEC`, or `Build SPEC: TITLE` for a named phase |
-| Body | the `Spec:` line, the `## Tasks` checklist and the markers |
+| Body | the `Spec:` line, the `## Tasks` checklist, the spec's Mermaid diagram and the marker |
 
 - **The claim.** Only one session can create the branch, so a second
   one gets `taken`. A claim goes stale after 12 hours with no push, body

@@ -56,6 +56,7 @@ one step and prints the answer. Run each with `sh`, such as
 | `state REPO BASE` | prints one turn's state as JSON, from one GraphQL call |
 | `ready STATE [REF]` | prints the phases to take over or claim and the finished specs, in pick order |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
+| `body PATH PHASE [REF]` | prints a phase PR's body: its checklist and the spec's Mermaid diagram |
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken` |
 | `graph [--checklist PHASE] PATH [REF]` | lints a list form spec and prints its Mermaid diagram and slim JSON, a phase's checklist, or its refusals, as [spec-to-prs](spec-to-prs/SKILL.md#check-the-graph) says |
 | `rounds REPO PR` | prints the count of the PR's reviews with a `review head:SHA verdict:fail` marker, then each one's head SHA and URL, oldest first |
@@ -213,8 +214,10 @@ A session may open a PR that no spec task covers when it changes one
 area (one skill folder, one top-level file, one workflow, or one spec),
 opens no one-way door, does work no spec task names, and changes at most
 [200](#fixed-values) lines, its `additions + deletions`. Its branch is
-`fix/SESSION/SLUG`, so its name says who holds it and it needs no claim;
-when that branch is left from an earlier PR, add `-2`, `-3` and so on. A
+`fix/SESSION/SLUG`, so its name says who holds it and it needs no claim.
+When your branch is left from an earlier PR that merged or closed,
+delete it first with
+`gh api -X DELETE repos/REPO/git/refs/heads/fix/SESSION/SLUG`. A
 fix to spec `SPEC` has the slug `spec-SPEC`, and the move of a finished
 spec to `specs/done/` has `done-SPEC`. Before you open one, look for an
 open PR whose head is `fix/*/SLUG`:

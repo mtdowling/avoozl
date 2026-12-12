@@ -1,0 +1,42 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# body PATH PHASE [REF]: print the body of phase PHASE's PR for the spec
+# PATH under specs/todo/, read at REF or in the working tree, or at its specs/done/ place once
+# the last phase moved it: the Spec line, the phase's checklist, the
+# spec's Mermaid diagram and the spec-phase marker. Nothing reads the
+# diagram back. Run it from the top of a checkout.
+set -eu
+usage() { echo 'usage: body PATH PHASE [REF]'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+[ $# -eq 2 ] || [ $# -eq 3 ] || { usage >&2; exit 2; }
+path=$1 phase=$2 ref=${3:-}
+case $path in specs/todo/*) ;; *) usage >&2; exit 2 ;; esac
+case $phase$ref in -*) usage >&2; exit 2 ;; esac
+dir=$(dirname "$0")
+tmp=$(mktemp)
+trap 'rm -f "$tmp" "$tmp.list" "$tmp.body"' EXIT
+file=$path
+if [ -n "$ref" ]; then
+  git cat-file -e "$ref:$file" 2> /dev/null || file=specs/done/${path#specs/todo/}
+elif [ ! -f "$file" ]; then
+  file=specs/done/${path#specs/todo/}
+fi
+sh "$dir/graph" "$file" ${ref:+"$ref"} > "$tmp"
+sh "$dir/graph" --checklist "$phase" "$file" ${ref:+"$ref"} > "$tmp.list"
+top() {
+  printf 'Spec: `%s`, phase `%s`.\n\n## Tasks\n\n' "$path" "$phase"
+  cat "$tmp.list"
+  printf '\n## Graph\n\n'
+}
+{
+  top
+  echo 'The spec is the source; this diagram of its open tasks is drawn from it.'
+  echo
+  awk '/^```mermaid$/ { f = 1 } f { print } f && /^```$/ { exit }' "$tmp"
+} > "$tmp.body"
+# GitHub refuses a body over 65,536 characters; leave room for the rest.
+if [ "$(wc -c < "$tmp.body")" -gt 60000 ]; then
+  { top; echo 'The diagram is left out: it is too large for a PR body.'; } > "$tmp.body"
+fi
+cat "$tmp.body"
+printf '\n<!-- spec-phase:%s phase:%s -->\n' "$path" "$phase"

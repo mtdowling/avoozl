@@ -170,8 +170,8 @@ A revision goes through a new spec PR, or a `spec-SPEC` small PR. After it
 merges, the open phase PR's holder finds it, as the work loop's
 [Drive a PR](../work-loop/SKILL.md#drive-a-pr) says, and:
 
-1. Merges `origin/BASE` into the phase branch and writes the checklist
-   again.
+1. Merges `origin/BASE` into the phase branch and writes the body
+   again, as the work loop's [Claim](../work-loop/SKILL.md#claim) says.
 2. When the revision removed the open phase or ticked all its tasks,
    closes the PR with a comment that names the revision. The next
    turn's `ready` names the next phase.
