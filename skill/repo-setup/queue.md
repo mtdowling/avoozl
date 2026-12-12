@@ -1,7 +1,7 @@
 # Merge queue
 
 Part of the [repo-setup](SKILL.md) skill. Its names, such as `REPO`,
-`DEFAULT` and `LABEL`, mean what the skill says.
+`DEFAULT` and `CHECKS`, mean what the skill says.
 
 ## Queue tests
 

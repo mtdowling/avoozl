@@ -1,83 +1,77 @@
 # Avoozl
 
-Avoozl turns a reviewed spec into GitHub issues that agent sessions work
-through on their own. GitHub holds every piece of state, and a ruleset
-blocks each merge until CI and fresh reviews pass. There is no Avoozl code:
-five agent skills do the work, under the shared
-[session rules](skill/rules.md).
+Avoozl turns a reviewed spec into draft PRs that agent sessions build and
+land on their own, one PR per phase. The spec on the default branch is
+the plan, and a ruleset blocks each merge until CI and fresh reviews
+pass. There is no Avoozl code: four agent skills do the work, under the
+shared [session rules](skill/rules.md).
 
 ```sh
-gh issue list --repo mtdowling/avoozl --label task
+gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
 ```
 
 1) A person opens a spec PR.
-2) [spec-to-issues](skill/spec-to-issues/SKILL.md) posts the graph comments.
-3) A person merges the spec PR, and spec-to-issues opens the task issues.
-4) A [work-loop](skill/work-loop/SKILL.md) session claims a `task/<n>` branch.
-5) The work-loop session builds the task in its draft PR, and fresh
+2) [spec-to-prs](skill/spec-to-prs/SKILL.md) lints the spec and posts its
+   task graph on the PR.
+3) A person merges the spec PR, and the session that merged it claims the
+   spec's first phase, which opens its draft PR.
+4) The [work-loop](skill/work-loop/SKILL.md) session that holds the claim
+   builds the phase's tasks with helpers, and fresh
    [lens-review](skill/lens-review/SKILL.md) rounds pass it locally.
-6) The session pushes that commit, GitHub Actions runs CI, and the
-   session posts the `review` status once CI passes.
-7) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes.
-8) GitHub closes the issue.
+5) The session pushes that commit, marks the PR ready, GitHub Actions
+   runs CI, and the session posts the `review` status once CI passes.
+6) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes, and
+   the session opens the next phase's PR.
+7) After the last phase, one fresh reviewer reads the spec's whole work.
 
-1. **Specs become issues.** A spec PR carries a list form spec, as
-   [Spec formats](#spec-formats) says. The
-   [spec-to-issues](skill/spec-to-issues/SKILL.md) skill posts its issue
-   graph on the PR, and after the merge creates one issue per task, with
-   blocked-by links.
-2. **Sessions run the work loop.** Any number of agent sessions run the
-   [work-loop](skill/work-loop/SKILL.md) skill. Each turn reads live state,
-   claims a ready issue with a create-only `task/<n>` branch, builds it,
-   and turns on auto-merge. While that PR waits, the session may build a
-   [second](skill/work-loop/SKILL.md#two-prs). A large task's parts that
-   write separate files may go to fresh
-   [helpers](skill/work-loop/SKILL.md#helpers) at once. A task may start
-   on its blocker's open PR, as [Stacked PRs](#stacked-prs) says. Start one
-   session per ready issue, as the work-loop skill's
-   [intro](skill/work-loop/SKILL.md#work-task-issues-in-a-loop) says.
-3. **Local review rounds in a fresh context.** Before any push, the
-   author runs the checks it can run locally, then a fresh subagent
-   that never saw the work runs the
-   [lens-review](skill/lens-review/SKILL.md) skill on the local diff
-   and posts nothing. On a big diff it runs each
-   [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
-   once. It checks a spec and its issue graph, tries to break code, and
-   holds back public surface no spec named, by the
-   [One-way doors](skill/rules.md#one-way-doors) rules. On a fail the
-   author fixes every case of each finding and a new fresh reviewer
-   reviews again, as the work loop's
+1. **The spec is the plan.** A spec PR carries a list form spec, as
+   [Spec formats](#spec-formats) says. Its task list is the plan, its
+   phases say what each PR lands, and a tick records each landed task.
+   No issue, label or project holds task state.
+2. **The PR is the tracker.** Each phase gets one draft PR on a
+   create-only `phase/SPEC/PHASE` branch. Its body is the phase's task
+   checklist, the branch and its lease commit are the claim, and `hold`
+   on it stops the work. A spec under `specs/todo/` always has one:
+   the session that merges a spec opens it, and every work-loop turn
+   opens one that is missing.
+3. **Helpers build, one integrator lands.** The session that holds a
+   phase hands its ready tasks to fresh
+   [helpers](skill/work-loop/SKILL.md#helpers), each in its own
+   worktree. It merges their commits into the phase branch and pushes
+   often. Each task is one commit that ticks its own line in the spec,
+   so two ticks never conflict. Drafts skip code CI.
+4. **Local review rounds in a fresh context.** Before any push to a
+   ready PR, the author runs the checks it can run locally, then a fresh
+   subagent that never saw the work runs the
+   [lens-review](skill/lens-review/SKILL.md) skill on the local diff and
+   posts nothing. On a fail the author fixes every case of each finding
+   and a new fresh reviewer reviews again, as the work loop's
    [Review](skill/work-loop/SKILL.md#review) section says. After a pass
-   the author pushes that commit. Once CI passes on it, the author
-   posts the `review` status on that SHA and one comment that lists
-   each round, its findings and its fix. A CI failure is one more
+   the author pushes that commit. Once CI passes on it, the author posts
+   the `review` status on that SHA and one comment that lists each
    round. A PR no author runs local rounds on, such as a person's, gets
-   a pushed PR review, which posts the `review` status and on a fail one
-   COMMENT review with a line comment on each finding's line. A
-   repository may add rules, as [Review addendum](#review-addendum)
-   says.
-4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
+   a pushed PR review. A repository may add rules, as
+   [Review addendum](#review-addendum) says.
+5. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and the `review` status.
 
-A small goal with no spec becomes one issue through the
-[issue-writer](skill/issue-writer/SKILL.md) skill, or a PR with no issue
-when it is a small fix, as [No-issue fixes](#no-issue-fixes) says. The
+A small fix with no spec goes straight to a PR, as
+[No-issue fixes](#no-issue-fixes) says. The
 [repo-setup](skill/repo-setup/SKILL.md) skill readies a repository for all
 of this once.
 
 ## Skills
 
 A new loop session starts with the work-loop skill. A spec author runs the
-spec-to-issues skill on the spec PR. A repository admin runs the
-repo-setup skill once, before the first spec.
+spec-to-prs skill on the spec PR. A repository admin runs the repo-setup
+skill once, before the first spec.
 
 | Skill | Path | Purpose |
 |---|---|---|
-| [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land ready task issues, unattended. |
-| [spec-to-issues](skill/spec-to-issues/SKILL.md) | `skill/spec-to-issues/` | Post a spec's issue graph, then create its task issues. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round or one pushed PR, for its spec, code and one-way doors. |
-| [issue-writer](skill/issue-writer/SKILL.md) | `skill/issue-writer/` | Turn a one-line ask with no spec into one task issue. |
-| [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the labels, workflows, settings and ruleset a repository needs. |
+| [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land phase PRs, unattended. |
+| [spec-to-prs](skill/spec-to-prs/SKILL.md) | `skill/spec-to-prs/` | Lint a spec, post its task graph, then open its first phase PR. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or a whole spec's work, for its spec, code and one-way doors. |
+| [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the label, workflows, settings and ruleset a repository needs. |
 
 ## Install the skills
 
@@ -91,8 +85,8 @@ and `description` in its `SKILL.md`. Codex also reads
 ```yaml
 interface:
   display_name: "Work loop"
-  short_description: "Claim, build and land task issues unattended"
-  default_prompt: "Use $work-loop to work this repository's task issues until every one is closed."
+  short_description: "Claim, build and land phase PRs unattended"
+  default_prompt: "Use $work-loop to work this repository's specs until every phase has landed."
 ```
 
 Each harness looks for skill folders directly inside its skills folder, so
@@ -119,15 +113,13 @@ shared file into it. Set `SKILLS` to `.agents/skills` for Codex,
 ```sh
 AVOOZL=/path/to/avoozl
 SKILLS=.claude/skills
-for f in work-loop spec-to-issues lens-review issue-writer repo-setup rules.md; do
+for f in work-loop spec-to-prs lens-review repo-setup rules.md scripts; do
   ln -s "$AVOOZL/skill/$f" "$SKILLS/$f"
 done
 ```
 
-The repo-setup folder also holds the two workflow files it writes into a
-repository, so install that folder whole. `minimal.yml` is a short caller
-that runs Avoozl's own `.github/workflows/minimal.yml` at a release tag,
-and `lens-gate.yml` is copied as it is.
+The repo-setup folder also holds `lens-gate.yml`, the workflow it copies
+into a repository with a merge queue, so install that folder whole.
 
 Start the work-loop skill in your harness.
 
@@ -157,75 +149,100 @@ marks the one-way ones, and the skill stops for a person's yes before each
 one-way write unless its caller says the owner approved setup for that
 repository. A second run on a repository it set up plans nothing.
 
-## Stacked PRs
+## Phase PRs
 
-A task whose only open blocker has a green, review-passing PR may start on
-top of that PR, one level deep. Its PR is the upper PR of a stack.
+A phase PR builds one phase of one spec. The work loop's
+[Claim](skill/work-loop/SKILL.md#claim) section opens it with the
+`claim` script.
 
-- Its base is the lower PR's `task/<n>` branch, so its diff holds only its
-  own change, and its body says `Stacked on #N`.
-- When the lower PR merges, GitHub retargets the upper PR to `main`.
-  The session merges `main` into it, runs the review rounds again and
-  turns on auto-merge. Until then it never merges: no ruleset guards a
-  `task/<n>` branch.
-- While the lower PR is open, a session updates the upper PR by merging
-  the lower branch into it. Sessions never rebase or force push.
+| Part | Value |
+|---|---|
+| Branch | `phase/SPEC/PHASE`, created create-only through the API |
+| Lease commit | `Claim SPEC/PHASE for SESSION`, the branch's first commit |
+| Title | `Build SPEC`, or `Build SPEC: TITLE` for a named phase |
+| Body | the `Spec:` line, the `## Tasks` checklist, `## Run` and the markers |
 
-The work-loop skill's [stacks.md](skill/work-loop/stacks.md) has the
-full rules.
+- **The claim.** Only one session can create the branch, so a second
+  session that tries gets `taken`. A claim goes stale after
+  `STALE_HOURS` with no push or body edit, and another session may then
+  take it over.
+- **The checklist.** The integrator writes it from the spec's ticks on
+  the phase branch after each push, with `graph --checklist`. The spec
+  holds the truth; the body is the view.
+- **Steering.** A comment on the PR without the `<!-- minimal-agent -->`
+  marker is a person steering the phase. The session follows it and
+  replies.
+- **Hold.** `hold` on the PR, with a stop comment, stops every push. A
+  person removes it to let the work go on.
+- **Landing.** Local review rounds, then ready, then CI on every
+  required system, then the `review` status on the exact head, then a
+  squash merge, as the work loop's
+  [Land the phase](skill/work-loop/SKILL.md#land-the-phase) section
+  says. The next phase's PR opens right after.
+- **Taking `main`.** A phase branch takes `main` by a merge of
+  `origin/main`, never a rebase or a force push.
+
+A phase PR changes its spec only by ticking boxes, and the last phase
+also moves the spec to `specs/done/`. Any other spec change goes through
+a spec fix PR.
 
 ## Check the spec before you start it
 
-A session checks a task's spec before it claims the task. Before the
-first task of a spec, it reads the whole spec against the default branch
-and every spec that landed since, and checks each task is still needed,
+A session checks a phase's spec right after it claims the phase. On the
+first phase, it reads the whole spec against the default branch and
+every spec that landed since, and checks each task is still needed,
 fits what landed, can still meet its acceptance and doesn't clash with
-another open spec. Before a later task, it checks only that task.
+another open spec. On a later phase, it checks only that phase's tasks.
 
-- A wording or task fix that keeps the spec's goal goes in a spec PR,
-  then spec-to-issues re-syncs the issues and work goes on.
+- A wording or task fix that keeps the spec's goal goes in a spec fix
+  PR, then the phase PR takes it in and work goes on.
 - A task to delete or split, or a change to the spec's goal or design,
-  puts `hold` on the spec's parent issue with a stop comment that names
-  the problem and the fix, and no task of the spec starts until a person
-  removes it.
+  puts `hold` on the phase PR with a stop comment that names the problem
+  and the fix, and no session pushes to it until a person removes it.
 
 The work-loop skill's
 [Check the spec](skill/work-loop/SKILL.md#check-the-spec) section has the
 full rules.
 
-## Sets and one PR per spec
+## Gate PRs only
 
-Small parallel siblings would each pay a full CI run and review, so a
-session builds several issues in one PR.
+Between phase PRs a repository can work fully locally. GitHub needs only
+the claim, a checkpoint push at least every `STALE_HOURS / 2` hours, and
+the landing. That fits a rewrite whose phases take hours of local work.
 
-- **Sets.** After it claims its pick, a session takes in the other ready
-  issues of the same spec and group, up to `CHUNK_MAX` issues, the cap on
-  a set, each by a create-only `task/<m>` ref. With room left, it also
-  takes in a chain: a task of that group blocked only by members of the
-  set, built after them in the same PR. A group is a leaf's parent
-  item, or the spec's top level for a top-level leaf. A PR under
-  `SMALL_PR_LINES` changed lines takes in another ready sibling or
-  chain member before it is marked ready.
-- **One PR per spec.** A spec with a `PRs: one` line, or one that
-  `SPEC_PR: auto` sizes as small enough, gets `<!-- spec-pr:one -->` in
-  every issue. A session that picks one claims every open issue of the
-  spec, blocked or not, builds the tasks in order in one draft PR with
-  checkpoint pushes and plan ticks, then runs the review rounds on the
-  last head, marks it ready and turns on auto-merge. Its CI should skip
-  draft PRs and run on `ready_for_review`.
+```sh
+git config core.hooksPath .githooks
+```
 
-Each task keeps its own issue. The PR body has a `task-issue` marker for
-every one, and a `Closes #N` line for each one except a writing task.
-The work-loop skill's
-[Sets](skill/work-loop/SKILL.md#sets) section and
-[One PR per spec](skill/work-loop/one-pr-per-spec.md) file have the full
-rules.
+- **Local worktrees.** Each helper builds its task in its own worktree on
+  a local branch, and the integrator merges it. Nothing but the phase
+  branch is pushed.
+- **A commit hook.** A repository may ship a `pre-commit` or
+  `commit-msg` hook that runs its checks on every commit. A commit the
+  hook fails is fixed or reverted before the next task's commit, so the
+  phase branch stays green between gates.
+- **No code CI on drafts.** CI that skips drafts, as repo-setup's
+  [CI rules](skill/repo-setup/SKILL.md#plan) say, runs once per phase,
+  when the PR is marked ready.
+
+The work loop's [Gate PRs only](skill/work-loop/SKILL.md#gate-prs-only)
+section has the rules.
+
+## Spec-end review
+
+When a spec's last phase lands, the session that saw it land starts one
+fresh reviewer on the whole spec's merged work, every phase's squash
+commit read as one change. It looks for what no one phase's review could
+see: drift between phases, a requirement half met across them, or a join
+no test covers. Its findings become a small fix spec or no-issue fixes.
+It sets no status and never blocks a merge. The work loop's
+[Spec-end review](skill/work-loop/SKILL.md#spec-end-review) section has
+the steps.
 
 ## No-issue fixes
 
-A small fix goes straight to a PR with no task issue. The ruleset gates it with
-CI and the `review` status, and neither needs an issue. Every spec task always
-keeps its issue.
+A small fix goes straight to a PR that no spec task covers. The ruleset
+gates it with CI and the `review` status, and neither needs a spec.
 
 ```sh
 gh pr list --repo mtdowling/avoozl --json number,headRefName \
@@ -236,21 +253,21 @@ A PR whose head branch starts with `fix/` is a no-issue fix, a
 person's too, so name a branch otherwise when it isn't one.
 
 - **The bar.** The fix meets the four-part bar in
-  [skill/rules.md](skill/rules.md#no-issue-fixes). Anything else gets an
-  issue.
+  [skill/rules.md](skill/rules.md#no-issue-fixes). Anything else becomes
+  a task in a spec.
 - **The claim.** A session creates a `fix/<slug>` branch through the API,
-  as it creates a `task/<n>` claim, so a second session with the same
-  fix gets a 422 and picks again.
+  as it creates a phase claim, so a second session with the same fix
+  gets `taken` and picks again.
 - **The body.** It follows the
   [no-issue PR body](skill/rules.md#no-issue-pr-body) template.
 - **Review and merge.** The review reads the fix's acceptance from its
-  plan, and fails a fix that misses the bar. It merges
-  through the ruleset like a task PR.
+  plan, and fails a fix that misses the bar. It merges through the
+  ruleset like a phase PR.
 - **Resume and takeover.** A session resumes its own fix PR before it
-  picks an issue, and a stale one with a `claimed-by` marker is taken
-  over like a stale task PR.
-- **Growth.** A fix that grows past the bar is closed and refiled as
-  an issue, which the session then claims like any other.
+  picks, and a stale one with a `claimed-by` marker is taken over like a
+  stale phase PR.
+- **Growth.** A fix that grows past the bar is closed, and its work goes
+  into a small spec.
 
 The work-loop skill's
 [no-issue-fixes.md](skill/work-loop/no-issue-fixes.md) has the full
@@ -279,7 +296,8 @@ own session log. Claude Code and Codex log tokens. A Kiro session logs
 only credits, so its line reads `- Tokens: unknown (kiro), 20.8 credits`,
 and `kiro-crew` in a Kiro Crew session. With no count the line reads
 `- Tokens: unknown (HARNESS)`: it is never an estimate and never left
-out. Sessions keep no log file. The work-loop skill's [Run](skill/work-loop/SKILL.md#run) section has the rules.
+out. Sessions keep no log file. The work-loop skill's
+[Run](skill/work-loop/SKILL.md#run) section has the rules.
 
 ## Private builds
 
@@ -292,25 +310,24 @@ git remote add public https://github.com/example/widget-sdk.git
 ```
 
 1. Run Avoozl in a private working repository that mirrors the public
-   one. Specs, issues, task PRs and reviews all stay there.
+   one. Specs, phase PRs and reviews all stay there.
 2. To publish, copy the working repository's base branch to a branch in
    the public repository, leaving out the paths only Avoozl needs, such
-   as `specs/`, `.github/review.md` and the `Minimal` workflow, and open
-   one ordinary PR there.
+   as `specs/` and `.github/review.md`, and open one ordinary PR there.
 3. The public repository runs its own CI on that PR, and a person
-   merges it. One publish may hold many tasks.
+   merges it. One publish may hold many phases.
 4. Merge a change that landed in the public repository from anyone else
    back into the working repository before the next publish.
 
 This costs three things: CI minutes in a private repository, an exclude
-list to keep current, and a public history with no PR per task.
+list to keep current, and a public history with no PR per phase.
 
 ## Spec formats
 
-The spec-to-issues skill reads one format, list form. A spec is one file
+The spec-to-prs skill reads one format, list form. A spec is one file
 at `specs/todo/<category>/<name>.md`, and moves to
-`specs/done/<category>/<name>.md` once every task has landed. A spec
-under `specs/done/` makes no issues and no graph.
+`specs/done/<category>/<name>.md` in its last phase's PR. A spec under
+`specs/done/` makes no graph and no phase PR.
 
 A spec PR may also add the companion files its spec names by path, such
 as its assignment or a breaking-change report, and the review checks
@@ -318,33 +335,31 @@ them in the same PR. Repository-wide review rules and CI land through
 the repo-setup skill before the first epic, never in a spec PR.
 
 Each spec gets a graph section with a Mermaid diagram, the one-way door
-list when it has one, and a slim JSON of each issue's `id`, `title`, `depends_on`, `door`
-and `group`, folded under `Issue graph JSON`. The sections pack into as
-few `<!-- spec-to-issues graph -->` comments as fit under 60,000
-characters each. After the merge, the spec-to-issues skill finds a
-spec's JSON by its `path`, parses the spec at the blob it records,
-checks it against that JSON and writes each issue body, acceptance
-included, from the spec. A loop that pushes to an open spec PR edits
+list when it has one, and a slim JSON of its phases and each open
+task's `id`, `title`, `phase`, `depends_on`, `door` and `group`, folded
+under `Task graph JSON`. The sections pack into as few
+`<!-- spec-to-issues graph -->` comments as fit under 60,000 characters
+each. The marker keeps the skill's old name. After the merge, the
+spec-to-prs skill checks the merged spec against that JSON before it
+opens the first phase PR. A loop that pushes to an open spec PR edits
 the same comments.
 
 ### List form
 
-The file's `## Tasks` section is a list of nested checkbox items, each starting
-with a backtick slug. The slug is the task ID, which never changes, so a re-sync
-can match issues to tasks. Each leaf item becomes one issue titled
-`[name] Title`, with the spec's name, and its plain bullets are its acceptance.
-A ticked leaf, or a leaf under a ticked group, makes no issue, since its work
-already landed. The spec's task issues are the sub-issues of one parent issue,
-`Spec name`, so no label names the spec. The file may also have front matter and
-`## Requirements` and `## Design` sections. A leaf title may cite requirements,
-such as `(R2)`, and the review checks that every requirement has a task.
+The file's `## Tasks` section is a list of nested checkbox items, each
+starting with a backtick slug. The slug is the task ID, which never
+changes. Each leaf is one task, and its plain bullets are its
+acceptance. A ticked leaf, or a leaf under a ticked group, has landed.
+The file may also have front matter and `## Requirements` and
+`## Design` sections. A leaf title may cite requirements, such as
+`(R2)`, and the review checks that every requirement has a task.
 
 ```markdown
 ## Tasks
 
-- [ ] `union-design` Define how the SDK represents an unknown variant
+- [ ] `union-design` Define how the SDK represents an unknown variant (**PHASE**)
   - The design gives the generated type and an example decoded value.
-- [ ] `union-build` Implement the design and fixtures (**PARALLEL**)
+- [ ] `union-build` Implement the design and fixtures (**PARALLEL**) (**PHASE**)
   - [ ] `union-generator` Generate the union type
     - The generated decoder keeps an unknown variant's name and value.
   - [ ] `union-fixtures` Add compatibility fixtures
@@ -353,9 +368,11 @@ such as `(R2)`, and the review checks that every requirement has a task.
 
 Nesting is the only order. Items in a list run one after another, and
 the children of a group that ends in `(**PARALLEL**)` run at once. A
-`(**MANUAL**)` leaf becomes an issue with the `hold` label, which a
-person does and closes. See the
-[list form example](skill/spec-to-issues/examples/list.md).
+top-level item that ends in `(**PHASE**)` is a phase, which one PR
+lands; every top-level item is a phase, or none is and the spec is one
+phase, `all`. A `(**MANUAL**)` leaf is a task a person does: its phase PR
+gets `hold` until the person ticks it. See the
+[list form example](skill/spec-to-prs/examples/list.md).
 
 ### Child specs
 
@@ -365,55 +382,50 @@ and a later leaf may wait for every task of a spec with a
 line.
 
 ```markdown
-- [ ] `segment-design` Write the segment design spec
+- [ ] `segment-design` Write the segment design spec (**PHASE**)
   - Writes spec: `specs/todo/rewrite/segment.md`
   - The spec has `## Requirements`, `## Design` and `## Tasks`.
-- [ ] `segment-check` Check the landed segment
+- [ ] `segment-check` Check the landed segment (**PHASE**)
   - Depends on spec: `segment`
   - `docs/validation/segment.md` records each check and its result.
 ```
 
-The writing task's issue gets a `writes-spec` marker, and stays open
-after its PR merges until a work-loop session makes the child spec's
-issues. The waiting task's issue gets a `needs-spec` marker and is
-blocked by the child spec's last tasks. A spec with a `Writes spec:` leaf
-always lands in split PRs. The spec-to-issues skill's
-[Child specs](skill/spec-to-issues/SKILL.md#child-specs) section has the
-full rules.
+The child lands with the phase that writes it, and then gets its own
+phase PRs. A waiting task is built only once the named spec is under
+`specs/done/`, so it sits in a later phase than its child's writer. The
+spec-to-prs skill's [Child specs](skill/spec-to-prs/SKILL.md#child-specs)
+section has the full rules.
 
 ### One-way doors
 
 A `- Door: one-way: <why>` bullet under a leaf marks a task that adds,
 changes or removes a public surface, such as a CLI flag, an export or a
-config key. Its issue's `Door:` line names it, and the graph section
-lists it. A task that opens none says nothing about doors. The [One-way doors](skill/rules.md#one-way-doors) section of
-`skill/rules.md` has the rules.
+config key. The graph section lists it. A task that opens none says
+nothing about doors. The [One-way doors](skill/rules.md#one-way-doors)
+section of `skill/rules.md` has the rules.
 
 ## Labels and markers
 
-Two labels say what a session may do with an issue, and HTML comment
-markers tie issues, PRs and reviews together.
+One label says what a session may do with a PR, and HTML comment markers
+tie PRs, comments and reviews together.
 
 | Label | Meaning |
 |---|---|
-| `task` | A task issue the work loop may take. |
-| `hold` | Don't work this. Sessions claim nothing and push nothing for it until a person removes it, and its stop comment says why. |
+| `hold` | Don't work this. Sessions push nothing to the PR until a person removes it, and its stop comment says why. |
 
-A claim is stale when its PR had no push or plan tick for
+A claim is stale when its PR had no push or body edit for
 `STALE_HOURS`, and another session may then take it over. Each session
 works that out from the PR's times, so no label marks it.
 
 The marker table, with the rule to copy each marker exactly, is in
-[skill/rules.md](skill/rules.md#markers). A comment on a task issue
-without `<!-- minimal-agent -->` is a person steering the task. The
-work-loop skill follows it and replies.
+[skill/rules.md](skill/rules.md#markers).
 
 ## Bot tag
 
 Sessions post on GitHub as whatever login `gh` is signed in as, often a
-person's own. So every comment, issue body, PR body, review body and stop
-comment a skill writes starts with the `BOT_TAG` setting's value as its
-own plain first line, `(from bot)` by default:
+person's own. So every comment, PR body, review body and stop comment a
+skill writes starts with the `BOT_TAG` setting's value as its own plain
+first line, `(from bot)` by default:
 
 ```markdown
 (from bot)
@@ -442,11 +454,7 @@ attribution.
 
 Everyone with write access is trusted, so the ruleset checks which
 statuses passed, not who posted them. Statuses belong to one commit: a
-new push needs new local rounds and a new post. The `Minimal` workflow
-(`.github/workflows/minimal.yml`) posts no status: it closes each task
-issue a merged PR names. Other repositories call it through
-`workflow_call` at a release tag, with the short caller that
-[repo-setup](skill/repo-setup/SKILL.md) installs.
+new push needs new local rounds and a new post.
 
 The branch doesn't need to be up to date with `main`, so a PR that
 is only behind still merges. Auto-merge lands each PR once its statuses
@@ -498,10 +506,8 @@ section of the repository's `AGENTS.md`:
 ## Avoozl settings
 
 - `STALE_HOURS`: 6
-- `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
 - `SMALL_PR_LINES`: 200
-- `SPEC_PR`: auto
 - `BOT_TAG`: (from bot)
 ```
 
@@ -509,3 +515,24 @@ section of the repository's `AGENTS.md`:
 defaults, what each means and which skill reads it.
 
 The repo-setup skill adds the section when it is missing.
+
+## Move from task issues
+
+A repository that used task issues moves once, by hand. No skill does
+it, and nothing changes in any other repository.
+
+```sh
+gh issue list --repo OWNER/NAME --label task --state open --json number,title
+```
+
+1. Let each open task PR land, or close it with a comment.
+2. Tick each landed task in its spec, in one spec PR, so each spec's
+   ticks match what merged.
+3. Close each open task issue and each spec parent issue as not
+   planned, with a comment that names the spec.
+4. Disable the `Minimal` workflow with
+   `gh workflow disable Minimal --repo OWNER/NAME`, then delete
+   `.github/workflows/minimal.yml`, the `task` label, and the
+   `CHUNK_MAX` and `SPEC_PR` settings, in one setup PR.
+5. Start the work loop. Its first turn opens a phase PR for each spec
+   under `specs/todo/`.

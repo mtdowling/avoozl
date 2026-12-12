@@ -10,7 +10,7 @@ next step. Open with a sentence-case heading, at most two introductory
 sentences and a small example.
 
 ```sh
-gh issue list --repo mtdowling/avoozl --label task
+gh pr list --repo mtdowling/avoozl --draft
 ```
 
 - Describe the current behavior in active voice. Name the command, file,

@@ -184,26 +184,26 @@ caller. The next work-loop turn opens a phase PR for each spec under
 
 ## Tasks
 
-- [ ] `pr-graph` Teach `graph` phases and the checklist (R2)
+- [x] `pr-graph` Teach `graph` phases and the checklist (R2)
   - Door: one-way: specs gain the `(**PHASE**)` tag and the graph JSON
     changes shape.
   - `graph` prints `phases` and `tasks`, and `--checklist` prints a
     phase's boxes.
   - `test/graph` fixtures cover phases and each new refusal.
-- [ ] `pr-scripts` Rewrite `claim`, `state` and `ready` for phase PRs (R1, R3, R4)
+- [x] `pr-scripts` Rewrite `claim`, `state` and `ready` for phase PRs (R1, R3, R4)
   - Door: one-way: the `phase/` branch and the `spec-phase` marker are
     new, and the `task/` claim goes.
   - `state` reads no issue, and `ready` passes the fixtures in
     `test/ready/`.
   - `claim` opens a draft phase PR whose body is the checklist.
-- [ ] `pr-skills` Rewrite the skills, rules and README for phase PRs (R1, R3, R4, R5, R6, R7, R8, R9)
+- [x] `pr-skills` Rewrite the skills, rules and README for phase PRs (R1, R3, R4, R5, R6, R7, R8, R9)
   - Door: one-way: the `issue-writer` skill, the `task` label, the
     `CHUNK_MAX` and `SPEC_PR` settings and the issue markers go, and
     spec-to-issues becomes spec-to-prs.
   - No skill names a task issue, `Closes #`, a sub-issue or a
     blocked-by link.
   - The README has the migration note and the gate-only section.
-- [ ] `pr-workflow` Delete the `Minimal` workflow and its checks (R9)
+- [x] `pr-workflow` Delete the `Minimal` workflow and its checks (R9)
   - Door: one-way: other repositories call the workflow at a tag.
   - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml`
     are gone, and `test.yml` checks neither.

@@ -1,7 +1,7 @@
 ---
 name: repo-setup
-description: Set a GitHub repository up for minimal Avoozl - labels, the
-  Minimal workflow, the merge queue review gate, the AGENTS.md settings
+description: Set a GitHub repository up for minimal Avoozl - the hold
+  label, CI rules, the merge queue review gate, the AGENTS.md settings
   section and the default branch's ruleset. Prints a plan first, stops for
   a person's yes before each one-way write, and plans nothing on a second
   run.
@@ -25,21 +25,13 @@ values of these names in every command:
 - `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts)
   folder.
 - `DEFAULT`: its default branch, from the command above.
-- `LABEL`: the work loop's label, such as `task`.
 - `CHECKS`: the CI check contexts the caller names for the ruleset, such
   as `test (ubuntu-latest)`.
 - `APPROVED`: yes only when the caller says the owner approved setup for
   `REPO`. Otherwise no.
-- `TAG`: Avoozl's latest release tag, from
-  `gh release view --repo mtdowling/avoozl --json tagName --jq .tagName`.
 
-The folder holds the two workflow files the skill writes:
-[minimal.yml](minimal.yml), a short caller of this repository's
-`.github/workflows/minimal.yml` pinned with `@TAG`, and
-[lens-gate.yml](lens-gate.yml), which the skill copies as it is. Fill in
-the caller by replacing `TAG` in its `uses:` line with the value of
-`TAG`, such as `@v1.2.0`. A repository still on an old full copy of the
-workflow keeps working until the setup PR swaps it for the caller.
+The folder holds the one workflow file the skill writes,
+[lens-gate.yml](lens-gate.yml), which the skill copies as it is.
 
 Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
 workflow and repository setting write is a one-way door.
@@ -69,31 +61,12 @@ say so, since every Avoozl PR lands as one squash commit.
 
 1. **Labels.** Read them with
    `gh label list --repo REPO --limit 500 --json name`. Plan a
-   write for each of `LABEL` and `hold` that is missing.
+   write when `hold` is missing.
 
 2. **Setup PR.** Compare each file at `DEFAULT` with its source by blob
-   SHA. For `minimal.yml` the source is the filled-in caller, saved
-   outside Git, such as `/tmp/repo-setup-SLUG-minimal.yml`, where `SLUG`
-   is `REPO` with its `/` turned into `-`:
-
-```sh
-gh api "repos/REPO/contents/.github/workflows/minimal.yml?ref=DEFAULT" --jq .sha
-git hash-object /tmp/repo-setup-SLUG-minimal.yml
-```
-
-   Plan a one-way write when `.github/workflows/minimal.yml` is missing
-   or differs: an old full copy of the workflow, or a caller that pins
-   an older tag. Show the file's change in the plan line. Plan none when
-   it pins a newer tag, and none on `mtdowling/avoozl`, whose file is
-   the called workflow. Before you plan the write, check that `TAG` has
-   the called workflow:
-
-```sh
-gh api "repos/mtdowling/avoozl/contents/.github/workflows/minimal.yml?ref=TAG" -H 'Accept: application/vnd.github.raw' | grep -q '^  workflow_call:'
-```
-
-   When it doesn't, print a plan line that says `TAG` can't be called
-   yet, and leave the file as it is.
+   SHA, such as with
+   `gh api "repos/REPO/contents/PATH?ref=DEFAULT" --jq .sha` and
+   `git hash-object FILE`.
 
    On a queue repository, plan a one-way write when
    `.github/workflows/lens-gate.yml` is missing or differs from
@@ -117,7 +90,7 @@ gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.g
    land before the first epic. A spec PR never carries them.
 
    Read each CI workflow at `DEFAULT`, every file in
-   `.github/workflows/` but `minimal.yml` and `lens-gate.yml`, and each
+   `.github/workflows/` but `lens-gate.yml`, and each
    CI workflow the caller names for the setup PR:
 
 ```sh
@@ -215,11 +188,10 @@ Apply the plan in the same order. Before each one-way write, stop and ask
 a person for a yes that names the write, unless `APPROVED` is yes. Skip
 every write the plan didn't list.
 
-1. **Labels.** Create each missing one:
-   `gh label create NAME --repo REPO --color 0E8A16`.
+1. **Labels.** Create `hold` when it is missing:
+   `gh label create hold --repo REPO --color 0E8A16`.
 2. **Setup PR.** Make one branch from `DEFAULT`, such as
-   `repo-setup/minimal`, that writes the filled-in caller to
-   `.github/workflows/minimal.yml`, on a queue repository copies
+   `repo-setup/minimal`, that on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
    named, makes each CI workflow change the plan listed, and adds the
@@ -297,10 +269,8 @@ Work-loop sessions merge the base into a branch and never rebase or force
 push it.
 
 - `STALE_HOURS`: 6
-- `CHUNK_MAX`: 8
 - `LENS_CHECKS`: run
 - `SMALL_PR_LINES`: 200
-- `SPEC_PR`: auto
 - `BOT_TAG`: (from bot)
 
 A key or a section that is missing takes the default shown here. A value

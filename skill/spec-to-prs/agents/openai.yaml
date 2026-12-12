@@ -1,4 +1,4 @@
 interface:
-  display_name: "Spec to issues"
-  short_description: "Turn a reviewed spec into linked task issues"
-  default_prompt: "Use $spec-to-issues to post the issue graph for this spec PR."
+  display_name: "Spec to PRs"
+  short_description: "Lint a spec, post its task graph and open its phase PR"
+  default_prompt: "Use $spec-to-prs to post the task graph for this spec PR."

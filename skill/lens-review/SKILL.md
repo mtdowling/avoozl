@@ -1,10 +1,11 @@
 ---
 name: lens-review
 description: Review one local commit before its push, one pushed PR, or
-  one local spec file, in a fresh context. Checks a spec and its issue
-  graph, tries to break code, and checks public-surface changes. A local
-  round posts nothing; a pushed PR's review posts the review commit
-  status, and on a fail one COMMENT review linked from it.
+  one local spec file, in a fresh context, or a whole spec's merged
+  work once its last phase lands. Checks a spec and its task graph, tries
+  to break code, and checks public-surface changes. A local round posts
+  nothing; a pushed PR's review posts the review commit status, and on a
+  fail one COMMENT review linked from it.
 ---
 
 # Review a PR
@@ -49,13 +50,7 @@ no such line, take `unlimited`. The count never changes the standard:
 apply the same brief and the same evidence bar at any count. Only the
 review's round, counted in [step 3](#steps), limits what fails. At `0`, this
 is the final automatic review, and a fail ends the loop's repairs and
-sends the task to a person.
-
-A stacked PR, whose body says `Stacked on #N`, has the lower PR's
-branch as its `BASE`. Its diff
-against `BASE` holds only its own change, so review that diff and leave
-the lower PR's change to the lower PR's review. After the lower PR
-merges, `BASE` is the default branch again.
+sends the phase to a person.
 
 A pushed PR review posts a `review` commit status on the head it
 reviewed. A pass posts nothing else. A fail also posts one COMMENT
@@ -103,8 +98,8 @@ step 1, then decides how to run the lenses:
   small diff gains nothing from a split.
 
 A split lens gets only this skill, the brief's opening and its own
-section (the addendum lens gets the addendum), the diff, the task
-issues, the spec, the worktree path, the review's round, counted as
+section (the addendum lens gets the addendum), the diff, the PR's
+steering comments, the spec, the worktree path, the review's round, counted as
 step 3 says, and the caller's `remaining automatic repair rounds`. Each
 lens, split or not, runs steps 2 and 3 for its lens alone, posts nothing,
 and returns its acceptance or rule lines, its doors lines, its findings
@@ -187,19 +182,22 @@ git show origin/BASE:AGENTS.md | grep -E '^- `LENS_CHECKS`:'
      when it needs evidence for a finding.
 2. Each lens runs this step and step 3 for its own section, as
    [Lenses](#lenses) says.
-   Read what the PR must meet, by the PR's kind. A task issue is one the
-   body names with a `<!-- task-issue: N -->` marker, one per member of
-   a set or one-PR spec. A steering comment is a comment on the issue
-   without the
+   Read what the PR must meet, by the PR's kind. A phase PR is one whose
+   head starts with `phase/` and whose body has a
+   `<!-- spec-phase:PATH phase:PHASE -->` marker. Its tasks are the
+   leaves under phase `PHASE` of the spec at `PATH`, every leaf for
+   `all`. Read each task's acceptance bullets and `Door:` bullet from
+   the spec at `origin/BASE`, never at `HEAD`, so a PR can't change what
+   it must meet. A steering comment is a comment on the PR without the
    `<!-- minimal-agent -->` marker.
 
    | PR kind | Acceptance | One-way doors |
    |---|---|---|
-   | Task PR | each task issue's acceptance list and steering comments, for every member | each task issue's `Door:` line, when it has one |
+   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the spec's last phase | each task's `Door:` bullet, when it has one |
+   | Phase PR with a `Writes spec:` task | the above, plus the brief's Spec PR rules for the child spec | the above |
    | Spec PR | the Spec PR rules in the brief, its companions included | the PR adds no file outside the spec and the companions it names |
-   | Writing task | the brief's Spec PR rules, plus the acceptance list of each task issue with a `<!-- writes-spec: PATH -->` marker | that issue's `Door:` line, when it has one |
    | No-issue fix, on a head branch that starts with `fix/` | its plan checklist, one line per plan step | none allowed |
-   | PR with no task issue, such as a fix a person asked for | its body | its `## One-way doors` section, when it has one |
+   | Any other PR, such as a fix a person asked for | its body | its `## One-way doors` section, when it has one |
 
    Every kind also takes the caller's `remaining automatic repair
    rounds: N`, as the [opening section](#review-a-pr) says.
@@ -318,7 +316,7 @@ Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
    this line next:
 
 ```markdown
-Final automatic review: a fail sends this task to a person.
+Final automatic review: a fail sends this PR to a person.
 ```
 
    List each real finding under **Findings**, one line each with a short
@@ -454,6 +452,35 @@ The status belongs to `PASS` alone, so a later push leaves the new head
 with no `review` status, and the merge waits for its own rounds and its
 own post. Delete `/tmp/pass-PR.md`.
 
+## Spec-end review
+
+The work loop runs this mode once a spec's last phase PR merges, as its
+[Spec-end review](../work-loop/SKILL.md#spec-end-review) section says.
+It reads the spec's whole merged work as one change, to find what no
+phase's review could see alone: a design that drifted between phases, a
+requirement only half met across them, dead code one phase left for a
+later one that never came, or tests that cover each phase but not their
+joins. It posts nothing, sets no status and never blocks a merge.
+
+Inputs: `REPO`, the spec's `PATH` under `specs/todo/` and its phase
+PRs' merge commits, oldest first.
+
+1. Check out a private worktree at the newest merge commit:
+   `git worktree add --detach /tmp/review-SPEC LAST`.
+2. Read the spec at `LAST`, under `specs/done/`, and the design
+   sections and companions it names.
+3. Read each merge commit's change, `git show --stat --patch MERGE`, in
+   order, and the code it touches at `LAST`. Review the whole by the
+   brief's [Code PR](brief.md#code-pr) and
+   [One-way doors](brief.md#one-way-doors) sections, with every task's
+   acceptance as the acceptance lines and the spec's requirements as
+   the rules.
+4. Print one body: a line per requirement, `R1. pass` or
+   `R2. fail: <the case>`, then **Findings**, one line each with a short
+   title, its `file:line` and evidence, then **Minor**. Leave out the
+   `review head:` marker, since this is no PR review.
+5. Remove the worktree and return the body to the caller.
+
 ## Run on a local spec file
 
 To check a spec before it has a PR, or to score probes, review a path,
@@ -473,5 +500,5 @@ git rev-parse origin/main
 
 [brief.md](brief.md) is a plain prompt file. Each lens reads the brief's
 opening and its own section, or the addendum from step 2, then the PR's
-diff, its task issues and the spec, and nothing else. Only
+diff, its steering comments and the spec, and nothing else. Only
 `.github/review.md` is an addendum.

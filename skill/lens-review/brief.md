@@ -1,7 +1,6 @@
 # Review brief
 
-Review the diff `git diff origin/BASE...HEAD`. For a stacked PR, `BASE`
-is its base branch, the lower PR's branch, not `main`. Apply each section
+Review the diff `git diff origin/BASE...HEAD`. Apply each section
 below that the skill's
 [What the review checks](SKILL.md#what-the-review-checks) list names for
 this PR. Each section is one [lens](SKILL.md#lenses). One review and one
@@ -18,7 +17,7 @@ reviewed head.
 ## Spec PR
 
 Read the spec at the head, the
-[spec-to-issues](../spec-to-issues/SKILL.md) skill and the PR's graph
+[spec-to-prs](../spec-to-prs/SKILL.md) skill and the PR's graph
 comments, those whose body contains `<!-- spec-to-issues graph -->`.
 A comment may hold several specs' sections: a spec's section is the one
 whose JSON `path` names it. A spec is a `.md` file under `specs/`.
@@ -38,15 +37,16 @@ Fail on each of these:
 - A task with no acceptance: no plain bullet of its own that states a
   result.
 - Two tasks that can run at once (no dependency path between them) but
-  edit the same file, so their PRs would conflict. Name the file.
-- A task too large for one reviewable PR, or an acceptance line no test,
+  edit the same file, so their helpers' commits would conflict. Name the
+  file.
+- A phase too large for one reviewable PR, or an acceptance line no test,
   command or reading of the tree can check.
 - A spec that `sh SCRIPTS/graph PATH` refuses, as the skill's
-  [Check the graph](../spec-to-issues/SKILL.md#check-the-graph) step
+  [Check the graph](../spec-to-prs/SKILL.md#check-the-graph) step
   says. Give each line it prints, with its file and line.
-- On a task PR whose task issue has a `<!-- writes-spec: PATH -->`
-  marker: an acceptance line of that issue the spec at `PATH` doesn't
-  meet. Check each line, as the Code PR section does for a code task.
+- On a phase PR with a `Writes spec: PATH` task: an acceptance line of
+  that task the spec at `PATH` doesn't meet. Check each line, as the
+  Code PR section does for a code task.
 - One-way doors in the spec: a task that adds, changes or removes a public
   surface without a `- Door: one-way` bullet, and a graph section whose
   one-way list or `door` fields differ from the spec. For each one-way door,
@@ -86,27 +86,20 @@ review's own verdict covers them.
   and its JSON, blobs included, so a push makes a new head and the
   section must be edited after it. Give its output as the evidence.
 - The section's JSON is not folded in
-  `<details><summary>Issue graph JSON</summary>`, or the spec's JSON
+  `<details><summary>Task graph JSON</summary>`, or the spec's JSON
   appears in more than one graph comment.
 - The one-way door list doesn't name each one-way leaf with its `Door:`
   reason.
-- On a revision: a task that is closed on GitHub and whose text changed
-  must appear in the section's `Changes` list, since its issue stays
-  closed. Check with the closed sub-issues of the spec's parent issue,
-  found as the spec-to-issues skill's
-  [Parent issue](../spec-to-issues/SKILL.md#parent-issue) section says:
-
-```sh
-gh api --paginate "repos/REPO/issues/PARENT/sub_issues?per_page=100" \
-  --jq '.[] | select(.state == "closed") | [.number, .title] | @tsv'
-```
+- On a revision: a landed task, ticked at `origin/BASE`, whose box or
+  acceptance the PR changes. A landed task never changes: new work gets
+  a new task with a new slug.
 
 ## Code PR
 
 Try to break the PR at `HEAD`. Assume it has a bug and look for it. Pass
 when you can't find a real one.
 
-- For each acceptance line of every task issue the body names, look for
+- For each acceptance line of every task the PR must meet, look for
   a concrete case where the head doesn't meet it: an input, a state or a
   sequence of calls.
 - Look for behavior that breaks: a caller the change missed, an error
@@ -156,15 +149,15 @@ diff, on every PR:
    that the diff adds, removes or widens, with `file:line`. A widening is
    a new parameter, option, field or accepted value on an existing
    surface.
-2. Read the `Door:` line of each task issue the body names with a
-   `task-issue` marker, when it has one. A surface that any one of them names passes. A
-   PR with no task issue, such as a fix a person asked for or a no-issue
+2. Read the `Door:` bullet of each task the PR must meet, in the spec at
+   `origin/BASE`, when it has one. A surface that any one of them names
+   passes. Any other PR, such as a fix a person asked for or a no-issue
    fix, names them in a `## One-way doors` section of its body, and
    has no such section when it opens none.
 3. Fail on each failure that
    [rules.md](../rules.md#one-way-door-failures) lists.
-4. Pass when every surface change is one an issue names. A deletion that
-   shrinks the surface passes when an issue names it. When the diff
+4. Pass when every surface change is one a task or the body names. A
+   deletion that shrinks the surface passes when one names it. When the diff
    changes no public surface, the review says nothing about doors. A
    spec PR
    changes no public surface itself: check only that the PR adds no file
