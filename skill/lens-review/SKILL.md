@@ -517,31 +517,28 @@ Inputs: `REPO`, `BASE`, `SPEC`, the spec's path under `specs/todo/`,
 and `P`, the number of its
 [parent issue](../spec-to-issues/SKILL.md#parent-issue).
 
-1. List the merge commits of the PRs that closed the spec's task
-   issues, one per line. A set's PR closes several issues and is listed
-   once:
+1. List the spec's task issues, the sub-issues of `P`, whose
+   acceptance the brief reads. Then list the merge commit of each
+   merged PR whose body names one of them with a `task-issue` marker,
+   one per line. Every task's PR has that marker, a writing task's too,
+   which has no `Closes #N` line. A set's PR names several issues and
+   is listed once:
 
 ```sh
-gh api graphql -F owner=OWNER -F name=NAME -F number=P -f query='
-query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { issue(number: $number) {
-    subIssues(first: 100) { nodes {
-      closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
-        nodes { mergeCommit { oid } } } } } } }
-}' --jq '[.. | .oid? // empty] | unique | .[]' > /tmp/spec-shas-P
-```
-
-   The task issues, whose acceptance the brief reads, are the
-   sub-issues of `P`:
-
-```sh
-gh api --paginate "repos/REPO/issues/P/sub_issues?per_page=100" --jq '.[].number'
+gh api --paginate "repos/REPO/issues/P/sub_issues?per_page=100" \
+  --jq '.[].number' > /tmp/spec-issues-P
+for n in $(cat /tmp/spec-issues-P); do
+  gh pr list --repo REPO --state merged --limit 100 \
+    --search "\"task-issue: $n\" in:body" --json mergeCommit \
+    --jq '.[].mergeCommit.oid'
+done | sort -u > /tmp/spec-shas-P
 ```
 
    With one commit, the spec landed in one PR and that PR's review read
    all of it. With none, such as a spec of `(**MANUAL**)` tasks alone,
-   no PR landed it. Either way, delete `/tmp/spec-shas-P`, return
-   `skipped: one PR` or `skipped: no PR`, and stop.
+   no PR landed it. Either way, delete `/tmp/spec-issues-P` and
+   `/tmp/spec-shas-P`, return `skipped: one PR` or `skipped: no PR`,
+   and stop.
 2. Check out a private worktree at `origin/BASE`, then read the spec as
    the last of those commits left it, each commit with `git show`, and
    the combined diff of the files they touched, from before the oldest
@@ -563,7 +560,9 @@ git diff "$first^1" "$last" -- $files
    Shortcut: the combined diff also holds other PRs' changes to those
    files between the two commits. Check a line with `git blame` before
    you call it the spec's. Diff each commit alone if that misleads
-   often.
+   often. Shortcut: `$files` splits on spaces, so a path with a space
+   drops out of the diff; diff that path alone, quoted, when the file
+   list has one.
 3. Review as the brief's [Finished spec](brief.md#finished-spec) section
    says, with each finding's `file:line` at `origin/BASE`, but a line
    of the spec at `SPEC` in the newest commit, `LAST`, since the done
@@ -574,7 +573,8 @@ git diff "$first^1" "$last" -- $files
    title, its `file:line` and its evidence, then **Minor**. With no
    finding, write `No findings.` under the first line.
 5. Remove the worktree with `git worktree remove /tmp/review-spec-P`,
-   delete `/tmp/spec-shas-P`, and return the body's path to the caller.
+   delete `/tmp/spec-issues-P` and `/tmp/spec-shas-P`, and return the
+   body's path to the caller.
 
 ## Run on a local spec file
 

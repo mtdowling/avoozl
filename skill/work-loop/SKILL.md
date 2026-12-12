@@ -670,12 +670,14 @@ query($owner: String!, $name: String!, $number: Int!) {
   loop waits for it only before it stops, as [Each turn](#each-turn)
   says. One that has returned nothing 60 minutes after its start is
   dead: post a one-line note on `P` that it died, and handle no more
-  of it. When it
+  of it. Shortcut: only the session knows its review runs, so a
+  restart loses it and `P` gets no comment; record it in GitHub state
+  if that happens often. When it
   returns, at your next turn's step 4 at the latest, hand each finding
   to the [issue-writer](../issue-writer/SKILL.md) skill, whose step 1
   makes it a no-issue fix, an issue or a spec. Then add one line per
-  finding to the review's body that names the PR or issue it became,
-  or says `needs a spec` with issue-writer's reply. Post the body on
+  finding to the review's body that names the PR, issue or spec edit
+  comment it became, or says `needs a spec` with issue-writer's reply. Post the body on
   `P`, a `No findings.` body too, so the parent shows the review ran.
   Post nothing for a `skipped:` answer. Delete the body after the post:
 
