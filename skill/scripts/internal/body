@@ -18,14 +18,22 @@ if [ "${1:-}" = --spec ]; then
   [ -f "$file" ] || { echo "body: no file $file" >&2; exit 2; }
   tmp=$(mktemp)
   trap 'rm -f "$tmp" "$tmp.old"' EXIT
+  # Marker lines count only outside a fence. A fence closes on a bare run
+  # of its opening character at least as long, as CommonMark says.
+  fences='function fence(l,   f, c, r) {
+    if (l !~ /^ *(```|~~~)/) return
+    f = l; sub(/^ */, "", f); c = substr(f, 1, 1)
+    match(f, c == "`" ? "^`+" : "^~+"); r = RLENGTH
+    if (fc == "") { fc = c; fl = r }
+    else if (c == fc && r >= fl && substr(f, r + 1) ~ /^ *$/) fc = ""
+  }
+  { fence($0) }'
   # FILE without its old section. An opening marker with no closing one
-  # is no section, so its lines stay.
-  # Marker lines count only outside a fence, and a second opening marker
-  # leaves the first as text.
-  tr -d '\r' < "$file" | awk '
-    !s && /^ *(```|~~~)/ { q = !q }
-    !q && /^<!-- task-graph -->$/ { printf "%s", buf; s = 1; buf = $0 "\n"; next }
-    !q && s && /^<!-- \/task-graph -->$/ { s = 0; buf = ""; next }
+  # is no section, so its lines stay, and so does one a second opening
+  # marker follows.
+  tr -d '\r' < "$file" | awk "$fences"'
+    fc == "" && $0 == "<!-- task-graph -->" { printf "%s", buf; s = 1; buf = $0 "\n"; next }
+    fc == "" && s && $0 == "<!-- /task-graph -->" { s = 0; buf = ""; next }
     s { buf = buf $0 "\n"; next }
     { print }
     END { printf "%s", buf }' > "$tmp.old"
@@ -34,9 +42,10 @@ if [ "${1:-}" = --spec ]; then
     for p in "$@"; do
       printf '\nTask graph for `%s`, drawn from the spec, which is the source:\n\n' "$p"
       # The spec's block, its marker lines outside any fence.
-      awk '!f && /^ *(```|~~~)/ { q = !q }
-        f && /^<!-- \/task-graph -->$/ { exit } f
-        !f && !q && /^<!-- task-graph -->$/ { f = 1 }' "$p"
+      tr -d '\r' < "$p" | awk "$fences"'
+        f && fc == "" && $0 == "<!-- /task-graph -->" { exit }
+        f { print; next }
+        fc == "" && $0 == "<!-- task-graph -->" { f = 1 }'
     done
     echo '<!-- /task-graph -->'
   } > "$tmp"

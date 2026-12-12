@@ -220,11 +220,13 @@ jobs:
           sh "${g%graph}body" --spec "$want" specs/todo/phases.md \
             specs/todo/examples/cache.md | tr -d '\r' | diff pr-body.out -
           # A body whose opening marker has no closing one keeps its lines.
-          # Lines that are no section stay: an opening marker with no
-          # closing one, one before a real section, and a fenced quote.
-          printf 'A\n<!-- task-graph -->\nkeep 1\n<!-- task-graph -->\nold\n<!-- /task-graph -->\n````\n<!-- task-graph -->\nkeep 2\n<!-- /task-graph -->\n````\n<!-- task-graph -->\nkeep 3\n' > "$want"
-          [ "$(sh "${g%graph}body" --spec "$want" specs/todo/phases.md |
-            grep -c '^keep [123]$')" = 3 ]
+          # Lines that are no section stay, run after run: an opening
+          # marker with no closing one or before a real section, and
+          # quotes in nested and mixed fences.
+          sh "${g%graph}body" --spec pr-stray.md specs/todo/phases.md > "$want"
+          sh "${g%graph}body" --spec "$want" specs/todo/phases.md > "$want.2"
+          diff "$want" "$want.2"
+          [ "$(grep -c '^keep [1-5]$' "$want.2")" = 5 ]
           cd ../..
           # claim on a stand-in gh, in a scratch repository whose origin/main
           # holds test/claim/demo.md: each case and the line claim prints.
