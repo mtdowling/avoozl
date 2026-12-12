@@ -148,7 +148,8 @@ landing session starts one fresh reviewer with lens-review's spec-end
 mode. It reads every merged phase PR of the spec, found by their
 `phase/SPEC/` heads, as one diff, and prints findings. The session
 posts them as one comment on the last phase PR, with the marker
-`<!-- spec-review: PATH -->`, which keeps the wave to once. Each finding
+`<!-- spec-review: PATH -->`. A create-only `review/SPEC` branch keeps
+two sessions from running the wave at once. Each finding
 becomes a task of a small fix spec, opened as a spec PR, or a no-issue
 fix. The wave never sets a status and never blocks a merge.
 
@@ -181,6 +182,8 @@ caller. The next work-loop turn opens a phase PR for each spec under
 | `phase/SPEC/PHASE` branch | added |
 | `<!-- spec-phase:PATH phase:PHASE -->` | added |
 | `<!-- spec-review: PATH -->` | added |
+| `review/SPEC` branch | added, the spec-end review's create-only claim |
+| `<!-- spec-to-issues graph -->` | kept under its old name, since sessions find graph comments by it |
 | `<!-- spec:PATH task:ID -->`, `group`, `spec-pr:one`, `writes-spec`, `needs-spec`, `task-issue` markers | deleted |
 | `task/N`, `task/red-SHA7` branches | replaced by `phase/` and `red/SHA7` |
 | graph JSON | `issues` renamed `tasks`, `prs` dropped, `phase` and `phases` added |

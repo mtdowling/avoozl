@@ -42,9 +42,9 @@ while IFS= read -r path; do
     [.claims[] | select(.spec == $s and .phase == $p)] as $c
     | if $c == [] then "open \($path) \($p)"
       elif ($c[0].labels | index(["hold"])) then empty
-      elif $c[0].session == null and $c[0].pr != null
+      elif $c[0].session == null and $c[0].opened and $c[0].pr != null
       then "claim \($path) \($p) \($c[0].pr)"
-      elif $c[0].session == null then "open \($path) \($p)"
+      elif $c[0].session == null and $c[0].opened then "open \($path) \($p)"
       elif $c[0].stale then "takeover \($path) \($p) \($c[0].pr // "-")"
       else empty end' "$state" >> "$tmp.open"
 done < "$tmp"

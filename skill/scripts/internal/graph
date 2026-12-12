@@ -262,12 +262,11 @@ END {
     if ((m in node_at) && node_id[m] != id[i]) err(at[i], "slugs `" node_id[m] "` and `" id[i] "` share the Mermaid node name " m)
     else { node_at[m] = at[i]; node_id[m] = id[i] }
   }
-  # The spec name is part of its branch names, so no two specs share one.
-  twin = path
-  if (!sub(/^specs\/todo\//, "specs/done/", twin)) sub(/^specs\/done\//, "specs/todo/", twin)
+  # The spec name is part of its branch names, so no two specs share one,
+  # a finished one under specs/done/ included.
   e = split(spec_at[name], ps, " ")
   for (j = 1; j <= e; j++)
-    if (ps[j] != path && ps[j] != twin) {
+    if (ps[j] != path) {
       err(1, "a spec name another spec at " ps[j] " uses: " name); break
     }
   walk(0, " ")

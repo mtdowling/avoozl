@@ -311,7 +311,8 @@ read only the specs that exist at `origin/BASE`.
 
 ### Other create-only refs
 
-A `fix/<slug>` and a `red/SHA7` are create-only refs too. Make each with
+A `fix/<slug>`, a `red/SHA7` and a spec-end `review/SPEC` are
+create-only refs too. Make each with
 `sh SCRIPTS/lease REPO FROM REF MESSAGE`: it makes a lease commit with
 `MESSAGE` on `FROM`, a branch or a full SHA, and creates branch `REF` at
 it. It prints `created`, or `taken` when another session created `REF`
@@ -752,7 +753,10 @@ gh api --paginate "repos/REPO/issues/LAST/comments?per_page=100" \
   --jq '.[] | select(.body | contains("<!-- spec-review: PATH -->")) | .id'
 ```
 
-   When the second command prints an ID, the wave ran: stop.
+   When the second command prints an ID, the wave ran: stop. Otherwise
+   claim the wave with
+   `sh SCRIPTS/lease REPO BASE review/SPEC 'Claim review SPEC for SESSION'`;
+   `taken` means another session runs it: stop.
 2. Start the reviewer as [Review](#review) step 2 starts one, running
    the [lens-review](../lens-review/SKILL.md#spec-end-review) skill's
    spec-end mode with `REPO`, `PATH` and the merge commits.

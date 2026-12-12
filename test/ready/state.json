@@ -14,7 +14,8 @@
       "pr": 7,
       "labels": [],
       "idle_hours": 9.5,
-      "stale": true
+      "stale": true,
+      "opened": false
     },
     {
       "ref": "phase/c/all",
@@ -24,7 +25,8 @@
       "pr": 8,
       "labels": [],
       "idle_hours": 0.5,
-      "stale": false
+      "stale": false,
+      "opened": false
     },
     {
       "ref": "phase/d/all",
@@ -36,7 +38,8 @@
         "hold"
       ],
       "idle_hours": 30,
-      "stale": true
+      "stale": true,
+      "opened": false
     },
     {
       "ref": "phase/g/g0",
@@ -46,7 +49,8 @@
       "pr": null,
       "labels": [],
       "idle_hours": 40,
-      "stale": true
+      "stale": true,
+      "opened": false
     },
     {
       "ref": "phase/h/all",
@@ -56,7 +60,8 @@
       "pr": null,
       "labels": [],
       "idle_hours": 12,
-      "stale": true
+      "stale": true,
+      "opened": false
     },
     {
       "ref": "phase/i/all",
@@ -66,7 +71,8 @@
       "pr": 11,
       "labels": [],
       "idle_hours": 30,
-      "stale": true
+      "stale": true,
+      "opened": true
     },
     {
       "ref": "phase/j/all",
@@ -76,7 +82,19 @@
       "pr": null,
       "labels": [],
       "idle_hours": 1,
-      "stale": false
+      "stale": false,
+      "opened": true
+    },
+    {
+      "ref": "phase/k/all",
+      "spec": "k",
+      "phase": "all",
+      "session": null,
+      "opened": false,
+      "pr": 12,
+      "labels": [],
+      "idle_hours": 20,
+      "stale": true
     }
   ]
 }

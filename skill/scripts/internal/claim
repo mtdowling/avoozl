@@ -58,8 +58,8 @@ verb=claimed
 
 got=$(sh "$dir/lease" "$repo" "$base" "$branch" "$lease")
 if [ "$got" = created ]; then
-  url=$(open_pr)
-  echo "$verb $url"
+  # A session that claims the open phase may open its PR first.
+  if url=$(open_pr 2>/dev/null); then echo "$verb $url"; else echo taken; fi
   exit 0
 fi
 
@@ -83,7 +83,13 @@ if [ "$message" = "$opener" ] && [ "$session" != - ]; then
     echo taken
     exit 0
   fi
-  if [ -z "$pr" ]; then url=$(open_pr); echo "claimed $url"; exit 0; fi
+  if [ -z "$pr" ]; then
+    # The opener may open the PR first; then the claim is still ours.
+    if url=$(open_pr 2>/dev/null); then echo "claimed $url"; exit 0; fi
+    pr=$(gh pr list --repo "$repo" --state open --head "$branch" \
+      --json number,url --jq '.[0] | select(.) | "\(.number) \(.url)"')
+    [ -n "$pr" ] || { echo taken; exit 0; }
+  fi
   gh pr view "${pr%% *}" --repo "$repo" --json body --jq .body |
     sed -e "s/^- Session: none\$/- Session: $session/" \
       -e "s/^<!-- minimal-agent -->\$/<!-- claimed-by: $session -->\\
