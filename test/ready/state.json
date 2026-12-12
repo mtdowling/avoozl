@@ -1,0 +1,92 @@
+{
+  "stale_hours": 12,
+  "base": {
+    "oid": "0123456789abcdef0123456789abcdef01234567",
+    "contexts": []
+  },
+  "prs": [],
+  "claims": [
+    {
+      "ref": "phase/a/p1",
+      "spec": "a",
+      "phase": "p1",
+      "session": "loop-a",
+      "pr": 7,
+      "labels": [],
+      "idle_hours": 13,
+      "stale": true
+    },
+    {
+      "ref": "phase/c/all",
+      "spec": "c",
+      "phase": "all",
+      "session": "loop-b",
+      "pr": 8,
+      "labels": [],
+      "idle_hours": 0.5,
+      "stale": false
+    },
+    {
+      "ref": "phase/d/all",
+      "spec": "d",
+      "phase": "all",
+      "session": "loop-c",
+      "pr": 9,
+      "labels": [
+        "hold"
+      ],
+      "idle_hours": 30,
+      "stale": true
+    },
+    {
+      "ref": "phase/g/g0",
+      "spec": "g",
+      "phase": "g0",
+      "session": "loop-a",
+      "pr": null,
+      "labels": [],
+      "idle_hours": 40,
+      "stale": true
+    },
+    {
+      "ref": "phase/h/all",
+      "spec": "h",
+      "phase": "all",
+      "session": "loop-d",
+      "pr": null,
+      "labels": [],
+      "idle_hours": 12.5,
+      "stale": true
+    },
+    {
+      "ref": "phase/i/all",
+      "spec": "i",
+      "phase": "all",
+      "session": "loop-e",
+      "pr": 11,
+      "labels": [],
+      "idle_hours": 30,
+      "stale": true
+    },
+    {
+      "ref": "phase/j/all",
+      "spec": "j",
+      "phase": "all",
+      "session": "loop-f",
+      "pr": null,
+      "labels": [],
+      "idle_hours": 1,
+      "stale": false
+    },
+    {
+      "ref": "phase/k/all",
+      "spec": "k",
+      "phase": "all",
+      "session": "loop-g",
+      "pr": 12,
+      "labels": [],
+      "idle_hours": 20,
+      "stale": true
+    }
+  ]
+}

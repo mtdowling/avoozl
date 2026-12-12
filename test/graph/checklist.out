@@ -1,0 +1,4 @@
+- [x] `p1-json` Add the JSON protocol
+- [ ] `p1-xml` Add the XML protocol
+- [ ] `p1-check` Check both protocols
+  - [ ] `p1-check-run` Run the protocol tests

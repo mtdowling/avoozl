@@ -136,7 +136,7 @@ ready in between.
 - **Merge.** When the child spec has no one-way door, the session turns
   on auto-merge as for any task. When it has one, the session doesn't:
   it adds `needs-human` to the PR, and a person merges it. That is the
-  approval [doors.md](../../../skill/doors.md) asks for.
+  approval [rules.md](../../../skill/rules.md#one-way-doors) asks for.
 - **Tidy.** Before it closes an issue whose PR merged, a session runs the
   spec-to-issues create step for that issue's `writes-spec` path. It
   closes the issue once the create step's check passes. When the create

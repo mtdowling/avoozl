@@ -1,50 +1,57 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
-# ready STATE...: read the JSON that state printed, one file per issues
-# page, and print the ready issues in pick order, one line each:
-# "N UNBLOCKS", plus " takeover" when N's claim is stale. UNBLOCKS counts
-# the open issues that wait on N, directly or through other issues. The
-# order is UNBLOCKS, highest first, then the issue number.
+# ready STATE [REF]: read the JSON that state printed and the specs under
+# specs/todo/ at REF, or in the working tree without REF, and print the
+# work a session may take, in pick order, one line each:
+#   takeover PATH PHASE PR  the phase's claim is stale; PR is - with none
+#   open PATH PHASE         the spec's next phase has no claim yet
+#   done PATH               every task is ticked, but the spec is in todo
+# then, for the work sessions hold, one line per fresh claim:
+#   claimed PATH PHASE PR SESSION  PR is - with none, and SESSION is -
+#                           when state read no holder
+# A spec's next phase is its first with an open task, so a landed
+# phase's branch prints nothing. A claim whose PR has hold prints nothing. A spec graph refuses goes to stderr as
+# "refused PATH". Run it from the top of a checkout.
 set -eu
-usage() { echo 'usage: ready STATE...'; }
+usage() { echo 'usage: ready STATE [REF]'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
-[ $# -ge 1 ] || { usage >&2; exit 2; }
-for f in "$@"; do [ -f "$f" ] || { echo "ready: no file $f" >&2; exit 2; }; done
-jq -rn '
-def spec: [.body | capture("<!-- spec:(?<p>[^ ]+) task:")] | .[0].p;
-def hold: .labels | index(["hold"]);
-[inputs] as $pages
-| ([$pages[].issues[]] | unique_by(.number)) as $all
-| ([$pages[].claims[]] | unique_by(.issue)
-   | map({key: (.issue | tostring), value: .}) | from_entries) as $claim
-| ($all | map({key: (.number | tostring), value: .}) | from_entries) as $by
-# The open issues each issue waits on.
-| ($all | map({key: (.number | tostring),
-    value: [.blockedBy[] | select(.state == "OPEN") | .number]})
-  | from_entries) as $deps
-# Every issue reached from the numbers in ., through $deps.
-| def reach: {todo: ., seen: []}
-    | until(.todo == [];
-        .todo[0] as $x | .todo |= .[1:]
-        | if .seen | index([$x]) then .
-          else .seen += [$x] | .todo += ($deps[$x | tostring] // []) end)
-    | .seen;
-  ($all | map(.number as $n | {n: $n, up: ($deps[$n | tostring] | reach)}))
-  as $ups
-| [$all[]
-| . as $i
-| select(hold | not)
-| select(.parent == null or (.parent | hold | not))
-# In a one-PR spec only blockers outside the spec hold the issue.
-| select([$deps[.number | tostring][]
-    | select(($i.body | contains("<!-- spec-pr:one -->") | not)
-        or ($by[tostring] | not)
-        or ($by[tostring] | spec) != ($i | spec))] == [])
-| $claim[.number | tostring] as $c
-| select($c == null or $c.stale)
-| {n: .number, k: ([$ups[] | select(.n != $i.number
-    and (.up | index([$i.number])))] | length),
-   t: ($c != null)}]
-| sort_by(-.k, .n)[]
-| "\(.n) \(.k)" + (if .t then " takeover" else "" end)
-' "$@"
+[ $# -eq 1 ] || [ $# -eq 2 ] || { usage >&2; exit 2; }
+state=$1 ref=${2:-}
+[ -f "$state" ] || { echo "ready: no file $state" >&2; exit 2; }
+case $ref in -*) usage >&2; exit 2 ;; esac
+dir=$(dirname "$0")
+# A native jq.exe on Windows writes CRLF; drop the CR. shortcut: the
+# pipe hides a jq failure, which only a broken program would cause.
+jq() { command jq "$@" | tr -d '\r'; }
+tmp=$(mktemp)
+trap 'rm -f "$tmp" "$tmp.open" "$tmp.done" "$tmp.json" "$tmp.j"' EXIT
+: > "$tmp.open"
+: > "$tmp.done"
+if [ -n "$ref" ]; then
+  git ls-tree -r --name-only "$ref" -- specs/todo
+elif [ -d specs/todo ]; then
+  find specs/todo -type f | sort
+fi | grep '\.md$' > "$tmp" || :
+while IFS= read -r path; do
+  if ! sh "$dir/graph" "$path" ${ref:+"$ref"} > "$tmp.json" 2> /dev/null
+  then
+    echo "refused $path" >&2
+    continue
+  fi
+  awk '/^```json$/ { f = 1; next } f && /^```$/ { exit } f' "$tmp.json" > "$tmp.j"
+  mv "$tmp.j" "$tmp.json"
+  next=$(jq -r '[.phases[] | select(.open > 0) | .id][0] // ""' "$tmp.json")
+  name=$(jq -r .spec "$tmp.json")
+  if [ -z "$next" ]; then echo "done $path" >> "$tmp.done"; continue; fi
+  jq -r --arg s "$name" --arg p "$next" --arg path "$path" '
+    [.claims[] | select(.spec == $s and .phase == $p)] as $c
+    | if $c == [] then "open \($path) \($p)"
+      elif ($c[0].labels | index(["hold"])) then empty
+      elif $c[0].stale then "takeover \($path) \($p) \($c[0].pr // "-")"
+      else "claimed \($path) \($p) \($c[0].pr // "-") \($c[0].session // "-")"
+      end' "$state" >> "$tmp.open"
+done < "$tmp"
+grep '^takeover ' "$tmp.open" || :
+grep '^open ' "$tmp.open" || :
+cat "$tmp.done"
+grep '^claimed ' "$tmp.open" || :

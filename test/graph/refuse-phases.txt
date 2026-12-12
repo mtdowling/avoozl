@@ -1,0 +1,6 @@
+specs/todo/refuse-phases.md:6: `(**PHASE**)` below the top level
+specs/todo/refuse-phases.md:12: `wait-kid` waits on spec kid, which `write-kid` writes in the same phase
+specs/todo/refuse-phases.md:14: a top-level item with no `(**PHASE**)` in a spec with phases
+specs/todo/refuse-phases.md:16: the slug `all`, which names a spec with no phases
+specs/todo/refuse-phases.md:28: an open task under the ticked phase `p10`
+specs/todo/refuse-phases.md:30: a phase slug `p/11` that is no branch name part

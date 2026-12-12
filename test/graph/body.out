@@ -1,0 +1,23 @@
+Spec: `specs/todo/phases.md`, phase `p1`.
+
+## Tasks
+
+- [x] `p1-json` Add the JSON protocol
+- [ ] `p1-xml` Add the XML protocol
+- [ ] `p1-check` Check both protocols
+  - [ ] `p1-check-run` Run the protocol tests
+
+## Graph
+
+The spec is the source; this diagram of its open tasks is drawn from it.
+
+```mermaid
+graph TD
+  p1_xml["p1-xml Add the XML protocol"]
+  p1_check_run["p1-check-run Run the protocol tests"]
+  p2["p2 Benchmark the client"]
+  p1_xml --> p2
+  p1_check_run --> p2
+```
+
+<!-- spec-phase:specs/todo/phases.md phase:p1 -->

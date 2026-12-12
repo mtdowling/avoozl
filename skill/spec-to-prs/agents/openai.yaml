@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spec to PRs"
+  short_description: "Lint a spec and open its first phase PR"
+  default_prompt: "Use $spec-to-prs to open the first phase PR of this merged spec."

@@ -1,0 +1,1 @@
+specs/todo/refuse-stale.md:3: a task graph block that is missing or stale: run graph --write specs/todo/refuse-stale.md

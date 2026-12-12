@@ -1,5 +1,5 @@
 name: Test Avoozl
-# Task branches run CI through their PRs only, so each
+# Phase and fix branches run CI through their PRs only, so each
 # push runs it once. Every push to main itself runs the full matrix.
 # A draft PR runs nothing; marking it ready runs the matrix.
 on:
@@ -56,7 +56,7 @@ jobs:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    # The script smoke check reads issues and PRs through GraphQL.
+    # The script smoke check reads PRs and their comments.
     permissions:
       contents: read
       issues: read
@@ -91,29 +91,14 @@ jobs:
         run: |
           # A PR that changes only specs or top-level docs skips the
           # script smoke check. Its three required checks still report.
-          # AGENTS.md holds settings the scripts read, so it is code, and
-          # a rename lists its old path too.
+          # A rename lists its old path too.
           [ -n "$BASE_REF" ] || exit 0
           base=$(git merge-base "origin/$BASE_REF" HEAD)
           files=$(git diff --no-renames --name-only "$base" HEAD)
-          if [ -n "$files" ] && ! grep -qvE '^specs/|^[^/]+\.md$' <<< "$files" &&
-            ! grep -qx AGENTS.md <<< "$files"; then
+          if [ -n "$files" ] && ! grep -qvE '^specs/|^[^/]+\.md$' <<< "$files"; then
             echo 'Only specs or top-level docs changed: skipping the script smoke check.'
             echo 'text=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Check the Minimal workflow caller
-        shell: bash
-        run: |
-          # repo-setup installs skill/repo-setup/minimal.yml in other
-          # repositories, where it calls this repository's workflow.
-          set -eu
-          w=.github/workflows/minimal.yml
-          c=skill/repo-setup/minimal.yml
-          grep -qx '  workflow_call:' "$w"
-          grep -qx 'name: Minimal' "$c"
-          grep -qx '    types: \[closed\]' "$c"
-          grep -qx "    uses: mtdowling/avoozl/$w@TAG" "$c"
-          grep -qx '      issues: write' "$c"
       - name: Check each skill's front matter
         shell: bash
         run: |
@@ -151,11 +136,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Runs each script with sh, Git Bash's on Windows. Only state,
-          # graph-check and rounds call GitHub, and only to read.
+          # Runs each script with sh, Git Bash's on Windows. Only state
+          # and rounds call GitHub, and only to read.
           set -eu
           s=skill/scripts/internal
-          for f in claim state post tokens lease rounds ready graph graph-check; do
+          for f in claim state post lease rounds ready graph body checks land pass; do
             sh "$s/$f" --help > /dev/null
             if sh "$s/$f" > /dev/null 2>&1; then
               echo "$f: ran with no arguments"; exit 1
@@ -167,65 +152,169 @@ jobs:
           fi
           body=$(mktemp)
           printf 'Hello.\n' > "$body"
-          out=$(BOT_TAG='(from bot)' sh "$s/post" x/y print - "$body")
+          out=$(sh "$s/post" x/y print - "$body")
           [ "$(printf '%s\n' "$out" | head -n 1)" = '(from bot)' ]
-          printf '%s\n' "$out" | grep -qxF '<!-- minimal-agent -->'
-          out=$(BOT_TAG=off sh "$s/post" x/y print - "$body")
-          [ "$(printf '%s\n' "$out" | head -n 1)" = Hello. ]
-          # PR 1720's graph comment predates the slim JSON.
-          out=$(sh "$s/graph-check" mtdowling/avoozl 1720 \
-            specs/todo/skills/bot-tag.md 200689294a48e8cbd67a5cec8858ea3dac3987ad) || :
-          [ "$(printf '%s\n' "$out" | head -n 1)" = 'mismatch specs/todo/skills/bot-tag.md' ]
-          # A stand-in gh serves test/graph/comment.md, whose section
-          # matches the cache fixture with its JSON spaced differently.
-          out=$(PATH="$PWD/test/graph/stub:$PATH" sh "$s/graph-check" x/y 1 \
-            test/graph/specs/todo/examples/cache.md HEAD)
-          [ "$out" = 'match test/graph/specs/todo/examples/cache.md' ]
+          printf '%s\n' "$out" | grep -qxF '<!-- code-agent -->'
+          printf '(from bot)\n\nHello.\n' > "$body"
+          [ "$(sh "$s/post" x/y print - "$body" | grep -cxF '(from bot)')" = 1 ]
           # graph on the worked examples, whose task lists test/graph
           # copies, and on the fixtures there. Blob lines are dropped.
-          g=$PWD/$s/graph x=$PWD/skill/spec-to-issues/examples
+          g=$PWD/$s/graph x=$PWD/skill/spec-to-prs/examples
           want=$(mktemp)
           cd test/graph
           for e in ticked:examples/cache child-spec:rewrite/plan; do
             f=specs/todo/${e#*:}.md
-            awk '/^```markdown$/ { f = 1; next } f && /^```$/ { exit } f' \
+            awk '/^````markdown$/ { f = 1; next } f && /^````$/ { exit } f' \
               "$x/${e%%:*}.md" | diff - "$f"
-            awk '/^```(mermaid|json)$/ { f = 1 } f { print }
+            awk '/^````/ { m = !m; next } m { next }
+              /^```(mermaid|json)$/ { f = 1 } f { print }
               f && /^```$/ { f = 0; if (!b++) print "" }' "$x/${e%%:*}.md" |
               grep -v '\.md": "[0-9a-f]\{40\}"$' > "$want"
             sh "$g" "$f" | tr -d '\r' | grep -v '\.md": "[0-9a-f]\{40\}"$' |
               diff "$want" -
           done
-          sh "$g" ../../skill/spec-to-issues/examples/list.md | tr -d '\r' |
+          sh "$g" ../../skill/spec-to-prs/examples/list.md | tr -d '\r' |
             grep -v '\.md": "[0-9a-f]\{40\}"$' | diff list.out -
           sh "$g" specs/todo/nest.md | tr -d '\r' |
             grep -v '\.md": "[0-9a-f]\{40\}"$' | diff nest.out -
-          for f in shape specs loop-a none; do
+          # A spec with a landed phase, an open one and a leaf phase, and
+          # the open phase's checklist.
+          sh "$g" specs/todo/phases.md | tr -d '\r' |
+            grep -v '\.md": "[0-9a-f]\{40\}"$' | diff phases.out -
+          sh "$g" --checklist p1 specs/todo/phases.md | tr -d '\r' |
+            diff checklist.out -
+          if sh "$g" --checklist all specs/todo/phases.md 2> /dev/null; then
+            echo 'graph: took --checklist all in a spec with phases'; exit 1
+          fi
+          for f in shape specs loop-a none phases stale block fenced open; do
             if sh "$g" "specs/todo/refuse-$f.md" > "$want"; then
               echo "graph: took refuse-$f.md"; exit 1
             fi
             tr -d '\r' < "$want" | diff "refuse-$f.txt" -
           done
+          # Two specs with one name would share their phase branches.
+          if sh "$g" specs/todo/twin-a/twin.md > "$want"; then
+            echo 'graph: took a spec name another spec uses'; exit 1
+          fi
+          tr -d '\r' < "$want" | diff refuse-twin.txt -
+          # A spec name is part of a branch name.
+          if sh "$g" specs/todo/refuse.lock.md > "$want"; then
+            echo 'graph: took a spec name that is no branch name part'; exit 1
+          fi
+          tr -d '\r' < "$want" | diff refuse-lock.txt -
+          # --write mends refuse-stale's block, and graph then takes it.
+          w=$(mktemp -d)
+          mkdir -p "$w/specs/todo"
+          cp specs/todo/refuse-stale.md "$w/specs/todo/w.md"
+          (cd "$w" && sh "$g" --write specs/todo/w.md && sh "$g" specs/todo/w.md > /dev/null)
+          tr -d '\r' < "$w/specs/todo/w.md" | diff write.out -
+          # Marker lines quoted in a fence are no block: --write adds one
+          # before `## Tasks` and leaves the quote.
+          cp specs/todo/refuse-fenced.md "$w/specs/todo/q.md"
+          (cd "$w" && sh "$g" --write specs/todo/q.md && sh "$g" specs/todo/q.md > /dev/null)
+          [ "$(grep -c '^<!-- task-graph -->$' "$w/specs/todo/q.md")" = 2 ]
+          # A spec PR body gets each spec's block between markers, and a
+          # second run replaces that section instead of adding one.
+          sh "${g%graph}body" --spec pr-body.md specs/todo/phases.md \
+            specs/todo/examples/cache.md > "$want"
+          sh "${g%graph}body" --spec "$want" specs/todo/phases.md \
+            specs/todo/examples/cache.md | tr -d '\r' | diff pr-body.out -
+          # Lines that are no section stay, run after run: an opening
+          # marker with no closing one or before a real section, and
+          # quotes in nested and mixed fences.
+          sh "${g%graph}body" --spec pr-stray.md specs/todo/phases.md > "$want"
+          sh "${g%graph}body" --spec "$want" specs/todo/phases.md > "$want.2"
+          diff "$want" "$want.2"
+          [ "$(grep -c '^keep [1-5]$' "$want.2")" = 5 ]
+          if sh "${g%graph}body" --spec pr-body.md specs/todo/nope.md > /dev/null 2>&1; then
+            echo 'body: took a spec that is no file'; exit 1
+          fi
           cd ../..
+          # claim on a stand-in gh, in a scratch repository whose origin/main
+          # holds test/claim/demo.md: each case and the line claim prints.
+          a=$PWD r=$(mktemp -d)
+          git -C "$r" init -q
+          mkdir -p "$r/specs/todo"
+          cp test/claim/demo.md "$r/specs/todo/demo.md"
+          git -C "$r" add specs
+          git -C "$r" -c user.name=t -c user.email=t@t.invalid commit -qm spec
+          git -C "$r" update-ref refs/remotes/origin/main HEAD
+          for c in 'new:claimed https://pr/6' 'mine:resumed https://pr/5' \
+            'lost:resumed https://pr/6' 'stale:takeover https://pr/5' \
+            'gone:takeover https://pr/6' queued:taken \
+            race:taken fresh:taken held:taken; do
+            out=$(cd "$r" && CASE=${c%%:*} PATH="$a/test/claim:$PATH" \
+              sh "$a/$s/claim" x/y main specs/todo/demo.md p1 loop-a)
+            [ "$out" = "${c#*:}" ] || { echo "claim ${c%%:*}: $out"; exit 1; }
+          done
+          # The same with a jq that writes CR LF, as a native jq.exe does.
+          out=$(cd "$r" && CASE=stale JQ_PATH=$PATH \
+            PATH="$a/test/crlf:$a/test/claim:$PATH" \
+            sh "$a/$s/claim" x/y main specs/todo/demo.md p1 loop-a)
+          [ "$out" = 'takeover https://pr/5' ] || { echo "claim crlf: $out"; exit 1; }
+          # body, as the work loop writes a phase PR's body again: the
+          # checklist and diagram follow the ticks, and a spec the last
+          # phase moved to specs/done/ keeps its todo path in the marker.
+          (cd test/graph && sh "$a/$s/body" specs/todo/phases.md p1) |
+            tr -d '\r' | diff test/graph/body.out -
+          mkdir -p "$r/specs/done"
+          git -C "$r" mv specs/todo/demo.md specs/done/demo.md
+          git -C "$r" -c user.name=t -c user.email=t@t.invalid commit -qm move
+          out=$(cd "$r" && sh "$a/$s/body" specs/todo/demo.md p1 HEAD | tr -d '\r' | tail -n 1)
+          [ "$out" = '<!-- spec-phase:specs/todo/demo.md phase:p1 -->' ] ||
+            { echo "body: $out"; exit 1; }
+          (cd test/ready && JQ_PATH=$PATH PATH="$a/test/crlf:$PATH" \
+            sh "../../$s/ready" state.json 2> /dev/null) | diff - test/ready/expected.txt
+          # checks, pass and land on a stand-in gh: each case, the lines
+          # they print and the writes they make.
+          sha=0123456789abcdef0123456789abcdef01234567 old=2020-01-01T00:00:00Z
+          export LOG="$body.log"
+          on() { c=$1; shift; : > "$LOG"; CASE=$c PATH="$a/test/checks:$PATH" sh "$@"; }
+          [ "$(on red "$s/checks" x/y main "$sha")" = "pass test (a)
+          fail test (b) https://run/b" ]
+          [ "$(on quiet "$s/checks" x/y main "$sha")" = "pass test (a)
+          pending test (b)" ]
+          out=$(CASE=quiet JQ_PATH=$PATH PATH="$a/test/crlf:$a/test/checks:$PATH" \
+            sh "$s/checks" x/y main "$sha" "$old")
+          [ "$out" = "pass test (a)
+          unstarted test (b)" ] || { echo "checks crlf: $out"; exit 1; }
+          printf 'Review passed.\n' > "$body"
+          for c in 'green|posted https://pr/7#issuecomment-1|Passed ' \
+            'quiet|posted https://pr/7#issuecomment-1|Passed; never started: test (b) ' \
+            'red|fail test (b) https://run/b|' 'slow|pending test (b)|' \
+            'moved|moved 89abcdef0123456789abcdef0123456789abcdef|'; do
+            k=${c%%|*} want=${c#*|}
+            out=$(on "$k" "$s/pass" x/y main 7 "$sha" "$body" "$old")
+            [ "$out" = "${want%|*}" ] || { echo "pass $k: $out"; exit 1; }
+            [ "$(sed 's/.*description=//' "$LOG")" = "${want##*|}" ] ||
+              { echo "pass $k wrote: $(cat "$LOG")"; exit 1; }
+          done
+          for c in green:auto:2 clean:merged:3 queue:auto:2; do
+            k=${c%%:*} want=${c#*:}
+            out=$(on "$k" "$s/land" x/y main 7)
+            [ "$out" = "${want%:*}" ] || { echo "land $k: $out"; exit 1; }
+            [ "$(grep -c . "$LOG")" = "${want#*:}" ] ||
+              { echo "land $k wrote: $(cat "$LOG")"; exit 1; }
+          done
+          grep -qxF "pr merge 7 --repo x/y --auto " "$LOG"
+          if on rebase "$s/land" x/y main 7 2> /dev/null || [ -s "$LOG" ]; then
+            echo 'land: took rules with no squash merge'; exit 1
+          fi
+          # state on test/claim/reply.json: the newest Claim names the
+          # holder, and a PR's hold and times reach its claim.
+          out=$(PATH="$a/test/claim:$PATH" sh "$s/state" x/y main | jq -c \
+            '[.claims[] | [.ref, .spec, .phase, .session, .pr, .labels, .stale]]' |
+            tr -d '\r')
+          [ "$out" = '[["phase/demo/p1","demo","p1","loop-b",5,["hold"],true],["phase/other/all","other","all","loop-c",null,[],false]]' ] ||
+            { echo "state: $out"; exit 1; }
           # Closed probe PR 1739 holds one failed review.
           [ "$(sh "$s/rounds" mtdowling/avoozl 1739 | head -n 1)" = 1 ]
-          sh "$s/state" mtdowling/avoozl main task > "$body.state"
+          sh "$s/state" mtdowling/avoozl main > "$body.state"
           grep -q '"stale_hours":' "$body.state"
-          sh "$s/ready" "$body.state" > /dev/null
-          # Two issues pages with holds, a stale claim, a one-PR spec and
-          # a loop, in pick order.
-          sh "$s/ready" test/ready/page-1.json test/ready/page-2.json |
+          sh "$s/ready" "$body.state" HEAD > /dev/null
+          # Stale claims with and without a PR, a fresh one, a held one, a
+          # landed phase, a finished spec and a refused one, in pick order.
+          (cd test/ready && sh "../../$s/ready" state.json 2> /dev/null) |
             tr -d '\r' | diff - test/ready/expected.txt
-          # A fake Claude Code log: a message's usage repeats per line.
-          c=$(mktemp -d)
-          mkdir -p "$c/projects/p"
-          u='"usage":{"input_tokens":2,"cache_creation_input_tokens":30,"cache_read_input_tokens":1000,"output_tokens":5}'
-          for t in 2026-01-01T00:00:00Z 2026-02-01T00:00:00Z 2026-02-01T00:00:00Z; do
-            printf '{"timestamp":"%s","message":{"id":"m%s",%s}}\n' "$t" "$t" "$u"
-          done > "$c/projects/p/s1.jsonl"
-          out=$(env -u KIRO_SESSION_ID -u CODEX_THREAD_ID CLAUDE_CONFIG_DIR="$c" \
-            CLAUDE_CODE_SESSION_ID=s1 sh "$s/tokens" 2026-01-15T00:00:00Z)
-          [ "$out" = '- Tokens: 1k (in 2, cache write 30, cache read 1k, out 5; claude-code)' ]
-          out=$(env -u KIRO_SESSION_ID -u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID \
-            sh "$s/tokens" 2026-01-15T00:00:00Z)
-          [ "$out" = '- Tokens: unknown (no harness found)' ]
+          out=$(cd test/ready && sh "../../$s/ready" state.json 2>&1 > /dev/null)
+          [ "$(printf '%s\n' "$out" | tr -d '\r')" = 'refused specs/todo/f.md' ]

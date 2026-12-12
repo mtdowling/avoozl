@@ -1,0 +1,91 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# body PATH PHASE [REF]: print the body of phase PHASE's PR for the spec
+# PATH under specs/todo/, read at REF or in the working tree, or at its specs/done/ place once
+# the last phase moved it: the Spec line, the phase's checklist, the
+# spec's Mermaid diagram and the spec-phase marker. Nothing reads the
+# diagram back. Run it from the top of a checkout.
+# body --spec FILE PATH...: print the spec PR body FILE with its task
+# graph section, between <!-- task-graph --> and <!-- /task-graph -->,
+# drawn again from each spec's task graph block in the working tree.
+set -eu
+usage() { echo 'usage: body PATH PHASE [REF]'; echo '       body --spec FILE PATH...'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+if [ "${1:-}" = --spec ]; then
+  [ $# -ge 3 ] || { usage >&2; exit 2; }
+  file=$2
+  shift 2
+  [ -f "$file" ] || { echo "body: no file $file" >&2; exit 2; }
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp" "$tmp.old"' EXIT
+  # Marker lines count only outside a fence. A fence closes on a bare run
+  # of its opening character at least as long, as CommonMark says.
+  fences='function fence(l,   f, c, r) {
+    if (l !~ /^ *(```|~~~)/) return
+    f = l; sub(/^ */, "", f); c = substr(f, 1, 1)
+    match(f, c == "`" ? "^`+" : "^~+"); r = RLENGTH
+    if (fc == "") { fc = c; fl = r }
+    else if (c == fc && r >= fl && substr(f, r + 1) ~ /^ *$/) fc = ""
+  }
+  { fence($0) }'
+  # FILE without its old section. An opening marker with no closing one
+  # is no section, so its lines stay, and so does one a second opening
+  # marker follows.
+  tr -d '\r' < "$file" | awk "$fences"'
+    fc == "" && $0 == "<!-- task-graph -->" { printf "%s", buf; s = 1; buf = $0 "\n"; next }
+    fc == "" && s && $0 == "<!-- /task-graph -->" { s = 0; buf = ""; next }
+    s { buf = buf $0 "\n"; next }
+    { print }
+    END { printf "%s", buf }' > "$tmp.old"
+  {
+    echo '<!-- task-graph -->'
+    for p in "$@"; do
+      [ -f "$p" ] || { echo "body: no file $p" >&2; exit 2; }
+      printf '\nTask graph for `%s`, drawn from the spec, which is the source:\n\n' "$p"
+      # The spec's block, its marker lines outside any fence.
+      tr -d '\r' < "$p" | awk "$fences"'
+        f && fc == "" && $0 == "<!-- /task-graph -->" { exit }
+        f { print; next }
+        fc == "" && $0 == "<!-- task-graph -->" { f = 1 }'
+    done
+    echo '<!-- /task-graph -->'
+  } > "$tmp"
+  # GitHub refuses a body over 65,536 characters; leave room for the rest.
+  if [ $(($(wc -c < "$tmp") + $(wc -c < "$tmp.old"))) -gt 60000 ]; then
+    printf '<!-- task-graph -->\nThe task graph is left out: it is too large for a PR body.\n<!-- /task-graph -->\n' > "$tmp"
+  fi
+  cat "$tmp.old" "$tmp"
+  exit 0
+fi
+[ $# -eq 2 ] || [ $# -eq 3 ] || { usage >&2; exit 2; }
+path=$1 phase=$2 ref=${3:-}
+case $path in specs/todo/*) ;; *) usage >&2; exit 2 ;; esac
+case $phase$ref in -*) usage >&2; exit 2 ;; esac
+dir=$(dirname "$0")
+tmp=$(mktemp)
+trap 'rm -f "$tmp" "$tmp.list" "$tmp.body"' EXIT
+file=$path
+if [ -n "$ref" ]; then
+  git cat-file -e "$ref:$file" 2> /dev/null || file=specs/done/${path#specs/todo/}
+elif [ ! -f "$file" ]; then
+  file=specs/done/${path#specs/todo/}
+fi
+sh "$dir/graph" "$file" ${ref:+"$ref"} > "$tmp"
+sh "$dir/graph" --checklist "$phase" "$file" ${ref:+"$ref"} > "$tmp.list"
+top() {
+  printf 'Spec: `%s`, phase `%s`.\n\n## Tasks\n\n' "$path" "$phase"
+  cat "$tmp.list"
+  printf '\n## Graph\n\n'
+}
+{
+  top
+  echo 'The spec is the source; this diagram of its open tasks is drawn from it.'
+  echo
+  awk '/^```mermaid$/ { f = 1 } f { print } f && /^```$/ { exit }' "$tmp"
+} > "$tmp.body"
+# GitHub refuses a body over 65,536 characters; leave room for the rest.
+if [ "$(wc -c < "$tmp.body")" -gt 60000 ]; then
+  { top; echo 'The diagram is left out: it is too large for a PR body.'; } > "$tmp.body"
+fi
+cat "$tmp.body"
+printf '\n<!-- spec-phase:%s phase:%s -->\n' "$path" "$phase"

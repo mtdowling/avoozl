@@ -1,0 +1,4 @@
+#!/bin/sh
+# A jq that ends each line with CR LF, as a native jq.exe on Windows does.
+# JQ_PATH is the PATH that finds the real jq.
+PATH=$JQ_PATH jq "$@" | awk '{ printf "%s\r\n", $0 }'

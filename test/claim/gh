@@ -1,0 +1,59 @@
+#!/bin/sh
+# A stand-in gh for the claim and state tests. It serves REST and GraphQL
+# JSON and runs the caller's --jq program on it, as gh does. CASE picks
+# what GitHub holds for claim:
+#   new      phase/demo/p1 doesn't exist yet
+#   mine     it exists with loop-a's Claim and an open PR
+#   lost     it exists with loop-a's Claim and no PR
+#   stale    loop-b's claim, idle for days
+#   gone     loop-b's stale claim, with no PR
+#   race     loop-b's stale claim, but another session moves it first
+#   fresh    loop-b's claim, pushed just now
+#   held     loop-b's stale claim, whose PR has hold
+#   queued   loop-b's stale claim, whose PR is in the merge queue
+old=2020-01-01T00:00:00Z
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+args=" $* "
+prog=.
+while [ $# -gt 0 ]; do [ "$1" = --jq ] && prog=$2; shift; done
+out() { printf '%s\n' "$1" | jq -r "$prog" | tr -d '\r'; }
+case "$args" in
+  ' api repos/x/y/git/ref/heads/main '*) out '{"object":{"sha":"base0"}}' ;;
+  ' api repos/x/y/git/commits/base0 '*) out '{"tree":{"sha":"tree0"}}' ;;
+  ' api repos/x/y/git/commits '*) out '{"sha":"lease0"}' ;;
+  ' api repos/x/y/git/refs '*)
+    [ "$CASE" = new ] && { out '{"ref":"refs/heads/phase/demo/p1"}'; exit 0; }
+    echo 'gh: Reference already exists (HTTP 422)'; exit 1 ;;
+  ' api repos/x/y/commits/phase/demo/p1 '*)
+    d=$old
+    [ "$CASE" = fresh ] && d=$now
+    out "{\"sha\":\"head0\",\"commit\":{\"tree\":{\"sha\":\"tree0\"},
+      \"message\":\"Build the first task\",\"committer\":{\"date\":\"$d\"}}}" ;;
+  ' pr list '*)
+    case $CASE in
+      mine | stale | race | fresh | queued) l='[]' ;;
+      held) l='[{"name":"hold"}]' ;;
+      *) out '[]'; exit 0 ;;
+    esac
+    out "[{\"number\":5,\"url\":\"https://pr/5\",\"updatedAt\":\"$old\",\"labels\":$l}]" ;;
+  ' api --paginate repos/x/y/commits?sha=phase/demo/p1&per_page=100 '*)
+    a=loop-b b=loop-a
+    case $CASE in mine | lost) a=loop-a b=loop-b ;; esac
+    out "[{\"commit\":{\"message\":\"Build the first task\\n\\nClaim demo/p1 for $b\"}},
+      {\"commit\":{\"message\":\"Claim demo/p1 for $a\"}},
+      {\"commit\":{\"message\":\"Claim demo/p1 for $b\"}}]" ;;
+  ' api -X PATCH repos/x/y/git/refs/heads/phase/demo/p1 -f sha=lease0 -F force=false ')
+    [ "$CASE" != race ] ;;
+  *' -F n=5 '*)
+    q=null
+    [ "$CASE" = queued ] && q='{"state":"QUEUED"}'
+    out "{\"data\":{\"repository\":{\"pullRequest\":{\"mergeQueueEntry\":$q}}}}" ;;
+  ' api graphql '*) jq -c "$prog" "$(dirname "$0")/reply.json" | tr -d '\r' ;;
+  ' pr create '*)
+    case $args in *' --head phase/demo/p1 --draft '*) ;; *) exit 1 ;; esac
+    f=${args#* --body-file } f=${f%% *}
+    # The body as body prints it, with post's tag and marker.
+    tr -d '\r' < "$f" | diff "$(dirname "$0")/body.md" - >&2 || exit 1
+    echo https://pr/6 ;;
+  *) echo "gh stub: unexpected:$args" >&2; exit 1 ;;
+esac

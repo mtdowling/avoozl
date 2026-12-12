@@ -22,15 +22,27 @@ graph TD
 ```json
 {
   "spec": "list",
-  "path": "../../skill/spec-to-issues/examples/list.md",
+  "path": "../../skill/spec-to-prs/examples/list.md",
   "format": "list",
-  "prs": "split",
   "blobs": {
   },
-  "issues": [
+  "phases": [
+    {
+      "id": "notes",
+      "title": "Ship the releases page",
+      "open": 6
+    },
+    {
+      "id": "archive-check",
+      "title": "Check the landed archive page",
+      "open": 1
+    }
+  ],
+  "tasks": [
     {
       "id": "changelog-parse",
       "title": "Parse the changelog",
+      "phase": "notes",
       "depends_on": [],
       "door": "two-way",
       "group": "changelog"
@@ -38,6 +50,7 @@ graph TD
     {
       "id": "changelog-test",
       "title": "Test the parser",
+      "phase": "notes",
       "depends_on": [
         "changelog-parse"
       ],
@@ -47,6 +60,7 @@ graph TD
     {
       "id": "page-route",
       "title": "Add the releases page",
+      "phase": "notes",
       "depends_on": [
         "changelog-test"
       ],
@@ -56,6 +70,7 @@ graph TD
     {
       "id": "page-feed",
       "title": "Add the releases feed",
+      "phase": "notes",
       "depends_on": [
         "changelog-test"
       ],
@@ -65,23 +80,28 @@ graph TD
     {
       "id": "page-check",
       "title": "Read the page on a phone",
+      "phase": "notes",
       "depends_on": [
         "page-route",
         "page-feed"
       ],
-      "door": "two-way"
+      "door": "two-way",
+      "group": "notes"
     },
     {
       "id": "archive-spec",
       "title": "Write the archive page spec",
+      "phase": "notes",
       "depends_on": [
         "page-check"
       ],
-      "door": "two-way"
+      "door": "two-way",
+      "group": "notes"
     },
     {
       "id": "archive-check",
       "title": "Check the landed archive page",
+      "phase": "archive-check",
       "depends_on": [
         "archive-spec"
       ],

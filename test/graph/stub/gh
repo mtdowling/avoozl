@@ -1,6 +1,0 @@
-#!/bin/sh
-# A stand-in gh for graph-check's test: comment 1 holds comment.md.
-case "$*" in
-  *--paginate*) echo 1 ;;
-  *) cat "$(dirname "$0")/../comment.md" ;;
-esac

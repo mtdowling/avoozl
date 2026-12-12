@@ -17,19 +17,27 @@ graph TD
   "spec": "nest",
   "path": "specs/todo/nest.md",
   "format": "list",
-  "prs": "split",
   "blobs": {
   },
-  "issues": [
+  "phases": [
+    {
+      "id": "all",
+      "title": "nest",
+      "open": 5
+    }
+  ],
+  "tasks": [
     {
       "id": "a",
       "title": "First",
+      "phase": "all",
       "depends_on": [],
       "door": "two-way"
     },
     {
       "id": "fan-x",
       "title": "Branch x",
+      "phase": "all",
       "depends_on": [
         "a"
       ],
@@ -39,6 +47,7 @@ graph TD
     {
       "id": "chain-1",
       "title": "Chain step one",
+      "phase": "all",
       "depends_on": [
         "a"
       ],
@@ -48,6 +57,7 @@ graph TD
     {
       "id": "chain-2",
       "title": "Chain step \"two\"",
+      "phase": "all",
       "depends_on": [
         "chain-1"
       ],
@@ -57,6 +67,7 @@ graph TD
     {
       "id": "z",
       "title": "Last, from `C:\\out`",
+      "phase": "all",
       "depends_on": [
         "fan-x",
         "chain-2"

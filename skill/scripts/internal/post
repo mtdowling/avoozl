@@ -1,19 +1,16 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
 # post REPO KIND TARGET FILE [GH_FLAG...]: post FILE on GitHub with the
-# BOT_TAG first line and the <!-- minimal-agent --> marker. TARGET is the
-# issue or PR number, the comment ID for comment-edit, PR:ID for
-# review-reply, or - for a create. KIND print writes the body to stdout
-# and posts nothing. pr-review-lines takes HEAD and a JSON array of line
+# "(from bot)" first line and the <!-- code-agent --> marker. TARGET is
+# the PR number, PR:ID for review-reply, or - for a create. KIND print
+# writes the body to stdout and posts nothing. pr-review-lines takes HEAD and a JSON array of line
 # comments after FILE, and tags each comment's body. review-reply also
-# resolves the comment's thread. BOT_TAG in the
-# environment wins over AGENTS.md on the default branch.
+# resolves the comment's thread.
 set -eu
 usage() {
   echo 'usage: post REPO KIND TARGET FILE [GH_FLAG...]'
   echo '       post REPO pr-review-lines PR FILE HEAD COMMENTS_JSON'
-  echo 'KIND: issue-comment pr-comment comment-edit issue-create issue-edit'
-  echo '      issue-close pr-create pr-edit pr-close pr-review-lines'
+  echo 'KIND: pr-comment pr-create pr-edit pr-close pr-review-lines'
   echo '      review-reply print'
 }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
@@ -29,20 +26,13 @@ if [ "$kind" = pr-review-lines ]; then
   [ ${#head} -eq 40 ] || { usage >&2; exit 2; }
   [ -f "$comments" ] || { echo "post: no file $comments" >&2; exit 2; }
 fi
-if [ -z "${BOT_TAG+x}" ]; then
-  BOT_TAG=$(gh api "repos/$repo/contents/AGENTS.md" \
-    -H 'Accept: application/vnd.github.raw' 2>/dev/null |
-    sed -n 's/^- `BOT_TAG`: *//p' | head -n 1) || BOT_TAG=
-  BOT_TAG=${BOT_TAG:-(from bot)}
-fi
+tag='(from bot)'
 tmp=$(mktemp)
 trap 'rm -f "$tmp" "$tmp.json"' EXIT
-if [ "$BOT_TAG" != off ] && [ "$(head -n 1 "$file")" != "$BOT_TAG" ]; then
-  printf '%s\n\n' "$BOT_TAG" > "$tmp"
-fi
+if [ "$(head -n 1 "$file")" != "$tag" ]; then printf '%s\n\n' "$tag" > "$tmp"; fi
 cat "$file" >> "$tmp"
-if ! grep -qF '<!-- minimal-agent -->' "$file"; then
-  printf '\n<!-- minimal-agent -->\n' >> "$tmp"
+if ! grep -qF '<!-- code-agent -->' "$file"; then
+  printf '\n<!-- code-agent -->\n' >> "$tmp"
 fi
 # Print file $1 as one JSON string. shortcut: escapes \, " and tab and
 # drops CR; other control characters never appear in a skill's post.
@@ -55,8 +45,7 @@ json_string() {
 # Print the JSON file $1 with the tag line put first in each "body"
 # string. A "body" key can't appear unescaped inside a JSON string.
 tag_bodies() {
-  if [ "$BOT_TAG" = off ]; then cat "$1"; return; fi
-  PRE="$(printf '%s' "$BOT_TAG" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')\\n\\n" \
+  PRE="$tag\\n\\n" \
     awk '{ out = ""; s = $0
       while (match(s, /"body"[ \t]*:[ \t]*"/)) {
         out = out substr(s, 1, RSTART + RLENGTH - 1) ENVIRON["PRE"]
@@ -66,18 +55,7 @@ tag_bodies() {
 }
 case $kind in
   print) cat "$tmp" ;;
-  issue-comment) gh issue comment "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
   pr-comment) gh pr comment "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
-  comment-edit)
-    case $target in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
-    # gh has no subcommand that edits a chosen comment, so send the body
-    # as a JSON file.
-    { printf '{"body":'; json_string "$tmp"; echo '}'; } > "$tmp.json"
-    gh api -X PATCH "repos/$repo/issues/comments/$target" \
-      --input "$tmp.json" --jq .html_url "$@" ;;
-  issue-create) gh issue create --repo "$repo" --body-file "$tmp" "$@" ;;
-  issue-edit) gh issue edit "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
-  issue-close) gh issue close "$target" --repo "$repo" --comment "$(cat "$tmp")" "$@" ;;
   pr-create) gh pr create --repo "$repo" --body-file "$tmp" "$@" ;;
   pr-edit) gh pr edit "$target" --repo "$repo" --body-file "$tmp" "$@" ;;
   pr-close) gh pr close "$target" --repo "$repo" --comment "$(cat "$tmp")" "$@" ;;

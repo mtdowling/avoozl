@@ -21,9 +21,9 @@ The drop is infrastructure when a failed job's errors are
 its own build or test error. A job that only gathers the others'
 results fails with them and doesn't count. Re-queue once per head:
 when none of your marked comments on the PR names this head as
-re-queued, run the merge command again at once and post a marked
+re-queued, run `sh SCRIPTS/land REPO BASE PR` again at once and post a marked
 comment, `Re-queued HEAD after an infrastructure drop: RUN_URL`. A
 second drop at the same head, or any other failure, is a failed
 check: fix it as [Drive a PR](SKILL.md#drive-a-pr) says, or the claim
-goes stale after `STALE_HOURS`.
-A person's PR with no `claimed-by` marker is never yours to re-queue.
+goes stale.
+A PR you don't hold is never yours to re-queue.

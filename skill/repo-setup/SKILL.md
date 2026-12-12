@@ -1,8 +1,8 @@
 ---
 name: repo-setup
-description: Set a GitHub repository up for minimal Avoozl - labels, the
-  Minimal workflow, the merge queue review gate, the AGENTS.md settings
-  section and the default branch's ruleset. Prints a plan first, stops for
+description: Set a GitHub repository up for Avoozl - the hold
+  label, CI rules, the merge queue review gate and the default
+  branch's ruleset. Prints a plan first, stops for
   a person's yes before each one-way write, and plans nothing on a second
   run.
 ---
@@ -25,21 +25,13 @@ values of these names in every command:
 - `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts)
   folder.
 - `DEFAULT`: its default branch, from the command above.
-- `LABEL`: the work loop's label, such as `task`.
 - `CHECKS`: the CI check contexts the caller names for the ruleset, such
   as `test (ubuntu-latest)`.
 - `APPROVED`: yes only when the caller says the owner approved setup for
   `REPO`. Otherwise no.
-- `TAG`: Avoozl's latest release tag, from
-  `gh release view --repo mtdowling/avoozl --json tagName --jq .tagName`.
 
-The folder holds the two workflow files the skill writes:
-[minimal.yml](minimal.yml), a short caller of this repository's
-`.github/workflows/minimal.yml` pinned with `@TAG`, and
-[lens-gate.yml](lens-gate.yml), which the skill copies as it is. Fill in
-the caller by replacing `TAG` in its `uses:` line with the value of
-`TAG`, such as `@v1.2.0`. A repository still on an old full copy of the
-workflow keeps working until the setup PR swaps it for the caller.
+The folder holds the one workflow file the skill writes,
+[lens-gate.yml](lens-gate.yml), which the skill copies as it is.
 
 Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
 workflow and repository setting write is a one-way door.
@@ -69,55 +61,26 @@ say so, since every Avoozl PR lands as one squash commit.
 
 1. **Labels.** Read them with
    `gh label list --repo REPO --limit 500 --json name`. Plan a
-   write for each of `LABEL` and `hold` that is missing.
+   write when `hold` is missing.
 
 2. **Setup PR.** Compare each file at `DEFAULT` with its source by blob
-   SHA. For `minimal.yml` the source is the filled-in caller, saved
-   outside Git, such as `/tmp/repo-setup-SLUG-minimal.yml`, where `SLUG`
-   is `REPO` with its `/` turned into `-`:
-
-```sh
-gh api "repos/REPO/contents/.github/workflows/minimal.yml?ref=DEFAULT" --jq .sha
-git hash-object /tmp/repo-setup-SLUG-minimal.yml
-```
-
-   Plan a one-way write when `.github/workflows/minimal.yml` is missing
-   or differs: an old full copy of the workflow, or a caller that pins
-   an older tag. Show the file's change in the plan line. Plan none when
-   it pins a newer tag, and none on `mtdowling/avoozl`, whose file is
-   the called workflow. Before you plan the write, check that `TAG` has
-   the called workflow:
-
-```sh
-gh api "repos/mtdowling/avoozl/contents/.github/workflows/minimal.yml?ref=TAG" -H 'Accept: application/vnd.github.raw' | grep -q '^  workflow_call:'
-```
-
-   When it doesn't, print a plan line that says `TAG` can't be called
-   yet, and leave the file as it is.
+   SHA, such as with
+   `gh api "repos/REPO/contents/PATH?ref=DEFAULT" --jq .sha` and
+   `git hash-object FILE`.
 
    On a queue repository, plan a one-way write when
    `.github/workflows/lens-gate.yml` is missing or differs from
    `lens-gate.yml`, and plan
    the [trigger guard](queue.md#the-trigger-guard) on a CI job that the
    ruleset requires on every PR. When no such job exists, add a plan
-   line that says a person must add the guard. Read `AGENTS.md` at
-   `DEFAULT`:
-
-```sh
-gh api "repos/REPO/contents/AGENTS.md?ref=DEFAULT" -H 'Accept: application/vnd.github.raw'
-```
-
-   Plan a write when it is missing, has no `## Avoozl settings`
-   section, or the section lacks a key of the
-   [section below](#the-settings-section). Keep the values a section
-   already has.
+   line that says a person must add the guard.
 
    The setup PR also carries the repository-wide review rules,
    `.github/review.md`, and the CI workflows the caller names, so they
-   land before the first epic. A spec PR never carries them.
+   land before the first spec. A spec PR never carries them.
 
    Read each CI workflow at `DEFAULT`, every file in
-   `.github/workflows/` but `minimal.yml` and `lens-gate.yml`, and each
+   `.github/workflows/` but `lens-gate.yml`, and each
    CI workflow the caller names for the setup PR:
 
 ```sh
@@ -207,7 +170,7 @@ gh api repos/REPO --jq '[.squash_merge_commit_title, .squash_merge_commit_messag
    Plan a one-way write unless they are `PR_TITLE` and `BLANK`. With
    those, a squash commit holds the PR's title and no commit list, as
    the work loop's
-   [Squash message](../work-loop/SKILL.md#squash-message) says.
+   [Land the phase](../work-loop/SKILL.md#land-the-phase) says.
 
 ## Apply
 
@@ -215,27 +178,20 @@ Apply the plan in the same order. Before each one-way write, stop and ask
 a person for a yes that names the write, unless `APPROVED` is yes. Skip
 every write the plan didn't list.
 
-1. **Labels.** Create each missing one:
-   `gh label create NAME --repo REPO --color 0E8A16`.
+1. **Labels.** Create `hold` when it is missing:
+   `gh label create hold --repo REPO --color 0E8A16`.
 2. **Setup PR.** Make one branch from `DEFAULT`, such as
-   `repo-setup/minimal`, that writes the filled-in caller to
-   `.github/workflows/minimal.yml`, on a queue repository copies
+   `repo-setup/avoozl`, that on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
-   named, makes each CI workflow change the plan listed, and adds the
-   settings section to `AGENTS.md`. Open one PR into `DEFAULT`
-   and land it by the work loop's PR rules: local review rounds pass
-   before the push, CI passes and the `review` status is posted, then it
-   merges with the ruleset's method.
+   named, and makes each CI workflow change the plan listed. Open one
+   PR into `DEFAULT`
+   and land it as the work loop's [Review](../work-loop/SKILL.md#review)
+   and [Land the phase](../work-loop/SKILL.md#land-the-phase) say.
 3. **Old PRs.** Run this step right before the write that adds
    `review`. For each open PR into `DEFAULT` whose head lacks a `review`
-   status, record the review on its head and run a pushed PR review on
-   it, as the work loop's
-   [Review a pushed head](../work-loop/SKILL.md#review-a-pushed-head)
-   says, with the [lens-review](../lens-review/SKILL.md) skill in a
-   fresh context. Its
-   head is already pushed and no author runs local rounds on it, so the
-   review posts its result on GitHub.
+   status, run a pushed PR review on it with the
+   [lens-review](../lens-review/SKILL.md) skill in a fresh context.
 
 ```sh
 gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]'
@@ -288,28 +244,9 @@ gh api -X PATCH repos/REPO -f squash_merge_commit_title=PR_TITLE -f squash_merge
 
    Undo is the same call with the two old values.
 
-## The settings section
-
-```markdown
-## Avoozl settings
-
-Work-loop sessions merge the base into a branch and never rebase or force
-push it.
-
-- `STALE_HOURS`: 6
-- `CHUNK_MAX`: 8
-- `LENS_CHECKS`: run
-- `SMALL_PR_LINES`: 200
-- `SPEC_PR`: auto
-- `BOT_TAG`: (from bot)
-
-A key or a section that is missing takes the default shown here. A value
-from a session's seed wins over this file.
-```
-
 ## Report
 
 Post the plan, and after an apply each write it made, as one comment on
-the issue or PR that asked for setup, as
-[rules.md](../rules.md#post-with-gh-subcommands) says. A second run on a
-repository this skill set up plans nothing.
+the PR that asked for setup, as
+[rules.md](../rules.md#post-with-gh-subcommands) says, or print it for
+the caller when no PR asked.
