@@ -62,8 +62,8 @@ gh issue list --repo mtdowling/avoozl --label task
    says. When a spec's last task lands, one more fresh reviewer reads
    the spec's whole
    [merged change](skill/lens-review/SKILL.md#review-a-finished-spec).
-   It blocks no merge, and each finding becomes a no-issue fix or an
-   issue.
+   It blocks no merge, and each finding becomes a no-issue fix, an
+   issue or a spec.
 4. **The ruleset blocks merges.** [The ruleset](#the-ruleset) on
    `main` requires CI on three systems and the `review` status.
 
