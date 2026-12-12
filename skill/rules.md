@@ -193,7 +193,7 @@ Work you find outside the phase's acceptance never goes into the phase's
 PR. Sort it first:
 
 1. **It belongs to a spec.** When it keeps the spec's goal, open a
-   `fix/spec-SPEC` small PR, as the work loop's
+   `spec-SPEC` small PR, as the work loop's
    [Check the spec](work-loop/SKILL.md#check-the-spec) says. Otherwise
    post one marked comment with the edit as a `diff` block on the
    spec's phase PR.
@@ -209,15 +209,17 @@ PR. Sort it first:
 
 ## Small PRs
 
-A session may open a PR that no spec task covers, on a `fix/<slug>`
-branch, when it changes one area (one skill folder, one top-level file,
-one workflow, or one spec for `fix/spec-SPEC` and `fix/done-SPEC`), opens
-no one-way door, does work no spec task names, and changes at most
-[200](#fixed-values) lines, its `additions + deletions`. Make its branch
-with `sh SCRIPTS/lease REPO BASE fix/SLUG 'Claim fix/SLUG for SESSION'`,
-so a second session with the same fix gets `taken` and the first commit
-names the holder. Its body is one plan checklist: the fix, then one box
-per acceptance line. It lands like a phase PR, through local rounds, CI
+A session may open a PR that no spec task covers when it changes one
+area (one skill folder, one top-level file, one workflow, or one spec),
+opens no one-way door, does work no spec task names, and changes at most
+[200](#fixed-values) lines, its `additions + deletions`. Its branch is
+`fix/SESSION/SLUG`, so its name says who holds it and it needs no claim.
+A fix to spec `SPEC` has the slug `spec-SPEC`, and the move of a
+finished spec to `specs/done/` has `done-SPEC`. Before you open one, look
+for an open PR whose head is `fix/*/SLUG`. Leave a fresh one alone; close
+a [stale](#fixed-values) one with a comment that names yours, then open
+yours. Its body is one plan checklist: the fix, then one box per
+acceptance line. It lands like a phase PR, through local rounds, CI
 and the `review` status. A fix that grows past the bar is closed, and
 its work goes into a small spec.
 

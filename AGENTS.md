@@ -24,8 +24,8 @@ The name `minimal` in `<!-- minimal-agent -->` is a legacy name from the
 rewrite that cut Avoozl down to skills; markers are one-way doors, so it
 stays.
 
-A claim branch stays until its holder or a person releases it, and
-another session may take over a stale one. Keep credentials, real
+A phase branch is never deleted, and another session may take over a
+stale claim. Keep credentials, real
 workspace data, transcripts and screenshots outside Git.
 
 The `Test Avoozl` workflow runs four checks on Linux, macOS and Windows.

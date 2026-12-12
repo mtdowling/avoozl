@@ -19,6 +19,9 @@ case $path in '' | -* | /* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
 case $phase in '' | -* | .* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 case $session in '' | -* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
+# A native jq.exe on Windows writes CRLF; drop the CR. shortcut: the
+# pipe hides a jq failure, which only a broken program would cause.
+jq() { command jq "$@" | tr -d '\r'; }
 tmp=$(mktemp)
 trap 'rm -f "$tmp" "$tmp.json"' EXIT
 if ! sh "$dir/graph" "$path" "origin/$base" > "$tmp"; then

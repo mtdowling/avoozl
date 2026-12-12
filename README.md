@@ -153,7 +153,7 @@ A phase PR builds one phase of one spec. The work loop's
 
 A phase PR changes its spec only by ticking boxes, and the last phase
 also moves the spec to `specs/done/`. Any other spec change goes through
-a `fix/spec-SPEC` small PR.
+a `spec-SPEC` small PR.
 
 ## Gate PRs only
 

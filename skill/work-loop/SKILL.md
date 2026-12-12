@@ -71,9 +71,11 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
    find the work, as [Find the work](#find-the-work) says.
 2. **Fix a red base first**, as [Red base](#red-base) says.
 3. **Continue your own work.** Each `claimed` line that names you, and
-   each open small PR whose branch's first commit names you, is yours:
+   each open PR on a `fix/SESSION/` branch, is yours:
    drive it, as [Drive a PR](#drive-a-pr) says, or resume it after a
-   restart, as [Resume](#resume) says. You hold at most two PRs: one that waits on
+   restart, as [Resume](#resume) says. A `claimed` line whose `SESSION`
+   is `-` names a holder `state` couldn't read: run [claim](#claim) on
+   it, and `resumed` means it is yours. You hold at most two PRs: one that waits on
    CI or its review, and one you build. Drive the older one first.
 4. **Pick.** When you hold no PR, or one that waits, take the first
    `takeover`, `open` or `done` line `ready` printed, as
@@ -112,10 +114,8 @@ in pick order:
 - `open PATH PHASE`: the next phase has no claim yet. Run
   [claim](#claim) on it.
 - `done PATH`: every task is ticked, but the spec is still under
-  `specs/todo/`. Make the branch `fix/done-SPEC` as a
-  [small PR](../rules.md#small-prs) does, and on `created` open the PR
-  from it, which only moves the spec to `specs/done/`. On `taken`, pick
-  again.
+  `specs/todo/`. Open a `done-SPEC` [small PR](../rules.md#small-prs)
+  that only moves the spec to `specs/done/`.
 - `claimed PATH PHASE PR SESSION`: a fresh claim of the next phase,
   held by `SESSION`, with `PR` `-` when it has no open PR. Only the
   holder works it.
@@ -197,7 +197,7 @@ open spec.
 
 - **Nothing wrong.** Build the phase.
 - **A wording or task fix that keeps the spec's goal.** Open a
-  [small PR](../rules.md#small-prs) on `fix/spec-SPEC` that changes only
+  `spec-SPEC` [small PR](../rules.md#small-prs) that changes only
   the spec, as one of your two PRs, and build no task it changes until
   it lands. Then merge `origin/BASE` into the phase branch and write the
   checklist again.
@@ -237,7 +237,7 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    commit moves the spec to `specs/done/`, [land](#land-the-phase) it.
 
 A phase PR changes its spec only by ticks, plus the last phase's move.
-Any other spec change goes through a `fix/spec-SPEC` PR, since the
+Any other spec change goes through a `spec-SPEC` small PR, since the
 review reads each task's acceptance at `BASE`.
 
 Between those gates, work may stay local. When the repository has a
@@ -400,14 +400,15 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
   After the push, reply on each line comment's thread, such as
   `Fixed in 0123abc: quote the path.`, which also resolves it:
   `sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md`.
-- **`BASE` moved.** Only when `mergeable` is `CONFLICTING`, or the phase
-  needs a change that landed, merge `origin/BASE` in, resolve and run
-  the rounds. The ruleset doesn't require an up-to-date branch.
-- **The spec changed.** When the spec at `PATH` on `origin/BASE`
-  differs from the copy your branch last took,
+- **The spec changed.** Check this first, before any merge of
+  `origin/BASE`. When the spec at `PATH` on `origin/BASE` differs from
+  the copy your branch last took,
   `git diff --quiet $(git merge-base HEAD origin/BASE) origin/BASE -- PATH`
   fails: follow the spec-to-prs skill's
   [After a revision](../spec-to-prs/SKILL.md#after-a-revision).
+- **`BASE` moved.** Only when `mergeable` is `CONFLICTING`, or the phase
+  needs a change that landed, merge `origin/BASE` in, resolve and run
+  the rounds. The ruleset doesn't require an up-to-date branch.
 - **Steering.** For each comment without the `<!-- minimal-agent -->`
   marker and with no `steer-ack` reply, do what it asks, then reply with
   a marked comment holding `<!-- steer-ack: COMMENT_ID -->` and what you

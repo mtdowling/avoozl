@@ -166,7 +166,7 @@ cd CHECKOUT && sh SCRIPTS/claim REPO BASE PATH PHASE SESSION
 
 ## After a revision
 
-A revision goes through a new spec PR, or a `fix/spec-SPEC` PR. After it
+A revision goes through a new spec PR, or a `spec-SPEC` small PR. After it
 merges, the open phase PR's holder finds it, as the work loop's
 [Drive a PR](../work-loop/SKILL.md#drive-a-pr) says, and:
 

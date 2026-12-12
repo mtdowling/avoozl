@@ -16,7 +16,7 @@ now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 args=" $* "
 prog=.
 while [ $# -gt 0 ]; do [ "$1" = --jq ] && prog=$2; shift; done
-out() { printf '%s\n' "$1" | jq -r "$prog"; }
+out() { printf '%s\n' "$1" | jq -r "$prog" | tr -d '\r'; }
 case "$args" in
   ' api repos/x/y/git/ref/heads/main '*) out '{"object":{"sha":"base0"}}' ;;
   ' api repos/x/y/git/commits/base0 '*) out '{"tree":{"sha":"tree0"}}' ;;
@@ -48,7 +48,7 @@ case "$args" in
     q=null
     [ "$CASE" = queued ] && q='{"state":"QUEUED"}'
     out "{\"data\":{\"repository\":{\"pullRequest\":{\"mergeQueueEntry\":$q}}}}" ;;
-  ' api graphql '*) jq -c "$prog" "$(dirname "$0")/reply.json" ;;
+  ' api graphql '*) jq -c "$prog" "$(dirname "$0")/reply.json" | tr -d '\r' ;;
   ' pr create '*)
     case $args in *' --head phase/demo/p1 --draft '*) ;; *) exit 1 ;; esac
     f=${args#* --body-file } f=${f%% *}

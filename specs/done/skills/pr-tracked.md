@@ -124,8 +124,8 @@ for phases with no claim, `done` lines for finished specs still under
 finds its own.
 
 A phase PR's spec diff only ticks boxes, plus the last phase's move of
-the spec to `specs/done/`. Any other spec change goes through a spec fix
-PR on `fix/spec-SPEC`. After it merges, the phase PR merges `BASE` in
+the spec to `specs/done/`. Any other spec change goes through a
+`spec-SPEC` small PR. After it merges, the phase PR merges `BASE` in
 and rewrites its checklist.
 
 ### Building a phase
@@ -191,6 +191,7 @@ each commit. A red commit is fixed or reverted before the next one.
 | `<!-- spec-to-issues graph -->` marker and the graph comment | deleted; the review runs `graph` on the spec |
 | `<!-- spec:PATH task:ID -->`, `group`, `spec-pr:one`, `writes-spec`, `needs-spec`, `task-issue`, `claimed-by` markers | deleted |
 | `## Run` PR body section | deleted |
+| no-issue fixes, their body template and `fix/<slug>` claims | replaced by small PRs on `fix/SESSION/SLUG` branches |
 | `Harness:` issues in mtdowling/avoozl | no longer filed |
 | `task/N`, `task/red-SHA7` branches | replaced by `phase/` and `red/SHA7` |
 | graph JSON | `issues` renamed `tasks`, `prs` dropped, `phase` and `phases` added |

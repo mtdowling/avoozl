@@ -222,7 +222,8 @@ jobs:
           # state on test/claim/reply.json: the newest Claim names the
           # holder, and a PR's hold and times reach its claim.
           out=$(PATH="$a/test/claim:$PATH" sh "$s/state" x/y main | jq -c \
-            '[.claims[] | [.ref, .spec, .phase, .session, .pr, .labels, .stale]]')
+            '[.claims[] | [.ref, .spec, .phase, .session, .pr, .labels, .stale]]' |
+            tr -d '\r')
           [ "$out" = '[["phase/demo/p1","demo","p1","loop-b",5,["hold"],true],["phase/other/all","other","all","loop-c",null,[],false]]' ] ||
             { echo "state: $out"; exit 1; }
           # Closed probe PR 1739 holds one failed review.
