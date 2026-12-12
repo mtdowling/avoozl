@@ -27,15 +27,15 @@ if ! sh "$dir/graph" "$path" "$ref" > "$tmp.want"; then
 fi
 id=$(gh api --paginate "repos/$repo/issues/$pr/comments?per_page=100" \
   --jq ".[] | select(.body | contains(\"<!-- spec-to-issues graph -->\")
-    and contains(\"Issue graph for \`$path\`.\")) | .id" | tail -n 1)
+    and contains(\"Task graph for \`$path\`.\")) | .id" | tail -n 1)
 if [ -z "$id" ]; then echo "missing $path"; exit 1; fi
 gh api "repos/$repo/issues/comments/$id" --jq .body | tr -d '\r' > "$tmp.body"
 # Print the diagram and the JSON of PATH's section in file $1, in the
 # form graph prints them.
 blocks() {
-  awk -v head="Issue graph for \`$path\`." '
+  awk -v head="Task graph for \`$path\`." '
     $0 == head { s = 1; next }
-    s && /^Issue graph for `/ { exit }
+    s && /^Task graph for `/ { exit }
     s && /^```(mermaid|json)$/ { f = $0; print; next }
     s && f != "" && /^```$/ { print; if (f == "```mermaid") print ""; f = ""; next }
     s && f != "" { print }' "$1"

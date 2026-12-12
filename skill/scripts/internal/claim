@@ -1,64 +1,68 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
-# claim REPO BASE N SESSION: claim task/N with a create-only ref on a lease
-# commit, then open its draft PR. When task/N exists with no PR, open the
-# PR from it when the branch holds only SESSION's lease or its head is older
-# than STALE_HOURS. Prints one line: "claimed URL", "resumed URL",
-# "takeover URL", "taken" or "closed". Never deletes or force pushes a
-# branch.
+# claim REPO BASE PATH PHASE SESSION: claim phase PHASE of the spec PATH
+# with the create-only branch phase/SPEC/PHASE on a lease commit, then
+# open its draft PR, whose body is the phase's checklist from PATH at
+# origin/BASE. Run it from the top of a checkout that fetched BASE. When
+# the branch exists with no open PR, open the PR from it when the branch
+# holds only SESSION's lease or its head is older than STALE_HOURS.
+# Prints one line: "claimed URL", "resumed URL", "takeover URL", "taken",
+# or "done" when the phase has no open task at origin/BASE. Never deletes
+# or force pushes a branch.
 set -eu
-usage() { echo 'usage: claim REPO BASE N SESSION'; }
+usage() { echo 'usage: claim REPO BASE PATH PHASE SESSION'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
-[ $# -eq 4 ] || { usage >&2; exit 2; }
-repo=$1 base=$2 n=$3 session=$4
-case $n in '' | *[!0-9]*) usage >&2; exit 2 ;; esac
+[ $# -eq 5 ] || { usage >&2; exit 2; }
+repo=$1 base=$2 path=$3 phase=$4 session=$5
+case $path in '' | -* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
+case $phase in '' | -* | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 case $session in '' | *[!A-Za-z0-9._-]*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
-if [ "$(gh issue view "$n" --repo "$repo" --json state --jq .state)" != OPEN ]
-then
-  echo closed
-  exit 0
-fi
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp" "$tmp.json"' EXIT
+sh "$dir/graph" "$path" "origin/$base" > "$tmp"
+awk '/^```json$/ { f = 1; next } f && /^```$/ { exit } f' "$tmp" > "$tmp.json"
+name=$(jq -r .spec "$tmp.json")
+open=$(jq -r --arg p "$phase" '.phases[] | select(.id == $p) | .open' "$tmp.json")
+[ -n "$open" ] || { echo "claim: no phase $phase in $path" >&2; exit 2; }
+if [ "$open" = 0 ]; then echo done; exit 0; fi
+branch=phase/$name/$phase
 
 open_pr() {
-  title=$(gh issue view "$n" --repo "$repo" --json title --jq .title)
-  closes=$(gh issue view "$n" --repo "$repo" --json body \
-    --jq 'if .body | contains("<!-- writes-spec: ") then "" else "x" end')
-  printf 'Task #%s.\n\n' "$n" > "$tmp"
-  if [ -n "$closes" ]; then printf 'Closes #%s\n\n' "$n" >> "$tmp"; fi
-  printf '## Run\n\n- Session: %s\n- Turns: 0\n- Time: 0m\n' "$session" >> "$tmp"
+  title=$(jq -r --arg p "$phase" '.phases[] | select(.id == $p) | .title' "$tmp.json")
+  if [ "$phase" = all ]; then title="Build $name"; else title="Build $name: $title"; fi
+  printf 'Spec: `%s`, phase `%s`.\n\n## Tasks\n\n' "$path" "$phase" > "$tmp"
+  sh "$dir/graph" --checklist "$phase" "$path" "origin/$base" >> "$tmp"
+  printf '\n## Run\n\n- Session: %s\n- Turns: 0\n- Time: 0m\n' "$session" >> "$tmp"
   printf '%s\n\n' '- Review rounds: 0' >> "$tmp"
-  printf '<!-- task-issue: %s -->\n<!-- claimed-by: %s -->\n' \
-    "$n" "$session" >> "$tmp"
+  printf '<!-- spec-phase:%s phase:%s -->\n<!-- claimed-by: %s -->\n' \
+    "$path" "$phase" "$session" >> "$tmp"
   sh "$dir/post" "$repo" pr-create - "$tmp" --base "$base" \
-    --head "task/$n" --draft --title "$title"
+    --head "$branch" --draft --title "$title"
 }
 
-got=$(sh "$dir/lease" "$repo" "$base" "task/$n" "Claim #$n for $session")
+lease="Claim $name/$phase for $session"
+got=$(sh "$dir/lease" "$repo" "$base" "$branch" "$lease")
 if [ "$got" = created ]; then
   url=$(open_pr)
   echo "claimed $url"
   exit 0
 fi
 
-# task/N exists. Its PR, if any, holds the claim.
-prs=$(gh pr list --repo "$repo" --state open --limit 200 \
-  --json headRefName,body --jq "[.[] | select(.headRefName == \"task/$n\"
-    or (.body | contains(\"<!-- task-issue: $n -->\")))] | length")
+# The branch exists. Its open PR, if any, holds the claim.
+prs=$(gh pr list --repo "$repo" --state open --head "$branch" \
+  --json number --jq length)
 if [ "$prs" != 0 ]; then echo taken; exit 0; fi
 
-hours=${STALE_HOURS:-$(gh api "repos/$repo/contents/AGENTS.md?ref=$base" \
-  -H 'Accept: application/vnd.github.raw' 2>/dev/null |
+hours=${STALE_HOURS:-$(git show "origin/$base:AGENTS.md" 2> /dev/null |
   sed -n 's/^- `STALE_HOURS`: *\([0-9][0-9]*\).*/\1/p' | head -n 1)}
 hours=${hours:-6}
 case $hours in *[!0-9]*) usage >&2; exit 2 ;; esac
 # shortcut: only a head that is SESSION's own lease reads as resumed; own
 # work pushed with no PR reads as taken until stale. The loop opens the PR
 # before its first push, so that case needs a crash between the two.
-kind=$(gh api "repos/$repo/commits/task/$n" --jq "
-  if .commit.message == \"Claim #$n for $session\" then \"resumed\"
+kind=$(gh api "repos/$repo/commits/$branch" --jq "
+  if .commit.message == \"$lease\" then \"resumed\"
   elif (now - (.commit.committer.date | fromdate)) / 3600 > $hours
   then \"takeover\" else \"taken\" end")
 if [ "$kind" = taken ]; then echo taken; exit 0; fi

@@ -1,8 +1,9 @@
 # A ticked task passes its dependencies through
 
-`cache-build` is ticked, so its work already landed and it makes no
-issue. `cache-docs` waited on it, so it waits on what `cache-build`
-waited on instead: `cache-design`.
+`cache-build` is ticked, so its work already landed and the graph leaves
+it out. `cache-docs` waited on it, so it waits on what `cache-build`
+waited on instead: `cache-design`. The spec names no phase, so it is one
+phase, `all`, with two open tasks.
 
 The task list in `specs/todo/examples/cache.md`:
 
@@ -22,7 +23,7 @@ The graph comment it gets:
 ````markdown
 <!-- spec-to-issues graph -->
 <!-- minimal-agent -->
-Issue graph for `specs/todo/examples/cache.md`.
+Task graph for `specs/todo/examples/cache.md`.
 
 ```mermaid
 graph TD
@@ -31,27 +32,35 @@ graph TD
   cache_design --> cache_docs
 ```
 
-<details><summary>Issue graph JSON</summary>
+<details><summary>Task graph JSON</summary>
 
 ```json
 {
   "spec": "cache",
   "path": "specs/todo/examples/cache.md",
   "format": "list",
-  "prs": "one",
   "blobs": {
     "specs/todo/examples/cache.md": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
   },
-  "issues": [
+  "phases": [
+    {
+      "id": "all",
+      "title": "cache",
+      "open": 2
+    }
+  ],
+  "tasks": [
     {
       "id": "cache-design",
       "title": "Write the cache design",
+      "phase": "all",
       "depends_on": [],
       "door": "two-way"
     },
     {
       "id": "cache-docs",
       "title": "Document the cache",
+      "phase": "all",
       "depends_on": [
         "cache-design"
       ],
@@ -64,5 +73,11 @@ graph TD
 </details>
 ````
 
-`cache-docs`'s issue body says `Depends on: #N`, with `cache-design`'s
-issue number, and one blocked-by link joins the two issues.
+The phase PR's checklist, from `graph --checklist all`, keeps the ticked
+task:
+
+```markdown
+- [ ] `cache-design` Write the cache design
+- [x] `cache-build` Build the cache
+- [ ] `cache-docs` Document the cache
+```

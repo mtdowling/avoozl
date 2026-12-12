@@ -1,4 +1,0 @@
-interface:
-  display_name: "Issue writer"
-  short_description: "Turn a one-line ask into one runnable issue"
-  default_prompt: "Use $issue-writer to turn this ask into one task issue the work loop can run."

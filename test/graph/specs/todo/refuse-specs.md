@@ -1,7 +1,5 @@
 # Spec link refusals
 
-PRs: one
-
 ## Tasks
 
 - [ ] `early` Wait on a child before its writer

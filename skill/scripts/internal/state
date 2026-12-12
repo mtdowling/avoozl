@@ -1,13 +1,13 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
-# state REPO BASE LABEL [AFTER]: read one turn's state in one GraphQL call
-# and print it as JSON. AFTER is the issues page cursor. STALE_HOURS in the
-# environment wins over AGENTS.md on BASE.
+# state REPO BASE: read one turn's state in one GraphQL call and print it
+# as JSON: the base's checks, the PRs into BASE and the phase/ claims.
+# STALE_HOURS in the environment wins over AGENTS.md on BASE.
 set -eu
-usage() { echo 'usage: state REPO BASE LABEL [AFTER]'; }
+usage() { echo 'usage: state REPO BASE'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
-[ $# -eq 3 ] || [ $# -eq 4 ] || { usage >&2; exit 2; }
-repo=$1 base=$2 label=$3 after=${4:-}
+[ $# -eq 2 ] || { usage >&2; exit 2; }
+repo=$1 base=$2
 owner=${repo%%/*} name=${repo#*/}
 hours=${STALE_HOURS:-}
 case $hours in *[!0-9]*) usage >&2; exit 2 ;; esac
@@ -20,9 +20,7 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
 | (if "'"$hours"'" != "" then "'"$hours"'" else
     ([($r.agents.text // "") | capture("(?m)^- `STALE_HOURS`: (?<h>[0-9]+)")]
      | .[0].h // "6") end | tonumber) as $h
-| [$r.pullRequests.nodes[],
-   ($r.stacked.nodes[] | select(.baseRefName | startswith("task/")))]
-| unique_by(.number)
+| $r.pullRequests.nodes
 | map(. as $p
     | ([.updatedAt, (.commits.nodes[0].commit.committedDate // .updatedAt)]
        | map(fromdate) | max | idle) as $i
@@ -33,6 +31,7 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
        autoMergeRequest, mergeQueueEntry,
        labels: [.labels.nodes[].name],
        reviews: [.reviews.nodes[] | {body, oid: .commit.oid}],
+       comments: .comments.nodes,
        checks: $c,
        review: ([$c[] | select(.name == "review") | .state] | .[0]),
        idle_hours: $i,
@@ -41,23 +40,19 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
 | {stale_hours: $h,
    base: {oid: $r.base.target.oid,
      contexts: ($r.base.target.statusCheckRollup.contexts.nodes // [] | ctx)},
-   issues: [$r.issues.nodes[] | {number, title, body,
-     labels: [.labels.nodes[].name],
-     parent: (.parent | if . then {number, labels: [.labels.nodes[].name]}
-       else null end),
-     blockedBy: .blockedBy.nodes, comments: .comments.nodes}],
-   issues_page: $r.issues.pageInfo,
    prs: $prs,
-   claims: [$r.claims.nodes[] | select(.name | test("^[0-9]+$")) | .name as $n
-     | ([$prs[] | select(.state == "OPEN" and (.headRefName == "task/\($n)"
-         or (.body | contains("<!-- task-issue: \($n) -->"))))] | .[0]) as $p
+   claims: [$r.claims.nodes[] | select(.name | test("^[^/]+/[^/]+$"))
+     | .name as $n
+     | ([$prs[] | select(.state == "OPEN" and .headRefName == "phase/\($n)")]
+        | .[0]) as $p
      | (.target.committedDate | fromdate | idle) as $i
-     | {ref: "task/\($n)", issue: ($n | tonumber), oid: .target.oid,
-        session: ([.target.message | capture("^Claim #[0-9]+ for (?<s>[^ \n]+)")]
+     | {ref: "phase/\($n)", spec: ($n | sub("/.*"; "")),
+        phase: ($n | sub("^[^/]+/"; "")), oid: .target.oid,
+        session: ([.target.message | capture("^Claim [^ ]+ for (?<s>[^ \n]+)")]
           | .[0].s),
-        pr: ($p.number // null), idle_hours: ($p.idle_hours // $i),
+        pr: ($p.number // null), labels: ($p.labels // []),
+        idle_hours: ($p.idle_hours // $i),
         stale: (if $p then $p.stale else $i > $h end)}]}'
-if [ -n "$after" ]; then set -- -f after="$after"; else set --; fi
 gh api graphql -F query=@"$dir/state.graphql" -F owner="$owner" \
-  -F name="$name" -F label="$label" -F base="refs/heads/$base" \
-  -F baseName="$base" -F agents="$base:AGENTS.md" "$@" --jq "$prog"
+  -F name="$name" -F base="refs/heads/$base" -F baseName="$base" \
+  -F agents="$base:AGENTS.md" --jq "$prog"

@@ -1,0 +1,63 @@
+```mermaid
+graph TD
+  p1_xml["p1-xml Add the XML protocol"]
+  p1_check_run["p1-check-run Run the protocol tests"]
+  p2["p2 Benchmark the client"]
+  p1_xml --> p2
+  p1_check_run --> p2
+```
+
+```json
+{
+  "spec": "phases",
+  "path": "specs/todo/phases.md",
+  "format": "list",
+  "blobs": {
+  },
+  "phases": [
+    {
+      "id": "p0",
+      "title": "Port the shapes",
+      "open": 0
+    },
+    {
+      "id": "p1",
+      "title": "Port the protocols",
+      "open": 2
+    },
+    {
+      "id": "p2",
+      "title": "Benchmark the client",
+      "open": 1
+    }
+  ],
+  "tasks": [
+    {
+      "id": "p1-xml",
+      "title": "Add the XML protocol",
+      "phase": "p1",
+      "depends_on": [],
+      "door": "two-way",
+      "group": "p1"
+    },
+    {
+      "id": "p1-check-run",
+      "title": "Run the protocol tests",
+      "phase": "p1",
+      "depends_on": [],
+      "door": "two-way",
+      "group": "p1-check"
+    },
+    {
+      "id": "p2",
+      "title": "Benchmark the client",
+      "phase": "p2",
+      "depends_on": [
+        "p1-xml",
+        "p1-check-run"
+      ],
+      "door": "two-way"
+    }
+  ]
+}
+```

@@ -1,7 +1,7 @@
 <!-- spec-to-issues graph -->
 (from bot)
 
-Issue graph for `test/graph/specs/todo/examples/cache.md`.
+Task graph for `test/graph/specs/todo/examples/cache.md`.
 
 ```mermaid
 graph TD
@@ -10,16 +10,17 @@ graph TD
   cache_design --> cache_docs
 ```
 
-<details><summary>Issue graph JSON</summary>
+<details><summary>Task graph JSON</summary>
 
 ```json
 {
   "spec": "cache", "path": "test/graph/specs/todo/examples/cache.md",
-  "format": "list", "prs": "one",
+  "format": "list",
   "blobs": {"test/graph/specs/todo/examples/cache.md": "646df7e924ae65ee6a371d914673a229f0ff222b"},
-  "issues": [
-    {"id": "cache-design", "title": "Write the cache design", "depends_on": [], "door": "two-way"},
-    {"id": "cache-docs", "title": "Document the cache", "depends_on": ["cache-design"], "door": "two-way"}
+  "phases": [{"id": "all", "title": "cache", "open": 2}],
+  "tasks": [
+    {"id": "cache-design", "title": "Write the cache design", "phase": "all", "depends_on": [], "door": "two-way"},
+    {"id": "cache-docs", "title": "Document the cache", "phase": "all", "depends_on": ["cache-design"], "door": "two-way"}
   ]
 }
 ```

@@ -1,6 +1,5 @@
-1 2
-4 1
-9 1 takeover
-11 1
-7 0
-12 0
+takeover specs/todo/a.md p1 7
+takeover specs/todo/x/h.md all -
+open specs/todo/b.md all
+open specs/todo/x/g.md g1
+done specs/todo/e.md

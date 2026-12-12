@@ -3,8 +3,6 @@
 A ticked group passes its waits through, and a parallel group holds an
 ordered one.
 
-PRs: split
-
 ~~~markdown
 ```
 A backtick fence inside a tilde fence closes nothing.

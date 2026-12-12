@@ -56,7 +56,7 @@ jobs:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    # The script smoke check reads issues and PRs through GraphQL.
+    # The script smoke check reads PRs and their comments.
     permissions:
       contents: read
       issues: read
@@ -101,19 +101,6 @@ jobs:
             echo 'Only specs or top-level docs changed: skipping the script smoke check.'
             echo 'text=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Check the Minimal workflow caller
-        shell: bash
-        run: |
-          # repo-setup installs skill/repo-setup/minimal.yml in other
-          # repositories, where it calls this repository's workflow.
-          set -eu
-          w=.github/workflows/minimal.yml
-          c=skill/repo-setup/minimal.yml
-          grep -qx '  workflow_call:' "$w"
-          grep -qx 'name: Minimal' "$c"
-          grep -qx '    types: \[closed\]' "$c"
-          grep -qx "    uses: mtdowling/avoozl/$w@TAG" "$c"
-          grep -qx '      issues: write' "$c"
       - name: Check each skill's front matter
         shell: bash
         run: |
@@ -172,10 +159,10 @@ jobs:
           printf '%s\n' "$out" | grep -qxF '<!-- minimal-agent -->'
           out=$(BOT_TAG=off sh "$s/post" x/y print - "$body")
           [ "$(printf '%s\n' "$out" | head -n 1)" = Hello. ]
-          # PR 1720's graph comment predates the slim JSON.
+          # PR 1720's graph comment predates the task graph heading.
           out=$(sh "$s/graph-check" mtdowling/avoozl 1720 \
             specs/todo/skills/bot-tag.md 200689294a48e8cbd67a5cec8858ea3dac3987ad) || :
-          [ "$(printf '%s\n' "$out" | head -n 1)" = 'mismatch specs/todo/skills/bot-tag.md' ]
+          [ "$(printf '%s\n' "$out" | head -n 1)" = 'missing specs/todo/skills/bot-tag.md' ]
           # A stand-in gh serves test/graph/comment.md, whose section
           # matches the cache fixture with its JSON spaced differently.
           out=$(PATH="$PWD/test/graph/stub:$PATH" sh "$s/graph-check" x/y 1 \
@@ -183,7 +170,7 @@ jobs:
           [ "$out" = 'match test/graph/specs/todo/examples/cache.md' ]
           # graph on the worked examples, whose task lists test/graph
           # copies, and on the fixtures there. Blob lines are dropped.
-          g=$PWD/$s/graph x=$PWD/skill/spec-to-issues/examples
+          g=$PWD/$s/graph x=$PWD/skill/spec-to-prs/examples
           want=$(mktemp)
           cd test/graph
           for e in ticked:examples/cache child-spec:rewrite/plan; do
@@ -196,11 +183,20 @@ jobs:
             sh "$g" "$f" | tr -d '\r' | grep -v '\.md": "[0-9a-f]\{40\}"$' |
               diff "$want" -
           done
-          sh "$g" ../../skill/spec-to-issues/examples/list.md | tr -d '\r' |
+          sh "$g" ../../skill/spec-to-prs/examples/list.md | tr -d '\r' |
             grep -v '\.md": "[0-9a-f]\{40\}"$' | diff list.out -
           sh "$g" specs/todo/nest.md | tr -d '\r' |
             grep -v '\.md": "[0-9a-f]\{40\}"$' | diff nest.out -
-          for f in shape specs loop-a none; do
+          # A spec with a landed phase, an open one and a leaf phase, and
+          # the open phase's checklist.
+          sh "$g" specs/todo/phases.md | tr -d '\r' |
+            grep -v '\.md": "[0-9a-f]\{40\}"$' | diff phases.out -
+          sh "$g" --checklist p1 specs/todo/phases.md | tr -d '\r' |
+            diff checklist.out -
+          if sh "$g" --checklist all specs/todo/phases.md 2> /dev/null; then
+            echo 'graph: took --checklist all in a spec with phases'; exit 1
+          fi
+          for f in shape specs loop-a none phases; do
             if sh "$g" "specs/todo/refuse-$f.md" > "$want"; then
               echo "graph: took refuse-$f.md"; exit 1
             fi
@@ -209,12 +205,12 @@ jobs:
           cd ../..
           # Closed probe PR 1739 holds one failed review.
           [ "$(sh "$s/rounds" mtdowling/avoozl 1739 | head -n 1)" = 1 ]
-          sh "$s/state" mtdowling/avoozl main task > "$body.state"
+          sh "$s/state" mtdowling/avoozl main > "$body.state"
           grep -q '"stale_hours":' "$body.state"
-          sh "$s/ready" "$body.state" > /dev/null
-          # Two issues pages with holds, a stale claim, a one-PR spec and
-          # a loop, in pick order.
-          sh "$s/ready" test/ready/page-1.json test/ready/page-2.json |
+          sh "$s/ready" "$body.state" HEAD > /dev/null
+          # Stale claims with and without a PR, a fresh one, a held one, a
+          # landed phase, a finished spec and a refused one, in pick order.
+          (cd test/ready && sh "../../$s/ready" state.json 2> /dev/null) |
             tr -d '\r' | diff - test/ready/expected.txt
           # A fake Claude Code log: a message's usage repeats per line.
           c=$(mktemp -d)
