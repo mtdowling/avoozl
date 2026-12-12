@@ -1,5 +1,5 @@
 {
-  "stale_hours": 6,
+  "stale_hours": 12,
   "base": {
     "oid": "0123456789abcdef0123456789abcdef01234567",
     "contexts": []

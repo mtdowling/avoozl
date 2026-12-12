@@ -225,8 +225,10 @@ cd CHECKOUT && sh SCRIPTS/claim REPO BASE PATH PHASE SESSION
    - `opened URL`: with `-` in place of `SESSION`, the PR is open with
      no claim and no `claimed-by` marker, and its `## Run` says
      `Session: none`.
-   - `taken`: another session holds the branch. Don't retry the same
-     phase and don't push to its branch. Pick again.
+   - `taken`: another session holds the branch, or the phase's PR has
+     `hold`. Don't retry the same phase and don't push to its branch.
+     Pick again. Your own held phase you resume by its `claimed-by`
+     marker, as [Resume](#resume) says, never with `claim`.
    - `done`: the phase has no open task on `BASE` any more. Pick again.
    - `resumed URL` or `takeover URL`: the branch existed with no PR, as
      [Stale claims](#stale-claims) says, and the new PR is now yours.
