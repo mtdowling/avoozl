@@ -1,0 +1,209 @@
+---
+category: Skills
+---
+
+# PR-tracked specs
+
+Avoozl drops task issues. The spec on the default branch is the plan,
+its task list and the `graph` script's task graph give the order, and a
+draft PR per phase tracks the work. A claim is the phase branch and its
+lease commit. GitHub sees only the gates: one PR per phase, its CI and
+its `review` status. Between gates a repository may work fully locally,
+which is what an SDK rewrite needs.
+
+## Requirements
+
+- R1. No skill SHALL create, read, edit or close a task issue. The
+  `task` label, the issue markers, the issue body template, sub-issue and
+  blocked-by handling, and issue reads in `state` and `ready` SHALL be
+  gone, with no compat path and no migration code.
+- R2. A spec SHALL name its phases as top-level `(**PHASE**)` items, or
+  name none and be one phase. `graph` SHALL lint the spec, refuse a bad
+  phase shape, and print each phase with its count of open tasks.
+- R3. When a spec PR merges, the session that merged it SHALL claim the
+  spec's first open phase and open its draft PR at once. The PR's body
+  SHALL be the phase's task checklist. Every work-loop turn SHALL open a
+  missing phase PR, so no spec under `specs/todo/` stays without one.
+- R4. The claim SHALL be the create-only branch `phase/SPEC/PHASE` and
+  its lease commit. `hold` SHALL go on the phase PR, with a stop
+  comment, and steering SHALL be an unmarked comment on the phase PR.
+- R5. Inside a phase, helpers SHALL build tasks in their own worktrees
+  and one integrator SHALL merge them into the phase branch and push
+  often. Each task SHALL land as one commit that ticks its own leaf line
+  in the spec. Drafts SHALL skip code CI.
+- R6. A phase SHALL land by local review rounds, then ready, then CI on
+  every required system, then the `review` status on the exact head,
+  then a squash merge. The next phase's PR SHALL open right after the
+  merge. A branch SHALL take `BASE` by a merge, never a rebase or a
+  force push.
+- R7. When a spec's last phase lands, one fresh reviewer SHALL read the
+  spec's whole merged diff. Its findings SHALL become a small fix spec or
+  no-issue fixes, and it SHALL never block a merge.
+- R8. The docs SHALL say how a repository works fully locally between
+  phase PRs, with a commit hook and local worktrees, and SHALL hold a
+  short migration note for a repository that already has task issues.
+- R9. The issue-writer skill, stacks, sets, one PR per spec, the
+  `CHUNK_MAX` and `SPEC_PR` settings, the `PRs:` line and the `Minimal`
+  workflow SHALL be gone, and spec-to-issues SHALL be renamed
+  spec-to-prs.
+
+## Design
+
+### The plan is the spec
+
+A spec under `specs/todo/` on `BASE` is live work. Its `## Tasks` list
+is the plan, and a tick is the record that a task landed. Nothing else
+holds task state: no issue, no label, no project.
+
+```markdown
+## Tasks
+
+- [ ] `l0` Port the shapes (**PHASE**)
+  - [ ] `l0-types` Generate the shape types
+    - The generated types compile.
+  - [ ] `l0-docs` Document the shapes
+    - `docs/shapes.md` names each shape.
+- [ ] `l1` Port the protocols (**PHASE**)
+  - [ ] `l1-json` Add the JSON protocol
+    - The protocol tests pass.
+```
+
+- A phase is a top-level item that ends in `(**PHASE**)`. Every
+  top-level item is a phase, or none is. A spec with none is one phase
+  with the ID `all`, so no slug may be `all`.
+- Phases run in list order. A phase's tasks run as its nesting says, as
+  today's list form rules do.
+- The JSON drops `prs`, renames `issues` to `tasks`, adds a `phase`
+  field to each task and a top-level `phases` list of `id`, `title` and
+  `open`, the count of the phase's unticked leaves.
+- `graph --checklist PHASE PATH [REF]` prints the phase's checklist: one
+  box per item under it, ticks and nesting as in the spec, no bullets.
+- `graph` refuses `(**PHASE**)` below the top level, a top level that
+  mixes phases with other items, a slug `all`, and a leaf whose
+  `Depends on spec:` names a child that a leaf of the same phase writes,
+  since that child lands only with the phase.
+
+### The phase PR
+
+| Part | Value |
+|---|---|
+| Branch | `phase/SPEC/PHASE`, created create-only by `lease` |
+| Lease commit | `Claim SPEC/PHASE for SESSION` |
+| Title | `Build SPEC` for `all`, else `Build SPEC: TITLE` |
+| Body | `Spec:` line, `## Tasks` checklist, `## Run`, markers |
+| Markers | `<!-- spec-phase:PATH phase:PHASE -->`, `<!-- claimed-by: SESSION -->` |
+
+`claim REPO BASE PATH PHASE SESSION` makes the branch and opens the
+draft. It prints `claimed URL`, `resumed URL`, `takeover URL`, `taken`
+or `done` when the phase has no open task on `BASE`. The session that
+merges a spec PR, or lands a phase, runs it for the next open phase at
+once. Each turn's Tidy step also runs it for every spec whose next phase
+has no branch, so a person's merge gets its PR on the next turn.
+
+`state REPO BASE` reads the PRs into `BASE`, the `phase/` refs and the
+base's checks in one GraphQL call. `ready STATE [REF]` reads the specs
+under `specs/todo/` at `REF` and prints, in pick order, `takeover` lines
+for stale claims and `open` lines for phases with no branch.
+
+A phase PR's spec diff only ticks boxes, plus the last phase's move of
+the spec to `specs/done/`. Any other spec change goes through a spec fix
+PR on `fix/spec-SPEC`. After it merges, the phase PR merges `BASE` in
+and rewrites its checklist.
+
+### Building a phase
+
+The integrator holds the claim. For each task whose `depends_on` have
+landed on the phase branch, it may start a helper in a fresh worktree
+on the phase branch's head. The helper builds that one task, ticks its
+own leaf line and makes one commit. The integrator merges each helper's
+branch, ticks a group once its last child lands, runs the local checks
+and pushes a draft checkpoint. Leaf lines are always apart by at least
+one acceptance line, so two ticks never touch and never conflict.
+
+Code CI skips drafts, as repo-setup's CI rules say. A checkpoint push at
+least every `STALE_HOURS / 2` keeps the claim fresh.
+
+### Landing
+
+1. Local review rounds pass on the last head, as today.
+2. The integrator pushes that head and marks the PR ready.
+3. CI runs on every required system.
+4. The integrator posts the `review` status on that exact head.
+5. Auto-merge squashes the PR with the subject `TITLE (#PR)`.
+6. The integrator claims the next open phase at once.
+
+A `(**MANUAL**)` task puts `hold` on the phase PR with a stop comment
+that names it. A person does it, ticks its box in the PR body and
+removes `hold`. The integrator then commits the tick to the spec.
+
+### Spec-end review wave
+
+The last phase moves the spec to `specs/done/`. Once it merges, the
+landing session starts one fresh reviewer with lens-review's spec-end
+mode. It reads every merged phase PR of the spec, found by their
+`spec-phase` markers, as one diff, and prints findings. The session
+posts them as one comment on the last phase PR, with the marker
+`<!-- spec-review: PATH -->`, which keeps the wave to once. Each finding
+becomes a task of a small fix spec, opened as a spec PR, or a no-issue
+fix. The wave never sets a status and never blocks a merge.
+
+### Gate PRs only
+
+GitHub needs only the claim, a checkpoint push every `STALE_HOURS / 2`
+and the landing. A repository may run the rest locally: helpers in local
+worktrees, and a commit hook, `core.hooksPath`, that runs the checks on
+each commit. A red commit is fixed or reverted before the next one.
+
+### Migration
+
+A repository with task issues lets its open task PRs land or closes
+them. Then it closes each open task issue as not planned, with a comment
+that names the spec, and deletes the `task` label and the `Minimal`
+caller. The next work-loop turn opens a phase PR for each spec under
+`specs/todo/`. No skill does this, and no other repository changes.
+
+### One-way doors
+
+| Door | Change |
+|---|---|
+| `spec-to-issues` skill | renamed `spec-to-prs` |
+| `issue-writer` skill | deleted |
+| `task` label | deleted |
+| `Minimal` workflow and its caller | deleted; disable it before the file goes |
+| `CHUNK_MAX`, `SPEC_PR` settings | deleted |
+| `PRs: one` and `PRs: split` spec lines | deleted |
+| `(**PHASE**)` spec tag | added |
+| `phase/SPEC/PHASE` branch | added |
+| `<!-- spec-phase:PATH phase:PHASE -->` | added |
+| `<!-- spec-review: PATH -->` | added |
+| `<!-- spec:PATH task:ID -->`, `group`, `spec-pr:one`, `writes-spec`, `needs-spec`, `task-issue` markers | deleted |
+| `task/N`, `task/red-SHA7` branches | replaced by `phase/` and `red/SHA7` |
+| graph JSON | `issues` renamed `tasks`, `prs` dropped, `phase` and `phases` added |
+| graph comment heading | `Issue graph` renamed `Task graph` |
+| steering | moves from issue comments to phase PR comments |
+
+## Tasks
+
+- [ ] `pr-graph` Teach `graph` phases and the checklist (R2)
+  - Door: one-way: specs gain the `(**PHASE**)` tag and the graph JSON
+    changes shape.
+  - `graph` prints `phases` and `tasks`, and `--checklist` prints a
+    phase's boxes.
+  - `test/graph` fixtures cover phases and each new refusal.
+- [ ] `pr-scripts` Rewrite `claim`, `state` and `ready` for phase PRs (R1, R3, R4)
+  - Door: one-way: the `phase/` branch and the `spec-phase` marker are
+    new, and the `task/` claim goes.
+  - `state` reads no issue, and `ready` passes the fixtures in
+    `test/ready/`.
+  - `claim` opens a draft phase PR whose body is the checklist.
+- [ ] `pr-skills` Rewrite the skills, rules and README for phase PRs (R1, R3, R4, R5, R6, R7, R8, R9)
+  - Door: one-way: the `issue-writer` skill, the `task` label, the
+    `CHUNK_MAX` and `SPEC_PR` settings and the issue markers go, and
+    spec-to-issues becomes spec-to-prs.
+  - No skill names a task issue, `Closes #`, a sub-issue or a
+    blocked-by link.
+  - The README has the migration note and the gate-only section.
+- [ ] `pr-workflow` Delete the `Minimal` workflow and its checks (R9)
+  - Door: one-way: other repositories call the workflow at a tag.
+  - `.github/workflows/minimal.yml` and `skill/repo-setup/minimal.yml`
+    are gone, and `test.yml` checks neither.
