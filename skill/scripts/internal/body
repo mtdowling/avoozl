@@ -40,6 +40,7 @@ if [ "${1:-}" = --spec ]; then
   {
     echo '<!-- task-graph -->'
     for p in "$@"; do
+      [ -f "$p" ] || { echo "body: no file $p" >&2; exit 2; }
       printf '\nTask graph for `%s`, drawn from the spec, which is the source:\n\n' "$p"
       # The spec's block, its marker lines outside any fence.
       tr -d '\r' < "$p" | awk "$fences"'

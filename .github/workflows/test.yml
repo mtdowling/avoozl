@@ -219,7 +219,6 @@ jobs:
             specs/todo/examples/cache.md > "$want"
           sh "${g%graph}body" --spec "$want" specs/todo/phases.md \
             specs/todo/examples/cache.md | tr -d '\r' | diff pr-body.out -
-          # A body whose opening marker has no closing one keeps its lines.
           # Lines that are no section stay, run after run: an opening
           # marker with no closing one or before a real section, and
           # quotes in nested and mixed fences.
@@ -227,6 +226,9 @@ jobs:
           sh "${g%graph}body" --spec "$want" specs/todo/phases.md > "$want.2"
           diff "$want" "$want.2"
           [ "$(grep -c '^keep [1-5]$' "$want.2")" = 5 ]
+          if sh "${g%graph}body" --spec pr-body.md specs/todo/nope.md > /dev/null 2>&1; then
+            echo 'body: took a spec that is no file'; exit 1
+          fi
           cd ../..
           # claim on a stand-in gh, in a scratch repository whose origin/main
           # holds test/claim/demo.md: each case and the line claim prints.
