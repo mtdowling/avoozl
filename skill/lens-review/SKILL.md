@@ -2,10 +2,10 @@
 name: lens-review
 description: Review one local commit before its push, one pushed PR,
   one local spec file, or a finished spec's merged work, in a fresh
-  context. Picks a risk tier, checks a spec and its task graph, tries to
-  break code, and checks public-surface changes. A local round posts
-  nothing; a pushed PR's review posts the review commit status, and on
-  a fail one COMMENT review linked from it.
+  context. Picks a risk tier, lints a spec, tries to break code, and
+  checks public-surface changes. A local round posts nothing; a pushed
+  PR's review posts the review commit status, and on a fail one COMMENT
+  review linked from it.
 ---
 
 # Review a PR
@@ -15,171 +15,121 @@ session or subagent, never in the session that wrote the PR. It runs one
 of two ways:
 
 - **Local round**, the default for a PR a session writes. The review
-  reads a commit in the author's clone before the author pushes it, and
-  posts nothing. It prints its verdict for the author, who fixes each
-  finding and starts a new fresh review, as the work loop's
-  [Review](../work-loop/SKILL.md#review) section says. GitHub sees only
-  the last round's result, which the author posts once CI passes, as
+  reads a commit in the author's clone before the push and posts
+  nothing. It prints its verdict for the author, who fixes each finding
+  and starts a new fresh review, as the work loop's
+  [Review](../work-loop/SKILL.md#review) section says. The author posts
+  the last round's pass once CI passes, as
   [Post a local pass](#post-a-local-pass) says.
-- **Pushed PR**, for a PR whose head no author is running local rounds
-  on: a person's PR, another session's
-  [stalled](../work-loop/SKILL.md#stalled-reviews) PR, or an open PR
-  when repo-setup adds the `review` context. Nobody would read a local
-  verdict on those, so the review posts its result on GitHub.
+- **Pushed PR**, for a PR no author runs local rounds on, such as a
+  person's PR, or an open PR when repo-setup adds the `review` context.
+  The review posts its result on GitHub.
 
 ```sh
 gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,files,body
 ```
 
 Inputs: `REPO` and the PR number `PR`. Read `HEAD_BRANCH`
-(`headRefName`) and `BASE` (`baseRefName`) from that command. A pushed
-PR review reads `HEAD` (`headRefOid`) there too. A local round gets
-these from the caller instead:
+(`headRefName`) and `BASE` (`baseRefName`) from that command, and on a
+pushed PR review `HEAD` (`headRefOid`) too. A local round gets these
+from the caller instead:
 
 - `HEAD`: the full SHA of the commit to review.
 - `CLONE`: the author's worktree, which has `HEAD`.
-- `LOG`: the PR's [round log](../work-loop/SKILL.md#round-log), which
-  holds the earlier local rounds, or none on the first.
+- `LOG`: the PR's [round log](../work-loop/SKILL.md#round-log), or none
+  on the first round.
 
 `SCRIPTS` is the [internal scripts](../rules.md#internal-scripts)
-folder.
+folder. The caller may pass `remaining automatic repair rounds: N`, or
+`unlimited`, the default. The count never changes the standard. At `0`,
+a fail sends the PR to a person.
 
-The caller may also pass `remaining automatic repair rounds: N`, the fix
-rounds the work loop has left if this review fails, or `unlimited`. With
-no such line, take `unlimited`. The count never changes the standard:
-apply the same brief and the same evidence bar at any count. Only the
-review's round, counted in [step 3](#steps), limits what fails. At `0`, this
-is the final automatic review, and a fail ends the loop's repairs and
-sends the phase to a person.
-
-A pushed PR review posts a `review` commit status on the head it
-reviewed. A pass posts nothing else. A fail also posts one COMMENT
-review on that head, and the status links to it. Its body is the
-summary, and each finding on a line of the PR's diff is a line comment
-on that line. The work loop replies on each thread and resolves it, so
-a repository that requires conversation resolution waits only until the
-repair.
-
-The ruleset on the default branch requires `review` on every PR. Everyone
-with write access is trusted, so nothing checks who posted a status. The
-fresh context is for review quality.
+The ruleset requires `review` on every PR. Everyone with write access is
+trusted, so nothing checks who posted a status. The fresh context is for
+review quality.
 
 ## What the review checks
 
 One review covers the whole PR, by the sections of
 [brief.md](brief.md) that apply:
 
-- **Spec PR**, when the PR changes a spec, a `.md` file under `specs/`,
-  or a companion file a spec in the PR names, as the brief's
+- **Spec PR**, when the PR changes a `.md` file under `specs/`, or a
+  companion file a spec in the PR names, as the brief's
   [Companions](brief.md#companions) rule says. A phase PR's own spec
-  change, only ticked boxes and in its spec's last phase the move to
-  `specs/done/`, is no spec change: check it by the step 2 table's
-  Phase PR row alone. On a phase PR with a `Writes spec:` task, this
-  section applies to the child spec's file alone: the graph check, the
-  Companions rule and the One-way doors step 4 read only that file, and
-  the PR's other files take the Code PR and One-way doors sections as
-  on any phase PR.
-  This includes the graph check: each spec under `specs/todo/` that the
-  section applies to needs a section in one of the PR's graph comments
-  that `graph-check` matches at the head.
-- **Code PR**, when the PR changes any file that is neither a spec nor
-  a companion.
+  change, only ticked boxes plus the last phase's move to `specs/done/`,
+  is no spec change. On a phase PR with a `Writes spec:` task, this
+  section applies to the child spec's file alone.
+- **Code PR**, when the PR changes any other file.
 - **One-way doors**, on every PR.
 - **Addendum**, when `BASE` has one, as [step 2](#steps) says.
 
-A PR that changes a spec and another file gets every section in one
-review.
-
 ## Risk tier
 
-Each review, a local round or a pushed PR, picks a tier for the head
-it reviews, `high` or `low`, in [step 1](#steps). The tier sets how
-the [lenses](#lenses) run, never what passes: the bar, the evidence and
-the round rules are the same for both. The reviewer picks it, never the
-author, from these facts at `HEAD`. The PR is `high` when any one
-holds:
+Each review picks a tier for the head it reviews, `high` or `low`, in
+[step 1](#steps). The tier sets how the [lenses](#lenses) run, never
+what passes. The reviewer picks it, never the author. The PR is `high`
+when any one holds:
 
 | Rule | How to check it |
 |---|---|
-| Spec | The Spec PR section of [What the review checks](#what-the-review-checks) applies. |
+| Spec | The Spec PR section applies. |
 | One-way door | A task the PR must meet has a `Door: one-way` bullet in the spec at `origin/BASE`, the body has a `## One-way doors` section, or the brief's [One-way doors](brief.md#one-way-doors) step 1 lists a surface change. |
-| CI or release | The diff changes a CI workflow, such as a file under `.github/workflows/`, a release or publish step, a version pin, such as a lockfile, a toolchain file or an action's `@` ref, or a seed or bootstrap file a later build starts from. |
+| CI or release | The diff changes a CI workflow, a release or publish step, a version pin, such as a lockfile, a toolchain file or an action's `@` ref, or a seed or bootstrap file a later build starts from. |
 | Security | The diff changes code that handles credentials, tokens, sign-in, permissions, signing, a sandbox or a safety policy, or that parses input from outside a trust boundary. |
-| Size | The diff changes more than [200](../rules.md#fixed-values) lines, read as below. |
-| Addendum | An addendum rule names the change as high risk, such as a path only that repository knows is risky. |
+| Size | The diff changes more than [200](../rules.md#fixed-values) lines, as below. |
+| Addendum | An addendum rule names the change as high risk. |
 
 Every other PR is `low`, such as code inside an approved design, tests
-and docs. When a rule is in doubt, pick `high`. Count the lines on the
-whole PR diff, a phase PR's whole phase included. A changed binary
-file has no line count, so it prints `binary`, which is over the size:
+and docs. When a rule is in doubt, pick `high`. A changed binary file
+prints `binary`, which is over the size:
 
 ```sh
 git diff --numstat origin/BASE...HEAD |
   awk '$1 == "-" { b = 1 } { n += $1 + $2 } END { print b ? "binary" : n + 0 }'
 ```
 
-The review body names the tier and the first rule that set it, as
-[step 4](#steps) says. Each round picks again on its own head, so a fix
-that grows the diff past 200 lines makes the next round `high`.
+The review body names the tier and the first rule that set it. Each
+round picks again on its own head.
 
 ## Lenses
 
 Each section that applies is a lens. The session that runs this skill is
-the coordinator, a fresh context that saw none of the work. It runs
-step 1, then runs the lenses by the [tier](#risk-tier):
+the coordinator. It runs step 1, then runs the lenses by the tier:
 
-- **High: split.** Start one fresh-context subagent per lens that
-  applies, all at once, and wait for them all. The lenses run side by
-  side, which saves wall time, and each lens reads only what its
-  section needs.
-- **Low: one combined lens** in the coordinator, with no subagent. It
-  reads the diff once against the brief's
-  [Code PR](brief.md#code-pr) section: correctness, tests and fit with
-  each task's acceptance and its spec. With an addendum, it applies the
-  addendum's rules in the same pass and returns the `Addendum:` line.
-  The one-way doors lens needs no run: the tier pick already listed the
-  PR's surface changes and found none. When the pass finds a fact a
-  `high` rule names, the review is `high`: run every lens that applies
-  as a split before the verdict, and name the rule in the body.
+- **High: split.** Start one fresh-context subagent per lens, all at
+  once, as the work loop's [Review](../work-loop/SKILL.md#review)
+  step 2 starts a review, and wait for them all. A harness with no
+  subagents and no separate sessions runs them one after another in the
+  coordinator, writing each lens's independent pass down before the
+  next.
+- **Low: one combined lens** in the coordinator. It reads the diff once
+  against the brief's [Code PR](brief.md#code-pr) section and the
+  addendum. When it finds a fact a `high` rule names, the review is
+  `high`: run the split before the verdict.
 
-A split lens gets only this skill, the brief's opening and its own
-section (the addendum lens gets the addendum), the diff, the PR's
-steering comments, the spec, the worktree path, the review's round, counted as
-step 3 says, and the caller's `remaining automatic repair rounds`. Each
-lens, split or combined, runs steps 2 and 3 for its lens alone, posts
-nothing, and returns its acceptance or rule lines, its doors lines, its
-findings with evidence, its **Minor** notes, and for the addendum lens
-the `Addendum:` line. The coordinator then runs steps 4 to 8: it merges
-the lenses' results into one body, keeps one finding for each root
-cause, and prints one verdict for a local round, or posts one review
-and one status for a pushed PR.
-
-Start each split lens as the work loop's
-[Review](../work-loop/SKILL.md#review) section starts a review. When
-this session can't start a subagent, such as a subagent itself, start
-each lens as a separate session in the background, such as `claude -p`,
-and read what each prints. A harness with neither runs a `high`
-review's lenses in the coordinator, one after another, and writes each
-lens's independent pass down before the next lens starts.
+A split lens gets this skill, the brief's opening and its own section,
+the diff, the PR's steering comments, the spec, the worktree path and
+the round. Each lens runs steps 2 and 3 for itself, posts nothing, and
+returns its acceptance or rule lines, its doors lines, its findings with
+evidence and its **Minor** notes. The coordinator runs steps 4 to 8: it
+merges the results into one body, keeps one finding per root cause, and
+prints one verdict for a local round, or posts one review and one
+status for a pushed PR.
 
 ## Red checks only
 
-This rule is for a pushed PR review; a local round has no CI to read. A
-pushed PR review would only repeat the last one when all of these hold.
-Check them in this order, and stop at the first that fails:
+For a pushed PR review only. When all of these hold, in order, the
+review would only repeat the last one:
 
-1. `rounds`, as [step 3](#steps) runs it, lists an earlier review, and
-   its newest head, `LAST`, has the same tree as `HEAD`:
-   `git diff --quiet LAST HEAD`.
-2. A required check other than `review` fails on `HEAD`, read as
-   [step 4](#steps) reads them.
+1. `rounds` lists an earlier review, and its newest head, `LAST`, has
+   the same tree as `HEAD`: `git diff --quiet LAST HEAD`.
+2. A required check other than `review` fails on `HEAD`.
 3. Every fail in the review at `LAST` is a failing required check.
 
-Then run no lens and post no review. Write a short note to
-`/tmp/red-PR.md` that names each failing check and its failing step,
-read with `gh run view RUN_ID --repo REPO --log-failed`. Post it, and
-link the status to the URL `post` prints. Name the checks in the
-description as step 6 names them:
+Then run no lens. Write a short note to `/tmp/red-PR.md` that names each
+failing check and its failing step, from
+`gh run view RUN_ID --repo REPO --log-failed`, post it, and link the
+status to it:
 
 ```sh
 sh SCRIPTS/post REPO pr-comment PR /tmp/red-PR.md
@@ -188,133 +138,83 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
 ```
 
 The note has no `review head:` marker, so `rounds` doesn't count it.
-The note is no verdict, so it waits for no pending check. Delete the
-note, run step 7 and return the note's URL to the caller. The author
-fixes the checks.
+Run step 7 and return the note's URL. The author fixes the checks.
 
 ## Steps
 
-1. Review `HEAD` only. Check out a private worktree at it, outside every other
-   session's worktree. A pushed PR review fetches the head from GitHub:
+1. Review `HEAD` only, in a private worktree outside every other
+   session's. A pushed PR review fetches the head from GitHub; a local
+   round makes it from `CLONE`:
 
 ```sh
 git fetch origin HEAD_BRANCH BASE
 git worktree add --detach /tmp/review-PR HEAD
-```
-
-   A local round makes the worktree from the author's clone, which has
-   `HEAD` before any push:
-
-```sh
 git -C CLONE fetch origin BASE
 git -C CLONE worktree add --detach /tmp/review-PR HEAD
 ```
 
-   When [Red checks only](#red-checks-only) holds, do what it says
-   instead of steps 2 to 6. Run no checks: the author ran every
-   required check it can run locally before the round, as rules.md's
-   [fixed values](../rules.md#fixed-values) say. A pushed PR review
-   starts at once, without waiting for CI, and reads the head's CI
-   results last, in [step 4](#steps). A lens runs a focused command
-   from AGENTS.md only when it needs evidence for a finding.
-
-   Then pick the [tier](#risk-tier). The coordinator reads the `Door:`
-   bullet of each task the PR must meet, in the spec at `origin/BASE`,
-   the body's `## One-way doors` section and the addendum, as step 2 reads it,
-   and lists the diff's public surface changes as the brief's
-   [One-way doors](brief.md#one-way-doors) step 1 says. It hands that
-   list to the one-way doors lens of a `high` review.
-2. Each lens runs this step and step 3 for its own section, as
-   [Lenses](#lenses) says.
-   Read what the PR must meet, by the PR's kind. A phase PR is one whose
-   head starts with `phase/` and whose body has a
-   `<!-- spec-phase:PATH phase:PHASE -->` marker. Its tasks are the
-   leaves under phase `PHASE` of the spec at `PATH`, every leaf for
-   `all`. Read each task's acceptance bullets and `Door:` bullet from
-   the spec at `origin/BASE`, never at `HEAD`, so a PR can't change what
-   it must meet. A steering comment is a comment on the PR without the
+   When [Red checks only](#red-checks-only) holds, do what it says. Run
+   no checks: the author ran them, as rules.md's
+   [fixed values](../rules.md#fixed-values) say. A lens runs a focused
+   command only for a finding's evidence. Then pick the
+   [tier](#risk-tier), and list the diff's public surface changes, as
+   the brief's [One-way doors](brief.md#one-way-doors) step 1 says, for
+   the one-way doors lens.
+2. Read what the PR must meet, by its kind. A phase PR's head starts
+   with `phase/` and its body has `<!-- spec-phase:PATH phase:PHASE -->`.
+   Its tasks are the leaves under phase `PHASE` of the spec at `PATH`,
+   every leaf for `all`. Read each task's acceptance and `Door:` bullet
+   from the spec at `origin/BASE`, never at `HEAD`, so a PR can't change
+   what it must meet. A steering comment is a comment without the
    `<!-- minimal-agent -->` marker.
 
    | PR kind | Acceptance | One-way doors |
    |---|---|---|
-   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the spec's last phase | each task's `Door:` bullet, when it has one |
+   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase | each task's `Door:` bullet |
    | Phase PR with a `Writes spec:` task | the above, plus the brief's Spec PR rules for the child spec | the above |
-   | Spec PR | the Spec PR rules in the brief, its companions included | the PR adds no file outside the spec and the companions it names |
-   | No-issue fix, on a head branch that starts with `fix/` | its plan checklist, one line per plan step | none allowed |
-   | Any other PR, such as a fix a person asked for | its body | its `## One-way doors` section, when it has one |
+   | Spec PR | the brief's Spec PR rules, its companions included | the PR adds no file outside the spec and its companions |
+   | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist, and the small PR bar | none allowed |
+   | Any other PR, such as one a person asked for | its body | its `## One-way doors` section |
 
-   Every kind also takes the caller's `remaining automatic repair
-   rounds: N`, as the [opening section](#review-a-pr) says.
-
-   The addendum lens, or a `low` review's combined lens, applies the
-   addendum, the repository's own review rules. The coordinator reads
-   it in step 1 too, but only for a rule that names a change as high
-   risk. Read it at `BASE`
-   with `git show`, never from the worktree at `HEAD`, so a PR can't
-   change the rules that review it. A missing file means no addendum.
-   Record the `BASE` commit you read it at:
+   The addendum is the repository's own review rules. Read it, and each
+   file it names, at `BASE`, never from the worktree, and record the
+   commit:
 
 ```sh
 git show "origin/BASE:.github/review.md" 2>/dev/null
 git rev-parse origin/BASE
 ```
 
-   Read the addendum right after the brief. When it names files to
-   read, such as an architecture document, read each one at `BASE` too,
-   with `git show "origin/BASE:PATH"`, never from the worktree.
-3. Review, as the [brief](brief.md) says. Apply each addendum rule as a
-   brief rule: a real finding fails the review. An addendum only adds
-   rules. When one conflicts with the brief, such as a rule that would
-   relax a brief rule, follow the brief and list the conflict under
-   **Minor**. Review in two passes, in this order:
+3. Review, as the [brief](brief.md) says. An addendum rule is a brief
+   rule; when one conflicts with the brief, follow the brief and list
+   the conflict under **Minor**. Review in two passes:
    1. **Independent pass.** Review the full diff,
       `git diff origin/BASE...HEAD`, against what step 2 read. Write
-      down your findings and the cases you checked in your draft before
-      you read any earlier review, any PR comment or the writer's
-      explanation in the PR body. From the body, read only what step 2
-      names: its markers, a no-issue fix's plan checklist and its
-      `## One-way doors` section.
-   2. **Recheck.** When earlier heads of the PR were reviewed, read each
-      earlier review, found by the `review head:` marker, and the diff
-      from the newest reviewed head to `HEAD`. A local round also reads
-      each earlier round in `LOG`. Run each earlier failing case again,
-      and the nearby cases that could fail for the same reason.
+      down your findings before you read any earlier review, any PR
+      comment or the writer's explanation in the body.
+   2. **Recheck.** Read each earlier review, found by its `review head:`
+      marker, each earlier round in `LOG`, and the diff from the newest
+      reviewed head to `HEAD`. Run each earlier failing case again, and
+      the nearby cases that could fail for the same reason.
 
-   This review's round is one more than the earlier failing reviews on
-   the PR, the count the work loop reads too. On GitHub they are the
-   reviews with a `review head:SHA verdict:fail` marker. `rounds` prints
-   their count on its first line, then each one's head SHA and URL,
-   oldest first. A local round adds the failing rounds in `LOG`, as the
-   [round log](../work-loop/SKILL.md#round-log) counts them. With a
-   count of 0, this is review 1.
-
-```sh
-sh SCRIPTS/rounds REPO PR
-```
-
-   With earlier reviews, fail the head only on one of these, each shown
-   with the same evidence as any finding:
+   This review's round is one more than the earlier failing reviews:
+   the count `sh SCRIPTS/rounds REPO PR` prints on its first line, plus
+   the failing rounds in `LOG`. Review 1 fails on every real finding.
+   With earlier reviews, fail only on:
 
    - an earlier finding still present,
    - a real finding in text or code changed since the newest reviewed
      head,
-   - an acceptance line or brief rule still unmet: on review 2, any such
-     line or rule; from review 3 on, only a gap an earlier review named,
-     or one in text or code changed since the newest reviewed head, or
+   - an acceptance line or rule still unmet: on review 2, any; from
+     review 3 on, only one an earlier review named, or in changed text
+     or code, or
    - a regression: something that works at `origin/BASE` and breaks at
-     `HEAD`, even in text or code no recent push touched.
+     `HEAD`.
 
-   List any other new finding under **Minor**, an unmet line or rule
-   that review 3 or later may not fail on included. Review 1 has no
-   earlier review, so every real finding fails it.
-
-4. A local round reads no checks here, since no CI has run on `HEAD`
-   yet and [Post a local pass](#post-a-local-pass) waits for it, and
-   goes on to the verdict below. A pushed PR review reads the head's
-   required checks now, after the
-   lenses. The required contexts are those of the
-   `required_status_checks` rule on `BASE`. Read them once, then the
-   checks with one call each time:
+   List any other new finding under **Minor**.
+4. A local round reads no checks, since no CI has run on `HEAD`. A
+   pushed PR review reads the head's required checks now, after the
+   lenses:
 
 ```sh
 gh api repos/REPO/rules/branches/BASE \
@@ -322,115 +222,57 @@ gh api repos/REPO/rules/branches/BASE \
 gh pr checks PR --repo REPO --required --json name,state,link
 ```
 
-   Read the rows, not the exit code, and leave out the `review` context,
-   which is this review's own. A required context with no row yet is
-   pending. While another required check is pending, sleep at most 10
-   minutes, then make the call again. Never post a verdict while one is
-   pending, with one exception. A check that never started is one that,
-   30 minutes after this review started, still has no row or a `state`
-   of `QUEUED`, `WAITING`, `REQUESTED` or `EXPECTED`. Its run never
-   queued, its runner never came or nothing ever reported, so stop
-   waiting for it and post the verdict on the code alone. The ruleset
-   still blocks the merge until it passes. Name it in the status, as
-   step 6 says, and on a fail add the line `Never started: CHECK` to the
-   body right after the acceptance lines, with several checks joined by
-   commas. Each failing required check is a
-   real finding at any round: read its log with
-   `gh run view RUN_ID --repo REPO --log-failed` and give the failing
-   step as its evidence.
+   Leave out `review`. A required context with no row is pending. While
+   one is pending, sleep at most 10 minutes and read again. Never post a
+   verdict while one is pending, unless it never started: 30 minutes
+   after this review started it still has no row or a `QUEUED`,
+   `WAITING`, `REQUESTED` or `EXPECTED` state. Then post on the code
+   alone, name it in the status as step 6 says, and on a fail add
+   `Never started: CHECK` to the body. Each failing required check is a
+   real finding, with its failing step from
+   `gh run view RUN_ID --repo REPO --log-failed` as evidence.
 
-   The verdict is `pass` with no real finding and `fail` with one or more. A
-   pushed PR review that passes writes no review body and goes to step 6: a
-   pass posts only the status. A local round writes the body on either
-   verdict, since the author's [round log](../work-loop/SKILL.md#round-log)
-   keeps each round. Write the review body to a file under `/tmp` whose name
-   holds the PR, such as `/tmp/review-PR.md`. After the
-   [tag](../rules.md#tag-every-post), write the [tier](#risk-tier) line,
-   `Risk: high: <the rule and the file or fact that set it>` or
-   `Risk: low`. Then write one line per acceptance line
-   or rule, `1. pass` or `2. fail: <the case>`. A line whose gap step 3 lists
-   under **Minor** reads `3. minor: <the case>`. When the diff changes a
-   public surface, add a `One-way doors:` list next, one line per surface
-   change, as the brief's [One-way doors](brief.md#one-way-doors) section
-   says. Leave the list out when it changes none. When you applied an
-   addendum, add one line next with its path and the full `BASE` commit you
-   read it at, and leave the line out when there is no addendum:
-
-```markdown
-Addendum: `.github/review.md` at 0123456789abcdef0123456789abcdef01234567
-```
-
-   When the caller passed `remaining automatic repair rounds: 0`, add
-   this line next:
-
-```markdown
-Final automatic review: a fail sends this PR to a person.
-```
+   The verdict is `pass` with no real finding and `fail` with one or
+   more. A pushed PR review that passes writes no body. Otherwise write
+   the body to `/tmp/review-PR.md`. After the
+   [tag](../rules.md#tag-every-post), write the tier line,
+   `Risk: high: <the rule and the file or fact>` or `Risk: low`, then
+   one line per acceptance line or rule, `1. pass`, `2. fail: <the
+   case>` or `3. minor: <the case>`. When the diff changes a public
+   surface, add a `One-way doors:` list, one line per change. With an
+   addendum, add `Addendum: .github/review.md at <full BASE SHA>`. At
+   `remaining automatic repair rounds: 0`, add
+   `Final automatic review: a fail sends this PR to a person.`
 
    List each real finding under **Findings**, one line each with a short
-   title and its `file:line`. Group findings that share a root cause
-   under it, and put the most severe group first. In a pushed PR review,
-   a finding whose evidence is on a line of `git diff origin/BASE...HEAD`,
-   an added line or a context line in one of its hunks, also gets a line
-   comment there that states the finding and its evidence. Any other
-   finding, such as a regression in an untouched file, a missing file or
-   a gap across a spec, and every finding of a local round, keeps its
-   evidence in the body. One body and one verdict cover
-   both passes of step 3. Under **Minor**, list every unmet line or rule
-   step 3 put there, then only the other notes worth the author's time,
-   the most useful first. End with the two markers on their own lines:
+   title and its `file:line`, grouped by root cause, most severe first.
+   In a pushed PR review, a finding on a line of the diff also gets a
+   line comment there; every other finding keeps its evidence in the
+   body. Under **Minor**, list each line step 3 put there, then other
+   notes worth the author's time. End with two markers, the head being
+   the full SHA you reviewed:
 
 ```markdown
 <!-- minimal-agent -->
 <!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:fail -->
 ```
 
-   The head is the full 40-character SHA you reviewed, and the verdict is
-   `pass` or `fail`. The work loop counts repair rounds from these
-   markers, and a local pass binds the `review` status to that SHA. A
-   local round skips steps 5 and 6 and posts nothing.
-5. On a fail, write the line comments to a JSON array in a file beside
-   the body, such as `/tmp/review-PR.json`, or `[]` when there are none.
-   Each entry has `path`, `line` (the line in the file at `HEAD`),
-   `"side": "RIGHT"` and `body`, the finding and its evidence with no
-   tag line. A range adds `start_line`. A finding on a removed line
-   takes `"side": "LEFT"` and the line number at `BASE`:
-
-```json
-[
-  {
-    "path": "skill/scripts/internal/post",
-    "line": 42,
-    "side": "RIGHT",
-    "body": "`tag_bodies` drops the tag when ..."
-  }
-]
-```
-
-   Read the PR's head again. When it is still `HEAD`, post the review at
-   once. `post` prints its URL:
+   A local round skips steps 5 and 6.
+5. On a fail, write the line comments to `/tmp/review-PR.json`, a JSON
+   array, or `[]`. Each entry has `path`, `line` (the line at `HEAD`),
+   `"side": "RIGHT"` and `body`, with no tag line. A range adds
+   `start_line`. A removed line takes `"side": "LEFT"` and its line at
+   `BASE`. Read the PR's head again; when it moved, post nothing and
+   review the new head. Otherwise post:
 
 ```sh
-sh SCRIPTS/post REPO pr-review-lines PR /tmp/review-PR.md HEAD \
-  /tmp/review-PR.json
+sh SCRIPTS/post REPO pr-review-lines PR /tmp/review-PR.md HEAD /tmp/review-PR.json
 ```
 
-   `post` pins the review to `HEAD` with `commit_id`, so it lands on the
-   head you reviewed even when a push races it. GitHub still accepts a
-   head that is no longer the PR's, so the read is the guard: when the
-   head moved, post nothing and review the new head. When GitHub refuses
-   the review because a comment's line is not in the diff, move each
-   line comment's finding and evidence into the body and post again
-   with `[]`. Post as [rules.md](../rules.md#post-with-gh-subcommands)
-   says.
-6. Post the status on `HEAD`. On a pass, read the PR's head again
-   first, and review the new head instead when it moved. A one-way door failure
-   is a finding like any other: the review adds no label. The status is
-   the only thing a pass writes, and the review and the status are the
-   only things a fail writes. Either may also post a `Harness:` issue or
-   comment, as rules.md's
-   [Sort a follow-up first](../rules.md#sort-a-follow-up-first) case 4
-   says.
+   When GitHub refuses a line that isn't in the diff, move those
+   findings into the body and post again with `[]`.
+6. Post the status on `HEAD`. On a pass, read the PR's head again first,
+   and review the new head when it moved:
 
 ```sh
 gh api repos/REPO/statuses/HEAD -f state=success -f context=review \
@@ -439,41 +281,34 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
   -f target_url=REVIEW_URL -f description='Findings to fix'
 ```
 
-   Run the first command for `pass` and the second for `fail`. When
-   step 4 stopped waiting for a check, end the description with
-   `; never started: CHECK`, such as
-   `Passed; never started: test (windows-latest)`. With several, name
-   the first and count the rest, such as `never started: lint +2`.
-7. A local round prints the review body for the caller first. Delete the
-   review body and comments files, when there are any, then remove the
-   worktree with `git worktree remove /tmp/review-PR`, or
-   `git -C CLONE worktree remove /tmp/review-PR` for a local round.
-8. Return the verdict to the caller, the review URL on a pushed PR's
-   fail or the printed body for a local round, and any
-   `- Harness problems:` line from case 4.
+   When step 4 stopped waiting for a check, end the description with
+   `; never started: CHECK`, or `never started: CHECK +2` for several.
+   The review adds no label.
+7. A local round prints the body for the caller. Delete the body and
+   comments files, then remove the worktree with
+   `git worktree remove /tmp/review-PR`, or
+   `git -C CLONE worktree remove /tmp/review-PR`.
+8. Return the verdict: the review URL on a pushed PR's fail, or the
+   printed body for a local round, and any skill problem, as rules.md's
+   [Sort a follow-up first](../rules.md#sort-a-follow-up-first) case 4
+   says.
 
 ## Post a local pass
 
-The author's session runs this section once the last local round
-passed and the author pushed that commit, as the work loop's
-[Review](../work-loop/SKILL.md#review) section says. It judges nothing:
-it puts the fresh reviewer's verdict and the round log on GitHub, bound
-to the SHA the reviewer passed. `PASS` is that SHA, from the pass
-round's `review head:` marker.
+The author runs this once the last local round passed and the author
+pushed that commit. It puts the fresh reviewer's verdict and the round
+log on GitHub, bound to `PASS`, the SHA in the pass round's
+`review head:` marker.
 
 1. Read the PR's head. When it isn't `PASS`, post nothing: the new head
-   needs its own local rounds.
-2. Read the required checks on `PASS` as [step 4](#steps) reads them,
-   counting its 30 minutes from the push. Never post while one is
-   pending, except one that never started, which step 4 defines. When
-   one fails, post nothing: the failure is a round, as the work loop's
-   [Review](../work-loop/SKILL.md#review) section says.
-3. Write the approval comment to `/tmp/pass-PR.md`. It lists every
-   round in the round log, oldest first: its head, its tier when a
-   reviewer ran it, as a `CI failed` round has none, its verdict, each
-   finding's title and `file:line`, and the commit that fixed it. Add
-   the pass round's **Minor** notes and its `Addendum:` line when it
-   has them, then the two markers:
+   needs its own rounds.
+2. Read the required checks on `PASS` as [step 4](#steps) does,
+   counting its 30 minutes from the push. When one fails, post nothing:
+   the failure is a round.
+3. Write `/tmp/pass-PR.md`: every round in the round log, oldest first,
+   with its head, its tier, its verdict, each finding's title and
+   `file:line`, and the commit that fixed it, then the pass round's
+   **Minor** notes and `Addendum:` line, and the two markers:
 
 ```markdown
 Review passed on 0123456 after 2 rounds.
@@ -488,8 +323,8 @@ Review passed on 0123456 after 2 rounds.
 ```
 
 4. Read the PR's head again. When it is still `PASS`, post the comment,
-   then the status on `PASS` linked to the URL `post` prints. Name a
-   check that never started in the description, as step 6 does:
+   then the status linked to it, naming a check that never started as
+   step 6 does:
 
 ```sh
 sh SCRIPTS/post REPO pr-comment PR /tmp/pass-PR.md
@@ -497,74 +332,50 @@ gh api repos/REPO/statuses/PASS -f state=success -f context=review \
   -f target_url=COMMENT_URL -f description='Passed'
 ```
 
-The status belongs to `PASS` alone, so a later push leaves the new head
-with no `review` status, and the merge waits for its own rounds and its
-own post. Delete `/tmp/pass-PR.md`.
-
 ## Review a finished spec
 
-Each phase's review saw one PR. When a spec's last phase lands, one more
-review reads the spec's whole merged work, to find what shows only
-across phases, as the work loop's
-[Spec-end review](../work-loop/SKILL.md#spec-end-review) section says.
-It never blocks a merge: it sets no status and posts nothing. One fresh
-reviewer runs it, with no lens split and no tier.
+When a spec's last phase lands, one more review reads the spec's whole
+merged work, to find what shows only across phases. It sets no status
+and posts nothing. One fresh reviewer runs it, with no lens split.
 
 Inputs: `REPO`, `BASE`, `PATH`, the spec's path under `specs/todo/`,
-and its phase PRs' merge commits, oldest first, which the caller lists
-from their `phase/NAME/` heads. `NAME` is the spec's file name without
-`.md`.
+and its phase PRs' merge commits, oldest first. `NAME` is the spec's
+file name without `.md`, and `DONE` is `PATH` with `specs/todo/` read
+as `specs/done/`.
 
-1. With one merge commit, the spec landed in one PR and that PR's
-   review read all of it: return `skipped: one PR` and stop.
-2. Check out a private worktree at `origin/BASE`, then read the spec as
-   the last commit, `LAST`, left it under `specs/done/`, and the
-   combined diff of the files the commits touched, from before the
-   oldest, `FIRST`, to `LAST`. Each commit's files come from a diff
-   against its first parent:
+1. With one merge commit, that PR's review read all of it: return
+   `skipped: one PR`.
+2. In a private worktree at `origin/BASE`, read the spec at `DONE` as
+   the last commit, `LAST`, left it, and the combined diff of the files
+   the commits touched, from before the oldest, `FIRST`, to `LAST`:
 
 ```sh
 git fetch origin BASE
 git worktree add --detach /tmp/review-spec-NAME origin/BASE
 cd /tmp/review-spec-NAME
+git show "LAST:DONE"
 files=$(for c in SHAS; do git diff --name-only "$c^1" "$c"; done | sort -u)
 git diff "FIRST^1" "LAST" -- $files
 ```
 
    Shortcut: the combined diff also holds other PRs' changes to those
-   files between the two commits. Check a line with `git blame` before
-   you call it the spec's. Shortcut: `$files` splits on spaces, so diff
-   a path with a space alone, quoted.
-3. Review as the brief's [Finished spec](brief.md#finished-spec) section
-   says, with every task's acceptance bullets and the spec's
-   requirements as the rules, and each finding's `file:line` at
-   `origin/BASE`.
-4. Write the body to `/tmp/review-spec-NAME.md`: a first line
-   `Finished spec review of PATH at LAST`, then a line per requirement,
-   `R1. pass` or `R2. fail: <the case>`, then **Findings**, one line
-   each with a short title, its `file:line` and its evidence, then
-   **Minor**. With no finding, write `No findings.` under the first
-   line. It has no `review head:` marker, since it is no PR review.
-5. Remove the worktree and return the body's path to the caller.
+   files; check a line with `git blame` before you call it the spec's.
+3. Review as the brief's [Finished spec](brief.md#finished-spec)
+   section says, with each finding's `file:line` at `origin/BASE`.
+4. Write `/tmp/review-spec-NAME.md`: `Finished spec review of DONE at
+   LAST`, then `R1. pass` or `R2. fail: <the case>` per requirement,
+   **Findings** with evidence, and **Minor**, or `No findings.`
+5. Remove the worktree and return the body's path.
 
 ## Run on a local spec file
 
-To check a spec before it has a PR, or to score probes, review a path,
-such as `specs/todo/skills/probe.md`, by the brief's Spec PR section.
-Skip the graph rules that need a PR comment, post nothing, and print the
-review body with the marker `<!-- review head:local verdict:pass -->` or
-`verdict:fail`. With no PR there is no `BASE`, so read the addendum at
-`origin/<default branch>`, the files it names too, and print the
-`Addendum:` line with that commit, as a PR review would:
-
-```sh
-git show "origin/main:.github/review.md" 2>/dev/null
-git rev-parse origin/main
-```
+To check a spec before it has a PR, review a path by the brief's Spec PR
+section, post nothing, and print the body with
+`<!-- review head:local verdict:pass -->` or `verdict:fail`. Read the
+addendum at `origin/<default branch>`.
 
 ## The brief
 
-[brief.md](brief.md) is a plain prompt file. Each lens reads the brief's
-opening and its own section, or the addendum from step 2, then the PR's
-diff, its steering comments and the spec, and nothing else. Only
-`.github/review.md` is an addendum.
+[brief.md](brief.md) is a plain prompt file. Each lens reads its opening
+and its own section, or the addendum, then the diff, its steering
+comments and the spec. Only `.github/review.md` is an addendum.

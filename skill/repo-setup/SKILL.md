@@ -77,7 +77,7 @@ say so, since every Avoozl PR lands as one squash commit.
 
    The setup PR also carries the repository-wide review rules,
    `.github/review.md`, and the CI workflows the caller names, so they
-   land before the first epic. A spec PR never carries them.
+   land before the first spec. A spec PR never carries them.
 
    Read each CI workflow at `DEFAULT`, every file in
    `.github/workflows/` but `lens-gate.yml`, and each
@@ -170,7 +170,7 @@ gh api repos/REPO --jq '[.squash_merge_commit_title, .squash_merge_commit_messag
    Plan a one-way write unless they are `PR_TITLE` and `BLANK`. With
    those, a squash commit holds the PR's title and no commit list, as
    the work loop's
-   [Squash message](../work-loop/SKILL.md#squash-message) says.
+   [merge command](../work-loop/SKILL.md) says.
 
 ## Apply
 
@@ -191,13 +191,10 @@ every write the plan didn't list.
    merges with the ruleset's method.
 3. **Old PRs.** Run this step right before the write that adds
    `review`. For each open PR into `DEFAULT` whose head lacks a `review`
-   status, record the review on its head and run a pushed PR review on
-   it, as the work loop's
-   [Review a pushed head](../work-loop/SKILL.md#review-a-pushed-head)
-   says, with the [lens-review](../lens-review/SKILL.md) skill in a
-   fresh context. Its
-   head is already pushed and no author runs local rounds on it, so the
-   review posts its result on GitHub.
+   status, run a pushed PR review on it with the
+   [lens-review](../lens-review/SKILL.md) skill in a fresh context. No
+   author runs local rounds on it, so the review posts its result on
+   GitHub.
 
 ```sh
 gh api "repos/REPO/commits/HEAD/status?per_page=100" --jq '[.statuses[].context]'
@@ -253,6 +250,7 @@ gh api -X PATCH repos/REPO -f squash_merge_commit_title=PR_TITLE -f squash_merge
 ## Report
 
 Post the plan, and after an apply each write it made, as one comment on
-the issue or PR that asked for setup, as
-[rules.md](../rules.md#post-with-gh-subcommands) says. A second run on a
+the PR that asked for setup, as
+[rules.md](../rules.md#post-with-gh-subcommands) says, or print it for
+the caller when no PR asked. A second run on a
 repository this skill set up plans nothing.
