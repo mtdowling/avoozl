@@ -63,6 +63,11 @@ which is what an SDK rewrite needs.
   its checklist, redrawn whenever the body is written again. Nothing SHALL
   read it back, and a diagram that would pass GitHub's body limit SHALL be
   left out with a one-line note.
+- R13. A spec under `specs/todo/` SHALL hold a structure-only Mermaid
+  task graph block between marker lines, which `graph --write` writes
+  and `graph` refuses when it is missing or stale. The session that
+  opens or pushes to a spec PR SHALL draw the same diagrams into the PR
+  body between the same markers. Nothing SHALL read either back.
 
 ## Design
 
@@ -195,6 +200,7 @@ each commit. A red commit is fixed or reverted before the next one.
 | `<!-- spec-to-issues graph -->` marker and the graph comment | deleted; the review runs `graph` on the spec |
 | `<!-- spec:PATH task:ID -->`, `group`, `spec-pr:one`, `writes-spec`, `needs-spec`, `task-issue`, `claimed-by` markers | deleted |
 | `## Run` PR body section | deleted |
+| task graph block, `<!-- task-graph -->` and `<!-- /task-graph -->` | added to specs under `specs/todo/` and spec PR bodies |
 | no-issue fixes, their body template and `fix/<slug>` claims | replaced by small PRs on `fix/SESSION/SLUG` branches |
 | `Harness:` issues in mtdowling/avoozl | no longer filed |
 | `task/N`, `task/red-SHA7` branches | replaced by `phase/` and `red/SHA7` |
@@ -247,3 +253,11 @@ each commit. A red commit is fixed or reverted before the next one.
     opens the PR with it.
   - `test/claim/` checks the body `claim` posts, and `test/graph/body.out`
     the body written again.
+- [x] `pr-graph-block` Keep a task graph block in each spec (R13)
+  - Door: one-way: specs under `specs/todo/` must hold the block, and
+    its marker lines are new.
+  - `graph --write` writes the block, and `graph` refuses a missing or
+    stale one, as `test/graph/refuse-stale.txt` and `refuse-block.txt`
+    show.
+  - `body --spec` draws the spec PR body section, as
+    `test/graph/pr-body.out` shows.

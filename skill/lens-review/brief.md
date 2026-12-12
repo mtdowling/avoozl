@@ -45,7 +45,9 @@ under `specs/`. Fail on each of these:
 - A spec under `specs/todo/` that `sh SCRIPTS/graph PATH`, run from the
   top of a checkout of `HEAD`, refuses, as the skill's
   [Check the graph](../spec-to-prs/SKILL.md#check-the-graph) says. Give
-  each line it prints.
+  each line it prints. A missing or stale
+  [task graph block](../spec-to-prs/SKILL.md#the-task-graph-block) is
+  one of them.
 - On a phase PR with a `Writes spec: PATH` task: an acceptance line of
   that task the spec at `PATH` doesn't meet. Check each line, as the
   Code PR section does for a code task.

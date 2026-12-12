@@ -227,7 +227,8 @@ spec with a ``- Writes spec: `PATH` `` bullet, and wait for every task
 of another spec with a ``- Depends on spec: `NAME` `` bullet. A
 `- Door: one-way: <why>` bullet marks a task that changes a public
 surface, as [One-way doors](skill/rules.md#one-way-doors) says. The
-`graph` script lints the spec and prints its task graph. The
+`graph` script lints the spec, and `graph --write` keeps the spec's
+Mermaid task graph block, which the spec PR body shows too. The
 [spec-to-prs](skill/spec-to-prs/SKILL.md) skill has the full rules.
 
 ## The ruleset

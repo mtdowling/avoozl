@@ -5,9 +5,36 @@
 # the last phase moved it: the Spec line, the phase's checklist, the
 # spec's Mermaid diagram and the spec-phase marker. Nothing reads the
 # diagram back. Run it from the top of a checkout.
+# body --spec FILE PATH...: print the spec PR body FILE with its task
+# graph section, between <!-- task-graph --> and <!-- /task-graph -->,
+# drawn again from each spec's task graph block in the working tree.
 set -eu
-usage() { echo 'usage: body PATH PHASE [REF]'; }
+usage() { echo 'usage: body PATH PHASE [REF]'; echo '       body --spec FILE PATH...'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+if [ "${1:-}" = --spec ]; then
+  [ $# -ge 3 ] || { usage >&2; exit 2; }
+  file=$2
+  shift 2
+  [ -f "$file" ] || { echo "body: no file $file" >&2; exit 2; }
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp"' EXIT
+  {
+    echo '<!-- task-graph -->'
+    for p in "$@"; do
+      printf '\nTask graph for `%s`, drawn from the spec, which is the source:\n\n' "$p"
+      awk '/^<!-- \/task-graph -->$/ { exit } f; /^<!-- task-graph -->$/ { f = 1 }' "$p"
+    done
+    echo '<!-- /task-graph -->'
+  } > "$tmp"
+  # GitHub refuses a body over 65,536 characters; leave room for the rest.
+  if [ $(($(wc -c < "$tmp") + $(wc -c < "$file"))) -gt 60000 ]; then
+    printf '<!-- task-graph -->\nThe task graph is left out: it is too large for a PR body.\n<!-- /task-graph -->\n' > "$tmp"
+  fi
+  tr -d '\r' < "$file" |
+    awk '/^<!-- task-graph -->$/ { s = 1 } !s; /^<!-- \/task-graph -->$/ { s = 0 }'
+  cat "$tmp"
+  exit 0
+fi
 [ $# -eq 2 ] || [ $# -eq 3 ] || { usage >&2; exit 2; }
 path=$1 phase=$2 ref=${3:-}
 case $path in specs/todo/*) ;; *) usage >&2; exit 2 ;; esac

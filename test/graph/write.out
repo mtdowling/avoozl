@@ -1,0 +1,13 @@
+# Stale block
+
+<!-- task-graph -->
+```mermaid
+graph TD
+  fresh["fresh A new task"]
+```
+<!-- /task-graph -->
+
+## Tasks
+
+- [ ] `fresh` A new task
+  - It exists.

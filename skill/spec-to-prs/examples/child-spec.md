@@ -7,9 +7,26 @@ since the child lands only when the phase that writes it lands. The
 child's tasks aren't in this spec, so the graph draws the child as one
 spec node.
 
-The task list in `specs/todo/rewrite/plan.md`:
+The spec `specs/todo/rewrite/plan.md`, with the task graph block that
+`graph --write` keeps:
 
-```markdown
+````markdown
+<!-- task-graph -->
+```mermaid
+graph TD
+  subgraph phase_segment_design["segment-design Write the segment design spec"]
+    segment_design["segment-design Write the segment design spec"]
+  end
+  subgraph phase_segment_check["segment-check Check the landed segment"]
+    segment_check["segment-check Check the landed segment"]
+  end
+  spec_segment[["spec segment"]]
+  segment_design --> segment_check
+  segment_design --> spec_segment
+  spec_segment --> segment_check
+```
+<!-- /task-graph -->
+
 ## Tasks
 
 - [ ] `segment-design` Write the segment design spec (**PHASE**)
@@ -18,7 +35,7 @@ The task list in `specs/todo/rewrite/plan.md`:
 - [ ] `segment-check` Check the landed segment (**PHASE**)
   - Depends on spec: `segment`
   - `docs/validation/segment.md` records each check and its result.
-```
+````
 
 What `graph` prints for it:
 

@@ -39,6 +39,7 @@ a person steering the work.
 |---|---|---|
 | `<!-- minimal-agent -->` | every comment, review and body a session writes | written by a session |
 | `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds |
+| `<!-- task-graph -->`, `<!-- /task-graph -->` | spec under `specs/todo/`, spec PR body | around the task graph diagrams, which nothing reads back |
 | `<!-- review head:SHA verdict:V -->` | review, or local pass comment | a review's result on head `SHA`, `fail` or `pass`; only a pushed PR review posts a `fail` |
 | `<!-- steer-ack: ID -->` | PR comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | PR comment | the one comment a session posts when it stops |
@@ -56,9 +57,9 @@ one step and prints the answer. Run each with `sh`, such as
 | `state REPO BASE` | prints one turn's state as JSON, from one GraphQL call |
 | `ready STATE [REF]` | prints the phases to take over or claim and the finished specs, in pick order |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
-| `body PATH PHASE [REF]` | prints a phase PR's body: its checklist and the spec's Mermaid diagram |
+| `body PATH PHASE [REF]`, `body --spec FILE PATH...` | prints a phase PR's body, its checklist and the spec's Mermaid diagram, or a spec PR body with its task graph section drawn again |
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken` |
-| `graph [--checklist PHASE] PATH [REF]` | lints a list form spec and prints its Mermaid diagram and slim JSON, a phase's checklist, or its refusals, as [spec-to-prs](spec-to-prs/SKILL.md#check-the-graph) says |
+| `graph [--checklist PHASE \| --write] PATH [REF]` | lints a list form spec and prints its Mermaid diagram and slim JSON, a phase's checklist, or its refusals, or writes its [task graph block](spec-to-prs/SKILL.md#the-task-graph-block) |
 | `rounds REPO PR` | prints the count of the PR's reviews with a `review head:SHA verdict:fail` marker, then each one's head SHA and URL, oldest first |
 
 Only the skills call them, so their names, flags and output may change

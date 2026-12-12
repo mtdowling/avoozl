@@ -164,9 +164,10 @@ jobs:
           cd test/graph
           for e in ticked:examples/cache child-spec:rewrite/plan; do
             f=specs/todo/${e#*:}.md
-            awk '/^```markdown$/ { f = 1; next } f && /^```$/ { exit } f' \
+            awk '/^````markdown$/ { f = 1; next } f && /^````$/ { exit } f' \
               "$x/${e%%:*}.md" | diff - "$f"
-            awk '/^```(mermaid|json)$/ { f = 1 } f { print }
+            awk '/^````/ { m = !m; next } m { next }
+              /^```(mermaid|json)$/ { f = 1 } f { print }
               f && /^```$/ { f = 0; if (!b++) print "" }' "$x/${e%%:*}.md" |
               grep -v '\.md": "[0-9a-f]\{40\}"$' > "$want"
             sh "$g" "$f" | tr -d '\r' | grep -v '\.md": "[0-9a-f]\{40\}"$' |
@@ -185,7 +186,7 @@ jobs:
           if sh "$g" --checklist all specs/todo/phases.md 2> /dev/null; then
             echo 'graph: took --checklist all in a spec with phases'; exit 1
           fi
-          for f in shape specs loop-a none phases; do
+          for f in shape specs loop-a none phases stale block; do
             if sh "$g" "specs/todo/refuse-$f.md" > "$want"; then
               echo "graph: took refuse-$f.md"; exit 1
             fi
@@ -201,6 +202,18 @@ jobs:
             echo 'graph: took a spec name that is no branch name part'; exit 1
           fi
           tr -d '\r' < "$want" | diff refuse-lock.txt -
+          # --write mends refuse-stale's block, and graph then takes it.
+          w=$(mktemp -d)
+          mkdir -p "$w/specs/todo"
+          cp specs/todo/refuse-stale.md "$w/specs/todo/w.md"
+          (cd "$w" && sh "$g" --write specs/todo/w.md && sh "$g" specs/todo/w.md > /dev/null)
+          tr -d '\r' < "$w/specs/todo/w.md" | diff write.out -
+          # A spec PR body gets each spec's block between markers, and a
+          # second run replaces that section instead of adding one.
+          sh "${g%graph}body" --spec pr-body.md specs/todo/phases.md \
+            specs/todo/examples/cache.md > "$want"
+          sh "${g%graph}body" --spec "$want" specs/todo/phases.md \
+            specs/todo/examples/cache.md | tr -d '\r' | diff pr-body.out -
           cd ../..
           # claim on a stand-in gh, in a scratch repository whose origin/main
           # holds test/claim/demo.md: each case and the line claim prints.

@@ -207,7 +207,8 @@ open spec.
 - **Nothing wrong.** Build the phase.
 - **A wording or task fix that keeps the spec's goal.** Open a
   `spec-SPEC` [small PR](../rules.md#small-prs) that changes only
-  the spec, as one of your two PRs, and build no task it changes until
+  the spec, with its [task graph block](../spec-to-prs/SKILL.md#the-task-graph-block)
+  and [PR body](../spec-to-prs/SKILL.md#the-spec-pr-body) written again, as one of your two PRs, and build no task it changes until
   it lands. Then merge `origin/BASE` into the phase branch and write the
   body again.
 - **A task to delete or split, or a change to the goal or design.**

@@ -1,0 +1,39 @@
+A spec PR.
+
+<!-- minimal-agent -->
+<!-- task-graph -->
+
+Task graph for `specs/todo/phases.md`, drawn from the spec, which is the source:
+
+```mermaid
+graph TD
+  subgraph phase_p0["p0 Port the shapes"]
+    p0_types["p0-types Generate the shape types"]
+  end
+  subgraph phase_p1["p1 Port the protocols"]
+    p1_json["p1-json Add the JSON protocol"]
+    p1_xml["p1-xml Add the XML protocol"]
+    p1_check_run["p1-check-run Run the protocol tests"]
+  end
+  subgraph phase_p2["p2 Benchmark the client"]
+    p2["p2 Benchmark the client"]
+  end
+  p0_types --> p1_json
+  p0_types --> p1_xml
+  p0_types --> p1_check_run
+  p1_json --> p2
+  p1_xml --> p2
+  p1_check_run --> p2
+```
+
+Task graph for `specs/todo/examples/cache.md`, drawn from the spec, which is the source:
+
+```mermaid
+graph TD
+  cache_design["cache-design Write the cache design"]
+  cache_build["cache-build Build the cache"]
+  cache_docs["cache-docs Document the cache"]
+  cache_design --> cache_build
+  cache_build --> cache_docs
+```
+<!-- /task-graph -->

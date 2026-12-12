@@ -3,6 +3,33 @@
 The docs site gets a release notes page that lists each version's changes,
 fed from the changelog.
 
+<!-- task-graph -->
+```mermaid
+graph TD
+  subgraph phase_notes["notes Ship the releases page"]
+    changelog_parse["changelog-parse Parse the changelog"]
+    changelog_test["changelog-test Test the parser"]
+    page_route["page-route Add the releases page"]
+    page_feed["page-feed Add the releases feed"]
+    page_check["page-check Read the page on a phone"]
+    archive_spec["archive-spec Write the archive page spec"]
+  end
+  subgraph phase_archive_check["archive-check Check the landed archive page"]
+    archive_check["archive-check Check the landed archive page"]
+  end
+  spec_release_archive[["spec release-archive"]]
+  changelog_parse --> changelog_test
+  changelog_test --> page_route
+  changelog_test --> page_feed
+  page_route --> page_check
+  page_feed --> page_check
+  page_check --> archive_spec
+  archive_spec --> archive_check
+  archive_spec --> spec_release_archive
+  spec_release_archive --> archive_check
+```
+<!-- /task-graph -->
+
 ## Tasks
 
 - [ ] `notes` Ship the releases page (**PHASE**)

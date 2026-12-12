@@ -5,9 +5,21 @@ it out. `cache-docs` waited on it, so it waits on what `cache-build`
 waited on instead: `cache-design`. The spec names no phase, so it is one
 phase, `all`, with two open tasks.
 
-The task list in `specs/todo/examples/cache.md`:
+The spec `specs/todo/examples/cache.md`, with the task graph block that
+`graph --write` keeps:
 
-```markdown
+````markdown
+<!-- task-graph -->
+```mermaid
+graph TD
+  cache_design["cache-design Write the cache design"]
+  cache_build["cache-build Build the cache"]
+  cache_docs["cache-docs Document the cache"]
+  cache_design --> cache_build
+  cache_build --> cache_docs
+```
+<!-- /task-graph -->
+
 ## Tasks
 
 - [ ] `cache-design` Write the cache design
@@ -16,7 +28,7 @@ The task list in `specs/todo/examples/cache.md`:
   - `src/cache.ts` evicts the oldest entry first.
 - [ ] `cache-docs` Document the cache
   - The README's cache section links `docs/cache.md`.
-```
+````
 
 What `graph` prints for it:
 

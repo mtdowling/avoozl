@@ -35,7 +35,9 @@ Use the real values of these names in every command:
 A list form spec is a Markdown file under `specs/` whose `## Tasks`
 section is a list of checkbox items that each start with a backtick slug.
 It may also have front matter and `## Requirements` and `## Design`
-sections. See the [list form example](examples/list.md).
+sections, and under `specs/todo/` it holds its
+[task graph block](#the-task-graph-block). See the
+[list form example](examples/list.md).
 
 ```markdown
 ## Tasks
@@ -123,6 +125,36 @@ of a spec to land:
   child of a leaf in the same spec. The leaf waits until spec `NAME` is
   under `specs/done/` on `BASE`. A leaf that waits on a child sits in a
   later phase than the child's writer.
+
+## The task graph block
+
+A spec under `specs/todo/` holds a Mermaid diagram of every task, phase
+and spec link, between the lines `<!-- task-graph -->` and
+`<!-- /task-graph -->`, before `## Tasks`. It has no ticks, so a phase
+PR that ticks tasks never changes it. After any change to the tasks,
+write it again, which adds it when it is missing:
+
+```sh
+sh SCRIPTS/graph --write PATH
+```
+
+`graph` reads past the block when it reads the tasks, and refuses a
+spec under `specs/todo/` whose block is missing or differs from what
+`--write` would write.
+
+### The spec PR body
+
+The session that opens a spec PR, or pushes to one, draws the same
+diagrams into the PR body, one per spec the PR changes under
+`specs/todo/`, between the same two marker lines. Each push replaces
+that section; nothing reads it back. `body` leaves the diagrams out with
+a one-line note when they would pass GitHub's body limit:
+
+```sh
+gh pr view PR --repo REPO --json body --jq .body > /tmp/pr-PR.md
+sh SCRIPTS/body --spec /tmp/pr-PR.md PATH... > /tmp/pr-PR-new.md
+sh SCRIPTS/post REPO pr-edit PR /tmp/pr-PR-new.md
+```
 
 ## Check the graph
 
