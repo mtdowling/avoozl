@@ -127,8 +127,11 @@ after the spec moves to `specs/done/`.
 
 Stop when `ready` prints nothing, no open PR says `claimed-by: SESSION`,
 and every open phase PR is fresh or has `hold`, since another session or
-a person moves each of them. Before a stop with PRs still yours, post the
-[stop comment](../rules.md#comment-before-you-stop) on each.
+a person moves each of them. Before the stop, wait for each
+[spec-end review](#spec-end-review) you started that has not returned,
+and handle it as that section says. Then post the
+[stop comment](../rules.md#comment-before-you-stop) on each PR still
+yours.
 
 ## Read the state
 
@@ -451,7 +454,10 @@ head it pushes is one a round passed. Each round:
    [round log](#round-log)) and `remaining automatic repair rounds: N`.
    `N` is `ROUNDS` minus the failing rounds the round log counts, minus
    one, and never below 0: the fix rounds left if this round fails. At
-   0, a fail sends the phase to a person. Run it in the background when
+   0, a fail sends the phase to a person. Pass no
+   [risk tier](../lens-review/SKILL.md#risk-tier): the reviewer picks
+   it, and a phase PR over `SMALL_PR_LINES` changed lines is `high`.
+   Run it in the background when
    the harness allows, and build your second PR meanwhile, as
    [Two PRs](#two-prs) says. Commit nothing to this branch while it
    runs. Start it with a fresh context:
@@ -757,11 +763,16 @@ gh api --paginate "repos/REPO/issues/LAST/comments?per_page=100" \
    claim the wave with
    `sh SCRIPTS/lease REPO BASE review/SPEC 'Claim review SPEC for SESSION'`;
    `taken` means another session runs it: stop.
-2. Start the reviewer as [Review](#review) step 2 starts one, running
-   the [lens-review](../lens-review/SKILL.md#spec-end-review) skill's
-   spec-end mode with `REPO`, `PATH` and the merge commits.
-3. Post what it prints as one comment on `LAST`, ending with
-   `<!-- spec-review: PATH -->`.
+2. Start the reviewer in the background, as [Review](#review) step 2
+   starts one, running the lens-review skill's
+   [finished spec review](../lens-review/SKILL.md#review-a-finished-spec)
+   with `REPO`, `BASE`, `PATH` and the merge commits. Go on without it.
+   One that has returned nothing 60 minutes after its start is dead:
+   post a one-line note on `LAST` that it died, and handle no more of
+   it. Post nothing for a `skipped:` answer.
+3. When it returns, post the body it wrote as one comment on `LAST`,
+   with `<!-- spec-review: PATH -->` added, a `No findings.` body too,
+   so the PR shows the review ran.
 4. Turn each finding into work: a no-issue fix when it meets the
    [bar](../rules.md#no-issue-fixes), and otherwise a task in one small
    fix spec, `specs/todo/CATEGORY/SPEC-fixes.md`, opened as a spec PR.

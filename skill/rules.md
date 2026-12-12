@@ -24,7 +24,7 @@ git show origin/BASE:AGENTS.md | grep -E '^- `[A-Z_]+`:'
 |---|---|---|---|
 | `STALE_HOURS` | `6` | Hours without a push, a body edit or a comment after which a claim is stale. The work loop computes staleness from these times; no label records it. | work-loop, `state`, `claim` |
 | `LENS_CHECKS` | `run` | `run`: the reviewer runs the checks AGENTS.md names. `ci`: it runs none, and a pushed PR review starts without waiting for CI, reads the head's required checks last and posts no verdict while one is pending, except one that hasn't started 30 minutes in. With either value, a local pass is posted only once the pushed head's required checks pass, or one has not started 30 minutes after the push. | lens-review, work-loop |
-| `SMALL_PR_LINES` | `200` | The most lines a no-issue fix changes. | work-loop, lens-review |
+| `SMALL_PR_LINES` | `200` | The one size number. A no-issue fix changes at most this many lines, and a PR over this many changed lines gets a `high` [risk tier](lens-review/SKILL.md#risk-tier) review. | work-loop, lens-review |
 | `BOT_TAG` | `(from bot)` | The first line of every post a skill writes on GitHub, as [Tag every post](#tag-every-post) says. `off` means no tag line. | `post` |
 
 ## Labels

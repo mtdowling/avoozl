@@ -44,8 +44,14 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
    ready PR, the author runs the checks it can run locally, then a fresh
    subagent that never saw the work runs the
    [lens-review](skill/lens-review/SKILL.md) skill on the local diff and
-   posts nothing. On a fail the author fixes every case of each finding
-   and a new fresh reviewer reviews again, as the work loop's
+   posts nothing. It first picks a
+   [risk tier](skill/lens-review/SKILL.md#risk-tier). A `high` PR, such
+   as a spec, a one-way door, a CI, release or security change or a
+   diff over `SMALL_PR_LINES`, gets each
+   [lens](skill/lens-review/SKILL.md#lenses) in its own subagent at
+   once. A `low` PR, such as tests, docs or code inside an approved
+   design, gets one combined lens. On a fail the author fixes every case
+   of each finding and a new fresh reviewer reviews again, as the work loop's
    [Review](skill/work-loop/SKILL.md#review) section says. After a pass
    the author pushes that commit. Once CI passes on it, the author posts
    the `review` status on that SHA and one comment that lists each
@@ -70,7 +76,7 @@ skill once, before the first spec.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land phase PRs, unattended. |
 | [spec-to-prs](skill/spec-to-prs/SKILL.md) | `skill/spec-to-prs/` | Lint a spec, post its task graph, then open its first phase PR. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or a whole spec's work, for its spec, code and one-way doors. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or one finished spec, for its spec, code and one-way doors, by risk tier. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the label, workflows, settings and ruleset a repository needs. |
 
 ## Install the skills
@@ -485,7 +491,11 @@ written like a brief, and may name files the review should read:
 - Read `docs/architecture.md`. Fail a change that calls the transport
   layer from a generated client.
 - Fail a change that removes a public type without a deprecation first.
+- Review a change to `bootstrap/seed.lock` as high risk.
 ```
+
+A rule that names a change as high risk adds to the
+[risk tier](skill/lens-review/SKILL.md#risk-tier) rules.
 
 The [lens-review](skill/lens-review/SKILL.md) skill reads the addendum and
 every file it names at `BASE` with `git show`, never at the PR's head, so

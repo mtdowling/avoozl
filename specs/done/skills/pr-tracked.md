@@ -130,7 +130,9 @@ least every `STALE_HOURS / 2` keeps the claim fresh.
 
 ### Landing
 
-1. Local review rounds pass on the last head, as today.
+1. Local review rounds pass on the last head, as today. The reviewer
+   picks the risk tier from main's rules: a phase PR whose task has a
+   one-way door, or whose diff is over `SMALL_PR_LINES`, is `high`.
 2. The integrator pushes that head and marks the PR ready.
 3. CI runs on every required system.
 4. The integrator posts the `review` status on that exact head.
