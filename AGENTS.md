@@ -17,9 +17,9 @@ before writing docs, specs, prompts or skills. Follow the
 [One-way doors](skill/rules.md#one-way-doors) section of `skill/rules.md` before adding
 or removing anything public. A PR with no spec task that opens a
 one-way door names each in a section of its body headed exactly
-`## One-way doors`. A PR that opens none leaves the section out: no
-`## Doors` heading, no `None.` and no empty section. A
-small fix may go straight to a PR with no spec when it meets the
+`## One-way doors`, and a PR that opens none leaves the section out, as
+[In a PR body](skill/rules.md#in-a-pr-body) says. A small fix may go
+straight to a PR with no spec when it meets the
 [small PR](skill/rules.md#small-prs) bar.
 
 Keep credentials, real workspace data, transcripts and screenshots

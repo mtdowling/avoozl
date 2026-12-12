@@ -189,8 +189,8 @@ The review fails a PR on each of these, as its brief's
 - A one-way door none of its tasks names. A PR with no spec task names
   each in its body instead, as [In a PR body](#in-a-pr-body) says. A
   [small PR](#small-prs) may open none.
-- A body with a `## Doors` heading, or with a `## One-way doors`
-  section that lists no door.
+- A body that breaks [In a PR body](#in-a-pr-body): a `## Doors`
+  heading, or a `## One-way doors` section that lists no door.
 - A new export with no consumer outside its module.
 - A parameter, option or field beyond what the task asks for.
 - A public type that exposes an internal type.

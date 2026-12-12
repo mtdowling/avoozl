@@ -122,9 +122,7 @@ diff, on every PR:
    names it, in the spec at `origin/BASE`, or on a PR with no spec task
    its `## One-way doors` section does. A deletion passes the same way.
 3. Fail on each failure that
-   [rules.md](../rules.md#one-way-door-failures) lists. That includes a
-   body with a `## Doors` heading, or with a `## One-way doors` section
-   that lists no door, such as one that says `None.`.
+   [rules.md](../rules.md#one-way-door-failures) lists.
 4. When the diff changes no public surface, the review says nothing about
    doors.
 
