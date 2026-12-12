@@ -1,6 +1,6 @@
 ---
 name: repo-setup
-description: Set a GitHub repository up for minimal Avoozl - the hold
+description: Set a GitHub repository up for Avoozl - the hold
   label, CI rules, the merge queue review gate and the default
   branch's ruleset. Prints a plan first, stops for
   a person's yes before each one-way write, and plans nothing on a second
@@ -181,7 +181,7 @@ every write the plan didn't list.
 1. **Labels.** Create `hold` when it is missing:
    `gh label create hold --repo REPO --color 0E8A16`.
 2. **Setup PR.** Make one branch from `DEFAULT`, such as
-   `repo-setup/minimal`, that on a queue repository copies
+   `repo-setup/avoozl`, that on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
    named, and makes each CI workflow change the plan listed. Open one

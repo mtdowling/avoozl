@@ -19,4 +19,4 @@ graph TD
 
 <!-- spec-phase:specs/todo/demo.md phase:p1 -->
 
-<!-- minimal-agent -->
+<!-- code-agent -->

@@ -179,7 +179,7 @@ graph TD
 ```
 
 <!-- spec-phase:specs/todo/skills/release-notes.md phase:notes -->
-<!-- minimal-agent -->
+<!-- code-agent -->
 ````
 
 `PATH` in the marker is the spec's path under `specs/todo/`, and stays
@@ -419,7 +419,7 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
 - **`BASE` moved.** Only when `mergeable` is `CONFLICTING`, or the phase
   needs a change that landed, merge `origin/BASE` in, resolve and run
   the rounds. The ruleset doesn't require an up-to-date branch.
-- **Steering.** For each comment without the `<!-- minimal-agent -->`
+- **Steering.** For each comment without the `<!-- code-agent -->`
   marker and with no `steer-ack` reply, do what it asks, then reply with
   a marked comment holding `<!-- steer-ack: COMMENT_ID -->` and what you
   did.

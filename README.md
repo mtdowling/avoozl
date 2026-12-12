@@ -142,7 +142,7 @@ A phase PR builds one phase of one spec. The work loop's
   one gets `taken`. A claim goes stale after 12 hours with no push, body
   edit or comment, and another session may then take it over with one
   more `Claim` commit, which only one session can add.
-- **Steering.** A comment on the PR without the `<!-- minimal-agent -->`
+- **Steering.** A comment on the PR without the `<!-- code-agent -->`
   marker is a person steering the phase. The session follows it and
   replies.
 - **Hold.** `hold` on the PR, with a stop comment, stops every push. A

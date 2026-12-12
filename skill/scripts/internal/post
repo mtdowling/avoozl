@@ -1,7 +1,7 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
 # post REPO KIND TARGET FILE [GH_FLAG...]: post FILE on GitHub with the
-# "(from bot)" first line and the <!-- minimal-agent --> marker. TARGET is
+# "(from bot)" first line and the <!-- code-agent --> marker. TARGET is
 # the PR number, PR:ID for review-reply, or - for a create. KIND print
 # writes the body to stdout and posts nothing. pr-review-lines takes HEAD and a JSON array of line
 # comments after FILE, and tags each comment's body. review-reply also
@@ -31,8 +31,8 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp" "$tmp.json"' EXIT
 if [ "$(head -n 1 "$file")" != "$tag" ]; then printf '%s\n\n' "$tag" > "$tmp"; fi
 cat "$file" >> "$tmp"
-if ! grep -qF '<!-- minimal-agent -->' "$file"; then
-  printf '\n<!-- minimal-agent -->\n' >> "$tmp"
+if ! grep -qF '<!-- code-agent -->' "$file"; then
+  printf '\n<!-- code-agent -->\n' >> "$tmp"
 fi
 # Print file $1 as one JSON string. shortcut: escapes \, " and tab and
 # drops CR; other control characters never appear in a skill's post.

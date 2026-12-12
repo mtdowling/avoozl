@@ -20,13 +20,9 @@ one-way door names each in a `## One-way doors` section of its body. A
 small fix may go straight to a PR with no spec when it meets the
 [small PR](skill/rules.md#small-prs) bar.
 
-The name `minimal` in `<!-- minimal-agent -->` is a legacy name from the
-rewrite that cut Avoozl down to skills; markers are one-way doors, so it
-stays.
-
 A phase branch is never deleted, and another session may take over a
-stale claim. Keep credentials, real
-workspace data, transcripts and screenshots outside Git.
+stale claim. Keep credentials, real workspace data, transcripts and
+screenshots outside Git.
 
 The `Test Avoozl` workflow runs four checks on Linux, macOS and Windows.
 Before you push, run the exact Bash commands in these steps of the `test` job

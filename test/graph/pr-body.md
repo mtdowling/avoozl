@@ -1,3 +1,3 @@
 A spec PR.
 
-<!-- minimal-agent -->
+<!-- code-agent -->

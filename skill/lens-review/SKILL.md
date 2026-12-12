@@ -166,7 +166,7 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
    every leaf for `all`. Read each task's acceptance and `Door:` bullet
    from the spec at `origin/BASE`, never at `HEAD`, so a PR can't change
    what it must meet. A steering comment is a comment without the
-   `<!-- minimal-agent -->` marker.
+   `<!-- code-agent -->` marker.
 
    | PR kind | Acceptance | One-way doors |
    |---|---|---|
@@ -253,7 +253,7 @@ gh pr checks PR --repo REPO --required --json name,state,link
    the full SHA you reviewed:
 
 ```markdown
-<!-- minimal-agent -->
+<!-- code-agent -->
 <!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:fail -->
 ```
 
@@ -318,7 +318,7 @@ Review passed on 0123456 after 2 rounds.
      Fixed in 4567def; searched every `post` kind for the same case.
 2. 0123456, low: pass
 
-<!-- minimal-agent -->
+<!-- code-agent -->
 <!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:pass -->
 ```
 

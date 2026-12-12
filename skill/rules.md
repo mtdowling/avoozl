@@ -32,12 +32,12 @@ work go on.
 ## Markers
 
 Copy each marker exactly, spaces included. A marked comment is one whose
-body contains `<!-- minimal-agent -->`. A comment on a PR without it is
+body contains `<!-- code-agent -->`. A comment on a PR without it is
 a person steering the work.
 
 | Marker | Where | Meaning |
 |---|---|---|
-| `<!-- minimal-agent -->` | every comment, review and body a session writes | written by a session |
+| `<!-- code-agent -->` | every comment, review and body a session writes | written by a session |
 | `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds |
 | `<!-- task-graph -->`, `<!-- /task-graph -->` | spec under `specs/todo/`, spec PR body | around the task graph diagrams, which nothing reads back |
 | `<!-- review head:SHA verdict:V -->` | review, or local pass comment | a review's result on head `SHA`, `fail` or `pass`; only a pushed PR review posts a `fail` |
@@ -69,7 +69,7 @@ are not one-way doors.
 ## Post with gh subcommands
 
 Post every comment, review and PR body with `post`. It adds the
-[tag](#tag-every-post) and the `<!-- minimal-agent -->` marker when the
+[tag](#tag-every-post) and the `<!-- code-agent -->` marker when the
 file lacks them, then runs the `gh` subcommand for `KIND` with
 `--body-file`: `pr-comment`, `pr-create`, `pr-edit` or `pr-close`.
 `TARGET` is the PR number, or `-` for a create. Flags after the file go
@@ -120,7 +120,7 @@ comment.
 
 A session that stops working a PR, for any reason but a merge, posts
 exactly one comment on it that says what it tried, why it stopped and
-what would let the work go on. End it with `<!-- minimal-agent -->` and
+what would let the work go on. End it with `<!-- code-agent -->` and
 `<!-- stopped: SESSION head:SHA -->`. When that marker with your session
 and the same head is already there, post nothing. Add `hold` only for a
 reason in [Blocked means a person](#blocked-means-a-person), and say it.

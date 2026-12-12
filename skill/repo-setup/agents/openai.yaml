@@ -1,4 +1,4 @@
 interface:
   display_name: "Repo setup"
   short_description: "Set a repository up for the work loop and review"
-  default_prompt: "Use $repo-setup to plan the setup of this repository for minimal Avoozl."
+  default_prompt: "Use $repo-setup to plan the setup of this repository for Avoozl."

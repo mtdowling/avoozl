@@ -154,7 +154,7 @@ jobs:
           printf 'Hello.\n' > "$body"
           out=$(sh "$s/post" x/y print - "$body")
           [ "$(printf '%s\n' "$out" | head -n 1)" = '(from bot)' ]
-          printf '%s\n' "$out" | grep -qxF '<!-- minimal-agent -->'
+          printf '%s\n' "$out" | grep -qxF '<!-- code-agent -->'
           printf '(from bot)\n\nHello.\n' > "$body"
           [ "$(sh "$s/post" x/y print - "$body" | grep -cxF '(from bot)')" = 1 ]
           # graph on the worked examples, whose task lists test/graph
