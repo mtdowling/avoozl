@@ -1,26 +1,21 @@
 # Shared session rules
 
-Every Avoozl skill follows these rules, for every kind of epic: a spec
-in this repository, an SDK rewrite tracked in another repository, or a
-language project with a merge queue and hour-long CI.
+Every Avoozl skill follows these rules.
 
 The session is the agent that runs a skill. The caller is whoever
 started it: a person, or a session that runs a skill in a subagent.
 
 ## Fixed values
 
-Avoozl has no settings. Every skill and script uses these values, and a
-repository's `AGENTS.md` changes none of them:
+Avoozl has no settings, and a repository's `AGENTS.md` changes none of
+these:
 
-- **Stale claim: 12 hours** without a push, a body edit or a comment, as
-  the work loop's [Stale claims](work-loop/SKILL.md#stale-claims) says.
-  A session pushes a checkpoint at least every 6 hours.
-- **Small PR: 200 lines.** A [small PR](#small-prs) changes at most 200
-  lines, and a PR over 200 gets a `high`
-  [risk tier](lens-review/SKILL.md#risk-tier) review.
-- **Review checks: the author's.** The author runs every required check
-  it can run locally before each local round, so a reviewer reruns none.
-- **Bot tag: `(from bot)`**, as [Tag every post](#tag-every-post) says.
+- A claim is stale after 12 hours without a push, a body edit or a
+  comment. A session pushes a checkpoint at least every 6 hours.
+- A [small PR](#small-prs) changes at most 200 lines.
+- The author runs every required check it can run locally before each
+  local round, so a reviewer reruns none.
+- Every post starts with `(from bot)`.
 
 ## Labels
 
@@ -96,10 +91,9 @@ refuse that shape.
 ### Tag every post
 
 Sessions post as whatever login `gh` is signed in as, often a person's
-own. So every comment, PR body, review body and stop comment starts with
-the line `(from bot)`, then a blank line. `post` writes it. Find a post
-by its marker, never by its first line. Commits, commit messages and
-commit statuses get no tag, and no attribution or co-author line.
+own, so `post` starts each one with `(from bot)`. Find a post by its
+marker, never by its first line. Commits, commit messages and commit
+statuses get no tag, and no attribution or co-author line.
 
 ## Blocked means a person
 
@@ -153,7 +147,7 @@ others depend on it:
 
 Every other change is internal: a private function, a test, a refactor,
 docs that describe the current behavior, or a file only this repository
-reads. Deleting a public surface is a one-way door too.
+reads.
 
 Delete a workflow in two steps: disable it with
 `gh workflow disable NAME --repo REPO`, then delete its file. Old
@@ -167,18 +161,9 @@ smallest size.
 ### In a spec
 
 Mark each one-way task with a `- Door: one-way: <why>` bullet under its
-leaf:
-
-```markdown
-- [ ] `gate-delete` Delete the gate workflows (R3)
-  - Door: one-way: other repositories call `avoozl-gate.yml` at `@v0`.
-  - `.github/workflows/avoozl-gate.yml` is gone.
-```
-
-A task without the bullet opens no one-way door. When such a task adds
-or removes a public surface, the spec is wrong and the review fails it.
-`graph` copies each task's door into its JSON as `"door": "one-way"` or
-`"two-way"`.
+leaf. A task without the bullet opens no one-way door. When such a task
+adds or removes a public surface, the spec is wrong and the review fails
+it.
 
 ### One-way door failures
 
@@ -216,8 +201,8 @@ PR. Sort it first:
 
 A session may open a PR that no spec task covers when it changes one
 area (one skill folder, one top-level file, one workflow, or one spec),
-opens no one-way door, does work no spec task names, and changes at most
-[200](#fixed-values) lines, its `additions + deletions`. Its branch is
+opens no one-way door, does work no spec task names, and is within the
+[small PR size](#fixed-values), its `additions + deletions`. Its branch is
 `fix/SESSION/SLUG`, so its name says who holds it and it needs no claim.
 When your branch is left from an earlier PR that merged or closed,
 delete it first with

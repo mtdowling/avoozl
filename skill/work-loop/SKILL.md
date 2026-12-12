@@ -16,9 +16,7 @@ keeps nothing between turns except its own name and each PR's
 [round log](#round-log).
 
 Each spec under `specs/todo/` has at most one open phase PR, and its
-phases land in list order. The create-only phase branch keeps sessions
-apart. The session that holds a phase is its integrator, and its helpers
-build the phase's tasks side by side.
+phases land in list order.
 
 ```sh
 gh api graphql -f query='{ viewer { login } }'
@@ -89,13 +87,9 @@ sh SCRIPTS/state REPO BASE > /tmp/state-SESSION.json
 cd CHECKOUT && sh SCRIPTS/ready /tmp/state-SESSION.json origin/BASE
 ```
 
-`state` runs one GraphQL query and prints JSON:
-
-| Key | Holds |
-|---|---|
-| `base` | the newest commit of `BASE`, `oid`, and its `contexts`, each a `name` and a `state` |
-| `prs` | the PRs into `BASE`, open and merged, each with `labels`, `reviews`, its last 30 `comments`, its head's `checks`, `review` (the `review` status's state), `idle_hours` and `stale` |
-| `claims` | each `phase/SPEC/PHASE` branch, with its `spec`, `phase`, `session` (the holder), its open `pr` or `null`, that PR's `labels`, `idle_hours` and `stale` |
+`state` runs one GraphQL query and prints JSON: `base` with its
+`contexts`, `prs` (open and merged, each with its last 30 comments) and
+`claims`. Each PR and claim carries `idle_hours` and `stale`.
 
 `ready` reads each spec under `specs/todo/` at `origin/BASE` with
 `graph`. A spec's next phase is its first with an open task. It prints,
@@ -222,28 +216,25 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    acceptance bullets, its `Door:` bullet and the design it needs. Read
    every steering comment on the PR. When the phase won't fit one PR,
    stop, as [rules.md](../rules.md#split-a-big-phase) says.
-3. Build only the public surface a task's `Door:` bullet names, at its
-   smallest size, as [One-way doors](../rules.md#one-way-doors) says.
-   When the work needs a surface the spec doesn't name, post a marked
-   comment that proposes it, add `hold` and push nothing for it.
+3. When the work needs a public surface no `Door:` bullet names, post
+   a marked comment that proposes it, add `hold` and push nothing for
+   it, as [One-way doors](../rules.md#one-way-doors) says.
 4. Build the tasks in `depends_on` order, from
    `sh SCRIPTS/graph PATH origin/BASE`. A task is ready once each task
    it depends on is ticked on the phase branch. Each task lands as one
    commit that makes the change and ticks the task's own leaf line in
-   the spec, and changes nothing else in the spec. Tick a group once its
-   last child is ticked. Sort anything outside the acceptance as
+   the spec, and changes nothing else in the spec, since the review
+   reads each task's acceptance at `BASE`. Tick a group once its last
+   child is ticked. Sort anything outside the acceptance as
    [rules.md](../rules.md#sort-a-follow-up-first) says.
 5. Run the local checks, as [Review](#review) step 1 says, and push a
-   draft checkpoint, `git push origin HEAD:HEAD_BRANCH`, at least every
-   6 hours, so the claim stays fresh. A draft runs no code CI.
+   draft checkpoint, `git push origin HEAD:HEAD_BRANCH`, as often as the
+   [fixed values](../rules.md#fixed-values) say, so the claim stays
+   fresh. A draft runs no code CI.
 6. When every task is ticked, and in the spec's last phase once one more
    commit moves the spec to `specs/done/`, [land](#land-the-phase) it.
 
-A phase PR changes its spec only by ticks, plus the last phase's move.
-Any other spec change goes through a `spec-SPEC` small PR, since the
-review reads each task's acceptance at `BASE`.
-
-Between those gates, work may stay local. When the repository has a
+Between pushes, work may stay local. When the repository has a
 commit hook that runs its checks, such as one set with
 `git -C CHECKOUT config core.hooksPath HOOKS`, keep it on in every
 worktree, and fix or revert a commit it fails before the next one.
@@ -261,8 +252,7 @@ git -C WORKTREES/phase-SPEC-PHASE worktree add ../phase-SPEC-PHASE-TASK -b phase
 The helper builds that one task, runs the local checks, ticks its leaf
 line and leaves one commit. It never pushes. Merge each helper's branch
 into the phase branch, fix a conflict yourself, then remove its
-worktree. Leaf lines are always apart by an acceptance bullet, so two
-ticks never conflict. Helpers are authors: the [Review](#review) still
+worktree. Helpers are authors: the [Review](#review) still
 runs in a context that saw none of the work.
 
 ### Manual tasks and spec links
@@ -277,7 +267,8 @@ runs in a context that saw none of the work.
 - **`Depends on spec: NAME`.** The task is ready once spec `NAME` is
   under `specs/done/` on `BASE`. Build the phase's other tasks first.
   While it waits, keep the PR a draft and post one marked comment,
-  `Waiting on spec NAME.`, every 6 hours, which keeps the claim fresh.
+  `Waiting on spec NAME.`, as often as a checkpoint, which keeps the
+  claim fresh.
   Merge `origin/BASE` in once `NAME` lands.
 
 ## Review
@@ -292,8 +283,7 @@ Each round:
    each failure and commit before the review starts.
 2. **A fresh reviewer.** Start a new reviewer for each round, in a fresh
    context, that runs the [lens-review](../lens-review/SKILL.md) skill's
-   local round on your commit. Never reuse an earlier round's reviewer
-   and never review your own work. Pass `REPO`, the PR number, `HEAD`
+   local round on your commit. Pass `REPO`, the PR number, `HEAD`
    (the full `git rev-parse HEAD`), `CLONE` (your worktree), `LOG` (the
    [round log](#round-log)) and `remaining automatic repair rounds: N`,
    with `N` being `ROUNDS` minus the failing rounds so far, minus one,
@@ -350,8 +340,7 @@ checkpoint, add `hold` and post the stop comment with the open findings.
 Keep the claim.
 
 Shortcut: the log lives on one machine, so a takeover counts only the
-rounds `rounds` prints. Move the log into GitHub if takeovers become
-common.
+rounds `rounds` prints.
 
 ## Land the phase
 
@@ -372,8 +361,6 @@ PR once the ruleset passes.
 ## Drive a PR
 
 Check each of your PRs at most every 10 minutes, with the state query.
-Do every step you can with your own access, as
-[rules.md](../rules.md#blocked-means-a-person) says.
 
 - **Merged.** Remove your worktree and fetch `origin/BASE`. Claim the
   spec's next open phase at once. When it was the last phase, run the
@@ -448,29 +435,21 @@ never blocks a merge and posts no status.
 
 ## Resume
 
-A restarted session keeps its `SESSION`, so `ready` still names its
-claims. For a claim with no PR, `claim` opens one and prints
-`resumed URL`. Never redo a ticked task, open a second PR or force push.
-
-1. Make the worktree from the PR's head branch, or fetch and
-   fast-forward the one that exists. Push its unpushed commits through
-   the rounds, merge a helper's unmerged commit, and redo uncommitted
-   work.
-2. Read the spec's ticks on the phase branch, the PR's comments, the
-   head's checks and `review` status, and the round log when it
-   survived.
-3. Go on from the first unticked task, or drive the PR.
+A restarted session keeps its `SESSION`, so its claims are still its
+own. Never redo a ticked task or open a second PR. Make the worktree
+from the PR's head branch, or fast-forward the one that exists. Push its
+unpushed commits through the rounds, merge a helper's unmerged commit,
+and redo uncommitted work. Read the round log when it survived.
 
 Before every wait longer than a few minutes, push a draft checkpoint, or
 on a ready PR a head a round passed, so a restart loses little.
 
 ## Stale claims
 
-A claim is fresh from the newer of its head commit's date and its PR's
-`updatedAt`, which a push, a body edit or a comment moves. It is stale
-when that time is older than 12 hours and the PR hasn't merged. A PR in
-a merge queue is never stale. `state` computes it, and `claim` checks it
-again before a takeover. Never delete a phase branch.
+`state` computes a stale claim by the
+[fixed value](../rules.md#fixed-values), and `claim` checks it again
+before a takeover. A PR in a merge queue is never stale. Never delete a
+phase branch.
 
 ## Red base
 

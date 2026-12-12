@@ -20,7 +20,9 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
    runs CI, and the session posts the `review` status once CI passes.
 5) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes, and
    the session claims the next phase.
-6) After the last phase, one fresh reviewer reads the spec's whole work.
+6) After the last phase, one fresh reviewer reads every phase's squash
+   commit as one change. Its findings become small PRs or a small fix
+   spec, and it never blocks a merge.
 
 - **The spec is the plan.** Its task list is the plan, its phases say
   what each PR lands, and a tick records each landed task. No issue,
@@ -37,7 +39,8 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
   PR, the author runs the checks it can run locally, then a fresh
   subagent that never saw the work reviews the local diff. A `high`
   [risk tier](skill/lens-review/SKILL.md#risk-tier) PR, such as a spec,
-  a one-way door, a CI or security change or a diff over 200 lines,
+  a one-way door, a CI or security change or a diff too big for a
+  small PR,
   gets each lens in its own subagent. A `low` PR gets one combined lens.
   After a pass and green CI, the author posts the `review` status on
   that SHA and one comment that lists each round.
@@ -138,22 +141,8 @@ A phase PR builds one phase of one spec. The work loop's
 | Title | `Build SPEC`, or `Build SPEC: TITLE` for a named phase |
 | Body | the `Spec:` line, the `## Tasks` checklist, the spec's Mermaid diagram and the marker |
 
-- **The claim.** Only one session can create the branch, so a second
-  one gets `taken`. A claim goes stale after 12 hours with no push, body
-  edit or comment, and another session may then take it over with one
-  more `Claim` commit, which only one session can add.
-- **Steering.** A comment on the PR without the `<!-- code-agent -->`
-  marker is a person steering the phase. The session follows it and
-  replies.
-- **Hold.** `hold` on the PR, with a stop comment, stops every push. A
-  person removes it to let the work go on.
-- **Landing.** Local review rounds, then ready, then CI on every
-  required system, then the `review` status on the exact head, then a
-  squash merge.
-
-A phase PR changes its spec only by ticking boxes, and the last phase
-also moves the spec to `specs/done/`. Any other spec change goes through
-a `spec-SPEC` small PR.
+A comment on the PR without the `<!-- code-agent -->` marker is a
+person steering the phase. The session follows it and replies.
 
 ## Gate PRs only
 
@@ -162,13 +151,6 @@ worktrees and a commit hook, such as `git config core.hooksPath
 .githooks`, that runs the checks on each commit. CI that skips drafts, as repo-setup's
 [CI rules](skill/repo-setup/SKILL.md#plan) say, runs when a PR is
 marked ready and on each push after.
-
-## Spec-end review
-
-When a spec's last phase lands, one fresh reviewer reads every phase's
-squash commit as one change, looking for drift between phases, a
-requirement half met across them, or a join no test covers. Its findings
-become small PRs or a small fix spec. It never blocks a merge.
 
 ## Private builds
 
@@ -200,12 +182,6 @@ spec PR may also add the companion files its spec names by path, and
 the review checks them together. Repository-wide review rules and CI
 land through the repo-setup skill, never in a spec PR.
 
-The file's `## Tasks` section is a list of nested checkbox items, each
-starting with a backtick slug, the task ID, which never changes. Each
-leaf is one task, and its plain bullets are its acceptance. A leaf
-title may cite requirements, such as `(R2)`, and the review checks that
-every requirement has a task.
-
 ```markdown
 ## Tasks
 
@@ -218,18 +194,11 @@ every requirement has a task.
     - The fixtures hold one known variant and one unknown variant.
 ```
 
-Nesting is the only order. Items in a list run one after another, and
-the children of a `(**PARALLEL**)` group run at once. A top-level item
-that ends in `(**PHASE**)` is a phase, which one PR lands; every
-top-level item is a phase, or none is and the spec is one phase, `all`.
-A `(**MANUAL**)` leaf is a task a person does. A leaf may write a child
-spec with a ``- Writes spec: `PATH` `` bullet, and wait for every task
-of another spec with a ``- Depends on spec: `NAME` `` bullet. A
-`- Door: one-way: <why>` bullet marks a task that changes a public
-surface, as [One-way doors](skill/rules.md#one-way-doors) says. The
-`graph` script lints the spec, and `graph --write` keeps the spec's
-Mermaid task graph block, which the spec PR body shows too. The
-[spec-to-prs](skill/spec-to-prs/SKILL.md) skill has the full rules.
+Each leaf is one task, and its plain bullets are its acceptance. The
+`graph` script lints the spec and prints its task graph, `graph --write`
+keeps the spec's Mermaid task graph block, and the
+[spec-to-prs](skill/spec-to-prs/SKILL.md) skill has the format's rules:
+order, phases, manual tasks, child specs and one-way doors.
 
 ## The ruleset
 
@@ -273,7 +242,5 @@ when one conflicts with the brief, the brief wins.
 
 ## Fixed values
 
-Avoozl has no settings. A claim goes stale after 12 hours, a small PR is
-at most 200 lines, the author runs every required check before each
-local review round, and every post starts with `(from bot)`.
-[skill/rules.md](skill/rules.md#fixed-values) states each value once.
+Avoozl has no settings. [skill/rules.md](skill/rules.md#fixed-values)
+states each fixed value once.

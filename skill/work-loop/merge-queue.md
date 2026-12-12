@@ -25,5 +25,5 @@ re-queued, run `sh SCRIPTS/land REPO BASE PR` again at once and post a marked
 comment, `Re-queued HEAD after an infrastructure drop: RUN_URL`. A
 second drop at the same head, or any other failure, is a failed
 check: fix it as [Drive a PR](SKILL.md#drive-a-pr) says, or the claim
-goes stale after 12 hours.
+goes stale.
 A PR you don't hold is never yours to re-queue.
