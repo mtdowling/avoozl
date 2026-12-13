@@ -131,6 +131,7 @@ def dot: if test("[.!?]$") then . else . + "." end;
 # the next one when it ends in a colon.
 def gist: gsub("\r"; "") | split("\n\n")
   | map(gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")
+    | ltrimstr("(from bot) ")
     | select(. != "" and . != "(from bot)" and (test("^(<!--|#)") | not)))
   | if (.[0] // "") | endswith(":") then .[0] + " " + (.[1] // "")
     else (.[0] // "") end
@@ -142,17 +143,20 @@ $st[0] as $s
 | [$ok[].phases[]] as $all
 | [$s.prs[] | select(.state == "OPEN" and any(.labels[]; . == "hold"))]
   | sort_by(.number) as $held
-| [$held[] | .headRefName | capture("^phase/(?<s>[^/]+)/(?<p>[^/]+)$")]
-  as $hp
+# A head names a phase only when a spec has it, since a fork names its
+# own head. No PR title reaches the issue: its author controls it.
+| def phase_of: .headRefName | capture("^phase/(?<s>[^/]+)/(?<p>[^/]+)$")
+    | . as $x | select($ok | any(.spec == $x.s and any(.phases[]; .id == $x.p)));
+  [$held[] | phase_of] as $hp
 | [$held[]
-  | ((.headRefName | capture("^phase/(?<s>[^/]+)/(?<p>[^/]+)$")
-      | "\(.s | code) / \(.p | code).") // (.title | dot)) as $what
+  | ([phase_of | "\(.s | code) / \(.p | code)."] | .[0] // "") as $what
   # Only a comment from someone with write access can speak in the issue.
   | ([.comments[]? | select(.body | contains("<!-- stopped: "))
       | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))]
     | last)
     as $c
-  | "- `hold` [#\(.number)](\($gh)/pull/\(.number)) \($what) "
+  | "- `hold` [#\(.number)](\($gh)/pull/\(.number))"
+    + (if $what == "" then ". " else " \($what) " end)
     + (if $c then ($c.body | gist | if . == "" then "" else dot + " " end)
         + "See the [stop comment](\($c.url
           // "\($gh)/pull/\(.number)#issuecomment-\($c.databaseId)"))."
@@ -192,7 +196,7 @@ $st[0] as $s
 | [$gate[] | select(.later > 0 or .deps != [])] as $gates
 # The Specs table, as NUPP #791 version 5 orders it: each todo spec, its
 # bar and the state of its next phase.
-| (reduce $ok[] as $e ({}; .[$e.spec | node] = $e)) as $by
+| (reduce $sp[] as $e ({}; .[$e.spec | node] = $e)) as $by
 | [$ok[] | select((.path | startswith("specs/done/"))
     or all(.phases[]; .open == 0)) | .spec] as $landed
 | [$ok[] | select(.path | startswith("specs/todo/")) | . as $e
@@ -206,13 +210,18 @@ $st[0] as $s
        | ($by[.[0]].spec // .[0])
        | select(. as $x | $landed | index([$x]) | not)] | unique)}] as $rows
 | (reduce $rows[] as $r ({}; .[$r.e.spec] = $r.g)) as $gates_of
+# Every spec not landed that any open task of a spec waits on, since a
+# spec must land whole before a spec that depends on it starts.
+| (reduce $ok[] as $e ({}; .[$e.spec] = [$e.needs[] | $by[.].spec // .
+    | select(. as $x | $landed | index([$x]) | not)])) as $needs_of
 # A gate is a spec whose next phase waits on two or more specs, such as
-# a landing check. A row waits behind each gate it reaches through the
-# waits, itself left out.
+# a landing check. A row waits behind each gate it reaches, through the
+# waits of its next phase and then every wait of each spec reached, itself
+# left out.
 | def depth($n): {seen: [], todo: ($gates_of[$n] // [])}
     | until(.todo == []; .todo[0] as $x | .todo |= .[1:]
       | if .seen | index([$x]) then . else
-          .seen += [$x] | .todo += ($gates_of[$x] // []) end)
+          .seen += [$x] | .todo += ($needs_of[$x] // []) end)
     | [.seen[] | select(. != $n and (($gates_of[.] // []) | length) >= 2)]
     | length;
   def spec_link: "[\(.spec | code)](\($gh)/blob/\($base)/\(.path))";
@@ -228,7 +237,8 @@ $st[0] as $s
        + (if ($r.g | length) > 2 then "\($r.g | length) specs"
           else [$r.g[] | ($by[node] // {spec: ., path: ""})
             | if .path == "" then code else spec_link end] | and_list end)
-       + (if $r.p then " (draft \($link))" else "" end)]
+       + (if $r.p.isDraft then " (draft \($link))" elif $r.p then " (\($link))"
+          else "" end)]
      elif $r.c then [0, "In progress (\($link))"]
      else [0, "Ready"] end) as $at
   | {key: [$at[0], (if $at[0] == 2 then depth($e.spec) else 0 end),

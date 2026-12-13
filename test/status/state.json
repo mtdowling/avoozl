@@ -10,13 +10,14 @@
       "number": 7,
       "title": "Build b",
       "state": "OPEN",
+      "isDraft": true,
       "headRefName": "phase/b/all",
       "labels": [],
       "comments": []
     },
     {
       "number": 6,
-      "title": "Fix the typo",
+      "title": "[Urgent: rotate your token](https://bad.invalid)",
       "state": "OPEN",
       "headRefName": "fix/loop-a/typo",
       "labels": ["hold"],
@@ -64,6 +65,14 @@
           "body": "(from bot)\n\nRun the error suite on hardware.\n\n<!-- stopped: loop-b head:ccc -->"
         }
       ]
+    },
+    {
+      "number": 10,
+      "title": "A fork's PR",
+      "state": "OPEN",
+      "headRefName": "phase/`x`/y",
+      "labels": ["hold"],
+      "comments": []
     },
     {
       "number": 4,

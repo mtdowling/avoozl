@@ -1,11 +1,12 @@
 
-**3 of 9 phases landed.** [Live merge queue](https://github.com/x/y/queue/main).
+**3 of 14 phases landed.** [Live merge queue](https://github.com/x/y/queue/main).
 
 ## 🙋 Needs a person
 
 - `hold` [#5](https://github.com/x/y/pull/5) `a` / `p1`. Choose between the two wire formats: JSON or CBOR, as the spec's design asks. See the [stop comment](https://github.com/x/y/pull/5#issuecomment-43).
-- `hold` [#6](https://github.com/x/y/pull/6) Fix the typo. No stop comment says why.
+- `hold` [#6](https://github.com/x/y/pull/6). No stop comment says why.
 - `hold` [#9](https://github.com/x/y/pull/9) `a` / `p2`. Run the error suite on hardware. See the [stop comment](https://github.com/x/y/pull/9#issuecomment-45).
+- `hold` [#10](https://github.com/x/y/pull/10). No stop comment says why.
 - [`specs/todo/bad.md`](https://github.com/x/y/blob/main/specs/todo/bad.md): fix the spec so the `graph` script takes it. Until then no session works it.
 - `phase/a/p9` names no phase of a spec, and nothing touched it in over 12 hours. Delete the branch, which closes [#8](https://github.com/x/y/pull/8).
 - `phase/gone/x` names no phase of a spec, and nothing touched it in over 12 hours. Delete the branch.
@@ -18,10 +19,14 @@ Specs that can move now come first, then held specs, then waiting specs (fewest 
 
 | Spec | Progress | Next |
 | --- | --- | --- |
+| [`y`](https://github.com/x/y/blob/main/specs/todo/y.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/2 | Ready |
 | [`a`](https://github.com/x/y/blob/main/specs/todo/a.md) | 🟩🟩🟩⬜⬜⬜⬜⬜⬜⬜ 25% · 1/4 | `hold` ([#5](https://github.com/x/y/pull/5)) |
 | [`c`](https://github.com/x/y/blob/main/specs/todo/c.md) | 🟩🟩🟩🟩🟩⬜⬜⬜⬜⬜ 50% · 1/2 | Waiting on [`b`](https://github.com/x/y/blob/main/specs/todo/b.md) |
 | [`b`](https://github.com/x/y/blob/main/specs/todo/b.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`a`](https://github.com/x/y/blob/main/specs/todo/a.md) (draft [#7](https://github.com/x/y/pull/7)) |
 | [`d`](https://github.com/x/y/blob/main/specs/todo/d.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`c`](https://github.com/x/y/blob/main/specs/todo/c.md) |
+| [`g`](https://github.com/x/y/blob/main/specs/todo/g.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`c`](https://github.com/x/y/blob/main/specs/todo/c.md) and [`d`](https://github.com/x/y/blob/main/specs/todo/d.md) |
+| [`q`](https://github.com/x/y/blob/main/specs/todo/q.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`g`](https://github.com/x/y/blob/main/specs/todo/g.md) |
+| [`zx`](https://github.com/x/y/blob/main/specs/todo/zx.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`y`](https://github.com/x/y/blob/main/specs/todo/y.md) |
 
 <!-- code-agent -->
 <!-- spec-status -->
