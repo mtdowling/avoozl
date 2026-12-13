@@ -3,6 +3,7 @@
 # JSON, runs the caller's --jq program on it, as gh does, and appends
 # each write to the file LOG names; issue create also copies its body to
 # LOG.body. OID is the base commit. CASE picks what GitHub holds:
+# Each case also holds a stranger's issue with the marker.
 #   new      no status issue yet, and 3 pinned issues, so a pin fails
 #   same     a pinned, locked, open one whose body is LOG.body with
 #            another header line
@@ -23,28 +24,40 @@ case "$args" in
   ' api graphql -F query=@'*state.graphql*)
     out "{\"data\":{\"repository\":{\"queue\":null,
       \"base\":{\"target\":{\"oid\":\"$OID\",\"statusCheckRollup\":null}},
-      \"claims\":{\"nodes\":[]},\"pullRequests\":{\"nodes\":[]}}}}" ;;
-  ' pr list --repo x/y --base main --state open --label hold '*)
-    out '[{"number":5,
+      \"claims\":{\"nodes\":[{\"name\":\"y/y1\",\"target\":{\"oid\":\"$OID\",
+        \"committedDate\":\"2020-01-01T00:00:00Z\",\"history\":{\"nodes\":[
+        {\"messageHeadline\":\"Claim y/y1 for loop-i\"}]}}}]},
+      \"pullRequests\":{\"nodes\":[]}}}}" ;;
+  ' pr list --repo x/y --base main --state open --limit 500 '*)
+    out '[{"number":5,"isDraft":false,
       "headRefName":"phase/a/p1","labels":[{"name":"hold"}],
       "comments":[{"body":"(from bot)\n\nPick a format.\n\n<!-- stopped: loop-a head:b -->",
-        "authorAssociation":"MEMBER","url":"https://pr/5#c1"}]}]' ;;
+        "authorAssociation":"MEMBER","url":"https://pr/5#c1"}]},
+      {"number":12,"isDraft":true,"headRefName":"phase/y/y1","labels":[],
+       "comments":[]}]' ;;
   ' api graphql '*pinnedIssues*)
-    none='{"nodes":[]}'
+    # A stranger's issue with the marker, which the script must skip.
+    odd='{"nodes":[{"number":13,"body":"Look here <!-- spec-status -->",
+      "state":"OPEN","locked":false,"isPinned":false,
+      "authorAssociation":"NONE","author":{"__typename":"User","login":"x"}}]}'
+    bot='"authorAssociation":"CONTRIBUTOR",
+      "author":{"__typename":"Bot","login":"github-actions"}'
     case $CASE in
-      new) out "{\"data\":{\"repository\":{\"pinnedIssues\":$none},\"search\":$none}}" ;;
+      new) out "{\"data\":{\"repository\":{\"pinnedIssues\":{\"nodes\":[]},
+        \"issues\":$odd},\"search\":$odd}}" ;;
       same)
         b=$( { echo '> _Updated another time._'; tail -n +2 "$LOG.body"; } |
           jq -Rs .)
         out "{\"data\":{\"repository\":{\"pinnedIssues\":{\"nodes\":[{\"issue\":
           {\"number\":9,\"body\":$b,\"state\":\"OPEN\",\"locked\":true,
-          \"isPinned\":true}}]}},\"search\":$none}}" ;;
+          \"isPinned\":true,$bot}}]},\"issues\":$odd},\"search\":$odd}}" ;;
       old)
         out "{\"data\":{\"repository\":{\"pinnedIssues\":{\"nodes\":[{\"issue\":
           {\"number\":3,\"body\":\"Another pinned issue.\",\"state\":\"OPEN\",
-          \"locked\":false,\"isPinned\":true}}]}},\"search\":{\"nodes\":[
+          \"locked\":false,\"isPinned\":true,$bot}}]},\"issues\":$odd},
+          \"search\":{\"nodes\":[
           {\"number\":9,\"body\":\"Old.\\n<!-- spec-status -->\",
-          \"state\":\"CLOSED\",\"locked\":false,\"isPinned\":false}]}}}" ;;
+          \"state\":\"CLOSED\",\"locked\":false,\"isPinned\":false,$bot}]}}}" ;;
     esac ;;
   ' issue create --repo x/y --title Spec status tracking issue '*)
     log

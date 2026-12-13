@@ -30,12 +30,13 @@ if [ "${1:-}" = --publish ]; then
   oid=$(jq -r .base.oid "$tmp")
   git cat-file -e "$oid^{commit}" 2> /dev/null ||
     git fetch -q --depth=1 origin "$oid"
-  # state reads only the 50 newest PRs, so read every held one too.
-  gh pr list --repo "$repo" --base "$base" --state open --label hold \
-    --limit 100 --json number,headRefName,labels,comments > "$tmp.held"
+  # state reads only the 50 newest PRs, so read every open one too.
+  # shortcut: past 500 open PRs into BASE, older ones go unread.
+  gh pr list --repo "$repo" --base "$base" --state open --limit 500 \
+    --json number,headRefName,isDraft,labels,comments > "$tmp.held"
   jq --slurpfile h "$tmp.held" '.prs as $p | .prs += [$h[0][]
     | select(.number as $n | $p | all(.number != $n))
-    | {number, headRefName, state: "OPEN",
+    | {number, headRefName, isDraft, state: "OPEN",
        labels: [.labels[].name], comments}]' "$tmp" > "$tmp.body"
   mv "$tmp.body" "$tmp"
   sh "$0" "$repo" "$base" "$tmp" "$oid" > "$tmp.body"
@@ -43,7 +44,8 @@ if [ "${1:-}" = --publish ]; then
   # create; search finds an older one a person unpinned.
   gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" \
     -f q="repo:$repo is:issue in:title \"$title\"" -f query='
-    fragment i on Issue { number body state locked isPinned }
+    fragment i on Issue { number body state locked isPinned
+      authorAssociation author { __typename login } }
     query($owner: String!, $name: String!, $q: String!) {
       repository(owner: $owner, name: $name) {
         pinnedIssues(first: 3) { nodes { issue { ...i } } }
@@ -52,7 +54,11 @@ if [ "${1:-}" = --publish ]; then
       search(query: $q, type: ISSUE, first: 20) { nodes { ...i } }
     }' --jq "[.data.repository.pinnedIssues.nodes[]?.issue,
       .data.repository.issues.nodes[]?, .data.search.nodes[]?
-      | select(.body | contains(\"$marker\"))][0] // {}" > "$tmp.old"
+      | select(.body | contains(\"$marker\"))
+      # Only the workflow or someone with write access made the issue.
+      | select((.author.__typename == \"Bot\" and .author.login == \"github-actions\")
+        or (.authorAssociation | IN(\"OWNER\", \"MEMBER\", \"COLLABORATOR\")))
+      ][0] // {}" > "$tmp.old"
   n=$(jq -r '.number // ""' "$tmp.old")
   # Lock first: GitHub pins at most 3 issues, so a pin may fail, and a
   # failed pin only warns.

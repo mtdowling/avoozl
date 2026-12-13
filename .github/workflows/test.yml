@@ -353,3 +353,5 @@ jobs:
           done
           grep -qxF '<!-- spec-status -->' "$LOG.body"
           grep -qF '[stop comment](https://pr/5#c1)' "$LOG.body"
+          # An open PR state missed still reaches its row.
+          grep -qF 'In progress ([#12](https://github.com/x/y/pull/12))' "$LOG.body"
