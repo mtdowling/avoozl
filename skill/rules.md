@@ -42,25 +42,30 @@ gh issue view 791 --repo nupp-lang/nupp --json title,isPinned,body
 ```
 
 The body is a header line with the time and the default branch's
-commit, the count of landed phases across every spec, and the
-`Needs a person` list: each open PR with `hold`, with the first
-paragraph of its newest [stop comment](#comment-before-you-stop) by an
-owner, member or collaborator, each spec
-`graph` refuses, and each stale claim branch that names no phase of a
-spec. One sentence then names the phases and specs the held phases
-gate. Last, under `## Specs`, one line says the order, and a table
-gives each spec under `specs/todo/` a 10-cell bar of landed phases, its
-rounded percent and count, and the first state that fits its next
-phase: `In queue` or `hold` with its PR, `Waiting on` the specs not yet
-landed that its tasks depend on, `In progress` with its PR or claim
-branch, or `Ready`. Rows in queue, in progress or ready come first, then
-held ones, then waiting ones. Waiting rows sort by how many gates stand
-before them, fewest first, where a gate is a spec whose next phase waits
-on two or more specs, landed or not, such as a landing check. Ties go to
-the higher percent, then the name. Nothing reads the issue back;
-decisions go on
-the phase PRs. To turn it off, delete the workflow as
-[What counts](#what-counts) says, then close the issue.
+commit, the count of landed phases across every spec under
+`specs/todo/`, and the `Needs a person` list: each open PR with `hold`,
+with the first paragraph of its newest
+[stop comment](#comment-before-you-stop) by an owner, member or
+collaborator, each spec `graph` refuses, and each stale claim branch
+that names no phase of a spec. One sentence then names the phases and
+specs the held phases gate.
+
+Last, `## Specs` gives each spec under `specs/todo/` a row with a
+10-cell bar of landed phases, its rounded percent and its count, in two
+tables:
+
+- `### Unlocked`: its next phase waits on no spec that hasn't landed.
+  Its state is `In queue`, `hold` or `In progress` with its PR or claim
+  branch, or `Ready`. Held rows come after the rest.
+- `### Waiting`: its next phase depends on specs not yet landed, which
+  the row links in the spec's order, whatever its PR. Rows sort by how
+  many gates stand before them, fewest first. A gate is a spec whose
+  next phase depends on two or more specs, landed or not, such as a
+  landing check.
+
+Ties go to the higher percent, then the name. Nothing reads the issue
+back; decisions go on the phase PRs. To turn it off, delete the
+workflow as [What counts](#what-counts) says, then close the issue.
 
 ## Labels
 

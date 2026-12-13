@@ -140,7 +140,8 @@ $st[0] as $s
 | "https://github.com/\($repo)" as $gh
 | ($s.base.oid // "") as $oid
 | [$sp[] | select(.refused | not)] as $ok
-| [$ok[].phases[]] as $all
+# The count sums the rows of the Specs tables: every spec in specs/todo/.
+| [$ok[] | select(.path | startswith("specs/todo/")) | .phases[]] as $all
 | [$s.prs[] | select(.state == "OPEN" and any(.labels[]; . == "hold"))]
   | sort_by(.number) as $held
 # A head names a phase only when a spec has it, since a fork names its
@@ -194,8 +195,8 @@ $st[0] as $s
 | ([$gate[].later] | add // 0) as $later
 | ([$gate[].deps[]] - [$gate[].s] | unique) as $deps
 | [$gate[] | select(.later > 0 or .deps != [])] as $gates
-# The Specs table, as NUPP #791 version 5 orders it: each todo spec, its
-# bar and the state of its next phase.
+# The Specs tables, as Nupp #791 version 6 splits and orders them: each
+# todo spec, its bar and the state of its next phase.
 | (reduce $sp[] as $e ({}; .[$e.spec | node] = $e)) as $by
 | [$ok[] | select((.path | startswith("specs/done/"))
     or all(.phases[]; .open == 0)) | .spec] as $landed
@@ -207,7 +208,8 @@ $st[0] as $s
      p: ([$s.prs[] | select($c.pr != null and .number == $c.pr)] | .[0]),
      # Every spec the next phase waits on, then those not landed.
      all: ([$e.waits[] | select($e.at[.[1]] == $next.id)
-       | ($by[.[0]].spec // .[0])] | unique)}
+       | ($by[.[0]].spec // .[0])]
+       | reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end))}
   | .g = [.all[] | select(. as $x | $landed | index([$x]) | not)]] as $rows
 | (reduce $rows[] as $r ({}; .[$r.e.spec] = $r.g)) as $gates_of
 | (reduce $rows[] as $r ({}; .[$r.e.spec] = $r.all)) as $all_of
@@ -226,35 +228,41 @@ $st[0] as $s
           .seen += [$x] | .todo += ($needs_of[$x] // []) end)
     | [.seen[] | select(. != $n and (($all_of[.] // []) | length) >= 2)]
     | length;
-  def spec_link: "[\(.spec | code)](\($gh)/blob/\($base)/\(.path))";
+  def spec_link: "[\(.spec)](\($gh)/blob/\($base)/\(.path))";
+  # Each group cut to its share of the 65,536 characters GitHub takes.
+  def fit($max): (reduce .[] as $l ({n: 0, out: []};
+      if .n + ($l | length) > $max then . else
+        .n += ($l | length) + 1 | .out += [$l] end)) as $f
+    | $f.out + (if length > ($f.out | length) then
+        ["| \(length - ($f.out | length)) more specs | | |"] else [] end);
   [$rows[] | . as $r | $r.e as $e
   | ($e.phases | length) as $t
   | ([$e.phases[] | select(.open == 0)] | length) as $d
   | (if $r.c.pr then "[#\($r.c.pr)](\($gh)/pull/\($r.c.pr))"
-     elif $r.c then "[branch](\($gh)/tree/\($r.c.ref))" else "" end) as $link
-  | (if $r.next == null then [0, "Done"]
-     elif $r.p.mergeQueueEntry then [0, "In queue (\($link))"]
-     elif $r.c and any($r.c.labels[]; . == "hold") then [1, "`hold` (\($link))"]
-     elif $r.g != [] then [2, "Waiting on "
-       + (if ($r.g | length) > 2 then "\($r.g | length) specs"
-          else [$r.g[] | ($by[node] // {spec: ., path: ""})
-            | if .path == "" then code else spec_link end] | and_list end)
+     elif $r.c then "[claim branch](\($gh)/tree/\($r.c.ref)), no PR yet"
+     else "" end) as $link
+  # A phase that waits on a spec not landed waits, whatever its PR.
+  | (if $r.g != [] then ["w", 0, "waiting on "
+       + ([$r.g[] | ($by[node] // {spec: ., path: ""})
+          | if .path == "" then .spec else spec_link end] | join(", "))
        + (if $r.p.isDraft then " (draft \($link))" elif $r.p then " (\($link))"
           else "" end)]
-     elif $r.c then [0, "In progress (\($link))"]
-     else [0, "Ready"] end) as $at
-  | {key: [$at[0], (if $at[0] == 2 then depth($e.spec) else 0 end),
-      -($d / $t), $e.spec],
+     elif $r.next == null then ["u", 0, "Done"]
+     elif $r.p.mergeQueueEntry then ["u", 0, "In queue (\($link))"]
+     elif $r.c and any($r.c.labels[]; . == "hold") then ["u", 1, "`hold` (\($link))"]
+     elif $r.c then ["u", 0, "In progress (\($link))"]
+     else ["u", 0, "Ready"] end) as $at
+  | {group: $at[0],
+     key: [$at[1], (if $at[0] == "w" then depth($e.spec) else 0 end),
+       -($d / $t), $e.spec],
      line: "| \($e | spec_link) | "
        + ([range(10)] | map(if . < ($d * 10 / $t | round) then "🟩" else "⬜" end)
-          | join("")) + " \($d * 100 / $t | round)% · \($d)/\($t) | \($at[1]) |"}]
-  | sort_by(.key) | map(.line)
-  | (reduce .[] as $l ({n: 0, out: []};
-      if .n + ($l | length) > 25000 then . else
-        .n += ($l | length) + 1 | .out += [$l] end)) as $f
-  | ($f.out + (if length > ($f.out | length) then
-      ["| \(length - ($f.out | length)) more specs | | |"]
-      else [] end)) as $specs
+          | join("")) + " \($d * 100 / $t | round)% · \($d)/\($t) | \($at[2]) |"}]
+  | sort_by(.key) as $sorted
+  | [$sorted[] | select(.group == "u") | .line] as $u
+  | [$sorted[] | select(.group == "w") | .line] as $wl
+  | {u: ($u | fit(10000)), nu: ($u | length),
+     w: ($wl | fit(15000)), nw: ($wl | length)} as $specs
 | [
     "> _Rebuilt from the specs and PRs. Don\u0027t edit; comment on the phase PRs instead. Updated \($now) from \($base) [\($oid[:7])](\($gh)/commit/\($oid))._",
     "",
@@ -277,9 +285,13 @@ $st[0] as $s
       + ([$gates[] | "[\(.s | code)](\($gh)/blob/\($base)/\(.path))"] | unique | and_list)
       + "."
     end),
-    (if $specs == [] then empty else "", "## Specs", "",
-      "Specs that can move now come first, then held specs, then waiting specs (fewest gates ahead first).", "",
-      "| Spec | Progress | Next |", "| --- | --- | --- |", $specs[] end),
+    (if $specs.u + $specs.w == [] then empty else "", "## Specs", "",
+      "Unlocked specs can move now or wait only on a person. Waiting specs list what has to land first.",
+      (["Unlocked", $specs.u, $specs.nu], ["Waiting", $specs.w, $specs.nw]
+       | "", "### \(.[0]) (\(.[2]))", "",
+         (if .[1] == [] then "None." else
+           "| Spec | Progress | Next |", "| --- | --- | --- |", .[1][] end))
+    end),
     "",
     "<!-- code-agent -->",
     $marker
