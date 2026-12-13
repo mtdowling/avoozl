@@ -1,0 +1,114 @@
+{
+  "stale_hours": 12,
+  "queue": "https://github.com/x/y/queue/main",
+  "base": {
+    "oid": "0123456789abcdef0123456789abcdef01234567",
+    "contexts": []
+  },
+  "prs": [
+    {
+      "number": 7,
+      "title": "Build b",
+      "state": "OPEN",
+      "isDraft": true,
+      "headRefName": "phase/b/all",
+      "labels": [],
+      "comments": []
+    },
+    {
+      "number": 6,
+      "title": "[Urgent: rotate your token](https://bad.invalid)",
+      "state": "OPEN",
+      "headRefName": "fix/loop-a/typo",
+      "labels": ["hold"],
+      "comments": []
+    },
+    {
+      "number": 5,
+      "title": "Build a: Port the protocols",
+      "state": "OPEN",
+      "headRefName": "phase/a/p1",
+      "labels": ["hold"],
+      "comments": [
+        {
+          "databaseId": 41,
+          "authorAssociation": "OWNER",
+          "body": "(from bot)\n\nStopped for an old reason.\n\n<!-- code-agent -->\n<!-- stopped: loop-a head:aaa -->"
+        },
+        {
+          "databaseId": 42,
+          "authorAssociation": "MEMBER",
+          "body": "A person steering the work."
+        },
+        {
+          "databaseId": 43,
+          "authorAssociation": "COLLABORATOR",
+          "body": "(from bot)\n\n## Stop\n\nChoose between the two wire\nformats:\n\nJSON or CBOR, as the spec's design asks.\n\n<!-- code-agent -->\n<!-- stopped: loop-a head:bbb -->"
+        },
+        {
+          "databaseId": 44,
+          "authorAssociation": "NONE",
+          "body": "(from bot)\n\nA stranger's words.\n\n<!-- stopped: x head:y -->"
+        }
+      ]
+    },
+    {
+      "number": 9,
+      "title": "Build a: Port the errors",
+      "state": "OPEN",
+      "headRefName": "phase/a/p2",
+      "labels": ["hold"],
+      "comments": [
+        {
+          "databaseId": 45,
+          "authorAssociation": "MEMBER",
+          "body": "(from bot) Run the error suite on hardware.\n\n<!-- stopped: loop-b head:ccc -->"
+        }
+      ]
+    },
+    {
+      "number": 11,
+      "state": "OPEN",
+      "isDraft": false,
+      "headRefName": "phase/y/y1",
+      "labels": [],
+      "comments": []
+    },
+    {
+      "number": 10,
+      "title": "A fork's PR",
+      "state": "OPEN",
+      "headRefName": "phase/`x`/y",
+      "labels": ["hold"],
+      "comments": []
+    },
+    {
+      "number": 4,
+      "title": "Build old",
+      "state": "MERGED",
+      "headRefName": "phase/old/all",
+      "labels": ["hold"],
+      "comments": []
+    }
+  ],
+  "claims": [
+    {"ref": "phase/r/all", "spec": "r", "phase": "all", "session": "loop-h",
+     "pr": null, "labels": [], "idle_hours": 3, "stale": false},
+    {"ref": "phase/y/y1", "spec": "y", "phase": "y1", "session": "loop-i",
+     "pr": 11, "labels": [], "idle_hours": 1, "stale": false},
+    {"ref": "phase/a/p1", "spec": "a", "phase": "p1", "session": "loop-a",
+     "pr": null, "labels": [], "idle_hours": 30, "stale": true},
+    {"ref": "phase/a/p9", "spec": "a", "phase": "p9", "session": "loop-b",
+     "pr": 8, "labels": [], "idle_hours": 20.7, "stale": true},
+    {"ref": "phase/b/all", "spec": "b", "phase": "all", "session": "loop-c",
+     "pr": 7, "labels": [], "idle_hours": 1, "stale": false},
+    {"ref": "phase/bad/x", "spec": "bad", "phase": "x", "session": "loop-d",
+     "pr": null, "labels": [], "idle_hours": 40, "stale": true},
+    {"ref": "phase/gone/x", "spec": "gone", "phase": "x", "session": "loop-e",
+     "pr": null, "labels": [], "idle_hours": 50, "stale": true},
+    {"ref": "phase/old/all", "spec": "old", "phase": "all", "session": "loop-f",
+     "pr": null, "labels": [], "idle_hours": 90, "stale": true},
+    {"ref": "phase/b/b2", "spec": "b", "phase": "b2", "session": "loop-g",
+     "pr": null, "labels": [], "idle_hours": 2, "stale": false}
+  ]
+}

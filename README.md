@@ -104,7 +104,8 @@ done
 ```
 
 The repo-setup folder also holds `lens-gate.yml`, the workflow it copies
-into a repository with a merge queue, so install that folder whole.
+into a repository with a merge queue, and `spec-status.yml`, the
+[status issue](#status-issue) workflow, so install that folder whole.
 
 Start the work-loop skill: include `$work-loop` in a Codex prompt, type
 `/work-loop` in Claude Code, or name the `work-loop` skill in Kiro.
@@ -240,7 +241,31 @@ file it names at the PR's base with `git show`, never at its head, so a
 PR can't change the rules that review it. An addendum only adds rules:
 when one conflicts with the brief, the brief wins.
 
-## Fixed values
+## Status issue
 
-Avoozl has no settings. [skill/rules.md](skill/rules.md#fixed-values)
-states each fixed value once.
+A repository may opt in to one issue that shows where its specs stand.
+Run repo-setup with `STATUS` on, and the setup PR adds the
+`Spec status` workflow, which keeps an issue titled
+`Spec status tracking issue` pinned, locked and current.
+
+```sh
+gh run list --repo example/widget-sdk --workflow spec-status.yml --limit 1
+```
+
+The issue counts the landed phases across the open specs and lists what
+needs a person: each PR with `hold` and the decision its stop comment
+names, each spec the `graph` script refuses, and each stale claim branch
+that names no phase. Then it lists every open spec with a progress bar,
+split into the unlocked ones and the ones waiting on other specs. The
+workflow rebuilds it after each merge, when a PR gains or loses `hold`,
+and every hour. It reads only the specs and
+PRs, and nothing reads the issue back, so a person comments on the phase
+PRs instead. [The status issue](skill/rules.md#the-status-issue) in
+rules.md has the details.
+
+## Settings and fixed values
+
+Avoozl has one setting, `STATUS`, off by default, which repo-setup
+records as a workflow file.
+[skill/rules.md](skill/rules.md#settings) lists it, and
+[Fixed values](skill/rules.md#fixed-values) states each fixed value once.
