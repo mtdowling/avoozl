@@ -1,5 +1,5 @@
 
-**2 of 15 phases landed.** [Live merge queue](https://github.com/x/y/queue/main).
+**2 of 16 phases landed.** [Live merge queue](https://github.com/x/y/queue/main).
 
 ## 🙋 Needs a person
 
@@ -17,11 +17,12 @@ Held work gates 1 later phase of `a` and the spec `b`; the full graph is in the 
 
 Unlocked specs can move now or wait only on a person. Waiting specs list what has to land first.
 
-### Unlocked (2)
+### Unlocked (3)
 
 | Spec | Progress | Next |
 | --- | --- | --- |
-| [y](https://github.com/x/y/blob/main/specs/todo/y.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/2 | Ready |
+| [r](https://github.com/x/y/blob/main/specs/todo/r.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | In progress ([claim branch](https://github.com/x/y/tree/phase/r/all), no PR yet) |
+| [y](https://github.com/x/y/blob/main/specs/todo/y.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/2 | In progress ([#11](https://github.com/x/y/pull/11)) |
 | [a](https://github.com/x/y/blob/main/specs/todo/a.md) | 🟩🟩🟩⬜⬜⬜⬜⬜⬜⬜ 25% · 1/4 | `hold` ([#5](https://github.com/x/y/pull/5)) |
 
 ### Waiting (8)

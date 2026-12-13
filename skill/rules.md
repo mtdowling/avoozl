@@ -33,8 +33,8 @@ With `STATUS` on, the `Spec status` workflow keeps one pinned, locked
 issue titled `Spec status tracking issue`. It runs `status --publish`
 after each push to the default branch, when a PR into it gains or loses
 `hold`, and every hour, so claims age into stale. One run goes at a
-time, and a run whose body differs only in its time writes nothing.
-Nupp's [#791](https://github.com/nupp-lang/nupp/issues/791) shows the
+time, and a run whose body differs only in its header line writes
+nothing. Nupp's [#791](https://github.com/nupp-lang/nupp/issues/791) shows the
 shape.
 
 ```sh

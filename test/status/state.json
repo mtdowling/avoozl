@@ -67,6 +67,14 @@
       ]
     },
     {
+      "number": 11,
+      "state": "OPEN",
+      "isDraft": false,
+      "headRefName": "phase/y/y1",
+      "labels": [],
+      "comments": []
+    },
+    {
       "number": 10,
       "title": "A fork's PR",
       "state": "OPEN",
@@ -84,8 +92,12 @@
     }
   ],
   "claims": [
+    {"ref": "phase/r/all", "spec": "r", "phase": "all", "session": "loop-h",
+     "pr": null, "labels": [], "idle_hours": 3, "stale": false},
+    {"ref": "phase/y/y1", "spec": "y", "phase": "y1", "session": "loop-i",
+     "pr": 11, "labels": [], "idle_hours": 1, "stale": false},
     {"ref": "phase/a/p1", "spec": "a", "phase": "p1", "session": "loop-a",
-     "pr": 5, "labels": ["hold"], "idle_hours": 30, "stale": true},
+     "pr": null, "labels": [], "idle_hours": 30, "stale": true},
     {"ref": "phase/a/p9", "spec": "a", "phase": "p9", "session": "loop-b",
      "pr": 8, "labels": [], "idle_hours": 20.7, "stale": true},
     {"ref": "phase/b/all", "spec": "b", "phase": "all", "session": "loop-c",

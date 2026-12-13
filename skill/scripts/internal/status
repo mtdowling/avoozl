@@ -7,9 +7,10 @@
 # then what needs a person. Run it from the top of a checkout.
 # status --publish REPO BASE: read the state, fetch BASE's commit, and
 # create or rewrite the issue titled "Spec status tracking issue" that
-# holds the <!-- spec-status --> marker, then pin and lock it. Prints
+# holds the <!-- spec-status --> marker, then lock and pin it. Prints
 # "created URL", "updated URL" or "unchanged URL"; a body that differs
-# only in its header line's time is unchanged, so nothing is written.
+# only in its header line, the time and commit, is unchanged, so nothing
+# is written.
 set -eu
 usage() { echo 'usage: status REPO BASE STATE [REF]'; echo '       status --publish REPO BASE'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
@@ -205,7 +206,10 @@ $st[0] as $s
   | ([$s.claims[] | select(.spec == $e.spec and .phase == $next.id)]
      | .[0]) as $c
   | {e: $e, next: $next, c: $c,
-     p: ([$s.prs[] | select($c.pr != null and .number == $c.pr)] | .[0]),
+     # The open PR of the claim, by number or, for a held PR that state
+     # read apart from its 50 newest, by head.
+     p: ([$s.prs[] | select(.state == "OPEN" and $c != null
+       and (.number == $c.pr or .headRefName == $c.ref))] | .[0]),
      # Every spec the next phase waits on, then those not landed.
      all: ([$e.waits[] | select($e.at[.[1]] == $next.id)
        | ($by[.[0]].spec // .[0])]
@@ -238,7 +242,7 @@ $st[0] as $s
   [$rows[] | . as $r | $r.e as $e
   | ($e.phases | length) as $t
   | ([$e.phases[] | select(.open == 0)] | length) as $d
-  | (if $r.c.pr then "[#\($r.c.pr)](\($gh)/pull/\($r.c.pr))"
+  | (if $r.p then "[#\($r.p.number)](\($gh)/pull/\($r.p.number))"
      elif $r.c then "[claim branch](\($gh)/tree/\($r.c.ref)), no PR yet"
      else "" end) as $link
   # A phase that waits on a spec not landed waits, whatever its PR.
@@ -249,7 +253,8 @@ $st[0] as $s
           else "" end)]
      elif $r.next == null then ["u", 0, "Done"]
      elif $r.p.mergeQueueEntry then ["u", 0, "In queue (\($link))"]
-     elif $r.c and any($r.c.labels[]; . == "hold") then ["u", 1, "`hold` (\($link))"]
+     elif any($r.p.labels[]?, $r.c.labels[]?; . == "hold") then
+       ["u", 1, "`hold` (\($link))"]
      elif $r.c then ["u", 0, "In progress (\($link))"]
      else ["u", 0, "Ready"] end) as $at
   | {group: $at[0],
