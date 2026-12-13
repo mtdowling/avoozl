@@ -104,7 +104,7 @@ one step and prints the answer. Run each with `sh`, such as
 | `status REPO BASE STATE [REF]`, `status --publish REPO BASE` | prints the [status issue](#the-status-issue)'s body, or creates or rewrites the issue, then pins and locks it |
 | `ready STATE [REF]` | prints the phases to take over or claim and the finished specs, in pick order |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
-| `body PATH PHASE [REF]`, `body --spec FILE PATH...` | prints a phase PR's body, its checklist and the spec's Mermaid diagram, or a spec PR body with its task graph section drawn again |
+| `body REPO BASE PATH PHASE [REF]`, `body --spec FILE PATH...` | prints a phase PR's body, its link to the spec on `BASE`, its checklist and the spec's Mermaid diagram, or a spec PR body with its task graph section drawn again |
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken` |
 | `graph [--checklist PHASE \| --write] PATH [REF]` | lints a list form spec and prints its Mermaid diagram and slim JSON, a phase's checklist, or its refusals, or writes its [task graph block](spec-to-prs/SKILL.md#the-task-graph-block) |
 | `checks REPO BASE SHA [SINCE]` | prints each required check on `SHA` as `pass`, `fail`, `pending` or `unstarted` |

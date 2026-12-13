@@ -254,15 +254,24 @@ jobs:
           [ "$out" = 'takeover https://pr/5' ] || { echo "claim crlf: $out"; exit 1; }
           # body, as the work loop writes a phase PR's body again: the
           # checklist and diagram follow the ticks, and a spec the last
-          # phase moved to specs/done/ keeps its todo path in the marker.
-          (cd test/graph && sh "$a/$s/body" specs/todo/phases.md p1) |
+          # phase moved to specs/done/ keeps its todo path in the marker
+          # and links the spec at its done path on the base.
+          (cd test/graph && sh "$a/$s/body" x/y main specs/todo/phases.md p1) |
             tr -d '\r' | diff test/graph/body.out -
           mkdir -p "$r/specs/done"
           git -C "$r" mv specs/todo/demo.md specs/done/demo.md
           git -C "$r" -c user.name=t -c user.email=t@t.invalid commit -qm move
-          out=$(cd "$r" && sh "$a/$s/body" specs/todo/demo.md p1 HEAD | tr -d '\r' | tail -n 1)
-          [ "$out" = '<!-- spec-phase:specs/todo/demo.md phase:p1 -->' ] ||
+          out=$(cd "$r" && sh "$a/$s/body" x/y core-dev specs/todo/demo.md p1 HEAD | tr -d '\r')
+          [ "$(printf '%s\n' "$out" | tail -n 1)" = '<!-- spec-phase:specs/todo/demo.md phase:p1 -->' ] ||
             { echo "body: $out"; exit 1; }
+          [ "$(printf '%s\n' "$out" | head -n 1)" = 'Spec: [specs/done/demo.md](https://github.com/x/y/blob/core-dev/specs/done/demo.md), phase `p1`.' ] ||
+            { echo "body: $out"; exit 1; }
+          for c in 'nope main' 'a/b/c main' 'x/y -m'; do
+            # shellcheck disable=SC2086
+            if sh "$a/$s/body" $c specs/todo/demo.md p1 > /dev/null 2>&1; then
+              echo "body: took $c"; exit 1
+            fi
+          done
           (cd test/ready && JQ_PATH=$PATH PATH="$a/test/crlf:$PATH" \
             sh "../../$s/ready" state.json 2> /dev/null) | diff - test/ready/expected.txt
           # checks, pass and land on a stand-in gh: each case, the lines

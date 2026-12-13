@@ -145,12 +145,13 @@ creates the branch on it and opens a draft PR titled `Build SPEC`, or
   again, and push nothing to it.
 - `done`: the phase has no open task on `BASE`. Pick again.
 
-The body is what `sh SCRIPTS/body PATH PHASE REF` prints: the phase's
+The body is what `sh SCRIPTS/body REPO BASE PATH PHASE REF` prints: the
+`Spec:` line, which links the spec file on `BASE`, the phase's
 checklist, then the spec's Mermaid diagram of its open tasks, which
 nothing reads back, or a one-line note when it would be too large:
 
 ````markdown
-Spec: `specs/todo/skills/release-notes.md`, phase `notes`.
+Spec: [specs/todo/skills/release-notes.md](https://github.com/example/widget-sdk/blob/main/specs/todo/skills/release-notes.md), phase `notes`.
 
 ## Tasks
 
@@ -173,10 +174,9 @@ graph TD
 `PATH` in the marker is the spec's path under `specs/todo/`, and stays
 so after the last phase moves the spec. After each push that ticks a
 task, and after you take in a spec revision, write the body again with
-`sh SCRIPTS/body PATH PHASE HEAD > pr.md`, run in the phase worktree, and
-post it with
-`sh SCRIPTS/post REPO pr-edit PR pr.md`. The spec holds the truth; the
-body is the view a person reads.
+`sh SCRIPTS/body REPO BASE PATH PHASE HEAD > pr.md`, run in the phase
+worktree, and post it with `sh SCRIPTS/post REPO pr-edit PR pr.md`.
+The spec holds the truth; the body is the view a person reads.
 
 ### Check the spec
 

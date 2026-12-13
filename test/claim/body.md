@@ -1,6 +1,6 @@
 (from bot)
 
-Spec: `specs/todo/demo.md`, phase `p1`.
+Spec: [specs/todo/demo.md](https://github.com/x/y/blob/main/specs/todo/demo.md), phase `p1`.
 
 ## Tasks
 

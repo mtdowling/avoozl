@@ -48,7 +48,7 @@
             "headRefOid": "1111111111111111111111111111111111111111",
             "mergeable": "MERGEABLE",
             "mergeStateStatus": "BLOCKED",
-            "body": "Spec: `specs/todo/demo.md`, phase `p1`.",
+            "body": "Spec: [specs/todo/demo.md](https://github.com/x/y/blob/main/specs/todo/demo.md), phase `p1`.",
             "mergedAt": null,
             "updatedAt": "2020-01-01T00:00:00Z",
             "autoMergeRequest": null,

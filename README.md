@@ -140,7 +140,7 @@ A phase PR builds one phase of one spec. The work loop's
 | Branch | `phase/SPEC/PHASE`, created create-only through the API |
 | Claim | the branch's newest `Claim SPEC/PHASE for SESSION` commit names the holder |
 | Title | `Build SPEC`, or `Build SPEC: TITLE` for a named phase |
-| Body | the `Spec:` line, the `## Tasks` checklist, the spec's Mermaid diagram and the marker |
+| Body | the `Spec:` line linking the spec file on the base branch, the `## Tasks` checklist, the spec's Mermaid diagram and the marker |
 
 A comment on the PR without the `<!-- code-agent -->` marker is a
 person steering the phase. The session follows it and replies.
