@@ -1,0 +1,200 @@
+#!/bin/sh
+# Internal to the Avoozl skills. Not a public interface.
+# status REPO BASE STATE [REF]: print the body of REPO's spec status
+# tracking issue, from the JSON that state printed and every spec under
+# specs/todo/ and specs/done/ at REF, or in the working tree without
+# REF: the header line, the count of landed phases across all specs,
+# then what needs a person. Run it from the top of a checkout.
+# status --publish REPO BASE: read the state, fetch BASE's commit, and
+# create or rewrite the issue titled "Spec status tracking issue" that
+# holds the <!-- spec-status --> marker, then pin and lock it. Prints
+# "created URL", "updated URL" or "unchanged URL"; a body that differs
+# only in its header line's time is unchanged, so nothing is written.
+set -eu
+usage() { echo 'usage: status REPO BASE STATE [REF]'; echo '       status --publish REPO BASE'; }
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+dir=$(dirname "$0")
+# A native jq.exe on Windows writes CRLF; drop the CR. shortcut: the
+# pipe hides a jq failure, which only a broken program would cause.
+jq() { command jq "$@" | tr -d '\r'; }
+title='Spec status tracking issue' marker='<!-- spec-status -->'
+if [ "${1:-}" = --publish ]; then
+  [ $# -eq 3 ] || { usage >&2; exit 2; }
+  repo=$2 base=$3
+  case $repo in */*) ;; *) usage >&2; exit 2 ;; esac
+  case $base in '' | -*) usage >&2; exit 2 ;; esac
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp" "$tmp.held" "$tmp.body" "$tmp.old"' EXIT
+  sh "$dir/state" "$repo" "$base" > "$tmp"
+  oid=$(jq -r .base.oid "$tmp")
+  git cat-file -e "$oid^{commit}" 2> /dev/null ||
+    git fetch -q --depth=1 origin "$oid"
+  # state reads only the 50 newest PRs, so read every held one too.
+  gh pr list --repo "$repo" --base "$base" --state open --label hold \
+    --limit 100 --json number,title,headRefName,labels,comments > "$tmp.held"
+  jq --slurpfile h "$tmp.held" '.prs as $p | .prs += [$h[0][]
+    | select(.number as $n | $p | all(.number != $n))
+    | {number, title, headRefName, state: "OPEN",
+       labels: [.labels[].name], comments}]' "$tmp" > "$tmp.body"
+  mv "$tmp.body" "$tmp"
+  sh "$0" "$repo" "$base" "$tmp" "$oid" > "$tmp.body"
+  # The pinned issues answer at once, and search finds the issue when a
+  # person unpinned it.
+  gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" \
+    -f q="repo:$repo is:issue in:title \"$title\"" -f query='
+    query($owner: String!, $name: String!, $q: String!) {
+      repository(owner: $owner, name: $name) {
+        pinnedIssues(first: 3) { nodes { issue {
+          number body state locked isPinned } } } }
+      search(query: $q, type: ISSUE, first: 20) { nodes { ... on Issue {
+        number body state locked isPinned } } }
+    }' --jq "[.data.repository.pinnedIssues.nodes[].issue, .data.search.nodes[]
+      | select(.body | contains(\"$marker\"))][0] // {}" > "$tmp.old"
+  n=$(jq -r '.number // ""' "$tmp.old")
+  if [ -z "$n" ]; then
+    url=$(gh issue create --repo "$repo" --title "$title" --body-file "$tmp.body")
+    gh issue pin "$url" --repo "$repo" > /dev/null
+    gh issue lock "$url" --repo "$repo" > /dev/null
+    echo "created $url"
+    exit 0
+  fi
+  url=https://github.com/$repo/issues/$n
+  if command jq -e -n --rawfile b "$tmp.body" --slurpfile o "$tmp.old" '
+    def rest: gsub("\r"; "") | sub("^[^\n]*\n"; "") | sub("\n+$"; "");
+    ($b | rest) == ($o[0].body | rest)' > /dev/null; then
+    out=unchanged
+  else
+    gh issue edit "$n" --repo "$repo" --body-file "$tmp.body" > /dev/null
+    out=updated
+  fi
+  [ "$(jq -r .state "$tmp.old")" = OPEN ] ||
+    gh issue reopen "$n" --repo "$repo" > /dev/null
+  [ "$(jq -r .isPinned "$tmp.old")" = true ] ||
+    gh issue pin "$n" --repo "$repo" > /dev/null
+  [ "$(jq -r .locked "$tmp.old")" = true ] ||
+    gh issue lock "$n" --repo "$repo" > /dev/null
+  echo "$out $url"
+  exit 0
+fi
+[ $# -eq 3 ] || [ $# -eq 4 ] || { usage >&2; exit 2; }
+repo=$1 base=$2 state=$3 ref=${4:-}
+case $repo in */*) ;; *) usage >&2; exit 2 ;; esac
+case $base$ref in -*) usage >&2; exit 2 ;; esac
+[ -f "$state" ] || { echo "status: no file $state" >&2; exit 2; }
+tmp=$(mktemp)
+trap 'rm -f "$tmp" "$tmp.out" "$tmp.json" "$tmp.needs" "$tmp.specs"' EXIT
+: > "$tmp.specs"
+if [ -n "$ref" ]; then
+  git ls-tree -r --name-only "$ref" -- specs/todo specs/done
+elif [ -d specs ]; then
+  find specs/todo specs/done -type f 2> /dev/null | sort
+fi | grep '\.md$' > "$tmp" || :
+# One JSON line per spec: its name, path, phases and the specs its open
+# tasks wait on, as Mermaid node names. A refused spec under specs/todo/
+# gets a refused line; one under specs/done/ counts nothing.
+while IFS= read -r path; do
+  if ! sh "$dir/graph" "$path" ${ref:+"$ref"} > "$tmp.out" 2> /dev/null; then
+    case $path in specs/todo/*)
+      n=${path##*/}
+      jq -nc --arg p "$path" --arg n "${n%.md}" \
+        '{path: $p, spec: $n, refused: true}' >> "$tmp.specs" ;;
+    esac
+    continue
+  fi
+  awk '/^```json$/ { f = 1; next } f && /^```$/ { exit } f' "$tmp.out" > "$tmp.json"
+  sed -n 's/^  spec_\([A-Za-z0-9_]*\) --> .*/\1/p' "$tmp.out" |
+    jq -Rsc 'split("\n") | map(select(. != ""))' > "$tmp.needs"
+  jq -c --slurpfile w "$tmp.needs" '{path, spec, phases, needs: $w[0]}' \
+    "$tmp.json" >> "$tmp.specs"
+done < "$tmp"
+now=$(date -u '+%Y-%m-%d %H:%M UTC')
+jq -rn --arg repo "$repo" --arg base "$base" --arg now "$now" \
+  --arg marker "$marker" --slurpfile st "$state" --slurpfile sp "$tmp.specs" '
+def code: "`" + . + "`";
+def and_list: if length < 2 then (.[0] // "")
+  else (.[:-1] | join(", ")) + " and " + .[-1] end;
+def node: gsub("[^A-Za-z0-9_]"; "_");
+def plural($n; $w): "\($n) \($w)" + (if $n == 1 then "" else "s" end);
+def dot: if test("[.!?]$") then . else . + "." end;
+# The first paragraph of a stop comment, past the tag, on one line, with
+# the next one when it ends in a colon.
+def gist: gsub("\r"; "") | split("\n\n")
+  | map(gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")
+    | select(. != "" and . != "(from bot)" and (test("^(<!--|#)") | not)))
+  | if (.[0] // "") | endswith(":") then .[0] + " " + (.[1] // "")
+    else (.[0] // "") end
+  | if length > 500 then .[:499] + "…" else . end;
+$st[0] as $s
+| "https://github.com/\($repo)" as $gh
+| ($s.base.oid // "") as $oid
+| [$sp[] | select(.refused | not)] as $ok
+| [$ok[].phases[]] as $all
+| [$s.prs[] | select(.state == "OPEN" and any(.labels[]; . == "hold"))]
+  | sort_by(.number) as $held
+| [$held[] | .headRefName | capture("^phase/(?<s>[^/]+)/(?<p>[^/]+)$")]
+  as $hp
+| [$held[]
+  | ((.headRefName | capture("^phase/(?<s>[^/]+)/(?<p>[^/]+)$")
+      | "\(.s | code) / \(.p | code).") // (.title | dot)) as $what
+  | ([.comments[]? | select(.body | contains("<!-- stopped: "))] | last)
+    as $c
+  | "- `hold` [#\(.number)](\($gh)/pull/\(.number)) \($what) "
+    + (if $c then ($c.body | gist | if . == "" then "" else dot + " " end)
+        + "See the [stop comment](\($c.url
+          // "\($gh)/pull/\(.number)#issuecomment-\($c.databaseId)"))."
+      else "No stop comment says why." end)]
+  + [$sp[] | select(.refused) | "- [\(.path | code)](\($gh)/blob/\($base)/\(.path)): "
+    + "fix the spec so the `graph` script takes it. Until then no session works it."]
+  + [$s.claims[] | select(.stale and (any(.labels[]; . == "hold") | not))
+    | . as $c
+    | select(($sp | any(.spec == $c.spec and (.refused
+        or any(.phases[]; .id == $c.phase)))) | not)
+    | "- \(.ref | code) names no phase of a spec, and nothing touched it in "
+      + "\(.idle_hours | floor) hours. Delete the branch"
+      + (if .pr then ", which closes [#\(.pr)](\($gh)/pull/\(.pr))" else "" end)
+      + "."] as $lines
+# GitHub refuses a body over 65,536 characters.
+| (reduce $lines[] as $l ({n: 0, out: []};
+    if .n + ($l | length) > 60000 then . else
+      .n += ($l | length) + 1 | .out += [$l] end)) as $fit
+| ($fit.out + (if ($lines | length) > ($fit.out | length) then
+    ["- And \(($lines | length) - ($fit.out | length)) more: see the "
+     + "[held PRs](\($gh)/pulls?q=is%3Apr+is%3Aopen+label%3Ahold)."]
+    else [] end)) as $needs
+| [$hp[] | .s as $n | .p as $p
+  | ($ok | map(select(.spec == $n)) | .[0]) as $e
+  | select($e)
+  | ([$e.phases[].id] | index($p)) as $i
+  | {s: $n, path: $e.path,
+     later: ([$e.phases[($i // 0) + 1:][] | select(.open > 0)] | length),
+     deps: [$ok[] | select(.path | startswith("specs/todo/"))
+       | select(any(.needs[]; . == ($n | node))) | .spec]}] as $gate
+| ([$gate[].later] | add // 0) as $later
+| ([$gate[].deps[]] - [$gate[].s] | unique) as $deps
+| [$gate[] | select(.later > 0 or .deps != [])] as $gates
+| [
+    "> _Rebuilt from the specs and PRs. Don\u0027t edit; comment on the phase PRs instead. Updated \($now) from \($base) [\($oid[:7])](\($gh)/commit/\($oid))._",
+    "",
+    "**\([$all[] | select(.open == 0)] | length) of \(plural($all | length; "phase")) landed.**"
+      + (if $s.queue then " [Live merge queue](\($s.queue))." else "" end),
+    "",
+    "## 🙋 Needs a person",
+    "",
+    (if $needs == [] then "Nothing needs a person." else $needs[] end),
+    (if $gates == [] then empty else
+      "",
+      "Held work gates "
+      + ([(if $later > 0 then plural($later; "later phase") + " of "
+            + ([$gates[] | select(.later > 0) | .s | code] | unique | and_list)
+          else empty end),
+          (if $deps != [] then (if ($deps | length) == 1 then "the spec "
+            else "the specs " end) + ($deps | map(code) | and_list)
+          else empty end)] | join(" and "))
+      + "; the full graph is in the task graph of "
+      + ([$gates[] | "[\(.s | code)](\($gh)/blob/\($base)/\(.path))"] | unique | and_list)
+      + "."
+    end),
+    "",
+    "<!-- code-agent -->",
+    $marker
+  ] | join("\n")'

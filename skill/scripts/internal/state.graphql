@@ -1,5 +1,5 @@
 fragment pr on PullRequest {
-  number state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt updatedAt
+  number title state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt updatedAt
   autoMergeRequest { enabledAt }
   mergeQueueEntry { state }
   labels(first: 10) { nodes { name } }
@@ -12,6 +12,7 @@ fragment pr on PullRequest {
 }
 query($owner: String!, $name: String!, $base: String!, $baseName: String!) {
   repository(owner: $owner, name: $name) {
+    queue: mergeQueue(branch: $baseName) { url }
     base: ref(qualifiedName: $base) {
       target { oid ... on Commit { statusCheckRollup { state contexts(first: 50) { nodes {
         ... on StatusContext { context state }

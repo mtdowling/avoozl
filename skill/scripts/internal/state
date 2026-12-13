@@ -1,7 +1,8 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
 # state REPO BASE: read one turn's state in one GraphQL call and print it
-# as JSON: the base's checks, the PRs into BASE and the phase/ claims.
+# as JSON: the base's checks, its merge queue URL or null, the PRs into
+# BASE and the phase/ claims.
 # A claim is stale after 12 hours, as rules.md's fixed values say.
 set -eu
 usage() { echo 'usage: state REPO BASE'; }
@@ -22,7 +23,7 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
        | map(fromdate) | max | idle) as $i
     | (.commits.nodes[0].commit.statusCheckRollup.contexts.nodes // [] | ctx)
       as $c
-    | {number, state, isDraft, baseRefName, headRefName, headRefOid,
+    | {number, title, state, isDraft, baseRefName, headRefName, headRefOid,
        mergeable, mergeStateStatus, body, mergedAt, updatedAt,
        autoMergeRequest, mergeQueueEntry,
        labels: [.labels.nodes[].name],
@@ -33,7 +34,7 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
        idle_hours: $i,
        stale: (.state == "OPEN" and .mergeQueueEntry == null and $i > $h)})
 | . as $prs
-| {stale_hours: $h,
+| {stale_hours: $h, queue: ($r.queue.url // null),
    base: {oid: $r.base.target.oid,
      contexts: ($r.base.target.statusCheckRollup.contexts.nodes // [] | ctx)},
    prs: $prs,

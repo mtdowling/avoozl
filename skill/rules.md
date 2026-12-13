@@ -7,15 +7,49 @@ started it: a person, or a session that runs a skill in a subagent.
 
 ## Fixed values
 
-Avoozl has no settings, and a repository's `AGENTS.md` changes none of
-these:
+A repository's `AGENTS.md` changes none of these:
 
 - A claim is stale after 12 hours without a push, a body edit or a
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
 - The author runs every required check it can run locally before each
   local round, so a reviewer reruns none.
-- Every post starts with `(from bot)`.
+- Every post starts with `(from bot)`, except the
+  [status issue](#the-status-issue)'s body, which a workflow writes.
+
+## Settings
+
+A repository chooses each setting once, when its caller runs the
+[repo-setup](repo-setup/SKILL.md) skill. A file in the repository records
+it, and no other file does.
+
+| Setting | Default | Recorded by | Does |
+|---|---|---|---|
+| `STATUS` | off | `.github/workflows/spec-status.yml` | keeps the [status issue](#the-status-issue) |
+
+## The status issue
+
+With `STATUS` on, the `Spec status` workflow keeps one pinned, locked
+issue titled `Spec status tracking issue`. It runs `status --publish`
+after each push to the default branch, when a PR into it gains or loses
+`hold`, and every hour, so claims age into stale. One run goes at a
+time, and a run whose body differs only in its time writes nothing.
+Nupp's [#791](https://github.com/nupp-lang/nupp/issues/791) shows the
+shape.
+
+```sh
+gh issue view 791 --repo nupp-lang/nupp --json title,isPinned,body
+```
+
+The body is a header line with the time and the default branch's
+commit, the count of landed phases across every spec, and the
+`Needs a person` list: each open PR with `hold`, with its
+[stop comment](#comment-before-you-stop)'s first paragraph, each spec
+`graph` refuses, and each stale claim branch that names no phase of a
+spec. One sentence then names the phases and specs the held phases
+gate. Nothing reads the issue back; decisions go on the phase PRs. To
+turn it off, delete the workflow as [What counts](#what-counts) says,
+then close the issue.
 
 ## Labels
 
@@ -38,6 +72,7 @@ a person steering the work.
 | `<!-- review head:SHA verdict:V -->` | review, or local pass comment | a review's result on head `SHA`, `fail` or `pass`; only a pushed PR review posts a `fail` |
 | `<!-- steer-ack: ID -->` | PR comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | PR comment | the one comment a session posts when it stops |
+| `<!-- spec-status -->` | issue body | the [status issue](#the-status-issue) |
 
 ## Internal scripts
 
@@ -50,6 +85,7 @@ one step and prints the answer. Run each with `sh`, such as
 |---|---|
 | `claim REPO BASE PATH PHASE SESSION` | claims `phase/SPEC/PHASE` and opens its draft PR, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
 | `state REPO BASE` | prints one turn's state as JSON, from one GraphQL call |
+| `status REPO BASE STATE [REF]`, `status --publish REPO BASE` | prints the [status issue](#the-status-issue)'s body, or creates or rewrites the issue, then pins and locks it |
 | `ready STATE [REF]` | prints the phases to take over or claim and the finished specs, in pick order |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
 | `body PATH PHASE [REF]`, `body --spec FILE PATH...` | prints a phase PR's body, its checklist and the spec's Mermaid diagram, or a spec PR body with its task graph section drawn again |
@@ -62,7 +98,9 @@ one step and prints the answer. Run each with `sh`, such as
 
 Only the skills call them, so their names, flags and output may change
 whenever the skill text that calls them changes in the same commit. They
-are not one-way doors.
+are not one-way doors. The `Spec status` workflow runs `status --publish`
+from the Avoozl commit it pins, so the two change together when
+repo-setup moves the pin.
 
 ## Post with gh subcommands
 
@@ -121,6 +159,9 @@ what would let the work go on. End it with `<!-- code-agent -->` and
 `<!-- stopped: SESSION head:SHA -->`. When that marker with your session
 and the same head is already there, post nothing. Add `hold` only for a
 reason in [Blocked means a person](#blocked-means-a-person), and say it.
+With `hold`, write the first paragraph as the decision or action the
+person must take, such as `Choose JSON or CBOR for the wire format.`,
+since the [status issue](#the-status-issue) quotes it.
 Otherwise say who or what moves it on, such as another spec or a red
 base.
 

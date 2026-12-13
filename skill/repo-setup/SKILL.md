@@ -1,10 +1,10 @@
 ---
 name: repo-setup
 description: Set a GitHub repository up for Avoozl - the hold
-  label, CI rules, the merge queue review gate and the default
-  branch's ruleset. Prints a plan first, stops for
-  a person's yes before each one-way write, and plans nothing on a second
-  run.
+  label, CI rules, the merge queue review gate, the default
+  branch's ruleset and an opt-in spec status issue. Prints a plan
+  first, stops for a person's yes before each one-way write, and plans
+  nothing on a second run.
 ---
 
 # Set a repository up
@@ -29,9 +29,22 @@ values of these names in every command:
   as `test (ubuntu-latest)`.
 - `APPROVED`: yes only when the caller says the owner approved setup for
   `REPO`. Otherwise no.
+- `STATUS`: on only when the caller turns on the
+  [status issue](../rules.md#the-status-issue) for `REPO`. Otherwise
+  off, the [setting](../rules.md#settings)'s default.
+- `AVOOZL_SHA`: with `STATUS` on, the full SHA of the Avoozl commit
+  these skills come from, such as `git -C SCRIPTS rev-parse HEAD`. It
+  must be on GitHub:
+  `gh api repos/mtdowling/avoozl/commits/AVOOZL_SHA --jq .sha`.
 
-The folder holds the one workflow file the skill writes,
-[lens-gate.yml](lens-gate.yml), which the skill copies as it is.
+The folder holds the two workflow files the skill writes.
+[lens-gate.yml](lens-gate.yml) is copied as it is.
+[spec-status.yml](spec-status.yml) is copied with each `DEFAULT` and
+`AVOOZL_SHA` in it replaced by its value:
+
+```sh
+sed -e "s/DEFAULT/main/" -e "s/AVOOZL_SHA/$(git -C SCRIPTS rev-parse HEAD)/" spec-status.yml
+```
 
 Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
 workflow and repository setting write is a one-way door.
@@ -75,12 +88,17 @@ say so, since every Avoozl PR lands as one squash commit.
    ruleset requires on every PR. When no such job exists, add a plan
    line that says a person must add the guard.
 
+   With `STATUS` on, plan a one-way write when
+   `.github/workflows/spec-status.yml` is missing or differs from
+   `spec-status.yml` with its names filled in. With `STATUS` off, plan
+   nothing for it, and a copy already there stays.
+
    The setup PR also carries the repository-wide review rules,
    `.github/review.md`, and the CI workflows the caller names, so they
    land before the first spec. A spec PR never carries them.
 
    Read each CI workflow at `DEFAULT`, every file in
-   `.github/workflows/` but `lens-gate.yml`, and each
+   `.github/workflows/` but `lens-gate.yml` and `spec-status.yml`, and each
    CI workflow the caller names for the setup PR:
 
 ```sh
@@ -184,10 +202,14 @@ every write the plan didn't list.
    `repo-setup/avoozl`, that on a queue repository copies
    `lens-gate.yml` to `.github/workflows/lens-gate.yml` and adds the
    [trigger guard](queue.md#the-trigger-guard) to the CI job the plan
-   named, and makes each CI workflow change the plan listed. Open one
+   named, writes `.github/workflows/spec-status.yml` when the plan
+   listed it, and makes each CI workflow change the plan listed. Open one
    PR into `DEFAULT`
    and land it as the work loop's [Review](../work-loop/SKILL.md#review)
-   and [Land the phase](../work-loop/SKILL.md#land-the-phase) say.
+   and [Land the phase](../work-loop/SKILL.md#land-the-phase) say. Its
+   merge starts the first `Spec status` run, which creates the issue.
+   Check that the run passed:
+   `gh run list --repo REPO --workflow spec-status.yml --limit 1`.
 3. **Old PRs.** Run this step right before the write that adds
    `review`. For each open PR into `DEFAULT` whose head lacks a `review`
    status, run a pushed PR review on it with the
