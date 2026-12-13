@@ -78,7 +78,8 @@ fi
 sh "$dir/graph" "$file" ${ref:+"$ref"} > "$tmp"
 sh "$dir/graph" --checklist "$phase" "$file" ${ref:+"$ref"} > "$tmp.list"
 # The link names the file where it is on REF, which is where it is on
-# BASE once the PR lands. Phases are list items, which have no anchor,
+# BASE once the PR lands, so after the last phase's move it opens only
+# once that PR merges. Phases are list items, which have no anchor,
 # so the phase stays code. shortcut: BASE and the path go into the URL
 # as they are; one with a character a URL must escape, such as a space
 # or `#`, would need encoding.

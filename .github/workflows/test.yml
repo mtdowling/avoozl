@@ -268,7 +268,7 @@ jobs:
             { echo "body: $out"; exit 1; }
           for c in 'nope main' 'a/b/c main' 'x/y -m'; do
             # shellcheck disable=SC2086
-            if sh "$a/$s/body" $c specs/todo/demo.md p1 > /dev/null 2>&1; then
+            if (cd "$r" && sh "$a/$s/body" $c specs/todo/demo.md p1 HEAD) > /dev/null 2>&1; then
               echo "body: took $c"; exit 1
             fi
           done
