@@ -3,7 +3,7 @@
 # JSON, runs the caller's --jq program on it, as gh does, and appends
 # each write to the file LOG names; issue create also copies its body to
 # LOG.body. OID is the base commit. CASE picks what GitHub holds:
-#   new      no status issue yet
+#   new      no status issue yet, and 3 pinned issues, so a pin fails
 #   same     a pinned, locked, open one whose body is LOG.body with
 #            another header line
 #   old      an unpinned, unlocked, closed one found by search, with an
@@ -28,7 +28,7 @@ case "$args" in
     out '[{"number":5,"title":"Build a: Port the protocols",
       "headRefName":"phase/a/p1","labels":[{"name":"hold"}],
       "comments":[{"body":"(from bot)\n\nPick a format.\n\n<!-- stopped: loop-a head:b -->",
-        "url":"https://pr/5#c1"}]}]' ;;
+        "authorAssociation":"MEMBER","url":"https://pr/5#c1"}]}]' ;;
   ' api graphql '*pinnedIssues*)
     none='{"nodes":[]}'
     case $CASE in
@@ -50,6 +50,10 @@ case "$args" in
     log
     cp "$file" "$LOG.body"
     echo https://github.com/x/y/issues/9 ;;
+  ' issue pin '*)
+    log
+    # GitHub already pins 3 issues.
+    [ "$CASE" != new ] || exit 1 ;;
   ' issue '*) log ;;
   *) echo "gh stub: unexpected:$args" >&2; exit 1 ;;
 esac

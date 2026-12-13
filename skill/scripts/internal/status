@@ -38,23 +38,31 @@ if [ "${1:-}" = --publish ]; then
        labels: [.labels[].name], comments}]' "$tmp" > "$tmp.body"
   mv "$tmp.body" "$tmp"
   sh "$0" "$repo" "$base" "$tmp" "$oid" > "$tmp.body"
-  # The pinned issues answer at once, and search finds the issue when a
-  # person unpinned it.
+  # The pinned and the 50 newest issues answer at once, even right after a
+  # create; search finds an older one a person unpinned.
   gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" \
     -f q="repo:$repo is:issue in:title \"$title\"" -f query='
+    fragment i on Issue { number body state locked isPinned }
     query($owner: String!, $name: String!, $q: String!) {
       repository(owner: $owner, name: $name) {
-        pinnedIssues(first: 3) { nodes { issue {
-          number body state locked isPinned } } } }
-      search(query: $q, type: ISSUE, first: 20) { nodes { ... on Issue {
-        number body state locked isPinned } } }
-    }' --jq "[.data.repository.pinnedIssues.nodes[].issue, .data.search.nodes[]
+        pinnedIssues(first: 3) { nodes { issue { ...i } } }
+        issues(first: 50, orderBy: { field: CREATED_AT, direction: DESC }) {
+          nodes { ...i } } }
+      search(query: $q, type: ISSUE, first: 20) { nodes { ...i } }
+    }' --jq "[.data.repository.pinnedIssues.nodes[]?.issue,
+      .data.repository.issues.nodes[]?, .data.search.nodes[]?
       | select(.body | contains(\"$marker\"))][0] // {}" > "$tmp.old"
   n=$(jq -r '.number // ""' "$tmp.old")
+  # Lock first: GitHub pins at most 3 issues, so a pin may fail, and a
+  # failed pin only warns.
+  pin() {
+    gh issue pin "$1" --repo "$repo" > /dev/null ||
+      echo "status: could not pin $1" >&2
+  }
   if [ -z "$n" ]; then
     url=$(gh issue create --repo "$repo" --title "$title" --body-file "$tmp.body")
-    gh issue pin "$url" --repo "$repo" > /dev/null
     gh issue lock "$url" --repo "$repo" > /dev/null
+    pin "$url"
     echo "created $url"
     exit 0
   fi
@@ -69,10 +77,9 @@ if [ "${1:-}" = --publish ]; then
   fi
   [ "$(jq -r .state "$tmp.old")" = OPEN ] ||
     gh issue reopen "$n" --repo "$repo" > /dev/null
-  [ "$(jq -r .isPinned "$tmp.old")" = true ] ||
-    gh issue pin "$n" --repo "$repo" > /dev/null
   [ "$(jq -r .locked "$tmp.old")" = true ] ||
     gh issue lock "$n" --repo "$repo" > /dev/null
+  [ "$(jq -r .isPinned "$tmp.old")" = true ] || pin "$n"
   echo "$out $url"
   exit 0
 fi
@@ -89,9 +96,10 @@ if [ -n "$ref" ]; then
 elif [ -d specs ]; then
   find specs/todo specs/done -type f 2> /dev/null | sort
 fi | grep '\.md$' > "$tmp" || :
-# One JSON line per spec: its name, path, phases and the specs its open
-# tasks wait on, as Mermaid node names. A refused spec under specs/todo/
-# gets a refused line; one under specs/done/ counts nothing.
+# One JSON line per spec: its name, path, phases, the phase of each open
+# task by Mermaid node name, and each [spec, task] wait of an open task,
+# as Mermaid node names. A refused spec under specs/todo/ gets a refused
+# line; one under specs/done/ counts nothing.
 while IFS= read -r path; do
   if ! sh "$dir/graph" "$path" ${ref:+"$ref"} > "$tmp.out" 2> /dev/null; then
     case $path in specs/todo/*)
@@ -102,9 +110,12 @@ while IFS= read -r path; do
     continue
   fi
   awk '/^```json$/ { f = 1; next } f && /^```$/ { exit } f' "$tmp.out" > "$tmp.json"
-  sed -n 's/^  spec_\([A-Za-z0-9_]*\) --> .*/\1/p' "$tmp.out" |
-    jq -Rsc 'split("\n") | map(select(. != ""))' > "$tmp.needs"
-  jq -c --slurpfile w "$tmp.needs" '{path, spec, phases, needs: $w[0]}' \
+  sed -n 's/^  spec_\([A-Za-z0-9_]*\) --> \([A-Za-z0-9_]*\)$/\1 \2/p' "$tmp.out" |
+    jq -Rsc 'split("\n") | map(select(. != "") | split(" "))' > "$tmp.needs"
+  jq -c --slurpfile w "$tmp.needs" '{path, spec, phases,
+    at: (reduce .tasks[] as $t ({};
+      .[$t.id | gsub("[^A-Za-z0-9_]"; "_")] = $t.phase)),
+    waits: $w[0], needs: ($w[0] | map(.[0]) | unique)}' \
     "$tmp.json" >> "$tmp.specs"
 done < "$tmp"
 now=$(date -u '+%Y-%m-%d %H:%M UTC')
@@ -136,7 +147,10 @@ $st[0] as $s
 | [$held[]
   | ((.headRefName | capture("^phase/(?<s>[^/]+)/(?<p>[^/]+)$")
       | "\(.s | code) / \(.p | code).") // (.title | dot)) as $what
-  | ([.comments[]? | select(.body | contains("<!-- stopped: "))] | last)
+  # Only a comment from someone with write access can speak in the issue.
+  | ([.comments[]? | select(.body | contains("<!-- stopped: "))
+      | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))]
+    | last)
     as $c
   | "- `hold` [#\(.number)](\($gh)/pull/\(.number)) \($what) "
     + (if $c then ($c.body | gist | if . == "" then "" else dot + " " end)
@@ -150,28 +164,85 @@ $st[0] as $s
     | select(($sp | any(.spec == $c.spec and (.refused
         or any(.phases[]; .id == $c.phase)))) | not)
     | "- \(.ref | code) names no phase of a spec, and nothing touched it in "
-      + "\(.idle_hours | floor) hours. Delete the branch"
+      + "over \($s.stale_hours // 12) hours. Delete the branch"
       + (if .pr then ", which closes [#\(.pr)](\($gh)/pull/\(.pr))" else "" end)
       + "."] as $lines
 # GitHub refuses a body over 65,536 characters.
 | (reduce $lines[] as $l ({n: 0, out: []};
-    if .n + ($l | length) > 60000 then . else
+    if .n + ($l | length) > 30000 then . else
       .n += ($l | length) + 1 | .out += [$l] end)) as $fit
 | ($fit.out + (if ($lines | length) > ($fit.out | length) then
-    ["- And \(($lines | length) - ($fit.out | length)) more: see the "
-     + "[held PRs](\($gh)/pulls?q=is%3Apr+is%3Aopen+label%3Ahold)."]
+    ["- \(($lines | length) - ($fit.out | length)) more lines don\u0027t fit. "
+     + "Start with the [held PRs](\($gh)/pulls?q=is%3Apr+is%3Aopen+label%3Ahold)."]
     else [] end)) as $needs
-| [$hp[] | .s as $n | .p as $p
+# Per spec, the open phases after its first held one, held ones left out.
+| [$hp | group_by(.s)[] | .[0].s as $n | map(.p) as $h
   | ($ok | map(select(.spec == $n)) | .[0]) as $e
   | select($e)
-  | ([$e.phases[].id] | index($p)) as $i
+  | ([$e.phases[].id] | [index($h[])] | map(select(. != null)) | min)
+    as $i
+  | select($i != null)
   | {s: $n, path: $e.path,
-     later: ([$e.phases[($i // 0) + 1:][] | select(.open > 0)] | length),
+     later: ([$e.phases[$i + 1:][] | select(.open > 0 and
+       (.id as $x | $h | index([$x]) | not))] | length),
      deps: [$ok[] | select(.path | startswith("specs/todo/"))
        | select(any(.needs[]; . == ($n | node))) | .spec]}] as $gate
 | ([$gate[].later] | add // 0) as $later
 | ([$gate[].deps[]] - [$gate[].s] | unique) as $deps
 | [$gate[] | select(.later > 0 or .deps != [])] as $gates
+# The Specs table, as NUPP #791 version 5 orders it: each todo spec, its
+# bar and the state of its next phase.
+| (reduce $ok[] as $e ({}; .[$e.spec | node] = $e)) as $by
+| [$ok[] | select((.path | startswith("specs/done/"))
+    or all(.phases[]; .open == 0)) | .spec] as $landed
+| [$ok[] | select(.path | startswith("specs/todo/")) | . as $e
+  | ([$e.phases[] | select(.open > 0)] | .[0]) as $next
+  | ([$s.claims[] | select(.spec == $e.spec and .phase == $next.id)]
+     | .[0]) as $c
+  | {e: $e, next: $next, c: $c,
+     p: ([$s.prs[] | select($c.pr != null and .number == $c.pr)] | .[0]),
+     # The specs not landed that the next phase waits on.
+     g: ([$e.waits[] | select($e.at[.[1]] == $next.id)
+       | ($by[.[0]].spec // .[0])
+       | select(. as $x | $landed | index([$x]) | not)] | unique)}] as $rows
+| (reduce $rows[] as $r ({}; .[$r.e.spec] = $r.g)) as $gates_of
+# A gate is a spec whose next phase waits on two or more specs, such as
+# a landing check. A row waits behind each gate it reaches through the
+# waits, itself left out.
+| def depth($n): {seen: [], todo: ($gates_of[$n] // [])}
+    | until(.todo == []; .todo[0] as $x | .todo |= .[1:]
+      | if .seen | index([$x]) then . else
+          .seen += [$x] | .todo += ($gates_of[$x] // []) end)
+    | [.seen[] | select(. != $n and (($gates_of[.] // []) | length) >= 2)]
+    | length;
+  def spec_link: "[\(.spec | code)](\($gh)/blob/\($base)/\(.path))";
+  [$rows[] | . as $r | $r.e as $e
+  | ($e.phases | length) as $t
+  | ([$e.phases[] | select(.open == 0)] | length) as $d
+  | (if $r.c.pr then "[#\($r.c.pr)](\($gh)/pull/\($r.c.pr))"
+     elif $r.c then "[branch](\($gh)/tree/\($r.c.ref))" else "" end) as $link
+  | (if $r.next == null then [0, "Done"]
+     elif $r.p.mergeQueueEntry then [0, "In queue (\($link))"]
+     elif $r.c and any($r.c.labels[]; . == "hold") then [1, "`hold` (\($link))"]
+     elif $r.g != [] then [2, "Waiting on "
+       + (if ($r.g | length) > 2 then "\($r.g | length) specs"
+          else [$r.g[] | ($by[node] // {spec: ., path: ""})
+            | if .path == "" then code else spec_link end] | and_list end)
+       + (if $r.p then " (draft \($link))" else "" end)]
+     elif $r.c then [0, "In progress (\($link))"]
+     else [0, "Ready"] end) as $at
+  | {key: [$at[0], (if $at[0] == 2 then depth($e.spec) else 0 end),
+      -($d / $t), $e.spec],
+     line: "| \($e | spec_link) | "
+       + ([range(10)] | map(if . < ($d * 10 / $t | round) then "🟩" else "⬜" end)
+          | join("")) + " \($d * 100 / $t | round)% · \($d)/\($t) | \($at[1]) |"}]
+  | sort_by(.key) | map(.line)
+  | (reduce .[] as $l ({n: 0, out: []};
+      if .n + ($l | length) > 25000 then . else
+        .n += ($l | length) + 1 | .out += [$l] end)) as $f
+  | ($f.out + (if length > ($f.out | length) then
+      ["| \(length - ($f.out | length)) more specs | | |"]
+      else [] end)) as $specs
 | [
     "> _Rebuilt from the specs and PRs. Don\u0027t edit; comment on the phase PRs instead. Updated \($now) from \($base) [\($oid[:7])](\($gh)/commit/\($oid))._",
     "",
@@ -194,6 +265,9 @@ $st[0] as $s
       + ([$gates[] | "[\(.s | code)](\($gh)/blob/\($base)/\(.path))"] | unique | and_list)
       + "."
     end),
+    (if $specs == [] then empty else "", "## Specs", "",
+      "Specs that can move now come first, then held specs, then waiting specs (fewest gates ahead first).", "",
+      "| Spec | Progress | Next |", "| --- | --- | --- |", $specs[] end),
     "",
     "<!-- code-agent -->",
     $marker

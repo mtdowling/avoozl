@@ -31,15 +31,37 @@
       "comments": [
         {
           "databaseId": 41,
+          "authorAssociation": "OWNER",
           "body": "(from bot)\n\nStopped for an old reason.\n\n<!-- code-agent -->\n<!-- stopped: loop-a head:aaa -->"
         },
         {
           "databaseId": 42,
+          "authorAssociation": "MEMBER",
           "body": "A person steering the work."
         },
         {
           "databaseId": 43,
+          "authorAssociation": "COLLABORATOR",
           "body": "(from bot)\n\n## Stop\n\nChoose between the two wire\nformats:\n\nJSON or CBOR, as the spec's design asks.\n\n<!-- code-agent -->\n<!-- stopped: loop-a head:bbb -->"
+        },
+        {
+          "databaseId": 44,
+          "authorAssociation": "NONE",
+          "body": "(from bot)\n\nA stranger's words.\n\n<!-- stopped: x head:y -->"
+        }
+      ]
+    },
+    {
+      "number": 9,
+      "title": "Build a: Port the errors",
+      "state": "OPEN",
+      "headRefName": "phase/a/p2",
+      "labels": ["hold"],
+      "comments": [
+        {
+          "databaseId": 45,
+          "authorAssociation": "MEMBER",
+          "body": "(from bot)\n\nRun the error suite on hardware.\n\n<!-- stopped: loop-b head:ccc -->"
         }
       ]
     },

@@ -255,8 +255,10 @@ gh run list --repo example/widget-sdk --workflow spec-status.yml --limit 1
 The issue counts the landed phases across all specs and lists what
 needs a person: each PR with `hold` and the decision its stop comment
 names, each spec the `graph` script refuses, and each stale claim branch
-that names no phase. The workflow rebuilds it after each merge, when a
-PR gains or loses `hold`, and every hour. It reads only the specs and
+that names no phase. Then it lists every open spec with a progress bar
+and its next phase's state, such as `Ready` or `Waiting on`. The
+workflow rebuilds it after each merge, when a PR gains or loses `hold`,
+and every hour. It reads only the specs and
 PRs, and nothing reads the issue back, so a person comments on the phase
 PRs instead. [The status issue](skill/rules.md#the-status-issue) in
 rules.md has the details.

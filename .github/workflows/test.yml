@@ -318,16 +318,18 @@ jobs:
             tr -d '\r' | diff - test/ready/expected.txt
           out=$(cd test/ready && sh "../../$s/ready" state.json 2>&1 > /dev/null)
           [ "$(printf '%s\n' "$out" | tr -d '\r')" = 'refused specs/todo/f.md' ]
-          # status on its fixture: a held phase with its stop comment, a
-          # held small PR, a refused spec, two claims no spec has, and the
-          # work the hold gates. Line 1 holds the time.
+          # status on its fixture: two held phases of one spec with their
+          # stop comments, a stranger's ignored, a held small PR, a refused
+          # spec, two claims no spec has, and the work the holds gate.
+          # Line 1 holds the time.
           out=$(cd test/status && sh "../../$s/status" x/y main state.json | tr -d '\r')
           printf '%s\n' "$out" | head -n 1 | grep -q \
             '^> _Rebuilt from the specs and PRs\. .* Updated [0-9-]* [0-9:]* UTC from main \[0123456\](https://github.com/x/y/commit/0123456789abcdef0123456789abcdef01234567)\._$'
           printf '%s\n' "$out" | tail -n +2 | diff test/status/expected.md -
           # status --publish on a stand-in gh, in a scratch repository that
           # holds the fixture's specs: it creates the issue, leaves it when
-          # only the time moved, and rewrites, reopens, pins and locks it.
+          # only the time moved, and rewrites, reopens, locks and pins it.
+          # Only a held PR's member comment reaches the body.
           r=$(mktemp -d)
           git -C "$r" init -q
           cp -R test/status/specs "$r/specs"
@@ -344,6 +346,8 @@ jobs:
               { echo "status $k: $out"; exit 1; }
             [ "$(grep -c . "$LOG")" = "${want#*:}" ] ||
               { echo "status $k wrote: $(cat "$LOG")"; exit 1; }
+            # It locks before the pin, which fails here and only warns.
+            [ "$k" != new ] || sed -n 2p "$LOG" | grep -q '^issue lock '
           done
           grep -qxF '<!-- spec-status -->' "$LOG.body"
           grep -qF '[stop comment](https://pr/5#c1)' "$LOG.body"

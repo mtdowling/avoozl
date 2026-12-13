@@ -43,7 +43,7 @@ The folder holds the two workflow files the skill writes.
 `AVOOZL_SHA` in it replaced by its value:
 
 ```sh
-sed -e "s/DEFAULT/main/" -e "s/AVOOZL_SHA/$(git -C SCRIPTS rev-parse HEAD)/" spec-status.yml
+sed -e "s|DEFAULT|main|" -e "s|AVOOZL_SHA|$(git -C SCRIPTS rev-parse HEAD)|" spec-status.yml
 ```
 
 Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
