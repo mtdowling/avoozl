@@ -1,5 +1,5 @@
 
-**3 of 14 phases landed.** [Live merge queue](https://github.com/x/y/queue/main).
+**3 of 16 phases landed.** [Live merge queue](https://github.com/x/y/queue/main).
 
 ## 🙋 Needs a person
 
@@ -25,7 +25,9 @@ Specs that can move now come first, then held specs, then waiting specs (fewest 
 | [`b`](https://github.com/x/y/blob/main/specs/todo/b.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`a`](https://github.com/x/y/blob/main/specs/todo/a.md) (draft [#7](https://github.com/x/y/pull/7)) |
 | [`d`](https://github.com/x/y/blob/main/specs/todo/d.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`c`](https://github.com/x/y/blob/main/specs/todo/c.md) |
 | [`g`](https://github.com/x/y/blob/main/specs/todo/g.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`c`](https://github.com/x/y/blob/main/specs/todo/c.md) and [`d`](https://github.com/x/y/blob/main/specs/todo/d.md) |
+| [`g2`](https://github.com/x/y/blob/main/specs/todo/g2.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`c`](https://github.com/x/y/blob/main/specs/todo/c.md) |
 | [`q`](https://github.com/x/y/blob/main/specs/todo/q.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`g`](https://github.com/x/y/blob/main/specs/todo/g.md) |
+| [`q2`](https://github.com/x/y/blob/main/specs/todo/q2.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`g2`](https://github.com/x/y/blob/main/specs/todo/g2.md) |
 | [`zx`](https://github.com/x/y/blob/main/specs/todo/zx.md) | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ 0% · 0/1 | Waiting on [`y`](https://github.com/x/y/blob/main/specs/todo/y.md) |
 
 <!-- code-agent -->

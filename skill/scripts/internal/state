@@ -23,7 +23,7 @@ def idle: (now - .) / 3600 | . * 10 | floor / 10;
        | map(fromdate) | max | idle) as $i
     | (.commits.nodes[0].commit.statusCheckRollup.contexts.nodes // [] | ctx)
       as $c
-    | {number, title, state, isDraft, baseRefName, headRefName, headRefOid,
+    | {number, state, isDraft, baseRefName, headRefName, headRefOid,
        mergeable, mergeStateStatus, body, mergedAt, updatedAt,
        autoMergeRequest, mergeQueueEntry,
        labels: [.labels.nodes[].name],

@@ -25,7 +25,7 @@ case "$args" in
       \"base\":{\"target\":{\"oid\":\"$OID\",\"statusCheckRollup\":null}},
       \"claims\":{\"nodes\":[]},\"pullRequests\":{\"nodes\":[]}}}}" ;;
   ' pr list --repo x/y --base main --state open --label hold '*)
-    out '[{"number":5,"title":"Build a: Port the protocols",
+    out '[{"number":5,
       "headRefName":"phase/a/p1","labels":[{"name":"hold"}],
       "comments":[{"body":"(from bot)\n\nPick a format.\n\n<!-- stopped: loop-a head:b -->",
         "authorAssociation":"MEMBER","url":"https://pr/5#c1"}]}]' ;;

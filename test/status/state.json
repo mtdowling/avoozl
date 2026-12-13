@@ -62,7 +62,7 @@
         {
           "databaseId": 45,
           "authorAssociation": "MEMBER",
-          "body": "(from bot)\n\nRun the error suite on hardware.\n\n<!-- stopped: loop-b head:ccc -->"
+          "body": "(from bot) Run the error suite on hardware.\n\n<!-- stopped: loop-b head:ccc -->"
         }
       ]
     },

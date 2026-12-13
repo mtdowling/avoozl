@@ -31,10 +31,10 @@ if [ "${1:-}" = --publish ]; then
     git fetch -q --depth=1 origin "$oid"
   # state reads only the 50 newest PRs, so read every held one too.
   gh pr list --repo "$repo" --base "$base" --state open --label hold \
-    --limit 100 --json number,title,headRefName,labels,comments > "$tmp.held"
+    --limit 100 --json number,headRefName,labels,comments > "$tmp.held"
   jq --slurpfile h "$tmp.held" '.prs as $p | .prs += [$h[0][]
     | select(.number as $n | $p | all(.number != $n))
-    | {number, title, headRefName, state: "OPEN",
+    | {number, headRefName, state: "OPEN",
        labels: [.labels[].name], comments}]' "$tmp" > "$tmp.body"
   mv "$tmp.body" "$tmp"
   sh "$0" "$repo" "$base" "$tmp" "$oid" > "$tmp.body"
@@ -150,7 +150,7 @@ $st[0] as $s
   [$held[] | phase_of] as $hp
 | [$held[]
   | ([phase_of | "\(.s | code) / \(.p | code)."] | .[0] // "") as $what
-  # Only a comment from someone with write access can speak in the issue.
+  # Only an owner, member or collaborator can speak in the issue.
   | ([.comments[]? | select(.body | contains("<!-- stopped: "))
       | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))]
     | last)
@@ -205,16 +205,18 @@ $st[0] as $s
      | .[0]) as $c
   | {e: $e, next: $next, c: $c,
      p: ([$s.prs[] | select($c.pr != null and .number == $c.pr)] | .[0]),
-     # The specs not landed that the next phase waits on.
-     g: ([$e.waits[] | select($e.at[.[1]] == $next.id)
-       | ($by[.[0]].spec // .[0])
-       | select(. as $x | $landed | index([$x]) | not)] | unique)}] as $rows
+     # Every spec the next phase waits on, then those not landed.
+     all: ([$e.waits[] | select($e.at[.[1]] == $next.id)
+       | ($by[.[0]].spec // .[0])] | unique)}
+  | .g = [.all[] | select(. as $x | $landed | index([$x]) | not)]] as $rows
 | (reduce $rows[] as $r ({}; .[$r.e.spec] = $r.g)) as $gates_of
+| (reduce $rows[] as $r ({}; .[$r.e.spec] = $r.all)) as $all_of
 # Every spec not landed that any open task of a spec waits on, since a
 # spec must land whole before a spec that depends on it starts.
 | (reduce $ok[] as $e ({}; .[$e.spec] = [$e.needs[] | $by[.].spec // .
     | select(. as $x | $landed | index([$x]) | not)])) as $needs_of
-# A gate is a spec whose next phase waits on two or more specs, such as
+# A gate is a spec whose next phase waits on two or more specs, landed
+# or not, such as
 # a landing check. A row waits behind each gate it reaches, through the
 # waits of its next phase and then every wait of each spec reached, itself
 # left out.
@@ -222,7 +224,7 @@ $st[0] as $s
     | until(.todo == []; .todo[0] as $x | .todo |= .[1:]
       | if .seen | index([$x]) then . else
           .seen += [$x] | .todo += ($needs_of[$x] // []) end)
-    | [.seen[] | select(. != $n and (($gates_of[.] // []) | length) >= 2)]
+    | [.seen[] | select(. != $n and (($all_of[.] // []) | length) >= 2)]
     | length;
   def spec_link: "[\(.spec | code)](\($gh)/blob/\($base)/\(.path))";
   [$rows[] | . as $r | $r.e as $e

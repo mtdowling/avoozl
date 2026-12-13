@@ -1,5 +1,5 @@
 fragment pr on PullRequest {
-  number title state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt updatedAt
+  number state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus body mergedAt updatedAt
   autoMergeRequest { enabledAt }
   mergeQueueEntry { state }
   labels(first: 10) { nodes { name } }

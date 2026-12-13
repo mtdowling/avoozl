@@ -320,7 +320,8 @@ jobs:
           [ "$(printf '%s\n' "$out" | tr -d '\r')" = 'refused specs/todo/f.md' ]
           # status on its fixture: two held phases of one spec with their
           # stop comments, a stranger's ignored, held PRs whose title and
-          # fork head stay out, a refused spec, a gate behind a later phase,
+          # fork head stay out, a refused spec, a gate behind a later phase
+          # and one with a landed member,
           # two claims no spec has, and the work the holds gate.
           # Line 1 holds the time.
           out=$(cd test/status && sh "../../$s/status" x/y main state.json | tr -d '\r')

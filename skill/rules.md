@@ -56,8 +56,9 @@ landed that its tasks depend on, `In progress` with its PR or claim
 branch, or `Ready`. Rows in queue, in progress or ready come first, then
 held ones, then waiting ones. Waiting rows sort by how many gates stand
 before them, fewest first, where a gate is a spec whose next phase waits
-on two or more specs, such as a landing check. Ties go to the higher
-percent, then the name. Nothing reads the issue back; decisions go on
+on two or more specs, landed or not, such as a landing check. Ties go to
+the higher percent, then the name. Nothing reads the issue back;
+decisions go on
 the phase PRs. To turn it off, delete the workflow as
 [What counts](#what-counts) says, then close the issue.
 
