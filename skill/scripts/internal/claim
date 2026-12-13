@@ -39,7 +39,7 @@ lease="Claim $name/$phase for $session"
 open_pr() {
   title=$(jq -r --arg p "$phase" '.phases[] | select(.id == $p) | .title' "$tmp.json")
   if [ "$phase" = all ]; then title="Build $name"; else title="Build $name: $title"; fi
-  sh "$dir/body" "$path" "$phase" "origin/$base" > "$tmp"
+  sh "$dir/body" "$repo" "$base" "$path" "$phase" "origin/$base" > "$tmp"
   sh "$dir/post" "$repo" pr-create - "$tmp" --base "$base" \
     --head "$branch" --draft --title "$title"
 }

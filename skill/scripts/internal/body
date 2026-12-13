@@ -1,15 +1,17 @@
 #!/bin/sh
 # Internal to the Avoozl skills. Not a public interface.
-# body PATH PHASE [REF]: print the body of phase PHASE's PR for the spec
-# PATH under specs/todo/, read at REF or in the working tree, or at its specs/done/ place once
-# the last phase moved it: the Spec line, the phase's checklist, the
-# spec's Mermaid diagram and the spec-phase marker. Nothing reads the
-# diagram back. Run it from the top of a checkout.
+# body REPO BASE PATH PHASE [REF]: print the body of phase PHASE's PR
+# into BASE of REPO for the spec PATH under specs/todo/, read at REF or
+# in the working tree, or at its specs/done/ place once the last phase
+# moved it: the Spec line, which links the spec file on BASE, the
+# phase's checklist, the spec's Mermaid diagram and the spec-phase
+# marker. Nothing reads the diagram back. Run it from the top of a
+# checkout.
 # body --spec FILE PATH...: print the spec PR body FILE with its task
 # graph section, between <!-- task-graph --> and <!-- /task-graph -->,
 # drawn again from each spec's task graph block in the working tree.
 set -eu
-usage() { echo 'usage: body PATH PHASE [REF]'; echo '       body --spec FILE PATH...'; }
+usage() { echo 'usage: body REPO BASE PATH PHASE [REF]'; echo '       body --spec FILE PATH...'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
 if [ "${1:-}" = --spec ]; then
   [ $# -ge 3 ] || { usage >&2; exit 2; }
@@ -57,8 +59,11 @@ if [ "${1:-}" = --spec ]; then
   cat "$tmp.old" "$tmp"
   exit 0
 fi
-[ $# -eq 2 ] || [ $# -eq 3 ] || { usage >&2; exit 2; }
-path=$1 phase=$2 ref=${3:-}
+[ $# -eq 4 ] || [ $# -eq 5 ] || { usage >&2; exit 2; }
+repo=$1 base=$2 path=$3 phase=$4 ref=${5:-}
+case $repo in ?*/?*) ;; *) usage >&2; exit 2 ;; esac
+case $repo in -* | */*/* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
+case $base in '' | -*) usage >&2; exit 2 ;; esac
 case $path in specs/todo/*) ;; *) usage >&2; exit 2 ;; esac
 case $phase$ref in -*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
@@ -72,8 +77,15 @@ elif [ ! -f "$file" ]; then
 fi
 sh "$dir/graph" "$file" ${ref:+"$ref"} > "$tmp"
 sh "$dir/graph" --checklist "$phase" "$file" ${ref:+"$ref"} > "$tmp.list"
+# The link names the file where it is on REF, which is where it is on
+# BASE once the PR lands, so after the last phase's move it opens only
+# once that PR merges. Phases are list items, which have no anchor,
+# so the phase stays code. shortcut: BASE and the path go into the URL
+# as they are; one with a character a URL must escape, such as a space
+# or `#`, would need encoding.
 top() {
-  printf 'Spec: `%s`, phase `%s`.\n\n## Tasks\n\n' "$path" "$phase"
+  printf 'Spec: [%s](https://github.com/%s/blob/%s/%s), phase `%s`.\n\n## Tasks\n\n' \
+    "$file" "$repo" "$base" "$file" "$phase"
   cat "$tmp.list"
   printf '\n## Graph\n\n'
 }
