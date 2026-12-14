@@ -34,7 +34,10 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
 - **Helpers build, one integrator lands.** The session that holds a
   phase hands its ready tasks to fresh helpers, each in its own
   worktree, and merges their commits. Each task is one commit that ticks
-  its own line in the spec.
+  its own line in the spec. A big phase stays one PR. A session may
+  propose a split only past the
+  [split bar](skill/rules.md#split-a-big-phase), counting hand-written
+  non-test lines, and a person approves any split.
 - **One independent review by default.** Before a push to a ready
   PR, the agent that wrote the PR runs the local checks, then a fresh
   reviewer applies all [applicable lenses](skill/lens-review/SKILL.md#lenses)

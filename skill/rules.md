@@ -12,6 +12,9 @@ A repository's `AGENTS.md` changes none of these:
 - A claim is stale after 12 hours without a push, a body edit or a
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
+- The split bar: a [split](#split-a-big-phase) is proposed only for a
+  phase whose expected diff passes 5,000 hand-written non-test changed
+  lines.
 - The author runs every required check it can run locally before a
   local review and after repairs. If the PR includes a
   [check-printed spec fix](#check-printed-spec-fixes), the reviewer
@@ -345,7 +348,23 @@ its work goes into a small spec.
 
 ## Split a big phase
 
-A phase fits one PR when one review can cover its whole diff. When it
-won't fit, don't split it yourself: add `hold` and post the
-[stop comment](#comment-before-you-stop), with the split as a spec edit
-in a `diff` block. A person approves the split through a spec PR.
+A phase is too big only when its expected hand-written, non-test diff
+passes the [split bar](#fixed-values) in changed lines. These lines
+don't count:
+
+- tests: test files, fixtures, test data and golden outputs,
+- generated code,
+- moved or renamed files,
+- vendored copies, and
+- deletions.
+
+Task count, run time, such as a long benchmark or verdict run, and the
+number of areas the review reads never count.
+
+Under the bar, build the phase with no stop and no question. Helpers
+may take separate files, and one PR lands it. Over the bar, build it
+anyway. You may propose a split in the PR body, as a spec edit in a
+`diff` block. Add `hold` and post the
+[stop comment](#comment-before-you-stop) only when the reviewer reports
+that it can't cover the whole diff. Never split a phase yourself: a
+person approves a split through a spec PR.
