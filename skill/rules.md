@@ -12,9 +12,10 @@ A repository's `AGENTS.md` changes none of these:
 - A claim is stale after 12 hours without a push, a body edit or a
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
-- The author runs every required check it can run locally before each
-  local round, so a reviewer reruns none but the fix command of a
-  [check-printed spec fix](#check-printed-spec-fixes).
+- The author runs every required check it can run locally before a
+  local review and after repairs. If the PR includes a
+  [check-printed spec fix](#check-printed-spec-fixes), the reviewer
+  reruns its fix command.
 - Every post starts with `(from bot)`, except the
   [status issue](#the-status-issue)'s body, which a workflow writes.
 
@@ -86,7 +87,8 @@ a person steering the work.
 | `<!-- code-agent -->` | every comment, review and body a session writes | written by a session |
 | `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds |
 | `<!-- task-graph -->`, `<!-- /task-graph -->` | spec under `specs/todo/`, spec PR body | around the task graph diagrams, which nothing reads back |
-| `<!-- review head:SHA verdict:V -->` | review, or local pass comment | a review's result on head `SHA`, `fail` or `pass`; only a pushed PR review posts a `fail` |
+| `<!-- independent-review:SHA verdict:V -->` | author's PR comment | completed local independent review, with its full reviewed SHA and `pass` or `fail`; counted on resume |
+| `<!-- review head:SHA verdict:V -->` | review, or local pass comment | result on head `SHA`, `fail` or `pass`, from an independent review or review plus author verification; only a pushed PR review posts a `fail` |
 | `<!-- steer-ack: ID -->` | PR comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | PR comment | the one comment a session posts when it stops |
 | `<!-- spec-status -->` | issue body | the [status issue](#the-status-issue) |
@@ -337,7 +339,7 @@ open PR whose head is `fix/*/SLUG`:
   holder closes its own with a comment.
 
 Its body is one plan checklist: the fix, then one box per acceptance
-line. It lands like a phase PR, through local rounds, CI
+line. It lands like a phase PR, through independent review, CI
 and the `review` status. A fix that grows past the bar is closed, and
 its work goes into a small spec.
 

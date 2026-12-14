@@ -2,8 +2,8 @@
 
 Avoozl turns a reviewed spec into draft PRs that agent sessions build and
 land on their own, one PR per phase. The spec on the default branch is
-the plan, and a ruleset blocks each merge until CI and fresh reviews
-pass. There is no Avoozl code: four agent skills do the work, under the
+the plan, and a ruleset blocks each merge until CI and `review` pass.
+There is no Avoozl code: four agent skills do the work, under the
 shared [session rules](skill/rules.md).
 
 ```sh
@@ -14,15 +14,15 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
 2) A person merges it, and the session that merged it claims the spec's
    first phase, which opens its draft PR.
 3) The [work-loop](skill/work-loop/SKILL.md) session that holds the
-   claim builds the phase's tasks with helpers, and fresh
-   [lens-review](skill/lens-review/SKILL.md) rounds pass it locally.
+   claim builds the phase's tasks with helpers, gets an independent
+   [lens review](skill/lens-review/SKILL.md) and verifies any repairs.
 4) The session pushes that commit and marks the PR ready, GitHub Actions
    runs CI, and the session posts the `review` status once CI passes.
 5) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes, and
    the session claims the next phase.
-6) After the last phase, one fresh reviewer reads every phase's squash
-   commit as one change. Its findings become small PRs or a small fix
-   spec, and it never blocks a merge.
+6) After the last phase of a multi-PR spec lands, one fresh reviewer
+   reads the combined change. Its findings become small PRs or a small
+   fix spec. [Finished-spec review](skill/lens-review/SKILL.md#review-a-finished-spec)
 
 - **The spec is the plan.** Its task list is the plan, its phases say
   what each PR lands, and a tick records each landed task. No issue,
@@ -35,15 +35,16 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
   phase hands its ready tasks to fresh helpers, each in its own
   worktree, and merges their commits. Each task is one commit that ticks
   its own line in the spec.
-- **Local review rounds in a fresh context.** Before a push to a ready
-  PR, the author runs the checks it can run locally, then a fresh
-  subagent that never saw the work reviews the local diff. A `high`
-  [risk tier](skill/lens-review/SKILL.md#risk-tier) PR, such as a spec,
-  a one-way door, a CI or security change or a diff too big for a
-  small PR,
-  gets each lens in its own subagent. A `low` PR gets one combined lens.
-  After a pass and green CI, the author posts the `review` status on
-  that SHA and one comment that lists each round.
+- **One independent review by default.** Before a push to a ready
+  PR, the agent that wrote the PR runs the local checks, then a fresh
+  reviewer applies all [applicable lenses](skill/lens-review/SKILL.md#lenses)
+  in one pass. The agent that wrote the PR resolves findings and verifies
+  the repairs.
+  A [second review](skill/work-loop/SKILL.md#when-to-run-a-second-review)
+  is for a material change with a concrete new failure mode. It reads
+  just the new diff. The work loop caps independent reviews at two per PR.
+  The author records each completed review on the PR and posts `review`
+  on the verified SHA after CI, with evidence for any repairs.
 
 A small fix with no spec goes straight to a
 [small PR](skill/rules.md#small-prs). The
@@ -56,7 +57,7 @@ all of this once.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land phase PRs, unattended. |
 | [spec-to-prs](skill/spec-to-prs/SKILL.md) | `skill/spec-to-prs/` | Lint a spec, then open its first phase PR. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or one finished spec, by risk tier. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review a local commit, a pushed PR or a finished spec. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the label, workflows and ruleset a repository needs. |
 
 ## Install the skills
@@ -183,6 +184,10 @@ spec PR may also add the companion files its spec names by path, and
 the review checks them together. Repository-wide review rules and CI
 land through the repo-setup skill, never in a spec PR.
 
+Completed specs record the design when it landed. For current review
+rules, read the [work loop](skill/work-loop/SKILL.md#review) and the
+[review brief](skill/lens-review/brief.md).
+
 ```markdown
 ## Tasks
 
@@ -211,12 +216,12 @@ title and number and nothing else.
 | Status | Posted by |
 |---|---|
 | `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | the `Test Avoozl` workflow |
-| `review` | the author, from the last [local round](skill/lens-review/SKILL.md#post-a-local-pass) on that head once CI passes, or a pushed PR [lens-review](skill/lens-review/SKILL.md) |
+| `review` | the author, from the [independent review and verification](skill/lens-review/SKILL.md#post-a-local-pass) on the final head once CI passes, or a pushed PR [lens-review](skill/lens-review/SKILL.md) |
 
 Everyone with write access is trusted, so the ruleset checks which
-statuses passed, not who posted them. Statuses belong to one commit: a
-new push needs new local rounds and a new post. The branch doesn't need
-to be up to date with `main`.
+statuses passed, not who posted them. Statuses belong to one commit. On
+a new push, verify the new head and post its status. The branch doesn't
+need to be up to date with `main`.
 
 ```sh
 gh api repos/mtdowling/avoozl/rulesets --jq '.[] | [.id, .name] | @tsv'
@@ -233,7 +238,8 @@ should read:
 
 - Read `docs/architecture.md`. Fail a change that calls the transport
   layer from a generated client.
-- Review a change to `bootstrap/seed.lock` as high risk.
+- For a change to `bootstrap/seed.lock`, require the command used to
+  regenerate it in the PR body.
 ```
 
 The [lens-review](skill/lens-review/SKILL.md) skill reads it and every
