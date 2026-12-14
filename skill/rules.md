@@ -304,13 +304,13 @@ A fix the check prints lands in the phase PR as one commit, `FIX`, when
 - adds, changes or removes no line of the `## Tasks` or
   `## Requirements` section, its heading included, and no line of a task
   graph block, and
-- changes no level's value, in any form a spec writes one, such as a
-  level cell in a table row, and adds or removes no line that holds a
-  level.
+- leaves every level as it was, in any form a spec writes one, such as
+  a level cell in a table row: each row or line that holds a level
+  still holds it with the same value, and none is added or removed.
 
-When the fix breaks the list, all of it is a `spec-SPEC` small PR, like
-every other spec fix. The spec it fixes may be another spec than the
-phase's own. A phase PR whose commits change `FILES` lands no such fix.
+When the fix breaks the list, all of it is a small PR on the spec it
+fixes, which may be another spec than the phase's own, like every other
+spec fix. A phase PR whose commits change `FILES` lands no such fix.
 
 `FIX` is never a merge, and its one child on the branch, `N`, is the
 commit whose code needs it, never a merge.
@@ -323,12 +323,16 @@ worktree. It commits only the `specs/` files the fix command wrote as
 printed, then ticks the task and commits `N`. It does this after
 [Check the spec](work-loop/SKILL.md#check-the-spec), with the first
 task's work, and before each task commit that can change what the check
-prints, so a commit hook that runs the check passes on both.
+prints, so a commit hook that runs the check on the working tree
+passes on both. shortcut: a hook that checks the index sees `FIX` with
+`N`'s code missing, so it passes only fixes that widen what the specs
+allow.
 
 The review finds each `FIX` in `git log origin/BASE..HEAD` by its
-message. It fails every `FIX` when `git log origin/BASE..HEAD -- FILES`
-prints a commit, and a `FIX` that is a merge, has no child or more
-than one, or whose child is a merge. Otherwise it runs `FIX_COMMAND`,
+message. It fails every `FIX` when
+`git log --full-history origin/BASE..HEAD -- FILES` prints a commit,
+and a `FIX` that is a merge, has no child or more than one, or whose
+child is a merge. Otherwise it runs `FIX_COMMAND`,
 the one command a reviewer runs, on `N`'s code with `FIX^`'s specs, in
 a worktree it removes after:
 
