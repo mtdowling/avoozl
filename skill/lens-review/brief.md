@@ -4,7 +4,9 @@ Apply each section named in [What the review checks](SKILL.md#what-the-review-ch
 to the [review diff](SKILL.md#review-diff). On a follow-up, check the
 rules and acceptance criteria the changes could affect and recheck open
 findings. [Finished spec](#finished-spec) is for the finished spec review
-alone.
+alone. When you can't read the whole review diff, fail with a finding
+that says so and names the files you didn't read, so the author holds
+the PR as [Split a big phase](../rules.md#split-a-big-phase) says.
 
 Style, naming, wording, taste and a design choice you would make
 differently are never a finding: say one under **Minor** when it's worth
@@ -33,8 +35,12 @@ under `specs/`. Fail on each of these:
   edit the same file, so their helpers' commits would conflict. Name the
   file. Each task's tick of its own leaf line in the spec is no such
   edit, since leaf lines never touch.
-- A phase too large for one reviewable PR, or an acceptance line no test,
-  command or reading of the tree can check.
+- A phase whose expected hand-written non-test changed lines pass the
+  [split bar](../rules.md#fixed-values). Tests, fixtures,
+  test data, golden outputs, generated code, moves, vendored copies and
+  deletions don't count, and neither do task count, run time or the
+  number of review areas.
+- An acceptance line no test, command or reading of the tree can check.
 - A spec under `specs/todo/` that `sh SCRIPTS/graph PATH`, run from the
   top of a checkout of `HEAD`, refuses, as the skill's
   [Check the graph](../spec-to-prs/SKILL.md#check-the-graph) says. Give

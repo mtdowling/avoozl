@@ -203,8 +203,10 @@ run it too, as
   and [PR body](../spec-to-prs/SKILL.md#the-spec-pr-body) written again, as one of your two PRs, and build no task it changes until
   it lands. Then merge `origin/BASE` into the phase branch and write the
   body again.
-- **A task to delete or split, or a change to the goal or design.**
-  Add `hold` to the phase PR, post the
+- **A task to delete or split, or a change to the goal or design.** A
+  phase's size alone is none of these: it follows
+  [Split a big phase](../rules.md#split-a-big-phase). Otherwise add
+  `hold` to the phase PR, post the
   [stop comment](../rules.md#comment-before-you-stop) with the problem
   and the fix, and pick again.
 
@@ -219,8 +221,13 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
 
 2. Read the spec at `origin/BASE`: each of the phase's tasks, its
    acceptance bullets, its `Door:` bullet and the design it needs. Read
-   every steering comment on the PR. When the phase won't fit one PR,
-   stop, as [rules.md](../rules.md#split-a-big-phase) says.
+   every steering comment on the PR. Build the phase whatever its size:
+   don't stop or ask. Only hand-written non-test lines count toward the
+   [split bar](../rules.md#fixed-values); tests, fixtures, test data,
+   golden outputs, generated code, moves, vendored copies and deletions
+   don't. Over the bar, you may propose a split in the PR body, and hold
+   only when the reviewer can't cover the whole diff, as
+   [Split a big phase](../rules.md#split-a-big-phase) says.
 3. When the work needs a public surface no `Door:` bullet names, post
    a marked comment that proposes it, add `hold` and push nothing for
    it, as [One-way doors](../rules.md#one-way-doors) says.
@@ -348,7 +355,9 @@ on the commit it merges.
    reviewed commit, record the evidence that resolves the finding. Run
    the applicable local checks again after fixes. Use this author
    verification for ordinary repairs, CI fixes and integrations of
-   `BASE` that preserve the reviewed behavior and design.
+   `BASE` that preserve the reviewed behavior and design. A finding that
+   the reviewer couldn't read the whole diff is no repair: hold the PR,
+   as [Split a big phase](../rules.md#split-a-big-phase) says.
 4. **Push.** Commit the fixes once the findings are resolved and local
    checks pass. Before recording or pushing the verified commit, apply
    [When to run a second review](#when-to-run-a-second-review) to any
