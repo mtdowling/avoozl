@@ -39,9 +39,11 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
   PR, the author runs the checks it can run locally, then a fresh
   reviewer applies all [applicable lenses](skill/lens-review/SKILL.md#lenses)
   in one pass. The author resolves findings and verifies the repairs.
-  If a revision changes the PR's scope, a reviewer reads just the new
-  diff. Once CI is green, the author posts `review` on the verified SHA
-  with the independent review and evidence for any repairs.
+  A [second review](skill/work-loop/SKILL.md#when-to-run-a-second-review)
+  is for a material change with a concrete new failure mode. It reads
+  just the new diff. The work loop caps independent reviews at two per PR.
+  Once CI is green, the author posts `review` on the verified SHA with
+  the review and evidence for any repairs.
 
 A small fix with no spec goes straight to a
 [small PR](skill/rules.md#small-prs). The

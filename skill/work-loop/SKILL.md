@@ -318,11 +318,11 @@ it merges.
    required check. A check that needs another system is left to CI. Fix
    each failure and commit before the review starts.
 2. **Independent review.** Use an existing independent PR review on the
-   work you are landing, including one on a prior commit when the only
-   changes since it address review or CI findings or integrate `BASE`
-   without changing scope.
-   Otherwise start the [lens-review](../lens-review/SKILL.md) skill in a
-   fresh context. Pass `REPO`, the PR number, `HEAD` (the full
+   work you are landing. If the PR has already had an independent
+   review, apply [When to run a second review](#when-to-run-a-second-review)
+   before starting another. When a review is needed, start the
+   [lens-review](../lens-review/SKILL.md) skill in a fresh context.
+   Pass `REPO`, the PR number, `HEAD` (the full
    `git rev-parse HEAD`), `CLONE` (your worktree) and `LOG` (the
    [review log](#review-log)). Leave the branch head in place while the
    review runs; build your other PR. Start it in the background:
@@ -344,10 +344,9 @@ it merges.
    instances of the same problem. Use a focused test, command or direct
    inspection, and record the result. If the case already works on the
    reviewed commit, record the evidence that resolves the finding. Run
-   the applicable local checks again after fixes. A fix for review
-   feedback or CI goes through this author verification. Use another
-   independent pass on just the new diff if a revision changes the PR's
-   intended behavior or adds a new public commitment beyond the repair.
+   the applicable local checks again after fixes. Use this author
+   verification for ordinary repairs, CI fixes and integrations of
+   `BASE` that preserve the reviewed behavior and design.
 4. **Push.** Once the findings are resolved and local checks pass,
    commit the fixes and record the verified SHA, `PASS`, in the log.
    For a clean review with no edits, use its reviewed SHA. Confirm
@@ -358,21 +357,44 @@ it merges.
    to post the review and the author's evidence on `PASS` after CI
    passes. If CI fails, record the failing step and return to step 3.
 
-Verify each new head before posting its status. Use author verification
-for fixes and scope-preserving merges. Use step 2 when no prior review
-covers the work. If a finding remains open and you run out of useful
-ways to resolve it, leave the PR in draft and record what evidence would
-let work resume in the [stop comment](../rules.md#comment-before-you-stop).
-Treat the draft as waiting and continue other work.
+Verify each new head before posting its status. If a concrete dependency
+prevents a repair or its verification, leave the PR as a draft and name
+the dependency and the affected acceptance criterion in the
+[stop comment](../rules.md#comment-before-you-stop). Treat the draft as
+waiting and continue other work.
+
+### When to run a second review
+
+Run a second independent review only when a revision introduces a
+material change to the design, behavior or public contract that was
+outside the first review, and the author can name a concrete failure
+mode the first reviewer could not assess. Record that failure mode in
+the review log and ask the reviewer to check the diff since the last
+reviewed or verified commit.
+
+For example, adding an idempotency guard after a duplicate-write finding
+calls for author verification. Replacing the write path with a queue
+calls for a second review if the new failure mode is a worker crashing
+after the write and before acknowledging the message.
+
+Allow at most two completed independent reviews per PR in the work loop,
+counting a pushed PR review you adopt. A timeout without a verdict is a
+retry of the same review. After the second review, the author verifies
+repairs. If another material redesign is needed, keep the work within
+the reviewed design or move the redesign to separate work as
+[Sort a follow-up first](../rules.md#sort-a-follow-up-first) says. Leave
+the current PR as a draft if the reviewed work cannot meet an acceptance
+criterion on its own, and record which criterion needs the redesign.
 
 ### Review log
 
 Keep a Markdown log beside the PR's worktree, outside Git, such as
-`WORKTREES/phase-SPEC-PHASE.rounds.md`. Record the independent review's
-head, verdict and findings, any CI failure, the repair and evidence for
-each resolution, and the final verified SHA. On resume, recover the
-review and any published evidence from the PR when the local log is
-unavailable.
+`WORKTREES/phase-SPEC-PHASE.rounds.md`. Record each independent review's
+head, verdict and findings, the specific reason for any second review,
+any CI failure, the repair and evidence for each resolution, and the
+final verified SHA. Include completed reviews in the PR checkpoint when
+parking or handing off work so a later session can recover them. On
+resume, count reviews already recorded locally or on the PR once each.
 
 ## Land the phase
 

@@ -236,8 +236,8 @@ repairs, and the push of the verified commit `PASS` at time `PUSHED`.
 Use the reviewer's head as `PASS` when it passed and the author made
 no changes. Otherwise use the final SHA the author verified.
 
-Write `/tmp/pass-PR.md` with the independently reviewed SHA and
-verdict, the finding locations and how the author resolved them, and
+Write `/tmp/pass-PR.md` with the SHA and verdict of each independent
+review, the finding locations and how the author resolved them, and
 the verification evidence and final SHA. Include any **Minor** notes
 and `Addendum:` line from the review. Use this form:
 
