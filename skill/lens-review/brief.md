@@ -74,18 +74,18 @@ or acceptance the PR changes. New work gets a new task with a new slug.
 
 ## Code PR
 
-Try to break the PR at `HEAD`. Assume it has a bug and look for it. Pass
-when you can't find a real one.
+Check whether the PR at `HEAD` meets its acceptance criteria and
+preserves existing behavior outside the intended change. Test plausible
+counterexamples. Pass if no finding meets the evidence standard below.
 
-- For each acceptance line of every task the PR must meet, look for
-  a concrete case where the head doesn't meet it: an input, a state or a
-  sequence of calls.
-- Look for a caller the change missed, an error path that loses data,
-  an edge case (empty, duplicate, ordering, retries, concurrent runs)
-  and a platform difference such as Windows paths or line endings.
-- Look for a test that passes on the old code or never reaches the new
-  branch. For each changed behavior, and each case an earlier review
-  failed, check the nearby cases that could fail for the same reason.
+- Check each acceptance criterion in scope with a concrete input, state
+  or sequence of calls.
+- Check affected callers, error paths that could lose data, relevant
+  edge cases such as retries or concurrent runs, and platform differences
+  such as Windows paths or line endings.
+- Check that tests reach the changed branch and would fail if the
+  expected behavior broke. For changed behavior and earlier findings,
+  check nearby cases that could fail for the same reason.
 - Check that the PR changes only what its task needs, and that files the
   task deletes have no remaining importer, doc link or workflow step.
 - For a small PR, whose head branch starts with `fix/`, check each part
