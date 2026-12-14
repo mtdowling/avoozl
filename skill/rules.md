@@ -348,7 +348,7 @@ its work goes into a small spec.
 
 ## Split a big phase
 
-A phase is too big only when its expected hand-written, non-test diff
+A phase is too big only when its expected hand-written non-test diff
 passes the [split bar](#fixed-values) in changed lines. These lines
 don't count:
 

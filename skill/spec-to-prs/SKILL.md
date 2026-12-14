@@ -102,10 +102,10 @@ Every top-level item is a phase, or none is and the spec is one phase,
 `all`. A phase item may be a group or a leaf. A phase is open while one
 of its leaves is unticked, and the spec's next phase is its first open
 one. Split a spec into phases where a reviewer should see one coherent
-piece, such as one level of a rewrite. Don't split a phase for size
-until its expected hand-written non-test diff passes the
-[split bar](../rules.md#fixed-values), as
-[Split a big phase](../rules.md#split-a-big-phase) says.
+piece, such as one level of a rewrite. For size, split only a phase
+whose expected hand-written non-test diff passes the
+[split bar](../rules.md#fixed-values), and keep any phase under it
+whole, as [Split a big phase](../rules.md#split-a-big-phase) says.
 
 ## Child specs
 

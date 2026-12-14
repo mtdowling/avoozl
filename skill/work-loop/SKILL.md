@@ -355,7 +355,9 @@ on the commit it merges.
    reviewed commit, record the evidence that resolves the finding. Run
    the applicable local checks again after fixes. Use this author
    verification for ordinary repairs, CI fixes and integrations of
-   `BASE` that preserve the reviewed behavior and design.
+   `BASE` that preserve the reviewed behavior and design. A finding that
+   the reviewer couldn't read the whole diff is no repair: hold the PR,
+   as [Split a big phase](../rules.md#split-a-big-phase) says.
 4. **Push.** Commit the fixes once the findings are resolved and local
    checks pass. Before recording or pushing the verified commit, apply
    [When to run a second review](#when-to-run-a-second-review) to any
