@@ -46,9 +46,10 @@ One review covers the whole PR, by the sections of
 
 - **Spec PR**, when the PR changes a `.md` file under `specs/`, or a
   companion file a spec in the PR names, as the brief's
-  [Companions](brief.md#companions) rule says. A phase PR's own spec
-  change, only ticked boxes plus the last phase's move to `specs/done/`,
-  is no spec change. On a phase PR with a `Writes spec:` task, this
+  [Companions](brief.md#companions) rule says. A phase PR's spec
+  change, only ticked boxes, the last phase's move to `specs/done/` and
+  [check-printed spec fixes](../rules.md#check-printed-spec-fixes), is
+  no spec change. On a phase PR with a `Writes spec:` task, this
   section applies to the child spec's file alone.
 - **Code PR**, when the PR changes any other file.
 - **One-way doors**, on every PR.
@@ -146,8 +147,11 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
 
    When [Red checks only](#red-checks-only) holds, do what it says. Run
    no checks: the author ran them, as rules.md's
-   [fixed values](../rules.md#fixed-values) say. A lens runs a focused
-   command only for a finding's evidence. Then pick the
+   [fixed values](../rules.md#fixed-values) say. The one exception is
+   the fix command of a
+   [check-printed spec fix](../rules.md#check-printed-spec-fixes), run
+   as that section says. A lens runs a focused command only for a
+   finding's evidence. Then pick the
    [tier](#risk-tier), and list the diff's public surface changes, as
    the brief's [One-way doors](brief.md#one-way-doors) step 1 says, for
    the one-way doors lens.
@@ -161,7 +165,7 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
 
    | PR kind | Acceptance | One-way doors |
    |---|---|---|
-   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase | each task's `Door:` bullet |
+   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase and the lines of a [check-printed spec fix](../rules.md#check-printed-spec-fixes), which the review checks as that section says | each task's `Door:` bullet |
    | Spec PR | the brief's Spec PR rules, its companions included | the PR adds no file outside the spec and its companions |
    | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist, and the small PR bar | none allowed |
    | Any other PR, such as one a person asked for | its body | its `## One-way doors` section, as [In a PR body](../rules.md#in-a-pr-body) says |

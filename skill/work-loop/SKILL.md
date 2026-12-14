@@ -191,10 +191,15 @@ git -C CHECKOUT log --since="$since" --name-only --format= origin/BASE -- specs/
 On the spec's first phase, read the whole spec; on a later one, only
 the phase's tasks. Check that each task is still needed, fits what
 landed, can still meet its acceptance and doesn't clash with another
-open spec.
+open spec. When `AGENTS.md` at `origin/BASE` names a spec fix check,
+run it too, as
+[Check-printed spec fixes](../rules.md#check-printed-spec-fixes) says.
 
 - **Nothing wrong.** Build the phase.
-- **A wording or task fix that keeps the spec's goal.** Open a
+- **A fix the spec fix check prints that the phase PR may hold.**
+  Commit it as that section says, and build the phase. A fix it rules
+  out is a `spec-SPEC` small PR, as the next bullet says.
+- **Any other wording or task fix that keeps the spec's goal.** Open a
   `spec-SPEC` [small PR](../rules.md#small-prs) that changes only
   the spec, with its [task graph block](../spec-to-prs/SKILL.md#the-task-graph-block)
   and [PR body](../spec-to-prs/SKILL.md#the-spec-pr-body) written again, as one of your two PRs, and build no task it changes until
@@ -227,7 +232,10 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    commit that makes the change and ticks the task's own leaf line in
    the spec, and changes nothing else in the spec, since the review
    reads each task's acceptance at `BASE`. Tick a group once its last
-   child is ticked. Sort anything outside the acceptance as
+   child is ticked. Before you commit a task that can change what the
+   spec fix check prints, run it again and commit its fix first, as
+   [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
+   says. Sort anything else outside the acceptance as
    [rules.md](../rules.md#sort-a-follow-up-first) says.
 5. Run the local checks, as [Review](#review) step 1 says, and push a
    draft checkpoint, `git push origin HEAD:HEAD_BRANCH`, as often as the
@@ -262,6 +270,8 @@ git -C WORKTREES/phase-SPEC-PHASE worktree add ../phase-SPEC-PHASE-TASK -b phase
 - **One commit per task.** The helper builds its tasks in order. For
   each, it runs the local checks, ticks that task's leaf line and leaves
   one commit, so a review finding or a CI failure traces to one task.
+  A [check-printed spec fix](../rules.md#check-printed-spec-fixes) the
+  task needs is one more commit, right before the task's.
   It never pushes.
 - **A failed task.** When a task fails, the helper stops there and
   reports it. Merge the commits of the tasks before it, which count as
