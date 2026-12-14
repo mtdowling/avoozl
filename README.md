@@ -37,13 +37,11 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
   its own line in the spec.
 - **Local review rounds in a fresh context.** Before a push to a ready
   PR, the author runs the checks it can run locally, then a fresh
-  subagent that never saw the work reviews the local diff. A `high`
-  [risk tier](skill/lens-review/SKILL.md#risk-tier) PR, such as a spec,
-  a one-way door, a CI or security change or a diff too big for a
-  small PR,
-  gets each lens in its own subagent. A `low` PR gets one combined lens.
-  After a pass and green CI, the author posts the `review` status on
-  that SHA and one comment that lists each round.
+  reviewer applies all [applicable lenses](skill/lens-review/SKILL.md#lenses)
+  in one pass. The first review reads the whole PR diff. Follow-ups read
+  the diff since the last reviewed commit and verify open findings.
+  One pass is enough for that commit. Once CI is green, the author
+  posts the `review` status on that SHA and one comment listing each round.
 
 A small fix with no spec goes straight to a
 [small PR](skill/rules.md#small-prs). The
@@ -56,7 +54,7 @@ all of this once.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land phase PRs, unattended. |
 | [spec-to-prs](skill/spec-to-prs/SKILL.md) | `skill/spec-to-prs/` | Lint a spec, then open its first phase PR. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or one finished spec, by risk tier. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or one finished spec. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the label, workflows and ruleset a repository needs. |
 
 ## Install the skills

@@ -1,9 +1,10 @@
 # Review brief
 
-Review the diff `git diff origin/BASE...HEAD` by each section the
-skill's [What the review checks](SKILL.md#what-the-review-checks) names
-for this PR. [Finished spec](#finished-spec) is for the finished spec
-review alone.
+Apply each section named in [What the review checks](SKILL.md#what-the-review-checks)
+to the [review diff](SKILL.md#review-diff). On a follow-up, check the
+rules and acceptance criteria the changes could affect and recheck open
+findings. [Finished spec](#finished-spec) is for the finished spec review
+alone.
 
 Style, naming, wording, taste and a design choice you would make
 differently are never a finding: say one under **Minor** when it's worth
@@ -113,11 +114,11 @@ A regression here is behavior that works at `origin/BASE` and breaks at
 Apply [rules.md's One-way doors section](../rules.md#one-way-doors) to the
 diff, on every PR:
 
-1. List the net change in public surface: each export, CLI command or
+1. For each public surface the review diff touches, compare that surface
+   at the PR's merge base and `HEAD`. List each export, CLI command or
    flag, config key, file format, workflow input, schema or other surface
-   that the diff adds, removes or widens, with `file:line`. A widening is
-   a new parameter, option, field or accepted value on an existing
-   surface.
+   the PR adds, removes or widens, with `file:line`. A widening is a new
+   parameter, option, field or accepted value on an existing surface.
 2. A surface passes when the `Door:` bullet of a task the PR must meet
    names it, in the spec at `origin/BASE`, or on a PR with no spec task
    its `## One-way doors` section does. A deletion passes the same way.
