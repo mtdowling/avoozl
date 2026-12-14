@@ -3,7 +3,7 @@ name: lens-review
 description: Review one local commit before its push, one pushed PR,
   one local spec file, or a finished spec's merged work, in a fresh
   context. Runs all applicable lenses together and reviews only the
-  changes since the previous round on a follow-up. A local round posts
+  changes since the last review on a follow-up. A local review posts
   nothing; a pushed PR's review posts the review commit status, and on
   a fail one COMMENT review linked from it.
 ---
@@ -14,10 +14,10 @@ The review checks work it did not write. Run this skill in a fresh
 session or subagent, never in the session that wrote the PR. It runs one
 of two ways:
 
-- **Local round**, the default for a PR a session writes. The review
+- **Local review**, the default for a PR a session writes. The review
   reads a commit in the author's clone before the push, posts nothing
   and prints its verdict.
-- **Pushed PR**, for a PR no author runs local rounds on, such as a
+- **Pushed PR**, for a PR with no local review, such as a
   person's PR. The review posts its result on GitHub.
 
 ```sh
@@ -26,18 +26,17 @@ gh pr view 42 --repo mtdowling/avoozl --json headRefOid,headRefName,baseRefName,
 
 Inputs: `REPO` and the PR number `PR`. Read `HEAD_BRANCH`
 (`headRefName`) and `BASE` (`baseRefName`) from that command, and on a
-pushed PR review `HEAD` (`headRefOid`) too. A local round gets these
+pushed PR review `HEAD` (`headRefOid`) too. A local review gets these
 from the caller instead:
 
 - `HEAD`: the full SHA of the commit to review.
 - `CLONE`: the author's worktree, which has `HEAD`.
-- `LOG`: the PR's [round log](../work-loop/SKILL.md#round-log), or none
-  on the first round.
+- `LOG`: the PR's [review log](../work-loop/SKILL.md#review-log), when
+  available.
 
 `SCRIPTS` is the [internal scripts](../rules.md#internal-scripts)
-folder. The caller may pass `remaining automatic repair rounds: N`, or
-`unlimited`, the default. The count never changes the standard. At `0`,
-a fail sends the PR to a person.
+folder. The author [verifies repairs](../work-loop/SKILL.md#review)
+after a review.
 
 ## What the review checks
 
@@ -62,12 +61,12 @@ one finding per root cause.
 
 ## Review diff
 
-Find `LAST`, the head of the most recent completed review of this PR.
-Get the reviewed SHAs from the `review head:` markers in `LOG`, the
+Find `LAST`, the most recent independently reviewed or author-verified
+head of this PR. Use the reviewed and verified SHAs in `LOG`, the
 failed pushed reviews from `sh SCRIPTS/rounds REPO PR`, and posted local
 pass comments. A pushed review's successful `review` status can also
-identify a reviewed head in the PR's history. Use the latest review by
-round order or posting time. A CI failure alone gives no reviewed head.
+identify a reviewed head in the PR's history. Use log order or posting
+time to choose the latest. A CI failure alone gives no reviewed head.
 
 Use `git diff LAST HEAD` on a follow-up. Fetch `LAST` if needed. When
 there is no previous review or its commit is unavailable, use
@@ -147,14 +146,14 @@ git rev-parse origin/BASE
    explanation.
 
    On a follow-up, recheck open findings from the earlier reviews and
-   round log, including nearby cases that could fail for the same
+   review log, including nearby cases that could fail for the same
    reason. Read unchanged code or text when it provides context for a
    change or a recheck. Fail on an open finding that still holds or a
    real finding caused by the reviewed changes. List unrelated findings
    under **Minor**. When the full diff was needed because `LAST` is
    unavailable, apply the initial review standard and recheck any
    earlier findings you have.
-4. A local round reads no checks, since no CI has run on `HEAD`. A
+4. A local review reads no checks, since no CI has run on `HEAD`. A
    pushed PR review reads the head's required checks now, after the
    lenses:
 
@@ -177,10 +176,8 @@ sh SCRIPTS/checks REPO BASE HEAD STARTED
    [tag](../rules.md#tag-every-post), name the review diff's two commits,
    then write one line per acceptance line or rule checked, `1. pass`,
    `2. fail: <the case>` or `3. minor: <the case>`. When the diff changes
-   a public surface, add a `One-way doors:` list, one line per change. With an
-   addendum, add `Addendum: .github/review.md at <full BASE SHA>`. At
-   `remaining automatic repair rounds: 0`, add
-   `Final automatic review: a fail sends this PR to a person.`
+   a public surface, add a `One-way doors:` list, one line per change.
+   With an addendum, add `Addendum: .github/review.md at <full BASE SHA>`.
 
    List each real finding under **Findings**, one line each with a short
    title and its `file:line`, grouped by root cause, most severe first.
@@ -195,7 +192,7 @@ sh SCRIPTS/checks REPO BASE HEAD STARTED
 <!-- review head:0123456789abcdef0123456789abcdef01234567 verdict:fail -->
 ```
 
-   A local round skips steps 5 and 6.
+   A local review skips steps 5 and 6.
 5. On a fail, write the line comments to `/tmp/review-PR.json`, a JSON
    array, or `[]`. Each entry has `path`, `line` (the line at `HEAD`),
    `"side": "RIGHT"` and `body`, with no tag line. A range adds
@@ -222,34 +219,32 @@ gh api repos/REPO/statuses/HEAD -f state=failure -f context=review \
    When step 4 stopped waiting for a check, end the description with
    `; never started: CHECK`, or `never started: CHECK +2` for several.
    The review adds no label.
-7. A local round prints the body for the caller. Delete the body and
+7. A local review prints the body for the caller. Delete the body and
    comments files, then remove the worktree with
    `git worktree remove /tmp/review-PR`, or
    `git -C CLONE worktree remove /tmp/review-PR`.
 8. Return the verdict: the review URL on a pushed PR's fail, or the
-   printed body for a local round, and any skill problem, as rules.md's
+   printed body for a local review, and any skill problem, as rules.md's
    [Sort a follow-up first](../rules.md#sort-a-follow-up-first) case 4
    says.
 
 ## Post a local pass
 
-The author runs this once the last local round passed and the author
-pushed that commit, `PASS`, the SHA in the pass round's `review head:`
-marker, at the time `PUSHED`. It puts the fresh reviewer's verdict and
-the round log on GitHub, bound to `PASS`.
+The author runs this after an independent review, verification of any
+repairs, and the push of the verified commit `PASS` at time `PUSHED`.
+Use the reviewer's head as `PASS` when it passed and the author made
+no changes. Otherwise use the final SHA the author verified.
 
-Write `/tmp/pass-PR.md`: every round in the round log, oldest first,
-with its head, its verdict, each finding's title and
-`file:line`, and the commit that fixed it, then the pass round's
-**Minor** notes and `Addendum:` line:
+Write `/tmp/pass-PR.md` with the independently reviewed SHA and
+verdict, the finding locations and how the author resolved them, and
+the verification evidence and final SHA. Include any **Minor** notes
+and `Addendum:` line from the review. Use this form:
 
 ```markdown
-Review passed on 0123456 after 2 rounds.
-
-1. 89abcde: fail
-   - `post` drops the tag on an empty body (`skill/scripts/internal/post:42`).
-     Fixed in 4567def; searched every `post` kind for the same case.
-2. 0123456: pass
+Independent review at 89abcde found an empty-body bug in `post`
+(`skill/scripts/internal/post:42`). The author fixed it in 0123456
+and reran the original case on that commit. The output included
+the tag, and the local checks passed.
 ```
 
 ```sh
@@ -260,9 +255,9 @@ sh SCRIPTS/pass REPO BASE PR PASS /tmp/pass-PR.md PUSHED
 linked to it, and prints `posted URL`. Otherwise it posts nothing and
 prints why:
 
-- `moved HEAD`: the PR's head isn't `PASS`. The new head needs its own
-  rounds.
-- `fail CHECK URL`: a required check failed. The failure is a round.
+- `moved HEAD`: verify the new head before posting its status.
+- `fail CHECK URL`: fix and verify the failing check as
+  [Review](../work-loop/SKILL.md#review) says.
 - `pending CHECK`: sleep at most 10 minutes and run it again. A check
   with no run 30 minutes after `PUSHED` doesn't hold the pass up: the
   status names it.

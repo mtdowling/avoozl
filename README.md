@@ -2,8 +2,8 @@
 
 Avoozl turns a reviewed spec into draft PRs that agent sessions build and
 land on their own, one PR per phase. The spec on the default branch is
-the plan, and a ruleset blocks each merge until CI and fresh reviews
-pass. There is no Avoozl code: four agent skills do the work, under the
+the plan, and a ruleset blocks each merge until CI and `review` pass.
+There is no Avoozl code: four agent skills do the work, under the
 shared [session rules](skill/rules.md).
 
 ```sh
@@ -14,8 +14,8 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
 2) A person merges it, and the session that merged it claims the spec's
    first phase, which opens its draft PR.
 3) The [work-loop](skill/work-loop/SKILL.md) session that holds the
-   claim builds the phase's tasks with helpers, and fresh
-   [lens-review](skill/lens-review/SKILL.md) rounds pass it locally.
+   claim builds the phase's tasks with helpers, gets one independent
+   [lens review](skill/lens-review/SKILL.md) and verifies any repairs.
 4) The session pushes that commit and marks the PR ready, GitHub Actions
    runs CI, and the session posts the `review` status once CI passes.
 5) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes, and
@@ -35,13 +35,13 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
   phase hands its ready tasks to fresh helpers, each in its own
   worktree, and merges their commits. Each task is one commit that ticks
   its own line in the spec.
-- **Local review rounds in a fresh context.** Before a push to a ready
+- **One independent review.** Before a push to a ready
   PR, the author runs the checks it can run locally, then a fresh
   reviewer applies all [applicable lenses](skill/lens-review/SKILL.md#lenses)
-  in one pass. The first review reads the whole PR diff. Follow-ups read
-  the diff since the last reviewed commit and verify open findings.
-  One pass is enough for that commit. Once CI is green, the author
-  posts the `review` status on that SHA and one comment listing each round.
+  in one pass. The author resolves findings and verifies the repairs.
+  If a revision changes the PR's scope, a reviewer reads just the new
+  diff. Once CI is green, the author posts `review` on the verified SHA
+  with the independent review and evidence for any repairs.
 
 A small fix with no spec goes straight to a
 [small PR](skill/rules.md#small-prs). The
@@ -54,7 +54,7 @@ all of this once.
 |---|---|---|
 | [work-loop](skill/work-loop/SKILL.md) | `skill/work-loop/` | Claim, build and land phase PRs, unattended. |
 | [spec-to-prs](skill/spec-to-prs/SKILL.md) | `skill/spec-to-prs/` | Lint a spec, then open its first phase PR. |
-| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review one local round, one pushed PR or one finished spec. |
+| [lens-review](skill/lens-review/SKILL.md) | `skill/lens-review/` | Review a local commit, a pushed PR or a finished spec. |
 | [repo-setup](skill/repo-setup/SKILL.md) | `skill/repo-setup/` | Plan and apply the label, workflows and ruleset a repository needs. |
 
 ## Install the skills
@@ -209,12 +209,12 @@ title and number and nothing else.
 | Status | Posted by |
 |---|---|
 | `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | the `Test Avoozl` workflow |
-| `review` | the author, from the last [local round](skill/lens-review/SKILL.md#post-a-local-pass) on that head once CI passes, or a pushed PR [lens-review](skill/lens-review/SKILL.md) |
+| `review` | the author, from the [independent review and verification](skill/lens-review/SKILL.md#post-a-local-pass) on the final head once CI passes, or a pushed PR [lens-review](skill/lens-review/SKILL.md) |
 
 Everyone with write access is trusted, so the ruleset checks which
-statuses passed, not who posted them. Statuses belong to one commit: a
-new push needs new local rounds and a new post. The branch doesn't need
-to be up to date with `main`.
+statuses passed, not who posted them. Statuses belong to one commit. On
+a new push, verify the new head and post its status. The branch doesn't
+need to be up to date with `main`.
 
 ```sh
 gh api repos/mtdowling/avoozl/rulesets --jq '.[] | [.id, .name] | @tsv'

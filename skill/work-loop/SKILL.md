@@ -3,7 +3,7 @@ name: work-loop
 description: Run unattended as one of several agent sessions that work a
   repository's specs. Each turn reads live GitHub state, claims one spec
   phase with a create-only branch, builds its tasks in one draft PR with
-  helpers, passes fresh local reviews before the push and turns on
+  helpers, gets an independent review before the push and turns on
   auto-merge. Use with /loop or a goal mode.
 ---
 
@@ -13,7 +13,7 @@ Several sessions can run this loop on one repository at once. The spec
 on `BASE` is the plan, and GitHub holds the rest of the state:
 `phase/SPEC/PHASE` branches, phase PRs, reviews and statuses. A session
 keeps nothing between turns except its own name and each PR's
-[round log](#round-log).
+[review log](#review-log).
 
 Each spec under `specs/todo/` has at most one open phase PR, and its
 phases land in list order.
@@ -30,8 +30,6 @@ Set these before the first turn:
 - `CHECKOUT`: a clone of `REPO`. Make one worktree per PR beside it,
   under `WORKTREES`.
 - `SCRIPTS`: the [internal scripts](../rules.md#internal-scripts) folder.
-- `ROUNDS`: failing review rounds after which a phase goes to a person.
-  Default 3.
 
 A seed that names one spec limits the turn's work to the lines `ready`
 prints for that spec's path.
@@ -301,22 +299,23 @@ never in a helper.
 
 ## Review
 
-Review rounds run locally, before the push. CI still runs on GitHub, and
-the ruleset still requires the `review` status on the head it merges.
-Each round:
+Get one independent review per PR by default. The author resolves and
+verifies the findings. GitHub requires CI and `review` on the commit
+it merges.
 
 1. **Local checks.** Run every required check you can on this machine:
    the pre-push checks AGENTS.md names, or else the commands of each
    required check. A check that needs another system is left to CI. Fix
    each failure and commit before the review starts.
-2. **A fresh reviewer.** Start a new reviewer for each round, in a fresh
-   context, that runs the [lens-review](../lens-review/SKILL.md) skill's
-   local round on your commit. Pass `REPO`, the PR number, `HEAD`
-   (the full `git rev-parse HEAD`), `CLONE` (your worktree), `LOG` (the
-   [round log](#round-log)) and `remaining automatic repair rounds: N`,
-   with `N` being `ROUNDS` minus the failing rounds so far, minus one,
-   never below 0. Commit nothing to the branch while it runs; build
-   your other PR. Start it in the background:
+2. **Independent review.** Use an existing independent PR review on the
+   work you are landing, including one on a prior commit when the only
+   changes since it address review or CI findings or integrate `BASE`
+   without changing scope.
+   Otherwise start the [lens-review](../lens-review/SKILL.md) skill in a
+   fresh context. Pass `REPO`, the PR number, `HEAD` (the full
+   `git rev-parse HEAD`), `CLONE` (your worktree) and `LOG` (the
+   [review log](#review-log)). Leave the branch head in place while the
+   review runs; build your other PR. Start it in the background:
    - **Claude Code:** the `Agent` tool with any agent type but `fork`,
      and `run_in_background: true`.
    - **Codex:** `spawn_agent` with `fork_turns` set to `none`.
@@ -327,55 +326,48 @@ Each round:
      `claude -p`, `codex exec` or `kiro-cli chat --no-interactive`, with
      permission to run `gh` and `git` with no prompt.
 
-   A reviewer that returns nothing in 60 minutes is dead: start a new
-   one on the same commit. After a second dead one, add `hold` and post
-   the stop comment.
-3. **A fail.** Add the printed body to the round log. Fix every case of
-   each finding: name the kind of bug, search the whole diff against
-   `BASE` for every other case of it, and fix them all. Commit, write
-   the fix commit and what you searched under the round, and go back to
-   step 1, unless the [round limit](#round-limit) stops the work.
-4. **A pass.** Add the printed body to the round log. Check that
-   `git rev-parse HEAD` is the SHA in its `review head:` marker, then
-   push that commit, `git push origin HEAD:HEAD_BRANCH`, and keep the
-   time as `PUSHED`, from `date -u +%Y-%m-%dT%H:%M:%SZ`.
-5. **Post.** On a draft, first run `land`, as
-   [Land the phase](#land-the-phase) says, so CI runs. Then run
-   lens-review's
-   [Post a local pass](../lens-review/SKILL.md#post-a-local-pass) until
-   it prints `posted`.
-6. **CI failed after the pass.** Add a `CI failed` round to the log that
-   names the check and step, fix it, and go back to step 1.
+   If the reviewer takes longer than 60 minutes, retry on the same
+   commit. If the retry also times out, leave the PR in draft and
+   record the timeout in the [stop comment](../rules.md#comment-before-you-stop).
+3. **Resolve and verify.** Save the review in the log. Exercise each
+   reported case on the reviewed commit and the repair. Fix other
+   instances of the same problem. Use a focused test, command or direct
+   inspection, and record the result. If the case already works on the
+   reviewed commit, record the evidence that resolves the finding. Run
+   the applicable local checks again after fixes. A fix for review
+   feedback or CI goes through this author verification. Use another
+   independent pass on just the new diff if a revision changes the PR's
+   intended behavior or adds a new public commitment beyond the repair.
+4. **Push.** Once the findings are resolved and local checks pass,
+   commit the fixes and record the verified SHA, `PASS`, in the log.
+   For a clean review with no edits, use its reviewed SHA. Confirm
+   `git rev-parse HEAD` equals `PASS`, push `git push origin HEAD:HEAD_BRANCH`,
+   and record `PUSHED` with `date -u +%Y-%m-%dT%H:%M:%SZ`.
+5. **Post.** On a draft, run [Land the phase](#land-the-phase) to start
+   CI. Use [Post a local pass](../lens-review/SKILL.md#post-a-local-pass)
+   to post the review and the author's evidence on `PASS` after CI
+   passes. If CI fails, record the failing step and return to step 3.
 
-The status belongs to one commit. Any push after the pass, a merge of
-`BASE` included, needs its own rounds and its own post. A pushed head
-that no local round passed, such as one a crash left, gets a local round
-on that head before you post.
+Verify each new head before posting its status. Use author verification
+for fixes and scope-preserving merges. Use step 2 when no prior review
+covers the work. If a finding remains open and you run out of useful
+ways to resolve it, leave the PR in draft and record what evidence would
+let work resume in the [stop comment](../rules.md#comment-before-you-stop).
+Treat the draft as waiting and continue other work.
 
-### Round log
+### Review log
 
-The round log is a Markdown file beside the PR's worktree, outside Git,
-such as `WORKTREES/phase-SPEC-PHASE.rounds.md`. It holds one section per
-round, oldest first, such as `## Round 2 at 4567def: CI failed`, with
-the reviewer's printed body, or the failing check and step, and the fix
-commit. The failing rounds are its `fail` and `CI failed` rounds plus
-the first line of `sh SCRIPTS/rounds REPO PR`, which counts failing
-pushed PR reviews.
-
-### Round limit
-
-When the failing rounds reach `ROUNDS`, stop: mark the PR a draft with
-`gh pr ready PR --repo REPO --undo`, push the branch as a draft
-checkpoint, add `hold` and post the stop comment with the open findings.
-Keep the claim.
-
-Shortcut: the log lives on one machine, so a takeover counts only the
-rounds `rounds` prints.
+Keep a Markdown log beside the PR's worktree, outside Git, such as
+`WORKTREES/phase-SPEC-PHASE.rounds.md`. Record the independent review's
+head, verdict and findings, any CI failure, the repair and evidence for
+each resolution, and the final verified SHA. On resume, recover the
+review and any published evidence from the PR when the local log is
+unavailable.
 
 ## Land the phase
 
-Every PR lands as one squash commit. Once the last round passes and its
-commit is pushed, as [Review](#review) step 4 says, run:
+Every PR lands as one squash commit. Once the verified commit is pushed,
+as [Review](#review) step 4 says, run:
 
 ```sh
 sh SCRIPTS/land REPO BASE PR
@@ -398,7 +390,7 @@ Check each of your PRs at most every 10 minutes, with the state query.
 - **A check failed.** Read its log. When it failed outside the change,
   such as a runner that died, rerun it once with
   `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix it, as
-  [Review](#review) step 6 says. A check that fails on the PR body is
+   [Review](#review) step 5 says. A check that fails on the PR body is
   fixed by editing the body.
 - **A check never started.** The pass's status names it. Cancel its run
   with `gh run cancel RUN_ID --repo REPO` and rerun it once at your
@@ -407,7 +399,7 @@ Check each of your PRs at most every 10 minutes, with the state query.
 - **A pushed PR review failed.** A `failure` `review` status whose
   `target_url` holds `#issuecomment-` is a
   [red checks](../lens-review/SKILL.md#red-checks-only) note, which
-  counts no round: fix the checks it names. Otherwise read the review
+  names the checks to fix. Otherwise read the review
   and its line comments, with `ID` the number after
   `#pullrequestreview-`:
 
@@ -416,7 +408,7 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
   --jq '.[] | {id, path, line, body}'
 ```
 
-  Fix every case as [Review](#review) step 3 says and run the rounds.
+  Resolve and verify every case as [Review](#review) step 3 says.
   After the push, reply on each line comment's thread, such as
   `Fixed in 0123abc: quote the path.`, which also resolves it:
   `sh SCRIPTS/post REPO review-reply PR:COMMENT_ID /tmp/reply-PR.md`.
@@ -427,8 +419,9 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
   fails: follow the spec-to-prs skill's
   [After a revision](../spec-to-prs/SKILL.md#after-a-revision).
 - **`BASE` moved.** Only when `mergeable` is `CONFLICTING`, or the phase
-  needs a change that landed, merge `origin/BASE` in, resolve and run
-  the rounds. The ruleset doesn't require an up-to-date branch.
+  needs a change that landed, merge `origin/BASE` in, resolve and verify
+  the new diff as [Review](#review) says. The ruleset doesn't require an
+  up-to-date branch.
 - **Steering.** For each comment without the `<!-- code-agent -->`
   marker and with no `steer-ack` reply, do what it asks, then reply with
   a marked comment holding `<!-- steer-ack: COMMENT_ID -->` and what you
@@ -440,7 +433,8 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
   that names it, as rules.md's [Small PRs](../rules.md#small-prs) says.
 - **A push is refused.** Fetch the branch. When its newest `Claim`
   commit names another session, the phase was taken over: stop working
-  it. Otherwise merge the remote branch into yours and run the rounds.
+  it. Otherwise merge the remote branch into yours and verify the new
+  diff as [Review](#review) says.
 
 ## Spec-end review
 
@@ -468,11 +462,11 @@ never blocks a merge and posts no status.
 A restarted session keeps its `SESSION`, so its claims are still its
 own. Never redo a ticked task or open a second PR. Make the worktree
 from the PR's head branch, or fast-forward the one that exists. Push its
-unpushed commits through the rounds, merge a helper's unmerged commits,
-and redo uncommitted work. Read the round log when it survived.
+unpushed commits through [Review](#review), merge a helper's unmerged
+commits, and redo uncommitted work. Read the review log when it survived.
 
 Before every wait longer than a few minutes, push a draft checkpoint, or
-on a ready PR a head a round passed, so a restart loses little.
+on a ready PR a verified head, so a restart loses little.
 
 ## Stale claims
 
@@ -487,5 +481,5 @@ When a required context fails on the newest commit of `BASE`, the next
 landing could build on a broken tree. Before other work: when an open PR
 titled `Fix BASE at SHA7` exists, wait for it. Otherwise claim the fix
 with `sh SCRIPTS/lease REPO BASE red/SHA7 'Claim red SHA7 for SESSION'`,
-open a PR with that title, fix it, run the rounds and turn on
+open a PR with that title, fix it, run [Review](#review) and turn on
 auto-merge with `land`. `taken` means another session has it.
