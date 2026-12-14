@@ -313,9 +313,10 @@ every other spec fix. The spec it fixes may be another spec than the
 phase's own. A phase PR whose commits change `FILES` lands no such fix.
 
 `FIX` is never a merge, and its one child on the branch, `N`, is the
-commit whose code needs it, never a merge. `git rev-list --children
-origin/BASE..HEAD | grep "^FIX"` prints `FIX` and its children. With `N`'s work written but
-not yet ticked, and before any other edit under `specs/`, the session or
+commit whose code needs it, never a merge.
+`git rev-list --children origin/BASE..HEAD | grep "^FIX"` prints `FIX`
+and its children. With `N`'s work written but not yet ticked, and
+before any other edit under `specs/`, the session or
 helper that builds `N` runs `CHECK_COMMAND` and `FIX_COMMAND` in its
 worktree. It commits only the `specs/` files the fix command wrote as
 `FIX`, with a message that names the check and quotes the lines it
@@ -327,9 +328,9 @@ prints, so a commit hook that runs the check passes on both.
 The review finds each `FIX` in `git log origin/BASE..HEAD` by its
 message. It fails every `FIX` when `git log origin/BASE..HEAD -- FILES`
 prints a commit, and a `FIX` that is a merge, has no child or more
-than one, or whose child is a merge. Otherwise it runs `FIX_COMMAND`, the one command a
-reviewer runs, on `N`'s code with `FIX^`'s specs, in a worktree it
-removes after:
+than one, or whose child is a merge. Otherwise it runs `FIX_COMMAND`,
+the one command a reviewer runs, on `N`'s code with `FIX^`'s specs, in
+a worktree it removes after:
 
 ```sh
 git worktree add --detach /tmp/spec-fix-N N
