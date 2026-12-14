@@ -219,7 +219,7 @@ title and number and nothing else.
 | Status | Posted by |
 |---|---|
 | `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | the `Test Avoozl` workflow |
-| `review` | the author, from the [independent review and verification](skill/lens-review/SKILL.md#post-a-local-pass) on the final head once CI passes, or a pushed PR [lens-review](skill/lens-review/SKILL.md) |
+| `review` | the author, from the [independent review and verification](skill/lens-review/SKILL.md#post-a-local-pass) on the final head once CI passes, a pushed PR [lens-review](skill/lens-review/SKILL.md), or the session on the owner's [chat waiver](skill/work-loop/SKILL.md#owner-waiver) |
 
 Everyone with write access is trusted, so the ruleset checks which
 statuses passed, not who posted them. Statuses belong to one commit. On
