@@ -306,9 +306,9 @@ these:
 
 - a task or phase line, its box, slug or title, or the order of tasks
   and phases,
-- a dependency or a level, in any form the spec writes them, such as a
-  level column, or an acceptance, `Door:`, `Writes spec:` or
-  `Depends on spec:` bullet,
+- a task's or phase's dependency, or a level in any form a spec writes
+  it, such as a level column, or an acceptance, `Door:`, `Writes spec:`
+  or `Depends on spec:` bullet,
 - a line under `## Requirements`, or a line of the task graph block.
 
 When one line breaks the list, the whole fix is a `spec-SPEC` small PR,
@@ -322,12 +322,13 @@ check and quotes the lines it printed.
 
 The review reads the check from `AGENTS.md` at `origin/BASE`, never at
 `HEAD`, so a PR can't name its own check. Each `FIX` is a commit in
-`git log origin/BASE..HEAD -- PATH` whose message names the check. The
-review runs the check at `FIX^`, the one check a reviewer runs, and
-passes `FIX` when `git diff --quiet FIX -- PATH` then holds there, with
-`PATH` the spec's path at `FIX`, and `FIX` changes no other file. It
-fails a commit that writes anything else, that breaks the list above, or
-whose check `AGENTS.md` doesn't name.
+`git log origin/BASE..HEAD` whose message names the check. The review
+runs the check at `FIX^`, the one check a reviewer runs, and passes
+`FIX` when every file it changes is a spec under `specs/` and, there,
+`git diff --quiet FIX -- $(git diff --name-only FIX^ FIX)` holds. The
+spec it fixes may be another spec than the phase's own. It fails a
+commit that writes anything else, that breaks the list above, or whose
+check `AGENTS.md` doesn't name.
 
 ## Small PRs
 
