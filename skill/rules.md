@@ -305,14 +305,16 @@ A fix the check prints lands in the phase PR as one commit, `FIX`, when
   `## Requirements` section, its heading included, and no line of a task
   graph block, and
 - changes no level's value, in any form a spec writes one, such as a
-  level cell in a table row.
+  level cell in a table row, and adds or removes no line that holds a
+  level.
 
 When the fix breaks the list, all of it is a `spec-SPEC` small PR, like
 every other spec fix. The spec it fixes may be another spec than the
 phase's own. A phase PR whose commits change `FILES` lands no such fix.
 
-`FIX` is never a merge, and its child on the branch, `N`, is the
-commit whose code needs it, never a merge. With `N`'s work written but
+`FIX` is never a merge, and its one child on the branch, `N`, is the
+commit whose code needs it, never a merge. `git rev-list --children
+origin/BASE..HEAD | grep "^FIX"` prints `FIX` and its children. With `N`'s work written but
 not yet ticked, and before any other edit under `specs/`, the session or
 helper that builds `N` runs `CHECK_COMMAND` and `FIX_COMMAND` in its
 worktree. It commits only the `specs/` files the fix command wrote as
@@ -324,8 +326,8 @@ prints, so a commit hook that runs the check passes on both.
 
 The review finds each `FIX` in `git log origin/BASE..HEAD` by its
 message. It fails every `FIX` when `git log origin/BASE..HEAD -- FILES`
-prints a commit, and a `FIX` that is a merge, has no child or whose
-child is a merge. Otherwise it runs `FIX_COMMAND`, the one command a
+prints a commit, and a `FIX` that is a merge, has no child or more
+than one, or whose child is a merge. Otherwise it runs `FIX_COMMAND`, the one command a
 reviewer runs, on `N`'s code with `FIX^`'s specs, in a worktree it
 removes after:
 

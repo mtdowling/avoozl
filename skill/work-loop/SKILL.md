@@ -272,7 +272,8 @@ git -C WORKTREES/phase-SPEC-PHASE worktree add ../phase-SPEC-PHASE-TASK -b phase
   each, it runs the local checks, ticks that task's leaf line and leaves
   one commit, so a review finding or a CI failure traces to one task.
   A [check-printed spec fix](../rules.md#check-printed-spec-fixes) the
-  task needs is one more commit, right before it.
+  task needs is one more commit, made before the helper ticks the task
+  and right before its commit.
   It never pushes.
 - **A failed task.** When a task fails, the helper stops there and
   reports it. Merge the commits of the tasks before it, which count as
