@@ -191,15 +191,13 @@ git -C CHECKOUT log --since="$since" --name-only --format= origin/BASE -- specs/
 On the spec's first phase, read the whole spec; on a later one, only
 the phase's tasks. Check that each task is still needed, fits what
 landed, can still meet its acceptance and doesn't clash with another
-open spec. When `AGENTS.md` names a
-[spec fix check](../rules.md#check-printed-spec-fixes), run it on the
-spec too.
+open spec. When `AGENTS.md` names a spec fix check, run it too, as
+[Check-printed spec fixes](../rules.md#check-printed-spec-fixes) says.
 
 - **Nothing wrong.** Build the phase.
-- **A fix the spec fix check prints.** Commit what its fix command
-  writes as one commit, as
-  [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
-  says, and build the phase.
+- **A fix the spec fix check prints that the phase PR may hold.**
+  Commit it as that section says, and build the phase. A fix it rules
+  out is a `spec-SPEC` small PR, as the next bullet says.
 - **Any other wording or task fix that keeps the spec's goal.** Open a
   `spec-SPEC` [small PR](../rules.md#small-prs) that changes only
   the spec, with its [task graph block](../spec-to-prs/SKILL.md#the-task-graph-block)

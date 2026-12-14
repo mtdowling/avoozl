@@ -13,8 +13,8 @@ A repository's `AGENTS.md` changes none of these:
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
 - The author runs every required check it can run locally before each
-  local round, so a reviewer reruns none, except the fix command a
-  [check-printed spec fix](#check-printed-spec-fixes) names.
+  local round, so a reviewer reruns none but the fix command of a
+  [check-printed spec fix](#check-printed-spec-fixes).
 - Every post starts with `(from bot)`, except the
   [status issue](#the-status-issue)'s body, which a workflow writes.
 
@@ -279,54 +279,56 @@ any other such work first:
 ## Check-printed spec fixes
 
 A repository may name a spec fix check in its `AGENTS.md`, in plain
-words: the command that compares a spec with the code and prints each
-spec line it would change, the command that writes those lines, and
-every file the check loads.
+words: the check command, `CHECK_COMMAND`, which compares the specs with
+the code and prints each spec line it would change; the fix command,
+`FIX_COMMAND`, which writes those lines; and the check's own files,
+`FILES`: its program and every config file it reads, never the code it
+checks. The check reads the code and never builds or runs it, since a
+reviewer runs it on a PR's code.
 
 ```markdown
-The spec fix check is `scripts/check-paths SPEC`, and
-`scripts/check-paths --fix SPEC` writes its fixes. Its files are
+The spec fix check is `scripts/check-paths specs`, and
+`scripts/check-paths --fix specs` writes its fixes. Its files are
 `scripts/check-paths` and `scripts/paths/`.
 ```
 
-Run the check at a commit `C` in a throwaway worktree, with the check
-as `origin/BASE` has it, so a PR's own commits can't change what it
+Run it at a commit `C` in a throwaway worktree, with `FILES` as
+`origin/BASE` has them, so a PR's own commits can't change what it
 prints:
 
 ```sh
-git worktree add --detach /tmp/spec-fix C
-cd /tmp/spec-fix
-git checkout origin/BASE -- FILES
-CHECK_COMMAND
+git worktree add --detach /tmp/spec-fix-C C
+cd /tmp/spec-fix-C
+git restore --source=origin/BASE --staged --worktree -- FILES
 FIX_COMMAND
+git add -A specs/
 ```
 
-The fix lands in the phase PR when no line it writes changes one of
-these:
+The fix lands in the phase PR when it writes only spec files under
+`specs/` and no line it writes is:
 
-- a task or phase line, its box, slug or title, or the order of tasks
-  and phases,
-- a task's or phase's dependency, or a level in any form a spec writes
-  it, such as a level column, or an acceptance, `Door:`, `Writes spec:`
-  or `Depends on spec:` bullet,
-- a line under `## Requirements`, or a line of the task graph block.
+- under `## Tasks` or `## Requirements`,
+- in a task graph block, or
+- a level, in any form a spec writes one, such as a level column.
 
 When one line breaks the list, the whole fix is a `spec-SPEC` small PR,
-like every other spec fix.
+like every other spec fix. The spec it fixes may be another spec than
+the phase's own.
 
-The session runs the check at its phase branch's head, after
+The session runs this at its phase branch's head after
 [Check the spec](work-loop/SKILL.md#check-the-spec) and after each task
-that can change what it prints. It copies the spec the fix command wrote
-into the phase branch as one commit, `FIX`, whose message names the
-check and quotes the lines it printed.
+that can change what the check prints, with `CHECK_COMMAND` before
+`FIX_COMMAND` for the lines to quote. It copies the files the fix
+command wrote into the phase branch as one commit, `FIX`, whose message
+names the check and quotes the lines it printed. Then it removes the
+worktree with `git worktree remove --force /tmp/spec-fix-C`.
 
 The review reads the check from `AGENTS.md` at `origin/BASE`, never at
 `HEAD`, so a PR can't name its own check. Each `FIX` is a commit in
 `git log origin/BASE..HEAD` whose message names the check. The review
-runs the check at `FIX^`, the one check a reviewer runs, and passes
-`FIX` when every file it changes is a spec under `specs/` and, there,
-`git diff --quiet FIX -- $(git diff --name-only FIX^ FIX)` holds. The
-spec it fixes may be another spec than the phase's own. It fails a
+runs `FIX_COMMAND` at `FIX^` as above, the one command a reviewer runs,
+and passes `FIX` when every file `FIX` changes is under `specs/` and
+`git diff --cached --quiet FIX -- specs/` then holds there. It fails a
 commit that writes anything else, that breaks the list above, or whose
 check `AGENTS.md` doesn't name.
 

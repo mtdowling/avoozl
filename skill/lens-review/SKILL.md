@@ -46,7 +46,7 @@ One review covers the whole PR, by the sections of
 
 - **Spec PR**, when the PR changes a `.md` file under `specs/`, or a
   companion file a spec in the PR names, as the brief's
-  [Companions](brief.md#companions) rule says. A phase PR's own spec
+  [Companions](brief.md#companions) rule says. A phase PR's spec
   change, only ticked boxes, the last phase's move to `specs/done/` and
   [check-printed spec fixes](../rules.md#check-printed-spec-fixes), is
   no spec change. On a phase PR with a `Writes spec:` task, this
