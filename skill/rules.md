@@ -259,10 +259,9 @@ The review fails a PR on each of these, as its brief's
 
 Work you find outside the phase's acceptance never goes into the phase's
 PR, except a [check-printed spec fix](#check-printed-spec-fixes). Sort
-that work first:
+any other such work first:
 
-1. **It belongs to a spec.** When it is a check-printed spec fix, commit
-   it in the phase PR. Otherwise, when it keeps the spec's goal, open a
+1. **It belongs to a spec.** When it keeps the spec's goal, open a
    `spec-SPEC` small PR, as the work loop's
    [Check the spec](work-loop/SKILL.md#check-the-spec) says. Otherwise
    post one marked comment with the edit as a `diff` block on the
@@ -281,37 +280,54 @@ that work first:
 
 A repository may name a spec fix check in its `AGENTS.md`, in plain
 words: the command that compares a spec with the code and prints each
-spec line it would change, the command that writes those lines, and the
-files the check is made of.
+spec line it would change, the command that writes those lines, and
+every file the check loads.
 
 ```markdown
-The spec fix check is `scripts/check-levels SPEC`, and
-`scripts/check-levels --fix SPEC` writes its fixes. Its files are
-`scripts/check-levels` and `scripts/levels/`.
+The spec fix check is `scripts/check-paths SPEC`, and
+`scripts/check-paths --fix SPEC` writes its fixes. Its files are
+`scripts/check-paths` and `scripts/paths/`.
 ```
 
-A fix that check prints lands in the phase PR when it changes none of
+Run the check at a commit `C` in a throwaway worktree, with the check
+as `origin/BASE` has it, so a PR's own commits can't change what it
+prints:
+
+```sh
+git worktree add --detach /tmp/spec-fix C
+cd /tmp/spec-fix
+git checkout origin/BASE -- FILES
+CHECK_COMMAND
+FIX_COMMAND
+```
+
+The fix lands in the phase PR when no line it writes changes one of
 these:
 
 - a task or phase line, its box, slug or title, or the order of tasks
   and phases,
-- a dependency or a level, or an acceptance, `Door:`, `Writes spec:` or
+- a dependency or a level, in any form the spec writes them, such as a
+  level column, or an acceptance, `Door:`, `Writes spec:` or
   `Depends on spec:` bullet,
 - a line under `## Requirements`, or a line of the task graph block.
 
-Every other spec fix is a `spec-SPEC` small PR.
+When one line breaks the list, the whole fix is a `spec-SPEC` small PR,
+like every other spec fix.
 
-The fix is its own commit, `FIX`. It holds only what the fix command
-wrote, and its message names the check and quotes the lines it printed.
+The session runs the check at its phase branch's head, after
+[Check the spec](work-loop/SKILL.md#check-the-spec) and after each task
+that can change what it prints. It copies the spec the fix command wrote
+into the phase branch as one commit, `FIX`, whose message names the
+check and quotes the lines it printed.
 
 The review reads the check from `AGENTS.md` at `origin/BASE`, never at
-`HEAD`, so a PR can't name its own check. It fails `FIX` when the PR's
-diff changes one of the check's files, as `AGENTS.md` lists them. In a
-throwaway worktree at `FIX^`, it runs the fix command, the one check a
-reviewer runs, and passes `FIX` when `git diff --quiet FIX -- PATH` then
-holds and `FIX` changes no other file. It fails a commit that writes
-anything else, that changes a line the list above rules out, or whose
-check `AGENTS.md` doesn't name.
+`HEAD`, so a PR can't name its own check. Each `FIX` is a commit in
+`git log origin/BASE..HEAD -- PATH` whose message names the check. The
+review runs the check at `FIX^`, the one check a reviewer runs, and
+passes `FIX` when `git diff --quiet FIX -- PATH` then holds there, with
+`PATH` the spec's path at `FIX`, and `FIX` changes no other file. It
+fails a commit that writes anything else, that breaks the list above, or
+whose check `AGENTS.md` doesn't name.
 
 ## Small PRs
 

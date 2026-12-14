@@ -196,8 +196,8 @@ open spec. When `AGENTS.md` names a
 spec too.
 
 - **Nothing wrong.** Build the phase.
-- **A fix the spec fix check prints.** Commit each one on the phase
-  branch, as
+- **A fix the spec fix check prints.** Commit what its fix command
+  writes as one commit, as
   [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
   says, and build the phase.
 - **Any other wording or task fix that keeps the spec's goal.** Open a
@@ -233,8 +233,8 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    commit that makes the change and ticks the task's own leaf line in
    the spec, and changes nothing else in the spec, since the review
    reads each task's acceptance at `BASE`. Tick a group once its last
-   child is ticked. A fix the spec fix check prints, before or after a
-   task, is its own commit, as
+   child is ticked. After each task that can change what the spec fix
+   check prints, run it again and commit its fix, as
    [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
    says. Sort anything else outside the acceptance as
    [rules.md](../rules.md#sort-a-follow-up-first) says.

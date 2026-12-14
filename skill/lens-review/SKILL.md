@@ -150,8 +150,8 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
    [fixed values](../rules.md#fixed-values) say. The one exception is
    the fix command of a
    [check-printed spec fix](../rules.md#check-printed-spec-fixes), run
-   as that section says. A lens runs a focused
-   command only for a finding's evidence. Then pick the
+   as that section says. A lens runs a focused command only for a
+   finding's evidence. Then pick the
    [tier](#risk-tier), and list the diff's public surface changes, as
    the brief's [One-way doors](brief.md#one-way-doors) step 1 says, for
    the one-way doors lens.
