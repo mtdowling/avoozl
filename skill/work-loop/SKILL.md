@@ -195,7 +195,8 @@ open spec.
 
 - **Nothing wrong.** Build the phase.
 - **A fix the repository's spec fix check prints.** Commit it on the
-  phase branch, as [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
+  phase branch, as
+  [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
   says, and build the phase.
 - **Any other wording or task fix that keeps the spec's goal.** Open a
   `spec-SPEC` [small PR](../rules.md#small-prs) that changes only

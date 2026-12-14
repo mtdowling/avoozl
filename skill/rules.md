@@ -13,7 +13,8 @@ A repository's `AGENTS.md` changes none of these:
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
 - The author runs every required check it can run locally before each
-  local round, so a reviewer reruns none.
+  local round, so a reviewer reruns none, except the check a
+  [check-printed spec fix](#check-printed-spec-fixes) names.
 - Every post starts with `(from bot)`, except the
   [status issue](#the-status-issue)'s body, which a workflow writes.
 
@@ -258,7 +259,7 @@ The review fails a PR on each of these, as its brief's
 
 Work you find outside the phase's acceptance never goes into the phase's
 PR, except a [check-printed spec fix](#check-printed-spec-fixes). Sort
-it first:
+that work first:
 
 1. **It belongs to a spec.** When it is a check-printed spec fix, commit
    it in the phase PR. Otherwise, when it keeps the spec's goal, open a
@@ -282,20 +283,26 @@ A repository may name a spec fix check in its `AGENTS.md`, in plain
 words: a command that compares a spec with the code, prints each spec
 line it would change, and a second command, such as the same one with
 `--fix`, that writes those lines. A fix that check prints lands in the
-phase PR when it moves no phase or task, and changes no dependency,
-level, acceptance or `Door:` bullet, so the spec's task graph block stays
-the same. Every other spec fix is a `spec-SPEC` small PR.
+phase PR when it changes only lines outside the task list's structure:
 
-- The fix is its own commit. It holds only what the fix command wrote,
-  and its message names the check and quotes the lines it printed.
-- The review reads the check from `AGENTS.md` at `origin/BASE`, never at
-  `HEAD`, so a PR can't name its own check. It runs the check at the
-  commit's parent and passes the commit when the spec's diff writes
-  exactly the printed lines. It fails a commit that writes anything
-  else, that changes what this section rules out, or whose check
-  `AGENTS.md` doesn't name.
-- The review still reads each task's acceptance from `origin/BASE`, so
-  the fix changes what later phases read, never what this PR must meet.
+- no task or phase line, its box, slug or title, and no task added,
+  removed or moved,
+- no phase order, dependency or level, and no acceptance, `Door:`,
+  `Writes spec:` or `Depends on spec:` bullet, and
+- nothing that `sh SCRIPTS/graph --write PATH` would then change.
+
+Every other spec fix is a `spec-SPEC` small PR.
+
+The fix is its own commit. It holds only what the fix command wrote, and
+its message names the check and quotes the lines it printed.
+
+The review reads the check from `AGENTS.md` at `origin/BASE`, never at
+`HEAD`, so a PR can't name its own check, and fails the commit when the
+PR's diff changes any file of the check. It runs the check at the
+commit's parent, which is the one check a reviewer runs, and passes the
+commit when its whole diff writes exactly the printed lines, in the
+spec. It fails a commit that writes anything else, that changes a line
+the list above rules out, or whose check `AGENTS.md` doesn't name.
 
 ## Small PRs
 
