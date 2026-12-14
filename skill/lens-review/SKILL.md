@@ -147,7 +147,10 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
 
    When [Red checks only](#red-checks-only) holds, do what it says. Run
    no checks: the author ran them, as rules.md's
-   [fixed values](../rules.md#fixed-values) say. A lens runs a focused
+   [fixed values](../rules.md#fixed-values) say. The one exception is
+   the fix command of a
+   [check-printed spec fix](../rules.md#check-printed-spec-fixes), run
+   as that section says. A lens runs a focused
    command only for a finding's evidence. Then pick the
    [tier](#risk-tier), and list the diff's public surface changes, as
    the brief's [One-way doors](brief.md#one-way-doors) step 1 says, for

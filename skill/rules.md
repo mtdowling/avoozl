@@ -13,7 +13,7 @@ A repository's `AGENTS.md` changes none of these:
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
 - The author runs every required check it can run locally before each
-  local round, so a reviewer reruns none, except the check a
+  local round, so a reviewer reruns none, except the fix command a
   [check-printed spec fix](#check-printed-spec-fixes) names.
 - Every post starts with `(from bot)`, except the
   [status issue](#the-status-issue)'s body, which a workflow writes.
@@ -280,29 +280,38 @@ that work first:
 ## Check-printed spec fixes
 
 A repository may name a spec fix check in its `AGENTS.md`, in plain
-words: a command that compares a spec with the code, prints each spec
-line it would change, and a second command, such as the same one with
-`--fix`, that writes those lines. A fix that check prints lands in the
-phase PR when it changes only lines outside the task list's structure:
+words: the command that compares a spec with the code and prints each
+spec line it would change, the command that writes those lines, and the
+files the check is made of.
 
-- no task or phase line, its box, slug or title, and no task added,
-  removed or moved,
-- no phase order, dependency or level, and no acceptance, `Door:`,
-  `Writes spec:` or `Depends on spec:` bullet, and
-- nothing that `sh SCRIPTS/graph --write PATH` would then change.
+```markdown
+The spec fix check is `scripts/check-levels SPEC`, and
+`scripts/check-levels --fix SPEC` writes its fixes. Its files are
+`scripts/check-levels` and `scripts/levels/`.
+```
+
+A fix that check prints lands in the phase PR when it changes none of
+these:
+
+- a task or phase line, its box, slug or title, or the order of tasks
+  and phases,
+- a dependency or a level, or an acceptance, `Door:`, `Writes spec:` or
+  `Depends on spec:` bullet,
+- a line under `## Requirements`, or a line of the task graph block.
 
 Every other spec fix is a `spec-SPEC` small PR.
 
-The fix is its own commit. It holds only what the fix command wrote, and
-its message names the check and quotes the lines it printed.
+The fix is its own commit, `FIX`. It holds only what the fix command
+wrote, and its message names the check and quotes the lines it printed.
 
 The review reads the check from `AGENTS.md` at `origin/BASE`, never at
-`HEAD`, so a PR can't name its own check, and fails the commit when the
-PR's diff changes any file of the check. It runs the check at the
-commit's parent, which is the one check a reviewer runs, and passes the
-commit when its whole diff writes exactly the printed lines, in the
-spec. It fails a commit that writes anything else, that changes a line
-the list above rules out, or whose check `AGENTS.md` doesn't name.
+`HEAD`, so a PR can't name its own check. It fails `FIX` when the PR's
+diff changes one of the check's files, as `AGENTS.md` lists them. In a
+throwaway worktree at `FIX^`, it runs the fix command, the one check a
+reviewer runs, and passes `FIX` when `git diff --quiet FIX -- PATH` then
+holds and `FIX` changes no other file. It fails a commit that writes
+anything else, that changes a line the list above rules out, or whose
+check `AGENTS.md` doesn't name.
 
 ## Small PRs
 
