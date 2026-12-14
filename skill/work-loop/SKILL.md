@@ -309,9 +309,9 @@ never in a helper.
 
 ## Review
 
-Get one independent review per PR by default. The author resolves and
-verifies the findings. GitHub requires CI and `review` on the commit
-it merges.
+Get one independent review per PR by default. The agent that wrote the
+PR resolves and verifies the findings. GitHub requires CI and `review`
+on the commit it merges.
 
 1. **Local checks.** Run every required check you can on this machine:
    the pre-push checks AGENTS.md names, or else the commands of each
@@ -422,7 +422,7 @@ Check each of your PRs at most every 10 minutes, with the state query.
 - **A check failed.** Read its log. When it failed outside the change,
   such as a runner that died, rerun it once with
   `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix it, as
-   [Review](#review) step 5 says. A check that fails on the PR body is
+  [Review](#review) step 5 says. A check that fails on the PR body is
   fixed by editing the body.
 - **A check never started.** The pass's status names it. Cancel its run
   with `gh run cancel RUN_ID --repo REPO` and rerun it once at your

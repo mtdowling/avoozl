@@ -13,8 +13,9 @@ A repository's `AGENTS.md` changes none of these:
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
 - The author runs every required check it can run locally before a
-  local review and after repairs. The reviewer reruns the fix command of a
-  [check-printed spec fix](#check-printed-spec-fixes).
+  local review and after repairs. If the PR includes a
+  [check-printed spec fix](#check-printed-spec-fixes), the reviewer
+  reruns its fix command.
 - Every post starts with `(from bot)`, except the
   [status issue](#the-status-issue)'s body, which a workflow writes.
 

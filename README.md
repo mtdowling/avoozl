@@ -14,15 +14,15 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
 2) A person merges it, and the session that merged it claims the spec's
    first phase, which opens its draft PR.
 3) The [work-loop](skill/work-loop/SKILL.md) session that holds the
-   claim builds the phase's tasks with helpers, gets one independent
+   claim builds the phase's tasks with helpers, gets an independent
    [lens review](skill/lens-review/SKILL.md) and verifies any repairs.
 4) The session pushes that commit and marks the PR ready, GitHub Actions
    runs CI, and the session posts the `review` status once CI passes.
 5) GitHub auto-merges the PR once [the ruleset](#the-ruleset) passes, and
    the session claims the next phase.
-6) After the last phase, one fresh reviewer reads every phase's squash
-   commit as one change. Its findings become small PRs or a small fix
-   spec, and it never blocks a merge.
+6) After the last phase of a multi-PR spec lands, one fresh reviewer
+   reads the combined change. Its findings become small PRs or a small
+   fix spec. [Finished-spec review](skill/lens-review/SKILL.md#review-a-finished-spec)
 
 - **The spec is the plan.** Its task list is the plan, its phases say
   what each PR lands, and a tick records each landed task. No issue,
@@ -35,10 +35,11 @@ gh pr list --repo mtdowling/avoozl --draft --json number,title,headRefName
   phase hands its ready tasks to fresh helpers, each in its own
   worktree, and merges their commits. Each task is one commit that ticks
   its own line in the spec.
-- **One independent review.** Before a push to a ready
-  PR, the author runs the checks it can run locally, then a fresh
+- **One independent review by default.** Before a push to a ready
+  PR, the agent that wrote the PR runs the local checks, then a fresh
   reviewer applies all [applicable lenses](skill/lens-review/SKILL.md#lenses)
-  in one pass. The author resolves findings and verifies the repairs.
+  in one pass. The agent that wrote the PR resolves findings and verifies
+  the repairs.
   A [second review](skill/work-loop/SKILL.md#when-to-run-a-second-review)
   is for a material change with a concrete new failure mode. It reads
   just the new diff. The work loop caps independent reviews at two per PR.
@@ -183,6 +184,10 @@ spec PR may also add the companion files its spec names by path, and
 the review checks them together. Repository-wide review rules and CI
 land through the repo-setup skill, never in a spec PR.
 
+Completed specs record the design when it landed. For current review
+rules, read the [work loop](skill/work-loop/SKILL.md#review) and the
+[review brief](skill/lens-review/brief.md).
+
 ```markdown
 ## Tasks
 
@@ -233,7 +238,8 @@ should read:
 
 - Read `docs/architecture.md`. Fail a change that calls the transport
   layer from a generated client.
-- Review a change to `bootstrap/seed.lock` as high risk.
+- For a change to `bootstrap/seed.lock`, require the command used to
+  regenerate it in the PR body.
 ```
 
 The [lens-review](skill/lens-review/SKILL.md) skill reads it and every
