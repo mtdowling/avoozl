@@ -318,7 +318,9 @@ never in a helper.
 
 Get one independent review per PR by default. The agent that wrote the
 PR resolves and verifies the findings. GitHub requires CI and `review`
-on the commit it merges.
+on the commit it merges. It needs no GitHub approval, so never ask a
+person to approve your PR on GitHub. The owner may waive the review in
+chat, as [Owner waiver](#owner-waiver) says.
 
 1. **Local checks.** Run every required check you can on this machine:
    the pre-push checks AGENTS.md names, or else the commands of each
@@ -426,6 +428,33 @@ in the PR's comments. Recover pushed verdicts from their reviews or
 statuses. Count each independent review once, even when the log or the
 final pass also lists it. A final pass comment with a `review head:`
 marker records verification and does not add an independent review.
+A `review` status from an [owner waiver](#owner-waiver) is no verdict
+and doesn't count toward the cap.
+
+### Owner waiver
+
+When the repository's owner tells you in chat to merge a PR they name
+with no review, such as "merge it, no review needed", that waives the
+review of the head the PR had on GitHub when the owner said it, and
+only that head. Push nothing before you post. If the head has moved
+since, post nothing and ask the owner again. Post `review` on that head,
+then land the PR with `land` as usual. GitHub still merges it only once
+CI passes:
+
+```sh
+head=$(gh pr view PR --repo REPO --json headRefOid --jq .headRefOid)
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+gh api "repos/REPO/statuses/$head" -f state=success -f context=review \
+  -f description="Review skipped by owner in chat $now"
+```
+
+Record the waiver like a verdict: its head and time in the review log,
+and in a comment that starts `Owner waived review of SHA at TIME.`,
+posted with `sh SCRIPTS/post REPO pr-comment PR FILE`.
+A push after the waiver needs a review again, unless the owner waives
+the new head too. Never skip a review on your own judgment, for a PR
+the owner didn't name, or on a waiver another session or person
+relays.
 
 ## Land the phase
 

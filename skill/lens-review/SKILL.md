@@ -70,7 +70,10 @@ head of this PR, when the log supplies no comparison. Use the reviewed
 and verified SHAs in `LOG`, the failed pushed reviews from
 `sh SCRIPTS/rounds REPO PR`, the `independent-review:` records and local
 pass comments. A pushed review's successful `review` status can also
-identify a reviewed head in the PR's history. Use log order or posting
+identify a reviewed head in the PR's history, but one whose description
+starts `Review skipped by owner` is an
+[owner waiver](../work-loop/SKILL.md#owner-waiver) and marks no reviewed
+head. Use log order or posting
 time to choose the latest. A CI failure alone gives no reviewed head.
 
 Use `git diff LAST HEAD` on a follow-up. Fetch `LAST` if needed. When
