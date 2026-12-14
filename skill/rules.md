@@ -257,9 +257,11 @@ The review fails a PR on each of these, as its brief's
 ## Sort a follow-up first
 
 Work you find outside the phase's acceptance never goes into the phase's
-PR. Sort it first:
+PR, except a [check-printed spec fix](#check-printed-spec-fixes). Sort
+it first:
 
-1. **It belongs to a spec.** When it keeps the spec's goal, open a
+1. **It belongs to a spec.** When it is a check-printed spec fix, commit
+   it in the phase PR. Otherwise, when it keeps the spec's goal, open a
    `spec-SPEC` small PR, as the work loop's
    [Check the spec](work-loop/SKILL.md#check-the-spec) says. Otherwise
    post one marked comment with the edit as a `diff` block on the
@@ -273,6 +275,27 @@ PR. Sort it first:
 4. **A skill or script doesn't work as the skill says.** Don't work
    around it quietly: tell your caller, naming the Avoozl skill file and
    line, what it says and what happened.
+
+## Check-printed spec fixes
+
+A repository may name a spec fix check in its `AGENTS.md`, in plain
+words: a command that compares a spec with the code, prints each spec
+line it would change, and a second command, such as the same one with
+`--fix`, that writes those lines. A fix that check prints lands in the
+phase PR when it moves no phase or task, and changes no dependency,
+level, acceptance or `Door:` bullet, so the spec's task graph block stays
+the same. Every other spec fix is a `spec-SPEC` small PR.
+
+- The fix is its own commit. It holds only what the fix command wrote,
+  and its message names the check and quotes the lines it printed.
+- The review reads the check from `AGENTS.md` at `origin/BASE`, never at
+  `HEAD`, so a PR can't name its own check. It runs the check at the
+  commit's parent and passes the commit when the spec's diff writes
+  exactly the printed lines. It fails a commit that writes anything
+  else, that changes what this section rules out, or whose check
+  `AGENTS.md` doesn't name.
+- The review still reads each task's acceptance from `origin/BASE`, so
+  the fix changes what later phases read, never what this PR must meet.
 
 ## Small PRs
 

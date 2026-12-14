@@ -194,7 +194,10 @@ landed, can still meet its acceptance and doesn't clash with another
 open spec.
 
 - **Nothing wrong.** Build the phase.
-- **A wording or task fix that keeps the spec's goal.** Open a
+- **A fix the repository's spec fix check prints.** Commit it on the
+  phase branch, as [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
+  says, and build the phase.
+- **Any other wording or task fix that keeps the spec's goal.** Open a
   `spec-SPEC` [small PR](../rules.md#small-prs) that changes only
   the spec, with its [task graph block](../spec-to-prs/SKILL.md#the-task-graph-block)
   and [PR body](../spec-to-prs/SKILL.md#the-spec-pr-body) written again, as one of your two PRs, and build no task it changes until
@@ -227,7 +230,10 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    commit that makes the change and ticks the task's own leaf line in
    the spec, and changes nothing else in the spec, since the review
    reads each task's acceptance at `BASE`. Tick a group once its last
-   child is ticked. Sort anything outside the acceptance as
+   child is ticked. A fix the spec fix check prints, before or after a
+   task, is its own commit, as
+   [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
+   says. Sort anything else outside the acceptance as
    [rules.md](../rules.md#sort-a-follow-up-first) says.
 5. Run the local checks, as [Review](#review) step 1 says, and push a
    draft checkpoint, `git push origin HEAD:HEAD_BRANCH`, as often as the
