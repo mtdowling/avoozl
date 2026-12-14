@@ -165,7 +165,7 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
 
    | PR kind | Acceptance | One-way doors |
    |---|---|---|
-   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and `git diff origin/BASE HEAD -- specs/` only ticks boxes, makes the move to `specs/done/` in the last phase and holds the lines of each [check-printed spec fix](../rules.md#check-printed-spec-fixes), which the review checks as that section says. In `git log -p --cc --full-history origin/BASE..HEAD -- specs/`, each commit's change is one of those, and a merge fails on a line its result adds or drops against every parent (all its marker columns `+`, or all `-`) | each task's `Door:` bullet |
+   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase and the lines of a [check-printed spec fix](../rules.md#check-printed-spec-fixes), which the review checks as that section says | each task's `Door:` bullet |
    | Spec PR | the brief's Spec PR rules, its companions included | the PR adds no file outside the spec and its companions |
    | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist, and the small PR bar | none allowed |
    | Any other PR, such as one a person asked for | its body | its `## One-way doors` section, as [In a PR body](../rules.md#in-a-pr-body) says |
