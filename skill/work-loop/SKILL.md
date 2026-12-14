@@ -232,8 +232,9 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    commit that makes the change and ticks the task's own leaf line in
    the spec, and changes nothing else in the spec, since the review
    reads each task's acceptance at `BASE`. Tick a group once its last
-   child is ticked. Before you commit a task that can change what the
-   spec fix check prints, run it again and commit its fix first, as
+   child is ticked. Before you tick and commit a task that can change
+   what the spec fix check prints, run it again and commit its fix
+   first, as
    [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
    says. Sort anything else outside the acceptance as
    [rules.md](../rules.md#sort-a-follow-up-first) says.
@@ -270,6 +271,8 @@ git -C WORKTREES/phase-SPEC-PHASE worktree add ../phase-SPEC-PHASE-TASK -b phase
 - **One commit per task.** The helper builds its tasks in order. For
   each, it runs the local checks, ticks that task's leaf line and leaves
   one commit, so a review finding or a CI failure traces to one task.
+  A [check-printed spec fix](../rules.md#check-printed-spec-fixes) the
+  task needs is one more commit, right before it.
   It never pushes.
 - **A failed task.** When a task fails, the helper stops there and
   reports it. Merge the commits of the tasks before it, which count as

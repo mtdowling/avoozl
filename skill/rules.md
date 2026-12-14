@@ -301,8 +301,9 @@ A fix the check prints lands in the phase PR as one commit, `FIX`, when
 `git diff FIX^ FIX`:
 
 - changes only files under `specs/`, and adds, deletes or renames none,
-- adds, changes or removes no line under `## Tasks` or `## Requirements`
-  and no line of a task graph block, and
+- adds, changes or removes no line of the `## Tasks` or
+  `## Requirements` section, its heading included, and no line of a task
+  graph block, and
 - changes no level's value, in any form a spec writes one, such as a
   level cell in a table row.
 
@@ -310,18 +311,21 @@ When the fix breaks the list, all of it is a `spec-SPEC` small PR, like
 every other spec fix. The spec it fixes may be another spec than the
 phase's own. A phase PR whose commits change `FILES` lands no such fix.
 
-`FIX` comes right before the commit `N` whose code needs it. Before it
-commits `N`'s work, the session runs `CHECK_COMMAND` and `FIX_COMMAND`
-in its worktree, commits only the `specs/` files the fix command wrote
-as `FIX`, with a message that names the check and quotes the lines it
-printed, and then commits `N`. It does this after
-[Check the spec](work-loop/SKILL.md#check-the-spec) and before each
-task commit that can change what the check prints, so a commit hook that
-runs the check passes on both.
+`FIX` is never a merge, and its child on the branch, `N`, is the
+commit whose code needs it, never a merge. With `N`'s work written but
+not yet ticked, and before any other edit under `specs/`, the session or
+helper that builds `N` runs `CHECK_COMMAND` and `FIX_COMMAND` in its
+worktree. It commits only the `specs/` files the fix command wrote as
+`FIX`, with a message that names the check and quotes the lines it
+printed, then ticks the task and commits `N`. It does this after
+[Check the spec](work-loop/SKILL.md#check-the-spec), with the first
+task's work, and before each task commit that can change what the check
+prints, so a commit hook that runs the check passes on both.
 
 The review finds each `FIX` in `git log origin/BASE..HEAD` by its
 message. It fails every `FIX` when `git log origin/BASE..HEAD -- FILES`
-prints a commit. Otherwise it runs `FIX_COMMAND`, the one command a
+prints a commit, and a `FIX` that is a merge, has no child or whose
+child is a merge. Otherwise it runs `FIX_COMMAND`, the one command a
 reviewer runs, on `N`'s code with `FIX^`'s specs, in a worktree it
 removes after:
 
@@ -331,12 +335,12 @@ cd /tmp/spec-fix-N
 git restore --source=FIX^ --staged --worktree -- specs/
 FIX_COMMAND
 git add -A specs/
-git diff --cached --quiet FIX -- specs/
+git diff --cached --quiet FIX -- specs/; echo "match: $?"
 cd - && git worktree remove --force /tmp/spec-fix-N
 ```
 
-It passes `FIX` when `FIX` meets the list above and the `git diff`
-exits 0, and fails it otherwise.
+It passes `FIX` when `FIX` meets the list above and the script prints
+`match: 0`, whatever `FIX_COMMAND` exits with, and fails it otherwise.
 
 ## Small PRs
 
