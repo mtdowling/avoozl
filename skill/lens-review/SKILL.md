@@ -68,8 +68,8 @@ as `LAST`. It defines the comparison for that candidate.
 Find `LAST`, the most recent independently reviewed or author-verified
 head of this PR, when the log supplies no comparison. Use the reviewed
 and verified SHAs in `LOG`, the failed pushed reviews from
-`sh SCRIPTS/rounds REPO PR`, and the author's posted review records and
-local pass comments. A pushed review's successful `review` status can also
+`sh SCRIPTS/rounds REPO PR`, the `independent-review:` records and local
+pass comments. A pushed review's successful `review` status can also
 identify a reviewed head in the PR's history. Use log order or posting
 time to choose the latest. A CI failure alone gives no reviewed head.
 

@@ -407,11 +407,16 @@ review, any CI failure, repair evidence and the final verified SHA.
 Save each completed review on the PR as soon as it returns. The author
 uses `sh SCRIPTS/post REPO pr-comment PR FILE` for a local verdict, with
 the full reviewed SHA, verdict, findings and reason for a second review,
-if any. Use the existing review or status for a pushed PR review. The
+if any. Put the [independent review marker](../rules.md#markers) in the
+comment. Use the existing review or status for a pushed PR review. The
 comment records the independent verdict and leaves the final commit's
-`review` status for step 5. Omit `review head:` markers from these local
-review comments. On resume, recover completed reviews from the PR and
-count each review once, even when the log or the final pass also lists it.
+`review` status for step 5.
+
+On resume, find local verdicts by their `independent-review:` markers
+in the PR's comments. Recover pushed verdicts from their reviews or
+statuses. Count each independent review once, even when the log or the
+final pass also lists it. A final pass comment with a `review head:`
+marker records verification and does not add an independent review.
 
 ## Land the phase
 

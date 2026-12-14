@@ -87,6 +87,7 @@ a person steering the work.
 | `<!-- code-agent -->` | every comment, review and body a session writes | written by a session |
 | `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds |
 | `<!-- task-graph -->`, `<!-- /task-graph -->` | spec under `specs/todo/`, spec PR body | around the task graph diagrams, which nothing reads back |
+| `<!-- independent-review:SHA verdict:V -->` | author's PR comment | completed local independent review, with its full reviewed SHA and `pass` or `fail`; counted on resume |
 | `<!-- review head:SHA verdict:V -->` | review, or local pass comment | result on head `SHA`, `fail` or `pass`, from an independent review or review plus author verification; only a pushed PR review posts a `fail` |
 | `<!-- steer-ack: ID -->` | PR comment | steering comment `ID` handled |
 | `<!-- stopped: SESSION head:SHA -->` | PR comment | the one comment a session posts when it stops |
