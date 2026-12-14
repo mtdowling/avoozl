@@ -231,8 +231,8 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    commit that makes the change and ticks the task's own leaf line in
    the spec, and changes nothing else in the spec, since the review
    reads each task's acceptance at `BASE`. Tick a group once its last
-   child is ticked. After each task that can change what the spec fix
-   check prints, run it again and commit its fix, as
+   child is ticked. Before you commit a task that can change what the
+   spec fix check prints, run it again and commit its fix first, as
    [Check-printed spec fixes](../rules.md#check-printed-spec-fixes)
    says. Sort anything else outside the acceptance as
    [rules.md](../rules.md#sort-a-follow-up-first) says.
