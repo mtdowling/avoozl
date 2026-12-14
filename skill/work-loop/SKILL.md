@@ -339,17 +339,27 @@ on the commit it merges.
    If the reviewer takes longer than 60 minutes, retry on the same
    commit. If the retry also times out, leave the PR in draft and
    record the timeout in the [stop comment](../rules.md#comment-before-you-stop).
-3. **Resolve and verify.** Save the review in the log. Exercise each
-   reported case on the reviewed commit and the repair. Fix other
-   instances of the same problem. Use a focused test, command or direct
+   On a verdict, [save the review](#review-log) before starting repairs
+   or waiting for CI.
+3. **Resolve and verify.** Exercise each reported case on the reviewed
+   commit and the repair. Fix other instances of the same problem. Use
+   a focused test, command or direct
    inspection, and record the result. If the case already works on the
    reviewed commit, record the evidence that resolves the finding. Run
    the applicable local checks again after fixes. Use this author
    verification for ordinary repairs, CI fixes and integrations of
    `BASE` that preserve the reviewed behavior and design.
-4. **Push.** Once the findings are resolved and local checks pass,
-   commit the fixes and record the verified SHA, `PASS`, in the log.
-   For a clean review with no edits, use its reviewed SHA. Confirm
+4. **Push.** Commit the fixes once the findings are resolved and local
+   checks pass. Before recording or pushing the verified commit, apply
+   [When to run a second review](#when-to-run-a-second-review) to any
+   changes made since the last reviewed or verified commit. If the
+   revision needs another review and the PR has only one verdict, return
+   to step 2 with the recorded diff and then resolve and verify its
+   findings in step 3. If the PR already has two verdicts, remove the
+   unreviewed redesign from the candidate as that section says. Once
+   the candidate is covered by review and verification, record its SHA,
+   `PASS`, in the log. For a clean review with no edits, use its reviewed
+   SHA. Confirm
    `git rev-parse HEAD` equals `PASS`, push `git push origin HEAD:HEAD_BRANCH`,
    and record `PUSHED` with `date -u +%Y-%m-%dT%H:%M:%SZ`.
 5. **Post.** On a draft, run [Land the phase](#land-the-phase) to start
@@ -369,8 +379,9 @@ Run a second independent review only when a revision introduces a
 material change to the design, behavior or public contract that was
 outside the first review, and the author can name a concrete failure
 mode the first reviewer could not assess. Record that failure mode in
-the review log and ask the reviewer to check the diff since the last
-reviewed or verified commit.
+the review log alongside the SHA from before the revision and the SHA
+of the candidate. Give the reviewer that diff. Record the candidate as
+verified only after the second review and any resulting repairs.
 
 For example, adding an idempotency guard after a duplicate-write finding
 calls for author verification. Replacing the write path with a queue
@@ -390,11 +401,17 @@ criterion on its own, and record which criterion needs the redesign.
 
 Keep a Markdown log beside the PR's worktree, outside Git, such as
 `WORKTREES/phase-SPEC-PHASE.rounds.md`. Record each independent review's
-head, verdict and findings, the specific reason for any second review,
-any CI failure, the repair and evidence for each resolution, and the
-final verified SHA. Include completed reviews in the PR checkpoint when
-parking or handing off work so a later session can recover them. On
-resume, count reviews already recorded locally or on the PR once each.
+head, verdict and findings, the comparison and reason for any second
+review, any CI failure, repair evidence and the final verified SHA.
+
+Save each completed review on the PR as soon as it returns. The author
+uses `sh SCRIPTS/post REPO pr-comment PR FILE` for a local verdict, with
+the full reviewed SHA, verdict, findings and reason for a second review,
+if any. Use the existing review or status for a pushed PR review. The
+comment records the independent verdict and leaves the final commit's
+`review` status for step 5. Omit `review head:` markers from these local
+review comments. On resume, recover completed reviews from the PR and
+count each review once, even when the log or the final pass also lists it.
 
 ## Land the phase
 
