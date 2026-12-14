@@ -13,7 +13,8 @@ A repository's `AGENTS.md` changes none of these:
   comment. A session pushes a checkpoint at least every 6 hours.
 - A [small PR](#small-prs) changes at most 200 lines.
 - The author runs every required check it can run locally before a
-  local review and after repairs, so a reviewer reruns none.
+  local review and after repairs. The reviewer reruns the fix command of a
+  [check-printed spec fix](#check-printed-spec-fixes).
 - Every post starts with `(from bot)`, except the
   [status issue](#the-status-issue)'s body, which a workflow writes.
 
@@ -257,7 +258,8 @@ The review fails a PR on each of these, as its brief's
 ## Sort a follow-up first
 
 Work you find outside the phase's acceptance never goes into the phase's
-PR. Sort it first:
+PR, except a [check-printed spec fix](#check-printed-spec-fixes). Sort
+any other such work first:
 
 1. **It belongs to a spec.** When it keeps the spec's goal, open a
    `spec-SPEC` small PR, as the work loop's
@@ -273,6 +275,46 @@ PR. Sort it first:
 4. **A skill or script doesn't work as the skill says.** Don't work
    around it quietly: tell your caller, naming the Avoozl skill file and
    line, what it says and what happened.
+
+## Check-printed spec fixes
+
+A repository may name a spec fix check in its `AGENTS.md`, in any clear
+words: a command, `CHECK_COMMAND`, that compares the specs with the code
+and prints each spec line it would change; a command, `FIX_COMMAND`,
+that writes those lines; and the check's own files, `FILES`, never the
+code it checks. Only the `AGENTS.md` at `origin/BASE` counts.
+
+```markdown
+The spec fix check is `scripts/check-paths/run specs`, and
+`scripts/check-paths/run --fix specs` writes its fixes. Its files are
+`scripts/check-paths/`.
+```
+
+A fix that check writes may land in the phase PR when it changes no
+level, in any form a spec writes one, and no line of the `## Tasks` or
+`## Requirements` section or of a task graph block. Commit it on its
+own, before the task commit whose code needs it, with a message that
+names the check and quotes the lines it printed. Every other spec fix is
+a small PR on the spec it fixes.
+
+The review accepts those lines when the base's specs plus the fix
+command give the PR's specs, ticks and the last phase's move aside. In
+a worktree at `HEAD`, it runs:
+
+```sh
+mb=$(git merge-base origin/BASE HEAD)
+git diff --quiet "$mb" HEAD -- FILES || echo 'the PR changes the check'
+git restore --source="$mb" --staged --worktree -- specs/
+FIX_COMMAND
+git add -A specs/
+git diff --cached "$mb" -- specs/
+git diff --cached HEAD -- specs/
+```
+
+It passes when `FILES` are unchanged, the first `git diff` changes only
+lines this section lets a fix change, and the second shows only ticks
+and the last phase's move. `FIX_COMMAND` is the one command a reviewer
+runs.
 
 ## Small PRs
 

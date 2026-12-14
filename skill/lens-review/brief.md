@@ -86,8 +86,10 @@ counterexamples. Pass if no finding meets the evidence standard below.
 - Check that tests reach the changed branch and would fail if the
   expected behavior broke. For changed behavior and earlier findings,
   check nearby cases that could fail for the same reason.
-- Check that the PR changes only what its task needs, and that files the
-  task deletes have no remaining importer, doc link or workflow step.
+- Check that the PR changes only what its task needs, plus any
+  [check-printed spec fix](../rules.md#check-printed-spec-fixes), and
+  that files the task deletes have no remaining importer, doc link or
+  workflow step.
 - For a small PR, whose head branch starts with `fix/`, check each part
   of the bar in [rules.md](../rules.md#small-prs). Each part it fails is
   a real finding.
