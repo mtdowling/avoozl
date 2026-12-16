@@ -10,6 +10,8 @@
 #   clean    green, and GitHub refuses auto-merge on a clean PR
 #   queue    green, and main has a merge queue
 #   rebase   main's rules allow only rebase merges
+#   rerun    test (b) was cancelled, then passed on a rerun
+#   stopped  test (b) passed, then a newer run was cancelled
 args=" $* "
 prog=.
 while [ $# -gt 0 ]; do [ "$1" = --jq ] && prog=$2; shift; done
@@ -30,6 +32,8 @@ case "$args" in
       red) b=',{"name":"test (b)","status":"completed","conclusion":"failure","html_url":"https://run/b"}' ;;
       slow) b=',{"name":"test (b)","status":"in_progress","conclusion":null,"html_url":"https://run/b"}' ;;
       quiet) b= ;;
+      rerun) b=',{"name":"test (b)","status":"completed","conclusion":"success","html_url":"https://run/b2","id":2},{"name":"test (b)","status":"completed","conclusion":"cancelled","html_url":"https://run/b","id":1}' ;;
+      stopped) b=',{"name":"test (b)","status":"completed","conclusion":"success","html_url":"https://run/b","id":1},{"name":"test (b)","status":"completed","conclusion":"cancelled","html_url":"https://run/b2","id":2}' ;;
     esac
     out "{\"check_runs\":[{\"name\":\"test (a)\",\"status\":\"completed\",
       \"conclusion\":\"skipped\",\"html_url\":\"https://run/a\"}$b]}" ;;
