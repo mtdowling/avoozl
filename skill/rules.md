@@ -11,7 +11,8 @@ A repository's `AGENTS.md` changes none of these:
 
 - A claim is stale after 12 hours without a push, a body edit or a
   comment. A session pushes a checkpoint at least every 6 hours.
-- A [small PR](#small-prs) changes at most 200 lines.
+- A [small PR](#small-prs) aims to change at most 200 lines. The bar
+  routes work and no review enforces it.
 - The split bar: a [split](#split-a-big-phase) is proposed only for a
   phase whose expected diff passes 5,000 hand-written non-test changed
   lines.
@@ -343,8 +344,10 @@ open PR whose head is `fix/*/SLUG`:
 
 Its body is one plan checklist: the fix, then one box per acceptance
 line. It lands like a phase PR, through independent review, CI
-and the `review` status. A fix that grows past the bar is closed, and
-its work goes into a small spec.
+and the `review` status. The size and one-area bar only decide whether a
+change may skip a spec: a review never fails a small PR on them, and a
+correct fix that came out bigger lands as it is. When a fix turns out to
+need design or several tasks, move its work into a small spec.
 
 ## Split a big phase
 
