@@ -2,7 +2,8 @@
 # Internal to the Avoozl skills. Not a public interface.
 # checks REPO BASE SHA [SINCE]: print the state on commit SHA of each
 # check BASE's rules require, review left out, one line each: "pass
-# NAME", "fail NAME URL", "pending NAME" or "unstarted NAME". A check with
+# NAME", "skipped NAME URL", "fail NAME URL", "pending NAME" or
+# "unstarted NAME". A skipped check passes for GitHub. A check with
 # no row, or one that only waits for a runner, is unstarted once SINCE, a
 # UTC time such as 2026-01-02T03:04:05Z, is over 30 minutes ago, and
 # pending before that or with no SINCE. Reads only.
@@ -36,14 +37,15 @@ gh api "repos/$repo/commits/$sha/status?per_page=100" \
   > "$tmp.statuses"
 # Two check runs with one name keep the newest, the one with the higher
 # ID, so a run that a rerun or a new push cancelled doesn't count. A
-# skipped or neutral run passes, as it does for GitHub.
+# neutral run passes, as it does for GitHub.
 awk -F '\t' -v late="$late" -v runs="$tmp.runs" -v statuses="$tmp.statuses" '
   FILENAME == runs {
     if ($1 in id && id[$1] + 0 > $5 + 0) next
     id[$1] = $5
     if ($2 == "in_progress") s = "pending"
     else if ($2 != "completed") s = "waits"
-    else if ($3 == "success" || $3 == "neutral" || $3 == "skipped") s = "pass"
+    else if ($3 == "success" || $3 == "neutral") s = "pass"
+    else if ($3 == "skipped") s = "skipped"
     else s = "fail"
     st[$1] = s; url[$1] = $4; next
   }
@@ -55,5 +57,5 @@ awk -F '\t' -v late="$late" -v runs="$tmp.runs" -v statuses="$tmp.statuses" '
   {
     s = $1 in st ? st[$1] : "waits"
     if (s == "waits") s = late == "true" ? "unstarted" : "pending"
-    print s " " $1 (s == "fail" && url[$1] != "" ? " " url[$1] : "")
+    print s " " $1 ((s == "fail" || s == "skipped") && url[$1] != "" ? " " url[$1] : "")
   }' "$tmp.runs" "$tmp.statuses" "$tmp"

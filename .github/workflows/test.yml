@@ -1,7 +1,8 @@
 name: Test Avoozl
 # Phase and fix branches run CI through their PRs only, so each
 # push runs it once. Every push to main itself runs the full matrix.
-# A draft PR runs nothing; marking it ready runs the matrix.
+# A draft PR runs only the job that reads its draft state; marking it
+# ready runs the matrix.
 on:
   push:
     branches: [main]
@@ -17,20 +18,35 @@ concurrency:
 jobs:
   pr-tree:
     name: Check for matching push CI
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
+      draft: ${{ steps.draft.outputs.draft }}
       covered: ${{ steps.compare.outputs.covered }}
     steps:
-      - uses: actions/checkout@v4
+      - id: draft
+        name: Read whether the PR is a draft now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # The event's draft flag can be stale: a push and the ready step
+          # in one second can start a run that reads the PR as a draft, and
+          # a rerun reuses it. A failed read counts as ready.
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft) || draft=false
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+      - if: steps.draft.outputs.draft != 'true'
+        uses: actions/checkout@v4
         with:
           fetch-depth: 2
           persist-credentials: false
       - id: compare
+        if: steps.draft.outputs.draft != 'true'
         name: Check whether push CI covers the merge tree
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,7 +66,7 @@ jobs:
           fi
   test:
     needs: pr-tree
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.pr-tree.outputs.covered != 'true' }}
+    if: ${{ !cancelled() && needs.pr-tree.outputs.draft != 'true' && needs.pr-tree.outputs.covered != 'true' }}
     # A covered PR or a draft skips the matrix before its three required
     # jobs expand, so no `test (...)` context passes on a draft.
     name: test (${{ matrix.os }})
@@ -288,6 +304,8 @@ jobs:
           pass test (b)" ]
           [ "$(on stopped "$s/checks" x/y main "$sha")" = "pass test (a)
           fail test (b) https://run/b2" ]
+          [ "$(on skipped "$s/checks" x/y main "$sha")" = "skipped test (a) https://run/a
+          pass test (b)" ]
           out=$(CASE=quiet JQ_PATH=$PATH PATH="$a/test/crlf:$a/test/checks:$PATH" \
             sh "$s/checks" x/y main "$sha" "$old")
           [ "$out" = "pass test (a)
@@ -296,7 +314,9 @@ jobs:
           for c in 'green|posted https://pr/7#issuecomment-1|Passed ' \
             'quiet|posted https://pr/7#issuecomment-1|Passed; never started: test (b) ' \
             'red|fail test (b) https://run/b|' 'slow|pending test (b)|' \
-            'moved|moved 89abcdef0123456789abcdef0123456789abcdef|'; do
+            'moved|moved 89abcdef0123456789abcdef0123456789abcdef|' \
+            'skipped|skipped test (a) https://run/a|' \
+            'drafted|posted https://pr/7#issuecomment-1|Passed '; do
             k=${c%%|*} want=${c#*|}
             out=$(on "$k" "$s/pass" x/y main 7 "$sha" "$body" "$old")
             [ "$out" = "${want%|*}" ] || { echo "pass $k: $out"; exit 1; }

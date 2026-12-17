@@ -5,7 +5,10 @@
 # then a success review status on SHA linked to it. SINCE is the time of
 # the push, as checks takes it. Prints "posted URL". It posts nothing and
 # prints "fail NAME URL" or "pending NAME" per required check that failed
-# or hasn't finished, or "moved HEAD" when the PR's head isn't SHA.
+# or hasn't finished, "moved HEAD" when the PR's head isn't SHA, or
+# "skipped NAME URL" per required check that skipped while the PR isn't
+# a draft. GitHub counts a skipped check as passing, so a run that read
+# the PR as a draft would otherwise let it merge untested.
 set -eu
 usage() { echo 'usage: pass REPO BASE PR SHA FILE [SINCE]'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac
@@ -23,8 +26,14 @@ shift 5
 list=$(sh "$dir/checks" "$repo" "$base" "$sha" "$@")
 open=$(printf '%s\n' "$list" | grep -E '^(fail|pending) ' || :)
 if [ -n "$open" ]; then printf '%s\n' "$open"; exit 0; fi
-head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid)
+pr_state=$(gh pr view "$pr" --repo "$repo" --json headRefOid,isDraft \
+  --jq '"\(.headRefOid) \(.isDraft)"')
+head=${pr_state% *} draft=${pr_state#* }
 [ "$head" = "$sha" ] || { echo "moved $head"; exit 0; }
+skipped=$(printf '%s\n' "$list" | grep '^skipped ' || :)
+if [ -n "$skipped" ] && [ "$draft" != true ]; then
+  printf '%s\n' "$skipped"; exit 0
+fi
 late=$(printf '%s\n' "$list" | sed -n 's/^unstarted //p')
 desc=Passed
 if [ -n "$late" ]; then
