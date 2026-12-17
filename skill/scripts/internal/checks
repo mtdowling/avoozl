@@ -29,15 +29,18 @@ gh api "repos/$repo/rules/branches/$base" --jq '.[]
   | .parameters.required_status_checks[].context | select(. != "review")' \
   > "$tmp"
 gh api --paginate "repos/$repo/commits/$sha/check-runs?per_page=100" \
-  --jq '.check_runs[] | [.name, .status, .conclusion // "", .html_url // ""]
+  --jq '.check_runs[] | [.name, .status, .conclusion // "", .html_url // "", .id]
     | @tsv' > "$tmp.runs"
 gh api "repos/$repo/commits/$sha/status?per_page=100" \
   --jq '.statuses[] | [.context, .state, .target_url // ""] | @tsv' \
   > "$tmp.statuses"
-# shortcut: two check runs with one name keep the last one listed. A
+# Two check runs with one name keep the newest, the one with the higher
+# ID, so a run that a rerun or a new push cancelled doesn't count. A
 # skipped or neutral run passes, as it does for GitHub.
 awk -F '\t' -v late="$late" -v runs="$tmp.runs" -v statuses="$tmp.statuses" '
   FILENAME == runs {
+    if ($1 in id && id[$1] + 0 > $5 + 0) next
+    id[$1] = $5
     if ($2 == "in_progress") s = "pending"
     else if ($2 != "completed") s = "waits"
     else if ($3 == "success" || $3 == "neutral" || $3 == "skipped") s = "pass"

@@ -26,10 +26,13 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The status query reads each PR's check runs and commit statuses.
     permissions:
+      checks: read
       contents: read
       issues: write
       pull-requests: read
+      statuses: read
     steps:
       - uses: actions/checkout@v4
         with:

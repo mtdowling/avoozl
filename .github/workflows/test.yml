@@ -283,6 +283,11 @@ jobs:
           fail test (b) https://run/b" ]
           [ "$(on quiet "$s/checks" x/y main "$sha")" = "pass test (a)
           pending test (b)" ]
+          # The newest of two runs with one name counts, in either order.
+          [ "$(on rerun "$s/checks" x/y main "$sha")" = "pass test (a)
+          pass test (b)" ]
+          [ "$(on stopped "$s/checks" x/y main "$sha")" = "pass test (a)
+          fail test (b) https://run/b2" ]
           out=$(CASE=quiet JQ_PATH=$PATH PATH="$a/test/crlf:$a/test/checks:$PATH" \
             sh "$s/checks" x/y main "$sha" "$old")
           [ "$out" = "pass test (a)
