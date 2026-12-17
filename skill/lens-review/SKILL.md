@@ -169,10 +169,13 @@ git rev-parse origin/BASE
 sh SCRIPTS/checks REPO BASE HEAD STARTED
 ```
 
-   It prints `pass CHECK`, `fail CHECK URL`, `pending CHECK` or
-   `unstarted CHECK` for each required check but `review`. While one is
-   `pending`, sleep at most 10 minutes and run it again, and never post
-   a verdict. An `unstarted` check had no run 30 minutes after
+   It prints `pass CHECK`, `skipped CHECK URL`, `fail CHECK URL`,
+   `pending CHECK` or `unstarted CHECK` for each required check but
+   `review`. While one is `pending`, sleep at most 10 minutes and run it
+   again, and never post a verdict. A `skipped` check passes on a draft.
+   On a ready PR it never ran the code: rerun it as the `skipped` case
+   of [Post a local pass](#post-a-local-pass) says, and post no verdict
+   until it runs. An `unstarted` check had no run 30 minutes after
    `STARTED`: post on the code alone, name it in the status as step 6
    says, and on a fail add `Never started: CHECK` to the body. Each
    `fail` is a real finding, with its failing step from
@@ -264,6 +267,15 @@ linked to it, and prints `posted URL`. Otherwise it posts nothing and
 prints why:
 
 - `moved HEAD`: verify the new head before posting its status.
+- `skipped CHECK URL`: the ready PR's check skipped, most often because
+  its run read the PR as a draft. Rerun it once with
+  `gh run rerun RUN_ID --repo REPO`, `RUN_ID` being the number after
+  `/runs/` in `URL`, then run `pass` again once it finishes. When it
+  skips again, add `hold` and post the
+  [stop comment](../rules.md#comment-before-you-stop) naming it: the
+  workflow still gates on the event's draft flag, which a rerun reuses,
+  and needs repo-setup's [Drafts wait](../repo-setup/SKILL.md#plan)
+  rule.
 - `fail CHECK URL`: fix and verify the failing check as
   [Review](../work-loop/SKILL.md#review) says.
 - `pending CHECK`: sleep at most 10 minutes and run it again. A check

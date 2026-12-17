@@ -5,6 +5,9 @@
 # otherwise the commit holds the PR's title and number and no body. Prints
 # "auto", or "merged" when the PR was already clean and merged at once.
 # Exits 1 when BASE's rules allow no squash merge. Safe to run again.
+# A CI run that starts as the PR turns ready can still read it as a draft
+# and skip its required checks, which GitHub counts as passing; pass
+# refuses to post the review status while one is skipped.
 set -eu
 usage() { echo 'usage: land REPO BASE PR'; }
 case "${1:-}" in -h | --help) usage; exit 0 ;; esac

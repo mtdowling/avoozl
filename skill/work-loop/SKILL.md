@@ -470,7 +470,11 @@ by `BASE`'s rules. It prints `auto`, or `merged` when the PR was already
 clean. When it says the rules allow no squash merge, stop and tell the
 person who started the loop: the repo-setup skill sets the ruleset. Then
 post the pass, as [Review](#review) step 5 says, and GitHub merges the
-PR once the ruleset passes.
+PR once the ruleset passes. A run started in the same second as the
+push may read the PR as a draft and skip its checks, which GitHub counts
+as passing. `pass` then prints `skipped CHECK URL` and posts nothing,
+and [Post a local pass](../lens-review/SKILL.md#post-a-local-pass) says
+how to rerun it.
 
 ## Drive a PR
 

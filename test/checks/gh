@@ -12,6 +12,8 @@
 #   rebase   main's rules allow only rebase merges
 #   rerun    test (b) was cancelled, then passed on a rerun
 #   stopped  test (b) passed, then a newer run was cancelled
+#   skipped  green, but test (a) was skipped on the ready PR
+#   drafted  skipped, but the PR is a draft
 args=" $* "
 prog=.
 while [ $# -gt 0 ]; do [ "$1" = --jq ] && prog=$2; shift; done
@@ -35,13 +37,16 @@ case "$args" in
       rerun) b=',{"name":"test (b)","status":"completed","conclusion":"success","html_url":"https://run/b2","id":2},{"name":"test (b)","status":"completed","conclusion":"cancelled","html_url":"https://run/b","id":1}' ;;
       stopped) b=',{"name":"test (b)","status":"completed","conclusion":"success","html_url":"https://run/b","id":1},{"name":"test (b)","status":"completed","conclusion":"cancelled","html_url":"https://run/b2","id":2}' ;;
     esac
+    a=success
+    case $CASE in skipped | drafted) a=skipped ;; esac
     out "{\"check_runs\":[{\"name\":\"test (a)\",\"status\":\"completed\",
-      \"conclusion\":\"skipped\",\"html_url\":\"https://run/a\"}$b]}" ;;
+      \"conclusion\":\"$a\",\"html_url\":\"https://run/a\"}$b]}" ;;
   " api repos/x/y/commits/$sha/status?per_page=100 "*) out '{"statuses":[]}' ;;
-  ' pr view 7 --repo x/y --json headRefOid '*)
-    h=$sha
+  ' pr view 7 --repo x/y --json headRefOid,isDraft '*)
+    h=$sha d=false
     [ "$CASE" = moved ] && h=89abcdef0123456789abcdef0123456789abcdef
-    out "{\"headRefOid\":\"$h\"}" ;;
+    [ "$CASE" = drafted ] && d=true
+    out "{\"headRefOid\":\"$h\",\"isDraft\":$d}" ;;
   ' pr view 7 --repo x/y --json title '*) out '{"title":"Build demo: It'\''s done"}' ;;
   ' pr comment 7 --repo x/y --body-file '*)
     f=${args#* --body-file } f=${f%% *}

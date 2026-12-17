@@ -115,15 +115,43 @@ gh api "repos/REPO/contents/.github/workflows/FILE?ref=DEFAULT" -H 'Accept: appl
    only the timeout rule.
 
    - **Drafts wait.** Each job that runs the code suite on
-     `pull_request` skips a draft, with
-     `if: ${{ !github.event.pull_request.draft }}`, and the trigger lists
+     `pull_request` skips a draft, and the trigger lists
      `types: [opened, synchronize, reopened, ready_for_review]`. Cheap
      text checks, such as whitespace or front matter, may still run on
      drafts. Without this, each checkpoint push of a draft pays a full
-     CI run. GitHub counts a skipped required check as passing, and a
-     skipped matrix job posts none of its contexts, which stay expected.
-     Either is safe only because a draft can't merge and `review` must
-     still pass.
+     CI run. A first job reads the PR's draft state live, and each gated
+     job `needs:` it. A failed read, or a run with no PR, counts as
+     ready, so the suite runs:
+
+```yaml
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      draft: ${{ steps.read.outputs.draft }}
+    steps:
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          [ -n "$PR" ] || exit 0
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft) || draft=false
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+  test:
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.outputs.draft != 'true' }}
+```
+
+     Don't gate on `github.event.pull_request.draft`. A push and a
+     ready step in the same second can start one run whose event still
+     says draft, and a rerun reuses that event. GitHub counts a skipped
+     required check as passing, so the PR could merge with its suite
+     never run. The `pass` script also posts no `review` while a
+     required check on a ready PR is skipped.
    - **Stale runs stop.** A `concurrency` group keyed on the PR cancels
      the older run of the same PR. Other events key on the run, so a
      push to `DEFAULT` never cancels or drops another:
