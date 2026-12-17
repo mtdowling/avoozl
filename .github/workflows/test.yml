@@ -342,6 +342,18 @@ jobs:
           printf '%s\n' "$out" | head -n 1 | grep -q \
             '^> _Rebuilt from the specs and PRs\. .* Updated [0-9-]* [0-9:]* UTC from main \[0123456\](https://github.com/x/y/commit/0123456789abcdef0123456789abcdef01234567)\._$'
           printf '%s\n' "$out" | tail -n +2 | diff test/status/expected.md -
+          # With no hold, refused spec or stray claim, the body has no
+          # `Needs a person` section and goes from the count to Specs.
+          r=$(mktemp -d)
+          mkdir -p "$r/specs/todo"
+          cp test/status/specs/todo/r.md "$r/specs/todo/r.md"
+          jq '.prs = [] | .claims = []' test/status/state.json > "$r/state.json"
+          out=$(cd "$r" && sh "$a/$s/status" x/y main state.json | tr -d '\r')
+          if printf '%s\n' "$out" | grep -qi 'needs a person'; then
+            echo 'status: wrote an empty Needs a person section'; exit 1
+          fi
+          [ "$(printf '%s\n' "$out" | sed -n '4,5p')" = "$(printf '\n## Specs')" ] ||
+            { echo "status with no needs: $out"; exit 1; }
           # status --publish on a stand-in gh, in a scratch repository that
           # holds the fixture's specs: it creates the issue, leaves it when
           # only the time moved, and rewrites, reopens, locks and pins it.

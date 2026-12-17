@@ -4,7 +4,8 @@
 # tracking issue, from the JSON that state printed and every spec under
 # specs/todo/ and specs/done/ at REF, or in the working tree without
 # REF: the header line, the count of landed phases across all specs,
-# then what needs a person. Run it from the top of a checkout.
+# then what needs a person, when anything does. Run it from the top of
+# a checkout.
 # status --publish REPO BASE: read the state, fetch BASE's commit, and
 # create or rewrite the issue titled "Spec status tracking issue" that
 # holds the <!-- spec-status --> marker, then lock and pin it. Prints
@@ -279,10 +280,8 @@ $st[0] as $s
     "",
     "**\([$all[] | select(.open == 0)] | length) of \(plural($all | length; "phase")) landed.**"
       + (if $s.queue then " [Live merge queue](\($s.queue))." else "" end),
-    "",
-    "## 🙋 Needs a person",
-    "",
-    (if $needs == [] then "Nothing needs a person." else $needs[] end),
+    (if $needs == [] then empty else
+      "", "## 🙋 Needs a person", "", $needs[] end),
     (if $gates == [] then empty else
       "",
       "Held work gates "
