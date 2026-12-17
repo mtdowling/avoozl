@@ -10,7 +10,10 @@ the PR as [Split a big phase](../rules.md#split-a-big-phase) says.
 
 Style, naming, wording, taste and a design choice you would make
 differently are never a finding: say one under **Minor** when it's worth
-the author's time.
+the author's time. Neither is size: a count of lines, files, areas or
+tasks, such as the [small PR](../rules.md#small-prs) bar or the
+[split bar](../rules.md#fixed-values), routes work and never fails a
+review. Note a big PR or phase under **Minor**.
 
 ## Spec PR
 
@@ -35,11 +38,6 @@ under `specs/`. Fail on each of these:
   edit the same file, so their helpers' commits would conflict. Name the
   file. Each task's tick of its own leaf line in the spec is no such
   edit, since leaf lines never touch.
-- A phase whose expected hand-written non-test changed lines pass the
-  [split bar](../rules.md#fixed-values). Tests, fixtures,
-  test data, golden outputs, generated code, moves, vendored copies and
-  deletions don't count, and neither do task count, run time or the
-  number of review areas.
 - An acceptance line no test, command or reading of the tree can check.
 - A spec under `specs/todo/` that `sh SCRIPTS/graph PATH`, run from the
   top of a checkout of `HEAD`, refuses, as the skill's
@@ -96,9 +94,10 @@ counterexamples. Pass if no finding meets the evidence standard below.
   [check-printed spec fix](../rules.md#check-printed-spec-fixes), and
   that files the task deletes have no remaining importer, doc link or
   workflow step.
-- For a small PR, whose head branch starts with `fix/`, check each part
-  of the bar in [rules.md](../rules.md#small-prs). Each part it fails is
-  a real finding.
+- For a small PR, whose head branch starts with `fix/`, check that its
+  body is one plan checklist and that it opens no one-way door, as
+  [rules.md](../rules.md#small-prs) says. Its size and the number of
+  areas it changes are never a finding.
 
 Read the code the change touches, not only the diff. Write a throwaway
 test outside the checkout when it settles a doubt. For a PR that changes

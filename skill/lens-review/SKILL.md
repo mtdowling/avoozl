@@ -135,7 +135,7 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
    |---|---|---|
    | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase and the lines of a [check-printed spec fix](../rules.md#check-printed-spec-fixes), which the review checks as that section says | each task's `Door:` bullet |
    | Spec PR | the brief's Spec PR rules, its companions included | the PR adds no file outside the spec and its companions |
-   | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist, and the small PR bar | none allowed |
+   | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist; its size and areas are never a finding | none allowed |
    | Any other PR, such as one a person asked for | its body | its `## One-way doors` section, as [In a PR body](../rules.md#in-a-pr-body) says |
 
    The addendum is the repository's own review rules. Read it, and each
