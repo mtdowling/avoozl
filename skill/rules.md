@@ -54,7 +54,8 @@ with the first paragraph of its newest
 [stop comment](#comment-before-you-stop) by an owner, member or
 collaborator, each spec `graph` refuses, and each stale claim branch
 that names no phase of a spec. One sentence then names the phases and
-specs the held phases gate.
+specs the held phases gate. When nothing needs a person, the body leaves
+the whole section out.
 
 Last, `## Specs` gives each spec under `specs/todo/` a row with a
 10-cell bar of landed phases, its rounded percent and its count, in two
