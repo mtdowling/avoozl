@@ -56,9 +56,18 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
 
 ## Each turn
 
-1. **Read.** Fetch `origin/BASE` in `CHECKOUT`, then read the state and
-   find the work, as [Find the work](#find-the-work) says.
-2. **Fix a red base first**, as [Red base](#red-base) says.
+1. **Check the base first.** Fetch `origin/BASE` in `CHECKOUT`, then
+   read the required checks on its newest commit:
+
+```sh
+sh SCRIPTS/checks REPO BASE "$(git -C CHECKOUT rev-parse origin/BASE)"
+```
+
+   A `fail` line is a red base. It is the top line of every status or
+   report you write this turn, and fixing it comes before every other
+   step, as [Red base](#red-base) says.
+2. **Read** the state and find the work, as
+   [Find the work](#find-the-work) says.
 3. **Continue your own work.** Each `claimed` line that names you, and
    each open PR on a `fix/SESSION/` branch, is yours:
    drive it, as [Drive a PR](#drive-a-pr) says, or resume it after a
@@ -73,7 +82,11 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
    take the next turn.
 
 Stop when `ready` prints no line to take and nothing is yours but PRs
-with `hold`. Before the stop, handle each
+with `hold`. Apart from your context limit or a message that tells you
+to, this is the loop's only end, as rules.md's
+[When a session ends](../rules.md#when-a-session-ends) says: a timer, a
+turn count, a PR count, a size or a long wait never is. Before the stop,
+handle each
 [spec-end review](#spec-end-review) you started, then post the
 [stop comment](../rules.md#comment-before-you-stop) on each PR still
 yours.
@@ -479,19 +492,22 @@ how to rerun it.
 ## Drive a PR
 
 Check each of your PRs at most every 10 minutes, with the state query.
+Each check starts with the base, as [Each turn](#each-turn) step 1
+says, so a red base is never missed between turns.
 
 - **Merged.** Remove your worktree and fetch `origin/BASE`. Claim the
   spec's next open phase at once. When it was the last phase, run the
   [spec-end review](#spec-end-review).
 - **A check failed.** Read its log. When it failed outside the change,
   such as a runner that died, rerun it once with
-  `gh run rerun RUN_ID --repo REPO --failed`. Otherwise fix it, as
-  [Review](#review) step 5 says. A check that fails on the PR body is
-  fixed by editing the body.
+  `gh run rerun RUN_ID --repo REPO --failed`, only when it is the newest
+  run on the head, as [Rerun a check](../rules.md#rerun-a-check) says.
+  Otherwise fix it, as [Review](#review) step 5 says. A check that fails
+  on the PR body is fixed by editing the body.
 - **A check never started.** The pass's status names it. Cancel its run
-  with `gh run cancel RUN_ID --repo REPO` and rerun it once at your
-  next check. When it still hasn't started, add `hold` and post the
-  stop comment naming it.
+  with `gh run cancel RUN_ID --repo REPO` and rerun that same run once
+  at your next check. When it still hasn't started, add `hold` and post
+  the stop comment naming it.
 - **A pushed PR review failed.** A `failure` `review` status whose
   `target_url` holds `#issuecomment-` is a
   [red checks](../lens-review/SKILL.md#red-checks-only) note, which
@@ -574,8 +590,29 @@ phase branch.
 ## Red base
 
 When a required context fails on the newest commit of `BASE`, the next
-landing could build on a broken tree. Before other work: when an open PR
-titled `Fix BASE at SHA7` exists, wait for it. Otherwise claim the fix
-with `sh SCRIPTS/lease REPO BASE red/SHA7 'Claim red SHA7 for SESSION'`,
-open a PR with that title, fix it, run [Review](#review) and turn on
-auto-merge with `land`. `taken` means another session has it.
+landing could build on a broken tree. Before other work, look for a fix
+already under way at any SHA, since `BASE` may have moved past the red
+commit with the same failure. List the `red/` claims and their PRs:
+
+```sh
+gh api repos/REPO/git/matching-refs/heads/red/ --jq '.[].ref'
+gh pr list --repo REPO --base BASE --state all --limit 100 \
+  --json number,state,headRefName \
+  --jq '.[] | select(.headRefName | startswith("red/")) | [.number, .state, .headRefName] | @tsv'
+```
+
+- **An open PR on a `red/` branch.** Wait for it, whatever SHA it names.
+- **A fresh `red/` branch with no PR.** Another session claimed it and
+  is opening its PR: wait for it. It is fresh while its newest commit is
+  younger than the [stale time](../rules.md#fixed-values).
+- **Neither.** Claim the fix with
+  `sh SCRIPTS/lease REPO BASE red/SHA7 'Claim red SHA7 for SESSION'`.
+  On `taken`, list again. When `red/SHA7` now matches a bullet above,
+  wait for it. Otherwise it is a dead claim, whose PR closed unmerged or
+  that went stale with no PR, and `lease` never moves it: claim
+  `red/SHA7-SESSION` the same way instead. Then open a PR titled
+  `Fix BASE at SHA7`, fix it, run [Review](#review) and turn on
+  auto-merge with `land`. When another
+  session's fresh `red/` claim turns up beside yours, the one with the
+  older lease commit stays, and the newer one's holder closes its own
+  PR with a comment that names the other.

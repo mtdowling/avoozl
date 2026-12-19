@@ -15,7 +15,9 @@ gh api repos/REPO/commits/SHA/check-runs \
 
 1. A queued PR whose `review` status is `success` gets a passing `review` check
    run on its group commit. The setup PR is this test's PR when it lands through
-   the queue.
+   the queue. When the plan turned the queue on, the setup PR landed in step 2,
+   before step 4 turned it on: the test's PR is then the first PR that lands
+   through the queue after it, and the `review` write waits for it.
 2. A queued PR whose `review` status is `pending` gets a failing
    `review` check run on its group commit as soon as the job runs. The job waits
    for a runner like any other, so time the test from the job's start,

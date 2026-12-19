@@ -10,10 +10,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
-# A new push to a PR cancels that PR's older run. A push to main keys on
-# its own run, so it never cancels or drops another.
+# A new push to a PR cancels that PR's older run. A push to main, and a
+# rerun, key on their own run, so neither cancels or drops another.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   pr-tree:

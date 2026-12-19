@@ -175,6 +175,20 @@ step manual. A command the session's sandbox refuses is a permission it
 doesn't have: name it and what it would have checked in the stop
 comment.
 
+## Rerun a check
+
+Rerun only the newest run of a workflow on the PR's current head, once.
+Never rerun an older run, such as one a later push cancelled: the rerun
+joins the PR's concurrency group again, and in a workflow without
+repo-setup's [stale run rule](repo-setup/SKILL.md#plan) it cancels the
+newest run, whose rerun then cancels it back. The `checks` script
+counts only the newest run of each check, so an older cancelled run
+needs nothing. Find the newest run with:
+
+```sh
+gh run list --repo REPO --commit HEAD --workflow WORKFLOW --limit 1 --json databaseId,status,conclusion
+```
+
 ## Comment before you stop
 
 A session that stops working a PR, for any reason but a merge, posts
@@ -188,6 +202,25 @@ person must take, such as `Choose JSON or CBOR for the wire format.`,
 since the [status issue](#the-status-issue) quotes it.
 Otherwise say who or what moves it on, such as another spec or a red
 base.
+
+## When a session ends
+
+A session ends its run, or hands its work back to its caller, only:
+
+- at its own context limit, when its context is nearly full,
+- on an explicit message from its caller or a person that tells it to,
+  or
+- when its skill says the work is done, such as the work loop's
+  [stop](work-loop/SKILL.md#each-turn) when `ready` prints nothing to
+  take.
+
+No Avoozl rule ends a run any other way: not a timer, a turn count, a
+count of PRs or tasks, the size of a phase or diff, a long wait or a
+quiet spell. A wait is a sleep and another check. A
+[stop comment](#comment-before-you-stop) ends work on one PR, not the
+run. Before you end on a message, find it: when there is none, you were
+not told, so keep working. The last report names which of the three
+ended the run, and for a message quotes it and says who sent it.
 
 ## One-way doors
 

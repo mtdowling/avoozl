@@ -248,7 +248,8 @@ should read:
 The [lens-review](skill/lens-review/SKILL.md) skill reads it and every
 file it names at the PR's base with `git show`, never at its head, so a
 PR can't change the rules that review it. An addendum only adds rules:
-when one conflicts with the brief, the brief wins.
+when one conflicts with the brief or the
+[session rules](skill/rules.md), those win.
 
 ## Status issue
 

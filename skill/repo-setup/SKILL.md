@@ -52,8 +52,8 @@ workflow and repository setting write is a one-way door.
 ## Rare paths
 
 Read [queue.md](queue.md), beside this file, when the default branch's
-rules have a `merge_queue` rule. It holds the queue tests and the
-trigger guard.
+rules have a `merge_queue` rule or the [plan](#plan) turns a queue on.
+It holds the queue tests and the trigger guard.
 
 ## Plan
 
@@ -71,6 +71,23 @@ gh api repos/REPO/rules/branches/DEFAULT
 A rule of type `merge_queue` makes `REPO` a queue repository. Its
 `parameters.merge_method` must be `SQUASH`: when it is not, stop and
 say so, since every Avoozl PR lands as one squash commit.
+
+With no such rule, plan to turn a merge queue on, and plan steps 2 and 4
+as for a queue repository. Without a queue, two PRs that each pass
+against an older `DEFAULT`, such as two that regenerate the same code,
+can merge one after the other and break it together; the queue tests
+each PR on top of the ones ahead of it. GitHub offers a queue only for
+a public repository an organization owns, or a private one whose
+organization is on Enterprise Cloud, and a plan can't read the plan of
+an organization it doesn't own. So plan the queue only when this prints
+`Organization public`:
+
+```sh
+gh api repos/REPO --jq '[.owner.type, .visibility] | join(" ")'
+```
+
+Otherwise plan no queue, and print one line that says so, names the
+risk and says a person may turn one on where the plan allows it.
 
 1. **Labels.** Read them with
    `gh label list --repo REPO --limit 500 --json name`. Plan a
@@ -154,14 +171,23 @@ jobs:
      required check on a ready PR is skipped.
    - **Stale runs stop.** A `concurrency` group keyed on the PR cancels
      the older run of the same PR. Other events key on the run, so a
-     push to `DEFAULT` never cancels or drops another:
+     push to `DEFAULT` never cancels or drops another. A rerun, whose
+     `run_attempt` is over 1, keys on its own run too, so it never
+     cancels a sibling run. Without that, rerunning an old cancelled
+     run cancels the newest, and rerunning that one cancels it back:
 
 ```yaml
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
+     Plan this rule for a group keyed on the PR that leaves out
+     `run_attempt`.
+
+   - **Queue runs.** On a queue repository, each workflow whose job
+     the ruleset requires lists `merge_group` among its triggers, or the
+     queue waits on a check that never reports on the group commit.
    - **Jobs time out.** Every job that runs steps sets
      `timeout-minutes`. A job that calls a reusable workflow with
      `uses:` can't, and its called workflow's jobs carry the limit.
@@ -193,6 +219,23 @@ gh api repos/REPO/rulesets/ID
    - `required_status_checks` with every context in `CHECKS` plus
      `review`. On a queue repository, plan `review` as its own write,
      after the [queue tests](queue.md#queue-tests).
+   - `merge_queue`, when the plan turns a queue on, with these
+     parameters, GitHub's own defaults with squash merges:
+
+```json
+{
+  "type": "merge_queue",
+  "parameters": {
+    "merge_method": "SQUASH",
+    "grouping_strategy": "ALLGREEN",
+    "max_entries_to_build": 5,
+    "min_entries_to_merge": 1,
+    "max_entries_to_merge": 5,
+    "min_entries_to_merge_wait_minutes": 5,
+    "check_response_timeout_minutes": 60
+  }
+}
+```
 
    Extra rules and extra contexts stay.
 
