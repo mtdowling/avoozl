@@ -105,6 +105,9 @@ graph TD
       "depends_on": [
         "archive-spec"
       ],
+      "depends_on_specs": [
+        "release-archive"
+      ],
       "door": "two-way"
     }
   ]

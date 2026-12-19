@@ -118,6 +118,10 @@ in pick order:
 - `claimed PATH PHASE PR SESSION`: a fresh claim of the next phase,
   held by `SESSION`, with `PR` `-` when it has no open PR. Only the
   holder works it.
+- `waiting PATH PHASE SPEC...`: the next phase has no claim, and none
+  of its open tasks can start: each waits on a `Depends on spec:` spec
+  that is not under `specs/done/`, or on a task that does. `SPEC...`
+  names those specs. Leave it: it prints `open` once they land.
 
 A held claim prints nothing, and neither does a landed phase's branch,
 since it is no spec's next phase. A spec that `graph` refuses
@@ -321,7 +325,9 @@ never in a helper.
   place of auto-merge, and a person merges it. Once the phase merges,
   `ready` finds the child's first phase.
 - **`Depends on spec: NAME`.** The task is ready once spec `NAME` is
-  under `specs/done/` on `BASE`. Build the phase's other tasks first.
+  under `specs/done/` on `BASE`. When no task of the phase can start
+  before then, `ready` prints `waiting` for it in place of `open`, so
+  nobody claims it early. Build the phase's other tasks first.
   While it waits, keep the PR a draft and post one marked comment,
   `Waiting on spec NAME.`, as often as a checkpoint, which keeps the
   claim fresh.

@@ -347,7 +347,8 @@ jobs:
           grep -q '"stale_hours":' "$body.state"
           sh "$s/ready" "$body.state" HEAD > /dev/null
           # Stale claims with and without a PR, a fresh one, a held one, a
-          # landed phase, a finished spec and a refused one, in pick order.
+          # landed phase, a finished spec, a refused one and phases that wait on
+          # a spec, in pick order.
           (cd test/ready && sh "../../$s/ready" state.json 2> /dev/null) |
             tr -d '\r' | diff - test/ready/expected.txt
           out=$(cd test/ready && sh "../../$s/ready" state.json 2>&1 > /dev/null)
