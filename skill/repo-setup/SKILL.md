@@ -52,8 +52,8 @@ workflow and repository setting write is a one-way door.
 ## Rare paths
 
 Read [queue.md](queue.md), beside this file, when the default branch's
-rules have a `merge_queue` rule. It holds the queue tests and the
-trigger guard.
+rules have a `merge_queue` rule or the [plan](#plan) turns a queue on.
+It holds the queue tests and the trigger guard.
 
 ## Plan
 
@@ -77,9 +77,17 @@ as for a queue repository. Without a queue, two PRs that each pass
 against an older `DEFAULT`, such as two that regenerate the same code,
 can merge one after the other and break it together; the queue tests
 each PR on top of the ones ahead of it. GitHub offers a queue only for
-a repository an organization owns, public or on Enterprise Cloud. When
-`gh api repos/REPO --jq .owner.type` prints `User`, plan no queue, and
-print one line that says so and names the risk.
+a public repository an organization owns, or a private one whose
+organization is on Enterprise Cloud, and a plan can't read the plan of
+an organization it doesn't own. So plan the queue only when this prints
+`Organization public`:
+
+```sh
+gh api repos/REPO --jq '[.owner.type, .visibility] | join(" ")'
+```
+
+Otherwise plan no queue, and print one line that says so, names the
+risk and says a person may turn one on where the plan allows it.
 
 1. **Labels.** Read them with
    `gh label list --repo REPO --limit 500 --json name`. Plan a

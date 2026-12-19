@@ -602,11 +602,17 @@ gh pr list --repo REPO --base BASE --state all --limit 100 \
 ```
 
 - **An open PR on a `red/` branch.** Wait for it, whatever SHA it names.
-- **A `red/` branch with no PR.** Another session claimed it and is
-  opening its PR: wait for it, unless the branch's newest commit is
-  older than the [stale time](../rules.md#fixed-values).
+- **A fresh `red/` branch with no PR.** Another session claimed it and
+  is opening its PR: wait for it. It is fresh while its newest commit is
+  younger than the [stale time](../rules.md#fixed-values).
 - **Neither.** Claim the fix with
-  `sh SCRIPTS/lease REPO BASE red/SHA7 'Claim red SHA7 for SESSION'`,
-  open a PR titled `Fix BASE at SHA7`, fix it, run [Review](#review)
-  and turn on auto-merge with `land`. `taken` means another session has
-  it.
+  `sh SCRIPTS/lease REPO BASE red/SHA7 'Claim red SHA7 for SESSION'`.
+  On `taken`, list again. When `red/SHA7` now matches a bullet above,
+  wait for it. Otherwise it is a dead claim, whose PR closed unmerged or
+  that went stale with no PR, and `lease` never moves it: claim
+  `red/SHA7-SESSION` the same way instead. Then open a PR titled
+  `Fix BASE at SHA7`, fix it, run [Review](#review) and turn on
+  auto-merge with `land`. When another
+  session's fresh `red/` claim turns up beside yours, the one with the
+  older lease commit stays, and the newer one's holder closes its own
+  PR with a comment that names the other.
