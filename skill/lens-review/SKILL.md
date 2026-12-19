@@ -148,7 +148,8 @@ git rev-parse origin/BASE
 ```
 
 3. Review the selected diff against the [brief](brief.md) and the
-   requirements from step 2. Apply the brief when an addendum rule
+   requirements from step 2, with [rules.md](../rules.md) read first,
+   as the brief says. Apply rules.md and the brief when an addendum rule
    conflicts and list the conflict under **Minor**. Write down findings
    from the diff before reading earlier findings or the writer's
    explanation.
@@ -268,7 +269,8 @@ prints why:
 
 - `moved HEAD`: verify the new head before posting its status.
 - `skipped CHECK URL`: the ready PR's check skipped, most often because
-  its run read the PR as a draft. Rerun it once with
+  its run read the PR as a draft. Rerun it once, as
+  [Rerun a check](../rules.md#rerun-a-check) says, with
   `gh run rerun RUN_ID --repo REPO`, `RUN_ID` being the number after
   `/runs/` in `URL`, then run `pass` again once it finishes. When it
   skips again, add `hold` and post the

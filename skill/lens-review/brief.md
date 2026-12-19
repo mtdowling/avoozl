@@ -8,6 +8,12 @@ alone. When you can't read the whole review diff, fail with a finding
 that says so and names the files you didn't read, so the author holds
 the PR as [Split a big phase](../rules.md#split-a-big-phase) says.
 
+Read [rules.md](../rules.md) before you write a finding. Never ask for
+what it forbids, such as a `## One-way doors` section in a body that
+opens no door, which its [In a PR body](../rules.md#in-a-pr-body)
+section rules out. A finding or note that rules.md contradicts is no
+finding: drop it.
+
 Style, naming, wording, taste and a design choice you would make
 differently are never a finding: say one under **Minor** when it's worth
 the author's time. Neither is size: a count of lines, files, areas or
