@@ -9,6 +9,10 @@
 # then, for the work sessions hold, one line per fresh claim:
 #   claimed PATH PHASE PR SESSION  PR is - with none, and SESSION is -
 #                           when state read no holder
+# and last, one line per unclaimed next phase none of whose open tasks
+# can start, since each waits, itself or through a task it depends on,
+# on a spec not yet under specs/done/:
+#   waiting PATH PHASE SPEC...  SPEC... are those unfinished specs
 # A spec's next phase is its first with an open task, so a landed
 # phase's branch prints nothing. A claim whose PR has hold prints nothing. A spec graph refuses goes to stderr as
 # "refused PATH". Run it from the top of a checkout.
@@ -27,6 +31,13 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp" "$tmp.open" "$tmp.done" "$tmp.json" "$tmp.j"' EXIT
 : > "$tmp.open"
 : > "$tmp.done"
+# The names of the finished specs, space-separated, with a space at each
+# end.
+fin=" $(if [ -n "$ref" ]; then
+  git ls-tree -r --name-only "$ref" -- specs/done
+elif [ -d specs/done ]; then
+  find specs/done -type f
+fi | sed -n 's|^.*/||; s|\.md$| |p' | tr -d '\n')"
 if [ -n "$ref" ]; then
   git ls-tree -r --name-only "$ref" -- specs/todo
 elif [ -d specs/todo ]; then
@@ -43,9 +54,23 @@ while IFS= read -r path; do
   next=$(jq -r '[.phases[] | select(.open > 0) | .id][0] // ""' "$tmp.json")
   name=$(jq -r .spec "$tmp.json")
   if [ -z "$next" ]; then echo "done $path" >> "$tmp.done"; continue; fi
-  jq -r --arg s "$name" --arg p "$next" --arg path "$path" '
+  # The unfinished specs the phase waits on, when no open task of it can
+  # start; empty otherwise.
+  wait=$(jq -r --arg p "$next" --arg fin "$fin" '
+    [.tasks[] | select(.phase == $p)] as $t
+    | def unfinished: [.depends_on_specs[]?
+        | select(. as $n | $fin | contains(" \($n) ") | not)];
+      def grow: . as $b
+        | ($b + [$t[] | select(.id as $i | $b | index([$i]) | not)
+            | select(any(.depends_on[]; . as $d | $b | index([$d]))) | .id])
+        | if length == ($b | length) then . else grow end;
+    [$t[] | select(unfinished != []) | .id] | grow
+    | if length == ($t | length)
+      then [$t[] | unfinished[]] | unique | join(" ") else "" end' "$tmp.json")
+  jq -r --arg s "$name" --arg p "$next" --arg path "$path" --arg w "$wait" '
     [.claims[] | select(.spec == $s and .phase == $p)] as $c
-    | if $c == [] then "open \($path) \($p)"
+    | if $c == [] and $w != "" then "waiting \($path) \($p) \($w)"
+      elif $c == [] then "open \($path) \($p)"
       elif ($c[0].labels | index(["hold"])) then empty
       elif $c[0].stale then "takeover \($path) \($p) \($c[0].pr // "-")"
       else "claimed \($path) \($p) \($c[0].pr // "-") \($c[0].session // "-")"
@@ -55,3 +80,4 @@ grep '^takeover ' "$tmp.open" || :
 grep '^open ' "$tmp.open" || :
 cat "$tmp.done"
 grep '^claimed ' "$tmp.open" || :
+grep '^waiting ' "$tmp.open" || :

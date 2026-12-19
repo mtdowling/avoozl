@@ -424,7 +424,16 @@ END {
       out = out s2 esc(id[v[k]]); s2 = ","
       arrows = arrows "  " node(id[v[k]]) " --> " node(id[i]) "\n"
     }
-    out = out "],\"door\":\"" (door[i] ? "one-way" : "two-way") "\""
+    out = out "]"
+    # The specs its Depends on spec: bullets name, once each.
+    c = split(needs[i], v, " "); s2 = ""; once = " "
+    for (k = 1; k <= c; k++) {
+      if (has(once, v[k])) continue
+      once = add(once, v[k])
+      out = out (s2 ? "," : ",\"depends_on_specs\":[") esc(v[k]); s2 = 1
+    }
+    if (s2) out = out "]"
+    out = out ",\"door\":\"" (door[i] ? "one-way" : "two-way") "\""
     if (up[i]) out = out ",\"group\":" esc(id[up[i]])
     out = out "}"; sep = ","
     # Spec nodes, in the order their bullets first appear. A ticked leaf

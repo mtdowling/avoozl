@@ -347,8 +347,19 @@ jobs:
           grep -q '"stale_hours":' "$body.state"
           sh "$s/ready" "$body.state" HEAD > /dev/null
           # Stale claims with and without a PR, a fresh one, a held one, a
-          # landed phase, a finished spec and a refused one, in pick order.
+          # landed phase, a finished spec, a refused one and phases that wait on
+          # a spec, in pick order.
           (cd test/ready && sh "../../$s/ready" state.json 2> /dev/null) |
+            tr -d '\r' | diff - test/ready/expected.txt
+          # The same at a commit, whose specs/done/ the working tree lacks,
+          # so only ready's read of it at REF finds the finished spec.
+          q=$(mktemp -d)
+          cp -R test/ready/specs "$q/specs"
+          git -C "$q" init -q
+          git -C "$q" add specs
+          git -C "$q" -c user.name=t -c user.email=t@t.invalid commit -qm specs
+          git -C "$q" rm -rq specs/done
+          (cd "$q" && sh "$a/$s/ready" "$a/test/ready/state.json" HEAD 2> /dev/null) |
             tr -d '\r' | diff - test/ready/expected.txt
           out=$(cd test/ready && sh "../../$s/ready" state.json 2>&1 > /dev/null)
           [ "$(printf '%s\n' "$out" | tr -d '\r')" = 'refused specs/todo/f.md' ]

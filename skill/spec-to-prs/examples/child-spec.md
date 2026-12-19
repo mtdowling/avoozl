@@ -84,13 +84,16 @@ graph TD
       "depends_on": [
         "segment-design"
       ],
+      "depends_on_specs": [
+        "segment"
+      ],
       "door": "two-way"
     }
   ]
 }
 ```
 
-The JSON holds no spec link: the spec text does. The `segment-check`
-phase PR opens once `segment-design`'s lands, and its integrator builds
-`segment-check` only once `segment` is under `specs/done/`, as
-[Child specs](../SKILL.md#child-specs) says.
+`depends_on_specs` names the specs `segment-check` waits on. The
+`segment-check` phase opens once `segment-design`'s lands and `segment`
+is under `specs/done/`, as [Child specs](../SKILL.md#child-specs) says.
+Until then, `ready` prints `waiting` for it in place of `open`.

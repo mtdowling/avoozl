@@ -110,7 +110,7 @@ one step and prints the answer. Run each with `sh`, such as
 | `claim REPO BASE PATH PHASE SESSION` | claims `phase/SPEC/PHASE` and opens its draft PR, as the work loop's [Claim](work-loop/SKILL.md#claim) says |
 | `state REPO BASE` | prints one turn's state as JSON, from one GraphQL call |
 | `status REPO BASE STATE [REF]`, `status --publish REPO BASE` | prints the [status issue](#the-status-issue)'s body, or creates or rewrites the issue, then pins and locks it |
-| `ready STATE [REF]` | prints the phases to take over or claim and the finished specs, in pick order |
+| `ready STATE [REF]` | prints the phases to take over or claim and the finished specs, in pick order, then the fresh claims and the phases that wait on an unfinished spec |
 | `post REPO KIND TARGET FILE [FLAG...]` | posts a file with the tag and the marker, as [Post with gh subcommands](#post-with-gh-subcommands) says |
 | `body REPO BASE PATH PHASE [REF]`, `body --spec FILE PATH...` | prints a phase PR's body, its link to the spec on `BASE`, its checklist and the spec's Mermaid diagram, or a spec PR body with its task graph section drawn again |
 | `lease REPO FROM REF MESSAGE` | makes a lease commit on `FROM` and creates branch `REF` at it, printing `created` or `taken` |

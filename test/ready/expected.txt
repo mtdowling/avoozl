@@ -3,7 +3,10 @@ takeover specs/todo/x/h.md all -
 takeover specs/todo/x/i.md all 11
 takeover specs/todo/x/k.md all 12
 open specs/todo/b.md all
+open specs/todo/w/n.md all
+open specs/todo/w/o.md all
 open specs/todo/x/g.md g1
 done specs/todo/e.md
 claimed specs/todo/c.md all 8 loop-b
 claimed specs/todo/x/j.md all - loop-f
+waiting specs/todo/w/m.md all b

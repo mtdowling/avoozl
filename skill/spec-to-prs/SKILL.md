@@ -172,7 +172,8 @@ prints one phase's checklist.
 The JSON holds `spec`, `path`, `format` (`list`), `blobs`, `phases`
 (each `id`, `title` and `open`, its count of unticked tasks) and
 `tasks` (each open task's `id`, `title`, `phase`, `depends_on`, `door`,
-and `group` for a leaf with a parent). Two worked examples set a task
+`depends_on_specs` for a leaf with a `Depends on spec:` bullet, and
+`group` for a leaf with a parent). Two worked examples set a task
 list beside what `graph` prints: [a ticked task](examples/ticked.md)
 and [a checkpoint](examples/child-spec.md) that waits on a child spec.
 
@@ -184,7 +185,10 @@ Once the spec PR merges into `BASE`, the session that merged it fetches
 [Claim](../work-loop/SKILL.md#claim) says, when it has room for another
 PR. It comments on the merged spec PR with the phase PR's URL, then
 builds the phase. A session with no room claims nothing: the next
-`ready` prints the phase's `open` line.
+`ready` prints the phase's `open` line. When no open task of the phase
+can start before a spec it depends on lands, claim nothing: `ready`
+prints the phase's `waiting` line until that spec is under
+`specs/done/`.
 
 ## After a revision
 
