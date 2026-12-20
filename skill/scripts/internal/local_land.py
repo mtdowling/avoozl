@@ -34,7 +34,16 @@ def policy(base):
         return {}
     settings = {}
     active = False
+    fence = None
     for line in git("show", base + ":AGENTS.md").splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence + r"+\s*", line):
+                fence = None
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening[1]
+            continue
         if line.startswith("#"):
             active = line.strip() == "## Avoozl settings"
         if not active:
@@ -194,7 +203,8 @@ def reconcile(repo, item, commit):
     pr = pull(repo, item["pr"])
     if pr["state"] != "OPEN":
         return
-    if pr["headRefOid"] != item["head"] or pr["headRefName"] != item["source"]:
+    if (pr["headRefOid"] != item["head"] or pr["headRefName"] != item["source"]
+            or pr["baseRefName"] != item["branch"] or pr["isCrossRepository"]):
         raise Refused("PR changed after landing, preserve the new work")
     if any(label["name"] == "hold" for label in pr["labels"]):
         raise Refused("held after landing")

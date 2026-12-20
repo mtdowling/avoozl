@@ -57,7 +57,8 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
 ## Each turn
 
 1. **Check the base first.** Fetch `origin/BASE` in `CHECKOUT`, then
-   read `## Avoozl settings` from that revision's `AGENTS.md`. With no
+   read `## Avoozl settings` from that revision's `AGENTS.md`. Ignore
+   code fences. With no
    `INTEGRATION_MODE`, or with `github`, use the GitHub steps below.
    For `local`, follow [local integration](local-integration.md) for
    base checks, submission, recovery and landing. Stop on an unknown

@@ -13,6 +13,7 @@ import local_queue as local
 
 git = land.git
 REPO = "example/project"
+reconcile = land.reconcile
 CONFIG = """## Avoozl settings
 
 - INTEGRATION_MODE: local
@@ -180,7 +181,8 @@ class Integration(unittest.TestCase):
         self.assertEqual(land.fetch("main"), self.base)
 
     def test_modes(self):
-        for config in ("", "## Avoozl settings\n- INTEGRATION_MODE: github\n"):
+        for config in ("", "## Avoozl settings\n- INTEGRATION_MODE: github\n",
+                       "```markdown\n" + CONFIG + "```\n", "~~~~\n" + CONFIG + "~~~~\n"):
             Path("AGENTS.md").write_text(config)
             git("commit", "-qam", "Default")
             self.assertEqual(land.policy("HEAD"), {})
@@ -190,6 +192,25 @@ class Integration(unittest.TestCase):
             git("commit", "-qam", "Invalid")
             with self.assertRaises(ValueError):
                 land.policy("HEAD")
+
+    def test_draft_retargeted_after_push(self):
+        item = self.add(1, "good")
+        self.prs[1]["baseRefName"] = "release"
+        with self.assertRaises(land.Refused):
+            reconcile(REPO, item, self.base)
+
+    def test_setup_reports_incompatible_rules(self):
+        for rule in ("merge_queue", "pull_request", "required_status_checks"):
+            with patch.object(land, "api", side_effect=[{"permissions": {"push": True}},
+                                                       [{"type": rule}]]):
+                with self.assertRaisesRegex(ValueError, rule):
+                    land.setup(REPO, "main")
+
+    def test_defaults_to_a_single_change(self):
+        Path("AGENTS.md").write_text(CONFIG.split("- LOCAL_BATCH_MAX")[0].replace(
+            "INTEGRATION_MODE: local", "`INTEGRATION_MODE`: `local`"))
+        git("commit", "-qam", "Use the default batch limit")
+        self.assertEqual(land.policy("HEAD"), {"validator": "scripts/check", "batch": 1})
 
     def test_progress_from_trunk_after_squash(self):
         spec = Path("specs/todo/phases.md")
