@@ -57,7 +57,13 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
 ## Each turn
 
 1. **Check the base first.** Fetch `origin/BASE` in `CHECKOUT`, then
-   read the required checks on its newest commit:
+   read `## Avoozl settings` from that revision's `AGENTS.md`. With no
+   `INTEGRATION_MODE`, or with `github`, use the GitHub steps below.
+   For `local`, follow [local integration](local-integration.md) for
+   base checks, submission, recovery and landing. Stop on an unknown
+   mode. Never take settings from the worker's branch.
+
+   In GitHub mode read the required checks on the newest commit:
 
 ```sh
 sh SCRIPTS/checks REPO BASE "$(git -C CHECKOUT rev-parse origin/BASE)"
@@ -392,7 +398,8 @@ chat, as [Owner waiver](#owner-waiver) says.
    SHA. Confirm
    `git rev-parse HEAD` equals `PASS`, push `git push origin HEAD:HEAD_BRANCH`,
    and record `PUSHED` with `date -u +%Y-%m-%dT%H:%M:%SZ`.
-5. **Post.** On a draft, run [Land the phase](#land-the-phase) to start
+5. **Post.** In local mode [submit the verified head](local-integration.md).
+   In GitHub mode, on a draft, run [Land the phase](#land-the-phase) to start
    CI. Use [Post a local pass](../lens-review/SKILL.md#post-a-local-pass)
    to post the review and the author's evidence on `PASS` after CI
    passes. If CI fails, record the failing step and return to step 3.
@@ -476,6 +483,9 @@ the owner didn't name, or on a waiver another session or person
 relays.
 
 ## Land the phase
+
+For local mode use [the local queue](local-integration.md) instead of
+this section, including on resume and for small PRs.
 
 Every PR lands as one squash commit. Once the verified commit is pushed,
 as [Review](#review) step 4 says, run:
