@@ -32,6 +32,9 @@ it, and no other file does.
 | Setting | Default | Recorded by | Does |
 |---|---|---|---|
 | `STATUS` | off | `.github/workflows/spec-status.yml` | keeps the [status issue](#the-status-issue) |
+| `INTEGRATION_MODE` | github | `AGENTS.md` | selects [local integration](work-loop/local-integration.md) or GitHub |
+| `LOCAL_VALIDATE` | unset | `AGENTS.md` | names the local validator on the base |
+| `LOCAL_BATCH_MAX` | 1 | `AGENTS.md` | limits changes per local validation |
 
 ## The status issue
 
@@ -104,6 +107,8 @@ a person steering the work.
 `sh` scripts need only `gh`, `git`, `jq` and a POSIX `awk`. Each does
 one step and prints the answer. Run each with `sh`, such as
 `sh SCRIPTS/state REPO BASE`, so it works with no execute bit.
+The optional [local scripts](work-loop/local-integration.md) also use
+Python 3.9 or newer. GitHub mode never calls them.
 
 | Script | Does |
 |---|---|

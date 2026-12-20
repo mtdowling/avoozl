@@ -51,6 +51,12 @@ workflow and repository setting write is a one-way door.
 
 ## Rare paths
 
+Keep GitHub integration by default. Only if the owner selects local
+integration, use [local setup](../work-loop/local-integration.md#setup)
+for the integration plan. Keep the label, review and tracking choices.
+Skip the GitHub CI, queue and ruleset writes for local integration.
+Report incompatible protections and leave the decision to the owner.
+
 Read [queue.md](queue.md), beside this file, when the default branch's
 rules have a `merge_queue` rule or the [plan](#plan) turns a queue on.
 It holds the queue tests and the trigger guard.

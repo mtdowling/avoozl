@@ -54,6 +54,12 @@ A small fix with no spec goes straight to a
 [repo-setup](skill/repo-setup/SKILL.md) skill readies a repository for
 all of this once.
 
+## Local integration
+
+GitHub handles validation and landing by default. To compare a local
+validator with a hosted run or opt into local landing, follow the
+[local integration instructions](skill/work-loop/local-integration.md).
+
 ## Skills
 
 | Skill | Path | Purpose |

@@ -412,3 +412,6 @@ jobs:
           grep -qF '[stop comment](https://pr/5#c1)' "$LOG.body"
           # An open PR state missed still reaches its row.
           grep -qF 'In progress ([#12](https://github.com/x/y/pull/12))' "$LOG.body"
+      - name: Exercise local integration with disposable remotes
+        if: runner.os == 'Linux' && steps.files.outputs.text != 'true' && hashFiles('skill/scripts/internal/local_queue.py') != ''
+        run: python3 -B test/local_integration.py
