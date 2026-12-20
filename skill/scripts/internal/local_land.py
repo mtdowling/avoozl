@@ -138,11 +138,14 @@ def phase_graph(ref, spec, folders):
         graph = run("sh", HERE / "graph", matches[0], ref)
     except subprocess.CalledProcessError as error:
         raise Refused("invalid spec: " + error.output) from error
-    return json.loads(graph.split("```json\n")[1].split("```")[0])
+    return matches[0], json.loads(graph.split("```json\n")[1].split("```")[0])
 
 
 def verify_phase(parent, commit, item):
-    before = phase_graph(parent, item["spec"], ["specs/todo"])
+    path, before = phase_graph(parent, item["spec"], ["specs/todo"])
+    # A clean merge can tick acceptance criteria the worker never saw.
+    if git("diff", "--name-only", "--merge-base", item["head"], parent, "--", path):
+        raise Refused("spec changed on trunk; incorporate its revisions and verify the new head")
     phase = next((p["id"] for p in before["phases"] if p["open"]), None)
     if phase != item["phase"]:
         raise Refused("claim is no longer the next phase")
@@ -152,7 +155,7 @@ def verify_phase(parent, commit, item):
             for dep in task.get("depends_on_specs", []):
                 if not any(Path(p).stem == dep for p in done):
                     raise Refused("waiting on spec " + dep)
-    after = phase_graph(commit, item["spec"], ["specs/todo", "specs/done"])
+    _, after = phase_graph(commit, item["spec"], ["specs/todo", "specs/done"])
     if not any(p["id"] == phase and not p["open"] for p in after["phases"]):
         raise Refused("candidate leaves the phase open")
 

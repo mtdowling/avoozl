@@ -212,14 +212,30 @@ class Integration(unittest.TestCase):
         git("commit", "-qam", "Use the default batch limit")
         self.assertEqual(land.policy("HEAD"), {"validator": "scripts/check", "batch": 1})
 
-    def test_progress_from_trunk_after_squash(self):
+    def queue_phase(self):
         spec = Path("specs/todo/phases.md")
         spec.parent.mkdir(parents=True)
-        spec.write_bytes((Path(__file__).resolve().parent / "graph" / spec).read_bytes())
+        template = (Path(__file__).resolve().parent / "graph" / spec).read_text()
+        spec.write_text(template.replace("Both suites pass.", "Both suites pass.\n      Port decoding."))
         git("add", ".")
         git("commit", "-qm", "Add phases")
         git("push", "-q", "origin", "main")
         self.add(1, "Protocols", branch="phase/phases/p1")
+        return spec
+
+    def test_revised_phase_needs_a_new_head(self):
+        spec = self.queue_phase()
+        spec.write_text(spec.read_text().replace("Port decoding.", "Port decoding and encoding."))
+        git("commit", "-qam", "Require encoding too")
+        git("push", "-q", "origin", "main")
+        result = self.q.integrate()
+        self.assertEqual(result["entries"][0]["state"], "blocked")
+        self.assertIn("spec changed", result["entries"][0]["reason"])
+        self.assertEqual(land.fetch("main"), git("rev-parse", "HEAD"))
+        self.closed.assert_not_called()
+
+    def test_progress_from_trunk_after_squash(self):
+        self.queue_phase()
         self.assertEqual(self.q.integrate()["entries"][0]["state"], "landed")
         Path("state.json").write_text('{"claims":[]}')
         ready = land.run("sh", land.HERE / "ready", "state.json", "origin/main")
@@ -279,6 +295,12 @@ class Integration(unittest.TestCase):
 
     def test_shadow_is_read_only(self):
         item = self.add(1, "good")
+        # Advance trunk after the PR branches off. Its validator needs both
+        # commits even though neither commit is an ancestor of the other.
+        self.script('#!/bin/sh\ngit diff --check "$1" "$2"\n')
+        git("commit", "-qam", "Check the diff")
+        git("push", "-q", "origin", "main")
+        self.base = git("rev-parse", "HEAD")
         pr = dict(self.prs[1], isDraft=False)
         workflow = dict(head_sha=item["head"], run_attempt=1, event="pull_request",
                         repository={"full_name": REPO}, conclusion="failure",
@@ -291,6 +313,7 @@ class Integration(unittest.TestCase):
             return actual(*args, **kwargs)
         with patch.object(land, "run", run), patch.object(land, "api", return_value=workflow):
             receipt = local.shadow(self.q, 1, 123, "scripts/check")
+            self.assertEqual(receipt["exit"], 0)
             self.assertIs(receipt["agrees"], False)
             self.assertEqual(receipt["queueSeconds"], 60)
             self.assertEqual(receipt["hostedSeconds"], 3)
@@ -300,6 +323,18 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.q.status()["receipts"], [])
         self.assertEqual(land.fetch("main"), self.base)
         self.closed.assert_not_called()
+
+    def test_shadow_exit_contract(self):
+        run = dict(head_sha=self.base, run_attempt=1, repository={"full_name": REPO},
+                   created_at=None, run_started_at=None, updated_at=None)
+        record = dict(candidate=self.base, attempt=1, run=4)
+        for hosted, code, agrees in (("failure", 3, True), ("success", 3, False),
+                                     ("failure", 2, None), ("cancelled", 1, None)):
+            with self.subTest(hosted=hosted, code=code), patch.object(
+                    land, "api", return_value=dict(run, conclusion=hosted)):
+                record["exit"] = code
+                local.hosted(REPO, record)
+                self.assertIs(record["agrees"], agrees)
 
 
 if __name__ == "__main__":

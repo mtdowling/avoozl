@@ -50,7 +50,8 @@ def validate(base, candidate, script, log):
         root = Path(folder)
         checkout = root / "source"
         land.git("init", "-q", checkout)
-        land.git("fetch", "-q", "--no-tags", str(Path.cwd()), candidate, cwd=checkout)
+        # In a PR shadow run the latest base need not be in the PR's history.
+        land.git("fetch", "-q", "--no-tags", str(Path.cwd()), candidate, base, cwd=checkout)
         land.git("checkout", "-q", "--detach", candidate, cwd=checkout)
         validator = root / "validate"
         validator.write_bytes(script)
@@ -269,7 +270,7 @@ def hosted(repo, receipt):
     receipt.update(hosted=result, agrees=None,
                    queueSeconds=seconds(sample["created_at"], started),
                    hostedSeconds=seconds(started, completed) if result else None)
-    if result in ("success", "failure") and receipt.get("exit") in (0, 1):
+    if result in ("success", "failure") and receipt.get("exit") not in (None, 2):
         receipt["agrees"] = (result == "success") == (receipt["exit"] == 0)
     return workflow
 
