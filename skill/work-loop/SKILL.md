@@ -292,7 +292,8 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
      [split bar](../rules.md#fixed-values).
 
    Then land what the PR holds. To take a phase, add it to `PHASE`,
-   write the body again and retitle the PR `Build SPEC`. After the merge,
+   write the body again, retitle the PR `Build SPEC` and
+   [check the spec](#check-the-spec) for the phase's tasks. After the merge,
    `ready` names the spec's next open phase, which takes a new claim.
 
 Between pushes, work may stay local. When the repository has a

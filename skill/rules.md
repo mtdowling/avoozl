@@ -51,7 +51,9 @@ takes its next phase and when it lands.
 The claim stays the branch of the first phase the PR builds, and its
 body's marker names every phase it builds, in list order, such as
 `<!-- spec-phase:PATH phase:shapes,bench -->`. The review checks each
-named phase as it checks one.
+named phase as it checks one. When `claim` reopens a missing PR, it
+writes the first phase's body: write the body again with every phase
+the branch has built.
 
 ## The status issue
 
@@ -110,7 +112,7 @@ a person steering the work.
 | Marker | Where | Meaning |
 |---|---|---|
 | `<!-- code-agent -->` | every comment, review and body a session writes | written by a session |
-| `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds |
+| `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds, or with `PR_SCOPE` `spec` each phase it builds, comma separated |
 | `<!-- task-graph -->`, `<!-- /task-graph -->` | spec under `specs/todo/`, spec PR body | around the task graph diagrams, which nothing reads back |
 | `<!-- independent-review:SHA verdict:V -->` | author's PR comment | completed local independent review, with its full reviewed SHA and `pass` or `fail`; counted on resume |
 | `<!-- review head:SHA verdict:V -->` | review, or local pass comment | result on head `SHA`, `fail` or `pass`, from an independent review or review plus author verification; only a pushed PR review posts a `fail` |
@@ -352,9 +354,10 @@ gets its own PR.
 - Commit each fix on its own, with a message that says what it fixes,
   before the task commit that needs it, so a failure traces to it.
 - A spec fix keeps the spec's goal, design and every one-way door, and
-  changes no ticked task. It may reword a task the PR builds, or add
-  one with a new slug in a phase the PR builds. It may not weaken an
-  acceptance line or leave a requirement with no task.
+  changes no ticked task. It may fix any wording, reword an unticked
+  task, or add a task with a new slug, then write the task graph block
+  again with `graph --write`. It may not weaken an acceptance line or
+  leave a requirement with no task.
 - List each fix in a `## Fixes` section after what `body` prints, one
   line each: what it fixes and how to check it. Keep the section when
   you write the body again.
@@ -378,7 +381,8 @@ level, in any form a spec writes one, and no line of the `## Tasks` or
 `## Requirements` section or of a task graph block. Commit it on its
 own, before the task commit whose code needs it, with a message that
 names the check and quotes the lines it printed. Every other spec fix is
-a small PR on the spec it fixes.
+a small PR on the spec it fixes, or with `PR_SCOPE` `spec` a
+[ride-along fix](#ride-along-fixes).
 
 The review accepts those lines when the base's specs plus the fix
 command give the PR's specs, ticks and the last phase's move aside. In
@@ -396,8 +400,9 @@ git diff --cached HEAD -- specs/
 
 It passes when `FILES` are unchanged, the first `git diff` changes only
 lines this section lets a fix change, and the second shows only ticks
-and the last phase's move. `FIX_COMMAND` is the one command a reviewer
-runs.
+and the last phase's move, plus the lines of any
+[ride-along spec fix](#ride-along-fixes), which the review checks by that
+rule. `FIX_COMMAND` is the one command a reviewer runs.
 
 ## Small PRs
 

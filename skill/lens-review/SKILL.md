@@ -49,8 +49,8 @@ Use the sections of [brief.md](brief.md) that apply to the
   change, only ticked boxes, the last phase's move to `specs/done/` and
   [check-printed spec fixes](../rules.md#check-printed-spec-fixes), is
   no spec change. A [ride-along spec fix](../rules.md#ride-along-fixes)
-  is one. On a phase PR with a `Writes spec:` task, this
-  section applies to the child spec's file alone.
+  is one. On a phase PR, this section applies only to its ride-along
+  spec fixes and to the child spec's file of a `Writes spec:` task.
 - **Code PR**, for changes to any other file.
 - **One-way doors**, on every PR.
 - **Addendum**, when `BASE` has one, as [step 2](#steps) says.
@@ -134,7 +134,11 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
    PR can't change what it must meet. The one exception is a task that a
    [ride-along spec fix](../rules.md#ride-along-fixes) rewords or adds:
    check the fix by the brief's Spec PR section and that rule, then read
-   that task at `HEAD`. Fail a fix that weakens an acceptance line. A steering comment is a comment without the
+   that task at `HEAD`. Fail a fix that weakens an acceptance line.
+   Read `PR_SCOPE` from `## Avoozl settings` in the `AGENTS.md` at
+   `origin/BASE`. Unless it is `spec`, fail a marker that names several
+   phases, a `## Fixes` section and any ride-along fix, which belong in
+   other PRs. A steering comment is a comment without the
    `<!-- code-agent -->` marker.
 
    | PR kind | Acceptance | One-way doors |
