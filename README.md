@@ -281,7 +281,9 @@ rules.md has the details.
 
 ## Settings and fixed values
 
-Avoozl has one setting, `STATUS`, off by default, which repo-setup
-records as a workflow file.
-[skill/rules.md](skill/rules.md#settings) lists it, and
+Avoozl's main setting is `STATUS`, off by default, which repo-setup
+records as a workflow file. `PR_SCOPE` in `AGENTS.md` lets one PR build
+several phases of a spec and carry related fixes; it defaults to one
+phase per PR.
+[skill/rules.md](skill/rules.md#settings) lists every setting, and
 [Fixed values](skill/rules.md#fixed-values) states each fixed value once.

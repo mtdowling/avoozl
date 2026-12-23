@@ -48,7 +48,8 @@ Use the sections of [brief.md](brief.md) that apply to the
   [Companions](brief.md#companions) rule says. A phase PR's spec
   change, only ticked boxes, the last phase's move to `specs/done/` and
   [check-printed spec fixes](../rules.md#check-printed-spec-fixes), is
-  no spec change. On a phase PR with a `Writes spec:` task, this
+  no spec change. A [ride-along spec fix](../rules.md#ride-along-fixes)
+  is one. On a phase PR with a `Writes spec:` task, this
   section applies to the child spec's file alone.
 - **Code PR**, for changes to any other file.
 - **One-way doors**, on every PR.
@@ -126,14 +127,19 @@ git -C CLONE worktree add --detach /tmp/review-PR HEAD
 2. Read what the PR must meet, by its kind. A phase PR's head starts
    with `phase/` and its body has `<!-- spec-phase:PATH phase:PHASE -->`.
    Its tasks are the leaves under phase `PHASE` of the spec at `PATH`,
-   every leaf for `all`. Read each task's acceptance and `Door:` bullet
-   from the spec at `origin/BASE`, never at `HEAD`, so a PR can't change
-   what it must meet. A steering comment is a comment without the
+   every leaf for `all`. `PHASE` may name several phases, comma
+   separated, as rules.md's [PR scope](../rules.md#pr-scope) says: the
+   tasks are then the leaves under each. Read each task's acceptance and
+   `Door:` bullet from the spec at `origin/BASE`, never at `HEAD`, so a
+   PR can't change what it must meet. The one exception is a task that a
+   [ride-along spec fix](../rules.md#ride-along-fixes) rewords or adds:
+   check the fix by the brief's Spec PR section and that rule, then read
+   that task at `HEAD`. Fail a fix that weakens an acceptance line. A steering comment is a comment without the
    `<!-- code-agent -->` marker.
 
    | PR kind | Acceptance | One-way doors |
    |---|---|---|
-   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase and the lines of a [check-printed spec fix](../rules.md#check-printed-spec-fixes), which the review checks as that section says | each task's `Door:` bullet |
+   | Phase PR | each task's acceptance bullets and the steering comments; at `HEAD` every task is ticked, and the spec's diff only ticks boxes, plus the move to `specs/done/` in the last phase, the lines of a [check-printed spec fix](../rules.md#check-printed-spec-fixes), which the review checks as that section says, and any [ride-along fixes](../rules.md#ride-along-fixes); each line of its `## Fixes` section, checked like a small PR's plan | each task's `Door:` bullet; a ride-along fix opens none |
    | Spec PR | the brief's Spec PR rules, its companions included | the PR adds no file outside the spec and its companions |
    | [Small PR](../rules.md#small-prs), on a head branch that starts with `fix/` | its plan checklist; its size and areas are never a finding | none allowed |
    | Any other PR, such as one a person asked for | its body | its `## One-way doors` section, as [In a PR body](../rules.md#in-a-pr-body) says |

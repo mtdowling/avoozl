@@ -6,7 +6,9 @@
 # moved it: the Spec line, which links the spec file on BASE, the
 # phase's checklist, the spec's Mermaid diagram and the spec-phase
 # marker. Nothing reads the diagram back. Run it from the top of a
-# checkout.
+# checkout. PHASE may be a comma-separated list of the phases one PR
+# builds, in list order, as PR_SCOPE spec allows: each gets its own
+# checklist under a heading of its slug.
 # body --spec FILE PATH...: print the spec PR body FILE with its task
 # graph section, between <!-- task-graph --> and <!-- /task-graph -->,
 # drawn again from each spec's task graph block in the working tree.
@@ -66,6 +68,7 @@ case $repo in -* | */*/* | *[!A-Za-z0-9._/-]*) usage >&2; exit 2 ;; esac
 case $base in '' | -*) usage >&2; exit 2 ;; esac
 case $path in specs/todo/*) ;; *) usage >&2; exit 2 ;; esac
 case $phase$ref in -*) usage >&2; exit 2 ;; esac
+case ,$phase, in *,,*) usage >&2; exit 2 ;; esac
 dir=$(dirname "$0")
 tmp=$(mktemp)
 trap 'rm -f "$tmp" "$tmp.list" "$tmp.body"' EXIT
@@ -76,7 +79,22 @@ elif [ ! -f "$file" ]; then
   file=specs/done/${path#specs/todo/}
 fi
 sh "$dir/graph" "$file" ${ref:+"$ref"} > "$tmp"
-sh "$dir/graph" --checklist "$phase" "$file" ${ref:+"$ref"} > "$tmp.list"
+phases=$(printf '%s\n' "$phase" | tr ',' '\n')
+if [ "$phase" = "${phase#*,}" ]; then
+  sh "$dir/graph" --checklist "$phase" "$file" ${ref:+"$ref"} > "$tmp.list"
+  named="phase \`$phase\`"
+else
+  : > "$tmp.list"
+  named=phases
+  sep=' '
+  for p in $phases; do
+    [ -s "$tmp.list" ] && echo >> "$tmp.list"
+    printf '### `%s`\n\n' "$p" >> "$tmp.list"
+    sh "$dir/graph" --checklist "$p" "$file" ${ref:+"$ref"} >> "$tmp.list"
+    named="$named$sep\`$p\`"
+    sep=', '
+  done
+fi
 # The link names the file where it is on REF, which is where it is on
 # BASE once the PR lands, so after the last phase's move it opens only
 # once that PR merges. Phases are list items, which have no anchor,
@@ -84,8 +102,8 @@ sh "$dir/graph" --checklist "$phase" "$file" ${ref:+"$ref"} > "$tmp.list"
 # as they are; one with a character a URL must escape, such as a space
 # or `#`, would need encoding.
 top() {
-  printf 'Spec: [%s](https://github.com/%s/blob/%s/%s), phase `%s`.\n\n## Tasks\n\n' \
-    "$file" "$repo" "$base" "$file" "$phase"
+  printf 'Spec: [%s](https://github.com/%s/blob/%s/%s), %s.\n\n## Tasks\n\n' \
+    "$file" "$repo" "$base" "$file" "$named"
   cat "$tmp.list"
   printf '\n## Graph\n\n'
 }

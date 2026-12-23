@@ -85,7 +85,9 @@ on both.
 
 ## Phases
 
-A phase is the work one PR lands. A spec names its phases as top-level
+A phase is the work one PR lands, or with `PR_SCOPE` `spec` the least
+work one PR lands, since one PR may build several phases in a row, as
+rules.md's [PR scope](../rules.md#pr-scope) says. A spec names its phases as top-level
 items that end in `(**PHASE**)`, in the order they land:
 
 ```markdown

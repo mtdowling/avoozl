@@ -62,7 +62,9 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
    `INTEGRATION_MODE`, or with `github`, use the GitHub steps below.
    For `local`, follow [local integration](local-integration.md) for
    base checks, submission, recovery and landing. Stop on an unknown
-   mode. Never take settings from the worker's branch.
+   mode. Read `PR_SCOPE` there too, as rules.md's
+   [PR scope](../rules.md#pr-scope) says. Never take settings from the
+   worker's branch.
 
    In GitHub mode read the required checks on the newest commit:
 
@@ -162,7 +164,8 @@ creates the branch on it and opens a draft PR titled `Build SPEC`, or
   its head, which GitHub takes only as a fast-forward, made it yours.
   Post a marked comment on the PR,
   `Taken over by SESSION from OLD after H hours.`, with `OLD` and `H`
-  the claim's `session` and `idle_hours` in `state`, then resume it.
+  the claim's `session` and `idle_hours` in `state`, then resume it,
+  with the phases its body's marker names.
 - `taken`: another session holds the phase, or its PR has `hold`. Pick
   again, and push nothing to it.
 - `done`: the phase has no open task on `BASE`. Pick again.
@@ -198,7 +201,10 @@ so after the last phase moves the spec. After each push that ticks a
 task, and after you take in a spec revision, write the body again with
 `sh SCRIPTS/body REPO BASE PATH PHASE HEAD > pr.md`, run in the phase
 worktree, and post it with `sh SCRIPTS/post REPO pr-edit PR pr.md`.
-The spec holds the truth; the body is the view a person reads.
+The spec holds the truth; the body is the view a person reads. A PR
+that builds several phases passes them as one comma-separated `PHASE`,
+such as `shapes,bench`, and appends its `## Fixes` section, as
+[PR scope](../rules.md#pr-scope) says.
 
 ### Check the spec
 
@@ -221,6 +227,9 @@ run it too, as
 - **A fix the spec fix check prints that the phase PR may hold.**
   Commit it as that section says, and build the phase. A fix it rules
   out is a `spec-SPEC` small PR, as the next bullet says.
+- **With `PR_SCOPE` `spec`, a fix that keeps the spec's goal.** Commit
+  it in the phase PR as a [ride-along fix](../rules.md#ride-along-fixes),
+  and build the phase.
 - **Any other wording or task fix that keeps the spec's goal.** Open a
   `spec-SPEC` [small PR](../rules.md#small-prs) that changes only
   the spec, with its [task graph block](../spec-to-prs/SKILL.md#the-task-graph-block)
@@ -272,6 +281,19 @@ git -C CHECKOUT worktree add WORKTREES/phase-SPEC-PHASE -b phase-SPEC-PHASE orig
    fresh. A draft runs no code CI.
 6. When every task is ticked, and in the spec's last phase once one more
    commit moves the spec to `specs/done/`, [land](#land-the-phase) it.
+   With `PR_SCOPE` `spec`, first take the spec's next phase into the
+   same PR, and build it from step 2, unless one of these holds:
+   - it was the spec's last phase,
+   - a task of the next phase waits on a spec that is not under
+     `specs/done/` on `BASE`, such as a child this PR writes,
+   - the phase just built writes a child spec with a one-way door, or
+     has `hold`, or
+   - the PR's hand-written non-test diff already passes the
+     [split bar](../rules.md#fixed-values).
+
+   Then land what the PR holds. To take a phase, add it to `PHASE`,
+   write the body again and retitle the PR `Build SPEC`. After the merge,
+   `ready` names the spec's next open phase, which takes a new claim.
 
 Between pushes, work may stay local. When the repository has a
 commit hook that runs its checks, such as one set with
@@ -513,7 +535,7 @@ Each check starts with the base, as [Each turn](#each-turn) step 1
 says, so a red base is never missed between turns.
 
 - **Merged.** Remove your worktree and fetch `origin/BASE`. Claim the
-  spec's next open phase at once. When it was the last phase, run the
+  spec's next open phase at once, if the PR left one. When it was the last phase, run the
   [spec-end review](#spec-end-review).
 - **A check failed.** Read its log. When it failed outside the change,
   such as a runner that died, rerun it once with

@@ -74,7 +74,7 @@ diff and fail on:
   adds and the PR leaves out,
 - a file in the PR that is neither a spec nor a companion one of its
   specs names, except on a phase PR, whose other files are its tasks'
-  work, and
+  work and its [ride-along fixes](../rules.md#ride-along-fixes), and
 - a repository-wide review rule, such as `.github/review.md`, or a CI
   workflow, even when the spec names it. Those land through the
   [repo-setup](../repo-setup/SKILL.md) skill before the first spec.

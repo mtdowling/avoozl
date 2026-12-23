@@ -274,6 +274,13 @@ jobs:
           # and links the spec at its done path on the base.
           (cd test/graph && sh "$a/$s/body" x/y main specs/todo/phases.md p1) |
             tr -d '\r' | diff test/graph/body.out -
+          # A PR that builds several phases, as PR_SCOPE spec allows,
+          # gets a checklist per phase and lists them all in the marker.
+          (cd test/graph && sh "$a/$s/body" x/y main specs/todo/phases.md p1,p2) |
+            tr -d '\r' | diff test/graph/body-multi.out -
+          if (cd test/graph && sh "$a/$s/body" x/y main specs/todo/phases.md p1,,p2) > /dev/null 2>&1; then
+            echo 'body: took an empty phase'; exit 1
+          fi
           mkdir -p "$r/specs/done"
           git -C "$r" mv specs/todo/demo.md specs/done/demo.md
           git -C "$r" -c user.name=t -c user.email=t@t.invalid commit -qm move
