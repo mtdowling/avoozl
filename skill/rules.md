@@ -35,6 +35,25 @@ it, and no other file does.
 | `INTEGRATION_MODE` | github | `AGENTS.md` | selects [local integration](work-loop/local-integration.md) or GitHub |
 | `LOCAL_VALIDATE` | unset | `AGENTS.md` | names the local validator on the base |
 | `LOCAL_BATCH_MAX` | 1 | `AGENTS.md` | limits changes per local validation |
+| `PR_SCOPE` | phase | `AGENTS.md` | `spec` lets one PR build [several phases](#pr-scope) and carry [ride-along fixes](#ride-along-fixes) |
+
+## PR scope
+
+With `PR_SCOPE` unset or `phase`, a phase PR builds one phase, and work
+outside it goes to other PRs, as [Sort a follow-up first](#sort-a-follow-up-first)
+says. With `spec`, set in `## Avoozl settings` of the `AGENTS.md` at
+`origin/BASE`, a phase PR may build the spec's phases one after another,
+up to the whole spec, and may carry [ride-along fixes](#ride-along-fixes).
+Stop on any other value. The work loop's
+[Build the phase](work-loop/SKILL.md#build-the-phase) says when such a PR
+takes its next phase and when it lands.
+
+The claim stays the branch of the first phase the PR builds, and its
+body's marker names every phase it builds, in list order, such as
+`<!-- spec-phase:PATH phase:shapes,bench -->`. The review checks each
+named phase as it checks one. When `claim` reopens a missing PR, it
+writes the first phase's body: write the body again with every phase
+the branch has built.
 
 ## The status issue
 
@@ -93,7 +112,7 @@ a person steering the work.
 | Marker | Where | Meaning |
 |---|---|---|
 | `<!-- code-agent -->` | every comment, review and body a session writes | written by a session |
-| `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds |
+| `<!-- spec-phase:PATH phase:PHASE -->` | phase PR body | the spec, by its path under `specs/todo/`, and the phase the PR builds, or with `PR_SCOPE` `spec` each phase it builds, comma separated |
 | `<!-- task-graph -->`, `<!-- /task-graph -->` | spec under `specs/todo/`, spec PR body | around the task graph diagrams, which nothing reads back |
 | `<!-- independent-review:SHA verdict:V -->` | author's PR comment | completed local independent review, with its full reviewed SHA and `pass` or `fail`; counted on resume |
 | `<!-- review head:SHA verdict:V -->` | review, or local pass comment | result on head `SHA`, `fail` or `pass`, from an independent review or review plus author verification; only a pushed PR review posts a `fail` |
@@ -303,7 +322,8 @@ The review fails a PR on each of these, as its brief's
 ## Sort a follow-up first
 
 Work you find outside the phase's acceptance never goes into the phase's
-PR, except a [check-printed spec fix](#check-printed-spec-fixes). Sort
+PR, except a [check-printed spec fix](#check-printed-spec-fixes) and,
+with `PR_SCOPE` `spec`, a [ride-along fix](#ride-along-fixes). Sort
 any other such work first:
 
 1. **It belongs to a spec.** When it keeps the spec's goal, open a
@@ -320,6 +340,27 @@ any other such work first:
 4. **A skill or script doesn't work as the skill says.** Don't work
    around it quietly: tell your caller, naming the Avoozl skill file and
    line, what it says and what happened.
+
+## Ride-along fixes
+
+With `PR_SCOPE` `spec`, a fix that cases 1 or 3 of
+[Sort a follow-up first](#sort-a-follow-up-first) would send to a small
+PR goes into the phase PR you are building instead, when it is related:
+it fixes the spec the PR builds, or a bug in code the PR changes or its
+tasks use. It opens no one-way door. An unrelated fix, or one `BASE`
+needs now, such as a [red base](work-loop/SKILL.md#red-base), still
+gets its own PR.
+
+- Commit each fix on its own, with a message that says what it fixes,
+  before the task commit that needs it, so a failure traces to it.
+- A spec fix keeps the spec's goal, design and every one-way door, and
+  changes no ticked task. It may fix any wording, reword an unticked
+  task, or add a task with a new slug, then write the task graph block
+  again with `graph --write`. It may not weaken an acceptance line or
+  leave a requirement with no task.
+- List each fix in a `## Fixes` section after what `body` prints, one
+  line each: what it fixes and how to check it. Keep the section when
+  you write the body again.
 
 ## Check-printed spec fixes
 
@@ -340,7 +381,8 @@ level, in any form a spec writes one, and no line of the `## Tasks` or
 `## Requirements` section or of a task graph block. Commit it on its
 own, before the task commit whose code needs it, with a message that
 names the check and quotes the lines it printed. Every other spec fix is
-a small PR on the spec it fixes.
+a small PR on the spec it fixes, or with `PR_SCOPE` `spec` a
+[ride-along fix](#ride-along-fixes).
 
 The review accepts those lines when the base's specs plus the fix
 command give the PR's specs, ticks and the last phase's move aside. In
@@ -358,12 +400,15 @@ git diff --cached HEAD -- specs/
 
 It passes when `FILES` are unchanged, the first `git diff` changes only
 lines this section lets a fix change, and the second shows only ticks
-and the last phase's move. `FIX_COMMAND` is the one command a reviewer
-runs.
+and the last phase's move, plus the lines of any
+[ride-along spec fix](#ride-along-fixes), which the review checks by that
+rule. `FIX_COMMAND` is the one command a reviewer runs.
 
 ## Small PRs
 
-A session may open a PR that no spec task covers when it changes one
+With `PR_SCOPE` `spec`, a fix related to a phase PR you are building is
+a [ride-along fix](#ride-along-fixes) instead. A session may open a PR
+that no spec task covers when it changes one
 area (one skill folder, one top-level file, one workflow, or one spec),
 opens no one-way door, does work no spec task names, and is within the
 [small PR size](#fixed-values), its `additions + deletions`. Its branch is
