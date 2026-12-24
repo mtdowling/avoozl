@@ -2,7 +2,7 @@
 
 Avoozl turns a reviewed spec into draft PRs that agent sessions build and
 land on their own, one PR per phase. The spec on the default branch is
-the plan, and a ruleset blocks each merge until CI and `review` pass.
+the plan. By default a ruleset requires CI and the `review` status.
 There is no Avoozl code: four agent skills do the work, under the
 shared [session rules](skill/rules.md).
 
@@ -53,6 +53,23 @@ A small fix with no spec goes straight to a
 [small PR](skill/rules.md#small-prs). The
 [repo-setup](skill/repo-setup/SKILL.md) skill readies a repository for
 all of this once.
+
+## Waive reviews for a repository
+
+The owner can waive all Avoozl reviews, including on new pushes and
+resumed PRs. Put this setting in the default branch's `AGENTS.md` and
+use [repo-setup](skill/repo-setup/SKILL.md#review-mode) to align the
+GitHub ruleset.
+
+```markdown
+## Avoozl settings
+
+- `REVIEW_MODE`: waived
+```
+
+CI, local validation, holds and manual decisions still apply. Avoozl
+posts no review verdict. Set `REVIEW_MODE` to `required` or remove the
+setting to restore the [default policy](skill/rules.md#review-mode).
 
 ## Local integration
 

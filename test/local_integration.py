@@ -34,6 +34,21 @@ test ! -e bad
 """
 
 
+class ReviewSettings(unittest.TestCase):
+    def test_only_an_explicit_setting_waives_review(self):
+        section = "## Avoozl settings\n"
+        for text in ("## Example\n- REVIEW_MODE: waived", "```md\n- REVIEW_MODE: waived\n```",
+                     "    - REVIEW_MODE: waived", "- `REVIEW_MODE: waived"):
+            self.assertNotIn("REVIEW_MODE", land.parse_settings(section + text))
+        for text in ("- REVIEW_MODE: waived", "- `REVIEW_MODE`: `waived`"):
+            self.assertEqual(land.parse_settings(section + text), {"REVIEW_MODE": "waived"})
+
+    def test_malformed_settings(self):
+        for text in ("off", "", "waived\n- REVIEW_MODE: required", "`waived"):
+            with self.assertRaisesRegex(ValueError, "REVIEW_MODE"):
+                land.parse_settings("## Avoozl settings\n- REVIEW_MODE: " + text)
+
+
 class Integration(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -193,6 +208,42 @@ class Integration(unittest.TestCase):
             with self.assertRaises(ValueError):
                 land.policy("HEAD")
 
+    def set_review_mode(self, mode):
+        Path("AGENTS.md").write_text(CONFIG + f"- `REVIEW_MODE`: {mode}\n")
+        git("commit", "-qam", "Change review policy")
+        git("push", "-q", "origin", "main")
+
+    def test_only_the_base_can_waive_review(self):
+        self.status = "failure"
+        Path("AGENTS.md").write_text(CONFIG + "- REVIEW_MODE: waived\n")
+        with self.assertRaisesRegex(land.Refused, "no passing review"):
+            self.add(1, "unreviewed")
+        self.set_review_mode("waived")
+        with patch.object(land, "api", side_effect=AssertionError("unexpected status read")):
+            entry = self.add(2, "good")
+            self.assertIsNone(entry["review"])
+            self.assertEqual(entry["review_mode"], "waived")
+            self.assertEqual(self.q.integrate()["entries"][0]["state"], "landed")
+            self.add(3, "bad")
+            self.assertEqual(self.q.integrate()["entries"][-1]["state"], "failed")
+
+    def test_waiver_keeps_holds_and_github_decisions(self):
+        self.set_review_mode("waived")
+        entry = self.add(1, "good")
+        for fields in (dict(labels=[{"name": "hold"}]), dict(reviewDecision="REVIEW_REQUIRED"),
+                       dict(reviewDecision="CHANGES_REQUESTED"), dict(headRefOid="moved")):
+            with patch.dict(self.prs[1], fields), self.assertRaises(land.Refused):
+                land.check(REPO, "main", entry, "waived")
+
+    def test_reenable_review_with_queued_waiver(self):
+        self.set_review_mode("waived")
+        self.add(1, "good")
+        self.set_review_mode("required")
+        entry, = self.q.integrate()["entries"]
+        self.assertEqual(entry["state"], "blocked")
+        self.assertIn("policy changed", entry["reason"])
+        self.closed.assert_not_called()
+
     def test_draft_retargeted_after_push(self):
         item = self.add(1, "good")
         self.prs[1]["baseRefName"] = "release"
@@ -210,7 +261,8 @@ class Integration(unittest.TestCase):
         Path("AGENTS.md").write_text(CONFIG.split("- LOCAL_BATCH_MAX")[0].replace(
             "INTEGRATION_MODE: local", "`INTEGRATION_MODE`: `local`"))
         git("commit", "-qam", "Use the default batch limit")
-        self.assertEqual(land.policy("HEAD"), {"validator": "scripts/check", "batch": 1})
+        self.assertEqual(land.policy("HEAD"), {"validator": "scripts/check", "batch": 1,
+                                                "review_mode": "required"})
 
     def queue_phase(self):
         spec = Path("specs/todo/phases.md")

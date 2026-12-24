@@ -97,8 +97,8 @@ class Queue:
         save(self.entries / (item["key"] + ".json"), item)
 
     def enqueue(self, number, head, session):
-        self.base()
-        item = land.inspect(self.repo, self.branch, number, head)
+        _, options = self.base()
+        item = land.inspect(self.repo, self.branch, number, head, options["review_mode"])
         key = f"{number}-{head}"
         with lock(self.root / "enqueue.lock", wait=True):
             path = self.entries / (key + ".json")
@@ -165,7 +165,7 @@ class Queue:
         parent = base
         for item in items:
             try:
-                land.check(self.repo, self.branch, item)
+                land.check(self.repo, self.branch, item, options["review_mode"])
                 parent = land.squash(parent, item)
                 commits.append(parent)
             except land.Refused as error:
@@ -197,7 +197,7 @@ class Queue:
         eligible = True
         for item in items:
             try:
-                land.check(self.repo, self.branch, item)
+                land.check(self.repo, self.branch, item, options["review_mode"])
             except land.Refused as error:
                 self.entry(item, "blocked", reason=str(error))
                 eligible = False

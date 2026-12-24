@@ -3,7 +3,7 @@ name: work-loop
 description: Run unattended as one of several agent sessions that work a
   repository's specs. Each turn reads live GitHub state, claims one spec
   phase with a create-only branch, builds its tasks in one draft PR with
-  helpers, gets an independent review before the push and turns on
+  helpers, gets a review when required and turns on
   auto-merge. Use with /loop or a goal mode.
 ---
 
@@ -62,7 +62,8 @@ counts as blocked, the stop comment and follow-ups. When `BASE` has a
    `INTEGRATION_MODE`, or with `github`, use the GitHub steps below.
    For `local`, follow [local integration](local-integration.md) for
    base checks, submission, recovery and landing. Stop on an unknown
-   mode. Read `PR_SCOPE` there too, as rules.md's
+   mode. Read [review mode](../rules.md#review-mode) before starting or
+   resuming any PR. Read `PR_SCOPE` there too, as rules.md's
    [PR scope](../rules.md#pr-scope) says. Never take settings from the
    worker's branch.
 
@@ -365,8 +366,16 @@ never in a helper.
 
 ## Review
 
-Get one independent review per PR by default. The agent that wrote the
-PR resolves and verifies the findings. GitHub requires CI and `review`
+With `REVIEW_MODE: waived`, run step 1 below. Verify the acceptance
+criteria, record the full checked head as `PASS` and push that commit.
+In GitHub mode [land the phase](#land-the-phase). In local mode
+[submit the verified head](local-integration.md#submit-a-verified-head).
+On a CI failure, fix it and repeat from step 1. Use this path for every
+push, including repairs, base merges and resumed work. Skip steps 2-5,
+the review log, the owner waiver procedure and the spec-end review.
+
+With `REVIEW_MODE: required`, get one independent review per PR. The
+author resolves and verifies findings. GitHub requires CI and `review`
 on the commit it merges. It needs no GitHub approval, so never ask a
 person to approve your PR on GitHub. The owner may waive the review in
 chat, as [Owner waiver](#owner-waiver) says.
@@ -483,7 +492,8 @@ and doesn't count toward the cap.
 
 ### Owner waiver
 
-When the repository's owner tells you in chat to merge a PR they name
+This procedure applies only in `required` mode. When the repository's
+owner tells you in chat to merge a PR they name
 with no review, such as "merge it, no review needed", that waives the
 review of the head the PR had on GitHub when the owner said it, and
 only that head. Push nothing before you post. If the head has moved
@@ -512,7 +522,11 @@ For local mode use [the local queue](local-integration.md) instead of
 this section, including on resume and for small PRs.
 
 Every PR lands as one squash commit. Once the verified commit is pushed,
-as [Review](#review) step 4 says, run:
+follow the repository's [review mode](../rules.md#review-mode).
+With reviews waived, mark a draft ready with
+`gh pr ready PR --repo REPO` and check `sh SCRIPTS/checks REPO BASE HEAD`.
+If a required check skipped the work because the PR was a draft, rerun
+it before enabling auto-merge. In either mode, run:
 
 ```sh
 sh SCRIPTS/land REPO BASE PR
@@ -521,11 +535,12 @@ sh SCRIPTS/land REPO BASE PR
 It marks the PR ready, which starts the code CI, and turns on auto-merge
 by `BASE`'s rules. It prints `auto`, or `merged` when the PR was already
 clean. When it says the rules allow no squash merge, stop and tell the
-person who started the loop: the repo-setup skill sets the ruleset. Then
-post the pass, as [Review](#review) step 5 says, and GitHub merges the
-PR once the ruleset passes. A run started in the same second as the
-push may read the PR as a draft and skip its checks, which GitHub counts
-as passing. `pass` then prints `skipped CHECK URL` and posts nothing,
+person who started the loop. With reviews waived, monitor CI and the
+queue without posting a pass. If the ruleset still requires `review`,
+report the [setup mismatch](../repo-setup/SKILL.md#review-mode).
+With reviews required, post the pass as [Review](#review) step 5 says.
+GitHub merges the PR once the ruleset passes. GitHub counts skipped
+checks as passing. `pass` then prints `skipped CHECK URL` and posts nothing,
 and [Post a local pass](../lens-review/SKILL.md#post-a-local-pass) says
 how to rerun it.
 
@@ -590,7 +605,8 @@ gh api "repos/REPO/pulls/PR/reviews/ID/comments?per_page=100" \
 
 ## Spec-end review
 
-When you land a spec's last phase, start one fresh reviewer, as
+With reviews waived, skip this step. Otherwise, when you land a spec's
+last phase, start one fresh reviewer, as
 [Review](#review) step 2 starts one, on the lens-review skill's
 [finished spec review](../lens-review/SKILL.md#review-a-finished-spec).
 Pass `REPO`, `BASE`, `PATH` and the merge commits of the spec's phase

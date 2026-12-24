@@ -7,10 +7,10 @@ description: Lint a list form spec under `specs/`, and once the spec
 
 # Turn a spec into phase PRs
 
-A spec PR carries a list form spec, and its review lints it with
-`graph`. After the merge, this skill claims the spec's first phase and
-opens its draft PR, whose body is the phase's task checklist. The spec
-on `BASE` is the plan, and its ticks record what landed.
+Lint the list form spec with `graph` even when the repository
+[waives reviews](../rules.md#review-mode). After the merge, this skill
+claims the spec's first phase and opens its draft PR. The PR body lists
+the phase's tasks. The spec on `BASE` records what landed.
 
 A spec lives at `specs/todo/<category>/<name>.md` while it has work, and
 moves to `specs/done/<category>/<name>.md` in its last phase's PR. A

@@ -35,7 +35,29 @@ it, and no other file does.
 | `INTEGRATION_MODE` | github | `AGENTS.md` | selects [local integration](work-loop/local-integration.md) or GitHub |
 | `LOCAL_VALIDATE` | unset | `AGENTS.md` | names the local validator on the base |
 | `LOCAL_BATCH_MAX` | 1 | `AGENTS.md` | limits changes per local validation |
+| `REVIEW_MODE` | required | `AGENTS.md` | `waived` skips [Avoozl reviews](#review-mode) |
 | `PR_SCOPE` | phase | `AGENTS.md` | `spec` lets one PR build [several phases](#pr-scope) and carry [ride-along fixes](#ride-along-fixes) |
+
+## Review mode
+
+Read `REVIEW_MODE` from `## Avoozl settings` in the root `AGENTS.md` at
+the freshly fetched `origin/BASE`. Ignore fenced examples. Reject
+duplicates and unknown values. An absent key means `required`. A PR
+cannot waive its own review by changing this file.
+
+- `required` runs the normal reviews. The
+  [owner waiver](work-loop/SKILL.md#owner-waiver) still applies to a
+  single named head.
+- `waived` is the owner's standing waiver for this repository. Skip
+  independent, follow-up, pushed PR and finished-spec reviews for all
+  PRs into that base, including spec PRs, fixes, new commits and resumed
+  work. Skip review logs and `review` statuses. Never ask for a per-head
+  waiver or report a review as passed. This takes precedence over review
+  steps in every skill.
+
+In both modes run local checks, lint specs, enforce acceptance criteria
+and respect holds, manual approvals, CI, branch rules and the queue.
+Use [repo-setup](repo-setup/SKILL.md#review-mode) to change modes.
 
 ## PR scope
 
@@ -427,8 +449,8 @@ open PR whose head is `fix/*/SLUG`:
   holder closes its own with a comment.
 
 Its body is one plan checklist: the fix, then one box per acceptance
-line. It lands like a phase PR, through independent review, CI
-and the `review` status. The size and one-area bar only decide whether a
+line. It lands like a phase PR, with CI and the repository's
+[review mode](#review-mode). The size and one-area bar only decide whether a
 change may skip a spec: a review never fails a small PR on them, and a
 correct fix that came out bigger lands as it is. When a fix turns out to
 need design or several tasks, move its work into a small spec.
