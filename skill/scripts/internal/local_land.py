@@ -29,13 +29,17 @@ def fetch(branch):
     return git("rev-parse", "refs/remotes/origin/" + branch)
 
 
-def policy(base):
+def settings_at(base):
     if not git("ls-tree", base, "--", "AGENTS.md"):
         return {}
+    return parse_settings(git("show", base + ":AGENTS.md"))
+
+
+def parse_settings(text):
     settings = {}
     active = False
     fence = None
-    for line in git("show", base + ":AGENTS.md").splitlines():
+    for line in text.splitlines():
         if fence:
             if re.fullmatch(r" {0,3}" + fence + r"+\s*", line):
                 fence = None
@@ -49,13 +53,23 @@ def policy(base):
         if not active:
             continue
         match = re.fullmatch(
-            r"\s*-\s+`?(INTEGRATION_MODE|LOCAL_VALIDATE|LOCAL_BATCH_MAX)`?\s*:\s*(.*?)\s*", line
+            r" {0,3}-\s+(`?)(INTEGRATION_MODE|LOCAL_VALIDATE|LOCAL_BATCH_MAX|REVIEW_MODE)"
+            r"\1\s*:\s*(.*?)\s*", line
         )
         if match:
-            key, value = match.groups()
+            _, key, value = match.groups()
             if key in settings:
                 raise ValueError("duplicate setting " + key)
-            settings[key] = value.strip("`")
+            if value.startswith("`") and value.endswith("`"):
+                value = value[1:-1]
+            settings[key] = value
+    if settings.get("REVIEW_MODE", "required") not in ("required", "waived"):
+        raise ValueError("unknown REVIEW_MODE " + settings["REVIEW_MODE"])
+    return settings
+
+
+def policy(base):
+    settings = settings_at(base)
     mode = settings.get("INTEGRATION_MODE", "github")
     if mode not in ("local", "github"):
         raise ValueError("unknown INTEGRATION_MODE " + mode)
@@ -69,7 +83,8 @@ def policy(base):
     size = int(settings.get("LOCAL_BATCH_MAX", "1"))
     if size < 1:
         raise ValueError("LOCAL_BATCH_MAX must be positive")
-    return {"validator": path, "batch": size}
+    return {"validator": path, "batch": size,
+            "review_mode": settings.get("REVIEW_MODE", "required")}
 
 
 def remote(repo):
@@ -103,7 +118,7 @@ def pull(repo, number):
     return json.loads(run("gh", "pr", "view", str(number), "--repo", repo, "--json", fields))
 
 
-def inspect(repo, branch, number, head):
+def inspect(repo, branch, number, head, review_mode):
     pr = pull(repo, number)
     if (pr["state"] != "OPEN" or pr["baseRefName"] != branch or pr["isCrossRepository"]
             or pr["headRefOid"] != head or pr["autoMergeRequest"]
@@ -113,19 +128,25 @@ def inspect(repo, branch, number, head):
     source = pr["headRefName"]
     if source == branch or not re.fullmatch(r"(phase|fix)/[^/]+/[^/]+", source):
         raise Refused("expected an Avoozl phase or fix branch")
-    review = next((s for s in api(repo, "commits/" + head + "/status?per_page=100")["statuses"]
-                   if s["context"] == "review"), None)
-    if not review or review["state"] != "success":
-        raise Refused("no passing review for " + head)
+    review_id = evidence = None
+    if review_mode != "waived":
+        statuses = api(repo, "commits/" + head + "/status?per_page=100")["statuses"]
+        review = next((s for s in statuses if s["context"] == "review"), None)
+        if not review or review["state"] != "success":
+            raise Refused("no passing review for " + head)
+        review_id, evidence = review["id"], review.get("target_url")
     kind, spec, phase = source.split("/")
     return dict(pr=number, source=source, head=head, title=pr["title"],
                 spec=spec if kind == "phase" else None, phase=phase if kind == "phase" else None,
-                review=review["id"], evidence=review.get("target_url"))
+                review=review_id, evidence=evidence, review_mode=review_mode)
 
 
-def check(repo, branch, item):
-    fresh = inspect(repo, branch, item["pr"], item["head"])
-    if any(item[key] != fresh[key] for key in fresh):
+def check(repo, branch, item, review_mode):
+    # Entries from before REVIEW_MODE always required a passing status.
+    if item.get("review_mode", "required") != review_mode:
+        raise Refused("review policy changed since enqueue")
+    fresh = inspect(repo, branch, item["pr"], item["head"], review_mode)
+    if any(item[key] != fresh[key] for key in fresh if key != "review_mode"):
         raise Refused("source, title or review changed since enqueue")
 
 

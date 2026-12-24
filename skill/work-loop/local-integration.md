@@ -77,12 +77,15 @@ status or enters the landing queue.
 
 ## Submit a verified head
 
-Follow the normal claim, dependency, hold and review rules. Use the
-repository's review policy. Push the verified checkpoint to its draft
-PR. Keep auto-merge off. Post the review evidence with the existing
-[pass script](../scripts/internal/pass) for that exact head. A repository
-using author verification records it in the same `review` context.
-Never infer a review pass from a validator result.
+Follow the normal claim, dependency and hold rules. Push the verified
+checkpoint to its draft PR. Keep auto-merge off. In the default
+[review mode](../rules.md#review-mode), use the
+[pass script](../scripts/internal/pass) for that exact head.
+With `REVIEW_MODE: waived`, enqueue without a
+review status. The queue records the mode from the base, checks it again
+when building a batch and blocks stale entries if the mode changed.
+Re-enqueue under the new policy. Both modes require validation and
+honor GitHub review decisions. A validator result grants no review pass.
 
 ```sh
 sh SCRIPTS/local-enqueue REPO BASE PR PASS SESSION
@@ -122,8 +125,8 @@ entry still pending after two base changes or for interrupted work.
   step even if GitHub displays the PR as closed. The integrator closes
   the matching PR with the commit link. The ticked spec on trunk releases
   the phase for `ready`. Keep the source branch for recovery. Include local
-  commits in the finished-spec review. Resolve any `tracking_errors`
-  before leaving local mode. For opt-in tracking without Actions, run
+  commits in the finished-spec review when required. Resolve any
+  `tracking_errors` before leaving local mode. For opt-in tracking without Actions, run
   `sh SCRIPTS/status --publish REPO BASE` after landing.
 
 Entries, receipts and logs live under `avoozl/integration` in the shared

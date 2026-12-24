@@ -10,6 +10,10 @@ description: Review one local commit before its push, one pushed PR,
 
 # Review a PR
 
+Read the [review mode](../rules.md#review-mode) on the target base first.
+When reviews are waived, return without reviewing, posting a verdict or
+requesting a waiver. Apply this to every review path in this skill.
+
 The review checks work it did not write. Run this skill in a fresh
 session or subagent, never in the session that wrote the PR. It runs one
 of two ways:

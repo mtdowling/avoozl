@@ -49,6 +49,29 @@ sed -e "s|DEFAULT|main|" -e "s|AVOOZL_SHA|$(git -C SCRIPTS rev-parse HEAD)|" spe
 Follow [One-way doors](../rules.md#one-way-doors): every ruleset,
 workflow and repository setting write is a one-way door.
 
+## Review mode
+
+Read [review mode](../rules.md#review-mode) on `DEFAULT`. Change it only
+at the owner's request. Include the setting in the setup PR. Follow the
+current base policy until that PR lands. These choices override the
+review-specific steps in Plan and Apply below.
+
+- With `waived`, omit the lens gate, its trigger guard, old PR reviews,
+  queue review tests and the `review` requirement from new setup. On an
+  existing repository, save the ruleset as in step 4. Remove only the
+  Avoozl `review` context, verify the remaining rules and disable the
+  dedicated lens gate workflow if active. Leave required CI, branch
+  protections, human approvals and the merge queue intact. Verify that
+  no other rule still requires the context. Never post substitute passes.
+- With `required`, follow the usual setup. When restoring reviews, enable
+  the gate before the queue tests and cover open PRs before adding back
+  the required context.
+
+For either transition, drain active merge groups before changing the
+gate. Preserve the previous workflow state for rollback. In local mode
+change only the base setting. On a second setup run, leave matching
+settings, rules and workflows alone.
+
 ## Rare paths
 
 Keep GitHub integration by default. Only if the owner selects local
